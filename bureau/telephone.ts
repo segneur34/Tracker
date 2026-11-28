@@ -55,13 +55,19 @@ import { estOctets } from './memoire'
 import type { Gestionnaire } from './pont'
 import { enReponse } from './pont'
 
+/** Par où le téléphone est lu : le Wi-Fi (`sansFil.ts`) ou le câble. */
+export type CanalTelephone = 'sansFil' | 'cable'
+
 /** État du téléphone, tel que la page le lit. */
 export type EtatTelephone =
   /**
-   * Un téléphone prêt à être lu ; `nom` est son modèle, pour le message ; `ecriture` : vrai si la coquille sait aussi y
-   * écrire et y déposer (le câble, toujours), posé par `telephone:etat`.
+   * Un téléphone prêt à être lu ; `nom` est son modèle, pour le message ; `canal` : par où (`dossierSansFilPuisCable`) ;
+   * `ecriture` : vrai si ce canal sait aussi y écrire et y déposer en ce moment (le câble, toujours ; le Wi-Fi, selon
+   * le téléphone et son enregistrement), posé par `telephone:etat` ; `itineraires` : vrai si ce canal liste aussi
+   * `itineraires/` ; `enregistrement` : vrai si le téléphone dit tenir un service de premier plan (rien n'y est
+   * alors écrit, `ecriture` est faux).
    */
-  | { etat: 'pret'; nom: string; ecriture?: boolean }
+  | { etat: 'pret'; nom: string; canal?: CanalTelephone; ecriture?: boolean; itineraires?: boolean; enregistrement?: boolean }
   /** Rien de branché, ou rien de vu. */
   | { etat: 'absent' }
   /** Le téléphone attend que l'utilisateur accepte cet ordinateur. */
@@ -787,8 +793,9 @@ export function gestionnairesTelephone(dossier: DossierDistant, dossierTemp: str
           try {
             const e = await dossier.etat()
             if (e.etat !== 'pret') oublier()
-            // Le câble sait toujours écrire et déposer : la page le lit dans l'état (`phoneCanWrite`).
-            return e.etat === 'pret' ? { ...e, ecriture: true } : e
+            // Le câble sait toujours écrire et déposer ; le Wi-Fi le dit lui-même (téléphone qui enregistre) : la page le
+            // lit dans l'état (`phoneCanWrite`).
+            return e.etat === 'pret' ? { ...e, ecriture: e.ecriture ?? true } : e
           } catch (erreur) {
             oublier()
             throw erreur

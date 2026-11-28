@@ -42,7 +42,7 @@ export const PORTS_PRIS_AILLEURS = [9400, 9450, 9480, 9530, 9535, 9540, 9560, 95
 // programme, harnais du banc.
 export const COMMUNS = [
   'bureau/preload.ts', 'bureau/pont.ts', 'bureau/protocole.ts', 'bureau/origine.ts',
-  'bureau/main.ts (hors de la fermeture : mode d\'essai, fenêtre)', 'src/platform/desktopBridge.ts',
+  'bureau/main.ts (hors de la fermeture : mode d\'essai, fenêtre)', 'bureau/modeEssai.ts', 'src/platform/desktopBridge.ts',
   'outils/bureau.mjs (npm run exe)', 'outils/banc/lib/cdp.mjs',
 ];
 
@@ -53,6 +53,7 @@ export const SCRIPTS_EXE = [
   {
     nom: 'synchroniser', fichier: 'exe-synchroniser.mjs', port: 9630, duree: 30,
     quand: ['bureau/telephone.ts', 'bureau/adb.ts', 'bureau/copieSecurite.ts', 'bureau/disque.ts', 'bureau/journal.ts',
+      'bureau/sansFil.ts (le Wi-Fi d\'abord, sinon le câble)',
       'src/library/sync*.ts', 'src/hooks/sessionLibrary/{phoneSync,sync,syncRouteFiles}.ts',
       'src/components/PhoneSyncButton.tsx (« Synchroniser avec le téléphone »)', 'src/platform/phoneCable.ts',
       'corbeille : src/library/trash*.ts, src/hooks/sessionLibrary/trash*.ts', 'src/planning/routeRecord.ts'],

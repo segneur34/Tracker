@@ -63,6 +63,35 @@ const telephone = Object.freeze({
 })
 
 /**
+ * Le sans-fil du PC (noms gardés égaux à ceux de `sansFil.ts` par un test) : `etat()`, `activer({ actif })`,
+ * `ouvrirAppairage()`, `telephones()`, `retirer({ id })`, `surArrivee(rappel)`, appelé avec `{ id, nom, nouveau }` quand
+ * un téléphone se présente, et `surDepart(rappel)`, appelé avec `{ id, nom, raison, heure }` quand un téléphone relié
+ * s'en va ; chacun rend la fonction de désabonnement. Le téléphone relié se lit ensuite par l'objet `telephone`.
+ */
+const sansFil = Object.freeze({
+  etat: sans('sansfil:etat'),
+  activer: avec('sansfil:activer'),
+  ouvrirAppairage: sans('sansfil:ouvrirAppairage'),
+  telephones: sans('sansfil:telephones'),
+  retirer: avec('sansfil:retirer'),
+  surArrivee: (rappel: (avis: unknown) => void) => {
+    // L'événement d'Electron ne passe pas à la page : seulement l'avis.
+    const ecouteur = (_evenement: unknown, avis: unknown) => rappel(avis)
+    ipcRenderer.on('sansfil:arrive', ecouteur)
+    return () => {
+      ipcRenderer.removeListener('sansfil:arrive', ecouteur)
+    }
+  },
+  surDepart: (rappel: (avis: unknown) => void) => {
+    const ecouteur = (_evenement: unknown, avis: unknown) => rappel(avis)
+    ipcRenderer.on('sansfil:parti', ecouteur)
+    return () => {
+      ipcRenderer.removeListener('sansfil:parti', ecouteur)
+    }
+  },
+})
+
+/**
  * Avant de fermer la fenêtre, la coquille demande à la page de vider ses écritures en attente (`coquille:fermeture`,
  * lot 232) : chaque rappel inscrit par `surFermeture` est attendu, la promesse qu'il rend comprise, puis la réponse
  * part (`coquille:fermeturePrete`), même si un rappel a échoué. Sans rappel inscrit (page d'une version plus
@@ -79,6 +108,7 @@ contextBridge.exposeInMainWorld(
     version: versionPassee(),
     memoire,
     telephone,
+    sansFil,
     /** Écrit une étape de la page dans le journal daté du programme : `{ texte }`, borné à 300 caractères. */
     noter: avec('coquille:noter'),
     /** Inscrit un rappel attendu avant la fermeture de la fenêtre ; rend la fonction de désabonnement. */

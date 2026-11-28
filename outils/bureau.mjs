@@ -8,8 +8,9 @@
 //   --compiler       compile seulement, sans lancer ni emballer (pour un lanceur, le banc par exemple)
 //   -- <arguments>   passés tels quels à la coquille lancée pour essayer (après `--`)
 //
-// L'essai tourne sur le profil `bureau/sortie/profil-essai/` (jamais la mémoire du programme installé), sauf si
-// `TRACKER_PROFIL` est donné. Les autres variables de la coquille (`TRACKER_BANC`…) passent telles quelles.
+// Le package.json compilé porte le marqueur du mode d'essai (`trackerEssai`, `bureau/modeEssai.ts`) : la coquille lit
+// les variables `TRACKER_*`. L'essai tourne sur le profil `bureau/sortie/profil-essai/` (jamais la mémoire du
+// programme installé), sauf si `TRACKER_PROFIL` est donné. Les autres variables de la coquille (`TRACKER_BANC`…) passent telles quelles.
 //
 // Prérequis : `npm install` dans `bureau/` (Electron, l'outil d'emballage et celui des fusibles, `@noble/hashes` à la
 // version de la racine, vérifiée par `ecartsDeVersion` avant le regroupement de `spake2.js`). La version vient
@@ -40,8 +41,12 @@ export function versionBureau(version) {
   return m.slice(1, 4).map((n) => String(Number.parseInt(n, 10))).join('.')
 }
 
-/** Contenu du package.json de la coquille compilée : son nom, sa version, son point d'entrée. */
-export function paquetDeLaCoquille(version) {
+/**
+ * Contenu du package.json de la coquille compilée : son nom, sa version, son point d'entrée ; avec `essai`, le marqueur
+ * du mode d'essai (`trackerEssai`), sans lequel le programme emballé ignore toute variable `TRACKER_*`
+ * (`bureau/modeEssai.ts`).
+ */
+export function paquetDeLaCoquille(version, { essai = false } = {}) {
   return {
     name: 'tracker',
     productName: 'Tracker',
@@ -50,6 +55,7 @@ export function paquetDeLaCoquille(version) {
     trackerVersion: version,
     private: true,
     main: 'main.js',
+    ...(essai ? { trackerEssai: true } : {}),
   }
 }
 
@@ -148,7 +154,10 @@ function compiler({ vite }) {
   etape('compilation de la coquille (tsc -p bureau)', join(modules, 'typescript', 'bin', 'tsc'), ['-p', BUREAU])
   regrouperSpake2(modules)
   const version = JSON.parse(readFileSync(join(RACINE, 'package.json'), 'utf8')).version
-  writeFileSync(join(COMPILE, 'package.json'), JSON.stringify(paquetDeLaCoquille(version), null, 2) + '\n', 'utf8')
+  // Le marqueur du mode d'essai, toujours : l'essai, `--compiler` (le banc) et `--exe` (le programme du banc, et celui
+  // de l'utilisateur tant qu'il n'y a pas d'installeur) lisent les variables `TRACKER_*`. Le lot 249 fabriquera
+  // l'installeur sans lui.
+  writeFileSync(join(COMPILE, 'package.json'), JSON.stringify(paquetDeLaCoquille(version, { essai: true }), null, 2) + '\n', 'utf8')
   return version
 }
 

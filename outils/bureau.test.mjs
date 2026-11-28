@@ -72,6 +72,12 @@ describe('paquetDeLaCoquille', () => {
     expect(p.productName).toBe('Tracker')
     expect(p.main).toBe('main.js')
   })
+
+  it('ne porte le marqueur du mode d’essai que sur demande (lot 250-2)', () => {
+    expect(paquetDeLaCoquille('1.0.09')).not.toHaveProperty('trackerEssai')
+    expect(paquetDeLaCoquille('1.0.09', { essai: false })).not.toHaveProperty('trackerEssai')
+    expect(paquetDeLaCoquille('1.0.09', { essai: true }).trackerEssai).toBe(true)
+  })
 })
 
 describe('environnementPropre', () => {

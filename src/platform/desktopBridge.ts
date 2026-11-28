@@ -86,13 +86,19 @@ export interface DesktopMemoryBridge {
   effacerDossier?(argument: DesktopFileTarget): Promise<BridgeAnswer<null>>;
 }
 
-/** État du téléphone branché par câble, lu par la coquille. */
+/** Par où le téléphone est lu : le Wi-Fi (`sansFil`) ou le câble. */
+export type DesktopPhoneChannel = 'sansFil' | 'cable';
+
+/** État du téléphone, par le Wi-Fi ou par le câble, lu par la coquille. */
 export type DesktopPhoneState =
   /**
-   * Un téléphone prêt à être lu ; `nom` est son modèle ; `ecriture` : vrai si la coquille sait aussi y écrire et y
-   * déposer (le câble), absent d'une coquille plus ancienne.
+   * Un téléphone prêt à être lu ; `nom` est son modèle ; `canal` : par où, absent d'une coquille plus ancienne (le
+   * câble) ; `ecriture` : vrai si ce canal sait aussi y écrire et y déposer en ce moment, absent d'une coquille plus
+   * ancienne ; `itineraires` : vrai si ce canal liste aussi `itineraires/`, absent d'une coquille qui ne le dit pas ;
+   * `enregistrement` : vrai si le téléphone tient un service de premier plan (rien n'y est alors écrit : `ecriture`
+   * est faux), absent d'une coquille ou d'un téléphone qui ne le disent pas.
    */
-  | { etat: 'pret'; nom: string; ecriture?: boolean }
+  | { etat: 'pret'; nom: string; canal?: DesktopPhoneChannel; ecriture?: boolean; itineraires?: boolean; enregistrement?: boolean }
   /** Rien de branché, ou rien de vu. */
   | { etat: 'absent' }
   /** Le téléphone attend que l'utilisateur accepte cet ordinateur. */
@@ -168,11 +174,92 @@ export interface DesktopCopiesChoice {
   dossier: string;
 }
 
+/**
+ * Ce que la coquille a lu du pare-feu de Windows : seul `bloque` s'affirme ; `inconnu` quand rien n'a pu être lu (sans
+ * relevé du pare-feu, avant le lot 250-5, l'essai de la coquille ne dit jamais `ouvert` avec certitude).
+ */
+export type DesktopFirewall = 'ouvert' | 'bloque' | 'inconnu';
+
+/** Fenêtre de liaison d'un téléphone, ouverte pour 2 minutes ou jusqu'à la liaison. */
+export interface DesktopWirelessPairing {
+  /** Adresse du PC sur le réseau, à taper sur le téléphone si celui-ci ne le trouve pas seul. */
+  adresse: string;
+  port: number;
+  /** Code de 6 chiffres. */
+  code: string;
+  /** Heure de fermeture (horloge du PC), en millisecondes depuis 1970. */
+  expireA: number;
+  /** Millisecondes avant la fermeture, au moment de la réponse. */
+  restantMs: number;
+}
+
+/** État du sans-fil du PC. */
+export interface DesktopWirelessState {
+  /** Choisi par l'utilisateur, retenu d'un lancement à l'autre. */
+  actif: boolean;
+  /** Vrai si le PC attend un téléphone sur au moins une adresse. */
+  ecoute: boolean;
+  port: number | null;
+  adresses: string[];
+  pareFeu: DesktopFirewall;
+  /** Le pare-feu bloque et l'autorisation de Tracker suffirait ; absent d'une coquille plus ancienne. */
+  pareFeuReparable?: boolean;
+  /** Pourquoi le PC n'écoute pas alors que le sans-fil est activé ; phrase de la coquille, en français. */
+  erreur: string | null;
+  appairage: DesktopWirelessPairing | null;
+  /** Codes faux de la dernière fenêtre de liaison, et l'adresse d'où venait le dernier. */
+  codesFaux?: { nombre: number; adresse: string } | null;
+  /** Téléphones reliés en ce moment. */
+  relies: { id: string; nom: string }[];
+}
+
+/**
+ * Pourquoi un téléphone relié est parti : il a fermé la liaison (`ferme`, Tracker a quitté son écran), il ne répondait
+ * plus (`silence`), il a été retiré (`retire`), le sans-fil a été éteint (`eteint`), ou la liaison a cassé (`coupure`).
+ */
+export type DesktopDepartureReason = 'ferme' | 'silence' | 'retire' | 'eteint' | 'coupure';
+
+/** Un téléphone relié au PC (par le code), et s'il l'est en ce moment. */
+export interface DesktopWirelessPhone {
+  id: string;
+  nom: string;
+  /** Heure de la première liaison, en millisecondes depuis 1970. */
+  ajouteLe: number;
+  /** Dernière fois vu ; `null` dans un registre écrit avant que chaque arrivée le pose. */
+  vuLe: number | null;
+  relie: boolean;
+  /**
+   * Heure du dernier départ pendant ce lancement du programme, en millisecondes depuis 1970 ; `null` s'il est relié ou
+   * n'est pas parti depuis le lancement.
+   */
+  partiLe?: number | null;
+  /** Raison de ce départ, `null` avec `partiLe`. */
+  raisonDepart?: DesktopDepartureReason | null;
+}
+
+/** Le sans-fil du PC : écoute, fenêtre de liaison, téléphones reliés. */
+export interface DesktopWirelessBridge {
+  etat(): Promise<BridgeAnswer<DesktopWirelessState>>;
+  /** Allume ou éteint ; rend l'état qui suit. */
+  activer(argument: { actif: boolean }): Promise<BridgeAnswer<DesktopWirelessState>>;
+  /** Refusée si le sans-fil est éteint ou sans réseau. */
+  ouvrirAppairage(): Promise<BridgeAnswer<DesktopWirelessPairing>>;
+  telephones(): Promise<BridgeAnswer<DesktopWirelessPhone[]>>;
+  /** Vrai si le téléphone était relié. */
+  retirer(argument: { id: string }): Promise<BridgeAnswer<boolean>>;
+  /** Le rappel reçoit l'avis de chaque arrivée ; rend la fonction qui se désabonne. */
+  surArrivee(rappel: (avis: unknown) => void): () => void;
+  /** Le rappel reçoit l'avis de chaque départ ; rend la fonction qui se désabonne. */
+  surDepart?(rappel: (avis: unknown) => void): () => void;
+}
+
 export interface DesktopBridge {
   version: string;
   memoire: DesktopMemoryBridge;
-  /** Le téléphone branché ; absent d'une coquille plus ancienne, qui ne le lit pas. */
+  /** Le téléphone, par le Wi-Fi ou par le câble ; absent d'une coquille plus ancienne, qui ne le lit pas. */
   telephone?: DesktopPhoneBridge;
+  /** Le sans-fil du PC (lot 250-2) ; absent d'une coquille plus ancienne. */
+  sansFil?: DesktopWirelessBridge;
   /**
    * Pose la tâche que la coquille attend avant de fermer sa fenêtre (écritures en attente), échec compris ; elle ferme
    * de toute façon après son propre plafond. Absent d'une coquille plus ancienne.

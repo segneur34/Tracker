@@ -5,6 +5,9 @@
 // Chrome sans fenêtre), rendu jamais ralenti, port de débogage accepté, aucun accès au réseau réel (les autres hôtes
 // sont refusés et journalisés), autorisations et fermetures journalisées sur la sortie, question de fermeture
 // répondue seule (`TRACKER_BANC_QUITTER=non` pour rester sur la page). Hors de ce mode, un port de débogage fait quitter.
+// Le mode d'essai et toutes les variables ci-dessous ne sont lus qu'hors emballage ou dans un programme qui porte le
+// marqueur `trackerEssai` de son package.json (`modeEssai.ts`, posé par `outils/bureau.mjs`) : le futur installeur
+// (lot 249) livrera un programme sans marqueur, qui les ignorera toutes.
 //
 // Fenêtre cachée et demande de fermeture de Windows : après un rechargement de la page, Chromium ajoute au processus
 // une seconde fenêtre cachée sans titre, et la demande de fermeture (`taskkill` sans `/F`) part vers elle et non vers
@@ -22,6 +25,8 @@
 //   TRACKER_BANC_TELEPHONE_ENREGISTREMENT, TRACKER_BANC_RACINE_TELEPHONE :
 //                          en mode d'essai seulement, voir `telephone.ts` ; sans dossier local ni racine d'essai, le
 //                          mode d'essai ne lance jamais le vrai adb
+//   TRACKER_BANC_SANSFIL_ACTIF, _PORT, _SONDE, _FENETRE_MS, _PROFIL : en mode d'essai seulement, voir `sansFil.ts` ;
+//                          le serveur sans fil d'essai n'écoute que sur 127.0.0.1
 //
 // Le journal daté (`journal.ts`) : `journal.txt` dans le profil, toujours écrit, mode d'essai ou non ; il reçoit tout ce
 // que la coquille journalise (états lus du téléphone qui changent, refus) et les étapes que la page y note par le canal
@@ -30,10 +35,12 @@
 //
 // Le dossier mémoire (un vrai dossier du disque) est lu et écrit ici, la page y passant par les canaux `memoire:*`
 // du pont (`preload.ts`, `memoire.ts`) ; seule la page de la fenêtre principale y a accès (`expediteurAdmis`).
-// Le dossier `Documents/Tracker` du téléphone branché est lu, écrit et mis de côté ici aussi (jamais effacé), par les
-// canaux `telephone:*` (`telephone.ts`, et `adb.ts` pour le débogage USB), servis de la même façon.
+// Le dossier `Documents/Tracker` du téléphone est lu, écrit et mis de côté ici aussi (jamais effacé), par les canaux
+// `telephone:*` (`telephone.ts`), servis de la même façon : par le Wi-Fi si un téléphone y est relié (`sansFil.ts`,
+// réglé par les canaux `sansfil:*`), sinon par le câble (`adb.ts`, le débogage USB). Les secrets du sans-fil restent
+// dans le profil (`sansfil/`), jamais dans la mémoire.
 
-import { BrowserWindow, Menu, app, dialog, ipcMain, net, protocol, screen, session, shell } from 'electron'
+import { BrowserWindow, Menu, app, dialog, ipcMain, net, protocol, safeStorage, screen, session, shell } from 'electron'
 import type { OpenDialogOptions, Rectangle, WebContents } from 'electron'
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -50,11 +57,28 @@ import { creerJournal, journaliseur, lireNote, suivreEtats } from './journal'
 import { DOSSIER_COPIES, choixCopiesDepuisEnvironnement, gestionnairesCopies, reglageCopies } from './copieSecurite'
 import { ErreurDisque } from './disque'
 import { DOSSIER_LECTURES, dossierLocal, gestionnairesTelephone, telephoneDepuisEnvironnement, viderLectures } from './telephone'
+import type { PaquetDeLaCoquille } from './modeEssai'
+import { environnementDeLaCoquille, essaiPermis } from './modeEssai'
+import type { Chiffreur } from './sansFil'
+import { AVIS_ARRIVEE, AVIS_DEPART, DOSSIER_SANS_FIL, ServeurSansFil, dossierSansFilPuisCable, essaiSansFilDepuisEnvironnement, gestionnairesSansFil, stockageDossier } from './sansFil'
 
-const BANC = process.env.TRACKER_BANC === '1'
-const QUITTER_EN_ESSAI = (process.env.TRACKER_BANC_QUITTER ?? 'oui') !== 'non'
-const MONTRER_EN_ESSAI = ['1', 'transparente'].includes(process.env.TRACKER_BANC_MONTRER ?? '')
-const TRANSPARENTE_EN_ESSAI = process.env.TRACKER_BANC_MONTRER === 'transparente'
+/** Le package.json de la coquille, écrit par l'emballage : version affichée et marqueur du mode d'essai. */
+function lirePaquet(): PaquetDeLaCoquille | null {
+  try {
+    return JSON.parse(readFileSync(path.join(__dirname, 'package.json'), 'utf8')) as PaquetDeLaCoquille
+  } catch {
+    return null
+  }
+}
+const PAQUET = lirePaquet()
+
+/** Variables d'environnement lues par la coquille : sans aucune `TRACKER_*` dans un programme sans marqueur (`modeEssai.ts`). */
+const ENV = environnementDeLaCoquille(process.env, essaiPermis({ emballe: app.isPackaged, paquet: PAQUET }))
+
+const BANC = ENV.TRACKER_BANC === '1'
+const QUITTER_EN_ESSAI = (ENV.TRACKER_BANC_QUITTER ?? 'oui') !== 'non'
+const MONTRER_EN_ESSAI = ['1', 'transparente'].includes(ENV.TRACKER_BANC_MONTRER ?? '')
+const TRANSPARENTE_EN_ESSAI = ENV.TRACKER_BANC_MONTRER === 'transparente'
 
 /** Fond de la fenêtre avant le premier dessin de la page : celui du thème clair (`--bg`), pour éviter un éclair d'une autre couleur. */
 const FOND = '#eaeff3'
@@ -98,22 +122,14 @@ const DEBOGAGE_REFUSE = !BANC && DEBOGAGE.some((s) => app.commandLine.hasSwitch(
 
 // ---------- version et profil ----------
 /** Version de l'application telle qu'elle s'affiche (`1.0.09`), écrite par l'emballage dans le package.json de la coquille. */
-function versionAffichee(): string {
-  try {
-    const paquet = JSON.parse(readFileSync(path.join(__dirname, 'package.json'), 'utf8')) as { trackerVersion?: string }
-    return paquet.trackerVersion ?? app.getVersion()
-  } catch {
-    return app.getVersion()
-  }
-}
-const VERSION = versionAffichee()
+const VERSION = PAQUET?.trackerVersion ?? app.getVersion()
 
 app.setName('Tracker')
-if (process.env.TRACKER_PROFIL) app.setPath('userData', path.resolve(process.env.TRACKER_PROFIL))
+if (ENV.TRACKER_PROFIL) app.setPath('userData', path.resolve(ENV.TRACKER_PROFIL))
 
 /** Dossier de l'application à servir : à côté du programme une fois emballé, `dist/` du dépôt sinon. */
 const DIST = path.resolve(
-  process.env.TRACKER_DIST ?? (app.isPackaged ? path.join(process.resourcesPath, 'dist') : path.join(__dirname, '..', '..', 'dist')),
+  ENV.TRACKER_DIST ?? (app.isPackaged ? path.join(process.resourcesPath, 'dist') : path.join(__dirname, '..', '..', 'dist')),
 )
 
 // ---------- service des fichiers ----------
@@ -406,23 +422,58 @@ async function ouvrirDossier(chemin: string): Promise<void> {
   if (erreur) throw new ErreurDisque('UNKNOWN', erreur)
 }
 
+/** Chiffrement du système (DPAPI sous Windows) pour la clé du certificat du sans-fil. */
+const chiffreurSysteme: Chiffreur = {
+  disponible: () => safeStorage.isAsyncEncryptionAvailable(),
+  chiffrer: (texte) => safeStorage.encryptStringAsync(texte),
+  dechiffrer: async (octets) => (await safeStorage.decryptStringAsync(Buffer.from(octets))).result,
+}
+
+/** Envoie un avis à la page de la fenêtre principale, si elle est ouverte. */
+function avertirPage(canal: string, avis: unknown): void {
+  const fenetre = fenetrePrincipale
+  if (fenetre && !fenetre.isDestroyed()) fenetre.webContents.send(canal, avis)
+}
+
 /**
- * Le téléphone : en mode d'essai, le dossier local des variables d'essai, ou le vrai téléphone sur une racine d'essai
- * seulement (`telephoneDepuisEnvironnement`) ; sinon le débogage USB, par l'adb trouvé sur le poste, sur
- * `Documents/Tracker` et sa corbeille `Documents/Tracker-corbeille`.
+ * Le serveur sans fil, secrets dans le profil (ou le dossier d'essai), jamais dans la mémoire. Il ne se met à l'écoute
+ * que si l'utilisateur l'a activé ; l'arrivée et le départ d'un téléphone sont annoncés à la page (`AVIS_ARRIVEE`,
+ * `AVIS_DEPART`). Le pare-feu de Windows n'est ni lu ni réglé avant le lot 250-5.
  */
-function creerTelephone(profil: string): DossierDistant {
-  const choix = telephoneDepuisEnvironnement(process.env, dossierAdbConseille(profil), journal)
-  const dossier = choix.canal === 'local'
+function creerSansFil(profil: string): ServeurSansFil {
+  const essai = essaiSansFilDepuisEnvironnement(ENV, journal)
+  const { dossier, actif, ...reglagesEssai } = essai ?? { dossier: null, actif: false }
+  const serveur = new ServeurSansFil({
+    stockage: stockageDossier(dossier ?? path.join(profil, DOSSIER_SANS_FIL)),
+    chiffreur: chiffreurSysteme,
+    journal,
+    surArrivee: (avis) => avertirPage(AVIS_ARRIVEE, avis),
+    surDepart: (avis) => avertirPage(AVIS_DEPART, avis),
+    ...reglagesEssai,
+  })
+  // Activé dès le lancement (mode d'essai) : comme un sans-fil déjà allumé, sans demande d'autorisation.
+  void (actif ? serveur.activer(true, false) : serveur.demarrer()).catch((e: unknown) => journal(`sans-fil : ${e instanceof Error ? e.message : String(e)}`))
+  app.on('will-quit', () => void serveur.arreter())
+  return serveur
+}
+
+/**
+ * Le téléphone : par le Wi-Fi s'il y est relié (`dossierSansFilPuisCable`), sinon par le câble. Le câble, en mode
+ * d'essai : le dossier local des variables d'essai, ou le vrai téléphone sur une racine d'essai seulement
+ * (`telephoneDepuisEnvironnement`) ; sinon le débogage USB, par l'adb trouvé sur le poste, sur `Documents/Tracker`.
+ */
+function creerTelephone(profil: string, sansFil: ServeurSansFil): DossierDistant {
+  const choix = telephoneDepuisEnvironnement(ENV, dossierAdbConseille(profil), journal)
+  const cable = choix.canal === 'local'
     ? dossierLocal(choix.stockage, choix)
-    : dossierAdb({ env: process.env, profil, programme: path.dirname(process.execPath), nomRacine: choix.nomRacine, journal })
+    : dossierAdb({ env: ENV, profil, programme: path.dirname(process.execPath), nomRacine: choix.nomRacine, journal })
   // Chaque changement de l'état lu par la page va au journal daté (pas à la sortie d'essai, que le banc relève).
-  return suivreEtats(dossier, journalSeul.noter)
+  return suivreEtats(dossierSansFilPuisCable(sansFil.dossierSansFil(), cable), journalSeul.noter)
 }
 
 function brancherPont(): void {
   const profil = app.getPath('userData')
-  const optionsMemoire = optionsDepuisEnvironnement(process.env, { profil, documents: dossierWindows('documents'), maison: dossierWindows('home') }, choisirParFenetre, journal)
+  const optionsMemoire = optionsDepuisEnvironnement(ENV, { profil, documents: dossierWindows('documents'), maison: dossierWindows('home') }, choisirParFenetre, journal)
   const memoire = creerMemoire(optionsMemoire)
   // Les lectures et les écritures du téléphone passent par un dossier du profil, vidé au démarrage de ce qu'une coupure
   // y aurait laissé.
@@ -435,17 +486,19 @@ function brancherPont(): void {
   // Copies de sécurité de la première synchronisation d'un téléphone : le dossier choisi par l'utilisateur, retenu dans
   // le profil, sinon sous Documents (celui d'essai en mode d'essai).
   const copies = reglageCopies({ profil, defaut: path.join(optionsMemoire.documents, DOSSIER_COPIES), memoire: memoireRetenue })
+  const sansFil = creerSansFil(profil)
   brancherCanaux(
     ipcMain,
     (evenement) => expediteurAdmis(evenement, fenetrePrincipale?.webContents ?? null),
     {
       ...gestionnairesMemoire(memoire),
-      ...gestionnairesTelephone(creerTelephone(profil), lectures, { memoire: memoireRetenue, copies: copies.dossier }),
+      ...gestionnairesTelephone(creerTelephone(profil, sansFil), lectures, { memoire: memoireRetenue, copies: copies.dossier }),
       ...gestionnairesCopies({
         reglage: copies,
-        choisirDossier: choixCopiesDepuisEnvironnement(process.env, choisirParFenetre, journal),
+        choisirDossier: choixCopiesDepuisEnvironnement(ENV, choisirParFenetre, journal),
         ouvrirDossier,
       }),
+      ...gestionnairesSansFil(sansFil),
       // Une étape de la page (attente, départ, issue d'une synchronisation), au journal daté seulement.
       'coquille:noter': async (argument) => {
         const note = lireNote(argument)

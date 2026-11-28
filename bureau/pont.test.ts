@@ -10,6 +10,7 @@ import { brancherCanaux, enReponse, expediteurAdmis, reussite, uneALaFois } from
 import { ErreurDisque } from './disque'
 import { CANAUX_TELEPHONE, dossierLocal, gestionnairesTelephone } from './telephone'
 import { CANAUX_COPIES, TITRE_CHOIX_COPIES, gestionnairesCopies, reglageCopies } from './copieSecurite'
+import { AVIS_ARRIVEE, AVIS_DEPART, CANAUX_SANS_FIL, ServeurSansFil, gestionnairesSansFil } from './sansFil'
 
 const page = { nom: 'contenu de la fenêtre principale' }
 const tete = { url: `${ORIGINE}/sessions`, parent: null }
@@ -138,6 +139,29 @@ describe('preload', () => {
     expect(source).toMatch(/surFermeture: \(rappel/)
     expect(source).not.toMatch(/exposeInMainWorld\([^)]*ipcRenderer/)
     expect(source).not.toMatch(/from '\.\//)
+  })
+
+  it('nomme les canaux du sans-fil comme ses gestionnaires, et ses deux avis (lot 250-2)', () => {
+    const serveur = new ServeurSansFil({
+      stockage: { lire: async () => null, ecrire: async () => undefined },
+      chiffreur: { disponible: async () => false, chiffrer: async () => new Uint8Array(0), dechiffrer: async () => '' },
+    })
+    expect(Object.keys(gestionnairesSansFil(serveur))).toEqual(CANAUX_SANS_FIL.map((nom) => `sansfil:${nom}`))
+    const source = readFileSync(path.join(__dirname, 'preload.ts'), 'utf8')
+    const avis = [AVIS_ARRIVEE, AVIS_DEPART]
+    const sansFil = [...source.matchAll(/'sansfil:([A-Za-z]+)'/g)].map((m) => m[1]).filter((nom) => !avis.includes(`sansfil:${nom}`))
+    expect(sansFil).toEqual([...CANAUX_SANS_FIL])
+    for (const nom of CANAUX_SANS_FIL) expect(source).toMatch(new RegExp(`\\b${nom}: (sans|avec)\\('sansfil:${nom}'\\)`))
+    expect(source).toMatch(/^\s+sansFil,$/m)
+    for (const canal of avis) {
+      expect(source).toContain(`ipcRenderer.on('${canal}', ecouteur)`)
+      expect(source).toContain(`ipcRenderer.removeListener('${canal}', ecouteur)`)
+    }
+    expect(source).toMatch(/surArrivee: \(rappel/)
+    expect(source).toMatch(/surDepart: \(rappel/)
+    // L'autorisation du pare-feu vient au lot 250-5 ; aucun canal du sans-fil n'efface quoi que ce soit.
+    expect(CANAUX_SANS_FIL.filter((nom) => /autoris|effac|suppr/i.test(nom))).toEqual([])
+    expect(readFileSync(path.join(__dirname, 'main.ts'), 'utf8')).toContain('...gestionnairesSansFil(sansFil)')
   })
 })
 

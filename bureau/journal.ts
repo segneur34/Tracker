@@ -124,13 +124,15 @@ export function lireNote(argument: unknown): string | null {
 }
 
 /**
- * L'état du téléphone en quelques mots, sans son nom : `prêt (écriture)`, `prêt (lecture seule)`, `prêt`, `absent`,
- * `horsLigne`…
+ * L'état du téléphone en quelques mots, sans son nom : `prêt (sansFil, écriture)`, `prêt (câble, lecture seule,
+ * enregistrement)`, `prêt (écriture)`, `prêt`, `absent`, `horsLigne`…
  */
 export function resumeEtat(e: EtatTelephone): string {
   if (e.etat !== 'pret') return e.etat
-  if (e.ecriture === undefined) return 'prêt'
-  return e.ecriture ? 'prêt (écriture)' : 'prêt (lecture seule)'
+  const ecriture = e.ecriture === undefined ? undefined : e.ecriture ? 'écriture' : 'lecture seule'
+  const details = [e.canal === 'cable' ? 'câble' : e.canal, ecriture, e.enregistrement ? 'enregistrement' : undefined]
+  const dits = details.filter((d): d is string => d !== undefined)
+  return dits.length > 0 ? `prêt (${dits.join(', ')})` : 'prêt'
 }
 
 /**

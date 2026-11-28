@@ -158,6 +158,8 @@ describe('états du téléphone', () => {
   it('résume un état sans le nom du téléphone', () => {
     expect(resumeEtat({ etat: 'pret', nom: 'Pixel', ecriture: true })).toBe('prêt (écriture)')
     expect(resumeEtat({ etat: 'pret', nom: 'Pixel', ecriture: false })).toBe('prêt (lecture seule)')
+    expect(resumeEtat({ etat: 'pret', nom: 'Pixel', canal: 'sansFil', ecriture: true, enregistrement: false })).toBe('prêt (sansFil, écriture)')
+    expect(resumeEtat({ etat: 'pret', nom: 'Pixel', canal: 'cable', ecriture: false, enregistrement: true })).toBe('prêt (câble, lecture seule, enregistrement)')
     expect(resumeEtat({ etat: 'pret', nom: 'Pixel' })).toBe('prêt')
     expect(resumeEtat({ etat: 'adbIntrouvable', dossier: 'C:\\outils' })).toBe('adbIntrouvable')
   })

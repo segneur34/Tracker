@@ -6,7 +6,9 @@
 // par Node : c'est lui qui prouve où la mémoire est rangée. Sept cas :
 //  a. profil vide : la carte propose un dossier (rien n'existe sur le disque), « Utiliser ce dossier », import d'un GPX ;
 //     le disque porte le marqueur, le LISEZMOI, le fichier de réglages, le GPX et sa fiche, aucun temporaire, et le
-//     profil retient le dossier ; un second lancement sur le même profil montre la même liste ;
+//     profil retient le dossier ; un second lancement sur le même profil montre la même liste. Le sans-fil y est allumé
+//     dès ce premier lancement (lot 250-2, `TRACKER_BANC_SANSFIL_ACTIF`) : il écoute sur 127.0.0.1, ses secrets sont
+//     dans le profil (`sansfil/`, clé chiffrée par le système) et aucun n'est dans le dossier mémoire ;
 //  b. programme fermé, dossier renommé : la carte dit « introuvable » et rien n'est recréé ; nom remis, « Réessayer » ;
 //  c. une mémoire façon téléphone (un GPX sans fiche) désignée par « Choisir un autre dossier » : sa fiche est créée ;
 //  d. un temporaire de remplacement et un temporaire d'écriture neuve laissés par un arrêt brutal : réparés ;
@@ -157,7 +159,7 @@ try {
   const A = { profil: dossier('a-profil'), documents: dossier('a-documents') };
   const propose = join(A.documents, 'Tracker');
   let sessionsLancement1 = '';
-  await avecProgramme(A.profil, { TRACKER_DOCUMENTS: A.documents }, async (b) => {
+  await avecProgramme(A.profil, { TRACKER_DOCUMENTS: A.documents, TRACKER_BANC_SANSFIL_ACTIF: '1' }, async (b, p) => {
     await b.go('/', 5000);
     const t = await attendre(b, /Dossier proposé/, 'carte');
     check('la carte dit « Aucun dossier mémoire choisi. »', t.includes('Aucun dossier mémoire choisi.'), ligne(t, /mémoire/i));
@@ -179,6 +181,9 @@ try {
     await ecrituresFinies(b, propose, 1500, 'réécriture différée de la fiche');
     await b.settle({ max: 2000 });
     sessionsLancement1 = await pageSessions(b);
+    const ecoute = /sans-fil à l'écoute : 127\.0\.0\.1, port \d+/;
+    await b.waitFor(() => p.journal.some((l) => ecoute.test(l)), { timeout: 5000, label: 'sans-fil à l\'écoute' }).catch(() => undefined);
+    check('le sans-fil d\'essai écoute sur 127.0.0.1 seulement (lot 250-2)', p.journal.some((l) => ecoute.test(l)), p.journal.filter((l) => /sans-fil/.test(l)).join(' | '));
   });
   const arbreA = arbre(propose) ?? [];
   console.log(`disque (${propose}) :\n  ${arbreA.join('\n  ')}`);
@@ -194,6 +199,13 @@ try {
   check('coquille.json du profil porte le chemin du dossier', Boolean(coquille) && JSON.stringify(coquille).toLowerCase().includes(propose.toLowerCase().replace(/\\/g, '\\\\')), JSON.stringify(coquille));
   check('coquille.json n\'est pas dans le dossier mémoire', !arbreA.includes('coquille.json'));
   check('le profil ne porte aucun temporaire de coquille', temporaires(A.profil).length === 0);
+  // Les secrets du sans-fil restent dans le profil, la clé chiffrée par le système ; aucun dans la mémoire (lot 250-2).
+  const secrets = join(A.profil, 'sansfil');
+  check('sansfil/ du profil porte reglages.json (actif), certificat.pem et cle.bin',
+    ['reglages.json', 'certificat.pem', 'cle.bin'].every((n) => existsSync(join(secrets, n))) && /"actif": true/.test(readFileSync(join(secrets, 'reglages.json'), 'utf8')),
+    JSON.stringify(arbre(secrets)));
+  check('la clé du sans-fil n\'est pas en clair', existsSync(join(secrets, 'cle.bin')) && !readFileSync(join(secrets, 'cle.bin'), 'latin1').includes('PRIVATE KEY'));
+  check('aucun secret du sans-fil dans le dossier mémoire', !arbreA.some((c) => /(^|\/)(sansfil\/|reglages\.json$|telephones\.json$|certificat\.pem$|cle\.bin$)/.test(c)), arbreA.join(','));
 
   console.log('-- second lancement sur le même profil (sans variable de mémoire)');
   await avecProgramme(A.profil, { TRACKER_DOCUMENTS: A.documents }, async (b) => {
