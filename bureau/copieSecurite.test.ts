@@ -2,7 +2,9 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { COPIE_ORDINATEUR, COPIE_TELEPHONE, copieSecurite, copieValable, nomCopie } from './copieSecurite'
+import {
+  COPIE_ORDINATEUR, COPIE_TELEPHONE, FICHIER_COPIES, choixCopiesDepuisEnvironnement, copieSecurite, copieValable, nomCopie, reglageCopies,
+} from './copieSecurite'
 import type { Reponse } from './pont'
 import { dossierLocal, gestionnairesTelephone, type DossierDistant } from './telephone'
 
@@ -120,5 +122,64 @@ describe('copie de sécurité', () => {
     expect(await canal({ memoire: async () => memoire })).toMatchObject({ ok: false })
     const fait = await canal({ memoire: async () => memoire, copies: async () => copies })
     expect(fait.ok && path.dirname(fait.valeur)).toBe(copies)
+  })
+})
+
+describe('dossier des copies retenu (lot 242-3)', () => {
+  const profil = () => path.join(tmp, 'profil')
+
+  it('sans choix, le dossier par défaut ; un dossier choisi est retenu dans le profil et relu par un autre lancement', async () => {
+    const reglage = reglageCopies({ profil: profil(), defaut: copies, memoire: async () => memoire })
+    expect(await reglage.dossier()).toBe(copies)
+    const choisi = path.join(tmp, 'D', 'Sauvegardes')
+    expect(await reglage.retenir(choisi)).toEqual({ issue: 'choisi', dossier: choisi })
+    expect(JSON.parse(await readFile(path.join(profil(), FICHIER_COPIES), 'utf8'))).toEqual({ dossier: choisi })
+    expect(await readdir(profil())).toEqual([FICHIER_COPIES])
+    expect(await reglageCopies({ profil: profil(), defaut: copies }).dossier()).toBe(choisi)
+    // La copie suivante va dans le dossier choisi.
+    const dossier = await copieSecurite({ memoire, telephone: dossierLocal(stockage), copies: await reglage.dossier(), maintenant: MAINTENANT })
+    expect(path.dirname(dossier)).toBe(choisi)
+  })
+
+  it('refuse un dossier dans la mémoire, ou qui la contient, sans rien retenir', async () => {
+    const reglage = reglageCopies({ profil: profil(), defaut: copies, memoire: async () => memoire })
+    for (const chemin of [memoire, path.join(memoire, 'copies'), path.join(memoire, '..x'), path.join(memoire, '..'), path.join(memoire.toUpperCase(), 'x')]) {
+      expect(await reglage.retenir(chemin), chemin).toEqual({ issue: 'memoire', dossier: copies })
+    }
+    await expect(readdir(profil())).rejects.toThrow()
+    expect(await reglage.dossier()).toBe(copies)
+  })
+
+  it('un réglage illisible ou un chemin relatif laissent le dossier par défaut', async () => {
+    await mkdir(profil(), { recursive: true })
+    for (const texte of ['pas du json', '{"dossier":"relatif\\copies"}', '{"dossier":3}', '{}']) {
+      await writeFile(path.join(profil(), FICHIER_COPIES), texte)
+      expect(await reglageCopies({ profil: profil(), defaut: copies }).dossier(), texte).toBe(copies)
+    }
+  })
+
+  it('n’ouvre qu’un dossier existant sous un dossier des copies de ce lancement', async () => {
+    const reglage = reglageCopies({ profil: profil(), defaut: copies, memoire: async () => memoire })
+    const premiere = await copieSecurite({ memoire, telephone: dossierLocal(stockage), copies, maintenant: MAINTENANT })
+    const choisi = path.join(tmp, 'Sauvegardes')
+    await reglage.retenir(choisi)
+    // Une copie faite avant le changement de dossier s'ouvre encore.
+    expect(await reglage.ouvrable(premiere)).toBe(true)
+    expect(await reglage.ouvrable(copies)).toBe(true)
+    expect(await reglage.ouvrable(path.join(premiere, COPIE_ORDINATEUR))).toBe(true)
+    // Dossier choisi pas encore créé, mémoire, parent, chemin relatif ou mal formé : refusés.
+    for (const chemin of [choisi, memoire, tmp, path.join(copies, '..', 'Tracker'), 'Tracker-copies', 3, null]) {
+      expect(await reglage.ouvrable(chemin), String(chemin)).toBe(false)
+    }
+  })
+
+  it('mode d’essai : jamais de fenêtre, la réponse vient de TRACKER_BANC_COPIES', async () => {
+    const fenetre = async () => 'fenêtre'
+    expect(choixCopiesDepuisEnvironnement({}, fenetre)).toBe(fenetre)
+    const journal: string[] = []
+    const essai = choixCopiesDepuisEnvironnement({ TRACKER_BANC: '1', TRACKER_BANC_COPIES: path.join(tmp, 'essai') }, fenetre, (m) => journal.push(m))
+    expect(await essai({ titre: 'x', depart: copies })).toBe(path.join(tmp, 'essai'))
+    expect(await choixCopiesDepuisEnvironnement({ TRACKER_BANC: '1' }, fenetre)({ titre: 'x', depart: copies })).toBeNull()
+    expect(journal).toHaveLength(1)
   })
 })

@@ -43,6 +43,9 @@ const memoire = Object.freeze({
  * `ecrireOctets({ chemin, octets })` dans la liste fermée de la coquille, `listerCorbeille({ dossier: 'corbeille' })`
  * (les dépôts de la corbeille de sa mémoire, seule valeur admise), `mettreDeCote({ chemin, vers })` dans un dépôt de
  * cette corbeille, et `copieSecurite()` des deux dossiers avant la première synchronisation. Rien n'y efface un fichier.
+ * Puis le dossier des copies (noms gardés égaux à ceux de `copieSecurite.ts`) : `dossierCopies()`,
+ * `choisirDossierCopies({ titre })`, qui ouvre la fenêtre de choix de Windows et rend `{ issue, dossier }`, et
+ * `ouvrirCopie({ chemin })`, borné aux dossiers des copies.
  */
 const telephone = Object.freeze({
   etat: sans('telephone:etat'),
@@ -54,6 +57,9 @@ const telephone = Object.freeze({
   mettreDeCote: avec('telephone:mettreDeCote'),
   copieSecurite: sans('telephone:copieSecurite'),
   copieExiste: avec('telephone:copieExiste'),
+  dossierCopies: sans('telephone:dossierCopies'),
+  choisirDossierCopies: avec('telephone:choisirDossierCopies'),
+  ouvrirCopie: avec('telephone:ouvrirCopie'),
 })
 
 /**

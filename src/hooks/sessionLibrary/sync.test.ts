@@ -279,6 +279,17 @@ describe('exécutant de la synchronisation', () => {
     expect(describeSync(outcome).notes.some((n) => n.text.includes("La version de l'ordinateur a été gardée sur les deux."))).toBe(true);
   });
 
+  it('même champ changé des deux côtés, le téléphone en dernier : sa version passe aux deux, et c’est dit (lot 242-3)', async () => {
+    const pair = await syncedPair(3);
+    editSyncRecord(pair.computer, fileOf(1), (r) => ({ ...r, name: 'Ordinateur', editedAt: { name: NOW - 60_000 } }));
+    editSyncRecord(pair.phone, fileOf(1), (r) => ({ ...r, name: 'Téléphone', editedAt: { name: NOW - 30_000 } }));
+    const outcome = await run(pair);
+    expect(outcome.complete).toBe(true);
+    expect(outcome.done.find((i) => i.startMs === at(1))?.conflicts).toEqual(['name']);
+    for (const folder of [pair.computer, pair.phone]) expect(readSyncRecord(folder, fileOf(1))?.name).toBe('Téléphone');
+    expect(describeSync(outcome).notes.some((n) => n.text.includes('La version du téléphone a été gardée sur les deux.'))).toBe(true);
+  });
+
   it('supprimée sur l’ordinateur avant toute synchronisation : laissée sur le téléphone, retenue par la base, jamais ramenée', async () => {
     const pair = pairOf();
     for (let k = 0; k < 5; k++) putBoth(pair, k);
@@ -1903,6 +1914,32 @@ describe('le téléphone se met à jour seul (lot 242-2)', () => {
     expect(outcome.phoneChanged).toBe(true);
     expect(readMarkerSync(pair.phone.text('tracker.json'))).toBe(NOW + 2000);
     expect(readMarkerId(pair.phone.text('tracker.json'))).toBe(id);
+  });
+
+  it('arrêtée par une panne de l’ordinateur après un fichier d’à côté écrit sur le téléphone : le marqueur est posé', async () => {
+    let seen = false;
+    for (let n = 0; n < 60 && !seen; n++) {
+      const pair = await syncedPair(1);
+      pair.computer.put('fc-repos.json', restingHrFileText([resting(3)]));
+      pair.computer.cutAfter(n);
+      const outcome = await run(pair, { now: () => NOW + 3000 });
+      pair.computer.cutAfter(null);
+      if (outcome.error === null || !outcome.extras.done.some((op) => op.to === 'phone')) continue;
+      seen = true;
+      expect(outcome.phoneChanged).toBe(true);
+      expect(readMarkerSync(pair.phone.text('tracker.json'))).toBe(NOW + 3000);
+    }
+    expect(seen).toBe(true);
+  });
+
+  it('une passe sans écriture, après une passe coupée qui avait écrit sur le téléphone, pose le marqueur', async () => {
+    const pair = await syncedPair(1);
+    const before = readMarkerSync(pair.phone.text('tracker.json'));
+    expect((await run(pair, { now: () => NOW + 1000 })).phoneChanged).toBe(false);
+    expect(readMarkerSync(pair.phone.text('tracker.json'))).toBe(before);
+    const outcome = await run(pair, { now: () => NOW + 2000, phoneChangedBefore: true });
+    expect(outcome.phoneChanged).toBe(true);
+    expect(readMarkerSync(pair.phone.text('tracker.json'))).toBe(NOW + 2000);
   });
 
   it('un passage à blanc ou un téléphone qui enregistre ne touchent pas au marqueur', async () => {

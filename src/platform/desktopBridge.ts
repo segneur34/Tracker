@@ -145,11 +145,27 @@ export interface DesktopPhoneBridge {
   mettreDeCote?(argument: { chemin: string; vers: string }): Promise<BridgeAnswer<null>>;
   /**
    * Copie de sécurité des deux dossiers (la mémoire retenue de l'ordinateur et ce que liste le téléphone) dans un
-   * dossier neuf de `<Documents>Tracker-copies`, avant la première synchronisation d'un téléphone ; rend son chemin.
+   * dossier neuf du dossier des copies (`<Documents>Tracker-copies` sans choix), avant la première synchronisation
+   * d'un téléphone ; rend son chemin.
    */
   copieSecurite?(): Promise<BridgeAnswer<string>>;
   /** Vrai si ce chemin est une copie de sécurité encore là, sous le dossier des copies, et non vide. */
   copieExiste?(argument: { chemin: string }): Promise<BridgeAnswer<boolean>>;
+  /** Le dossier des copies de sécurité, chemin absolu (lot 242-3) ; absent d'une coquille plus ancienne. */
+  dossierCopies?(): Promise<BridgeAnswer<string>>;
+  /**
+   * Ouvre la fenêtre de choix d'un dossier de Windows (`titre`) ; la coquille retient le dossier choisi, sauf s'il est
+   * dans la mémoire ou la contient. Rend l'issue et le dossier des copies après le choix.
+   */
+  choisirDossierCopies?(argument?: { titre?: string }): Promise<BridgeAnswer<DesktopCopiesChoice>>;
+  /** Ouvre dans l'explorateur le dossier des copies ou l'une de ses copies ; tout autre chemin est refusé. */
+  ouvrirCopie?(argument: { chemin: string }): Promise<BridgeAnswer<null>>;
+}
+
+/** Issue du choix du dossier des copies, telle que la coquille la rend (`ChoixCopies` de `bureau/copieSecurite.ts`). */
+export interface DesktopCopiesChoice {
+  issue: 'choisi' | 'annule' | 'memoire';
+  dossier: string;
 }
 
 export interface DesktopBridge {

@@ -5,6 +5,7 @@ import {
   SETTINGS_FORMAT,
   SETTINGS_VERSION,
   adoptedValues,
+  answeredWithSeen,
   buildSettingsFile,
   checkedValues,
   chooseSettings,
@@ -12,17 +13,21 @@ import {
   deviceFileName,
   freeDeviceName,
   importedSettingsFileName,
+  isWritableSettingsFile,
   newestSettingsEntry,
   ownSettingsEntry,
   parseSettingsFile,
   serializeSettingsFile,
   settingsActivityCount,
   settingsEntryKey,
+  settingsDiffer,
   settingsEntryName,
   settingsFileInfo,
+  settingsFingerprint,
   settingsSignature,
+  settingsToOffer,
   sortedSettingsFiles,
-  unseenSettingsEntries,
+  withAnsweredSettings,
   type SettingsEntry,
 } from './settingsFile';
 
@@ -70,11 +75,27 @@ describe('parseSettingsFile', () => {
 });
 
 describe('buildSettingsFile', () => {
-  it('garde les clés et la version d\'un fichier écrit par une version plus récente', () => {
-    const previous = { format: SETTINGS_FORMAT, version: SETTINGS_VERSION + 1, savedAt: 1, device: null, values: { 'tracker.futur': 1 } } as const;
+  it('garde les clés inconnues du fichier précédent, et écrit toujours la version de cette application (lot 242-3)', () => {
+    const previous = { format: SETTINGS_FORMAT, version: SETTINGS_VERSION, savedAt: 1, device: null, values: { 'tracker.futur': 1 } } as const;
     const file = buildSettingsFile(values, 2, previous);
     expect(file.values).toEqual({ 'tracker.futur': 1, ...values });
-    expect(file.version).toBe(SETTINGS_VERSION + 1);
+    expect(file.version).toBe(SETTINGS_VERSION);
+  });
+
+  it('aucune version écrite ne dépasse la constante, quel que soit le fichier précédent', () => {
+    for (const version of [1, SETTINGS_VERSION, SETTINGS_VERSION + 1, 99]) {
+      const previous = { format: SETTINGS_FORMAT, version, savedAt: 1, device: null, values: {} } as const;
+      expect(buildSettingsFile(values, 2, previous).version).toBe(SETTINGS_VERSION);
+    }
+    expect(buildSettingsFile(values, 2).version).toBe(SETTINGS_VERSION);
+  });
+
+  it('un fichier d’une version plus récente se lit, mais n’est pas réinscriptible', () => {
+    const future = parseSettingsFile(JSON.stringify({ format: SETTINGS_FORMAT, version: SETTINGS_VERSION + 5, savedAt: 1, values: { 'tracker.futur': { x: 1 } } }));
+    expect(future?.values['tracker.futur']).toEqual({ x: 1 });
+    expect(isWritableSettingsFile(future!)).toBe(false);
+    expect(isWritableSettingsFile(buildSettingsFile(values, 1))).toBe(true);
+    expect(isWritableSettingsFile({ version: 1 })).toBe(true);
   });
 });
 
@@ -193,18 +214,65 @@ describe('appareils et noms de fichier', () => {
     expect(settingsEntryKey(friend)).not.toBe(settingsEntryKey(pc));
   });
 
-  it("propose les fichiers des autres appareils jamais vus, le plus récent en tête", () => {
-    const seen = new Set([settingsEntryKey(pc)]);
-    expect(unseenSettingsEntries([pc, phone, friend], seen, 'pc')).toEqual([friend, phone]);
-    expect(unseenSettingsEntries([pc, phone, friend], new Set([settingsEntryKey(phone), settingsEntryKey(friend)]), 'pc')).toEqual([]);
-  });
+  describe('bandeau des réglages (lot 242-3)', () => {
+    const other = (thresholds: Record<string, number>, savedAt = 5000, extra: Record<string, unknown> = {}): SettingsEntry => ({
+      fileName: 'telephone.json',
+      file: buildSettingsFile({ 'tracker.sportSettings': { thresholds, ...extra } }, savedAt, null, { id: 'tel', name: 'Téléphone' }),
+    });
+    const mine = { 'tracker.sportSettings': { thresholds: { wingfoil: 9 } } };
 
-  it("ne propose jamais le fichier de l'appareil, même jamais vu", () => {
-    expect(unseenSettingsEntries([pc], new Set(), 'pc')).toEqual([]);
-  });
+    it('ne propose pas des réglages identiques, même jamais répondus', () => {
+      expect(settingsToOffer([pc, other({ wingfoil: 9 })], 'pc', mine, {})).toEqual([]);
+    });
 
-  it('tient pour vus tous les fichiers la première fois', () => {
-    expect(unseenSettingsEntries([pc, phone, friend], null, 'pc')).toEqual([]);
+    it("ne tient compte ni de l'ordre des clés ni des choix retenus", () => {
+      const reordered = { 'tracker.sportSettings': { moduleActivity: { voile: 'kite' }, thresholds: { wingfoil: 9 } } };
+      expect(settingsDiffer(reordered, { 'tracker.sportSettings': { thresholds: { wingfoil: 9 }, recordActivity: 'wing' } })).toBe(false);
+      expect(settingsFingerprint(reordered)).toBe(settingsFingerprint(mine));
+      const twoKeys = (a: number, b: number, swap: boolean) => ({ 'tracker.sportSettings': { thresholds: swap ? { surf: b, wingfoil: a } : { wingfoil: a, surf: b } } });
+      expect(settingsDiffer(twoKeys(9, 3, true), twoKeys(9, 3, false))).toBe(false);
+      expect(settingsFingerprint(twoKeys(9, 3, true))).toBe(settingsFingerprint(twoKeys(9, 3, false)));
+    });
+
+    it('propose des réglages différents, jamais répondus, le plus récent en tête', () => {
+      const tablet: SettingsEntry = { fileName: 'tablette.json', file: buildSettingsFile({ 'tracker.sportSettings': { thresholds: { wingfoil: 7 } } }, 9000, null, { id: 'tab', name: 'Tablette' }) };
+      const changed = other({ wingfoil: 12 });
+      expect(settingsToOffer([pc, changed, tablet], 'pc', mine, {})).toEqual([tablet, changed]);
+    });
+
+    it("ne propose jamais le fichier de l'appareil, même différent", () => {
+      const own: SettingsEntry = { fileName: 'pc.json', file: buildSettingsFile({ 'tracker.sportSettings': { thresholds: { wingfoil: 4 } } }, 1, null, { id: 'pc', name: 'PC' }) };
+      expect(settingsToOffer([own], 'pc', mine, {})).toEqual([]);
+    });
+
+    it('gardés et inchangés là-bas : plus de bandeau, même si les miens changent', () => {
+      const theirs = other({ wingfoil: 12 });
+      const answered = withAnsweredSettings({}, [theirs]);
+      expect(settingsToOffer([pc, theirs], 'pc', mine, answered)).toEqual([]);
+      const mineChanged = { 'tracker.sportSettings': { thresholds: { wingfoil: 6 } } };
+      expect(settingsToOffer([pc, theirs], 'pc', mineChanged, answered)).toEqual([]);
+      // Ouvrir une session ou choisir l'activité d'un enregistrement là-bas n'est pas changer un réglage.
+      const reopened = other({ wingfoil: 12 }, 8000, { moduleActivity: { voile: 'kite' } });
+      expect(settingsToOffer([pc, reopened], 'pc', mine, answered)).toEqual([]);
+    });
+
+    it('gardés puis changés là-bas : le bandeau revient', () => {
+      const answered = withAnsweredSettings({}, [other({ wingfoil: 12 })]);
+      const changedAgain = other({ wingfoil: 14 }, 8000);
+      expect(settingsToOffer([pc, changedAgain], 'pc', mine, answered)).toEqual([changedAgain]);
+    });
+
+    it("relit l'ancienne liste des fichiers vus : un fichier vu est tenu pour répondu tel qu'il est", () => {
+      const theirs = other({ wingfoil: 12 });
+      const merged = answeredWithSeen(null, new Set([settingsEntryKey(theirs)]), [pc, theirs]);
+      expect(merged).toEqual({ [settingsEntryKey(theirs)]: settingsFingerprint(theirs.file.values) });
+      expect(settingsToOffer([pc, theirs], 'pc', mine, merged)).toEqual([]);
+      expect(settingsToOffer([pc, other({ wingfoil: 14 })], 'pc', mine, merged)).toHaveLength(1);
+      // Une réponse déjà retenue prime sur l'ancienne liste.
+      expect(answeredWithSeen({ [settingsEntryKey(theirs)]: 'x' }, new Set([settingsEntryKey(theirs)]), [theirs])).toEqual({ [settingsEntryKey(theirs)]: 'x' });
+      // Sans ancienne liste, un fichier jamais répondu et différent est proposé.
+      expect(settingsToOffer([pc, theirs], 'pc', mine, answeredWithSeen(null, null, [pc, theirs]))).toEqual([theirs]);
+    });
   });
 
   it("range un fichier importé sous le nom de son appareil, sans écraser celui d'un autre", () => {

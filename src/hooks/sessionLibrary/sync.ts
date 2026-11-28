@@ -192,6 +192,11 @@ export interface SyncOptions {
   computerDeviceId?: string | null;
   /** Identifiants des activités de chaque appareil ; un côté absent n'est pas vérifié. */
   knownActivities?: Partial<Record<SyncSideName, readonly string[]>>;
+  /**
+   * Vrai si une passe précédente de la même synchronisation a écrit sur le téléphone sans pouvoir le lui dire (liaison
+   * perdue en route) : cette passe pose le marqueur `synchro` à sa fin, même si elle n'écrit rien elle-même.
+   */
+  phoneChangedBefore?: boolean;
 }
 
 const emptyOutcome = emptySyncOutcome;
@@ -404,8 +409,13 @@ export const executeSync = async (computer: MemoryFolder, remote: SyncRemote, op
   const scope = { computer: true, phone: options.phoneWritable ?? remote.readOnly !== true, deletions: options.withoutDeletions !== true };
   const outcome = emptyOutcome(null);
   outcome.phoneWritable = scope.phone;
-  /** Vrai dès qu'un fichier de sessions ou d'itinéraires du téléphone a été écrit ou mis de côté. */
-  let phoneChanged = false;
+  /**
+   * Vrai dès qu'un fichier de sessions ou d'itinéraires du téléphone a été écrit ou mis de côté, par cette passe ou par
+   * une passe d'avant restée sans marqueur (`phoneChangedBefore`).
+   */
+  let phoneChanged = options.phoneChangedBefore === true;
+  /** Ce qui a changé sur le téléphone, fichiers d'à côté compris. */
+  const phoneChangedNow = (): boolean => phoneChanged || outcome.extras.done.some((op) => op.to === 'phone');
   /**
    * Le téléphone qui a changé l'apprend par l'instant posé dans son marqueur (`markerTextWithSync`), relu par son
    * application (`syncWatch.ts`). Écriture de plus, jamais un échec de la synchronisation : sans elle, le téléphone
@@ -545,11 +555,11 @@ export const executeSync = async (computer: MemoryFolder, remote: SyncRemote, op
     const heldChoice: SyncHeldChoice | undefined = options.heldOnPhone === 'keep' ? undefined : options.heldOnPhone;
     /** Le plan entier des sessions ; `keep` : les identités que l'utilisateur garde. */
     const sessionPlanOf = (keep: readonly number[]): SyncPlan => {
-      const whole = planSync({ ...input, pair, heldOnPhone: heldChoice, keep });
+      const whole = planSync({ ...input, pair, heldOnPhone: heldChoice, keep, nowMs: now() });
       if (heldChoice !== 'remove' || !options.heldToRemove) return whole;
       // Retirer seulement les sessions montrées : une autre apparue depuis la question les fait toutes laisser.
       const shown = new Set(options.heldToRemove);
-      const heldNow = planSync({ ...input, pair, heldOnPhone: 'leave', keep });
+      const heldNow = planSync({ ...input, pair, heldOnPhone: 'leave', keep, nowMs: now() });
       return heldNow.items.some((item) => item.left === 'inTrash' && !shown.has(item.startMs)) ? heldNow : whole;
     };
     /** Le plan entier des itinéraires, de même. */
@@ -1077,13 +1087,15 @@ export const executeSync = async (computer: MemoryFolder, remote: SyncRemote, op
       base = withSyncDone(base, now(), trashed, routePlan ? trashedRouteIds(entries) : undefined);
       await saveBase();
     }
-    outcome.phoneChanged = phoneChanged || outcome.extras.done.some((op) => op.to === 'phone');
+    outcome.phoneChanged = phoneChangedNow();
     await notifyPhone();
     await computer.remove(SYNC_RUNNING_PATH);
     return outcome;
   } catch (err) {
     const detail = errorMessage(err, String(err));
-    outcome.phoneChanged = phoneChanged;
+    // Les fichiers d'à côté déjà écrits comptent comme sur le chemin normal. Liaison perdue : le marqueur ne peut pas
+    // s'écrire ; la passe de reprise le pose (`phoneChangedBefore`).
+    outcome.phoneChanged = phoneChangedNow();
     if (err instanceof SyncLinkError) {
       return err.recording ? { ...outcome, recordingStarted: true, complete: false } : { ...outcome, linkLost: detail, complete: false };
     }

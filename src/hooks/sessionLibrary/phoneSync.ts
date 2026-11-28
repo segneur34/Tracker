@@ -2,11 +2,14 @@ import { useSyncExternalStore } from 'react';
 import { errorMessage } from '../../core/basics';
 import type { SyncOutcome } from '../../library/syncOutcome';
 import {
-  describeSyncQuestion, mergeSyncPasses, syncHasChangedItems, type PhoneCableHold, type PhoneNotReady, type PhoneSyncResult,
-  type SyncQuestion, type SyncWait, type SyncWaitReason,
+  describeSyncQuestion, mergeSyncPasses, safetyFolderRefusedText, syncHasChangedItems, type PhoneCableHold, type PhoneNotReady,
+  type PhoneSyncResult, type SyncQuestion, type SyncWait, type SyncWaitReason,
 } from '../../library/syncReport';
 import { noteJournal } from '../../platform/desktopBridge';
-import { phoneCanWrite, phoneMemoryFolder, phoneSafetyCopy, phoneSafetyCopyExists, phoneState, type PhoneState } from '../../platform/phoneCable';
+import {
+  chooseSafetyCopyFolder, openSafetyCopy, phoneCanWrite, phoneMemoryFolder, phoneSafetyCopy, phoneSafetyCopyExists, phoneState, safetyCopyFolder,
+  type PhoneState,
+} from '../../platform/phoneCable';
 import { createStore } from '../createStore';
 import { lib } from './memory';
 import { libraryState, subscribe } from './store';
@@ -31,7 +34,10 @@ import { synchronizePhone, type SyncDeletionKey, type SyncHeldAnswer, type SyncL
  *   sécurité est entière. Une coquille trop ancienne pour écrire ne synchronise pas (`cannotWrite`).
  * - À la première synchronisation d'un téléphone, un écran de départ (`firstStart`) dit ce qui va se passer ;
  *   « Commencer » (`startFirstSync`) lance la copie des deux dossiers par la coquille (`phoneSafetyCopy`) ; fermer
- *   l'écran (`declineFirstSync`) arrête tout, rien n'étant fait. Si la copie échoue, rien n'est fait.
+ *   l'écran (`declineFirstSync`) arrête tout, rien n'étant fait. Si la copie échoue, rien n'est fait. L'écran montre le
+ *   dossier des copies et « Choisir un autre dossier » (`chooseFirstSyncFolder`, lot 242-3), comme le compte rendu
+ *   d'une copie ratée (`pickSafetyFolder`) ; le compte rendu d'une première synchronisation ouvre la copie
+ *   (`openSafetyCopyFolder`).
  * - Une question (suppressions en nombre, sessions de la corbeille encore sur le téléphone) arrête sur l'étape
  *   `question`. Ses deux réponses la règlent pour de bon (`answerPhoneSyncQuestion`) : la synchronisation repart sans
  *   repasser par la recherche du téléphone, et son compte rendu reprend ce que la première passe avait fait. Fermer la
@@ -58,8 +64,12 @@ export type PhoneSyncStep =
   /** L'ordinateur finit de créer les fiches de ses sessions (`done` sur `total`) avant l'échange. */
   | { step: 'computerBusy'; phone: string; done: number; total: number }
   | { step: 'comparing'; phone: string }
-  /** Écran de départ d'une première synchronisation, avant la copie de sécurité. */
-  | { step: 'firstStart'; phone: string }
+  /**
+   * Écran de départ d'une première synchronisation, avant la copie de sécurité : `folder`, le dossier des copies
+   * (`null` si le programme ne le dit pas) ; `choosing`, la fenêtre de choix d'un dossier est ouverte ; `problem`, la
+   * phrase d'un dossier refusé ou d'une panne du choix.
+   */
+  | { step: 'firstStart'; phone: string; folder: string | null; choosing: boolean; problem: string | null }
   /** Copie de sécurité des deux dossiers, avant une première synchronisation. */
   | { step: 'safetyCopy'; phone: string }
   /** `done` fichiers de sessions traités sur `total` ; `first` : première synchronisation, rien n'est supprimé. */
@@ -145,6 +155,7 @@ class FirstStartDeclined extends Error {}
 
 /** L'écran de départ d'une première synchronisation ; lève `FirstStartDeclined` si l'écran est fermé. */
 const awaitFirstStart = async (phone: string): Promise<void> => {
+  const folder = await safetyCopyFolder().catch(() => null);
   noteJournal('Synchroniser : écran de départ de la première synchronisation');
   const go = await new Promise<boolean>((resolve) => {
     firstStart = {
@@ -153,7 +164,7 @@ const awaitFirstStart = async (phone: string): Promise<void> => {
         resolve(answer);
       },
     };
-    progress.set({ step: 'firstStart', phone });
+    progress.set({ step: 'firstStart', phone, folder, choosing: false, problem: null });
   });
   if (!go) throw new FirstStartDeclined();
 };
@@ -189,9 +200,11 @@ const awaitComputerScan = async (phone: string): Promise<void> => {
 
 /**
  * Une passe : état du téléphone, puis la synchronisation. `resume` : l'étape « Comparaison » n'est pas montrée.
+ * `phoneChangedBefore` : une passe d'avant a écrit sur le téléphone ; celle-ci repose le marqueur `synchro`, que la
+ * passe d'avant, coupée par la liaison, n'a peut-être pas pu écrire (une écriture de trop est sans effet).
  * Rend `null` si l'écran de départ a été fermé sans « Commencer » : rien n'a été fait.
  */
-const synchronize = async (options: RunOptions, resume: boolean): Promise<PhoneSyncResult | null> => {
+const synchronize = async (options: RunOptions, resume: boolean, phoneChangedBefore: boolean): Promise<PhoneSyncResult | null> => {
   const start = { declined: false };
   try {
     const state = await phoneState();
@@ -215,6 +228,7 @@ const synchronize = async (options: RunOptions, resume: boolean): Promise<PhoneS
       heldToKeep: options.heldToKeep,
       heldRoutesToKeep: options.heldRoutesToKeep,
       phoneRoutes: true,
+      phoneChangedBefore,
       beforeWrites: async () => {
         try {
           await awaitFirstStart(phone);
@@ -386,7 +400,7 @@ const launch = (options: RunOptions, how: LaunchHow = {}): Promise<void> => {
       return true;
     };
     for (;;) {
-      const pass = await synchronize(options, resume);
+      const pass = await synchronize(options, resume, previous?.phoneChanged === true);
       if (pass === null) {
         progress.set({ step: 'idle' });
         noteJournal('Synchroniser : écran de départ fermé, rien de fait');
@@ -514,12 +528,50 @@ export const reopenPhoneSyncQuestion = (): void => {
 
 /** « Commencer » de l'écran de départ : la copie de sécurité part, puis la synchronisation. Sans effet hors de cet écran. */
 export const startFirstSync = (): void => {
-  if (progress.get().step === 'firstStart') firstStart?.decide(true);
+  const step = progress.get();
+  if (step.step === 'firstStart' && !step.choosing) firstStart?.decide(true);
 };
 
 /** L'écran de départ est fermé sans « Commencer » : la synchronisation s'arrête, rien n'est fait. Sans effet ailleurs. */
 export const declineFirstSync = (): void => {
   firstStart?.decide(false);
+};
+
+/**
+ * Ouvre la fenêtre de choix du dossier des copies de sécurité, que le programme retient : rend le dossier des copies
+ * après le choix (`null` sur une panne) et la phrase d'un dossier refusé (dans la mémoire) ou de la panne.
+ */
+export const pickSafetyFolder = async (): Promise<{ folder: string | null; problem: string | null }> => {
+  try {
+    const choice = await chooseSafetyCopyFolder('Dossier des copies de sécurité');
+    noteJournal(`Synchroniser : dossier des copies ${choice.outcome === 'chosen' ? 'choisi' : choice.outcome === 'insideMemory' ? 'refusé' : 'gardé'}`);
+    return { folder: choice.folder, problem: choice.outcome === 'insideMemory' ? safetyFolderRefusedText() : null };
+  } catch (err) {
+    return { folder: null, problem: errorMessage(err, 'erreur inconnue') };
+  }
+};
+
+/** « Choisir un autre dossier » de l'écran de départ : l'écran montre ensuite le dossier retenu. Sans effet ailleurs. */
+export const chooseFirstSyncFolder = async (): Promise<void> => {
+  const step = progress.get();
+  if (step.step !== 'firstStart' || step.choosing) return;
+  progress.set({ ...step, choosing: true, problem: null });
+  const picked = await pickSafetyFolder();
+  const now = progress.get();
+  if (now.step === 'firstStart') progress.set({ ...now, folder: picked.folder ?? now.folder, problem: picked.problem, choosing: false });
+};
+
+/**
+ * « Ouvrir le dossier » du compte rendu : ouvre la copie de sécurité (`path`, le chemin rendu par la copie) dans
+ * l'explorateur ; rend la phrase d'un échec, `null` si elle s'est ouverte.
+ */
+export const openSafetyCopyFolder = async (path: string): Promise<string | null> => {
+  try {
+    await openSafetyCopy(path);
+    return null;
+  } catch (err) {
+    return errorMessage(err, 'erreur inconnue');
+  }
 };
 
 /** Efface le compte rendu (« Fermer ») ; sans effet pendant la synchronisation. */

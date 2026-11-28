@@ -224,6 +224,11 @@ export interface SyncInput {
   keep?: readonly number[];
   /** Seuils du garde-fou ; par défaut `SYNC_GUARD_LIMITS`. */
   guardLimits?: SyncGuardLimits;
+  /**
+   * Heure de l'ordinateur : avec elle, un champ changé des deux côtés garde la version écrite en dernier
+   * (`mergeSyncRecords`) ; sans elle, celle de l'ordinateur.
+   */
+  nowMs?: number;
 }
 
 /** Noms des fichiers d'une session à l'arrivée d'une copie. */
@@ -621,7 +626,7 @@ export const planSync = (input: SyncInput): SyncPlan => {
       }
     } else {
       const merged = mergeSyncRecords(
-        { computer: o.text, phone: t.text, computerAncestor: kept.computer, phoneAncestor: kept.phone }, { editsOnly: twoTracks },
+        { computer: o.text, phone: t.text, computerAncestor: kept.computer, phoneAncestor: kept.phone }, { editsOnly: twoTracks, nowMs: input.nowMs },
       );
       if (!merged) return { ...item, left: 'unreadableRecord' };
       conflicts = merged.conflicts;

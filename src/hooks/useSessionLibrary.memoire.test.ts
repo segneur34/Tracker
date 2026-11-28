@@ -424,3 +424,61 @@ describe('capteurs ajoutés par un import à une session présente (D10)', () =>
     expect(after).not.toBe(before);
   });
 });
+
+describe('réglages d’un autre appareil : proposés seulement s’ils diffèrent, jamais imposés (lot 242-3)', () => {
+  const data = new Map<string, string>();
+  beforeEach(() => {
+    data.clear();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => data.set(k, v) });
+    vi.stubGlobal('document', { addEventListener: () => undefined, visibilityState: 'visible' });
+    vi.stubGlobal('window', { addEventListener: () => undefined });
+    // Un appareil qui a déjà ses réglages, datés : il ne reprend rien de lui-même.
+    data.set('tracker.deviceId', JSON.stringify('pc-essai'));
+    data.set('tracker.deviceName', JSON.stringify('PC'));
+    data.set('tracker.settingsSavedAt', JSON.stringify(500));
+    data.set('tracker.runnerProfile', JSON.stringify({ me: { name: 'Moi' } }));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const putSettings = async (fileName: string, name: string, device: { id: string; name: string }, version?: number) => {
+    const { buildSettingsFile, serializeSettingsFile } = await import('../library/settingsFile');
+    const file = buildSettingsFile({ 'tracker.runnerProfile': { me: { name } } }, 1000, null, device);
+    files.set(`reglages/${fileName}`, serializeSettingsFile(version === undefined ? file : { ...file, version }));
+  };
+
+  it('différents : le bandeau ; « Garder les miens » le retire pour de bon, jusqu’à ce que l’autre appareil change les siens', async () => {
+    await putSettings('telephone.json', 'Autre', { id: 'tel', name: 'Téléphone' });
+    const library = await openFresh();
+    await settle(library);
+    expect(library.readLibraryState().settingsOffer).toMatchObject({ fileName: 'telephone.json', name: 'Téléphone' });
+    library.keepOwnSettings('telephone.json');
+    expect(library.readLibraryState().settingsOffer).toBeNull();
+    await library.refreshLibrary();
+    expect(library.readLibraryState().settingsOffer).toBeNull();
+    // Rien de repris : les réglages de cet appareil sont restés les siens.
+    const { jsonStore } = await import('../platform/storage');
+    expect(jsonStore.read<Record<string, Record<string, unknown>>>('tracker.runnerProfile')?.me.name).toBe('Moi');
+    await putSettings('telephone.json', 'Encore autre', { id: 'tel', name: 'Téléphone' });
+    await library.refreshLibrary();
+    expect(library.readLibraryState().settingsOffer).toMatchObject({ fileName: 'telephone.json' });
+  });
+
+  it('identiques : aucun bandeau', async () => {
+    await putSettings('telephone.json', 'Moi', { id: 'tel', name: 'Téléphone' });
+    const library = await openFresh();
+    await settle(library);
+    expect(library.readLibraryState().settingsOffer).toBeNull();
+  });
+
+  it('le fichier de cet appareil écrit par une version plus récente n’est ni réécrit ni renommé', async () => {
+    await putSettings('pc.json', 'Moi plus tard', { id: 'pc-essai', name: 'PC' }, 99);
+    const before = files.get('reglages/pc.json');
+    const library = await openFresh();
+    await settle(library);
+    // Refusé, et dit : le nom de l'appareil et celui de son fichier ne divergent pas en silence.
+    expect(await library.renameDevice('Bureau')).toContain('version plus récente');
+    expect(library.readLibraryState().deviceName).not.toBe('Bureau');
+    expect(files.get('reglages/pc.json')).toBe(before);
+    expect(log.filter((l) => l.startsWith('write reglages/'))).toEqual([]);
+  });
+});

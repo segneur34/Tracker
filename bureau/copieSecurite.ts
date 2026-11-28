@@ -1,18 +1,31 @@
 // Copie de sécurité faite avant la première synchronisation d'un téléphone : le dossier mémoire de l'ordinateur et
 // le dossier `Documents/Tracker` du téléphone, ENTIERS (toute profondeur, provisoires compris), copiés côte à côte sous
-// `<Documents>\Tracker-copies\<AAAA-MM-JJ HH-MM-SS>\` (`ordinateur\` et `telephone\`). Rien n'est effacé ni écrasé :
+// `<dossier des copies>\<AAAA-MM-JJ HH-MM-SS>\` (`ordinateur\` et `telephone\`). Rien n'est effacé ni écrasé :
 // un dossier du même nom (deux copies dans la même seconde) en fait un autre, suivi de « (2) ». Une copie qui échoue
 // en route garde ce qu'elle a déjà copié, sous un nom qui le dit (« incomplète »), et l'erreur remonte : la
 // synchronisation n'a alors pas lieu. Le dossier des copies n'est jamais dans la mémoire, ni ne la contient. Sans
 // Electron.
+//
+// Le dossier des copies est `<Documents>\Tracker-copies` tant que l'utilisateur n'en a pas choisi un autre (lot 242-3,
+// d'après Gtracker) ; son choix est retenu dans le profil du programme (`copies.json`), jamais dans la mémoire, et il
+// ne vient que de la fenêtre de choix d'un dossier de Windows, ouverte par le processus principal : la page ne donne
+// jamais de chemin à retenir. Un dossier dans la mémoire, ou qui la contient, est refusé au choix comme à la copie.
 
-import { cp, lstat, mkdir, readdir, rename } from 'node:fs/promises'
+import { cp, lstat, mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { ErreurDisque, codeDe, segmentCopiable } from './disque'
+import type { Gestionnaire } from './pont'
+import { enReponse } from './pont'
 import type { DossierDistant } from './telephone'
 
-/** Dossier des copies, sous Documents. */
+/** Dossier des copies par défaut, sous Documents. */
 export const DOSSIER_COPIES = 'Tracker-copies'
+
+/** Fichier du profil qui retient le dossier des copies choisi. */
+export const FICHIER_COPIES = 'copies.json'
+
+/** Longueur maximale d'un chemin retenu ou reçu de la page, en caractères. */
+const CHEMIN_MAX = 1000
 
 /** Sous-dossier de la copie du dossier mémoire de l'ordinateur. */
 export const COPIE_ORDINATEUR = 'ordinateur'
@@ -168,4 +181,158 @@ export async function fichiersDeCopie(dossier: string): Promise<number> {
     nombre += entree.isDirectory() ? await fichiersDeCopie(path.join(dossier, entree.name)) : 1
   }
   return nombre
+}
+
+// ---------- le dossier des copies, choisi par l'utilisateur ----------
+
+/**
+ * Issue d'un choix du dossier des copies : retenu (`choisi`), fenêtre fermée sans choix (`annule`), ou refusé parce
+ * qu'il est dans la mémoire ou la contient (`memoire`) ; `dossier` est le dossier des copies après le choix.
+ */
+export type ChoixCopies = { issue: 'choisi' | 'annule' | 'memoire'; dossier: string }
+
+export type ReglageCopies = {
+  /** Le dossier des copies : celui retenu, sinon celui par défaut. */
+  dossier(): Promise<string>
+  /** Retient `chemin` (absolu) s'il n'est ni dans la mémoire retenue ni ne la contient. */
+  retenir(chemin: string): Promise<ChoixCopies>
+  /**
+   * Vrai si `chemin` est un dossier existant sous l'un des dossiers des copies de ce lancement (celui par défaut,
+   * ceux lus ou retenus depuis), ou l'un d'eux.
+   */
+  ouvrable(chemin: unknown): Promise<boolean>
+}
+
+/** Chemin lu dans `copies.json`, `null` s'il manque ou ne convient pas. */
+function cheminRetenu(texte: string): string | null {
+  try {
+    const lu = (JSON.parse(texte) as { dossier?: unknown }).dossier
+    return typeof lu === 'string' && lu.length <= CHEMIN_MAX && path.isAbsolute(lu) ? path.resolve(lu) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Le dossier des copies de ce programme : `copies.json` du profil, sinon `defaut`. `memoire` rend le dossier mémoire
+ * retenu (`null` s'il n'y en a pas), qu'un dossier choisi ne doit pas recouvrir.
+ */
+export function reglageCopies({ profil, defaut, memoire }: { profil: string; defaut: string; memoire?: () => Promise<string | null> }): ReglageCopies {
+  const fichier = path.join(profil, FICHIER_COPIES)
+  const connus = new Set<string>([path.resolve(defaut)])
+
+  async function dossier(): Promise<string> {
+    let retenu: string | null = null
+    try {
+      retenu = cheminRetenu(await readFile(fichier, 'utf8'))
+    } catch {
+      // Rien de retenu : le dossier par défaut.
+    }
+    const choisi = retenu ?? path.resolve(defaut)
+    connus.add(choisi)
+    return choisi
+  }
+
+  return {
+    dossier,
+
+    async retenir(chemin) {
+      const absolu = path.resolve(chemin)
+      const enMemoire = memoire ? await memoire() : null
+      if (enMemoire !== null && seRecouvrent(absolu, enMemoire)) return { issue: 'memoire', dossier: await dossier() }
+      await mkdir(profil, { recursive: true })
+      const provisoire = `${fichier}.tracker-tmp`
+      await writeFile(provisoire, JSON.stringify({ dossier: absolu }), 'utf8')
+      await rename(provisoire, fichier)
+      connus.add(absolu)
+      return { issue: 'choisi', dossier: absolu }
+    },
+
+    async ouvrable(chemin) {
+      if (typeof chemin !== 'string' || chemin.length > CHEMIN_MAX || !path.isAbsolute(chemin)) return false
+      await dossier()
+      if (![...connus].some((connu) => estSous(chemin, connu))) return false
+      try {
+        return (await stat(chemin)).isDirectory()
+      } catch {
+        return false
+      }
+    },
+  }
+}
+
+// ---------- les canaux de la page ----------
+
+/** Canaux du dossier des copies, sous le préfixe `telephone:` ; le pont de la page (`preload.ts`) porte les mêmes noms. */
+export const CANAUX_COPIES = ['dossierCopies', 'choisirDossierCopies', 'ouvrirCopie'] as const
+
+/** Titre de la fenêtre de choix quand la page n'en passe pas. */
+export const TITRE_CHOIX_COPIES = 'Dossier des copies de sécurité'
+
+export type OptionsGestionnairesCopies = {
+  reglage: ReglageCopies
+  /** Fenêtre de choix d'un dossier de Windows ; `null` si l'utilisateur renonce. */
+  choisirDossier: (demande: { titre: string; depart: string }) => Promise<string | null>
+  /** Ouvre un dossier dans l'explorateur de Windows ; lève avec la phrase de Windows s'il ne s'ouvre pas. */
+  ouvrirDossier: (chemin: string) => Promise<void>
+}
+
+/** Champs d'un message reçu de la page, `{}` s'il n'est pas un objet. */
+function champs(argument: unknown): Record<string, unknown> {
+  return typeof argument === 'object' && argument !== null && !Array.isArray(argument) ? (argument as Record<string, unknown>) : {}
+}
+
+/**
+ * Gestionnaires des canaux du dossier des copies, à brancher par `brancherCanaux` :
+ * - `telephone:dossierCopies()` rend le chemin du dossier des copies ;
+ * - `telephone:choisirDossierCopies({ titre? })` ouvre la fenêtre de choix d'un dossier, partie du dossier actuel, et
+ *   rend un `ChoixCopies` ;
+ * - `telephone:ouvrirCopie({ chemin })` ouvre dans l'explorateur un dossier des copies ou une copie (`ouvrable`) ;
+ *   tout autre chemin est refusé (`PERMISSION`).
+ */
+export function gestionnairesCopies({ reglage, choisirDossier, ouvrirDossier }: OptionsGestionnairesCopies): Record<string, Gestionnaire> {
+  return {
+    'telephone:dossierCopies': () => enReponse(() => reglage.dossier()),
+
+    'telephone:choisirDossierCopies': (argument) =>
+      enReponse(async (): Promise<ChoixCopies> => {
+        const titre = champs(argument).titre
+        const actuel = await reglage.dossier()
+        const choisi = await choisirDossier({
+          titre: typeof titre === 'string' && titre.trim() !== '' ? titre.slice(0, 200) : TITRE_CHOIX_COPIES,
+          depart: actuel,
+        })
+        return choisi === null ? { issue: 'annule', dossier: actuel } : reglage.retenir(choisi)
+      }),
+
+    'telephone:ouvrirCopie': (argument) =>
+      enReponse(async (): Promise<null> => {
+        const chemin = champs(argument).chemin
+        if (!(await reglage.ouvrable(chemin))) {
+          throw new ErreurDisque('PERMISSION', "Seuls le dossier des copies de sécurité et ses copies s'ouvrent ici.")
+        }
+        await ouvrirDossier(path.resolve(chemin as string))
+        return null
+      }),
+  }
+}
+
+// ---------- mode d'essai ----------
+
+/**
+ * Le choix du dossier des copies : hors du mode d'essai (`TRACKER_BANC=1`), `choisirParFenetre` ; en mode d'essai,
+ * jamais de fenêtre : la réponse est `TRACKER_BANC_COPIES` (renoncé s'il est vide) ; le journal dit seulement s'il y
+ * en a une, jamais le chemin.
+ */
+export function choixCopiesDepuisEnvironnement(
+  env: Record<string, string | undefined>,
+  choisirParFenetre: OptionsGestionnairesCopies['choisirDossier'],
+  journal: (message: string) => void = () => undefined,
+): OptionsGestionnairesCopies['choisirDossier'] {
+  if (env.TRACKER_BANC !== '1') return choisirParFenetre
+  return async () => {
+    const reponse = env.TRACKER_BANC_COPIES?.trim() ? path.resolve(env.TRACKER_BANC_COPIES) : null
+    journal(`choix du dossier des copies : ${reponse ? 'un dossier' : 'renoncé'}`)
+    return reponse
+  }
 }

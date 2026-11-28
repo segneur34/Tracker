@@ -47,7 +47,8 @@ import { STATUT_REFUS, entetesSortants, estUnRefus } from './sortant'
 import type { DossierDistant } from './telephone'
 import type { Journal, Journaliser } from './journal'
 import { creerJournal, journaliseur, lireNote, suivreEtats } from './journal'
-import { DOSSIER_COPIES } from './copieSecurite'
+import { DOSSIER_COPIES, choixCopiesDepuisEnvironnement, gestionnairesCopies, reglageCopies } from './copieSecurite'
+import { ErreurDisque } from './disque'
 import { DOSSIER_LECTURES, dossierLocal, gestionnairesTelephone, telephoneDepuisEnvironnement, viderLectures } from './telephone'
 
 const BANC = process.env.TRACKER_BANC === '1'
@@ -145,7 +146,8 @@ function brancherProtocole(): void {
     // navigateur : l'interception du protocole de débogage (`Fetch`) ne les voit pas, un script du banc qui compte sur
     // de fausses réponses les verrait partir pour de bon.
     if (BANC) {
-      journal(`réseau refusé : ${new URL(requete.url).host}`)
+      // Le nom d'hôte ne va que sur la sortie du mode d'essai (le banc), jamais au journal : ni adresse (`journal.ts`).
+      journal('réseau refusé', `réseau refusé : ${new URL(requete.url).host}`)
       return Response.error()
     }
     return relayer(requete)
@@ -166,7 +168,7 @@ async function relayer(requete: Request): Promise<Response> {
     bypassCustomProtocolHandlers: true,
   })
   if (!estUnRefus(reponse.headers)) return reponse
-  journal(`refus du serveur : ${new URL(requete.url).host}`)
+  journal('refus du serveur', `refus du serveur : ${new URL(requete.url).host}`)
   return new Response(null, { status: STATUT_REFUS })
 }
 
@@ -393,6 +395,18 @@ const choisirParFenetre = uneALaFois(async ({ titre, depart }: { titre: string; 
 })
 
 /**
+ * Ouvre un dossier des copies de sécurité dans l'explorateur de Windows ; en mode d'essai, le journalise seulement.
+ * Le chemin a été vérifié par `gestionnairesCopies`.
+ */
+async function ouvrirDossier(chemin: string): Promise<void> {
+  // Sans le chemin : le journal ne garde rien de personnel.
+  journal("ouverture d'un dossier des copies de sécurité")
+  if (BANC) return
+  const erreur = await shell.openPath(chemin)
+  if (erreur) throw new ErreurDisque('UNKNOWN', erreur)
+}
+
+/**
  * Le téléphone : en mode d'essai, le dossier local des variables d'essai, ou le vrai téléphone sur une racine d'essai
  * seulement (`telephoneDepuisEnvironnement`) ; sinon le débogage USB, par l'adb trouvé sur le poste, sur
  * `Documents/Tracker` et sa corbeille `Documents/Tracker-corbeille`.
@@ -410,8 +424,6 @@ function brancherPont(): void {
   const profil = app.getPath('userData')
   const optionsMemoire = optionsDepuisEnvironnement(process.env, { profil, documents: dossierWindows('documents'), maison: dossierWindows('home') }, choisirParFenetre, journal)
   const memoire = creerMemoire(optionsMemoire)
-  // Copies de sécurité de la première synchronisation d'un téléphone : sous Documents (celui d'essai en mode d'essai).
-  const copies = async (): Promise<string> => path.join(optionsMemoire.documents, DOSSIER_COPIES)
   // Les lectures et les écritures du téléphone passent par un dossier du profil, vidé au démarrage de ce qu'une coupure
   // y aurait laissé.
   const lectures = path.join(profil, DOSSIER_LECTURES)
@@ -420,12 +432,20 @@ function brancherPont(): void {
     const ouverture = await memoire.ouvrir()
     return ouverture.ok && ouverture.valeur.etat !== 'aucun' ? ouverture.valeur.chemin : null
   }
+  // Copies de sécurité de la première synchronisation d'un téléphone : le dossier choisi par l'utilisateur, retenu dans
+  // le profil, sinon sous Documents (celui d'essai en mode d'essai).
+  const copies = reglageCopies({ profil, defaut: path.join(optionsMemoire.documents, DOSSIER_COPIES), memoire: memoireRetenue })
   brancherCanaux(
     ipcMain,
     (evenement) => expediteurAdmis(evenement, fenetrePrincipale?.webContents ?? null),
     {
       ...gestionnairesMemoire(memoire),
-      ...gestionnairesTelephone(creerTelephone(profil), lectures, { memoire: memoireRetenue, copies }),
+      ...gestionnairesTelephone(creerTelephone(profil), lectures, { memoire: memoireRetenue, copies: copies.dossier }),
+      ...gestionnairesCopies({
+        reglage: copies,
+        choisirDossier: choixCopiesDepuisEnvironnement(process.env, choisirParFenetre, journal),
+        ouvrirDossier,
+      }),
       // Une étape de la page (attente, départ, issue d'une synchronisation), au journal daté seulement.
       'coquille:noter': async (argument) => {
         const note = lireNote(argument)

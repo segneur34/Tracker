@@ -64,8 +64,11 @@ const checkSyncMarker = async (): Promise<void> => {
 
 /**
  * Marqueur écrit s'il manque, et complété de l'identifiant de cet appareil s'il ne le porte pas : l'ordinateur qui
- * synchronise ce dossier y reconnaît le fichier de réglages propre au téléphone (`readMarkerDevice`). Mode d'emploi
- * récrit s'il manque ou a changé. Rien en lecture seule.
+ * synchronise ce dossier y reconnaît le fichier de réglages propre au téléphone (`readMarkerDevice`). L'identifiant est
+ * celui du dernier appareil qui a ouvert le dossier, remplacé à dessein : seul le téléphone ouvre son dossier, et un
+ * dossier recopié d'un appareil à l'autre se corrige à la première ouverture. Le marqueur d'un dossier partagé entre
+ * deux ordinateurs change de main à chaque ouverture sans dommage : l'ordinateur ne lit que celui du téléphone. Mode
+ * d'emploi récrit s'il manque ou a changé. Rien en lecture seule.
  */
 const ensureLayout = async (f: MemoryFolder): Promise<void> => {
   if (f.readOnly) return;

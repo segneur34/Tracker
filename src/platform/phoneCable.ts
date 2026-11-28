@@ -125,6 +125,64 @@ export const phoneSafetyCopyExists = async (path: string): Promise<boolean> => {
   return phoneValue(phone.copieExiste({ chemin: path })).catch(() => false);
 };
 
+/** Vrai dans le programme Windows dont la coquille laisse choisir le dossier des copies de sécurité (lot 242-3). */
+export const safetyCopyFolderChoosable = (): boolean => {
+  const phone = phoneBridge();
+  return typeof phone?.dossierCopies === 'function' && typeof phone.choisirDossierCopies === 'function';
+};
+
+/**
+ * Le dossier des copies de sécurité, chemin absolu, tel que le programme le retient ; `null` hors du programme Windows
+ * et dans une coquille plus ancienne (qui copie sous `<Documents>\Tracker-copies`, sans choix). Lève sur une panne,
+ * avec la phrase à montrer.
+ */
+export const safetyCopyFolder = async (): Promise<string | null> => {
+  const phone = phoneBridge();
+  if (typeof phone?.dossierCopies !== 'function') return null;
+  return phoneValue(phone.dossierCopies());
+};
+
+/**
+ * Issue du choix du dossier des copies : retenu (`chosen`), fenêtre fermée sans choix (`cancelled`), ou refusé parce
+ * qu'il est dans la mémoire ou la contient (`insideMemory`) ; `folder` est le dossier des copies après le choix.
+ */
+export interface SafetyCopyFolderChoice {
+  outcome: 'chosen' | 'cancelled' | 'insideMemory';
+  folder: string;
+}
+
+const CHOICE_OUTCOME = { choisi: 'chosen', annule: 'cancelled', memoire: 'insideMemory' } as const;
+
+/**
+ * Ouvre la fenêtre de choix d'un dossier de Windows (`title` en titre) et rend ce qu'elle a donné ; le programme
+ * retient lui-même le dossier choisi. Lève hors du programme Windows, dans une coquille plus ancienne
+ * (`safetyCopyFolderChoosable` faux) et sur une panne, avec la phrase à montrer.
+ */
+export const chooseSafetyCopyFolder = async (title?: string): Promise<SafetyCopyFolderChoice> => {
+  const phone = requirePhone();
+  if (typeof phone.choisirDossierCopies !== 'function') {
+    throw Object.assign(new Error('Ce programme est trop ancien pour choisir le dossier des copies de sécurité : installez sa dernière version.'), { code: 'UNKNOWN' });
+  }
+  const choice = await phoneValue(phone.choisirDossierCopies(title ? { titre: title } : {}));
+  return { outcome: CHOICE_OUTCOME[choice.issue] ?? 'cancelled', folder: choice.dossier };
+};
+
+/** Vrai dans le programme Windows dont la coquille sait ouvrir une copie de sécurité dans l'explorateur. */
+export const safetyCopyOpenable = (): boolean => typeof phoneBridge()?.ouvrirCopie === 'function';
+
+/**
+ * Ouvre dans l'explorateur de Windows une copie de sécurité (le chemin rendu par `phoneSafetyCopy`) ou le dossier des
+ * copies. Lève hors du programme Windows, dans une coquille plus ancienne (`safetyCopyOpenable` faux), pour un chemin
+ * que le programme refuse ou un dossier qui ne s'ouvre pas, avec la phrase à montrer.
+ */
+export const openSafetyCopy = async (path: string): Promise<void> => {
+  const phone = requirePhone();
+  if (typeof phone.ouvrirCopie !== 'function') {
+    throw Object.assign(new Error('Ce programme est trop ancien pour ouvrir le dossier des copies : installez sa dernière version.'), { code: 'UNKNOWN' });
+  }
+  await phoneValue(phone.ouvrirCopie({ chemin: path }));
+};
+
 /** Vrai si l'application du téléphone enregistre une session (rien n'y est alors écrit) ; après un `listPhoneFiles`. */
 export const phoneIsRecording = (): Promise<boolean> => phoneValue(requireWriter().enregistrement());
 

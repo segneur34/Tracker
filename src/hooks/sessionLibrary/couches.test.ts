@@ -27,9 +27,10 @@ const LAYERS = [
 const ENTRY_VALUES = [
   'adoptSettingsFile', 'answerImportQuestion', 'canChooseMemoryFolder', 'canImportSessions', 'chooseFolder', 'currentMemoryFolder', 'deleteFromTrash', 'dismissIncomingNotice', 'dismissLibraryMessage',
   'emptyWholeTrash', 'restoreFromTrash', 'stashRoute', 'trashStore',
-  'answerPhoneSyncQuestion', 'cancelPhoneSyncWait', 'declineFirstSync', 'dismissPhoneSync', 'leavePhoneSyncQuestion', 'phoneSyncStep', 'reopenPhoneSyncQuestion',
+  'answerPhoneSyncQuestion', 'cancelPhoneSyncWait', 'chooseFirstSyncFolder', 'declineFirstSync', 'dismissPhoneSync', 'leavePhoneSyncQuestion',
+  'openSafetyCopyFolder', 'phoneSyncStep', 'pickSafetyFolder', 'reopenPhoneSyncQuestion',
   'startFirstSync', 'synchronizeWithPhone', 'dismissSettingsOffer', 'findLibrarySession', 'flushBeforeExit', 'hasSessionMotion', 'importEntries', 'importFiles', 'importFromFolder',
-  'importSettingsFile', 'librarySession', 'loadFullSession', 'loadSessionGpx', 'openLibrary', 'queueOutdatedRefresh',
+  'importSettingsFile', 'keepOwnSettings', 'librarySession', 'loadFullSession', 'loadSessionGpx', 'openLibrary', 'queueOutdatedRefresh',
   'readLibraryState', 'readSessionExport', 'readSessionGpx', 'readSessionMotion', 'reconnectFolder', 'refreshLibrary',
   'removeSession', 'renameDevice', 'reportStartupError', 'saveRecordedSession', 'settingsUpgraded', 'startIncomingFiles', 'startLibraryUi',
   'startPlaceSearch',

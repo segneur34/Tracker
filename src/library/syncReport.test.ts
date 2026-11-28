@@ -58,7 +58,7 @@ describe('compte rendu : ce qui s’est échangé', () => {
   it('rien à faire : « Tout est à jour », un seul bouton', () => {
     expect(describeSync(outcomeOf([]))).toEqual({
       title: 'Tout est à jour', paragraphs: ['Rien à échanger : les deux appareils ont les mêmes sessions et les mêmes itinéraires.'],
-      detail: null, rows: [], notes: [], folder: null, action: 'close',
+      detail: null, rows: [], notes: [], folder: null, action: 'close', chooseFolder: false,
     });
   });
 
@@ -133,6 +133,8 @@ describe('compte rendu : ce qui s’est échangé', () => {
       lead: 'Chaque appareil va recevoir ce qui lui manque. Rien ne sera supprimé.',
       copy: 'Avant de commencer, Tracker copie les deux mémoires par sécurité.',
     });
+    // Le dossier des copies connu (lot 242-3) : la phrase l'annonce, la fenêtre le montre dessous.
+    expect(describeFirstStart('Redmi', 'D:\\Sauvegardes').copy).toBe('Avant de commencer, Tracker copie les deux mémoires par sécurité dans :');
   });
 
   it('la synchronisation précédente arrêtée en route est dite terminée, sauf si la reprise s’arrête elle aussi', () => {

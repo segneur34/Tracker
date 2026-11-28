@@ -1,9 +1,9 @@
 import { SETTINGS_DIR, SETTINGS_FILE, settingsPath } from '../../library/folderLayout';
 import {
-  TRAVELLING_KEYS, adoptedValues, buildSettingsFile, checkedValues, chooseSettings, cleanDeviceName, deviceFileName,
-  freeDeviceName, importedSettingsFileName, newestSettingsEntry, ownSettingsEntry, parseSettingsFile,
-  serializeSettingsFile, settingsEntryKey, settingsEntryName, settingsFileInfo, settingsSignature,
-  sortedSettingsFiles, unseenSettingsEntries, type SettingsEntry, type SettingsFileInfo,
+  TRAVELLING_KEYS, adoptedValues, answeredWithSeen, buildSettingsFile, checkedValues, chooseSettings, cleanDeviceName,
+  deviceFileName, freeDeviceName, importedSettingsFileName, isWritableSettingsFile, newestSettingsEntry, ownSettingsEntry,
+  parseSettingsFile, serializeSettingsFile, settingsEntryName, settingsFileInfo, settingsSignature, settingsToOffer,
+  sortedSettingsFiles, withAnsweredSettings, type SettingsEntry, type SettingsFileInfo,
 } from '../../library/settingsFile';
 import { readPickedFile } from '../../platform/files';
 import type { MemoryFolder } from '../../platform/memoryFolder';
@@ -11,7 +11,7 @@ import { isNativeApp } from '../../platform/runtime';
 import { jsonStore, storageStartupFailure } from '../../platform/storage';
 import { subscribeStoredSettings } from '../useSportSettings';
 import { syncRestingHrFile } from '../restingHrFile';
-import { errorMessage, finiteOr, newId } from '../../core/basics';
+import { errorMessage, finiteOr, isObject, newId } from '../../core/basics';
 import { libraryState, reportError, setState } from './store';
 import { lib, unwritten } from './memory';
 import { cancelRecordWrite, recordTimers, writeRecordNow } from './recordWrites';
@@ -47,8 +47,14 @@ const DEVICE_ID_KEY = 'tracker.deviceId';
 
 const DEVICE_NAME_KEY = 'tracker.deviceName';
 
-/** Fichiers de réglages déjà vus par l'appareil (`settingsEntryKey`) : un nouveau n'est proposé qu'une fois. */
+/**
+ * Ancienne liste des fichiers de réglages déjà vus (`settingsEntryKey`), d'avant les deux réponses du bandeau
+ * (lot 242-3) : relue seulement, un fichier déjà vu étant tenu pour répondu tel qu'il est (`answeredWithSeen`).
+ */
 const SEEN_SETTINGS_KEY = 'tracker.seenSettingsFiles';
+
+/** Réponse au bandeau des réglages pour chaque fichier d'un autre appareil (`AnsweredSettings`). */
+const ANSWERED_SETTINGS_KEY = 'tracker.answeredSettings';
 
 const SETTINGS_WRITE_DELAY_MS = 2000;
 
@@ -137,7 +143,14 @@ const publishSettingsFiles = (): void => {
 };
 
 /**
- * Écrit le fichier de l'appareil, sous son nom. Le fichier d'un autre
+ * Un fichier de cet appareil dans `reglages/` vient d'une version plus récente : l'appareil n'écrit plus le sien
+ * (ni réécrit, ni renommé, ni retiré) ; ses réglages changés ici restent sur l'appareil.
+ */
+const ownFileIsNewer = (id: string): boolean =>
+  settingsEntries.some((e) => e.file.device?.id === id && !isWritableSettingsFile(e.file));
+
+/**
+ * Écrit le fichier de l'appareil, sous son nom, sauf s'il vient d'une version plus récente. Le fichier d'un autre
  * appareil qui porte déjà ce nom n'est jamais écrasé, ni un fichier qui ne se
  * lit pas, fût-il le sien : l'appareil prend un nom libre (« Téléphone 2 »)
  * et l'annonce. Son fichier précédent, sous un autre nom, est retiré.
@@ -145,7 +158,7 @@ const publishSettingsFiles = (): void => {
 const writeOwnSettings = async (f: MemoryFolder, savedAt: number): Promise<void> => {
   // Stockage illisible au démarrage : les réglages en mémoire ne sont pas ceux de l'appareil, son fichier reste tel quel.
   // Mémoire en lecture seule : rien n'y est écrit.
-  if (storageStartupFailure() || f.readOnly) {
+  if (storageStartupFailure() || f.readOnly || ownFileIsNewer(deviceId())) {
     publishSettingsFiles();
     return;
   }
@@ -200,30 +213,58 @@ export const settingsUpgraded = async (): Promise<void> => {
   void queueOutdatedRefresh();
 };
 
-/** Fichiers de réglages déjà vus (`settingsEntryKey`) ; `null` avant le premier rapprochement qui les retient. */
+/** Ancienne liste des fichiers déjà vus (`settingsEntryKey`) ; `null` si l'appareil n'en a pas. */
 const readSeenSettings = (): Set<string> | null => {
   const raw = jsonStore.read<unknown>(SEEN_SETTINGS_KEY);
   return Array.isArray(raw) ? new Set(raw.filter((key): key is string => typeof key === 'string')) : null;
 };
 
-const markSettingsSeen = (entries: readonly SettingsEntry[]): void => {
-  jsonStore.write(SEEN_SETTINGS_KEY, [...new Set([...(readSeenSettings() ?? []), ...entries.map(settingsEntryKey)])]);
+/**
+ * Réponses retenues, complétées par l'ancienne liste des fichiers vus pour les fichiers lus. Ce complément est
+ * écrit aussitôt : l'empreinte d'un fichier vu est celle du jour où il est passé de l'ancienne liste aux réponses,
+ * et le bandeau revient dès que l'autre appareil change ses réglages.
+ */
+const readAnsweredSettings = (): Record<string, string> => {
+  const raw = jsonStore.read<unknown>(ANSWERED_SETTINGS_KEY);
+  const answered = isObject(raw)
+    ? Object.fromEntries(Object.entries(raw).filter((pair): pair is [string, string] => typeof pair[1] === 'string'))
+    : null;
+  const merged = answeredWithSeen(answered, readSeenSettings(), settingsEntries);
+  // `answeredWithSeen` ne fait qu'ajouter : une clé de plus est un fichier vu qui passe aux réponses.
+  if (Object.keys(merged).length !== Object.keys(answered ?? {}).length) jsonStore.write(ANSWERED_SETTINGS_KEY, merged);
+  return merged;
+};
+
+/** Retient la réponse donnée pour chacun de `entries`, tels qu'ils sont : ils ne reviennent que s'ils changent. */
+const markSettingsAnswered = (entries: readonly SettingsEntry[]): void => {
+  jsonStore.write(ANSWERED_SETTINGS_KEY, withAnsweredSettings(readAnsweredSettings(), entries));
 };
 
 /**
- * Propose, une fois, le plus récent des fichiers d'autres appareils que
- * celui-ci n'a jamais vus (« Nouveau fichier de réglages »), puis les tient
- * tous pour vus. Rien quand l'appareil vient de reprendre tout seul le plus
- * récent. Une proposition encore affichée reste tant que son fichier est là.
+ * Propose, s'il y en a, les réglages d'un autre appareil qui diffèrent de ceux-ci et ont changé depuis la dernière
+ * réponse (`settingsToOffer`) : le bandeau reste jusqu'à « Garder les miens » ou « Prendre ceux de … ». Rien quand
+ * l'appareil vient de reprendre tout seul le plus récent : les fichiers déjà là sont tenus pour répondus. Une
+ * proposition affichée reste la même tant qu'elle vaut.
  */
 const offerNewSettings = (autoAdopted: boolean): void => {
   const id = deviceId();
-  const seen = readSeenSettings();
-  const fresh = autoAdopted ? [] : unseenSettingsEntries(settingsEntries, seen, id);
-  markSettingsSeen(settingsEntries);
+  if (autoAdopted) markSettingsAnswered(settingsEntries.filter((e) => e.file.device?.id !== id));
+  const offers = settingsToOffer(settingsEntries, id, localTravellingValues(), readAnsweredSettings());
   const previous = libraryState().settingsOffer;
-  const offer = fresh[0] ?? (previous ? settingsEntries.find((e) => e.fileName === previous.fileName) : undefined);
+  const offer = (previous ? offers.find((e) => e.fileName === previous.fileName) : undefined) ?? offers[0];
   setState({ settingsOffer: offer ? settingsFileInfo(offer, id) : null });
+};
+
+/**
+ * « Garder les miens » : les réglages de l'appareil restent ; la réponse est retenue pour le fichier `fileName`, tel
+ * qu'il est, qui ne revient que si l'autre appareil change les siens. Le bandeau passe à un autre fichier à
+ * proposer, s'il y en a.
+ */
+export const keepOwnSettings = (fileName: string): void => {
+  const entry = settingsEntries.find((e) => e.fileName === fileName);
+  if (entry) markSettingsAnswered([entry]);
+  setState({ settingsOffer: null });
+  offerNewSettings(false);
 };
 
 /** Remplace les réglages de l'appareil par `values`, clé par clé ; rend vrai si l'un d'eux a changé. */
@@ -255,8 +296,8 @@ const applySettingsValues = (values: Record<string, unknown>): boolean => {
  * - Sinon, les réglages de l'appareil sont les siens, quoi que contiennent
  *   les autres fichiers.
  * L'appareil écrit ensuite son fichier s'il manque ou diffère, et l'ancien
- * `reglages.json` est retiré. Le fichier d'un autre appareil qu'il n'avait
- * jamais vu lui est proposé (`offerNewSettings`).
+ * `reglages.json` est retiré. Les réglages d'un autre appareil qui diffèrent
+ * des siens lui sont proposés (`offerNewSettings`).
  */
 const syncSettings = async (f: MemoryFolder): Promise<boolean> => {
   const id = deviceId();
@@ -329,6 +370,8 @@ export const adoptSettingsFile = async (fileName: string): Promise<void> => {
     const now = Date.now();
     jsonStore.write(SETTINGS_SAVED_AT_KEY, now);
     lastSignature = settingsSignature(localTravellingValues());
+    // Réponse retenue : ses réglages ne sont plus proposés tant que l'autre appareil ne les change pas.
+    markSettingsAnswered([{ fileName, file }]);
     await readSettingsEntries(f);
     await writeOwnSettings(f, now);
     setState({ message: `Réglages repris de « ${settingsEntryName({ fileName, file })} ».`, settingsOffer: null });
@@ -356,6 +399,10 @@ export const renameDevice = async (raw: string): Promise<string | null> => {
     if (clash) return `Le fichier ${clash.fileName} est déjà celui de « ${settingsEntryName(clash)} » : choisissez un autre nom.`;
     const unreadableClash = unreadable.find((n) => n.toLowerCase() === deviceFileName(name));
     if (unreadableClash) return `Le fichier ${unreadableClash} du dossier ne se lit pas et porte déjà ce nom : choisissez un autre nom.`;
+    // Fichier de l'appareil écrit par une version plus récente : jamais réécrit ni renommé, donc le nom reste.
+    if (own && !isWritableSettingsFile(own.file)) {
+      return 'Renommage impossible : le fichier de réglages de cet appareil vient d\'une version plus récente de Tracker.';
+    }
     jsonStore.write(DEVICE_NAME_KEY, name);
     if (!f) {
       setState({ deviceName: name });
@@ -373,7 +420,7 @@ export const renameDevice = async (raw: string): Promise<string | null> => {
 /**
  * « Importer un fichier de réglages » (Réglages › Mémoire) : le fichier
  * choisi est rangé tel quel dans `reglages/`, comme s'il y avait été déposé,
- * et tenu pour vu (le bandeau ne le propose pas). Il sert là où l'on ne peut
+ * et tenu pour répondu (le bandeau ne le propose pas : la question suit l'import). Il sert là où l'on ne peut
  * rien déposer à la main : la mémoire du navigateur (Firefox). Rend le
  * fichier rangé, ou la raison d'un refus.
  */
@@ -390,10 +437,13 @@ export const importSettingsFile = async (picked: File): Promise<{ file: Settings
     await readSettingsEntries(f);
     const taken = new Set((await f.list(SETTINGS_DIR)).map((e) => e.name.toLowerCase()));
     const fileName = importedSettingsFileName(file, picked.name, settingsEntries, taken);
+    // Le fichier que l'import remplacerait vient d'une version plus récente : il reste tel quel.
+    const replaced = settingsEntries.find((e) => e.fileName === fileName);
+    if (replaced && !isWritableSettingsFile(replaced.file)) return { refusal: 'Import impossible : une version plus récente y est déjà.' };
     await f.writeText(settingsPath(fileName), text);
     const entry: SettingsEntry = { fileName, file };
     settingsEntries = [...settingsEntries.filter((e) => e.fileName !== fileName), entry];
-    markSettingsSeen([entry]);
+    markSettingsAnswered([entry]);
     publishSettingsFiles();
     return { file: settingsFileInfo(entry, id) };
   } catch (err) {

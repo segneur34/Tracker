@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSettingsFile, parseSettingsFile, serializeSettingsFile } from './settingsFile';
+import { SETTINGS_VERSION, buildSettingsFile, isWritableSettingsFile, parseSettingsFile, serializeSettingsFile } from './settingsFile';
 import { ACTIVITIES_VERSION } from '../core/activities';
 import { PRESETS_VERSION, resetStoredPresets, withSetting, withVisibility } from '../settings/activitySettings';
 import { readStoredSettings, updateStoredSettings, upgradeStoredPresets } from '../hooks/useSportSettings';
@@ -11,11 +11,12 @@ const file = (over: Record<string, unknown> = {}) => JSON.stringify({
 });
 
 describe('réglages, compatibilité (a) version future', () => {
-  it('version 7 : lue comme une autre, et la réécriture garde 7', () => {
+  it('version 7 : lue comme une autre, jamais réinscriptible ; une écriture garde ses clés inconnues à la version de cette application (lot 242-3)', () => {
     const read = parseSettingsFile(file({ version: 7, values: { 'tracker.sportSettings': {}, 'tracker.futur': { x: 1 } } }));
     expect(read?.version).toBe(7);
+    expect(isWritableSettingsFile(read!)).toBe(false);
     const written = buildSettingsFile({ 'tracker.sportSettings': { ancien: true } }, 1, read, { id: 'abc', name: 'T' });
-    expect(written.version).toBe(7);
+    expect(written.version).toBe(SETTINGS_VERSION);
     expect(written.values['tracker.futur']).toEqual({ x: 1 });
   });
 });

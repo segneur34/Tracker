@@ -52,6 +52,15 @@ const session = (file: string, patch: Partial<SessionRecord> = {}): LibrarySessi
 });
 
 describe('parseRecord et serializeRecord', () => {
+  it('relisent les instants de saisie, écartent les entrées mal formées, et les gardent dans la fiche allégée', () => {
+    const r = { ...record(), editedAt: { name: 1000, 'notes.comment': 2000 } };
+    expect(parseRecord(serializeRecord(r))?.editedAt).toEqual({ name: 1000, 'notes.comment': 2000 });
+    const abimee = { ...record(), editedAt: { name: 'hier', marks: -1, '': 5, place: 3000 } };
+    expect(parseRecord(JSON.stringify(abimee))?.editedAt).toEqual({ place: 3000 });
+    expect(parseRecord(JSON.stringify({ ...record(), editedAt: { name: 'hier' } }))).not.toHaveProperty('editedAt');
+    expect(RECORD_LIGHT_FIELDS).toContain('editedAt');
+  });
+
   it('relisent la distance en action, le temps de vol et la réussite des manœuvres, et écartent ce qui est mal formé', () => {
     const maneuverResults = { tackSuccess: 5, tackFail: 2, jibeSuccess: 4, jibeFail: 0 };
     const r = record({ summary: { ...record().summary, movingDistanceM: 9000, flightS: null, maneuverResults } });

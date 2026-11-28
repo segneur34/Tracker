@@ -45,14 +45,14 @@ export { dismissIncomingNotice, dismissLibraryMessage, dismissSettingsOffer, rea
 export { hasSessionMotion } from './sessionLibrary/memory';
 export { summarizeGpxText } from './sessionLibrary/summarySettings';
 export { queueOutdatedRefresh } from './sessionLibrary/summaryQueue';
-export { adoptSettingsFile, importSettingsFile, renameDevice, settingsUpgraded } from './sessionLibrary/deviceSettings';
+export { adoptSettingsFile, importSettingsFile, keepOwnSettings, renameDevice, settingsUpgraded } from './sessionLibrary/deviceSettings';
 export { startPlaceSearch } from './sessionLibrary/placeQueue';
 export type { AddResult, AddStatus } from './sessionLibrary/addSession';
 export { answerImportQuestion, canImportSessions, importEntries, importFiles, importFromFolder, saveRecordedSession } from './sessionLibrary/importer';
 export { startIncomingFiles } from './sessionLibrary/incoming';
 export {
-  answerPhoneSyncQuestion, cancelPhoneSyncWait, declineFirstSync, dismissPhoneSync, leavePhoneSyncQuestion, phoneSyncStep, reopenPhoneSyncQuestion,
-  startFirstSync, synchronizeWithPhone, usePhoneSync,
+  answerPhoneSyncQuestion, cancelPhoneSyncWait, chooseFirstSyncFolder, declineFirstSync, dismissPhoneSync, leavePhoneSyncQuestion,
+  openSafetyCopyFolder, phoneSyncStep, pickSafetyFolder, reopenPhoneSyncQuestion, startFirstSync, synchronizeWithPhone, usePhoneSync,
 } from './sessionLibrary/phoneSync';
 export type { PhoneSyncAnswer, PhoneSyncStep } from './sessionLibrary/phoneSync';
 export {

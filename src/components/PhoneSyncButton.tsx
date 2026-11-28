@@ -2,16 +2,17 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { isRecordingActive } from '../hooks/useRecorder';
 import {
-  answerPhoneSyncQuestion, cancelPhoneSyncWait, declineFirstSync, leavePhoneSyncQuestion, phoneSyncStep, reopenPhoneSyncQuestion,
-  startFirstSync, synchronizeWithPhone, usePhoneSync, type PhoneSyncAnswer, type PhoneSyncStep,
+  answerPhoneSyncQuestion, cancelPhoneSyncWait, chooseFirstSyncFolder, declineFirstSync, leavePhoneSyncQuestion, openSafetyCopyFolder,
+  phoneSyncStep, pickSafetyFolder, reopenPhoneSyncQuestion, startFirstSync, synchronizeWithPhone, usePhoneSync, type PhoneSyncAnswer,
+  type PhoneSyncStep,
 } from '../hooks/useSessionLibrary';
 import { routeStore } from '../hooks/routeFiles';
 import {
   SYNC_RUNNING_TITLE, SYNC_WINDOW_TITLE, computerScanText, describeFirstStart, describeNoPhone, describePhoneSync, describeQuestion,
-  describeWait, safetyCopyProgressText, syncProgressText, syncStepText, syncSubtitle, type SyncQuestion, type SyncReport,
-  type SyncReportRow, type SyncWait,
+  describeWait, safetyCopyProgressText, safetyFolderChosenText, syncProgressText, syncStepText, syncSubtitle, type SyncQuestion,
+  type SyncReport, type SyncReportRow, type SyncWait,
 } from '../library/syncReport';
-import { phoneCableAvailable } from '../platform/phoneCable';
+import { phoneCableAvailable, safetyCopyFolderChoosable, safetyCopyOpenable } from '../platform/phoneCable';
 import { IconChevronRight, IconRefresh } from './icons';
 import Button from './ui/Button';
 import Dialog from './ui/Dialog';
@@ -28,7 +29,9 @@ import './PhoneSyncButton.css';
  * fait le rappelle, avec « Répondre ». Fermée en route, la synchronisation continue, et une question attend : le bouton
  * rouvre la fenêtre où elle en est. Téléphone pas là ou pas prêt, liaison tombée, ordinateur occupé : la fenêtre
  * attend en disant quoi faire, repart seule, et « Annuler » arrête l'attente. Première synchronisation d'un téléphone :
- * un écran de départ, avec « Commencer » (le fermer arrête tout) ; le compte rendu dit où est la copie de sécurité.
+ * un écran de départ, avec « Commencer » (le fermer arrête tout) et « Choisir un autre dossier » pour la copie de
+ * sécurité (lot 242-3) ; le compte rendu dit où est la copie, avec « Ouvrir le dossier », et une copie ratée propose
+ * aussi « Choisir un autre dossier ».
  * Absent ailleurs (navigateur, téléphone, coquille plus ancienne).
  */
 
@@ -120,7 +123,7 @@ function PhoneSyncButton() {
           {step.step === 'question' ? <QuestionView question={step.question} />
             : step.step === 'waiting' ? <WaitView wait={step.wait} onCancel={cancel} />
               : step.step === 'noPhone' ? <NoPhoneView onClose={cancel} onPair={pair} />
-                : step.step === 'firstStart' ? <FirstStartView phone={step.phone} />
+                : step.step === 'firstStart' ? <FirstStartView step={step} />
                   : view.said !== null ? <ReportView said={view.said} onClose={close} />
                     : <ProgressView step={step} />}
         </Dialog>
@@ -220,32 +223,59 @@ function Detail({ text }: { text: string }) {
   );
 }
 
-/** Écran de départ d'une première synchronisation : ce qui va se passer, la copie de sécurité, puis « Commencer ». */
-function FirstStartView({ phone }: { phone: string }) {
-  const text = describeFirstStart(phone);
+/** Écran de départ d'une première synchronisation : ce qui va se passer, où ira la copie de sécurité, puis « Commencer ». */
+function FirstStartView({ step }: { step: Extract<PhoneSyncStep, { step: 'firstStart' }> }) {
+  const text = describeFirstStart(step.phone, step.folder);
   return (
     <>
       <div className="phone-sync__body">
         <p>{text.lead}</p>
         <p>{text.copy}</p>
+        {step.folder !== null && <code className="phone-sync__folder">{step.folder}</code>}
+        {step.problem !== null && <p className="ui-danger-text" role="status">{step.problem}</p>}
       </div>
       <div className="phone-sync__actions">
-        <Button variant="primary" onClick={startFirstSync}>Commencer</Button>
+        {safetyCopyFolderChoosable() && (
+          <Button variant="secondary" disabled={step.choosing} onClick={() => void chooseFirstSyncFolder()}>Choisir un autre dossier</Button>
+        )}
+        <Button variant="primary" disabled={step.choosing} onClick={startFirstSync}>Commencer</Button>
       </div>
     </>
   );
 }
 
 function ReportView({ said, onClose }: { said: SyncReport; onClose: () => void }) {
+  const [openProblem, setOpenProblem] = useState<string | null>(null);
+  const [picked, setPicked] = useState<{ folder: string | null; problem: string | null } | null>(null);
+  const [picking, setPicking] = useState(false);
   const extra = said.action === 'restart' ? { label: 'Recommencer', onClick: run }
     : said.action === 'retry' ? { label: 'Réessayer', onClick: run }
       : said.action === 'answer' ? { label: 'Répondre', onClick: reopenPhoneSyncQuestion }
         : null;
+  const openFolder = (folder: string) => {
+    setOpenProblem(null);
+    void openSafetyCopyFolder(folder).then(setOpenProblem);
+  };
+  const choose = async () => {
+    if (picking) return;
+    setPicking(true);
+    setPicked(await pickSafetyFolder());
+    setPicking(false);
+  };
   return (
     <>
       <div className="phone-sync__body" aria-live="polite">
         {said.paragraphs.map((text, i) => <p key={i}>{text}</p>)}
         {said.folder && <code className="phone-sync__folder">{said.folder}</code>}
+        {said.folder && safetyCopyOpenable() && (
+          <div className="ui-row-s2 ui-wrap">
+            <Button size="s" onClick={() => openFolder(said.folder ?? '')}>Ouvrir le dossier</Button>
+          </div>
+        )}
+        {openProblem !== null && <p className="ui-danger-text" role="status">{openProblem}</p>}
+        {picked !== null && (picked.problem !== null
+          ? <p className="ui-danger-text" role="status">{picked.problem}</p>
+          : picked.folder !== null && <p role="status">{safetyFolderChosenText(picked.folder)}</p>)}
         {said.detail && <Detail text={said.detail} />}
         {said.rows.length > 0 && <Rows rows={said.rows} />}
         {said.notes.map((note, i) => (
@@ -256,6 +286,9 @@ function ReportView({ said, onClose }: { said: SyncReport; onClose: () => void }
         ))}
       </div>
       <div className="phone-sync__actions">
+        {said.chooseFolder && safetyCopyFolderChoosable() && (
+          <Button variant="secondary" disabled={picking} onClick={() => void choose()}>Choisir un autre dossier</Button>
+        )}
         {extra && <Button variant="primary" onClick={extra.onClick}>{extra.label}</Button>}
         <Button variant={extra ? 'secondary' : 'primary'} onClick={onClose}>Fermer</Button>
       </div>

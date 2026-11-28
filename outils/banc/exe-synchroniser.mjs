@@ -9,9 +9,13 @@
 // l'environnement toute variable du téléphone d'essai qu'il ne pose pas lui-même). Les GPX sont synthétiques, leurs
 // fiches écrites par le programme lui-même (une préparation les importe) ; le disque se lit par Node : c'est lui qui prouve.
 // Cas (un clic, une fenêtre ; une question seulement si une perte est possible) :
-//  a. première synchronisation : le bouton ouvre la fenêtre, l'écran de départ qui n'écrit rien, sa croix qui ne fait
-//     rien, puis « Commencer » : copie de sécurité des deux dossiers sous `Documents\Tracker-copies`, sept sessions
-//     entières de chaque côté, « Synchronisation terminée », le téléphone averti dans son marqueur (`synchro`) ;
+//  a. première synchronisation : le bouton ouvre la fenêtre, l'écran de départ qui n'écrit rien et montre le dossier
+//     des copies, sa croix qui ne fait rien, « Choisir un autre dossier » auquel on renonce (lot 242-3), puis
+//     « Commencer » : copie de sécurité des deux dossiers sous `Documents\Tracker-copies`, sept sessions entières de
+//     chaque côté, « Synchronisation terminée », le téléphone averti dans son marqueur (`synchro`) ;
+//     les réglages du téléphone (`reglages/telephone.json`, autres que ceux de l'ordinateur) arrivent avec la
+//     synchronisation : le bandeau les propose sans les imposer (lot 242-3) ; « Prendre ceux de … » ouvre une fenêtre
+//     de l'application, « Annuler » n'y change rien ; « Garder les miens » retire le bandeau, qui ne revient pas ;
 //  b. une session supprimée sur le téléphone (une sur sept) : un clic, aucune question, dans la corbeille de l'ordinateur ;
 //  c. deux autres supprimées sur le téléphone (le quart d'un appareil passé) : le garde-fou pose sa question, rien
 //     n'est retiré avant la réponse ; « Tout garder » les remet sur le téléphone, et la question ne revient pas au
@@ -19,7 +23,9 @@
 //  d. listage du téléphone partiel en cours de route (`TRACKER_BANC_TELEPHONE_PANNE=listage`) : « Synchronisation
 //     arrêtée », « Recommencer », qui termine la synchronisation coupée et le dit ;
 //  e. copie de sécurité impossible (le dossier des copies est pris par un fichier) : « Synchronisation impossible »,
-//     rien d'écrit d'aucun côté, puis « Recommencer » une fois la place libérée : la copie est faite, la session arrive ;
+//     rien d'écrit d'aucun côté, « Choisir un autre dossier » (réponse d'essai `TRACKER_BANC_COPIES`, lot 242-3), retenu
+//     dans le profil, puis « Recommencer » : l'écran de départ montre le dossier choisi, la copie y est faite, la session
+//     arrive ; Réglages › Mémoire montre ce dossier ; ni le journal ni la sortie d'essai ne disent son chemin ;
 //  f. corbeilles jumelles (lot 242-1) : une session supprimée par l'application du téléphone (dans sa corbeille, son
 //     index écrit par lui) arrive dans la corbeille de l'ordinateur ; l'index du téléphone n'est pas touché ;
 //  g. une session supprimée sur l'ordinateur est déposée dans `Documents/Tracker/corbeille/<dépôt>/` du faux téléphone
@@ -278,6 +284,12 @@ try {
   await preparer(MN, [9], 'neuvième');
   const PC = dossier('ordinateur-profil');
   const tel = telephone('telephone', MP);
+  // Les réglages du téléphone, autres que ceux de l'ordinateur (format de `src/library/settingsFile.ts`).
+  mkdirSync(join(racineDe(tel), 'reglages'), { recursive: true });
+  writeFileSync(join(racineDe(tel), 'reglages', 'telephone.json'), `${JSON.stringify({
+    format: 'tracker-reglages', version: 2, savedAt: Date.UTC(2026, 10, 1), device: { id: 'telephone-essai', name: 'Téléphone' },
+    values: { 'tracker.runnerProfile': { me: { name: 'Banc' } } },
+  }, null, 2)}\n`);
   const surTel = gpxDe(racineDe(tel));
   console.log(`téléphone factice : ${surTel.join(' ; ')}`);
   const SOUS_TITRE = "Téléphone d'essai · par le câble";
@@ -285,7 +297,7 @@ try {
 
   // ---------- a, b, c ----------
   console.log('\n== a, b, c. Première synchronisation, une suppression sans question, puis le garde-fou');
-  await avecProgramme(PC, MC, { TRACKER_BANC_TELEPHONE: tel }, 'a, b, c', async (b) => {
+  await avecProgramme(PC, MC, { TRACKER_BANC_TELEPHONE: tel }, 'a, b, c', async (b, p) => {
     await reglages(b);
     const libelle = await b.evaluate(`document.querySelector(${JSON.stringify(BOUTON)})?.textContent.trim() ?? null`);
     check('a. le bouton « Synchroniser avec le téléphone » est dans Réglages › Mémoire', libelle === 'Synchroniser avec le téléphone', libelle);
@@ -295,9 +307,10 @@ try {
     let r = await synchroniser(b, 'a');
     check('a. l’écran de départ : « Première synchronisation avec « Téléphone d’essai » »', r?.titre === "Première synchronisation avec « Téléphone d'essai »", r?.titre);
     check('a. le sous-titre dit le téléphone et le câble', r?.sousTitre === SOUS_TITRE, r?.sousTitre);
-    check('a. la copie de sécurité est annoncée', (r?.phrases ?? []).includes('Avant de commencer, Tracker copie les deux mémoires par sécurité.'), JSON.stringify(r?.phrases));
+    check('a. la copie de sécurité est annoncée, avec son dossier', (r?.phrases ?? []).includes('Avant de commencer, Tracker copie les deux mémoires par sécurité dans :')
+      && (r?.dossier ?? '').endsWith('Tracker-copies'), `${JSON.stringify(r?.phrases)} ${r?.dossier}`);
     check('a. « Chaque appareil va recevoir ce qui lui manque. Rien ne sera supprimé. » est dit', (r?.phrases ?? []).includes('Chaque appareil va recevoir ce qui lui manque. Rien ne sera supprimé.'), JSON.stringify(r?.phrases));
-    check('a. un seul bouton, « Commencer » : ni aperçu chiffré ni retrait à confirmer', r?.boutons?.join('/') === 'Commencer', r?.boutons?.join('/'));
+    check('a. « Choisir un autre dossier » et « Commencer » : ni aperçu chiffré ni retrait à confirmer', r?.boutons?.join('/') === 'Choisir un autre dossier/Commencer', r?.boutons?.join('/'));
     check('a. l’écran de départ n’a rien écrit sur le téléphone', empreinte(tel) === telAvant);
     check('a. l’écran de départ n’a rien écrit dans sessions/ de l’ordinateur, ni synchro/ ni copie', empreinte(join(MC, 'sessions')) === pcAvant && !existsSync(join(MC, 'synchro')) && !existsSync(join(PC, 'Documents-essai', 'Tracker-copies')));
     await fermerFenetre(b, true);
@@ -305,6 +318,12 @@ try {
     check('a. fermer l’écran de départ arrête tout sans rien faire', (await releve(b)) === null && empreinte(tel) === telAvant && !existsSync(join(MC, 'synchro')));
 
     r = await synchroniser(b, 'a, de nouveau');
+    // « Choisir un autre dossier », puis renoncer (sans `TRACKER_BANC_COPIES`, la fenêtre d'essai renonce) : rien ne change.
+    const dossierAvant = r?.dossier ?? null;
+    check('a. clic sur « Choisir un autre dossier »', (await b.clickText('Choisir un autre dossier', `${FENETRE} .phone-sync__actions button`)) === 'ok');
+    check('a. la fenêtre de choix est demandée à la coquille, sans chemin dans sa sortie', Boolean(await b.waitFor(() => p.journal.some((l) => l.includes('choix du dossier des copies : renoncé')), { timeout: 8000, label: 'choix renoncé' })));
+    await b.waitFor(`[...document.querySelectorAll('${FENETRE} .phone-sync__actions button')].every((x) => !x.disabled)`, { timeout: 5000, label: 'boutons rendus' });
+    check('a. renoncé : le même dossier, rien de retenu dans le profil', (await releve(b))?.dossier === dossierAvant && !existsSync(join(PC, 'copies.json')));
     r = await repondre(b, 'Commencer', 'a. compte rendu');
     check('a. titre « Synchronisation terminée »', r?.titre === 'Synchronisation terminée', r?.titre);
     check('a. lignes « Reçu du téléphone : 3 sessions » et « Envoyé au téléphone : 4 sessions »',
@@ -321,10 +340,30 @@ try {
     }
     await ecrituresFinies(b, [MC, tel], 1500, 'a. après la synchronisation');
     check('a. sept sessions entières sur l’ordinateur', gpxDe(MC).length === 7 && entieres(MC), arbre(join(MC, 'sessions')).join(' | '));
+    check('a. les réglages du téléphone sont recopiés sur l’ordinateur, sans être pris', existsSync(join(MC, 'reglages', 'telephone.json')));
     check('a. sept sessions entières sur le téléphone', gpxDe(racineDe(tel)).length === 7 && entieres(racineDe(tel)), arbre(racineDe(tel)).join(' | '));
     check('a. aucun temporaire d’aucun côté', temporaires(MC).length + temporaires(tel).length === 0, [...temporaires(MC), ...temporaires(tel)].join(','));
     check('a. le téléphone est averti : l’instant de la synchronisation dans son marqueur', typeof marqueurTel()?.synchro === 'number', JSON.stringify(marqueurTel()));
     await fermerFenetre(b);
+
+    // Réglages du téléphone : proposés, jamais imposés (lot 242-3).
+    const bandeau = await b.waitFor(`[...document.querySelectorAll('.ui-alert')].find((x) => x.textContent.includes('sont différents de ceux de cet ordinateur'))?.textContent.trim().replace(/\\s+/g, ' ') ?? null`, { timeout: 8000, label: 'bandeau des réglages' });
+    check('a. le bandeau propose les réglages du téléphone : « Les réglages de « Téléphone » sont différents de ceux de cet ordinateur. »',
+      typeof bandeau === 'string' && bandeau.startsWith('Les réglages de « Téléphone » sont différents de ceux de cet ordinateur.'), String(bandeau));
+    const boutonsBandeau = await b.evaluate(`[...([...document.querySelectorAll('.ui-alert')].find((x) => x.textContent.includes('sont différents de ceux de cet ordinateur'))?.querySelectorAll('button') ?? [])].map((x) => x.textContent.trim()).join('/')`);
+    check('a. deux réponses : « Garder les miens » / « Prendre ceux de « Téléphone » »', boutonsBandeau === 'Garder les miens/Prendre ceux de « Téléphone »', String(boutonsBandeau));
+    const profilAvant = await b.evaluate(`localStorage.getItem('tracker.runnerProfile')`);
+    check('a. clic sur « Prendre ceux de « Téléphone » »', (await b.clickText('Prendre ceux de « Téléphone »', '.ui-alert button')) === 'ok');
+    const confirmation = await b.waitFor(`document.querySelector('.ui-dialog[aria-label^="Prendre les réglages"]') ? [...document.querySelectorAll('.ui-dialog[aria-label^="Prendre les réglages"] button')].map((x) => x.textContent.trim()).join('/') : null`, { timeout: 5000, label: 'fenêtre de confirmation' });
+    check('a. une fenêtre de l’application demande confirmation : « Annuler » / « Remplacer » (pas de boîte du navigateur)', confirmation === '×/Annuler/Remplacer', String(confirmation));
+    check('a. clic sur « Annuler »', (await b.clickText('Annuler', '.ui-dialog[aria-label^="Prendre les réglages"] button')) === 'ok');
+    await b.waitFor(`!document.querySelector('.ui-dialog[aria-label^="Prendre les réglages"]')`, { timeout: 3000, label: 'confirmation fermée' });
+    check('a. « Annuler » : rien de pris, le bandeau reste', (await b.evaluate(`localStorage.getItem('tracker.runnerProfile')`)) === profilAvant
+      && (await b.evaluate(`[...document.querySelectorAll('.ui-alert')].some((x) => x.textContent.includes('sont différents de ceux de cet ordinateur'))`)));
+    check('a. clic sur « Garder les miens »', (await b.clickText('Garder les miens', '.ui-alert button')) === 'ok');
+    check('a. « Garder les miens » : le bandeau disparaît, les réglages restent les siens',
+      Boolean(await b.waitFor(`![...document.querySelectorAll('.ui-alert')].some((x) => x.textContent.includes('sont différents de ceux de cet ordinateur'))`, { timeout: 3000, label: 'bandeau retiré' }))
+      && (await b.evaluate(`localStorage.getItem('tracker.runnerProfile')`)) === profilAvant);
 
     // b
     supprimerSurTelephone(tel, surTel[0]);
@@ -335,6 +374,7 @@ try {
     await ecrituresFinies(b, [MC, tel], 1500, 'b. après la synchronisation');
     check('b. six sessions sur l’ordinateur, une dans sa corbeille', gpxDe(MC).length === 6 && corbeilleDe(MC).filter((e) => e.kind === 'session').length === 1, `${gpxDe(MC).length} ; ${JSON.stringify(corbeilleDe(MC).map((e) => e.main))}`);
     await fermerFenetre(b);
+    check('b. après une synchronisation de plus, le bandeau des réglages ne revient pas', !(await b.evaluate(`[...document.querySelectorAll('.ui-alert')].some((x) => x.textContent.includes('sont différents de ceux de cet ordinateur'))`)));
 
     // c
     const avantGardeFou = gpxDe(MC);
@@ -485,25 +525,51 @@ try {
     const tel2 = telephone('e-telephone', MX);
     const documents = dossier('e-documents');
     writeFileSync(join(documents, 'Tracker-copies'), 'un fichier qui prend la place du dossier des copies');
-    await avecProgramme(P2, M2, { TRACKER_BANC_TELEPHONE: tel2, TRACKER_DOCUMENTS: documents }, 'e', async (b) => {
+    // La réponse de la fenêtre « Choisir un autre dossier » en mode d'essai (`TRACKER_BANC_COPIES`) : un dossier pas encore créé.
+    const choisi = join(RACINE, 'e-copies-choisies');
+    await avecProgramme(P2, M2, { TRACKER_BANC_TELEPHONE: tel2, TRACKER_DOCUMENTS: documents, TRACKER_BANC_COPIES: choisi }, 'e', async (b, p) => {
       await reglages(b);
       const telAvant = empreinte(tel2);
       let r = await synchroniser(b, 'e');
       check('e. l’écran de départ d’abord', r?.titre === "Première synchronisation avec « Téléphone d'essai »", r?.titre);
+      check('e. il montre le dossier des copies sous Documents', r?.dossier === join(documents, 'Tracker-copies'), r?.dossier);
       r = await repondre(b, 'Commencer', 'e. compte rendu');
       check('e. « Synchronisation impossible »', r?.titre === 'Synchronisation impossible', r?.titre);
       check('e. « La copie de sécurité n’a pas pu être faite : rien n’a été synchronisé. »', (r?.phrases ?? []).includes("La copie de sécurité n'a pas pu être faite : rien n'a été synchronisé."), JSON.stringify(r?.phrases));
-      check('e. « Recommencer » offert', (r?.boutons ?? []).join('/') === 'Recommencer/Fermer', r?.boutons?.join('/'));
+      check('e. « Choisir un autre dossier » et « Recommencer » offerts', (r?.boutons ?? []).join('/') === 'Choisir un autre dossier/Recommencer/Fermer', r?.boutons?.join('/'));
       check('e. rien d’écrit : téléphone intact, aucune session ni synchro/ sur l’ordinateur', empreinte(tel2) === telAvant && gpxDe(M2).length === 0 && !existsSync(join(M2, 'synchro')));
-      rmSync(join(documents, 'Tracker-copies'));
+      check('e. clic sur « Choisir un autre dossier »', (await b.clickText('Choisir un autre dossier', `${FENETRE} .phone-sync__actions button`)) === 'ok');
+      const dit = await b.waitFor(`[...document.querySelectorAll('${FENETRE} .phone-sync__body > p[role=status]')].map((x) => x.textContent.trim()).find((t) => t.startsWith('Copies de sécurité :')) ?? null`, { timeout: 8000, label: 'dossier choisi dit' });
+      check('e. la fenêtre dit le dossier choisi', dit === `Copies de sécurité : ${choisi}`, String(dit));
+      let retenu = null;
+      try { retenu = JSON.parse(readFileSync(join(P2, 'copies.json'), 'utf8')).dossier; } catch { /* absent */ }
+      check('e. le dossier choisi est retenu dans le profil du programme (copies.json), pas dans la mémoire', retenu === choisi && !arbre(M2).some((c) => c.includes('copies')), String(retenu));
       r = await repondre(b, 'Recommencer', 'e. après « Recommencer »');
-      if ((r?.boutons ?? []).includes('Commencer')) r = await repondre(b, 'Commencer', 'e. reprise');
+      if ((r?.boutons ?? []).includes('Commencer')) {
+        check('e. l’écran de départ montre le dossier choisi', r?.dossier === choisi, r?.dossier);
+        r = await repondre(b, 'Commencer', 'e. reprise');
+      }
       check('e. « Synchronisation terminée »', r?.titre === 'Synchronisation terminée', r?.titre);
-      const copies = existsSync(join(documents, 'Tracker-copies')) ? readdirSync(join(documents, 'Tracker-copies')) : [];
-      check('e. la copie de sécurité est faite', copies.length === 1 && !/incomplète/.test(copies[0]), copies.join(','));
+      const copies = existsSync(choisi) ? readdirSync(choisi) : [];
+      check('e. la copie de sécurité est faite dans le dossier choisi', copies.length === 1 && !/incomplète/.test(copies[0]) && existsSync(join(choisi, copies[0], 'telephone', 'sessions')), copies.join(','));
+      check('e. le compte rendu dit où est la copie, avec « Ouvrir le dossier »', (r?.dossier ?? '').startsWith(choisi)
+        && Boolean(await b.evaluate(`[...document.querySelectorAll('${FENETRE} .phone-sync__body button')].some((x) => x.textContent.trim() === 'Ouvrir le dossier')`)), r?.dossier);
+      check('e. clic sur « Ouvrir le dossier »', (await b.clickText('Ouvrir le dossier', `${FENETRE} .phone-sync__body button`)) === 'ok');
+      check('e. la coquille ouvre la copie (en mode d’essai, elle le note seulement)', Boolean(await b.waitFor(() => p.journal.some((l) => l.includes("ouverture d'un dossier des copies de sécurité")), { timeout: 5000, label: 'ouverture notée' })));
       await ecrituresFinies(b, [M2, tel2], 1500, 'e. après la synchronisation');
       check('e. la session du téléphone est entière sur l’ordinateur', gpxDe(M2).length === 1 && entieres(M2), arbre(join(M2, 'sessions')).join(' | '));
+      await fermerFenetre(b);
+      // Réglages › Mémoire : la carte dépliée montre le dossier des copies retenu.
+      const ouverte = `/Emplacement : .*, sur ce PC\\./.test(document.body.innerText)`;
+      if (!(await b.evaluate(ouverte))) await b.click(`[...document.querySelectorAll('[role=button]')].find((x) => x.textContent.trim() === 'Mémoire')`);
+      await b.waitFor(ouverte, { timeout: 8000, label: 'carte Mémoire dépliée' });
+      const reglage = await b.waitFor(`document.querySelector('.safety-folder__path')?.textContent.trim() ?? null`, { timeout: 5000, label: 'dossier des copies dans Réglages' });
+      check('e. Réglages › Mémoire montre « Copies de sécurité » et le dossier choisi, avec « Choisir un autre dossier »', reglage === choisi
+        && Boolean(await b.evaluate(`[...document.querySelectorAll('button')].some((x) => x.textContent.trim() === 'Choisir un autre dossier')`)), String(reglage));
+      check('e. la sortie d’essai de la coquille ne dit pas le chemin choisi', !p.journal.some((l) => l.toLowerCase().includes(choisi.toLowerCase())));
     });
+    const journalE = existsSync(join(P2, 'journal.txt')) ? readFileSync(join(P2, 'journal.txt'), 'utf8') : '';
+    check('e. le journal daté note le choix sans le chemin', journalE.includes('choix du dossier des copies : un dossier') && !journalE.toLowerCase().includes(RACINE.toLowerCase()), journalE.split('\n').filter((l) => l.includes('copies')).join(' | '));
   }
 } catch (e) {
   check(`script interrompu : ${e.stack ?? e.message}`, false);

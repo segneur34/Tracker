@@ -69,10 +69,12 @@ export interface SyncReport {
   /** Où est la copie de sécurité, à montrer à part pour qu'on puisse la recopier. */
   folder: string | null;
   action: SyncReportAction;
+  /** Vrai après une copie de sécurité ratée : la fenêtre propose « Choisir un autre dossier » (lot 242-3). */
+  chooseFolder: boolean;
 }
 
 const report = (title: string, paragraphs: string[], action: SyncReportAction, patch: Partial<SyncReport> = {}): SyncReport => ({
-  title, paragraphs, detail: null, rows: [], notes: [], folder: null, action, ...patch,
+  title, paragraphs, detail: null, rows: [], notes: [], folder: null, action, chooseFolder: false, ...patch,
 });
 
 const clean = (detail: string): string => detail.replace(/\.\s*$/, '');
@@ -190,11 +192,20 @@ export interface FirstStartText {
 }
 
 /** L'écran de départ de la première synchronisation avec `phone` : ce qui va se passer, puis la copie de sécurité. */
-export const describeFirstStart = (phone: string): FirstStartText => ({
+export const describeFirstStart = (phone: string, folder: string | null = null): FirstStartText => ({
   title: `Première synchronisation avec « ${phone} »`,
   lead: 'Chaque appareil va recevoir ce qui lui manque. Rien ne sera supprimé.',
-  copy: 'Avant de commencer, Tracker copie les deux mémoires par sécurité.',
+  copy: folder === null
+    ? 'Avant de commencer, Tracker copie les deux mémoires par sécurité.'
+    : 'Avant de commencer, Tracker copie les deux mémoires par sécurité dans :',
 });
+
+/** Un dossier des copies refusé parce qu'il est dans la mémoire de l'ordinateur, ou la contient. */
+export const safetyFolderRefusedText = (): string =>
+  'Les copies ne peuvent pas aller dans la mémoire de cet ordinateur : choisissez un autre dossier.';
+
+/** Le dossier des copies tel qu'il vient d'être choisi, après un échec de la copie. */
+export const safetyFolderChosenText = (folder: string): string => `Copies de sécurité : ${folder}`;
 
 /** Titre de la fenêtre pendant que la synchronisation avance. */
 export const SYNC_RUNNING_TITLE = 'Synchronisation en cours';
@@ -283,7 +294,7 @@ const refusalReport = (outcome: SyncOutcome): SyncReport => {
       return report(title, ["Le téléphone enregistre une session : rien n'a été fait, ni sur le téléphone ni sur l'ordinateur. Arrêtez l'enregistrement, puis cliquez sur « Réessayer »."], 'retry');
     default:
       return report(title, ["La copie de sécurité n'a pas pu être faite : rien n'a été synchronisé."], 'restart', {
-        detail: outcome.error ? clean(outcome.error) : null,
+        detail: outcome.error ? clean(outcome.error) : null, chooseFolder: true,
       });
   }
 };

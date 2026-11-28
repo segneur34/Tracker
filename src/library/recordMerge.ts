@@ -1,5 +1,7 @@
 import type { FileStat } from '../platform/memoryFolder';
-import { ANALYSIS_SUMMARY_FIELDS, sameJson, type RecordWithoutSummary, type SessionRecord, type SessionSummary } from './record';
+import {
+  ANALYSIS_SUMMARY_FIELDS, sameJson, type RecordEditTimes, type RecordWithoutSummary, type SessionRecord, type SessionSummary,
+} from './record';
 import type { SessionPlace } from './sessionPlace';
 
 /**
@@ -43,7 +45,8 @@ export const addRecordEdits = (edits: Map<string, unknown>, before: SessionRecor
   const a = loose(before);
   const b = loose(after);
   for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    if (key === 'gpx' || key === 'summary' || (DATED_BLOCKS as readonly string[]).includes(key)) continue;
+    // Les instants de saisie suivent les saisies qu'ils datent : ils ne sont pas une saisie (`mergedEditTimes`).
+    if (key === 'gpx' || key === 'summary' || key === 'editedAt' || (DATED_BLOCKS as readonly string[]).includes(key)) continue;
     if (!sameJson(a[key], b[key])) note(key, a[key]);
   }
   for (const block of DATED_BLOCKS) {
@@ -157,7 +160,8 @@ export interface MergedRecord {
  * `datedByClock` faux : `disk` et `mine` viennent de deux appareils dont les horloges ne se comparent pas
  * (synchronisation, `syncRecordMerge.ts`) ; en notes et en réglages, un champ changé des deux côtés prend alors la
  * valeur de `mine`, comme ailleurs, et chaque bloc garde la date de `disk` (0 s'il n'en avait pas) : la date de
- * l'autre appareil ne passe jamais. Par défaut, les dates comptent, comme avant.
+ * l'autre appareil ne passe jamais. Par défaut, les dates comptent, comme avant. Instants de saisie (`editedAt`) :
+ * `mergedEditTimes`.
  */
 export const mergeChangedRecord = (
   disk: RecordWithoutSummary, mine: SessionRecord, edits: RecordEdits, { datedByClock = true }: { datedByClock?: boolean } = {},
@@ -181,7 +185,54 @@ export const mergeChangedRecord = (
   }
   for (const block of DATED_BLOCKS) out[block] = mergedBlock(block, disk, mine, edits, conflicts, datedByClock);
   out.summary = mergedSummary(disk.summary, mine.summary, edits);
+  const editedAt = mergedEditTimes(disk, mine.editedAt, out as unknown as RecordWithoutSummary);
+  if (editedAt) out.editedAt = editedAt;
+  else delete out.editedAt;
   return { record: out as unknown as SessionRecord, conflicts: conflicts.filter(isSaisie) };
+};
+
+/**
+ * Instants de saisie fondus : ceux du disque, et pour chaque chemin dont la fonte a changé la valeur du disque,
+ * le plus grand des deux. Une saisie d'ici qui ne change rien au disque (le même nom donné des deux côtés, un champ
+ * où le disque l'emporte) ne lui apporte pas sa date. `undefined` s'il n'y en a aucun.
+ */
+const mergedEditTimes = (
+  disk: RecordWithoutSummary, mine: RecordEditTimes | undefined, merged: RecordWithoutSummary,
+): RecordEditTimes | undefined => {
+  let out = disk.editedAt;
+  for (const [path, at] of Object.entries(mine ?? {})) {
+    if (at <= (out?.[path] ?? -1) || sameJson(valueAt(disk, path), valueAt(merged, path))) continue;
+    out = { ...out, [path]: at };
+  }
+  return out;
+};
+
+/** Vrai si le lieu a été corrigé par l'utilisateur entre ces deux états : un lieu trouvé ou appris n'est pas une saisie. */
+const placeCorrected = (before: SessionPlace | undefined, after: SessionPlace | undefined): boolean =>
+  after?.source === 'user' && !sameJson(before, after);
+
+/**
+ * La fiche `after`, ses instants de saisie (`SessionRecord.editedAt`) posés à `atMs` sur chaque chemin saisi changé
+ * depuis `before` (champs de `SAISIE_LABEL`, chaque champ d'un bloc de notes ou de réglages né ou retiré). Le lieu ne
+ * compte que corrigé par l'utilisateur. La même fiche si rien n'a changé. D'après Gtracker (lot 242-3).
+ */
+export const withEditTimes = (before: SessionRecord, after: SessionRecord, atMs: number): SessionRecord => {
+  const edits = new Map<string, unknown>();
+  addRecordEdits(edits, before, after);
+  const paths: string[] = [];
+  for (const path of edits.keys()) {
+    if (!isSaisie(path) || (path === 'place' && !placeCorrected(before.place, after.place))) continue;
+    paths.push(path);
+    if ((DATED_BLOCKS as readonly string[]).includes(path)) {
+      const block = path as DatedBlock;
+      const fields = new Set([...Object.keys(before[block] ?? {}), ...Object.keys(after[block] ?? {})]);
+      for (const field of fields) if (field !== 'savedAt') paths.push(`${block}.${field}`);
+    }
+  }
+  if (paths.length === 0) return after;
+  const editedAt: Record<string, number> = { ...after.editedAt };
+  for (const path of paths) editedAt[path] = atMs;
+  return { ...after, editedAt };
 };
 
 /** Ce que l'utilisateur saisit, en clair, par champ de premier niveau ; les champs calculés (voies, altitude, sauts) ne s'annoncent pas. */

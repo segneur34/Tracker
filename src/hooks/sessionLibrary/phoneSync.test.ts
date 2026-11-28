@@ -48,6 +48,10 @@ let failNext: Error | null;
 let firstMeeting: boolean;
 let copyFails: boolean;
 let copies: string[];
+/** Dossier des copies que dit la coquille, et la réponse de sa fenêtre de choix (lot 242-3). */
+let copyFolder: string;
+let folderAnswer: { outcome: 'chosen' | 'cancelled' | 'insideMemory'; folder: string } | Error;
+let opened: string[];
 let recordingAsked: number;
 let notes: string[];
 
@@ -64,6 +68,15 @@ const load = async () => {
       },
     }),
     phoneSafetyCopyExists: async () => false,
+    safetyCopyFolder: async () => copyFolder,
+    chooseSafetyCopyFolder: async () => {
+      if (folderAnswer instanceof Error) throw folderAnswer;
+      if (folderAnswer.outcome === 'chosen') copyFolder = folderAnswer.folder;
+      return folderAnswer;
+    },
+    openSafetyCopy: async (path: string) => {
+      opened.push(path);
+    },
     phoneSafetyCopy: async () => {
       if (copyFails) throw new Error('disque plein');
       copies.push('C:\\copies\\x');
@@ -100,6 +113,9 @@ beforeEach(() => {
   firstMeeting = false;
   copyFails = false;
   copies = [];
+  copyFolder = 'C:\\Users\\moi\\Documents\\Tracker-copies';
+  folderAnswer = { outcome: 'cancelled', folder: copyFolder };
+  opened = [];
   recordingAsked = 0;
   notes = [];
   state = READY;
@@ -177,7 +193,7 @@ describe('première synchronisation : écran de départ et copie de sécurité',
     const sync = await load();
     const done = sync.synchronizeWithPhone();
     await stepIs(sync, 'firstStart');
-    expect(sync.phoneSyncStep()).toEqual({ step: 'firstStart', phone: 'Xiaomi' });
+    expect(sync.phoneSyncStep()).toEqual({ step: 'firstStart', phone: 'Xiaomi', folder: copyFolder, choosing: false, problem: null });
     expect(copies).toEqual([]);
     sync.startFirstSync();
     await done;
@@ -215,7 +231,34 @@ describe('première synchronisation : écran de départ et copie de sécurité',
     if (step.step !== 'over') throw new Error('compte rendu attendu');
     expect(describePhoneSync(step.result)).toMatchObject({
       paragraphs: ["La copie de sécurité n'a pas pu être faite : rien n'a été synchronisé."], detail: 'disque plein', action: 'restart',
+      chooseFolder: true,
     });
+  });
+
+  it('« Choisir un autre dossier » sur l’écran de départ : le dossier retenu s’affiche ; un dossier de la mémoire est refusé, et c’est dit (lot 242-3)', async () => {
+    firstMeeting = true;
+    const sync = await load();
+    const done = sync.synchronizeWithPhone();
+    await stepIs(sync, 'firstStart');
+    folderAnswer = { outcome: 'insideMemory', folder: copyFolder };
+    await sync.chooseFirstSyncFolder();
+    expect(sync.phoneSyncStep()).toMatchObject({ step: 'firstStart', folder: copyFolder, choosing: false, problem: expect.stringContaining('mémoire') });
+    folderAnswer = { outcome: 'chosen', folder: 'D:\\Sauvegardes' };
+    await sync.chooseFirstSyncFolder();
+    expect(sync.phoneSyncStep()).toMatchObject({ step: 'firstStart', folder: 'D:\\Sauvegardes', choosing: false, problem: null });
+    folderAnswer = new Error('fenêtre impossible');
+    await sync.chooseFirstSyncFolder();
+    expect(sync.phoneSyncStep()).toMatchObject({ step: 'firstStart', folder: 'D:\\Sauvegardes', problem: 'fenêtre impossible' });
+    sync.startFirstSync();
+    await done;
+    expect(sync.phoneSyncStep().step).toBe('over');
+    expect(notes.some((n) => n.includes('Sauvegardes'))).toBe(false);
+  });
+
+  it('« Ouvrir le dossier » du compte rendu : la copie s’ouvre, ou la panne est dite', async () => {
+    const sync = await load();
+    expect(await sync.openSafetyCopyFolder('C:\\copies\\x')).toBeNull();
+    expect(opened).toEqual(['C:\\copies\\x']);
   });
 });
 
@@ -424,6 +467,19 @@ describe('attentes', () => {
     const step = sync.phoneSyncStep();
     expect(step).toMatchObject({ step: 'over', result: { outcome: { linkLost: null } } });
     expect(step.step === 'over' && step.result.kind === 'synced' && step.result.outcome.done.map((i) => i.startMs)).toEqual([2, 1]);
+  });
+
+  it('liaison perdue après une écriture sur le téléphone : la passe de reprise sait qu’il faut poser le marqueur', async () => {
+    vi.useFakeTimers();
+    outcomes = [synced({ done: [sent], phoneChanged: true, linkLost: 'câble débranché' }), synced()];
+    stateQueue = [READY, { etat: 'absent' }];
+    const sync = await load();
+    const done = sync.synchronizeWithPhone();
+    await flush();
+    await vi.advanceTimersByTimeAsync(sync.WAIT_POLL_MS);
+    await done;
+    expect(calls.map((c) => c.phoneChangedBefore)).toEqual([false, true]);
+    expect(sync.phoneSyncStep()).toMatchObject({ step: 'over', result: { outcome: { phoneChanged: true } } });
   });
 
   it('panne avec un téléphone présent : pas d’attente, la panne se dit avec « Recommencer », sans boucler', async () => {

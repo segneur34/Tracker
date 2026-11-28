@@ -1,4 +1,5 @@
 import { sessionPath } from '../../library/folderLayout';
+import { withEditTimes } from '../../library/recordMerge';
 import { isBlankRecordText, recordToKeep } from '../../library/recordText';
 import {
   applyRecordPatch, imuFileName, mergeLightRecord, parseRecordWithRaw, recordFileName, type LibrarySession,
@@ -89,13 +90,15 @@ export const readSessionMotion = async (file: string): Promise<Uint8Array | null
  * Modifie la fiche d'une session (`applyRecordPatch`) : support, activité,
  * nom, notes, réglages d'analyse, nombre de manœuvres. La liste suit tout de
  * suite ; le fichier est écrit un instant plus tard, et le résumé recalculé
- * si le changement le demande.
+ * si le changement le demande. Chaque champ saisi changé est daté de maintenant (`withEditTimes`) : la
+ * synchronisation y lit quelle saisie est la plus récente.
  */
 export const updateSessionRecord = (file: string, patch: RecordPatch): void => {
   const session = findSession(file);
   if (!session || session.readOnly) return;
-  const { record, resummarize: stale } = applyRecordPatch(session.record, patch);
-  if (record === session.record) return;
+  const { record: patched, resummarize: stale } = applyRecordPatch(session.record, patch);
+  if (patched === session.record) return;
+  const record = withEditTimes(session.record, patched, Date.now());
   lib.editCount += 1;
   lastEdit.set(file, lib.editCount);
   noteRecordEdits(file, session.record, record);

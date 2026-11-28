@@ -6,16 +6,19 @@
 //     puis retiré ; pc.json est récrit ;
 //  3. le fichier d'un autre appareil (« Léa », liste d'activités de la version 3, anciennes couleurs) déposé
 //     dans reglages/ : absent de la liste avant « Mettre à jour », présent après, et pas repris de lui-même ;
-//     le bandeau « Nouveau fichier de réglages : Léa » paraît ;
-//  4. « Reprendre » du bandeau : confirmation acceptée, rechargement, activités de Léa recolorées dans les
-//     nuances de leur famille, seuil repris, choix retenus de l'appareil gardés, pc.json récrit ; plus de bandeau ;
+//     le bandeau « Les réglages de « Léa » sont différents de ceux de cet ordinateur » paraît (lot 242-3 : proposé
+//     parce qu'il diffère, jusqu'à la réponse) ;
+//  4. « Prendre ceux de « Léa » » du bandeau : fenêtre de l'application, « Remplacer », rechargement, activités de Léa
+//     recolorées dans les nuances de leur famille, seuil repris, choix retenus de l'appareil gardés, pc.json récrit ;
+//     plus de bandeau ;
 //  5. renommage de l'appareil : le fichier suit son nom ; un nom déjà porté par un autre fichier est refusé ;
 //  6. un fichier d'un autre appareil posé sous le nom de celui-ci : l'appareil prend un nom libre et le dit ;
-//     le bandeau le propose au lancement, « Fermer » le retire, et il ne revient pas au rechargement ;
+//     le bandeau le propose au lancement, « Garder les miens » le retire, et il ne revient pas au rechargement ;
 //  7. activités de la version 3 rangées sur l'appareil et dans son fichier : au lancement, le fichier passe aux
 //     nuances de la version 4 sans changer de date ;
 //  8. « Importer un fichier de réglages » : un JSON quelconque et le fichier de l'appareil refusés ; celui d'une
-//     tablette rangé sous son nom, reprise refusée puis faite depuis la liste ; pas de bandeau ensuite ;
+//     tablette rangé sous son nom, reprise refusée (« Annuler » de la fenêtre) puis faite depuis la liste ; pas de
+//     bandeau ensuite ;
 //  9. bornes de couleur de Course (lot 150) : 12-30, on efface 30, on retape 35 : 12-35 ; une borne vidée puis quittée
 //     reprend son défaut et garde l'autre ; les deux vidées : plus de réglage, « défaut » ;
 // 10. le seuil suit la session (lot 148, Q57) : seuil de Course changé, sa fiche recalculée ; seconde ouverture, fiche
@@ -36,16 +39,9 @@ const PRESETS_VERSION = 3;
 
 // --- Protocole (lib/cdp.mjs) ---
 const { send, evaluate, go, settle, waitFor, wait, shoot, onMessage, check, logs, close } = await connect({ port, width: 1400, height: 1000, shotDir });
+/** Boîtes du navigateur (`window.confirm`) : la page n'en ouvre plus pour les réglages (lot 242-3). */
 const dialogs = [];
 onMessage((msg) => { if (msg.method === 'Page.javascriptDialogOpening') dialogs.push(msg.params.message.split(String.fromCharCode(10))[0]); });
-/**
- * Réponse aux confirmations de la page : acceptées d'office par la bibliothèque ; pour en refuser une, `confirm` de
- * la page répond non (et note son message comme un dialogue), le temps d'y renoncer.
- */
-const refuseDialogs = (refuse) => evaluate(refuse
-  ? `(() => { window.__confirmReel ??= window.confirm; window.confirm = (m) => { window.__refus = String(m); return false; }; return 'ok'; })()`
-  : `(() => { if (window.__confirmReel) window.confirm = window.__confirmReel; return 'ok'; })()`);
-const noteRefus = async () => { const m = await evaluate(`window.__refus ?? null`); if (m) dialogs.push(m.split(String.fromCharCode(10))[0]); };
 /** Lance `action` qui recharge la page, attend le nouveau document puis une page prête (`max` ms au plus). */
 const reloaded = async (action, max) => {
   const before = await evaluate(`window.__banc?.doc ?? null`);
@@ -70,14 +66,29 @@ const rename = async (name, until) => {
   if (until) await waitFor(until, { timeout: 1200, label: 'renommage' });
   await settle({ max: 1200, label: 'renommage' });
 };
-/** Texte du bandeau « Nouveau fichier de réglages », ou « (aucun) ». */
-const banner = () => evaluate(`(() => { const a = [...document.querySelectorAll('.ui-alert')].find((x) => /Nouveau fichier de réglages/.test(x.innerText)); return a ? a.innerText.replace(/\\n/g, ' / ') : '(aucun)'; })()`);
-const clickInBanner = (text) => evaluate(`(() => { const a = [...document.querySelectorAll('.ui-alert')].find((x) => /Nouveau fichier de réglages/.test(x.innerText)); if (!a) return 'bandeau absent'; const b = [...a.querySelectorAll('button')].find((x) => x.textContent.trim() === ${JSON.stringify(text)}); if (!b) return 'bouton absent'; b.click(); return 'ok'; })()`);
+/** Texte du bandeau des réglages d'un autre appareil (« Les réglages de … sont différents … »), ou « (aucun) ». */
+const banner = () => evaluate(`(() => { const a = [...document.querySelectorAll('.ui-alert')].find((x) => /sont différents de ceux de/.test(x.innerText)); return a ? a.innerText.replace(/\\n/g, ' / ') : '(aucun)'; })()`);
+const clickInBanner = (text) => evaluate(`(() => { const a = [...document.querySelectorAll('.ui-alert')].find((x) => /sont différents de ceux de/.test(x.innerText)); if (!a) return 'bandeau absent'; const b = [...a.querySelectorAll('button')].find((x) => x.textContent.trim() === ${JSON.stringify(text)}); if (!b) return 'bouton absent'; b.click(); return 'ok'; })()`);
+/** Titres des fenêtres de confirmation montrées, dans l'ordre. */
+const confirmations = [];
+/** Fenêtre de confirmation « Prendre les réglages de … ? » (lot 242-3) : son titre, ou « (aucune) ». */
+const ADOPT_DIALOG = '.ui-dialog[aria-label^="Prendre les réglages"]';
+const adoptDialog = () => evaluate(`document.querySelector(${JSON.stringify(ADOPT_DIALOG)})?.getAttribute('aria-label') ?? '(aucune)'`);
+/** Attend la fenêtre de confirmation, note son titre, puis clique `text` (« Remplacer » ou « Annuler »). */
+const answerAdopt = async (text) => {
+  await waitFor(`Boolean(document.querySelector(${JSON.stringify(ADOPT_DIALOG)}))`, { timeout: 2000, label: 'fenêtre de confirmation' });
+  confirmations.push(await adoptDialog());
+  return evaluate(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(`${ADOPT_DIALOG} button`)})].find((x) => x.textContent.trim() === ${JSON.stringify(text)}); if (!b) return 'bouton absent'; b.click(); return 'ok'; })()`);
+};
 const pageLines = (re) =>evaluate(`document.body.innerText.split('\\n').filter((l) => ${re}.test(l)).join(' | ')`);
 const step = (title) => console.log(`\n== ${title}`);
 
 // Rangée « avancé » des analyses ouverte d'office, onglets posés dans `tracker.sections` rejoués à chaque analyse (`lib/onglets.mjs`, 05/11) ; `general.mjs` éprouve la rangée fermée.
 await send('Page.addScriptToEvaluateOnNewDocument', { source: ONGLETS });
+// La page se tient pour active : sans boîte du navigateur (les confirmations sont des fenêtres de la page depuis le lot
+// 242-3), Chrome sans fenêtre ne lui donne jamais le focus, et `blur()` d'un champ ne déclenche plus sa validation
+// (renommage, bornes). Les anciennes boîtes `confirm` le lui donnaient en passant.
+await send('Emulation.setFocusEmulationEnabled', { enabled: true });
 
 step('1. Premier lancement');
 await go('/parametres', 4000);
@@ -127,8 +138,9 @@ console.log('bandeau :', await banner());
 await shoot('reglages-liste');
 
 step('4. Reprendre les réglages de Léa, depuis le bandeau');
-console.log('Reprendre :', await reloaded(() => clickInBanner('Reprendre'), 4500));
-console.log('confirmation :', dialogs.at(-1) ?? '(aucune)');
+console.log('Prendre ceux de « Léa » :', await clickInBanner('Prendre ceux de « Léa »'));
+console.log('Remplacer :', await reloaded(() => answerAdopt('Remplacer'), 4500));
+console.log('confirmation :', confirmations.at(-1) ?? '(aucune)', '| boîte du navigateur :', dialogs.length === 0 ? '(aucune)' : dialogs.at(-1));
 const after = await stored();
 console.log('activités :', after?.activities?.map((a) => `${a.name} ${a.color}`).join(', '), '| version', after?.activitiesVersion);
 console.log('seuil wingfoil :', after?.thresholds?.wingfoil, '(13 attendu) | activité retenue à l\'enregistrement :', after?.recordActivity, '(running attendu)');
@@ -156,9 +168,9 @@ console.log('message :', await pageLines('/s\'appelle désormais/'));
 console.log('reglages/ :', await listSettings(), '| nom :', await evaluate(`localStorage.getItem('tracker.deviceName')`));
 console.log('pc-du-bureau.json reste à l\'intrus :', (await readSettings('pc-du-bureau.json')).device?.id);
 console.log('bandeau au lancement :', await banner());
-console.log('Fermer :', await clickInBanner('Fermer'));
+console.log('Garder les miens :', await clickInBanner('Garder les miens'));
 await wait(300);
-console.log('bandeau après « Fermer » (aucun attendu) :', await banner());
+console.log('bandeau après « Garder les miens » (aucun attendu) :', await banner());
 await go('/parametres', 4000);
 console.log('bandeau après rechargement (aucun attendu) :', await banner());
 
@@ -199,14 +211,15 @@ const tablet = {
   format: 'tracker-reglages', version: 2, savedAt: Date.now() - 600_000, device: { id: 'tablette-de-lea', name: 'Tablette' },
   values: { 'tracker.sportSettings': { ...(await stored()), thresholds: { wingfoil: 15 } } },
 };
-await refuseDialogs(true);
-console.log('la Tablette, reprise refusée :', await importJson('reglages-tablette.json', tablet), '|', await importNote());
-await noteRefus();
-await refuseDialogs(false);
-console.log('confirmation posée :', dialogs.at(-1));
+// L'import ouvre la fenêtre de confirmation : « Annuler », et la phrase « … est dans la liste » paraît.
+const tabletImport = importJson('reglages-tablette.json', tablet);
+console.log('Annuler :', await answerAdopt('Annuler'));
+console.log('la Tablette, reprise refusée :', await tabletImport, '|', await importNote());
+console.log('confirmation posée :', confirmations.at(-1));
 console.log('reglages/ :', await listSettings(), '| seuil de l\'appareil, inchangé :', (await stored())?.thresholds?.wingfoil);
 console.log('liste :', await fileList(), '| bandeau (aucun attendu) :', await banner());
-console.log('Reprendre dans la liste :', await reloaded(() => clickButton('Reprendre', 'Tablette'), 4500));
+console.log('Reprendre dans la liste :', await clickButton('Reprendre', 'Tablette'));
+console.log('Remplacer :', await reloaded(() => answerAdopt('Remplacer'), 4500));
 console.log('seuil wingfoil :', (await stored())?.thresholds?.wingfoil, '(15 attendu)');
 console.log('carte Mémoire :', await openMemory());
 await wait(500);

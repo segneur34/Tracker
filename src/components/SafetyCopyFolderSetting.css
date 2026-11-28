@@ -1,0 +1,13 @@
+/* Dossier des copies de sécurité (`SafetyCopyFolderSetting.tsx`), dans Réglages › Mémoire du programme Windows. */
+
+.safety-folder__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-m);
+}
+
+/* Un chemin long se coupe n'importe où plutôt que de déborder de la carte. */
+.safety-folder__path {
+  overflow-wrap: anywhere;
+}

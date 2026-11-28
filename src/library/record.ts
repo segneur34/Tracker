@@ -558,7 +558,24 @@ export interface SessionRecord {
    * recherche, sans positions, ou si la fiche en porte un mal formé.
    */
   place?: SessionPlace;
+  /**
+   * Instant (ms, horloge de l'appareil) de la dernière saisie de chaque chemin de la fiche (`name`, `notes.comment` :
+   * `RecordEdits`), posé à chaque changement (`withEditTimes`). La synchronisation y lit, pour un même champ changé
+   * des deux côtés, la version écrite en dernier (`mergeSyncRecords`). Absent : aucune saisie datée (fiche d'avant
+   * le lot 242-3, ou jamais changée).
+   */
+  editedAt?: RecordEditTimes;
 }
+
+/** Instant (ms) de la dernière saisie par chemin de fiche (`SessionRecord.editedAt`). */
+export type RecordEditTimes = Readonly<Record<string, number>>;
+
+/** Instants de saisie relus, les entrées mal formées écartées ; `null` s'il n'en reste aucune. */
+const readEditTimes = (raw: unknown): RecordEditTimes | null => {
+  if (!isObject(raw)) return null;
+  const entries = Object.entries(raw).filter((e): e is [string, number] => e[0] !== '' && isFiniteNumber(e[1]) && e[1] >= 0);
+  return entries.length > 0 ? Object.fromEntries(entries) : null;
+};
 
 
 // --- Meilleurs efforts du résumé (lot 146) ---
@@ -952,7 +969,7 @@ const readRecordParts = (raw: unknown): RecordWithoutSummary | null => {
   if (!isObject(raw) || raw.format !== RECORD_FORMAT || !isFiniteNumber(raw.version)) return null;
   if (typeof raw.gpx !== 'string' || raw.gpx === '') return null;
   const summary = readSummary(raw.summary);
-  const { surfaces: rawSurfaces, terrainElevation: rawTerrain, elevationSource: rawSource, mapBase: rawMapBase, intervals: rawIntervals, jumps: rawJumps, marks: rawMarks, test: rawTest, place: rawPlace, ...rest } = raw;
+  const { surfaces: rawSurfaces, terrainElevation: rawTerrain, elevationSource: rawSource, mapBase: rawMapBase, intervals: rawIntervals, jumps: rawJumps, marks: rawMarks, test: rawTest, place: rawPlace, editedAt: rawEditedAt, ...rest } = raw;
   const surfaces = readSessionSurfaces(rawSurfaces);
   const terrainElevation = readTerrainElevation(rawTerrain);
   const intervals = readIntervalSeries(rawIntervals);
@@ -960,6 +977,7 @@ const readRecordParts = (raw: unknown): RecordWithoutSummary | null => {
   const marks = readSessionMarks(rawMarks);
   const test = readSessionTest(rawTest);
   const place = readSessionPlace(rawPlace);
+  const editedAt = readEditTimes(rawEditedAt);
   return {
     ...rest,
     format: RECORD_FORMAT,
@@ -984,6 +1002,7 @@ const readRecordParts = (raw: unknown): RecordWithoutSummary | null => {
     ...(marks ? { marks } : {}),
     ...(test ? { test } : {}),
     ...(place ? { place } : {}),
+    ...(editedAt ? { editedAt } : {}),
   };
 };
 
@@ -1184,7 +1203,7 @@ export const findLegacyNotes = (
  */
 export const RECORD_LIGHT_FIELDS = [
   'format', 'version', 'gpx', 'sport', 'activityId', 'source', 'addedAt', 'title', 'name',
-  'summary', 'notes', 'analysis', 'elevationSource', 'mapBase', 'intervals', 'marks', 'test', 'place',
+  'summary', 'notes', 'analysis', 'elevationSource', 'mapBase', 'intervals', 'marks', 'test', 'place', 'editedAt',
 ] as const satisfies readonly (keyof SessionRecord)[];
 
 /**
