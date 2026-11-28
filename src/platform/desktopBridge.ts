@@ -175,10 +175,20 @@ export interface DesktopCopiesChoice {
 }
 
 /**
- * Ce que la coquille a lu du pare-feu de Windows : seul `bloque` s'affirme ; `inconnu` quand rien n'a pu être lu (sans
- * relevé du pare-feu, avant le lot 250-5, l'essai de la coquille ne dit jamais `ouvert` avec certitude).
+ * Ce que la coquille a lu du pare-feu de Windows : seul `bloque` s'affirme ; `inconnu` quand rien n'a pu être lu (une
+ * coquille sans relevé du pare-feu, d'avant le lot 250-5, ne dit jamais `ouvert` avec certitude).
  */
 export type DesktopFirewall = 'ouvert' | 'bloque' | 'inconnu';
+
+/** Issue de la demande d'autorisation au pare-feu de Windows. */
+export type DesktopAuthorizationOutcome = 'accordee' | 'refusee' | 'echec';
+
+/** Réponse de la demande d'autorisation : son issue, pourquoi elle a échoué (en français), et l'état relu après. */
+export interface DesktopWirelessAuthorization {
+  issue: DesktopAuthorizationOutcome;
+  detail?: string;
+  etat: DesktopWirelessState;
+}
 
 /** Fenêtre de liaison d'un téléphone, ouverte pour 2 minutes ou jusqu'à la liaison. */
 export interface DesktopWirelessPairing {
@@ -247,6 +257,8 @@ export interface DesktopWirelessBridge {
   telephones(): Promise<BridgeAnswer<DesktopWirelessPhone[]>>;
   /** Vrai si le téléphone était relié. */
   retirer(argument: { id: string }): Promise<BridgeAnswer<boolean>>;
+  /** Demande à Windows d'autoriser Tracker sur le réseau ; absent d'une coquille plus ancienne. */
+  autoriser?(): Promise<BridgeAnswer<DesktopWirelessAuthorization>>;
   /** Le rappel reçoit l'avis de chaque arrivée ; rend la fonction qui se désabonne. */
   surArrivee(rappel: (avis: unknown) => void): () => void;
   /** Le rappel reçoit l'avis de chaque départ ; rend la fonction qui se désabonne. */

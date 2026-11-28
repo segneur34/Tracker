@@ -36,11 +36,12 @@
 //   TRACKER_BANC_SANSFIL_SONDE      port UDP de la découverte ; absent : pas de découverte
 //   TRACKER_BANC_SANSFIL_FENETRE_MS durée d'une fenêtre d'appairage, en millisecondes
 //   TRACKER_BANC_SANSFIL_PROFIL     dossier des secrets du sans-fil, au lieu du dossier `sansfil` du profil
-// Le mode d'essai ne lit jamais le vrai pare-feu (lot 250-5 : pare-feu factice).
+//   TRACKER_BANC_SANSFIL_PAREFEU    pare-feu d'essai : « ouvert » (défaut), « bloque » (réparable) ou « irreparable »
+//   TRACKER_BANC_SANSFIL_AUTORISATION issue de la demande d'autorisation d'essai : « accordee » (défaut, le pare-feu
+//                                    « bloque » s'ouvre), « refusee » ou « echec »
+// En mode d'essai, le pare-feu est toujours factice (`pareFeuFactice`) : jamais Windows PowerShell.
 //
-// Pare-feu de Windows (`pareFeu.ts`, relevé et autorisation au lot 250-5 : d'ici là, `lirePareFeu` et
-// `autoriserPareFeu` ne sont pas donnés, et seul l'essai d'auto-connexion sert) : relevé et jugé après chaque mise à
-// l'écoute, et relu toutes les 30 secondes tant
+// Pare-feu de Windows (`pareFeu.ts`) : relevé et jugé après chaque mise à l'écoute, et relu toutes les 30 secondes tant
 // qu'il n'est pas ouvert ; si le relevé ne se lit pas, l'essai d'auto-connexion (`essayerAutoConnexion`) sert de repli
 // et ne peut qu'affirmer un blocage (son « ouvert » devient « inconnu »). Un relevé raté est noté au journal avec sa
 // raison (une fois par raison), refait une fois une quinzaine de secondes plus tard, puis à chaque relevé des adresses
@@ -49,7 +50,7 @@
 // fois, et son résultat est jeté si l'écoute a changé entre-temps. Quand l'utilisateur allume le sans-fil et que
 // le relevé dit bloqué et réparable, l'autorisation de Tracker est demandée avant la mise à l'écoute : Windows ne pose
 // plus sa propre question (réseaux privés ou publics). Refusée ou en échec, le sans-fil s'allume quand même, et la
-// page pourra la redemander (lot 250-5). Au lancement, avec le sans-fil déjà allumé, rien n'est demandé.
+// page propose de la redemander (`sansfil:autoriser`). Au lancement, avec le sans-fil déjà allumé, rien n'est demandé.
 
 import type { AddressInfo, Socket } from 'node:net'
 import { randomBytes } from 'node:crypto'
@@ -63,7 +64,7 @@ import { FenetreAppairage, RegistreTelephones, TAILLE_IDENTIFIANT, depuisHex, eg
 import { certificatUtilisable, empreinteCertificat, fabriquerCertificat } from './certificat'
 import { ErreurDisque, codeDe, ecrireAtomique } from './disque'
 import type { Journaliser } from './journal'
-import type { ContexteEcoute, JugementPareFeu, LecturePareFeu, PareFeu, ResultatAutorisation } from './pareFeu'
+import type { ContexteEcoute, IssueAutorisation, JugementPareFeu, LecturePareFeu, PareFeu, ResultatAutorisation } from './pareFeu'
 import { ESSAIS_PORT, releveRate } from './pareFeu'
 import type { Gestionnaire } from './pont'
 import { enReponse } from './pont'
@@ -611,10 +612,7 @@ export type EtatSansFil = {
   /** Adresses privées où le serveur écoute, la première étant celle à afficher. */
   adresses: string[]
   pareFeu: PareFeu
-  /**
-   * Vrai si le pare-feu bloque et que l'autorisation de Tracker suffirait à ouvrir ; toujours faux tant que
-   * `autoriserPareFeu` n'est pas donné (le canal `sansfil:autoriser` vient au lot 250-5).
-   */
+  /** Vrai si le pare-feu bloque et que l'autorisation de Tracker (`sansfil:autoriser`) suffirait à ouvrir. */
   pareFeuReparable: boolean
   /** Pourquoi le serveur n'écoute pas alors qu'il est activé, `null` sinon. */
   erreur: string | null
@@ -1752,8 +1750,8 @@ export function dossierSansFilPuisCable(sansFil: DossierDistant, cable: DossierD
 
 // ---------- les canaux de la page ----------
 
-/** Canaux servis ; le pont de la page (`preload.ts`) porte les mêmes noms. `autoriser` (pare-feu) vient au lot 250-5. */
-export const CANAUX_SANS_FIL = ['etat', 'activer', 'ouvrirAppairage', 'telephones', 'retirer'] as const
+/** Canaux servis ; le pont de la page (`preload.ts`) porte les mêmes noms. */
+export const CANAUX_SANS_FIL = ['etat', 'activer', 'ouvrirAppairage', 'telephones', 'retirer', 'autoriser'] as const
 
 /** Canal de l'avis envoyé à la page quand un téléphone se présente (`AvisArrivee`). */
 export const AVIS_ARRIVEE = 'sansfil:arrive'
@@ -1771,7 +1769,9 @@ function champ(argument: unknown, nom: string): unknown {
  * - `sansfil:activer({ actif })` active ou éteint, et rend l'`EtatSansFil` qui suit ;
  * - `sansfil:ouvrirAppairage` rend un `AppairageOuvert` ;
  * - `sansfil:telephones` rend les `TelephoneListe` ;
- * - `sansfil:retirer({ id })` rend vrai si le téléphone était appairé.
+ * - `sansfil:retirer({ id })` rend vrai si le téléphone était appairé ;
+ * - `sansfil:autoriser` demande l'autorisation au pare-feu de Windows et rend `{ issue, detail?, etat }` (`issue` :
+ *   `accordee`, `refusee` ou `echec`, `detail` disant pourquoi en français) ; refusé si le sans-fil est éteint.
  */
 export function gestionnairesSansFil(serveur: ServeurSansFil): Record<string, Gestionnaire> {
   return {
@@ -1790,13 +1790,15 @@ export function gestionnairesSansFil(serveur: ServeurSansFil): Record<string, Ge
         if (typeof id !== 'string' || depuisHex(id, TAILLE_IDENTIFIANT) === null) throw new ErreurDisque('UNKNOWN', 'Message mal formé : « id » doit être un identifiant de téléphone.')
         return serveur.retirer(id)
       }),
+    'sansfil:autoriser': () => enReponse(() => serveur.autoriserPareFeu()),
   }
 }
 
 // ---------- mode d'essai ----------
 
 /** Réglages du serveur que le mode d'essai remplace. */
-export type EssaiSansFil = Pick<OptionsSansFil, 'adresses' | 'port' | 'portSonde' | 'hoteSonde' | 'nomPc' | 'dureeFenetreMs'> & {
+export type EssaiSansFil = Pick<OptionsSansFil, 'adresses' | 'port' | 'portSonde' | 'hoteSonde' | 'nomPc' | 'dureeFenetreMs'> &
+  Required<Pick<OptionsSansFil, 'lirePareFeu' | 'autoriserPareFeu'>> & {
   /** Dossier des secrets, `null` : celui du profil d'essai. */
   dossier: string | null
   /** Sans-fil activé dès le lancement. */
@@ -1806,9 +1808,32 @@ export type EssaiSansFil = Pick<OptionsSansFil, 'adresses' | 'port' | 'portSonde
 /** Nom du PC en mode d'essai, le même sur tous les postes pour que les relevés du banc ne changent pas. */
 export const NOM_PC_ESSAI = "PC d'essai"
 
+/** Pare-feu d'essai, avant toute autorisation. */
+export type PareFeuEssai = 'ouvert' | 'bloque' | 'irreparable'
+
+/**
+ * Pare-feu factice du mode d'essai, sans jamais lancer Windows PowerShell : il dit `etat` jusqu'à une autorisation
+ * accordée, qui ouvre un pare-feu « bloque » (pas un « irreparable »). Chaque demande est journalisée.
+ */
+export function pareFeuFactice(
+  etat: PareFeuEssai,
+  autorisation: IssueAutorisation,
+  journal: (message: string) => void = () => undefined,
+): Required<Pick<OptionsSansFil, 'lirePareFeu' | 'autoriserPareFeu'>> {
+  let courant = etat
+  return {
+    lirePareFeu: async () => (courant === 'ouvert' ? { pareFeu: 'ouvert', reparable: false } : { pareFeu: 'bloque', reparable: courant === 'bloque' }),
+    autoriserPareFeu: async () => {
+      journal(`autorisation d'essai : ${autorisation}`)
+      if (autorisation === 'accordee' && courant === 'bloque') courant = 'ouvert'
+      return autorisation === 'echec' ? { issue: 'echec', detail: "échec de l'autorisation d'essai" } : { issue: autorisation }
+    },
+  }
+}
+
 /**
  * Réglages du sans-fil d'essai d'après l'environnement, `null` hors du mode d'essai (`TRACKER_BANC=1`), où les
- * variables ne sont pas lues. En mode d'essai, le serveur n'écoute que sur 127.0.0.1.
+ * variables ne sont pas lues. En mode d'essai, le serveur n'écoute que sur 127.0.0.1, et le pare-feu est factice.
  */
 export function essaiSansFilDepuisEnvironnement(env: Record<string, string | undefined>, journal: (message: string) => void = () => undefined): EssaiSansFil | null {
   if (env.TRACKER_BANC !== '1') return null
@@ -1824,11 +1849,22 @@ export function essaiSansFilDepuisEnvironnement(env: Record<string, string | und
   const dureeFenetreMs = entier('TRACKER_BANC_SANSFIL_FENETRE_MS', 3_600_000) ?? undefined
   const dossier = env.TRACKER_BANC_SANSFIL_PROFIL?.trim() ? path.resolve(env.TRACKER_BANC_SANSFIL_PROFIL) : null
   const actif = env.TRACKER_BANC_SANSFIL_ACTIF === '1'
+  const choix = <T extends string>(nom: string, valeurs: readonly T[]): T => {
+    const brut = env[nom]?.trim() ?? ''
+    if ((valeurs as readonly string[]).includes(brut)) return brut as T
+    if (brut !== '') journal(`${nom} illisible, ignorée : ${brut}`)
+    return valeurs[0]
+  }
+  const pareFeu = choix<PareFeuEssai>('TRACKER_BANC_SANSFIL_PAREFEU', ['ouvert', 'bloque', 'irreparable'])
+  const autorisation = choix<IssueAutorisation>('TRACKER_BANC_SANSFIL_AUTORISATION', ['accordee', 'refusee', 'echec'])
   // Dit seulement si une variable du sans-fil d'essai est posée : les relevés des autres scripts du banc ne changent pas.
   if (Object.keys(env).some((nom) => nom.startsWith('TRACKER_BANC_SANSFIL_'))) {
-    journal(`sans-fil d'essai : 127.0.0.1, port ${port || 'libre'}, découverte ${portSonde ?? 'aucune'}${dureeFenetreMs ? `, fenêtre ${dureeFenetreMs} ms` : ''}${actif ? ', activé' : ''}`)
+    journal(
+      `sans-fil d'essai : 127.0.0.1, port ${port || 'libre'}, découverte ${portSonde ?? 'aucune'}${dureeFenetreMs ? `, fenêtre ${dureeFenetreMs} ms` : ''}${actif ? ', activé' : ''}, pare-feu ${pareFeu}, autorisation ${autorisation}`,
+    )
   }
   return {
+    ...pareFeuFactice(pareFeu, autorisation, journal),
     adresses: () => [{ adresse: '127.0.0.1', masque: '255.0.0.0' }],
     port,
     portSonde,

@@ -159,9 +159,21 @@ describe('preload', () => {
     }
     expect(source).toMatch(/surArrivee: \(rappel/)
     expect(source).toMatch(/surDepart: \(rappel/)
-    // L'autorisation du pare-feu vient au lot 250-5 ; aucun canal du sans-fil n'efface quoi que ce soit.
-    expect(CANAUX_SANS_FIL.filter((nom) => /autoris|effac|suppr/i.test(nom))).toEqual([])
+    // L'autorisation du pare-feu a son canal (lot 250-5) ; aucun canal du sans-fil n'efface quoi que ce soit.
+    expect(CANAUX_SANS_FIL).toContain('autoriser')
+    expect(CANAUX_SANS_FIL.filter((nom) => /effac|suppr/i.test(nom))).toEqual([])
     expect(readFileSync(path.join(__dirname, 'main.ts'), 'utf8')).toContain('...gestionnairesSansFil(sansFil)')
+  })
+
+  it('relancé élevé pour le pare-feu : traité avant le verrou d’instance, sur un profil jetable ; Windows hors essai seulement (lot 250-5)', () => {
+    const main = readFileSync(path.join(__dirname, 'main.ts'), 'utf8')
+    const elevee = main.indexOf('} else if (ACTION_ELEVEE !== null) {')
+    expect(elevee).toBeGreaterThan(main.indexOf('if (DEBOGAGE_REFUSE) {'))
+    expect(elevee).toBeLessThan(main.indexOf('app.requestSingleInstanceLock()'))
+    expect(main).toContain("app.setPath('userData', path.join(app.getPath('temp'), 'Tracker-pare-feu'))")
+    // Le vrai pare-feu n'est donné au serveur que sans réglages d'essai (qui portent alors le pare-feu factice).
+    expect(main).toMatch(/const pareFeuWindows = essai\s*\?\s*\{\}\s*:/)
+    expect(main.indexOf('...pareFeuWindows,')).toBeLessThan(main.indexOf('...reglagesEssai,'))
   })
 })
 

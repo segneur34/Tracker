@@ -25,8 +25,14 @@
 //   TRACKER_BANC_TELEPHONE_ENREGISTREMENT, TRACKER_BANC_RACINE_TELEPHONE :
 //                          en mode d'essai seulement, voir `telephone.ts` ; sans dossier local ni racine d'essai, le
 //                          mode d'essai ne lance jamais le vrai adb
-//   TRACKER_BANC_SANSFIL_ACTIF, _PORT, _SONDE, _FENETRE_MS, _PROFIL : en mode d'essai seulement, voir `sansFil.ts` ;
-//                          le serveur sans fil d'essai n'écoute que sur 127.0.0.1
+//   TRACKER_BANC_SANSFIL_ACTIF, _PORT, _SONDE, _FENETRE_MS, _PROFIL, _PAREFEU, _AUTORISATION : en mode d'essai
+//                          seulement, voir `sansFil.ts` ; le serveur sans fil d'essai n'écoute que sur 127.0.0.1, et
+//                          son pare-feu est factice (jamais Windows PowerShell)
+//
+// Hors du mode d'essai, le pare-feu de Windows est lu et l'autorisation demandée pour l'exécutable en cours
+// (`process.execPath`), par `pareFeu.ts`. Relancé élevé avec `--tracker-pare-feu=poser` (par cette autorisation) ou
+// `=retirer` (par le futur désinstalleur, lot 249), le programme pose ou retire les règles de son propre chemin, puis
+// quitte, avant le verrou d'instance unique et sans rien ouvrir, sur un profil jetable.
 //
 // Le journal daté (`journal.ts`) : `journal.txt` dans le profil, toujours écrit, mode d'essai ou non ; il reçoit tout ce
 // que la coquille journalise (états lus du téléphone qui changent, refus) et les étapes que la page y note par le canal
@@ -59,6 +65,8 @@ import { ErreurDisque } from './disque'
 import { DOSSIER_LECTURES, dossierLocal, gestionnairesTelephone, telephoneDepuisEnvironnement, viderLectures } from './telephone'
 import type { PaquetDeLaCoquille } from './modeEssai'
 import { environnementDeLaCoquille, essaiPermis } from './modeEssai'
+import type { ContexteEcoute } from './pareFeu'
+import { actionElevee, autoriserPareFeuWindows, executerActionElevee, lirePareFeuWindows } from './pareFeu'
 import type { Chiffreur } from './sansFil'
 import { AVIS_ARRIVEE, AVIS_DEPART, DOSSIER_SANS_FIL, ServeurSansFil, dossierSansFilPuisCable, essaiSansFilDepuisEnvironnement, gestionnairesSansFil, stockageDossier } from './sansFil'
 
@@ -438,15 +446,23 @@ function avertirPage(canal: string, avis: unknown): void {
 /**
  * Le serveur sans fil, secrets dans le profil (ou le dossier d'essai), jamais dans la mémoire. Il ne se met à l'écoute
  * que si l'utilisateur l'a activé ; l'arrivée et le départ d'un téléphone sont annoncés à la page (`AVIS_ARRIVEE`,
- * `AVIS_DEPART`). Le pare-feu de Windows n'est ni lu ni réglé avant le lot 250-5.
+ * `AVIS_DEPART`). Le pare-feu de Windows est lu et réglé par `pareFeu.ts` hors du mode d'essai seulement.
  */
 function creerSansFil(profil: string): ServeurSansFil {
   const essai = essaiSansFilDepuisEnvironnement(ENV, journal)
   const { dossier, actif, ...reglagesEssai } = essai ?? { dossier: null, actif: false }
+  // Le vrai pare-feu hors du mode d'essai seulement ; en essai, celui de `reglagesEssai` (factice).
+  const pareFeuWindows = essai
+    ? {}
+    : {
+        lirePareFeu: (ecoute: ContexteEcoute) => lirePareFeuWindows({ ...ecoute, exe: process.execPath }),
+        autoriserPareFeu: () => autoriserPareFeuWindows(process.execPath),
+      }
   const serveur = new ServeurSansFil({
     stockage: stockageDossier(dossier ?? path.join(profil, DOSSIER_SANS_FIL)),
     chiffreur: chiffreurSysteme,
     journal,
+    ...pareFeuWindows,
     surArrivee: (avis) => avertirPage(AVIS_ARRIVEE, avis),
     surDepart: (avis) => avertirPage(AVIS_DEPART, avis),
     ...reglagesEssai,
@@ -590,9 +606,16 @@ function demarrer(): void {
   })
 }
 
+const ACTION_ELEVEE = actionElevee(process.argv)
+
 if (DEBOGAGE_REFUSE) {
   // Port de débogage sans le mode d'essai : on quitte avant d'ouvrir quoi que ce soit.
   app.exit(1)
+} else if (ACTION_ELEVEE !== null) {
+  // Relancé élevé pour le pare-feu : les règles de cet exécutable seulement, puis on quitte avec le code du script.
+  // Profil jetable : un programme élevé n'écrit rien dans celui de l'utilisateur.
+  app.setPath('userData', path.join(app.getPath('temp'), 'Tracker-pare-feu'))
+  void executerActionElevee(ACTION_ELEVEE, process.execPath).then((code) => app.exit(code))
 } else if (!app.requestSingleInstanceLock()) {
   // Le verrou est pris dans le dossier du profil : deux profils d'essai peuvent tourner ensemble. Un second
   // lancement sur le même profil réveille la première fenêtre (`second-instance`) et s'arrête.

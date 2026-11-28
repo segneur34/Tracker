@@ -64,7 +64,8 @@ const telephone = Object.freeze({
 
 /**
  * Le sans-fil du PC (noms gardés égaux à ceux de `sansFil.ts` par un test) : `etat()`, `activer({ actif })`,
- * `ouvrirAppairage()`, `telephones()`, `retirer({ id })`, `surArrivee(rappel)`, appelé avec `{ id, nom, nouveau }` quand
+ * `ouvrirAppairage()`, `telephones()`, `retirer({ id })`, `autoriser()`, qui demande à Windows d'autoriser Tracker
+ * sur le réseau et rend `{ issue, detail?, etat }`, `surArrivee(rappel)`, appelé avec `{ id, nom, nouveau }` quand
  * un téléphone se présente, et `surDepart(rappel)`, appelé avec `{ id, nom, raison, heure }` quand un téléphone relié
  * s'en va ; chacun rend la fonction de désabonnement. Le téléphone relié se lit ensuite par l'objet `telephone`.
  */
@@ -74,6 +75,7 @@ const sansFil = Object.freeze({
   ouvrirAppairage: sans('sansfil:ouvrirAppairage'),
   telephones: sans('sansfil:telephones'),
   retirer: avec('sansfil:retirer'),
+  autoriser: sans('sansfil:autoriser'),
   surArrivee: (rappel: (avis: unknown) => void) => {
     // L'événement d'Electron ne passe pas à la page : seulement l'avis.
     const ecouteur = (_evenement: unknown, avis: unknown) => rappel(avis)

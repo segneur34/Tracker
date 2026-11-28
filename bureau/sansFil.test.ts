@@ -680,6 +680,6 @@ describe('mode d’essai du sans-fil', () => {
       (l) => lignes.push(l),
     )
     expect(essai).toMatchObject({ port: 48300, portSonde: null, dureeFenetreMs: 5000, dossier: path.resolve('secrets'), actif: true })
-    expect(lignes).toEqual(['TRACKER_BANC_SANSFIL_SONDE illisible, ignorée : x', "sans-fil d'essai : 127.0.0.1, port 48300, découverte aucune, fenêtre 5000 ms, activé"])
+    expect(lignes).toEqual(['TRACKER_BANC_SANSFIL_SONDE illisible, ignorée : x', "sans-fil d'essai : 127.0.0.1, port 48300, découverte aucune, fenêtre 5000 ms, activé, pare-feu ouvert, autorisation accordee"])
   })
 })
