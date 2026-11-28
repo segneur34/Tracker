@@ -8,9 +8,9 @@
 //  3. voile : le « ? » des manœuvres, puis celui du vent, qui referme le premier ;
 //  4. Statistiques : rien d'ouvert, la note du graphique sous son « ? » ; passer par l'accueil et revenir, par la barre,
 //     referme l'aide (une aide ne survit pas à un changement de page) ;
-//  5. barre du haut à 1400 et 1000 px (800 px relevé pour information) : « Accueil » en premier lien, plus de lien
+//  5. barre du haut à 1400 et 1000 px (800 px relevé pour information) : « Sport » en premier lien, plus de lien
 //     « Profil » (le logo y mène, lot 238), chaque lien sur une ligne, « Itinéraires » entier ; au téléphone, barre du
-//     bas Profil, Accueil, Statistiques, Réglages, et pas de pop-up du profil sur l'accueil.
+//     bas Profil, Sport, Statistiques, Réglages, et pas de pop-up du profil sur l'accueil.
 import { connect } from './lib/cdp.mjs';
 
 const [port, shotDir] = process.argv.slice(2);
@@ -166,7 +166,7 @@ check("changer de page referme l'aide", (await evaluate('location.pathname')) ==
 
 // --- 5. Barre du haut ---
 const topLinks = () => evaluate(`[...document.querySelectorAll('.shell-toplinks a')].map((a) => a.textContent.trim())`);
-check('ordinateur : « Accueil » en premier lien, plus de « Profil » en haut', (await topLinks())[0] === 'Accueil' && !(await topLinks()).includes('Profil'), (await topLinks()).join(', '));
+check('ordinateur : « Sport » en premier lien, plus de « Profil » en haut', (await topLinks())[0] === 'Sport' && !(await topLinks()).includes('Profil'), (await topLinks()).join(', '));
 check('ordinateur : le logo mène au Profil, à la racine', (await evaluate(`document.querySelector('.shell-brand')?.getAttribute('href')`)) === '/');
 for (const width of [1400, 1000, 800]) {
   await send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
@@ -179,7 +179,7 @@ for (const width of [1400, 1000, 800]) {
     const cut = all.filter((a) => a.scrollWidth > a.clientWidth + 1 || a.getBoundingClientRect().right > document.documentElement.clientWidth).map((a) => a.textContent.trim());
     return { spread: Math.max(...heights) - Math.min(...heights), cut, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
   })()`);
-  // 800 px : relevé seulement ; la barre n'y tient pas encore (Accueil, familles, Statistiques, Réglages et deux boutons).
+  // 800 px : relevé seulement ; la barre n'y tient pas encore (Sport, familles, Statistiques, Réglages et deux boutons).
   if (width < 1000) console.log(`${width} px, pour information :`, JSON.stringify(bar));
   else check(`${width} px : liens de la barre du haut sur une ligne, aucun coupé`, bar.spread <= 1 && bar.cut.length === 0 && bar.overflow === 0, JSON.stringify(bar));
   await shoot(`aides-barre-${width}`);
@@ -187,7 +187,7 @@ for (const width of [1400, 1000, 800]) {
 await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
 await go('/accueil', 2500);
 const tabs = await evaluate(`[...document.querySelectorAll('.shell-tabbar .shell-tab')].map((a) => a.textContent.trim())`);
-check('téléphone : barre du bas Profil, Accueil, Statistiques, Réglages', tabs.join(', ') === 'Profil, Accueil, Statistiques, Réglages', tabs.join(', '));
+check('téléphone : barre du bas Profil, Sport, Statistiques, Réglages', tabs.join(', ') === 'Profil, Sport, Statistiques, Réglages', tabs.join(', '));
 check('navigateur : pas de pop-up du profil (téléphone seulement)', await evaluate(`document.querySelector('.profile-prompt') === null`));
 
 console.log('\n--- console (erreurs, avertissements) ---');

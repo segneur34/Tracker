@@ -84,7 +84,7 @@ const before = await snapshot();
 console.log('\n--- départ ---');
 for (const [k, v] of Object.entries(before)) console.log(`${k} : ${String(v).replace(/\s+/g, ' ').slice(0, 220)}`);
 check('la session est sous Route', before.velo.includes('Route'));
-check('barre du bas : Profil, Accueil, Statistiques, Réglages', before.barreBas === 'Profil | Accueil | Statistiques | Réglages', before.barreBas);
+check('barre du bas : Profil, Sport, Statistiques, Réglages', before.barreBas === 'Profil | Sport | Statistiques | Réglages', before.barreBas);
 
 // --- 2. Surf, puis Route, cachés ---
 await go('/parametres');

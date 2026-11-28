@@ -20,9 +20,10 @@ const strokeProps = (size: number) => ({
   focusable: false,
 });
 
-export const IconHome = ({ size = 24, ...props }: IconProps) => (
+/** Courte courbe de battements de cœur (plat, pic, creux, plat) : la case « Sport » de la barre du bas. */
+export const IconHeartbeat = ({ size = 24, ...props }: IconProps) => (
   <svg {...strokeProps(size)} {...props}>
-    <path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z" />
+    <path d="M2 12h6l2.5-8 3 16 2-8H22" />
   </svg>
 );
 

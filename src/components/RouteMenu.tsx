@@ -5,14 +5,14 @@ import { routeDisplayName } from '../library/routeName';
 import { trashDeleteButton } from '../library/trash';
 import { IconDownload, IconRoute, IconShare, IconTrash } from './icons';
 import RouteImageShare from './RouteImageShare';
-import { shareRouteGpx, type RouteShareNote } from './routeShare';
+import { downloadRouteGpx, shareRouteGpx, type RouteShareNote } from './routeShare';
 import Button from './ui/Button';
 import MoreMenu from './ui/MoreMenu';
 
 /**
  * Menu « … » d'un itinéraire (lot 236, d'après les lots 458 et 466 de Gtracker) : en haut de Planifier, à droite
  * du titre, et au bout de chaque ligne des listes d'itinéraires (`RouteRowActions`). « Partager l'image »,
- * « Partager le GPX », « Exporter le GPX » (Planifier, sur ordinateur), puis « Supprimer », confirmé par
+ * « Partager le GPX », « Télécharger le GPX » (lot 256 : dans Téléchargements, téléphone compris), puis « Supprimer », confirmé par
  * « Supprimer définitivement » (ou « Mettre à la corbeille » dans le programme Windows) et « Garder » dans le menu
  * resté ouvert ; le refermer abandonne la confirmation.
  */
@@ -23,15 +23,15 @@ interface RouteMenuProps {
   blocked?: boolean;
   onShareImage: () => void;
   onShareGpx: () => void;
-  /** « Exporter le GPX » (ordinateur) ; absent : pas d'entrée. */
-  exportGpx?: { run: () => void; disabled: boolean; title?: string };
+  /** « Télécharger le GPX » : grisé pendant un calcul, ou s'il n'y a rien à écrire. */
+  downloadGpx: { run: () => void; disabled: boolean; title?: string };
   /** Suppression confirmée ; absente : pas d'entrée (itinéraire pas encore rangé). */
   onDelete?: () => void;
   /** La suppression part à la corbeille (programme Windows) : le bouton de confirmation le dit. */
   toTrash: boolean;
 }
 
-export function RouteMenu({ label, blocked = false, onShareImage, onShareGpx, exportGpx, onDelete, toTrash }: RouteMenuProps) {
+export function RouteMenu({ label, blocked = false, onShareImage, onShareGpx, downloadGpx, onDelete, toTrash }: RouteMenuProps) {
   const [confirming, setConfirming] = useState(false);
   return (
     <MoreMenu label={label} onClose={() => setConfirming(false)}>
@@ -43,13 +43,11 @@ export function RouteMenu({ label, blocked = false, onShareImage, onShareGpx, ex
         <IconRoute size={18} />
         Partager le GPX
       </Button>
+      <Button onClick={downloadGpx.run} disabled={downloadGpx.disabled} title={downloadGpx.title}>
+        <IconDownload size={18} />
+        Télécharger le GPX
+      </Button>
       {blocked && <span className="ui-more__note">Enregistrez d'abord les modifications</span>}
-      {exportGpx && (
-        <Button onClick={exportGpx.run} disabled={exportGpx.disabled} title={exportGpx.title}>
-          <IconDownload size={18} />
-          Exporter le GPX
-        </Button>
-      )}
       {onDelete && (
         <>
           <span className="ui-more__sep" role="separator" />
@@ -79,7 +77,7 @@ interface RouteRowActionsProps {
   activities: Activity[];
   toTrash: boolean;
   onDelete: (saved: SavedRoute) => void;
-  /** Phrase d'un partage du GPX (téléchargé, échec) ; `null` l'efface. */
+  /** Phrase d'un partage ou d'un téléchargement du GPX (téléchargé, échec) ; `null` l'efface. */
   onNote: (note: RouteShareNote | null) => void;
 }
 
@@ -94,6 +92,10 @@ export function RouteRowActions({ saved, activities, toTrash, onDelete, onNote }
     onNote(null);
     onNote(await shareRouteGpx(saved));
   };
+  const downloadGpx = async () => {
+    onNote(null);
+    onNote(await downloadRouteGpx(saved));
+  };
   return (
     <>
       <Button size="s" variant="ghost" className="route-list__icon-btn" title="Partager le GPX"
@@ -101,6 +103,7 @@ export function RouteRowActions({ saved, activities, toTrash, onDelete, onNote }
         <IconShare size={24} />
       </Button>
       <RouteMenu label={`Plus d'actions sur ${name}`} onShareImage={() => setSharingImage(true)} onShareGpx={() => void shareGpx()}
+        downloadGpx={{ run: () => void downloadGpx(), disabled: false }}
         onDelete={() => onDelete(saved)} toTrash={toTrash} />
       {sharingImage && <RouteImageShare saved={saved} activities={activities} onClose={() => setSharingImage(false)} />}
     </>

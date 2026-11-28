@@ -80,7 +80,7 @@ export const LESSONS: readonly Lesson[] = [
     icon: 'activites',
     target: '/parametres',
     body: [
-      'Dans Réglages › Activités, chaque famille (voile, à pied, vélo, surf, entraînement) range ses activités. Seules celles-là sont proposées partout : à l\'enregistrement, dans les analyses, les bibliothèques et l\'accueil.',
+      'Dans Réglages › Activités, chaque famille (voile, à pied, vélo, surf, entraînement) range ses activités. Seules celles-là sont proposées partout : à l\'enregistrement, dans les analyses, les bibliothèques et la page Sport.',
       "Au bas du bloc, créez la vôtre : un nom, une couleur parmi les nuances de sa famille, et le calcul sur lequel elle repose (wingfoil, course, VTT…).",
       "L'œil cache une activité, ou une famille entière : elle disparaît partout, sessions comprises, sans rien effacer.",
       'Chaque activité démarre sur des réglages tout faits ; « Par défaut », dans le menu « … » de sa carte, les lui rend.',
@@ -146,7 +146,7 @@ export const LESSONS: readonly Lesson[] = [
     icon: 'itineraires',
     target: '/itineraires',
     body: [
-      "Depuis l'accueil, « Créer un parcours » ouvre la planification : posez des points sur la carte, le tracé suit les chemins qui conviennent à l'activité choisie.",
+      "Depuis la page Sport, « Créer un parcours » ouvre la planification : posez des points sur la carte, le tracé suit les chemins qui conviennent à l'activité choisie.",
       'Le tracé donne la distance, le dénivelé et le temps estimé ; « Boucle » vous ramène au départ par un autre chemin.',
       "Rangé, l'itinéraire se retrouve dans « Itinéraires planifiés ». À l'enregistrement, « Suivre une trace » le propose, avec son activité.",
       "Un GPX venu d'ailleurs se charge aussi comme itinéraire, et un tracé s'exporte en GPX.",

@@ -11,7 +11,7 @@
 //  3. les autres périodes règlent toute la page : « 30 jours » (trois sessions), « Depuis le début » (les six, une
 //     barre par mois), choix retenu au rechargement par l'ancienne adresse `/profil`, renvoyée à la racine ;
 //  4. une ligne de la légende ouvre la bibliothèque filtrée sur son activité ;
-//  5. à 390×844 : rien ne déborde, chiffres en une bande de deux sur deux, détail par activité retenu déplié ; barre du bas Profil, Accueil, Statistiques, Réglages, la case « Profil » ouvre la page, allumée ;
+//  5. à 390×844 : rien ne déborde, chiffres en une bande de deux sur deux, détail par activité retenu déplié ; barre du bas Profil, Sport, Statistiques, Réglages, la case « Profil » ouvre la page, allumée ;
 //     le retour d'Android : accueil, Statistiques, Réglages, Enregistrer → Profil, bibliothèque et Planifier → accueil, rien au-dessus du Profil ;
 //     à 320 px, aucune case de la bande ne sort de l'écran (la bande « qui dépasse » de la maquette du 22/10) ;
 //  6. cinq activités de plus (huit en tout) : « Autres (3) » dans l'anneau ; le toucher ouvre le détail replié et y
@@ -221,8 +221,8 @@ await shoot('profil-320');
 await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
 await go('/accueil');
 const tab = `[...document.querySelectorAll('.shell-tabbar .shell-tab')].find((t) => t.textContent.trim() === 'Profil')`;
-check('barre du bas : Profil, Accueil, Statistiques, Réglages',
-  (await evaluate(`[...document.querySelectorAll('.shell-tabbar .shell-tab')].map((t) => t.textContent.trim()).join(' | ')`)) === 'Profil | Accueil | Statistiques | Réglages');
+check('barre du bas : Profil, Sport, Statistiques, Réglages',
+  (await evaluate(`[...document.querySelectorAll('.shell-tabbar .shell-tab')].map((t) => t.textContent.trim()).join(' | ')`)) === 'Profil | Sport | Statistiques | Réglages');
 await evaluate(`${tab}.click()`);
 await settle({ max: 1000 });
 check('la case Profil ouvre la page, allumée', (await search()) === '/' && (await evaluate(`${tab}.classList.contains('active')`)), await search());

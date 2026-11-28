@@ -24,7 +24,7 @@ import ResizablePanel from '../components/ResizablePanel';
 import RouteList from '../components/RouteList';
 import RouteImageShare from '../components/RouteImageShare';
 import { RouteMenu, RouteRowActions } from '../components/RouteMenu';
-import { shareRouteGpx } from '../components/routeShare';
+import { downloadFailed, downloadRouteGpx, ROUTE_DOWNLOADED, shareRouteGpx } from '../components/routeShare';
 import { useRouteProfileChart } from '../components/routeProfileChart';
 import SectionTabs, { type SectionDefinition } from '../components/SectionTabs';
 import SurfaceBar from '../components/SurfaceBar';
@@ -79,7 +79,7 @@ import { END_COLOR, ROUTE_COLOR, START_COLOR } from '../planning/routeColors';
 import { routeSurfacePaths, routeSurfaces, type SurfaceCategory } from '../planning/surface';
 import { beepStartM, simulatedApproachMs, validationRadiusM, type MarkGuideSettings } from '../recording/markGuide';
 import { gradeColorPaths } from '../land/grade';
-import { canDownloadFiles, downloadTextFile, readPickedFile, safeFileName } from '../platform/files';
+import { canDownloadFiles, readPickedFile, safeFileName, saveToDownloads } from '../platform/files';
 import { currentPosition, locationPermissionGranted } from '../platform/location';
 import { isNativeApp } from '../platform/runtime';
 import { jsonStore } from '../platform/storage';
@@ -813,10 +813,25 @@ function PlanningPage() {
     }
   };
 
-  const exportGpx = () => {
-    if (!confirmFailedLegs('exporté')) return;
-    const fileName = `${current?.base ?? safeFileName(routeFileLabel(nameSource))}.gpx`;
-    downloadTextFile(fileName, buildRouteGpx(route, routeDisplayName(nameSource), label));
+  /**
+   * « Télécharger le GPX » (lot 256, à la place d'« Exporter le GPX ») : un itinéraire rangé et non modifié part tel
+   * que rangé, le même GPX que « Partager le GPX » ; sur ordinateur, un tracé jamais rangé ou modifié part tel qu'à
+   * l'écran, comme l'ancien export. Dans Téléchargements, téléphone compris ; la phrase dit l'issue.
+   */
+  const downloadGpx = async () => {
+    if (!confirmFailedLegs('téléchargé')) return;
+    setMessage(null);
+    if (current && !dirty) {
+      setMessage((await downloadRouteGpx(current)).text);
+      return;
+    }
+    try {
+      const fileName = `${current?.base ?? safeFileName(routeFileLabel(nameSource))}.gpx`;
+      await saveToDownloads(fileName, buildRouteGpx(route, routeDisplayName(nameSource), label));
+      setMessage(ROUTE_DOWNLOADED.text);
+    } catch (err) {
+      setMessage(downloadFailed(err).text);
+    }
   };
 
   // Itinéraire demandé par l'adresse : ouvert une fois la liste lue et la carte prête, puis l'adresse est
@@ -864,8 +879,9 @@ function PlanningPage() {
 
   /**
    * Menu « … » de l'itinéraire, en haut de la page à droite du titre (lot 236) : il se montre sur un itinéraire
-   * rangé, ou sur ordinateur dès qu'un tracé peut s'exporter. Les partages portent l'itinéraire rangé : jamais
-   * rangé ou modifié, il doit d'abord être enregistré, comme pour « Partir ».
+   * rangé, ou sur ordinateur dès qu'un tracé peut se télécharger. Les partages portent l'itinéraire rangé : jamais
+   * rangé ou modifié, il doit d'abord être enregistré, comme pour « Partir » ; le téléchargement aussi, sauf sur
+   * ordinateur, où il écrit le tracé à l'écran.
    */
   const showMenu = current !== null || (canDownloadFiles() && route.waypoints.length >= 2);
   const shareBlocked = current === null || dirty;
@@ -911,11 +927,12 @@ function PlanningPage() {
     <div className="ui-page ui-page--wide plan-page">
       <PageHeader
         title="Itinéraires"
-        back={{ to: HOME_PATH, label: 'Accueil' }}
+        back={{ to: HOME_PATH, label: 'Sport' }}
         aside={showMenu ? (
           <RouteMenu label="Plus d'actions sur l'itinéraire" blocked={shareBlocked}
             onShareImage={() => current && setSharingImage(current)} onShareGpx={() => void shareCurrent()}
-            exportGpx={canDownloadFiles() ? { run: exportGpx, disabled: route.waypoints.length < 2 || computing, title: waitTitle } : undefined}
+            downloadGpx={{ run: () => void downloadGpx(), title: waitTitle,
+              disabled: (shareBlocked && !canDownloadFiles()) || route.waypoints.length < 2 || computing }}
             onDelete={current ? () => void deleteSaved(current) : undefined} toTrash={toTrash} />
         ) : undefined}
         subtitle={markCourse

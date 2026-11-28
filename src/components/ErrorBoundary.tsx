@@ -56,7 +56,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
           <p className="num" style={{ margin: '0 0 var(--space-4)', fontSize: 'var(--text-xs)', color: 'var(--muted)', overflowWrap: 'anywhere' }}>
             {error.message || error.name}
           </p>
-          <Button variant="primary" onClick={this.goHome}>Revenir à l'accueil</Button>
+          <Button variant="primary" onClick={this.goHome}>Revenir à la page Sport</Button>
         </section>
       </div>
     );

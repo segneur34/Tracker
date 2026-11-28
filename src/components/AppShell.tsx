@@ -12,7 +12,7 @@ import { formatIntervalClock, phaseName } from '../recording/intervalTimer';
 import { TIMER_RECORD_PATH } from '../recording/workoutLists';
 import { setBackNavigator } from '../platform/backButton';
 import { lockOrientation } from '../platform/screen';
-import { IconChart, IconHome, IconPause, IconPlay, IconRoute, IconSettings, IconUser } from './icons';
+import { IconChart, IconHeartbeat, IconPause, IconPlay, IconRoute, IconSettings, IconUser } from './icons';
 import { FAMILY_ICON } from './familyIcons';
 import ErrorBoundary from './ErrorBoundary';
 import { HelpProvider } from './Help';
@@ -25,7 +25,7 @@ import IncomingFileNotice from './IncomingFileNotice';
  *
  * Le Profil est la page de base (lot 238, 26/11) : Tracker s'y ouvre, le logo y mène.
  * Sur téléphone (moins de 768 px de large, ou tourné : `NARROW_QUERY`), une barre d'onglets en bas, en
- * cinq cases fixes, à la verticale à gauche sur le téléphone tourné, le bouton rond au milieu : Profil · Accueil ·
+ * cinq cases fixes, à la verticale à gauche sur le téléphone tourné, le bouton rond au milieu : Profil · Sport ·
  * Enregistrer · Statistiques · Réglages. Les sports et les itinéraires s'ouvrent
  * depuis l'accueil. Le bouton rond est vert au repos, rouge pendant un
  * enregistrement.
@@ -51,7 +51,7 @@ interface Destination {
   accent: string;
 }
 
-const HOME: Destination = { to: HOME_PATH, label: 'Accueil', Icon: IconHome, accent: 'var(--ink)' };
+const HOME: Destination = { to: HOME_PATH, label: 'Sport', Icon: IconHeartbeat, accent: 'var(--ink)' };
 const familyDestination = (family: SportFamily, to: string): Destination =>
   ({ to, label: FAMILY_LABEL[family], Icon: FAMILY_ICON[family], accent: FAMILY_ACCENT[family] });
 const VOILE = familyDestination('voile', '/voile');

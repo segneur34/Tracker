@@ -1,5 +1,6 @@
 import { routeShareFile, type SavedRoute } from '../hooks/routeFiles';
 import { plainError } from '../platform/errorText';
+import { saveToDownloads } from '../platform/files';
 import { shareFile } from '../platform/share';
 
 /** Phrase à montrer après un partage : son succès silencieux n'en a pas. */
@@ -22,3 +23,25 @@ export const shareRouteGpx = async (saved: SavedRoute): Promise<RouteShareNote |
     return { text: `Partage impossible : ${plainError(err, 'erreur inconnue')}`, error: true };
   }
 };
+
+/**
+ * « Télécharger le GPX » d'un itinéraire rangé (lot 256) : le même GPX que « Partager le GPX », fiche en extension
+ * comprise, écrit dans Téléchargements, téléphone compris (`saveToDownloads`), comme « Télécharger » d'une session.
+ * Rend la phrase à montrer, succès ou échec.
+ */
+export const downloadRouteGpx = async (saved: SavedRoute): Promise<RouteShareNote> => {
+  try {
+    const { fileName, text } = await routeShareFile(saved);
+    await saveToDownloads(fileName, text);
+    return ROUTE_DOWNLOADED;
+  } catch (err) {
+    return downloadFailed(err);
+  }
+};
+
+/** Phrase d'un GPX d'itinéraire bien écrit dans Téléchargements. */
+export const ROUTE_DOWNLOADED: RouteShareNote = { text: 'Itinéraire enregistré dans Téléchargements.', error: false };
+
+/** Phrase d'un téléchargement manqué, l'erreur en clair. */
+export const downloadFailed = (err: unknown): RouteShareNote =>
+  ({ text: `Téléchargement impossible : ${plainError(err, 'erreur inconnue')}`, error: true });

@@ -101,7 +101,7 @@ function RoutesPage() {
     <div className="ui-page" style={{ '--tab-accent': 'var(--neutral-accent)' } as React.CSSProperties}>
       <PageHeader
         title="Itinéraires planifiés"
-        back={{ to: HOME_PATH, label: 'Accueil' }}
+        back={{ to: HOME_PATH, label: 'Sport' }}
         subtitle={loaded ? plural(routes.length, 'itinéraire') : undefined} />
 
       <MemoryStatus />
