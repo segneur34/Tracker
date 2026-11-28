@@ -26,6 +26,19 @@ import { restingHrResult, type RestingHrResult } from '../running/restingHrResul
  */
 
 const HOLDER = 'test-fc-repos';
+
+/** Vrai de « Démarrer » à la fin du test (fini, annulé ou page fermée). */
+let testRunning = false;
+
+/** Un test de FC repos est en cours : la liaison avec l'ordinateur ne se tente pas (`hooks/useComputerLink.ts`). */
+export const isRestingHrTestRunning = (): boolean => testRunning;
+
+/** Le test commence ou s'arrête : l'écran allumé pour lui seul, et l'état lu par la liaison avec l'ordinateur. */
+const markRunning = (on: boolean): void => {
+  testRunning = on;
+  keepScreenOn(on, 'restingHrTest');
+};
+
 /** Pas de la minuterie : l'affichage et les instants de signal. */
 const TICK_MS = 250;
 
@@ -89,7 +102,7 @@ export const useRestingHrTest = (
     for (const signal of step.signals) void playPattern(RESTING_SIGNAL_TONES[signal], true).catch(() => undefined);
     const result = publish(step.state, nowMs, simRef.current !== null);
     if (step.state.phase === 'fini') {
-      keepScreenOn(false);
+      markRunning(false);
       simRef.current = null;
       if (result) finishedRef.current(result, step.state.startMs);
     }
@@ -145,7 +158,7 @@ export const useRestingHrTest = (
   useEffect(() => () => {
     stateRef.current = null;
     simRef.current = null;
-    keepScreenOn(false);
+    markRunning(false);
   }, []);
 
   /** « Démarrer » avec la ceinture ; `exemple` : avec la FC d'exemple, dans le navigateur. */
@@ -156,7 +169,7 @@ export const useRestingHrTest = (
     else simRef.current = null;
     const state = startRestingTest(nowMs, protocol);
     stateRef.current = state;
-    keepScreenOn(true);
+    markRunning(true);
     if (!exemple && bpmRef.current !== null) {
       // La FC lue avant « Démarrer » tient jusqu'à la première mesure reçue.
       state.samples.push({ timeMs: nowMs, bpm: bpmRef.current });
@@ -168,7 +181,7 @@ export const useRestingHrTest = (
   const cancel = useCallback(() => {
     stateRef.current = null;
     simRef.current = null;
-    keepScreenOn(false);
+    markRunning(false);
     setRun(null);
   }, []);
 

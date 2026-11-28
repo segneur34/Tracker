@@ -74,6 +74,8 @@ const EXCEPTIONS: Record<string, string> = {
   // Le hook de l'axe du temps lit les échelles et le survol des composants de graphe.
   'hooks/useTimeChartAxis → components/chartAxes': 'échelles du graphe',
   'hooks/useTimeChartAxis → components/chartHover': 'survol du graphe',
+  // Une seule copie du calcul du code de liaison, pour le téléphone et le programme Windows (lot 250-4, accepté par l'utilisateur).
+  'library/computerPairing → bureau/spake2': 'calcul de l\'appairage partagé avec le programme Windows',
 };
 
 const sourceFiles = (dir: URL, prefix = ''): string[] =>

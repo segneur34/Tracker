@@ -26,8 +26,9 @@ export const legacyRedirect = (pathname: string, search: string): string | null 
 const SETTINGS_ROUTE = '/parametres';
 
 /**
- * Réglages ouverts sur le bloc « Capteurs » (`?bloc=capteurs`, lot 232), où se trouve le bouton « Ajouter » d'une
- * ceinture : le lien « Aucune ceinture choisie » de la page Enregistrer.
+ * Réglages ouverts sur les ceintures du bloc « Connexion » (`?bloc=capteurs`, lot 232 ; bloc « Capteurs » jusqu'au
+ * lot 250-4), où se trouve le bouton « Ajouter » d'une ceinture : le lien « Aucune ceinture choisie » de la page
+ * Enregistrer.
  */
 export const SETTINGS_SENSORS_PATH = `${SETTINGS_ROUTE}?bloc=capteurs`;
 

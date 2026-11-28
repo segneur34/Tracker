@@ -173,6 +173,7 @@ Un script **à verdict** contrôle lui-même des chiffres ou des états attendus
   - un autre appareil sous le nom de celui-ci : l'appareil prend un nom libre et le dit ; le bandeau le propose, « Garder les miens » le retire pour de bon ;
   - des activités de la version 3 au lancement : le fichier de l'appareil passe aux nouvelles couleurs sans changer de date ;
   - « Importer un fichier de réglages » : un JSON quelconque et le fichier de l'appareil refusés ; celui d'une tablette rangé sous son nom, reprise refusée (« Annuler » de la fenêtre) puis faite depuis la liste (« Remplacer »).
+  - les blocs de Réglages dans leur ordre (Mémoire, Connexion, Autorisations…, lot 250-4), « Connexion » replié au départ et, dans le navigateur, avec les seules ceintures ; `?bloc=capteurs` ouvre « Connexion » et amène les ceintures en haut de l'écran (à 1 px près), `?bloc=relier` ouvre « Connexion ».
 
   La page est tenue pour active (`Emulation.setFocusEmulationEnabled`) : sans boîte du navigateur, Chrome sans fenêtre ne lui donne jamais le focus, et `blur()` d'un champ ne valide plus le renommage ni les bornes (les anciennes boîtes `confirm` le lui donnaient en passant).
 - `sauts.mjs <port> [<dossier des captures>]` : sauts en voile et case « Foil » (point 91), sur un profil neuf, sans réseau. Le script fabrique dans la page une session de voile et ses capteurs (`.imu`, par l'encodeur de l'application). Il vérifie :

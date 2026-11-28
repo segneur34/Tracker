@@ -1,0 +1,33 @@
+/* Ordinateur relié sans câble (`ComputerLinkCard.tsx`), dans Réglages › Connexion, application du téléphone : état,
+   champs du code et de l'adresse. Encre sur fond clair, jamais de vert vif en texte (charte). */
+
+/* Première partie du bloc : un trait la sépare des ceintures qui la suivent. */
+.computer-link {
+  padding-bottom: var(--space-4);
+  margin-bottom: var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+
+.computer-link__status,
+.computer-link__note,
+.computer-link__problem {
+  overflow-wrap: anywhere;
+}
+
+.computer-link__label {
+  color: var(--muted);
+  font-size: var(--text-s);
+}
+
+/* Le code, en grand et espacé : six chiffres tapés d'après l'écran de l'ordinateur. */
+.computer-link__code {
+  width: 9em;
+  max-width: 100%;
+  font-size: var(--text-xl);
+  letter-spacing: 0.12em;
+}
+
+.computer-link__address {
+  width: 100%;
+  max-width: 16em;
+}

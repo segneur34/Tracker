@@ -97,7 +97,7 @@ function RestingHrTestPage() {
 
       {native && !beltChosen && (
         <div className="ui-alert ui-alert--warning">
-          Aucune ceinture cardio choisie : choisissez-la dans <Link to="/parametres">Réglages</Link>, bloc « Capteurs ».
+          Aucune ceinture cardio choisie : choisissez-la dans <Link to="/parametres">Réglages</Link>, bloc « Connexion ».
         </div>
       )}
       {error && <div className="ui-alert ui-alert--danger">{error}</div>}

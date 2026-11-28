@@ -159,7 +159,7 @@ export const LESSONS: readonly Lesson[] = [
     icon: 'cardio',
     target: '/fractionne/seances',
     body: [
-      "Une ceinture cardio Bluetooth se relie dans Réglages › Capteurs ; une fois retenue, l'enregistrement la reprend.",
+      "Une ceinture cardio Bluetooth se relie dans Réglages › Connexion ; une fois retenue, l'enregistrement la reprend.",
       'Dans Réglages › Pratiquant, la FC max et la FC de repos fixent vos zones cardiaques, et leurs seuils se règlent au même endroit. Sans FC max, elle est estimée par l\'âge.',
       'Deux tests guidés les mesurent : la FC max, une course de plus en plus rapide annoncée par des bips, et la FC de repos, trois minutes immobile. Ils sont dans Entraînement, sous « Fractionné et tests ».',
       "L'onglet « cardio » des analyses montre le temps passé dans chaque zone.",

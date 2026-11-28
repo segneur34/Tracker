@@ -4,6 +4,7 @@ import AppShell from './components/AppShell';
 import { DevThrow } from './components/ErrorBoundary';
 import { HOME_PATH, LEGACY_PROFILE_PATH, PROFILE_PATH, legacyRedirect } from './core/parentPage';
 import { hasPositions } from './core/sportProfiles';
+import { useComputerLinkLauncher } from './hooks/useComputerLink';
 import { acknowledgeRecordingLanding, useRecorderSelector } from './hooks/useRecorder';
 import { useLibrarySession } from './hooks/useSessionLibrary';
 import ProfilePage from './pages/ProfilePage';
@@ -125,10 +126,20 @@ function LegacyProfile() {
   return <Navigate to={legacyRedirect(pathname, search) ?? PROFILE_PATH} replace />;
 }
 
+/**
+ * Liaison sans fil avec l'ordinateur : tentée seule à l'ouverture et à chaque retour au premier plan, sans rien
+ * afficher hors de Réglages › Connexion (`useComputerLinkLauncher`).
+ */
+function ComputerLinkLauncher() {
+  useComputerLinkLauncher();
+  return null;
+}
+
 function App() {
   useEffect(preloadPages, []);
   return (
     <Router>
+      <ComputerLinkLauncher />
       <LandOnRecording />
       <Routes>
         {/* Toutes les pages dans le même cadre : navigation et bandeau d'enregistrement. */}

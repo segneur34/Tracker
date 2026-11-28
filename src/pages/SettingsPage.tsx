@@ -59,6 +59,7 @@ import type { WayType } from '../planning/brouterProfile';
 import { WAY_TYPE_LABEL } from '../planning/route';
 import BeepCurveEditor from '../components/BeepCurveEditor';
 import HeartRateBeltSettings from '../components/HeartRateBeltSettings';
+import ComputerLinkCard from '../components/ComputerLinkCard';
 import { CARD_STYLE } from '../components/styles';
 import { FAMILY_ICON } from '../components/familyIcons';
 import { IconChevronRight, IconEye, IconEyeOff } from '../components/icons';
@@ -183,11 +184,14 @@ function AnalysisTabsSetting({ view, profile, onChange }: {
 const cardStyle = { ...CARD_STYLE, marginBottom: '15px' } as const;
 
 /** Blocs repliables de la page, tous fermés au départ ; l'état est mémorisé. */
-type SettingsBlock = 'memoire' | 'autorisations' | 'activites' | 'enregistrement' | 'capteurs' | 'affichage' | 'cartes' | 'coureur' | 'tutoriels' | 'apropos';
+type SettingsBlock = 'memoire' | 'connexion' | 'autorisations' | 'activites' | 'enregistrement' | 'affichage' | 'cartes' | 'coureur' | 'tutoriels' | 'apropos';
 const SETTINGS_BLOCK_DEFAULTS: Record<SettingsBlock, boolean> = {
-  memoire: false, autorisations: false, activites: false, enregistrement: false, capteurs: false, affichage: false, cartes: false,
+  memoire: false, connexion: false, autorisations: false, activites: false, enregistrement: false, affichage: false, cartes: false,
   coureur: false, tutoriels: false, apropos: false,
 };
+/** Attente d'une partie de bloc montée à l'ouverture du bloc, avant de l'amener à l'écran : 20 essais, 50 ms d'écart. */
+const SCROLL_TRIES = 20;
+const SCROLL_TRY_MS = 50;
 /** Plafonds proposés pour les cartes gardées, en Mo : une liste plutôt qu'un champ, qui effacerait des tuiles à chaque chiffre tapé. */
 const TILE_CAP_CHOICES_MB = [100, 250, 500, 1000, 2000, 5000];
 /** « Écouter » le son des bips : le signal d'un changement de phase du compteur, court, court, long, une seconde entre deux. */
@@ -689,7 +693,7 @@ const ActivityCard = memo(function ActivityCard({
             )}
             {positions ? (
               <SettingRow label="Ceinture cardio" helpKey={`${id}:ceinture`}
-                help="La ceinture du bloc « Capteurs » (celle « utilisée au prochain départ » s'il y en a plusieurs) est proposée, cochée, à chaque enregistrement ; la fréquence cardiaque est écrite dans la trace.">
+                help="La ceinture du bloc « Connexion » (celle « utilisée au prochain départ » s'il y en a plusieurs) est proposée, cochée, à chaque enregistrement ; la fréquence cardiaque est écrite dans la trace.">
                 <label className="settings-sports__pair">
                   <input type="checkbox" checked={s.heartRate} onChange={(e) => setFor(id, 'heartRate', e.target.checked)} />
                   <span>Proposer la ceinture cardio</span>
@@ -697,7 +701,7 @@ const ActivityCard = memo(function ActivityCard({
               </SettingRow>
             ) : (
               <SettingRow label="Ceinture cardio" helpKey={`${id}:ceinture`}
-                help="Une session sans GPS se fait avec la ceinture du bloc « Capteurs » (celle « utilisée au prochain départ » s'il y en a plusieurs) : « Démarrer » attend qu'elle soit connectée.">
+                help="Une session sans GPS se fait avec la ceinture du bloc « Connexion » (celle « utilisée au prochain départ » s'il y en a plusieurs) : « Démarrer » attend qu'elle soit connectée.">
                 <span className="settings-sports__mark">obligatoire</span>
               </SettingRow>
             )}
@@ -775,18 +779,28 @@ function SettingsPage() {
   const shown = useThemedShade();
   const { open, toggle, set: setBlocks, closeAll: closeBlocks } = useOpenSections<SettingsBlock>('settings', SETTINGS_BLOCK_DEFAULTS);
   /**
-   * Arrivée par `?bloc=capteurs` (lien « Aucune ceinture choisie » de la page Enregistrer, lot 232) : le bloc s'ouvre
-   * et vient en haut de l'écran, une fois ; ouverts par la barre, les blocs gardent leur état.
+   * Arrivée par `?bloc=capteurs` (lien « Aucune ceinture choisie » de la page Enregistrer, lot 232) : « Connexion »
+   * s'ouvre et ses ceintures viennent en haut de l'écran, une fois ; par `?bloc=relier`, « Connexion » s'ouvre et vient
+   * en haut de l'écran. Ouverts par la barre, les blocs gardent leur état.
    */
+  const connectionRef = useRef<HTMLDivElement>(null);
   const sensorsRef = useRef<HTMLDivElement>(null);
   const { search } = useLocation();
-  const wantsSensors = settingsBlockFromSearch(search) === 'capteurs';
+  const wanted = settingsBlockFromSearch(search);
+  const wantsConnection = wanted === 'capteurs' || wanted === 'relier' ? wanted : null;
   useEffect(() => {
-    if (!wantsSensors) return;
-    setBlocks({ capteurs: true });
-    const id = window.setTimeout(() => sensorsRef.current?.scrollIntoView({ block: 'start' }), 0);
-    return () => window.clearTimeout(id);
-  }, [wantsSensors, setBlocks]);
+    if (wantsConnection === null) return;
+    setBlocks({ connexion: true });
+    // Les ceintures ne sont montées qu'une fois le bloc ouvert : on les guette un court moment.
+    let tries = 0;
+    const id = window.setInterval(() => {
+      const target = wantsConnection === 'capteurs' ? sensorsRef.current : connectionRef.current;
+      tries += 1;
+      if (target) target.scrollIntoView({ block: 'start' });
+      if (target || tries >= SCROLL_TRIES) window.clearInterval(id);
+    }, SCROLL_TRY_MS);
+    return () => window.clearInterval(id);
+  }, [wantsConnection, setBlocks]);
   const { open: openActivity, toggle: toggleActivity, closeAll: closeActivities } = useOpenSections<string>('settings-activities', NO_ACTIVITY_OPEN);
   const { open: openPart, toggle: togglePart, closeAll: closeParts } = useOpenSections<ActivityPartKey>('settings-activity-parts', ACTIVITY_PART_DEFAULTS);
   const { open: openFamily, toggle: toggleFamily, closeAll: closeFamilies } = useOpenSections<SportFamily>('settings-families', FAMILY_OPEN_DEFAULTS);
@@ -869,6 +883,17 @@ function SettingsPage() {
         <MemoryStatus detailed collapse={{ open: open.memoire, onToggle: () => toggle('memoire') }} />
       </div>
 
+      <div style={cardStyle} ref={connectionRef}>
+        <BlockTitle label="Connexion" open={open.connexion} onToggle={() => toggle('connexion')} helpKey="connexion"
+          help="Ce qui relie Tracker à un autre appareil : l'ordinateur ou le téléphone, les ceintures cardio et les montres." />
+        {open.connexion && (
+          <div className="settings-block__body">
+            <ComputerLinkCard />
+            <div ref={sensorsRef}><HeartRateBeltSettings /></div>
+          </div>
+        )}
+      </div>
+
       <div style={cardStyle}>
         <BlockTitle label="Autorisations" open={open.autorisations} onToggle={() => toggle('autorisations')} helpKey="autorisations"
           help="Ce qu'il faut pour enregistrer écran éteint. Refusée deux fois, une autorisation ne se redemande plus : « Ouvrir les réglages » mène à celles de l'application." />
@@ -930,11 +955,6 @@ function SettingsPage() {
             </SettingRow>
           </div>
         )}
-      </div>
-
-      <div style={cardStyle} ref={sensorsRef}>
-        <PanelTitle label="Capteurs" open={open.capteurs} onToggle={() => toggle('capteurs')} />
-        {open.capteurs && <div className="settings-block__body"><HeartRateBeltSettings /></div>}
       </div>
 
       <div style={cardStyle}>

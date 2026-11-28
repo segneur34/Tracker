@@ -444,8 +444,8 @@ function OrientationLockButton() {
 const useScreenOnWhile = (on: boolean): void => {
   useEffect(() => {
     if (!on) return undefined;
-    keepScreenOn(true);
-    return () => keepScreenOn(false);
+    keepScreenOn(true, 'recording');
+    return () => keepScreenOn(false, 'recording');
   }, [on]);
 };
 
@@ -1122,7 +1122,7 @@ function RecordingScreen() {
             <CaptureOption label="Ceinture cardio" checked={heartRatePicked} disabled={false}
               onChange={setHeartRatePicked} noteAlert={belt === null && heartRatePicked}
               note={belt === null
-                ? <>Aucune ceinture choisie : <Link to={SETTINGS_SENSORS_PATH}>Réglages</Link>, bloc « Capteurs ».{heartOnly && ` ${withoutBeltNote}`}</>
+                ? <>Aucune ceinture choisie : <Link to={SETTINGS_SENSORS_PATH}>Réglages</Link>, bloc « Connexion ».{heartOnly && ` ${withoutBeltNote}`}</>
                 : belt === EXAMPLE_BELT
                   ? `FC d'exemple du navigateur, pour éprouver ${nightChosen ? 'le test' : 'la muscu'} : la vraie ceinture est sur le téléphone. ${withoutBeltNote}`
                   : <>
@@ -1152,7 +1152,7 @@ function RecordingScreen() {
             </CaptureOption>
           )}
           {choosingBelt && (
-            // Appareil du prochain départ, parmi ceux retenus dans Réglages › Capteurs : liste dessinée, jamais le menu d'Android.
+            // Appareil du prochain départ, parmi ceux retenus dans Réglages › Connexion : liste dessinée, jamais le menu d'Android.
             <ChoiceSheet label="Appareil cardio" onClose={() => setChoosingBelt(false)}>
               <div className="activity-select__heading"><strong>Appareil cardio</strong></div>
               {retainedBelts.map((b, i) => (

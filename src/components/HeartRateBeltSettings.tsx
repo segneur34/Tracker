@@ -21,7 +21,7 @@ const SIGNAL_IN_RANGE_DBM = -80;
 const signalLabel = (rssi: number): string => (rssi >= SIGNAL_NEAR_DBM ? 'proche' : rssi >= SIGNAL_IN_RANGE_DBM ? 'à portée' : 'loin');
 
 /**
- * Bloc « Capteurs » de Réglages : les ceintures et montres retenues sur ce
+ * Partie « ceintures » du bloc « Connexion » de Réglages : les ceintures et montres retenues sur ce
  * téléphone (lot 198), ajoutées par une recherche, essayées (fréquence en
  * direct), choisies ou oubliées. L'application s'en souvient de plusieurs et
  * n'en lit qu'une à la fois : celle « utilisée au prochain départ »
