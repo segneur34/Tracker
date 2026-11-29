@@ -1677,3 +1677,32 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Pourquoi** : ne plus brancher le téléphone pour synchroniser ; le code évite de saisir une adresse ou un certificat.
     - **Piège** : l'essai automatique du programme Windows passait de 2 min 44 à 1 min en retirant les attentes inutiles (250-0), mêmes 245 contrôles, ce qui rend jouable l'essai du sans-fil (870 contrôles en 2 min) ; le greffon Android se prouve par JUnit sous Robolectric, sans téléphone. Face au vrai téléphone, un contrôle du script était resté sur l'écran d'avant le 242-3 (« Choisir un autre dossier » à côté de « Commencer »), accordé.
     - **À l'essai du 29/11** : la mise à jour du téléphone après une synchronisation prend plus de 30 s, et le message du téléphone verrouillé est à mettre en tête. Suite : élément 269.
+
+348. Zones de pente au téléphone : le tableau ne déborde plus (lot 237, défaut ancien vu sur la planche du lot 234 ; version 1.0.27 ; validé le 29/11).
+    - **Décision** : au téléphone, texte du tableau un cran plus petit et cellules resserrées ; sous 360 px, marges au plus juste. Aucune colonne retirée ni déplacée, ordinateur inchangé.
+    - **Pourquoi** : six colonnes demandaient 356 px pour 320 px de cadre à 390 px d'écran : « Vitesse » était coupée et le cadre défilait de côté.
+    - **Piège** : sous 360 px le tableau mord de 8 px sur le bord intérieur du cadre, accepté ; le tableau des tops dépasse encore à 320 px seulement, non corrigé.
+
+349. Fluidité d'après Gtracker : direct sur longue sortie, analyse de voile en arrière-plan (lot 235, parties A et C, mesures du 25 au 26/11 ; versions 1.0.29 à 1.0.36 ; validé le 29/11).
+    - **Décision** : on mesure avant de coder, et une partie sous son seuil n'est pas codée. A (chiffres du direct) : la mémoire a deux clés, le profil pour la cinématique et les réglages pour les statistiques, et le segment en cours est repris au dernier point figé (calcul identique au bit près ; à 3 h en voile, 9,1 ms devenus 1,1). B (carte du direct par blocs) : non codée, 11 à 23 ms par position à 2 h 55, ralenti six fois. C (analyse en arrière-plan) : en voile seulement, une voile de 3 h à 5 Hz figeait 3,96 s d'un bloc (0,45 s après) ; surf et course de 2 h restaient sous 0,6 s. Plan et mesures : `docs/backlog/235-plan.md`.
+    - **Pourquoi** : sur une sortie de 3 h le coût d'un calcul grandissait malgré la mémoire ; le seuil d'activité de la voile, remesuré toutes les 60 s, jetait toute la cinématique (179 fois sur 3 h).
+    - **Piège** : un message de Worker ne porte pas de fonctions (vent et détection), d'où les analyses recomposées côté calcul ; la trace n'est envoyée qu'une fois, sinon elle repartait à chaque demande (défaut de relecture corrigé). Le résultat repris doit rester strictement égal au calcul entier : tests à une position tirée au hasard, 1 et 5 Hz, trous de 40 s, cadence de 1 à 15 s.
+
+350. Matériel rapproché par son nom, d'après Gtracker (lot 240 ; version 1.0.49 ; validé le 29/11).
+    - **Décision** : un choix de matériel se retrouve par identifiant puis par nom, à la casse, aux espaces doublés et à la virgule décimale près ; « matériel et notes » montre une ligne par groupe (une ligne disparue gardée en dernier pour retirer son choix), choisir sur une ligne remplace tous les choix du groupe. Statistiques › Matériel compte les sessions d'une ancienne liste et propose les pièces sorties de la liste, « (hors liste) ». Les pièces réunies de Gtracker ne sont pas reprises.
+    - **Pourquoi** : une liste refaite ou un changement d'activité donne d'autres identifiants sous les mêmes noms, d'où des lignes en double.
+    - **Piège** : les noms proches (faute de frappe) ne sont pas rapprochés, ce qui mélangerait « 4.5 » et « 5.4 » ; rien n'est réécrit à la lecture, une fiche ne change qu'à « Enregistrer la session ».
+
+351. Barre du haut de l'ordinateur : icônes et deux groupes (lot 260, variante A choisie sur la planche le 29/11 ; version 1.0.52 ; validé le 29/11).
+    - **Décision** : une icône devant chaque onglet ; deux pilules claires, « Sport » et les familles d'un côté, Statistiques et Réglages de l'autre ; icônes des familles à leur couleur ; onglet actif en pastille blanche. Sous 1440 px, les familles passent en icône seule, leur nom dessiné au survol et au clavier.
+    - **Pourquoi** : le défaut du lot 257 : la barre doit tenir sur une ligne de 1000 à 1600 px, « Synchroniser » du programme compris (26 px de marge au plus juste).
+    - **Piège** : le nom d'une icône seule ne doit être lu qu'une fois par le lecteur d'écran (texte de remplacement vide sur le dessin) ; le banc des aides a dû distinguer un nom caché exprès d'un nom coupé. Rupture nommée `topbarFamilyIcons`.
+
+352. Fond de la voile : le champ de traînées partout (lot 262 ; vu à l'essai 213 ; version 1.0.54 ; validé le 29/11).
+    - **Décision** : le Profil, la page Sport, Réglages, Statistiques et les tutoriels prennent le fond de la famille préférée ; avec la voile en tête, c'est le champ de traînées (portrait au téléphone droit, rien en Économe), non l'ancien motif tuilé. Une seule règle, dans `PageBackdrop`.
+    - **Pourquoi** : le champ du lot 243 n'avait été posé que sur la bibliothèque et l'analyse de voile ; l'utilisateur voyait l'ancien motif ailleurs.
+    - **Piège** : l'ancien motif reste dans le code pour les tests de son dessin seulement.
+
+353. Crayon de Planifier : il dit l'état, non le geste (lot 266, demandé le 29/11 ; version 1.0.57 ; validé le 29/11).
+    - **Décision** : crayon barré quand l'itinéraire est verrouillé, crayon quand il est modifiable (l'inverse d'avant). Nom du bouton pour les lecteurs d'écran inchangé, titre au survol qui dit l'état puis le geste ; DECISIONS §7 accordée.
+    - **Pourquoi** : l'icône du geste à venir semblait illogique à l'utilisateur.
