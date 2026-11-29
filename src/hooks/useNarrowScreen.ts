@@ -35,6 +35,10 @@ export const SCREEN_BREAKPOINTS = {
   recordingNarrow: '(max-width: 699.98px)',
   /** Barre du haut resserrée sur un ordinateur étroit (`AppShell.css`). */
   topbarTight: '(max-width: 1199.98px)',
+  /** Barre du haut : Sport, Statistiques et Réglages en icône seule, nom au survol (`AppShell.css`, lot 267). */
+  topbarLinkIcons: '(max-width: 999.98px)',
+  /** Barre du haut : Itinéraires aussi en icône seule (`AppShell.css`, lot 267). */
+  topbarPlanIcon: '(max-width: 859.98px)',
   /** Barre du haut : familles en icône seule, nom au survol (`AppShell.css`). */
   topbarFamilyIcons: '(max-width: 1439.98px)',
   /** Champ de traînées de la voile, écran plus étroit que 3/4 (téléphone droit) : image portrait (`PageField.css`). */

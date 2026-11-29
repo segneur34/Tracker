@@ -231,9 +231,9 @@ function AppShell() {
           </div>
         </nav>
         <div className="shell-topactions">
-          <NavLink to={PLAN_PATH} className="shell-topplan">
+          <NavLink to={PLAN_PATH} className="shell-topplan" data-label="Itinéraires">
             <IconRoute size={18} />
-            Itinéraires
+            <span className="shell-topplan__label">Itinéraires</span>
           </NavLink>
           {syncInTopbar ? <PhoneSyncTopButton className="shell-topsync" /> : (
             <NavLink to={RECORD_PATH} className={`shell-toprecord${busy ? ' shell-toprecord--busy' : ''}`}>
