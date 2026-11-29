@@ -27,6 +27,7 @@ import { forgetFormerAnalysisTabs } from './hooks/useOpenSections';
 import { startTheme } from './hooks/useTheme';
 import { installBackButton } from './platform/backButton';
 import { onDesktopClose } from './platform/desktopBridge';
+import { appShell } from './platform/runtime';
 import { isRecordingSession } from './recording/session';
 import { clearStaleScreenOn, resetOrientationLock } from './platform/screen';
 import { initStorage } from './platform/storage';
@@ -40,6 +41,10 @@ const LIBRARY_OPEN_WAIT_MS = 1500;
 // Thème posé tout de suite, sans attendre le stockage : dans le navigateur, le réglage est déjà lisible ; sur le
 // téléphone, « Auto » (le défaut) suit déjà le système. Reposé une fois le stockage natif chargé.
 startTheme();
+
+// Coquille posée sur `<html>` avant le premier rendu : le programme Windows garde la barre du haut à toute largeur
+// (`data-shell`, `AppShell.css`, lot 273).
+document.documentElement.dataset.shell = appShell();
 
 // Un journal mis de côté après cet instant attend le lancement suivant (`retrySetAsideJournals`).
 const launchedAtMs = Date.now();

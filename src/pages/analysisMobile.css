@@ -556,6 +556,15 @@
     background: var(--surface);
   }
 
+  /* Programme Windows étroit : la barre du haut reste (lot 273, `AppShell.css`) ; la vue agrandie s'arrête dessous. */
+  :root[data-shell='ordinateur'] .an-map-overlay {
+    top: calc(var(--topbar-h) + var(--shell-top));
+  }
+
+  :root[data-shell='ordinateur'] [id^='an-onglet-'] {
+    scroll-margin-top: calc(var(--topbar-h) + var(--shell-top) + var(--space-2));
+  }
+
   /* Couche d'outils de la vue agrandie : une colonne sous le haut de l'écran, entre le zoom (56 px) et le × (60 px).
      Le bandeau du réglage et la barre du brouillon s'y empilent, quelle que soit la hauteur du bandeau ;
      la boussole et la polaire, absolues, se placent toujours sur toute la couche (`.an-wind` s'efface du flux). */

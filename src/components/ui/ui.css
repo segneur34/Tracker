@@ -27,6 +27,11 @@
   min-height: calc(100dvh - var(--tabbar-h) - var(--inset-bottom));
 }
 
+/* Programme Windows : la barre du haut à toute largeur, jamais celle du bas (lot 273). */
+:root[data-shell='ordinateur'] .ui-page--backdrop {
+  min-height: calc(100dvh - var(--topbar-h));
+}
+
 :where(.ui-page--backdrop > :not(.page-backdrop)) {
   position: relative;
 }
@@ -716,6 +721,11 @@
   .ui-savebar--dirty {
     top: var(--topbar-h);
   }
+}
+
+/* Le programme Windows garde la barre du haut à toute largeur (lot 273, `AppShell.css`). */
+:root[data-shell='ordinateur'] .ui-savebar--dirty {
+  top: var(--topbar-h);
 }
 
 /* --- Champs --- */

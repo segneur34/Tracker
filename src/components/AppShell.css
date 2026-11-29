@@ -222,8 +222,21 @@
 
 /* --- Barre du haut, ordinateur --- */
 
+/* Montrée sur ordinateur (`WIDE_QUERY`) et, à toute largeur, dans le programme Windows (lot 273) : la coquille posée
+   sur `<html>` (`data-shell`, `main.tsx`) est le seul aiguillage. Sous 768 px, le programme garde la disposition
+   étroite des pages, mais ni barre du bas ni bouton rond (il n'enregistre pas). */
 .shell-topbar {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-bars);
+  box-sizing: border-box;
   display: none;
+  align-items: center;
+  gap: var(--space-6);
+  height: var(--topbar-h);
+  padding: 0 var(--space-5);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
 }
 
 @media (min-width: 768px) and (min-height: 500px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
@@ -232,23 +245,30 @@
   }
 
   .shell-topbar {
-    position: sticky;
-    top: 0;
-    z-index: var(--z-bars);
-    box-sizing: border-box;
     display: flex;
-    align-items: center;
-    gap: var(--space-6);
-    height: var(--topbar-h);
-    padding: 0 var(--space-5);
-    background: var(--surface);
-    border-bottom: 1px solid var(--line);
   }
 
   /* Sous la barre du haut, les bandeaux restent visibles au défilement. */
   .shell-banners {
     top: var(--topbar-h);
   }
+}
+
+:root[data-shell='ordinateur'] {
+  /* Pas de barre du bas : ce qui s'arrêtait au-dessus d'elle descend jusqu'en bas. */
+  --tabbar-h: 0px;
+}
+
+:root[data-shell='ordinateur'] .shell-tabbar {
+  display: none;
+}
+
+:root[data-shell='ordinateur'] .shell-topbar {
+  display: flex;
+}
+
+:root[data-shell='ordinateur'] .shell-banners {
+  top: var(--topbar-h);
 }
 
 /* --- Rail, téléphone tourné --- */
@@ -606,5 +626,36 @@
 
   .shell-topplan::after {
     content: attr(data-label) / '';
+  }
+}
+
+/* Sous 660 px, seul le programme Windows montre encore la barre du haut (lot 273) : « Synchroniser » devient
+   « Synchro » (la fin du mot, à part, s'efface ; point vert et flèche gardés), logo, marges et icônes resserrés. La
+   barre tient sur une ligne jusqu'à une fenêtre de 560 px environ, barre de défilement comprise. */
+@media (max-width: 659.98px) {
+  .shell-topbar {
+    gap: var(--space-2);
+    padding: 0 var(--space-2);
+  }
+
+  .shell-brand {
+    font-size: var(--text-l);
+  }
+
+  .shell-toplinks {
+    gap: var(--space-1);
+  }
+
+  .shell-toplink,
+  .shell-toplink--family {
+    width: 32px;
+  }
+
+  .shell-topactions {
+    gap: var(--space-1);
+  }
+
+  .shell-topsync__end {
+    display: none;
   }
 }

@@ -146,7 +146,8 @@ function PhoneSyncButton() {
  * « Synchroniser », dans la barre du haut du programme Windows, à la place d'« Enregistrer » (lot 257) : la même fenêtre
  * que le bouton de Réglages › Mémoire. Un point vert tant que le sans-fil tient un téléphone, la flèche qui tourne pendant
  * la synchronisation, rien de plus. Rendu seulement là où la synchronisation existe : c'est `AppShell` qui le choisit
- * (programme Windows qui sait lire un téléphone), et garde « Enregistrer » ailleurs.
+ * (programme Windows qui sait lire un téléphone), et garde « Enregistrer » ailleurs. Quand la place manque, le libellé
+ * se raccourcit en « Synchro » (lot 273) : la fin du mot, à part, s'efface (`AppShell.css`).
  */
 export function PhoneSyncTopButton({ className }: { className: string }) {
   const step = usePhoneSync();
@@ -156,7 +157,7 @@ export function PhoneSyncTopButton({ className }: { className: string }) {
   return (
     <button type="button" className={`${className}${running ? ` ${className}--running` : ''}`} title={title} onClick={openPhoneSyncWindow}>
       <IconRefresh size={16} strokeWidth={2.5} className={`${className}__icon`} aria-hidden="true" />
-      Synchroniser
+      <span>Synchro<span className={`${className}__end`}>niser</span></span>
       {linked !== null && <span className={`${className}__linked`} aria-label={linkedPhoneText(linked.name)} />}
     </button>
   );

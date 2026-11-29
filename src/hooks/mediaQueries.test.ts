@@ -77,3 +77,41 @@ describe('NARROW_QUERY et WIDE_QUERY', () => {
     }
   });
 });
+
+/** Déclarations de premier niveau (hors de tout `@media`) du sélecteur donné, commentaires retirés. */
+const topLevelRule = (css: string, selector: string): string | null => {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '{') {
+      if (depth === 0 && text.slice(start, i).trim() === selector) return text.slice(i + 1, text.indexOf('}', i));
+      depth++;
+    } else if (text[i] === '}') {
+      depth--;
+      if (depth === 0) start = i + 1;
+    } else if (depth === 0 && text[i] === ';') start = i + 1;
+  }
+  return null;
+};
+
+describe('programme Windows : la barre du haut à toute largeur (lot 273)', () => {
+  const shellCss = fs.readFileSync(new URL('components/AppShell.css', SRC), 'utf8');
+
+  it('la coquille « ordinateur » montre la barre du haut et cache celle du bas, hors de toute rupture', () => {
+    expect(topLevelRule(shellCss, ":root[data-shell='ordinateur'] .shell-topbar")).toMatch(/display:\s*flex/);
+    expect(topLevelRule(shellCss, ":root[data-shell='ordinateur'] .shell-tabbar")).toMatch(/display:\s*none/);
+    expect(topLevelRule(shellCss, ":root[data-shell='ordinateur'] .shell-banners")).toMatch(/top:\s*var\(--topbar-h\)/);
+    expect(topLevelRule(shellCss, ":root[data-shell='ordinateur']")).toMatch(/--tabbar-h:\s*0px/);
+  });
+
+  it('ailleurs, la barre du haut reste cachée par défaut, montrée par la seule rupture ordinateur', () => {
+    expect(topLevelRule(shellCss, '.shell-topbar')).toMatch(/display:\s*none/);
+    expect(shellCss).toContain(`@media ${WIDE_QUERY} {\n  .shell-tabbar {\n    display: none;`);
+  });
+
+  it('la coquille est posée sur <html> au démarrage', () => {
+    const main = fs.readFileSync(new URL('main.tsx', SRC), 'utf8');
+    expect(main).toContain('document.documentElement.dataset.shell = appShell();');
+  });
+});

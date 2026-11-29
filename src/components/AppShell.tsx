@@ -37,7 +37,9 @@ import { PhoneSyncTopButton, PhoneSyncWindow } from './PhoneSyncButton';
  * bouton Enregistrer ; dans le programme Windows, qui n'enregistre pas, « Synchroniser » prend la place
  * d'« Enregistrer » et ouvre la fenêtre de synchronisation par-dessus la page (lot 257). Une famille cachée dans Réglages n'y est pas ; son
  * adresse s'ouvre toujours (§10, point 100). Le choix se fait en CSS (`AppShell.css`), sans lecture de la
- * taille d'écran en JavaScript.
+ * taille d'écran en JavaScript. Le programme Windows est un ordinateur à toute largeur (lot 273) : barre du haut même
+ * sous 768 px (coquille posée sur `<html>` par `main.tsx`), « Synchroniser » raccourci en « Synchro » quand la place
+ * manque, et ni barre du bas ni bouton rond.
  *
  * Pendant un enregistrement, un bandeau rouge rappelle sur chaque page qu'il
  * tourne et ramène à la page d'enregistrement ; sa durée (`RecordingClock`)
@@ -195,7 +197,8 @@ function AppShell() {
 
   const { families } = useVisibility();
   // Programme Windows qui sait lire un téléphone : « Synchroniser » à la place d'« Enregistrer » dans la barre du haut.
-  const [syncInTopbar] = useState(() => isDesktopApp() && phoneCableAvailable());
+  const [desktop] = useState(isDesktopApp);
+  const [syncInTopbar] = useState(() => desktop && phoneCableAvailable());
 
   // Orientation figée par le cadenas d'Enregistrer : rendue libre à la fin de l'enregistrement.
   useEffect(() => {
@@ -268,15 +271,18 @@ function AppShell() {
         </HelpProvider>
       </main>
 
-      <nav aria-label="Navigation principale" className="shell-tabbar">
-        {tabLink(PROFIL)}
-        {tabLink(HOME)}
-        <div className="shell-tabbar__record">
-          <RecordButton status={status} pressingMs={pressingMs} handlers={handlers} />
-        </div>
-        {tabLink(STATISTIQUES)}
-        {tabLink(SETTINGS)}
-      </nav>
+      {/* Le programme Windows n'a pas de barre du bas, même étroit : il n'enregistre pas (lot 273). */}
+      {!desktop && (
+        <nav aria-label="Navigation principale" className="shell-tabbar">
+          {tabLink(PROFIL)}
+          {tabLink(HOME)}
+          <div className="shell-tabbar__record">
+            <RecordButton status={status} pressingMs={pressingMs} handlers={handlers} />
+          </div>
+          {tabLink(STATISTIQUES)}
+          {tabLink(SETTINGS)}
+        </nav>
+      )}
 
       {pressingMs !== null && (
         // Le doigt cache l'anneau du bouton : le même remplissage, en grand, au milieu de l'écran.

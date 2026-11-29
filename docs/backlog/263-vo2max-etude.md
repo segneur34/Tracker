@@ -30,3 +30,16 @@ Lecture : toutes les méthodes convergent entre 33 et 38, au-dessus des 30 d'auj
 ## Choix de l'utilisateur (29/11 au soir)
 
 Les trois validés (B source courante, C test guidé qui prime quand il est fait, A en secours sans ceinture), avec une contrainte : **un calcul léger, qui ne ralentit pas le programme**. Donc : B et A calculés une fois par session, à la lecture du GPX, rangés dans `summary` (`SUMMARY_CALC_VERSION` augmenté), et le Profil ne fait que lire ces chiffres ; aucun parcours des traces à l'ouverture du Profil ni des Statistiques. Durée du test (6 ou 12 min) : pas encore tranchée, 6 min par défaut (plus court, sans piste). La ligne « Niveau » refermée à chaque visite part dans le même lot.
+
+## Plan (agent Plan, 29/11) et choix tranchés par l'orchestrateur
+
+Coupé en deux : **263a** (ligne « Niveau » refermée à chaque visite ; voies B et A calculées une fois par session dans `summary`, `SUMMARY_CALC_VERSION` 26 → 27 ; lecture par le Profil et les Statistiques, un seul chiffre) puis **263b** (test guidé de 6 min, qui généralise la machine du test de FC max ; touche Enregistrer). `minettiCost` et le coût de Daniels déménagent dans un `core/aerobicCost.ts` neuf (règle 13 : `library/summary.ts` ne peut pas importer `running/`). Le résumé ne garde rien qui dépende du Pratiquant (cases FC × coût pour B, meilleurs efforts « équivalent plat » pour A) ; FC max et FC de repos ne s'appliquent qu'à la lecture.
+
+Tranché par l'orchestrateur (seuils techniques, encadrés par l'étude ; tous dans `VO2_RULES`, surchargeables) :
+- un test prime 120 jours (« quelques mois » de l'étude) ;
+- B : sorties des 90 derniers jours, médiane des 3 meilleures sorties, minutes à 60 % de la réserve cardiaque ou plus ;
+- B sans FC max ni FC de repos au Profil : retombe sur A et le dit, pas d'estimation par l'âge (B est sensible à une FC max fausse) ;
+- VO2 du test : 3,5 × VMA en km/h (Léger) ; bips de l'effort : long au départ, court à chaque minute, court, long, long double à la fin ; une pause arrête le chrono de l'effort ;
+- le script jetable de l'étude n'est plus là : `VO2_RULES` calé sur les tests synthétiques, avec le coureur de l'étude entre 33 et 38.
+
+Réponse de l'utilisateur (29/11) : les sorties de l'activité « Marche » restent écartées de B et de A, comme aujourd'hui.
