@@ -749,6 +749,13 @@
 
 /* --- Graphes (Recharts) --- */
 
+/* Cadre de tous les graphes Recharts (analyses, Statistiques, FC, tests) : son fond suit le thème, gris en sombre
+   (`--chart-surface`, lot 274), sans fond de jour. Les cartes et l'image de partage ne sont pas des graphes Recharts. */
+.recharts-wrapper {
+  border-radius: var(--radius-s);
+  background: var(--chart-surface);
+}
+
 /* Ce que Recharts peint de lui-même (trait des axes, graduations sans couleur donnée, bulle) suit le thème :
    en clair, les mêmes valeurs que Recharts. Une graduation colorée par sa donnée garde sa couleur. */
 .recharts-cartesian-axis-line,

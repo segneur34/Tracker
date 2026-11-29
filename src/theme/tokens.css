@@ -201,8 +201,10 @@
      disparaissent. */
   --shadow-color: #1b1f24;
 
-  /* Graphes : quadrillage, graduations (texte et trait), repères neutres (lignes de phase, seuils), voile
-     sous le pointeur. Les couleurs des données restent en dur (`CLAUDE.md`). */
+  /* Graphes : fond du cadre (`ui.css`, `.recharts-wrapper`), quadrillage, graduations (texte et trait), repères
+     neutres (lignes de phase, seuils), voile sous le pointeur. Les couleurs des données restent en dur
+     (`CLAUDE.md`). De jour, le cadre n'a pas de fond propre : il laisse voir celui de la page. */
+  --chart-surface: transparent;
   --chart-grid: #dddddd;
   --chart-axis: #555555;
   --chart-tick: #666666;
@@ -279,7 +281,10 @@
 
   --shadow-color: #000000;
 
-  --chart-grid: #2c343d;
+  /* Cadre des graphes en gris, moins noir que la page (lot 274) : les couleurs des données (pente : rouge,
+     violet, blanc cassé) s'y détachent mieux ; quadrillage éclairci d'autant. Le thème économe le garde. */
+  --chart-surface: #2e353d;
+  --chart-grid: #46505b;
   --chart-axis: #a3acb6;
   --chart-tick: #98a2ad;
   --chart-mark: #b0bec5;
@@ -329,6 +334,4 @@
   --contour: transparent;
 
   --shadow-color: transparent;
-
-  --chart-grid: #1f2328;
 }
