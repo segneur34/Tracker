@@ -1,18 +1,23 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { SETTINGS_PAIRING_PATH } from '../core/parentPage';
 import { isRecordingActive } from '../hooks/useRecorder';
 import {
-  answerPhoneSyncQuestion, cancelPhoneSyncWait, chooseFirstSyncFolder, declineFirstSync, leavePhoneSyncQuestion, openSafetyCopyFolder,
+  answerPhoneSyncQuestion, authorizePhoneSyncFirewall, cancelPhoneSyncWait, chooseFirstSyncFolder, declineFirstSync, leavePhoneSyncQuestion, openSafetyCopyFolder,
   phoneSyncStep, pickSafetyFolder, reopenPhoneSyncQuestion, startFirstSync, synchronizeWithPhone, usePhoneSync, type PhoneSyncAnswer,
   type PhoneSyncStep,
 } from '../hooks/useSessionLibrary';
 import { routeStore } from '../hooks/routeFiles';
 import {
   SYNC_RUNNING_TITLE, SYNC_WINDOW_TITLE, computerScanText, describeFirstStart, describeNoPhone, describePhoneSync, describeQuestion,
-  describeWait, safetyCopyProgressText, safetyFolderChosenText, syncProgressText, syncStepText, syncSubtitle, type SyncQuestion,
+  describeWait, linkedPhoneText, safetyCopyProgressText, safetyFolderChosenText, syncProgressText, syncStepText, syncSubtitle, type SyncQuestion,
   type SyncReport, type SyncReportRow, type SyncWait,
 } from '../library/syncReport';
+import { AUTHORIZATION_NOTICE } from '../library/wirelessPhone';
 import { phoneCableAvailable, safetyCopyFolderChoosable, safetyCopyOpenable } from '../platform/phoneCable';
+import {
+  onWirelessArrival, onWirelessDeparture, wirelessAuthorizable, wirelessAvailable, wirelessDeparturesNotified, wirelessPhones,
+} from '../platform/wirelessPhone';
 import { IconChevronRight, IconRefresh } from './icons';
 import Button from './ui/Button';
 import Dialog from './ui/Dialog';
@@ -20,22 +25,54 @@ import './PhoneSyncButton.css';
 
 /**
  * « Synchroniser avec le téléphone », dans Réglages › Mémoire du programme Windows (lot 242-2, fenêtre de Gtracker
- * validée par l'utilisateur le 22/11, décisions A2, B1 et C1) : met à jour l'ordinateur et le téléphone branché par
- * câble, en un clic. Une fenêtre suit la synchronisation : son titre dit l'étape, le sous-titre le téléphone et par où
+ * validée par l'utilisateur le 22/11, décisions A2, B1 et C1) : met à jour l'ordinateur et le téléphone, relié par le
+ * Wi-Fi (lot 250-6) ou branché par câble, en un clic. Une fenêtre suit la synchronisation : son titre dit l'étape, le sous-titre le téléphone et par où
  * il est lu ; une phrase et une barre pendant l'avancement ; la seule question possible (suppressions en nombre, ou
  * sessions de la corbeille encore sur le téléphone), à deux réponses qui la règlent pour de bon ; puis le compte rendu,
  * une ligne par geste qui se déplie en noms, les exceptions dans un encadré, et « Fermer », accompagné de
  * « Recommencer » quand quelque chose a mal tourné. Fermer la question ne décide rien : le compte rendu de ce qui est
  * fait le rappelle, avec « Répondre ». Fermée en route, la synchronisation continue, et une question attend : le bouton
  * rouvre la fenêtre où elle en est. Téléphone pas là ou pas prêt, liaison tombée, ordinateur occupé : la fenêtre
- * attend en disant quoi faire, repart seule, et « Annuler » arrête l'attente. Première synchronisation d'un téléphone :
+ * attend en disant quoi faire (pare-feu de Windows compris, avec « Autoriser Tracker »), repart seule, et « Annuler »
+ * arrête l'attente ; un ordinateur qui ne connaît aucun téléphone mène à Réglages › Connexion, fenêtre du code
+ * ouverte (`?bloc=relier`). Première synchronisation d'un téléphone :
  * un écran de départ, avec « Commencer » (le fermer arrête tout) et « Choisir un autre dossier » pour la copie de
  * sécurité (lot 242-3) ; le compte rendu dit où est la copie, avec « Ouvrir le dossier », et une copie ratée propose
- * aussi « Choisir un autre dossier ».
- * Absent ailleurs (navigateur, téléphone, coquille plus ancienne).
+ * aussi « Choisir un autre dossier ». À côté du bouton, « Redmi relié » tant que le sans-fil tient un téléphone ; rien
+ * ne se lance à son arrivée. Absent ailleurs (navigateur, téléphone, coquille plus ancienne).
  */
 
+/** Relecture des téléphones reliés, pour une coquille qui n'annonce pas les départs. */
+const LINKED_REFRESH_MS = 5000;
+
 const run = () => void synchronizeWithPhone({ recording: isRecordingActive });
+
+/** Le téléphone que le sans-fil tient en ce moment, suivi par ses arrivées et ses départs ; `null` s'il n'y en a pas. */
+const useLinkedPhone = (): { id: string; name: string } | null => {
+  const [linked, setLinked] = useState<{ id: string; name: string } | null>(null);
+  useEffect(() => {
+    if (!wirelessAvailable()) return;
+    let alive = true;
+    const read = () => {
+      wirelessPhones().then((phones) => {
+        const phone = phones.find((p) => p.relie);
+        if (alive) setLinked(phone ? { id: phone.id, name: phone.nom } : null);
+      }, () => undefined);
+    };
+    read();
+    const stops = [
+      onWirelessArrival((arrival) => setLinked({ id: arrival.id, name: arrival.name })),
+      onWirelessDeparture((departure) => setLinked((now) => (now?.id === departure.id ? null : now))),
+    ];
+    const timer = wirelessDeparturesNotified() ? null : setInterval(read, LINKED_REFRESH_MS);
+    return () => {
+      alive = false;
+      stops.forEach((stop) => stop());
+      if (timer !== null) clearInterval(timer);
+    };
+  }, []);
+  return linked;
+};
 
 /** Titre et sous-titre de la fenêtre à cette étape, et le compte rendu quand elle en est à l'issue. */
 const windowOf = (step: PhoneSyncStep): { title: string; subtitle: string | null; said: SyncReport | null } => {
@@ -44,23 +81,23 @@ const windowOf = (step: PhoneSyncStep): { title: string; subtitle: string | null
     case 'searching':
       return { title: SYNC_WINDOW_TITLE, subtitle: null, said: null };
     case 'waiting': {
-      const text = describeWait(step.wait);
+      const text = describeWait(step.wait, step.atMs);
       return { title: text.title, subtitle: text.subtitle, said: null };
     }
     case 'noPhone':
       return { title: describeNoPhone().title, subtitle: null, said: null };
     case 'firstStart':
-      return { title: describeFirstStart(step.phone).title, subtitle: syncSubtitle(step.phone), said: null };
+      return { title: describeFirstStart(step.phone).title, subtitle: syncSubtitle(step.phone, step.channel), said: null };
     case 'computerBusy':
     case 'comparing':
     case 'safetyCopy':
     case 'syncing':
-      return { title: SYNC_RUNNING_TITLE, subtitle: syncSubtitle(step.phone), said: null };
+      return { title: SYNC_RUNNING_TITLE, subtitle: syncSubtitle(step.phone, step.channel), said: null };
     case 'question':
-      return { title: describeQuestion(step.question).title, subtitle: syncSubtitle(step.result.phone), said: null };
+      return { title: describeQuestion(step.question).title, subtitle: syncSubtitle(step.result.phone, step.result.channel), said: null };
     default: {
       const said = describePhoneSync(step.result, step.unanswered ?? null, step.answerFailed ?? null);
-      const subtitle = step.result.kind === 'synced' ? syncSubtitle(step.result.phone) : null;
+      const subtitle = step.result.kind === 'synced' ? syncSubtitle(step.result.phone, step.result.channel) : null;
       return { title: said.title, subtitle, said };
     }
   }
@@ -70,6 +107,7 @@ function PhoneSyncButton() {
   const [available] = useState(phoneCableAvailable);
   const [open, setOpen] = useState(false);
   const step = usePhoneSync();
+  const linked = useLinkedPhone();
   const navigate = useNavigate();
 
   // La synchronisation a pu changer les itinéraires de l'ordinateur : leur liste est relue à son issue, question
@@ -97,7 +135,7 @@ function PhoneSyncButton() {
   };
   const pair = () => {
     cancel();
-    navigate('/parametres');
+    navigate(SETTINGS_PAIRING_PATH);
   };
   const declineStart = () => {
     declineFirstSync();
@@ -113,6 +151,11 @@ function PhoneSyncButton() {
 
   return (
     <>
+      {linked !== null && (
+        <span className="phone-sync__linked" role="status" title={linkedPhoneText(linked.name)}>
+          <span className="phone-sync__dot" aria-hidden="true" />{linkedPhoneText(linked.name)}
+        </span>
+      )}
       <Button className="phone-sync" onClick={start}>
         <IconRefresh size={18} />
         Synchroniser avec le téléphone
@@ -121,7 +164,7 @@ function PhoneSyncButton() {
         <Dialog title={view.title} onClose={onClose} className="phone-sync__dialog">
           {view.subtitle !== null && <p className="phone-sync__subtitle">{view.subtitle}</p>}
           {step.step === 'question' ? <QuestionView question={step.question} />
-            : step.step === 'waiting' ? <WaitView wait={step.wait} onCancel={cancel} />
+            : step.step === 'waiting' ? <WaitView wait={step.wait} atMs={step.atMs} firewallMessage={step.firewallMessage} onCancel={cancel} />
               : step.step === 'noPhone' ? <NoPhoneView onClose={cancel} onPair={pair} />
                 : step.step === 'firstStart' ? <FirstStartView step={step} />
                   : view.said !== null ? <ReportView said={view.said} onClose={close} />
@@ -153,12 +196,22 @@ function ProgressView({ step }: { step: PhoneSyncStep }) {
   );
 }
 
-/** L'attente : quoi faire sur le téléphone, et « Annuler ». Elle repart seule. */
-function WaitView({ wait, onCancel }: { wait: SyncWait; onCancel: () => void }) {
-  const text = describeWait(wait);
+/** L'attente : quoi faire sur le téléphone, le pare-feu qui bloque, et « Annuler ». Elle repart seule. */
+function WaitView({ wait, atMs, firewallMessage, onCancel }: { wait: SyncWait; atMs: number; firewallMessage: string | null; onCancel: () => void }) {
+  const text = describeWait(wait, atMs);
+  const authorize = wait.firewall?.canAuthorize === true && wirelessAuthorizable();
   return (
     <>
       <div className="phone-sync__body" aria-live="polite">
+        {wait.firewall !== null && (
+          <div className="phone-sync__note phone-sync__firewall">
+            <p>
+              <strong>{wait.firewall.text}</strong>
+              {authorize && <> {AUTHORIZATION_NOTICE}</>}
+            </p>
+            {firewallMessage !== null && <p className="ui-danger-text">{firewallMessage}</p>}
+          </div>
+        )}
         {text.lead !== null && <p>{text.lead}</p>}
         {text.folder !== null && <code className="phone-sync__folder">{text.folder}</code>}
         {text.steps.length > 0 && (
@@ -172,13 +225,14 @@ function WaitView({ wait, onCancel }: { wait: SyncWait; onCancel: () => void }) 
         {wait.detail !== null && <Detail text={wait.detail} />}
       </div>
       <div className="phone-sync__actions">
-        <Button variant="primary" onClick={onCancel}>Annuler</Button>
+        <Button variant={authorize ? 'secondary' : 'primary'} onClick={onCancel}>Annuler</Button>
+        {authorize && <Button variant="primary" className="phone-sync__authorize" onClick={() => void authorizePhoneSyncFirewall()}>Autoriser Tracker</Button>}
       </div>
     </>
   );
 }
 
-/** Aucun téléphone connu : cela se fait une fois, par un code (sans-fil, lot 250). */
+/** Aucun téléphone connu : cela se fait une fois, par un code, dans Réglages › Connexion (lot 250-6). */
 function NoPhoneView({ onClose, onPair }: { onClose: () => void; onPair: () => void }) {
   return (
     <>

@@ -1,19 +1,25 @@
-import { formatSessionDate } from '../core/units';
+import { dayMonthYearTime } from '../core/calendar';
+import { formatSessionDate, pad2 } from '../core/units';
 import { conflictLabels } from './recordMerge';
 import type { SyncSideName } from './syncBase';
 import type { SyncOutcome } from './syncOutcome';
 import type { SyncItem, SyncLeftReason, SyncOp } from './syncPlan';
 import type { RouteSyncItem, RouteSyncOp } from './syncRoutes';
+import type { FirewallNotice } from './wirelessPhone';
 
 /**
- * Ce que la fenêtre « Synchroniser » du programme Windows dit d'une synchronisation avec le téléphone branché par
- * câble (lot 242-2, d'après la fenêtre de Gtracker validée par l'utilisateur le 22/11) : l'état d'un téléphone qui
+ * Ce que la fenêtre « Synchroniser » du programme Windows dit d'une synchronisation avec le téléphone, relié par le
+ * Wi-Fi (lot 250-6) ou branché par câble (lot 242-2, d'après la fenêtre de Gtracker validée par l'utilisateur le
+ * 22/11) : l'état d'un téléphone qui
  * n'est pas prêt et ce qu'il y a à faire, l'écran de départ d'une première synchronisation, l'avancement, le compte
  * rendu rangé par geste (reçu, envoyé, modifié, supprimé, restauré, gardé), les exceptions chacune avec sa suite, et
  * la seule question à poser avant d'aller plus loin (suppressions en nombre, sessions de la corbeille encore sur le
  * téléphone). Sessions et itinéraires sont comptés à part, jamais additionnés, et chaque nombre se déplie en noms. En
  * français simple, sans mot de mécanique ; pur : tout se lit dans l'issue.
  */
+
+/** Par où le téléphone est lu : le Wi-Fi (`sansFil`) ou le câble. */
+export type PhoneLinkChannel = 'sansFil' | 'cable';
 
 /**
  * État d'un téléphone branché qui n'est pas prêt : autorisation à donner, sans réponse, câble tenu par un autre
@@ -32,10 +38,10 @@ export type PhoneSyncResult =
   | PhoneNotReady
   /** La coquille ne sait pas écrire sur le téléphone (programme d'une version plus ancienne que sa page). */
   | { kind: 'cannotWrite' }
-  /** Panne imprévue avant la synchronisation (état, ouverture du dossier) ; `detail` : sa phrase. */
-  | { kind: 'error'; detail: string }
-  /** La synchronisation a été tentée : son issue, même refusée ou coupée. */
-  | { kind: 'synced'; phone: string; outcome: SyncOutcome };
+  /** Panne imprévue avant la synchronisation (état, ouverture du dossier) ; `detail` : sa phrase ; `channel` : par où, s'il était trouvé. */
+  | { kind: 'error'; detail: string; channel?: PhoneLinkChannel }
+  /** La synchronisation a été tentée : son issue, même refusée ou coupée ; `channel` : par où le téléphone a été lu. */
+  | { kind: 'synced'; phone: string; channel: PhoneLinkChannel; outcome: SyncOutcome };
 
 /**
  * Le bouton qui accompagne « Fermer » : aucun (`close`) ; « Recommencer » après une écriture ratée sur l'ordinateur,
@@ -94,8 +100,16 @@ export type SyncWaitReason = 'absent' | 'lost' | 'busy';
 /** Ce que la fenêtre sait pendant qu'elle attend. */
 export interface SyncWait {
   reason: SyncWaitReason;
-  /** Le téléphone vu en dernier pendant cette synchronisation, `null` si aucun. */
+  /** Le téléphone vu en dernier pendant cette synchronisation, ou le téléphone relié le plus récemment vu ; `null` si aucun. */
   phone: string | null;
+  /** Vrai si le programme sait recevoir le téléphone par le Wi-Fi (lot 250-6) : la fenêtre dit d'afficher Tracker, plus de brancher le câble. */
+  wireless: boolean;
+  /** Heure où ce téléphone a été relié pour la dernière fois par le Wi-Fi, en millisecondes depuis 1970 ; `null` inconnue. */
+  lastSeenMs: number | null;
+  /** Le pare-feu de Windows qui bloque le téléphone, `null` s'il ne bloque pas. */
+  firewall: FirewallNotice | null;
+  /** Vrai si le sans-fil de l'ordinateur est éteint alors qu'un téléphone y est relié : il ne peut pas se présenter. */
+  wirelessOff: boolean;
   /** Un téléphone branché qui attend, `null` sinon. */
   cable: PhoneCableHold | null;
   /** Nombre d'appareils branchés, pour `plusieurs`. */
@@ -118,7 +132,7 @@ export interface SyncWaitText {
   steps: string[];
   /** « La synchronisation démarre toute seule… », `null` quand l'en-tête le dit déjà. */
   closing: string | null;
-  /** Remarques (la première fois). */
+  /** Remarques (la première fois par le câble, sans-fil éteint). */
   notes: string[];
   /** Un dossier à montrer à part, pour qu'on puisse le recopier (où copier l'outil de Google). */
   folder: string | null;
@@ -130,11 +144,28 @@ const COMPUTER_BUSY_TEXT = "L'ordinateur est occupé (import ou enregistrement e
 /** La première fois, le téléphone doit accepter le débogage USB. */
 const USB_DEBUG_NOTE = 'La première fois, il faut aussi activer le « Débogage USB » du téléphone : dans Paramètres, À propos du téléphone, touchez sept fois « Version », puis activez « Débogage USB » dans les options pour les développeurs.';
 
-/** Phrases de la fenêtre qui attend. */
-export const describeWait = (wait: SyncWait): SyncWaitText => {
-  const subtitle = wait.phone;
-  const base = { subtitle, steps: [], notes: [], folder: null };
-  if (wait.reason === 'busy') return { ...base, title: 'Synchronisation en attente', lead: COMPUTER_BUSY_TEXT, closing: null };
+/** Le sans-fil de l'ordinateur éteint, alors qu'un téléphone y est relié. */
+const WIRELESS_OFF_NOTE = 'Le sans-fil de cet ordinateur est éteint : allumez-le dans Réglages › Connexion pour que le téléphone puisse se présenter.';
+
+const sameDay = (a: Date, b: Date): boolean =>
+  a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+
+/** « Redmi · relié pour la dernière fois à 14 h 32 », « … hier », « … le 12 nov. 2026, 09:10 » ; le nom seul si l'heure est inconnue. */
+export const lastSeenText = (phone: string, lastSeenMs: number | null, nowMs: number): string => {
+  if (lastSeenMs === null) return phone;
+  const seen = new Date(lastSeenMs);
+  const now = new Date(nowMs);
+  if (sameDay(seen, now)) return `${phone} · relié pour la dernière fois à ${seen.getHours()} h ${pad2(seen.getMinutes())}`;
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (sameDay(seen, yesterday)) return `${phone} · relié pour la dernière fois hier`;
+  return `${phone} · relié pour la dernière fois le ${dayMonthYearTime(lastSeenMs)}`;
+};
+
+/** Phrases de la fenêtre qui attend ; `nowMs` : l'heure, pour « à 14 h 32 » ou « hier ». */
+export const describeWait = (wait: SyncWait, nowMs: number): SyncWaitText => {
+  const subtitle = wait.phone !== null ? lastSeenText(wait.phone, wait.lastSeenMs, nowMs) : null;
+  const base = { subtitle, steps: [], notes: wait.wirelessOff ? [WIRELESS_OFF_NOTE] : [], folder: null };
+  if (wait.reason === 'busy') return { ...base, title: 'Synchronisation en attente', lead: COMPUTER_BUSY_TEXT, closing: null, notes: [] };
   const title = 'En attente de votre téléphone';
   const closing = "La synchronisation démarre toute seule dès qu'il est là.";
   switch (wait.cable) {
@@ -158,20 +189,31 @@ export const describeWait = (wait: SyncWait): SyncWaitText => {
       break;
   }
   if (wait.reason === 'lost') {
+    const back = wait.wireless ? 'écran allumé, Tracker affiché (ou câble rebranché)' : 'câble rebranché, écran déverrouillé';
     const lead = wait.midway
-      ? "Le téléphone n'est plus relié : la synchronisation s'est arrêtée en route. Ce qui est fait est gardé. Elle reprend toute seule dès qu'il revient : câble rebranché, écran déverrouillé."
-      : "Le téléphone a cessé de répondre. Ce qui est fait est gardé. La synchronisation reprend dès qu'il revient : câble rebranché, écran déverrouillé.";
+      ? `Le téléphone n'est plus relié : la synchronisation s'est arrêtée en route. Ce qui est fait est gardé. Elle reprend toute seule dès qu'il revient : ${back}.`
+      : `Le téléphone a cessé de répondre. Ce qui est fait est gardé. La synchronisation reprend dès qu'il revient : ${back}.`;
     return { ...base, title, lead, closing: null };
   }
+  if (wait.wireless) {
+    return {
+      ...base, title, lead: null, closing,
+      steps: [
+        "allumez l'écran et déverrouillez-le ;",
+        'affichez Tracker ;',
+        'restez sur le même réseau que cet ordinateur (la même box Wi-Fi, ou un partage de connexion entre les deux).',
+      ],
+    };
+  }
   return {
-    ...base, title, lead: null, closing, notes: [USB_DEBUG_NOTE],
+    ...base, title, lead: null, closing, notes: [...base.notes, USB_DEBUG_NOTE],
     steps: ["branchez-le à cet ordinateur par un câble USB ;", 'déverrouillez son écran.'],
   };
 };
 
 /**
- * L'écran d'un ordinateur qui ne connaît encore aucun téléphone. Déclaré pour le sans-fil (lot 250) : par le câble
- * seul, la fenêtre ne le montre jamais.
+ * L'écran d'un ordinateur qui ne connaît encore aucun téléphone relié par le Wi-Fi, sans téléphone branché (lot 250-6) ;
+ * « Relier mon téléphone » mène à Réglages › Connexion, fenêtre du code ouverte.
  */
 export const describeNoPhone = (): { title: string; text: string } => ({
   title: 'Aucun téléphone relié',
@@ -211,7 +253,11 @@ export const safetyFolderChosenText = (folder: string): string => `Copies de sé
 export const SYNC_RUNNING_TITLE = 'Synchronisation en cours';
 
 /** Sous-titre de la fenêtre : le téléphone et par où il est lu. */
-export const syncSubtitle = (phone: string): string => `${phone} · par le câble`;
+export const syncSubtitle = (phone: string, channel: PhoneLinkChannel): string =>
+  channel === 'sansFil' ? `${phone} · par le Wi-Fi` : `${phone} · par le câble`;
+
+/** Ligne à côté du bouton « Synchroniser avec le téléphone » tant que le sans-fil tient un téléphone. */
+export const linkedPhoneText = (phone: string): string => `${phone} relié`;
 
 /** Phrase d'une étape d'avant l'échange. */
 export const syncStepText = (step: 'searching' | 'comparing'): string =>

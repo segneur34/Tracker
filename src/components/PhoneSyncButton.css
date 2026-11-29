@@ -1,6 +1,26 @@
 /* « Synchroniser avec le téléphone » (`PhoneSyncButton.tsx`), dans Réglages › Mémoire du programme Windows : le bouton
    suit « Mettre à jour » ; la fenêtre (`Dialog`) suit la synchronisation, d'après celle de Gtracker (lot 242-2). */
 
+/* À côté du bouton, tant que le sans-fil tient un téléphone (lot 250-6) : un point à l'encre et « Redmi relié ». */
+.phone-sync__linked {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 16em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-s);
+}
+
+.phone-sync__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
 /* Ce qu'il y a à faire sur le téléphone pendant l'attente. */
 .phone-sync__steps {
   margin: 0;

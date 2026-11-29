@@ -27,7 +27,7 @@ const LAYERS = [
 const ENTRY_VALUES = [
   'adoptSettingsFile', 'answerImportQuestion', 'canChooseMemoryFolder', 'canImportSessions', 'chooseFolder', 'currentMemoryFolder', 'deleteFromTrash', 'dismissIncomingNotice', 'dismissLibraryMessage',
   'emptyWholeTrash', 'restoreFromTrash', 'stashRoute', 'trashStore',
-  'answerPhoneSyncQuestion', 'cancelPhoneSyncWait', 'chooseFirstSyncFolder', 'declineFirstSync', 'dismissPhoneSync', 'leavePhoneSyncQuestion',
+  'answerPhoneSyncQuestion', 'authorizePhoneSyncFirewall', 'cancelPhoneSyncWait', 'chooseFirstSyncFolder', 'declineFirstSync', 'dismissPhoneSync', 'leavePhoneSyncQuestion',
   'openSafetyCopyFolder', 'phoneSyncStep', 'pickSafetyFolder', 'reopenPhoneSyncQuestion',
   'startFirstSync', 'synchronizeWithPhone', 'dismissSettingsOffer', 'findLibrarySession', 'flushBeforeExit', 'hasSessionMotion', 'importEntries', 'importFiles', 'importFromFolder',
   'importSettingsFile', 'keepOwnSettings', 'librarySession', 'loadFullSession', 'loadSessionGpx', 'openLibrary', 'queueOutdatedRefresh',

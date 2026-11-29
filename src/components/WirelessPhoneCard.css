@@ -1,0 +1,92 @@
+/* Téléphone sans câble (`WirelessPhoneCard.tsx`), dans Réglages › Connexion du programme Windows : case, état,
+   fenêtre de liaison et liste des téléphones reliés (lot 250-6, d'après Gtracker). Encre sur fond clair, jamais de
+   vert vif en texte (charte). */
+
+/* Première partie du bloc : un trait la sépare des ceintures qui la suivent (comme `.computer-link` sur le téléphone). */
+.wireless-card {
+  padding-bottom: var(--space-4);
+  margin-bottom: var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+
+.wireless-card__status,
+.wireless-card__error,
+.wireless-card__warning {
+  overflow-wrap: anywhere;
+}
+
+/* Mode d'emploi du câble, replié sous la liste : discret, pour qui a activé le débogage USB. */
+.wireless-card__cable summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.wireless-card__cable[open] summary {
+  margin-bottom: var(--space-2);
+}
+
+.wireless-card__folder {
+  display: block;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-sunken);
+  font-size: var(--text-s);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+/* Pare-feu de Windows qui bloque : la phrase, le bouton qui demande l'autorisation, l'issue de la demande. */
+.wireless-card__firewall {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* Fenêtre de liaison : un cadre à l'encre, adresse et code en grand, lisibles de loin pour les taper sur le téléphone. */
+.wireless-card__pairing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-sunken);
+}
+
+.wireless-card__fields {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-4);
+}
+
+.wireless-card__label {
+  color: var(--muted);
+  font-size: var(--text-s);
+}
+
+.wireless-card__address {
+  font-size: var(--text-l);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.wireless-card__code {
+  font-size: var(--text-display);
+  font-weight: var(--action-weight);
+  letter-spacing: 0.12em;
+  line-height: 1.1;
+  user-select: all;
+}
+
+.wireless-card__countdown {
+  font-size: var(--text-xl);
+}
+
+/* Fenêtre étroite : le code reste lisible sans déborder. */
+@media (max-width: 767.98px), (max-height: 499.98px) and (pointer: coarse) {
+  .wireless-card__code {
+    font-size: var(--text-title);
+  }
+}

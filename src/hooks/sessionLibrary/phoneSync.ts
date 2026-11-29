@@ -2,14 +2,19 @@ import { useSyncExternalStore } from 'react';
 import { errorMessage } from '../../core/basics';
 import type { SyncOutcome } from '../../library/syncOutcome';
 import {
-  describeSyncQuestion, mergeSyncPasses, safetyFolderRefusedText, syncHasChangedItems, type PhoneCableHold, type PhoneNotReady,
-  type PhoneSyncResult, type SyncQuestion, type SyncWait, type SyncWaitReason,
+  describeSyncQuestion, mergeSyncPasses, safetyFolderRefusedText, syncHasChangedItems, type PhoneCableHold, type PhoneLinkChannel,
+  type PhoneNotReady, type PhoneSyncResult, type SyncQuestion, type SyncWait, type SyncWaitReason,
 } from '../../library/syncReport';
+import { authorizationOutcomeText, firewallNotice } from '../../library/wirelessPhone';
 import { noteJournal } from '../../platform/desktopBridge';
 import {
-  chooseSafetyCopyFolder, openSafetyCopy, phoneCanWrite, phoneMemoryFolder, phoneSafetyCopy, phoneSafetyCopyExists, phoneState, safetyCopyFolder,
-  type PhoneState,
+  chooseSafetyCopyFolder, openSafetyCopy, phoneCanWrite, phoneChannel, phoneMemoryFolder, phoneSafetyCopy, phoneSafetyCopyExists, phoneState,
+  safetyCopyFolder, type PhoneState,
 } from '../../platform/phoneCable';
+import {
+  authorizeWireless, onWirelessArrival, onWirelessDeparture, phoneDeparture, wirelessAvailable, wirelessPhones, wirelessState,
+  type WirelessPhone,
+} from '../../platform/wirelessPhone';
 import { createStore } from '../createStore';
 import { lib } from './memory';
 import { libraryState, subscribe } from './store';
@@ -18,15 +23,18 @@ import { synchronizePhone, type SyncDeletionKey, type SyncHeldAnswer, type SyncL
 /**
  * « Synchroniser avec le téléphone », dans Réglages › Mémoire du programme Windows (lot 242-2, d'après la fenêtre de
  * Gtracker validée par l'utilisateur le 22/11, décisions A2, B1 et C1) : la couche du bouton, sous la fenêtre. Un
- * clic : elle cherche le téléphone branché par câble, ouvre son dossier `Documents/Tracker` comme un dossier mémoire,
+ * clic : elle cherche le téléphone, relié par le Wi-Fi (lot 250-6) sinon branché par câble, ouvre son dossier
+ * `Documents/Tracker` comme un dossier mémoire,
  * et lance la synchronisation des deux appareils (`synchronizePhone`), dont elle publie les étapes hors des composants
  * (`usePhoneSync`) : la fenêtre peut être fermée et rouverte pendant la synchronisation, qui continue.
  *
  * - Téléphone pas là ou pas prêt, liaison tombée en route, ordinateur occupé par un import ou un enregistrement :
- *   l'étape `waiting` attend et repart seule, sur un relevé toutes les `WAIT_POLL_MS`. Ce qui est fait est gardé.
- *   « Annuler » arrête l'attente (`cancelPhoneSyncWait`). Une liaison perdue reprend seule `MAX_LOST_RESUMES` fois au
- *   plus. L'étape `noPhone` (aucun téléphone jamais relié) n'existe que par un registre des téléphones
- *   (`setKnownPhones`), que le sans-fil branchera (lot 250) : par le câble seul, elle ne vient jamais.
+ *   l'étape `waiting` attend et repart seule, à l'arrivée d'un téléphone par le sans-fil ou sur un relevé toutes les
+ *   `WAIT_POLL_MS` (le câble, l'ordinateur) ; un départ relit l'écran. Ce qui est fait est gardé. « Annuler » arrête
+ *   l'attente (`cancelPhoneSyncWait`). Une liaison perdue reprend seule `MAX_LOST_RESUMES` fois au plus. Le pare-feu
+ *   de Windows qui bloque se dit pendant l'attente, avec « Autoriser Tracker » (`authorizePhoneSyncFirewall`). Aucun
+ *   téléphone relié par le Wi-Fi, ni branché : l'étape `noPhone`. Une copie de sécurité ratée parce que le téléphone
+ *   est parti (écran éteint pendant l'écran de départ) attend son retour, comme une liaison perdue.
  * - L'ordinateur qui crée encore des fiches est attendu, avancement montré (`computerBusy`) ; un passage qui ne fait
  *   que refaire des résumés cède à la synchronisation (`holdSummaryPasses`, dans l'exécutant).
  * - Gardé de Tracker : rien ne se fait si le téléphone enregistre (refus de l'exécutant, avant toute écriture), une
@@ -53,27 +61,30 @@ export const WAIT_POLL_MS = 3000;
 
 type SyncedResult = Extract<PhoneSyncResult, { kind: 'synced' }>;
 
-/** Où en est la synchronisation ; `phone` : le nom du téléphone. */
+/** Où en est la synchronisation ; `phone` : le nom du téléphone, `channel` : par où il est lu. */
 export type PhoneSyncStep =
   | { step: 'idle' }
   | { step: 'searching' }
-  /** La fenêtre attend (`wait`). */
-  | { step: 'waiting'; wait: SyncWait }
-  /** Cet ordinateur ne connaît encore aucun téléphone (sans-fil seulement). */
+  /**
+   * La fenêtre attend (`wait`) ; `firewallMessage` : l'issue d'une demande d'autorisation refusée ou en échec ;
+   * `atMs` : l'heure du dernier relevé, pour dire « relié pour la dernière fois à 14 h 32 » ou « hier ».
+   */
+  | { step: 'waiting'; wait: SyncWait; firewallMessage: string | null; atMs: number }
+  /** Cet ordinateur ne connaît encore aucun téléphone relié par le Wi-Fi, et aucun n'est branché. */
   | { step: 'noPhone' }
   /** L'ordinateur finit de créer les fiches de ses sessions (`done` sur `total`) avant l'échange. */
-  | { step: 'computerBusy'; phone: string; done: number; total: number }
-  | { step: 'comparing'; phone: string }
+  | { step: 'computerBusy'; phone: string; channel: PhoneLinkChannel; done: number; total: number }
+  | { step: 'comparing'; phone: string; channel: PhoneLinkChannel }
   /**
    * Écran de départ d'une première synchronisation, avant la copie de sécurité : `folder`, le dossier des copies
    * (`null` si le programme ne le dit pas) ; `choosing`, la fenêtre de choix d'un dossier est ouverte ; `problem`, la
    * phrase d'un dossier refusé ou d'une panne du choix.
    */
-  | { step: 'firstStart'; phone: string; folder: string | null; choosing: boolean; problem: string | null }
+  | { step: 'firstStart'; phone: string; channel: PhoneLinkChannel; folder: string | null; choosing: boolean; problem: string | null }
   /** Copie de sécurité des deux dossiers, avant une première synchronisation. */
-  | { step: 'safetyCopy'; phone: string }
+  | { step: 'safetyCopy'; phone: string; channel: PhoneLinkChannel }
   /** `done` fichiers de sessions traités sur `total` ; `first` : première synchronisation, rien n'est supprimé. */
-  | { step: 'syncing'; phone: string; done: number; total: number; first: boolean }
+  | { step: 'syncing'; phone: string; channel: PhoneLinkChannel; done: number; total: number; first: boolean }
   /** Une question attend sa réponse ; `result` : ce qui a déjà été fait. */
   | { step: 'question'; question: SyncQuestion; result: SyncedResult }
   /**
@@ -119,7 +130,7 @@ interface RunOptions {
 
 /** Comment une passe part : `resume`, téléphone déjà trouvé, sans repasser par sa recherche ; `previous`, ce qu'avait fait la passe d'avant. */
 interface LaunchHow {
-  resume?: { phone: string };
+  resume?: { phone: string; channel: PhoneLinkChannel };
   previous?: SyncOutcome;
   /** La question à laquelle cette passe répond, et ce qui avait été fait : rendus tels quels si la réponse ne s'applique pas. */
   answering?: { question: SyncQuestion; result: SyncedResult; before: RunOptions };
@@ -133,28 +144,20 @@ let current: RunOptions = {};
 
 let running: Promise<void> | null = null;
 
-/** L'attente en cours : l'arrêter (« Annuler »). */
-let waiting: { cancel: () => void } | null = null;
+/** L'attente en cours : l'arrêter (« Annuler »), ou relever tout de suite (autorisation demandée). */
+let waiting: { cancel: () => void; poke: () => void } | null = null;
+
+/** Pose l'issue d'une demande d'autorisation dans l'attente en cours. */
+let authorizeHook: ((message: string | null) => void) | null = null;
 
 /** L'écran de départ affiché : « Commencer » (`true`) ou sa fermeture (`false`). */
 let firstStart: { decide: (go: boolean) => void } | null = null;
-
-/**
- * Le registre des téléphones que cet ordinateur connaît : rend leur nombre, `null` s'il ne le sait pas. Aucun par le
- * câble seul ; le sans-fil le posera (lot 250), et l'attente d'un téléphone jamais relié montrera alors `noPhone`.
- */
-let knownPhones: (() => Promise<number | null>) | null = null;
-
-/** Pose (ou retire, `null`) le registre des téléphones que lit l'attente. */
-export const setKnownPhones = (read: (() => Promise<number | null>) | null): void => {
-  knownPhones = read;
-};
 
 /** Levée quand l'écran de départ est fermé sans « Commencer » : la synchronisation s'arrête avant toute écriture. */
 class FirstStartDeclined extends Error {}
 
 /** L'écran de départ d'une première synchronisation ; lève `FirstStartDeclined` si l'écran est fermé. */
-const awaitFirstStart = async (phone: string): Promise<void> => {
+const awaitFirstStart = async (phone: string, channel: PhoneLinkChannel): Promise<void> => {
   const folder = await safetyCopyFolder().catch(() => null);
   noteJournal('Synchroniser : écran de départ de la première synchronisation');
   const go = await new Promise<boolean>((resolve) => {
@@ -164,12 +167,20 @@ const awaitFirstStart = async (phone: string): Promise<void> => {
         resolve(answer);
       },
     };
-    progress.set({ step: 'firstStart', phone, folder, choosing: false, problem: null });
+    progress.set({ step: 'firstStart', phone, channel, folder, choosing: false, problem: null });
   });
   if (!go) throw new FirstStartDeclined();
 };
 
+/**
+ * Vrai si l'outil du câble manque alors que le téléphone peut venir par le Wi-Fi : le câble n'est pas une chose à faire,
+ * la fenêtre attend le téléphone comme s'il était absent (le mode d'emploi du câble reste replié dans Réglages ›
+ * Connexion).
+ */
+const cableToolOptional = (state: PhoneState | null): boolean => state?.etat === 'adbIntrouvable' && wirelessAvailable();
+
 const notReady = (state: Exclude<PhoneState, { etat: 'pret' }>): PhoneNotReady => {
+  if (cableToolOptional(state)) return { kind: 'phone', state: 'absent' };
   switch (state.etat) {
     case 'plusieurs':
       return { kind: 'phone', state: 'plusieurs', count: state.nombre };
@@ -181,13 +192,13 @@ const notReady = (state: Exclude<PhoneState, { etat: 'pret' }>): PhoneNotReady =
 };
 
 /** Attend que l'ordinateur ait fini de créer les fiches de ses sessions, en montrant où il en est. */
-const awaitComputerScan = async (phone: string): Promise<void> => {
+const awaitComputerScan = async (phone: string, channel: PhoneLinkChannel): Promise<void> => {
   const pending = lib.scanCompletion;
   if (!pending) return;
   noteJournal("Synchroniser : attente de l'ordinateur, qui crée ses fiches");
   const show = (): void => {
     const scanning = libraryState().scanning;
-    progress.set({ step: 'computerBusy', phone, done: scanning?.done ?? 0, total: scanning?.total ?? 0 });
+    progress.set({ step: 'computerBusy', phone, channel, done: scanning?.done ?? 0, total: scanning?.total ?? 0 });
   };
   show();
   const stop = subscribe(show);
@@ -205,15 +216,24 @@ const awaitComputerScan = async (phone: string): Promise<void> => {
  * Rend `null` si l'écran de départ a été fermé sans « Commencer » : rien n'a été fait.
  */
 const synchronize = async (options: RunOptions, resume: boolean, phoneChangedBefore: boolean): Promise<PhoneSyncResult | null> => {
-  const start = { declined: false };
+  let channel: PhoneLinkChannel | undefined;
+  /**
+   * L'écran de départ et la copie de sécurité : `declined`, écran fermé sans « Commencer » ; `phoneLost`, la raison
+   * d'une copie ratée parce que le téléphone n'est plus là (et non le dossier), `null` sinon.
+   */
+  const start: { declined: boolean; phoneLost: string | null } = { declined: false, phoneLost: null };
   try {
     const state = await phoneState();
     if (state.etat !== 'pret') return notReady(state);
-    if (!phoneCanWrite(state)) return { kind: 'cannotWrite' };
+    // Par le Wi-Fi, un téléphone qui enregistre se dit `ecriture: false, enregistrement: true` : ce n'est pas un
+    // programme trop ancien, la synchronisation le refuse elle-même, avec sa phrase et « Réessayer » (`phoneRecording`).
+    if (!phoneCanWrite(state) && state.enregistrement !== true) return { kind: 'cannotWrite' };
     const phone = state.nom;
+    const link = phoneChannel(state);
+    channel = link;
     const folder = phoneMemoryFolder(phone);
-    if (!resume) progress.set({ step: 'comparing', phone });
-    await awaitComputerScan(phone);
+    if (!resume) progress.set({ step: 'comparing', phone, channel: link });
+    await awaitComputerScan(phone, link);
     let first = false;
     const lock: SyncLockOptions = {
       recording: options.recording,
@@ -231,28 +251,37 @@ const synchronize = async (options: RunOptions, resume: boolean, phoneChangedBef
       phoneChangedBefore,
       beforeWrites: async () => {
         try {
-          await awaitFirstStart(phone);
+          await awaitFirstStart(phone, link);
         } catch (err) {
           start.declined = err instanceof FirstStartDeclined;
           throw err;
         }
-        progress.set({ step: 'safetyCopy', phone });
+        progress.set({ step: 'safetyCopy', phone, channel: link });
         noteJournal('Synchroniser : copie de sécurité');
-        return phoneSafetyCopy();
+        try {
+          return await phoneSafetyCopy();
+        } catch (err) {
+          // Parti pendant l'écran de départ ou pendant la copie : c'est la liaison qui manque, pas le dossier.
+          const now = await phoneState().catch(() => null);
+          if (now?.etat !== 'pret') start.phoneLost = errorMessage(err, 'erreur inconnue');
+          throw err;
+        }
       },
       safetyCopyExists: phoneSafetyCopyExists,
       onPlanned: (_plan, reason) => {
         first = reason !== null;
-        progress.set({ step: 'syncing', phone, done: 0, total: 0, first });
+        progress.set({ step: 'syncing', phone, channel: link, done: 0, total: 0, first });
       },
-      onProgress: (done, total) => progress.set({ step: 'syncing', phone, done, total, first }),
+      onProgress: (done, total) => progress.set({ step: 'syncing', phone, channel: link, done, total, first }),
     };
-    noteJournal('Synchroniser : échange avec le téléphone (câble)');
-    const outcome = await synchronizePhone(folder, lock);
+    noteJournal(`Synchroniser : échange avec le téléphone (${link === 'sansFil' ? 'Wi-Fi' : 'câble'})`);
+    const synced = await synchronizePhone(folder, lock);
     if (start.declined) return null;
-    return { kind: 'synced', phone, outcome };
+    // Une copie ratée faute de téléphone porte la marque de la liaison perdue : la fenêtre attend son retour.
+    const outcome = synced.refusal === 'safetyCopy' && start.phoneLost !== null ? { ...synced, linkLost: start.phoneLost } : synced;
+    return { kind: 'synced', phone, channel: link, outcome };
   } catch (err) {
-    return { kind: 'error', detail: errorMessage(err, 'erreur inconnue') };
+    return { kind: 'error', detail: errorMessage(err, 'erreur inconnue'), ...(channel ? { channel } : {}) };
   }
 };
 
@@ -284,7 +313,10 @@ const waitCauseOf = (pass: PhoneSyncResult, started: boolean, phoneGone: boolean
     };
   }
   if (pass.kind !== 'synced') return null;
-  if (pass.outcome.linkLost !== null) return phoneGone ? { ...none, reason: 'lost', midway: true, detail: pass.outcome.linkLost } : null;
+  // Une copie de sécurité ratée faute de téléphone (passe refusée) n'a rien commencé : la liaison est perdue, pas en route.
+  if (pass.outcome.linkLost !== null) {
+    return phoneGone ? { ...none, reason: 'lost', midway: pass.outcome.refusal === null, detail: pass.outcome.linkLost } : null;
+  }
   if (pass.outcome.refusal === 'busy') return { ...none, reason: 'busy', midway: started };
   return null;
 };
@@ -300,33 +332,65 @@ const phoneGoneNow = async (): Promise<boolean> => {
 
 /** Le téléphone branché qui attend, d'après un état lu pendant l'attente. */
 const holdOf = (state: PhoneState | null): Pick<SyncWait, 'cable' | 'count' | 'folder'> => {
-  if (state === null || state.etat === 'pret' || state.etat === 'absent') return { cable: null, count: null, folder: null };
+  if (state === null || state.etat === 'pret' || state.etat === 'absent' || cableToolOptional(state)) return { cable: null, count: null, folder: null };
   if (state.etat === 'plusieurs') return { cable: 'plusieurs', count: state.nombre, folder: null };
   if (state.etat === 'adbIntrouvable') return { cable: 'adbIntrouvable', count: null, folder: state.dossier };
   return { cable: state.etat, count: null, folder: null };
 };
 
+/** Le sans-fil vu pendant une attente : le téléphone le plus récemment vu, le pare-feu, et si le sans-fil est éteint. */
+interface WirelessView {
+  /** Téléphones reliés ; `null` sans sans-fil, ou s'il ne répond pas. */
+  phones: WirelessPhone[] | null;
+  phone: string | null;
+  lastSeenMs: number | null;
+  firewall: SyncWait['firewall'];
+  off: boolean;
+}
+
+const lastSeenOf = (phone: WirelessPhone): number | null => phoneDeparture(phone)?.atMs ?? phone.vuLe ?? null;
+
+const readWireless = async (): Promise<WirelessView> => {
+  const none: WirelessView = { phones: null, phone: null, lastSeenMs: null, firewall: null, off: false };
+  if (!wirelessAvailable()) return none;
+  try {
+    const state = await wirelessState();
+    const phones = await wirelessPhones();
+    const latest = [...phones].sort((a, b) => (lastSeenOf(b) ?? b.ajouteLe) - (lastSeenOf(a) ?? a.ajouteLe))[0];
+    return {
+      phones, phone: latest?.nom ?? null, lastSeenMs: latest ? lastSeenOf(latest) : null,
+      firewall: firewallNotice(state), off: !state.actif && phones.length > 0,
+    };
+  } catch {
+    return none;
+  }
+};
+
 /**
  * Attend que la cause disparaisse : rend vrai quand la synchronisation peut repartir, faux si l'attente est annulée.
- * L'écran est relu à chaque relevé (`WAIT_POLL_MS`).
+ * L'écran est relu à chaque relevé (`WAIT_POLL_MS`), à chaque arrivée et à chaque départ d'un téléphone par le Wi-Fi.
  */
 const waitUntilReady = (cause: WaitCause, options: RunOptions, phoneHint: string | null): Promise<boolean> =>
   new Promise<boolean>((resolve) => {
     let done = false;
     let reading = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let firewallMessage: string | null = null;
     let wait: SyncWait = {
-      reason: cause.reason, phone: phoneHint, cable: cause.cable, count: cause.count, folder: cause.folder, midway: cause.midway, detail: cause.detail,
+      reason: cause.reason, phone: phoneHint, wireless: wirelessAvailable(), lastSeenMs: null, firewall: null, wirelessOff: false,
+      cable: cause.cable, count: cause.count, folder: cause.folder, midway: cause.midway, detail: cause.detail,
     };
+    const stops: (() => void)[] = [];
     const finish = (go: boolean): void => {
       if (done) return;
       done = true;
       if (timer !== null) clearTimeout(timer);
+      stops.forEach((stop) => stop());
       waiting = null;
       noteJournal(go ? "Synchroniser : fin de l'attente, reprise" : 'Synchroniser : attente annulée');
       resolve(go);
     };
-    const show = (): void => progress.set({ step: 'waiting', wait });
+    const show = (): void => progress.set({ step: 'waiting', wait, firewallMessage, atMs: Date.now() });
     /** `mayGo` faux : le relevé ne fait que remplir l'écran (premier relevé d'une liaison perdue, qui peut encore se dire prête). */
     const tick = async (mayGo = true): Promise<void> => {
       if (done || reading) return;
@@ -343,15 +407,16 @@ const waitUntilReady = (cause: WaitCause, options: RunOptions, phoneHint: string
           return show();
         }
         const hold = holdOf(state);
-        if (cause.reason === 'absent' && hold.cable === null && knownPhones) {
-          const known = await knownPhones().catch(() => null);
-          if (done) return;
-          if (known === 0) {
-            progress.set({ step: 'noPhone' });
-            return;
-          }
+        const wireless = await readWireless();
+        if (done) return;
+        if (cause.reason === 'absent' && hold.cable === null && wireless.phones !== null && wireless.phones.length === 0) {
+          progress.set({ step: 'noPhone' });
+          return;
         }
-        wait = { ...wait, ...hold };
+        wait = {
+          ...wait, ...hold, firewall: wireless.firewall, wirelessOff: wireless.off,
+          phone: wireless.phone ?? wait.phone, lastSeenMs: wireless.lastSeenMs ?? wait.lastSeenMs,
+        };
         show();
       } finally {
         reading = false;
@@ -361,7 +426,14 @@ const waitUntilReady = (cause: WaitCause, options: RunOptions, phoneHint: string
         }
       }
     };
-    waiting = { cancel: () => finish(false) };
+    waiting = { cancel: () => finish(false), poke: () => void tick() };
+    authorizeHook = (message) => {
+      firewallMessage = message;
+      if (!done) show();
+    };
+    stops.push(onWirelessArrival(() => void tick()), onWirelessDeparture(() => void tick()), () => {
+      authorizeHook = null;
+    });
     noteJournal(`Synchroniser : attente (${cause.reason === 'busy' ? 'ordinateur occupé' : cause.reason === 'lost' ? 'liaison perdue' : 'téléphone absent'})`);
     show();
     // Une liaison qui vient de tomber peut encore se dire prête : la reprise attend au moins un relevé, sans boucler.
@@ -377,7 +449,9 @@ const waitUntilReady = (cause: WaitCause, options: RunOptions, phoneHint: string
  */
 const launch = (options: RunOptions, how: LaunchHow = {}): Promise<void> => {
   current = options;
-  progress.set(how.resume ? { step: 'syncing', phone: how.resume.phone, done: 0, total: 0, first: false } : { step: 'searching' });
+  progress.set(how.resume
+    ? { step: 'syncing', phone: how.resume.phone, channel: how.resume.channel, done: 0, total: 0, first: false }
+    : { step: 'searching' });
   if (!how.resume) noteJournal('Synchroniser : recherche du téléphone');
   const run = async (): Promise<void> => {
     let previous = how.previous;
@@ -422,10 +496,18 @@ const launch = (options: RunOptions, how: LaunchHow = {}): Promise<void> => {
       // Panne de lecture avec ce qui était déjà fait : son compte rendu, avec l'arrêt et « Recommencer ».
       if (pass.kind === 'error' && stopWith(pass.detail, 'error')) return;
       const gone = pass.kind === 'synced' && pass.outcome.linkLost !== null ? await phoneGoneNow() : false;
-      const cause = waitCauseOf(pass, previous !== undefined, gone);
+      const cause = waitCauseOf(pass, previous !== undefined && previous.refusal === null, gone);
       if (cause) {
         if (pass.kind === 'synced') previous = lastSynced?.outcome ?? pass.outcome;
-        if (cause.reason === 'lost' && ++lostResumes > MAX_LOST_RESUMES && stopWith(cause.detail, 'linkLost')) return;
+        if (cause.reason === 'lost' && ++lostResumes > MAX_LOST_RESUMES) {
+          if (stopWith(cause.detail, 'linkLost')) return;
+          // Reprises épuisées sans rien de fait (copie de sécurité ratée à chaque fois) : le refus se dit, avec « Recommencer ».
+          if (pass.kind === 'synced') {
+            progress.set({ step: 'over', result: pass });
+            noteJournal('Synchroniser : reprises épuisées, rien de fait');
+            return;
+          }
+        }
         if (!(await waitUntilReady(cause, options, phoneHint))) {
           if (!stopWith(cause.detail, cause.reason === 'lost' ? 'linkLost' : 'error')) progress.set({ step: 'idle' });
           return;
@@ -439,7 +521,7 @@ const launch = (options: RunOptions, how: LaunchHow = {}): Promise<void> => {
         retried = true;
         previous = result.outcome;
         resume = true;
-        progress.set({ step: 'syncing', phone: result.phone, done: 0, total: 0, first: false });
+        progress.set({ step: 'syncing', phone: result.phone, channel: result.channel, done: 0, total: 0, first: false });
         noteJournal('Synchroniser : reprise des éléments changés en route');
         continue;
       }
@@ -473,6 +555,24 @@ export const cancelPhoneSyncWait = (): Promise<void> => {
 };
 
 /**
+ * « Autoriser Tracker » de l'attente : demande à Windows d'autoriser Tracker sur le réseau, puis relit l'écran ; un
+ * refus ou un échec y est dit. Sans effet hors d'une attente.
+ */
+export const authorizePhoneSyncFirewall = async (): Promise<void> => {
+  if (!waiting) return;
+  let message: string | null;
+  try {
+    const result = await authorizeWireless();
+    message = authorizationOutcomeText(result.issue, result.detail);
+  } catch (err) {
+    message = authorizationOutcomeText('echec', errorMessage(err, 'erreur inconnue'));
+  }
+  noteJournal(`Synchroniser : autorisation du pare-feu ${message === null ? 'accordée' : 'non accordée'}`);
+  authorizeHook?.(message);
+  waiting?.poke();
+};
+
+/**
  * Répond à la question posée (étape `question`) : la synchronisation repart avec ce que la réponse règle, en gardant
  * les réponses déjà données (une confirmation donnée avant « Les retirer du téléphone » ne couvre pas ces retraits,
  * qui peuvent rouvrir le garde-fou). Chaque réponse ne vaut que pour ce que sa question a montré : l'exécutant reçoit
@@ -485,7 +585,7 @@ export const answerPhoneSyncQuestion = (answer: PhoneSyncAnswer): Promise<void> 
   const { question, result } = step;
   const forGuard = answer === 'keepAll' || answer === 'deleteBoth';
   if (forGuard !== (question.kind === 'guard')) return Promise.resolve();
-  const how: LaunchHow = { resume: { phone: result.phone }, previous: result.outcome, answering: { question, result, before: current } };
+  const how: LaunchHow = { resume: { phone: result.phone, channel: result.channel }, previous: result.outcome, answering: { question, result, before: current } };
   const sessions = question.sessions.map((s) => ({ startMs: s.startMs, side: s.side }));
   const routes = question.routes.map((r) => ({ id: r.id, side: r.side }));
   switch (answer) {

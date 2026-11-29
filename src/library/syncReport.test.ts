@@ -3,7 +3,8 @@ import { emptySyncOutcome, type SyncOutcome } from './syncOutcome';
 import { SYNC_GUARD_LIMITS, type SyncCase, type SyncItem, type SyncOp, type SyncPlan } from './syncPlan';
 import {
   computerScanText, describeFirstStart, describeNoPhone, describePhoneSync, describeQuestion, describeSync, describeSyncQuestion, describeWait,
-  mergeSyncPasses, safetyCopyProgressText, syncHasChangedItems, syncProgressText, syncSubtitle, type SyncQuestion, type SyncReport, type SyncWait,
+  lastSeenText, linkedPhoneText, mergeSyncPasses, safetyCopyProgressText, syncHasChangedItems, syncProgressText, syncSubtitle, type SyncQuestion,
+  type SyncReport, type SyncWait,
 } from './syncReport';
 import type { RouteSyncItem, RouteSyncOp } from './syncRoutes';
 
@@ -211,7 +212,9 @@ describe('synchronisation impossible et téléphone pas prêt', () => {
   it('coquille trop ancienne, panne avant l’échange ; avancement et sous-titre', () => {
     expect(describePhoneSync({ kind: 'cannotWrite' })).toMatchObject({ action: 'close', paragraphs: ['Ce programme ne sait pas encore écrire sur le téléphone : installez sa dernière version.'] });
     expect(describePhoneSync({ kind: 'error', detail: 'lecture impossible.' })).toMatchObject({ title: 'Synchronisation arrêtée', detail: 'lecture impossible', action: 'restart' });
-    expect(syncSubtitle('Redmi')).toBe('Redmi · par le câble');
+    expect(syncSubtitle('Redmi', 'cable')).toBe('Redmi · par le câble');
+    expect(syncSubtitle('Redmi', 'sansFil')).toBe('Redmi · par le Wi-Fi');
+    expect(linkedPhoneText('Redmi')).toBe('Redmi relié');
     expect(syncProgressText(12, 50)).toBe('Échange des sessions et des itinéraires : 12 fichiers sur 50.');
     expect(syncProgressText(0, 0)).toBe('Échange des sessions et des itinéraires…');
     expect(safetyCopyProgressText(0, 0)).toBe('Copie de sécurité des deux mémoires…');
@@ -221,25 +224,56 @@ describe('synchronisation impossible et téléphone pas prêt', () => {
 });
 
 describe('la fenêtre qui attend', () => {
+  const NOW = new Date(2026, 10, 28, 15, 0).getTime();
   const wait = (patch: Partial<SyncWait> = {}): SyncWait => ({
-    reason: 'absent', phone: null, cable: null, count: null, folder: null, midway: false, detail: null, ...patch,
+    reason: 'absent', phone: null, wireless: false, lastSeenMs: null, firewall: null, wirelessOff: false, cable: null, count: null, folder: null,
+    midway: false, detail: null, ...patch,
   });
 
   it('téléphone pas branché : quoi faire, et la synchronisation part seule', () => {
-    expect(describeWait(wait({ phone: 'Redmi' }))).toMatchObject({
+    expect(describeWait(wait({ phone: 'Redmi' }), NOW)).toMatchObject({
       title: 'En attente de votre téléphone', subtitle: 'Redmi', lead: null,
       steps: ['branchez-le à cet ordinateur par un câble USB ;', 'déverrouillez son écran.'],
       closing: "La synchronisation démarre toute seule dès qu'il est là.",
     });
-    expect(describeWait(wait()).notes[0]).toMatch(/Débogage USB/);
+    expect(describeWait(wait(), NOW).notes[0]).toMatch(/Débogage USB/);
   });
 
   it('liaison perdue, câble qui attend, ordinateur occupé', () => {
-    expect(describeWait(wait({ reason: 'lost', midway: true })).lead).toMatch(/^Le téléphone n'est plus relié : la synchronisation s'est arrêtée en route\. Ce qui est fait est gardé\./);
-    expect(describeWait(wait({ cable: 'autorisation' }))).toMatchObject({ steps: [], closing: null, lead: expect.stringMatching(/^Le téléphone branché demande une autorisation/) });
-    expect(describeWait(wait({ cable: 'plusieurs', count: 2 })).lead).toMatch(/^Plusieurs appareils sont branchés à l'ordinateur \(2\)\./);
-    expect(describeWait(wait({ cable: 'adbIntrouvable', folder: 'C:\\outil' }))).toMatchObject({ folder: 'C:\\outil', lead: expect.stringMatching(/SDK Platform-Tools/) });
-    expect(describeWait(wait({ reason: 'busy' }))).toMatchObject({ title: 'Synchronisation en attente', lead: expect.stringMatching(/^L'ordinateur est occupé/) });
+    expect(describeWait(wait({ reason: 'lost', midway: true }), NOW).lead).toMatch(/^Le téléphone n'est plus relié : la synchronisation s'est arrêtée en route\. Ce qui est fait est gardé\./);
+    expect(describeWait(wait({ reason: 'lost', midway: true }), NOW).lead).toMatch(/câble rebranché, écran déverrouillé\.$/);
+    expect(describeWait(wait({ cable: 'autorisation' }), NOW)).toMatchObject({ steps: [], closing: null, lead: expect.stringMatching(/^Le téléphone branché demande une autorisation/) });
+    expect(describeWait(wait({ cable: 'plusieurs', count: 2 }), NOW).lead).toMatch(/^Plusieurs appareils sont branchés à l'ordinateur \(2\)\./);
+    expect(describeWait(wait({ cable: 'adbIntrouvable', folder: 'C:\\outil' }), NOW)).toMatchObject({ folder: 'C:\\outil', lead: expect.stringMatching(/SDK Platform-Tools/) });
+    expect(describeWait(wait({ reason: 'busy' }), NOW)).toMatchObject({ title: 'Synchronisation en attente', lead: expect.stringMatching(/^L'ordinateur est occupé/) });
+  });
+
+  it('par le Wi-Fi : afficher Tracker sur le même réseau, sans câble ni débogage USB ; liaison perdue, Tracker à rafficher', () => {
+    const text = describeWait(wait({ wireless: true }), NOW);
+    expect(text).toMatchObject({
+      lead: null, closing: "La synchronisation démarre toute seule dès qu'il est là.", notes: [],
+      steps: [
+        "allumez l'écran et déverrouillez-le ;",
+        'affichez Tracker ;',
+        'restez sur le même réseau que cet ordinateur (la même box Wi-Fi, ou un partage de connexion entre les deux).',
+      ],
+    });
+    expect(JSON.stringify(text)).not.toMatch(/USB/);
+    expect(describeWait(wait({ wireless: true, reason: 'lost', midway: true }), NOW).lead).toMatch(/écran allumé, Tracker affiché \(ou câble rebranché\)\.$/);
+  });
+
+  it('sans-fil éteint avec un téléphone relié : la remarque qui mène à Réglages › Connexion, pas pendant une attente de l’ordinateur', () => {
+    expect(describeWait(wait({ wireless: true, wirelessOff: true }), NOW).notes).toEqual([
+      'Le sans-fil de cet ordinateur est éteint : allumez-le dans Réglages › Connexion pour que le téléphone puisse se présenter.',
+    ]);
+    expect(describeWait(wait({ wireless: true, wirelessOff: true, reason: 'busy' }), NOW).notes).toEqual([]);
+  });
+
+  it('sous-titre : le téléphone, et quand il a été relié pour la dernière fois', () => {
+    expect(describeWait(wait({ phone: 'Redmi', lastSeenMs: new Date(2026, 10, 28, 14, 5).getTime() }), NOW).subtitle).toBe('Redmi · relié pour la dernière fois à 14 h 05');
+    expect(lastSeenText('Redmi', new Date(2026, 10, 27, 22, 0).getTime(), NOW)).toBe('Redmi · relié pour la dernière fois hier');
+    expect(lastSeenText('Redmi', new Date(2026, 10, 20, 9, 10).getTime(), NOW)).toMatch(/^Redmi · relié pour la dernière fois le .*2026/);
+    expect(lastSeenText('Redmi', null, NOW)).toBe('Redmi');
   });
 });
 

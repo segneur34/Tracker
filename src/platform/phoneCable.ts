@@ -1,4 +1,6 @@
-import { desktopBridge, type BridgeAnswer, type DesktopPhoneBridge, type DesktopPhoneFile, type DesktopPhoneState } from './desktopBridge';
+import {
+  desktopBridge, type BridgeAnswer, type DesktopPhoneBridge, type DesktopPhoneChannel, type DesktopPhoneFile, type DesktopPhoneState,
+} from './desktopBridge';
 import { bridgeValue } from './diskMemory';
 import type { FolderEntry, ImportEntry, MemoryFolder } from './memoryFolder';
 import { isDesktopApp } from './runtime';
@@ -7,7 +9,8 @@ import { isDesktopApp } from './runtime';
 export const PHONE_TRASH_DIR = 'corbeille';
 
 /**
- * Le téléphone branché par câble au programme Windows : son état, le contenu de son dossier `Documents/Tracker`
+ * Le téléphone lu par le programme Windows, par le Wi-Fi s'il y est relié (`wirelessPhone.ts`, lot 250-6), sinon par
+ * le câble (le canal se lit sur l'état prêt : `phoneChannel`) : son état, le contenu de son dossier `Documents/Tracker`
  * (racine, `sessions/`, `itineraires/`, `reglages/`, `journaux/`), ses fichiers à importer, lus un par un au moment
  * de les ranger, et ce dossier sous la forme d'un dossier mémoire (`phoneMemoryFolder`, sorte `phone`) qui écrit par
  * la coquille et dépose dans la corbeille de la mémoire du téléphone. Rien n'efface jamais un fichier du téléphone :
@@ -15,6 +18,12 @@ export const PHONE_TRASH_DIR = 'corbeille';
  */
 
 export type PhoneState = DesktopPhoneState;
+
+/** Par où le téléphone est lu : le Wi-Fi (`sansFil`, `wirelessPhone.ts`) ou le câble. */
+export type PhoneChannel = DesktopPhoneChannel;
+
+/** Canal d'un téléphone prêt ; une coquille qui ne le dit pas lit par le câble (lot 250-6, Gtracker `phoneCable.ts:21`). */
+export const phoneChannel = (state: Extract<PhoneState, { etat: 'pret' }>): PhoneChannel => state.canal ?? 'cable';
 
 /** Fichier du téléphone : chemin relatif à `Documents/Tracker`, séparé par `/` ; taille en octets. */
 export interface PhoneFile {

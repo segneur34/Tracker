@@ -32,6 +32,12 @@ const SETTINGS_ROUTE = '/parametres';
  */
 export const SETTINGS_SENSORS_PATH = `${SETTINGS_ROUTE}?bloc=capteurs`;
 
+/** Bloc désigné par `?bloc=relier` : « Connexion » s'ouvre, et sur le programme Windows la fenêtre du code aussi (lot 250-6). */
+export const SETTINGS_PAIRING_BLOCK = 'relier';
+
+/** Réglages ouverts pour relier un téléphone : « Relier mon téléphone » de la fenêtre « Synchroniser » sans téléphone connu. */
+export const SETTINGS_PAIRING_PATH = `${SETTINGS_ROUTE}?bloc=${SETTINGS_PAIRING_BLOCK}`;
+
 /** Bloc de Réglages désigné par l'adresse (`?bloc=`), `null` s'il n'y en a pas : les blocs gardent alors leur état. */
 export const settingsBlockFromSearch = (search: string): string | null => new URLSearchParams(search).get('bloc');
 

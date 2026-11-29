@@ -4,7 +4,8 @@
 // du système (`trk-tous-*`), chemin donné sous sa ligne. Repris du lot 535 de Gtracker (lot 250-0).
 // Usage : node outils/banc/exe-tous.mjs [<Tracker.exe>] [noms…] [-j N] [--liste] [--garder] [--arreter-apres <s>]
 //   <Tracker.exe> : par défaut bureau/sortie/Tracker-win32-x64/Tracker.exe (`npm run exe`) ;
-//   noms : ceux de `--liste` (le nom du fichier sans `exe-` ni `.mjs` ; `exe-fermeture`, `memoire-disque.mjs` passent aussi),
+//   noms : ceux de `--liste` (le nom du fichier sans `exe-` ni `.mjs` ; `exe-sansfil`, `memoire-disque.mjs` passent aussi ;
+//          `exe-synchroniser` désigne le câble, `synchroniser-sansfil` sa part sans fil),
 //          tous par défaut ; `-j N` : N scripts à la fois (un script marqué « seul » passe à part, après les autres) ;
 //   --liste : quel script rejouer quand tel fichier change, puis rien d'autre ;
 //   --garder : garde aussi la sortie des scripts réussis ; --arreter-apres <s> : essai de l'arrêt, comme un Ctrl+C.
@@ -25,17 +26,15 @@ const BANC = path.dirname(fileURLToPath(import.meta.url));
 const DEPOT = path.resolve(BANC, '..', '..');
 export const EXE_DEFAUT = path.join('bureau', 'sortie', 'Tracker-win32-x64', 'Tracker.exe');
 
-// Trois scripts aujourd'hui : tous à la fois. Le défaut reste celui de Gtracker (cinq, éprouvé là-bas à 1, 2, 3 et 5),
-// pour les scripts à venir (exe-sansfil, part sans fil de synchroniser, lot 250-6).
+// Cinq scripts depuis le lot 250-6 : tous à la fois, comme le défaut de Gtracker (éprouvé là-bas à 1, 2, 3 et 5).
 export const J_DEFAUT = 5;
-// Au-delà, un script est fermé et compté sans verdict (le plus long, memoire, dure environ 55 s seul le 27/11).
+// Au-delà, un script est fermé et compté sans verdict (le plus long, sansfil, dure environ 1 min 50 seul le 29/11).
 const PLAFOND_MS = 30 * 60 * 1000;
 
 // Ports de débogage : distincts de ceux du banc de Gtracker (9530 à 9580, son Chrome 9480) et des sondes (9400, 9450),
-// pour que les bancs des deux programmes tournent sur le même poste sans se prendre leurs ports. Réservés, hors de la
-// table : 9640 pour `exe-synchroniser-essai.mjs` (vrai téléphone, jamais ici), 9660 pour le futur `exe-sansfil.mjs` et
-// 9635 pour la part sans fil d'`exe-synchroniser.mjs` (`--sansfil`, lot 250-6).
-export const PORTS_RESERVES = { 9635: 'exe-synchroniser.mjs --sansfil (lot 250-6)', 9640: 'exe-synchroniser-essai.mjs (vrai téléphone)', 9660: 'exe-sansfil.mjs (lot 250-6)' };
+// pour que les bancs des deux programmes tournent sur le même poste sans se prendre leurs ports. Réservé, hors de la
+// table : 9640 pour `exe-synchroniser-essai.mjs` (vrai téléphone, jamais ici).
+export const PORTS_RESERVES = { 9640: 'exe-synchroniser-essai.mjs (vrai téléphone)' };
 export const PORTS_PRIS_AILLEURS = [9400, 9450, 9480, 9530, 9535, 9540, 9560, 9570, 9575, 9580];
 
 // Fichiers dont un changement justifie de rejouer tous les scripts : pont et protocole de la coquille, emballage du
@@ -46,7 +45,8 @@ export const COMMUNS = [
   'outils/bureau.mjs (npm run exe)', 'outils/banc/lib/cdp.mjs',
 ];
 
-// La table du lanceur. `port` : port de débogage du programme ; `fixes` : ports TCP fixes de plus (aucun aujourd'hui) ;
+// La table du lanceur. `port` : port de débogage du programme ; `fixes` : ports TCP fixes de plus (le serveur sans fil
+// de `--sansfil`, à port + 200 ; celui d'`exe-sansfil` prend un port libre, lu sur la page) ; `args` : arguments de plus ;
 // `duree` : ordre de grandeur en secondes, seul sur le poste, pour lancer les plus longs d'abord ; `seul` : ne supporte
 // pas de voisin ; `quand` : ce dont un changement justifie de le rejouer (en plus de `COMMUNS`).
 export const SCRIPTS_EXE = [
@@ -59,10 +59,23 @@ export const SCRIPTS_EXE = [
       'corbeille : src/library/trash*.ts, src/hooks/sessionLibrary/trash*.ts', 'src/planning/routeRecord.ts'],
   },
   {
+    nom: 'synchroniser-sansfil', fichier: 'exe-synchroniser.mjs', args: ['--sansfil'], port: 9635, fixes: [9835], duree: 40,
+    quand: ['ce qui fait rejouer synchroniser', 'bureau/sansFil.ts', 'bureau/trames.ts', 'bureau/fauxTelephone.ts'],
+  },
+  {
+    nom: 'sansfil', fichier: 'exe-sansfil.mjs', port: 9660, duree: 110,
+    quand: ['bureau/sansFil*.ts', 'bureau/appairage.ts', 'bureau/spake2.ts', 'bureau/certificat.ts', 'bureau/pareFeu.ts',
+      'bureau/sonde.ts', 'bureau/trames.ts', 'bureau/fauxTelephone.ts', 'bureau/journal.ts',
+      'src/components/WirelessPhoneCard.tsx', 'src/components/ConnectionSettings.tsx', 'src/hooks/useWirelessPhones.ts',
+      'src/platform/wirelessPhone.ts', 'src/library/wirelessPhone.ts',
+      'fenêtre « Synchroniser » : src/components/PhoneSyncButton.tsx, src/library/sync*.ts, src/hooks/sessionLibrary/phoneSync.ts'],
+  },
+  {
     nom: 'memoire', fichier: 'memoire-disque.mjs', port: 9670, duree: 55,
     quand: ['bureau/memoire.ts', 'bureau/disque.ts', 'src/platform/memoryFolder.ts', 'src/platform/diskMemory.ts',
       'src/components/MemoryStatus.tsx', 'src/hooks/sessionLibrary/memory.ts',
-      'corbeille : src/library/trash*.ts, src/hooks/sessionLibrary/trash*.ts, src/hooks/useTrash.ts, src/components/TrashZone.tsx'],
+      'corbeille : src/library/trash*.ts, src/hooks/sessionLibrary/trash*.ts, src/hooks/useTrash.ts, src/components/TrashZone.tsx',
+      'bureau/sansFil.ts (secrets hors de la mémoire)'],
   },
   {
     nom: 'fermeture', fichier: 'exe-fermeture.mjs', port: 9680, duree: 45,

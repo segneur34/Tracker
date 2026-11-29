@@ -37,6 +37,11 @@ describe('choisirScripts', () => {
     const noms = choisirScripts(['exe-fermeture.mjs', 'memoire-disque', 'synchroniser', 'exe-synchroniser']).map((e) => e.nom)
     expect(noms).toEqual(['synchroniser', 'memoire', 'fermeture'])
   })
+  it('le fichier de synchroniser désigne le câble, pas la variante sans fil', () => {
+    expect(choisirScripts(['exe-synchroniser']).map((e) => e.nom)).toEqual(['synchroniser'])
+    expect(choisirScripts(['synchroniser-sansfil'])[0].args).toEqual(['--sansfil'])
+    expect(choisirScripts(['exe-sansfil.mjs']).map((e) => e.nom)).toEqual(['sansfil'])
+  })
   it('refuse un nom inconnu en citant les connus', () => {
     expect(() => choisirScripts(['tuiles'])).toThrow(/inconnu.*fermeture/)
   })
@@ -59,7 +64,12 @@ describe('table du lanceur', () => {
     }
   })
   it('chaque script prend par défaut le port de sa ligne ; celui du vrai téléphone, sa réserve', () => {
-    for (const e of SCRIPTS_EXE) expect(portParDefaut(e.fichier), e.fichier).toBe(e.port)
+    for (const e of SCRIPTS_EXE.filter((x) => !x.args)) expect(portParDefaut(e.fichier), e.fichier).toBe(e.port)
+    // La part sans fil de synchroniser : son port par défaut avec l'option, et le serveur sans fil fixe à port + 200.
+    const sansFil = SCRIPTS_EXE.find((e) => e.nom === 'synchroniser-sansfil')
+    expect(readFileSync(join(BANC, sansFil.fichier), 'utf8')).toContain(`SANSFIL && portArg === undefined ? ${sansFil.port} :`)
+    expect(readFileSync(join(BANC, sansFil.fichier), 'utf8')).toContain('const PORT_SANSFIL = PORT + 200;')
+    expect(sansFil.fixes).toEqual([sansFil.port + 200])
     expect(PORTS_RESERVES[portParDefaut('exe-synchroniser-essai.mjs')]).toMatch(/exe-synchroniser-essai/)
   })
   it('jamais le script du vrai téléphone, ni ceux de passe.mjs --exe', () => {
@@ -73,6 +83,8 @@ describe('table du lanceur', () => {
     const t = texteListe()
     for (const e of SCRIPTS_EXE) expect(t).toContain(`${e.nom} (${e.fichier}`)
     expect(t).toContain('bureau/telephone.ts')
+    expect(t).toContain('bureau/sansFil*.ts')
+    expect(t).toContain('exe-synchroniser.mjs --sansfil')
     expect(t).toMatch(/fermeture \(exe-fermeture\.mjs.*bureau\/main\.ts/)
     expect(t).toMatch(/exe-synchroniser-essai\.mjs \(vrai téléphone/)
   })

@@ -32,23 +32,39 @@
 //     (`depose.json`, GPX, fiche), plus rien dans `Documents/Tracker-corbeille` ;
 //  h. « Restaurer » sur l'ordinateur, puis la synchronisation suivante : « Restauré », la session revient sur le
 //     téléphone, sans question ;
-//  i. téléphone pas prêt (fichier d'état d'essai, `TRACKER_BANC_TELEPHONE_ETAT_FICHIER`) : la fenêtre attend en
-//     disant quoi faire, sans rien écrire, puis part seule quand le téléphone est là ;
+//  i. téléphone pas prêt (fichier d'état d'essai, `TRACKER_BANC_TELEPHONE_ETAT_FICHIER`) : câble absent et aucun
+//     téléphone relié par le Wi-Fi, « Aucun téléphone relié » (lot 250-6) ; branché qui demande l'autorisation, la
+//     fenêtre attend en disant quoi faire ; sans rien écrire, elle part seule quand le téléphone est là ;
 //  j. le journal daté du programme (`journal.txt` du profil) note les étapes, sans nom de téléphone ni chemin ;
 //  à chaque lancement, la console de la page sans erreur ; aucun temporaire laissé d'aucun côté.
+// `--sansfil` (lot 250-6, repris de Gtracker) rejoue a, b, c, e, f, g et h avec les mêmes contrôles, mais le téléphone est
+// le faux téléphone de la liaison sans câble (`bureau/dist/fauxTelephone.js`, à jour : il écrit et dépose dans sa
+// corbeille), relié au programme par le Wi-Fi (127.0.0.1, port fixe `PORT_SANSFIL`, code lu sur la page la première fois,
+// jeton ensuite) sur le même dossier `Documents/Tracker` : preuve que le même moteur sert les deux canaux. d (panne du
+// listage par le câble), i (états du câble) et j (états du câble au journal) parlent du câble et ne se rejouent pas ;
+// les attentes du Wi-Fi (téléphone connu mais pas là, liaison coupée puis reprise) sont jouées par `exe-sansfil.mjs`.
+// Port de débogage 9635 par défaut avec l'option.
 import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { connect } from './lib/cdp.mjs';
 import { traceDroite } from './lib/traces.mjs';
 
-const [exe, portArg, appArg] = process.argv.slice(2);
+const [exe, portArg, appArg] = process.argv.slice(2).filter((a) => a !== '--sansfil');
 if (!exe) {
-  console.error('Usage : node exe-synchroniser.mjs <Tracker.exe> [<port>] [<dossier de la coquille>]');
+  console.error('Usage : node exe-synchroniser.mjs <Tracker.exe> [<port>] [<dossier de la coquille>] [--sansfil]');
   process.exit(1);
 }
-const PORT = Number(portArg ?? 9630); // port propre (exe-tous.mjs, SCRIPTS_EXE) : jamais celui d'un autre script ni de Gtracker
+/** `--sansfil` : le téléphone est le faux téléphone de la liaison sans câble, au lieu du dossier-téléphone du câble. */
+const SANSFIL = process.argv.includes('--sansfil');
+// Port propre (exe-tous.mjs, SCRIPTS_EXE) : jamais celui d'un autre script ni de Gtracker ; 9635 avec `--sansfil`.
+const PORT = SANSFIL && portArg === undefined ? 9635 : Number(portArg ?? 9630);
+/** Port TCP fixe du serveur sans fil en `--sansfil` (déclaré dans `fixes`) : le même téléphone revient par son jeton à chaque lancement. */
+const PORT_SANSFIL = PORT + 200;
+const { FauxTelephone } = SANSFIL ? createRequire(import.meta.url)(fileURLToPath(new URL('../../bureau/dist/fauxTelephone.js', import.meta.url))) : { FauxTelephone: null };
 const ORIGINE = 'https://tracker.localhost'; // `bureau/origine.ts`
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const vivant = (pid) => spawnSync('tasklist', ['/FI', `PID eq ${pid}`, '/NH'], { encoding: 'utf8', windowsHide: true }).stdout.includes(` ${pid} `);
@@ -89,6 +105,8 @@ async function lancer(profil, memoire, env = {}) {
   const complet = { ...process.env, TRACKER_BANC: '1', TRACKER_PROFIL: profil, TRACKER_MEMOIRE: memoire, TRACKER_DOCUMENTS: join(profil, 'Documents-essai'), TRACKER_BANC_MONTRER: 'transparente', ...env };
   for (const cle of Object.keys(complet)) if (cle.toUpperCase() === 'ELECTRON_RUN_AS_NODE') delete complet[cle];
   for (const cle of VARIABLES_TELEPHONE) if (!(cle in env)) delete complet[cle];
+  // Ni le sans-fil d'essai : jamais hérité du poste.
+  for (const cle of Object.keys(complet)) if (cle.startsWith('TRACKER_BANC_SANSFIL_') && !(cle in env)) delete complet[cle];
   const args = [...(appArg ? [appArg] : []), `--remote-debugging-port=${PORT}`, '--lang=fr-FR', '--force-device-scale-factor=1', '--hide-scrollbars'];
   const child = spawn(exe, args, { env: complet, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   lances.add(child.pid);
@@ -118,16 +136,58 @@ async function fermer(p) {
   }
   await pause(500); // attente fixe voulue : le même profil est souvent rouvert juste après, ses fichiers à peine relâchés
 }
-/** Lance, joue `essai`, ferme toujours (même sur erreur). Vérifie la console de la page à la fin. */
+/** Le faux téléphone de chaque profil (jeton gardé d'un lancement à l'autre) et sa liaison en cours, en `--sansfil`. */
+const fauxParProfil = new Map();
+/**
+ * Relie le faux téléphone à l'instance (`--sansfil`) : la première fois, par le code lu sur la page (Réglages ›
+ * Connexion, « Relier un téléphone ») ; ensuite, par son jeton, sur le port fixe du serveur. `stockage` : le dossier qui
+ * joue le `/sdcard` du câble ; le faux téléphone joue son `Documents/Tracker`.
+ */
+async function relierFaux(b, profil, stockage) {
+  const connu = fauxParProfil.get(profil);
+  if (connu) {
+    // Le serveur se met à l'écoute juste après le lancement : quelques essais, 500 ms entre deux.
+    for (let k = 0; ; k++) {
+      try { connu.liaison = await connu.faux.connecter('127.0.0.1', PORT_SANSFIL); break; } catch (e) { if (k >= 20) throw e; await pause(500); }
+    }
+    return;
+  }
+  const faux = new FauxTelephone({ dossier: racineDe(stockage), delaiMs: 20000 });
+  await b.go('/parametres', 5000);
+  await b.waitFor(`[...document.querySelectorAll('[role=button]')].some((x) => x.textContent.trim() === 'Connexion')`, { timeout: 8000, label: 'bloc Connexion' });
+  if (!(await b.evaluate(`Boolean(document.querySelector('.wireless-card'))`))) {
+    await b.click(`[...document.querySelectorAll('[role=button]')].find((x) => x.textContent.trim() === 'Connexion')`);
+  }
+  await b.waitFor(`document.querySelector('.wireless-card__status')?.textContent.trim() === 'Prêt : Tracker attend votre téléphone.'`, { timeout: 10000, label: 'écoute du sans-fil' });
+  check('sans-fil : « Relier un téléphone »', (await b.clickText('Relier un téléphone', '.wireless-card button')) === 'ok');
+  await b.waitFor(`/^\\d{6}$/.test(document.querySelector('.wireless-card__code')?.textContent.trim() ?? '')`, { timeout: 8000, label: 'code' });
+  const code = await b.evaluate(`document.querySelector('.wireless-card__code').textContent.trim()`);
+  const liaison = await faux.appairer('127.0.0.1', PORT_SANSFIL, code);
+  await b.waitFor(`/relié en ce moment/.test(document.querySelector('.wireless-card__phones')?.innerText ?? '')`, { timeout: 8000, label: 'téléphone relié' });
+  fauxParProfil.set(profil, { faux, liaison });
+}
+/**
+ * Lance, joue `essai`, ferme toujours (même sur erreur). Vérifie la console de la page à la fin. En `--sansfil`, un
+ * lancement qui reçoit `TRACKER_BANC_TELEPHONE` joue ce dossier par le faux téléphone du Wi-Fi, que l'on relie d'abord,
+ * au lieu de par le câble (absent) ; les autres variables du téléphone d'essai ne lui sont pas données.
+ */
 async function avecProgramme(profil, memoire, env, quoi, essai) {
   let p = null;
+  const sansFil = SANSFIL && Boolean(env.TRACKER_BANC_TELEPHONE);
   try {
-    p = await lancer(profil, memoire, env);
+    let pour = env;
+    if (sansFil) {
+      const reste = Object.fromEntries(Object.entries(env).filter(([cle]) => !VARIABLES_TELEPHONE.includes(cle)));
+      pour = { ...reste, TRACKER_BANC_SANSFIL_ACTIF: '1', TRACKER_BANC_SANSFIL_PORT: String(PORT_SANSFIL) };
+    }
+    p = await lancer(profil, memoire, pour);
+    if (sansFil) await relierFaux(p.b, profil, env.TRACKER_BANC_TELEPHONE);
     await essai(p.b, p);
     check(`${quoi} : console de la page sans erreur`, p.b.logs.length === 0, p.b.logs.join(' | '));
   } catch (e) {
     check(`${quoi} : essai interrompu : ${e.message}`, false);
   } finally {
+    if (sansFil) fauxParProfil.get(profil)?.liaison?.fermer?.();
     if (p) await fermer(p);
   }
 }
@@ -292,7 +352,7 @@ try {
   }, null, 2)}\n`);
   const surTel = gpxDe(racineDe(tel));
   console.log(`téléphone factice : ${surTel.join(' ; ')}`);
-  const SOUS_TITRE = "Téléphone d'essai · par le câble";
+  const SOUS_TITRE = SANSFIL ? "Téléphone d'essai · par le Wi-Fi" : "Téléphone d'essai · par le câble";
   const marqueurTel = () => { try { return JSON.parse(readFileSync(join(racineDe(tel), 'tracker.json'), 'utf8')); } catch { return null; } };
 
   // ---------- a, b, c ----------
@@ -306,7 +366,7 @@ try {
     const pcAvant = empreinte(join(MC, 'sessions'));
     let r = await synchroniser(b, 'a');
     check('a. l’écran de départ : « Première synchronisation avec « Téléphone d’essai » »', r?.titre === "Première synchronisation avec « Téléphone d'essai »", r?.titre);
-    check('a. le sous-titre dit le téléphone et le câble', r?.sousTitre === SOUS_TITRE, r?.sousTitre);
+    check(SANSFIL ? 'a. le sous-titre dit le téléphone et le Wi-Fi' : 'a. le sous-titre dit le téléphone et le câble', r?.sousTitre === SOUS_TITRE, r?.sousTitre);
     check('a. la copie de sécurité est annoncée, avec son dossier', (r?.phrases ?? []).includes('Avant de commencer, Tracker copie les deux mémoires par sécurité dans :')
       && (r?.dossier ?? '').endsWith('Tracker-copies'), `${JSON.stringify(r?.phrases)} ${r?.dossier}`);
     check('a. « Chaque appareil va recevoir ce qui lui manque. Rien ne sera supprimé. » est dit', (r?.phrases ?? []).includes('Chaque appareil va recevoir ce qui lui manque. Rien ne sera supprimé.'), JSON.stringify(r?.phrases));
@@ -408,7 +468,12 @@ try {
   // ---------- d ----------
   console.log('\n== d. Listage partiel du téléphone en cours de route, puis « Recommencer »');
   for (const n of readdirSync(join(MX, 'sessions'))) if (/\.(gpx|json)$/.test(n)) copyFileSync(join(MX, 'sessions', n), join(MC, 'sessions', n));
-  await avecProgramme(PC, MC, { TRACKER_BANC_TELEPHONE: tel, TRACKER_BANC_TELEPHONE_PANNE: 'listage' }, 'd', async (b) => {
+  // Par le Wi-Fi, d n'est pas rejoué (panne du listage du câble) : la sixième session est posée sur le téléphone comme d
+  // l'y aurait mise, pour que f, g et h comptent les mêmes sessions (le garde-fou compte le quart d'un appareil).
+  if (SANSFIL) {
+    console.log('(--sansfil : d parle du câble, non rejoué ; la sixième session posée sur le téléphone comme il l\'aurait fait)');
+    for (const n of readdirSync(join(MX, 'sessions'))) if (/\.(gpx|json)$/.test(n)) copyFileSync(join(MX, 'sessions', n), join(racineDe(tel), 'sessions', n));
+  } else await avecProgramme(PC, MC, { TRACKER_BANC_TELEPHONE: tel, TRACKER_BANC_TELEPHONE_PANNE: 'listage' }, 'd', async (b) => {
     await reglages(b);
     let r = await synchroniser(b, 'd');
     check('d. « Synchronisation arrêtée »', r?.titre === 'Synchronisation arrêtée', r?.titre);
@@ -486,15 +551,18 @@ try {
       await fermerFenetre(b);
 
       // i
+      if (SANSFIL) { console.log('(--sansfil : i parle du câble, non rejoué)'); return; }
       console.log('\n== i. Téléphone pas prêt : la fenêtre attend, puis part seule');
       writeFileSync(etat, 'absent');
       // Une session neuve sur l'ordinateur, que le téléphone attend.
       for (const n of readdirSync(join(MN, 'sessions'))) if (/\.(gpx|json)$/.test(n)) copyFileSync(join(MN, 'sessions', n), join(MC, 'sessions', n));
       const avantAttente = empreinte(tel);
       r = await synchroniser(b, 'i. attente');
-      check('i. « En attente de votre téléphone », sans rien synchroniser', r?.titre === 'En attente de votre téléphone' && empreinte(tel) === avantAttente, r?.titre);
-      check('i. quoi faire sur le téléphone : le câble, puis déverrouiller', (r?.etapes ?? []).join('|') === 'branchez-le à cet ordinateur par un câble USB ;|déverrouillez son écran.', JSON.stringify(r?.etapes));
-      check('i. « La synchronisation démarre toute seule dès qu’il est là. », et « Annuler »', (r?.phrases ?? []).includes("La synchronisation démarre toute seule dès qu'il est là.") && r?.boutons?.join('/') === 'Annuler', `${JSON.stringify(r?.phrases)} ${r?.boutons?.join('/')}`);
+      // Depuis le lot 250-6 (sans-fil) : câble absent et aucun téléphone relié par le Wi-Fi, la fenêtre dit « Aucun
+      // téléphone relié » et mène à la liaison par le code ; elle relève toujours le câble, et part seule à son arrivée.
+      check('i. câble absent, aucun téléphone relié par le Wi-Fi : « Aucun téléphone relié », sans rien synchroniser', r?.titre === 'Aucun téléphone relié' && empreinte(tel) === avantAttente, r?.titre);
+      check('i. le câble n’y est pas dit comme une chose à faire (ni câble, ni débogage USB)', !/câble|[dD]ébogage/.test(JSON.stringify([r?.phrases, r?.etapes])), JSON.stringify(r?.phrases));
+      check('i. « Fermer » et « Relier mon téléphone »', r?.boutons?.join('/') === 'Fermer/Relier mon téléphone', `${JSON.stringify(r?.phrases)} ${r?.boutons?.join('/')}`);
       writeFileSync(etat, 'autorisation');
       check('i. un téléphone branché qui demande l’autorisation est dit, relu sans relancer', Boolean(await b.waitFor(`/demande une autorisation/.test(document.querySelector(${JSON.stringify(FENETRE)})?.textContent ?? '')`, { timeout: 8000, label: 'autorisation dite' })));
       await marquer(b);
@@ -508,13 +576,13 @@ try {
     });
 
     // j
-    console.log('\n== j. Journal daté du programme');
+    console.log(SANSFIL ? '\n(--sansfil : j relève les états du câble, non rejoué)' : '\n== j. Journal daté du programme');
     const journal = existsSync(join(PC, 'journal.txt')) ? readFileSync(join(PC, 'journal.txt'), 'utf8') : '';
-    check('j. journal.txt écrit dans le profil du programme', journal.length > 0);
-    check('j. il note les étapes de la fenêtre', ['page : Synchroniser : recherche du téléphone', 'page : Synchroniser : compte rendu', 'page : Synchroniser : question posée', 'page : Synchroniser : attente (téléphone absent)', "page : Synchroniser : fin de l'attente, reprise"].every((l) => journal.includes(l)), journal.split('\n').filter((l) => l.includes('page :')).slice(0, 12).join(' | '));
-    check('j. il note les états lus du téléphone qui changent', journal.includes('état du téléphone : prêt') && journal.includes('état du téléphone : absent'));
-    check('j. ni nom de téléphone ni chemin du poste', !journal.includes("Téléphone d'essai") && !journal.toLowerCase().includes(RACINE.toLowerCase()) && !/[A-Za-z]:\\/.test(journal));
-    check('j. chaque ligne est datée', journal.trim().split('\n').every((l) => /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} /.test(l)));
+    if (!SANSFIL) check('j. journal.txt écrit dans le profil du programme', journal.length > 0);
+    if (!SANSFIL) check('j. il note les étapes de la fenêtre', ['page : Synchroniser : recherche du téléphone', 'page : Synchroniser : compte rendu', 'page : Synchroniser : question posée', 'page : Synchroniser : attente (téléphone absent)', "page : Synchroniser : fin de l'attente, reprise"].every((l) => journal.includes(l)), journal.split('\n').filter((l) => l.includes('page :')).slice(0, 12).join(' | '));
+    if (!SANSFIL) check('j. il note les états lus du téléphone qui changent', journal.includes('état du téléphone : prêt') && journal.includes('état du téléphone : absent'));
+    if (!SANSFIL) check('j. ni nom de téléphone ni chemin du poste', !journal.includes("Téléphone d'essai") && !journal.toLowerCase().includes(RACINE.toLowerCase()) && !/[A-Za-z]:\\/.test(journal));
+    if (!SANSFIL) check('j. chaque ligne est datée', journal.trim().split('\n').every((l) => /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} /.test(l)));
   }
 
   // ---------- e ----------

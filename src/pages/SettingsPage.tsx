@@ -19,7 +19,7 @@ import { useFavoriteBackdrop } from '../hooks/useFavoriteBackdrop';
 import { useOpenSections } from '../hooks/useOpenSections';
 import { useTutorials } from '../hooks/useTutorials';
 import { Link, useLocation } from 'react-router-dom';
-import { settingsBlockFromSearch } from '../core/parentPage';
+import { SETTINGS_PAIRING_BLOCK, settingsBlockFromSearch } from '../core/parentPage';
 import { useTileCache } from '../hooks/useTileCache';
 import { isTileTemplate, type MapBase } from '../core/mapBase';
 import { useThemedShade, useThemeSettings } from '../hooks/useTheme';
@@ -58,8 +58,7 @@ import {
 import type { WayType } from '../planning/brouterProfile';
 import { WAY_TYPE_LABEL } from '../planning/route';
 import BeepCurveEditor from '../components/BeepCurveEditor';
-import HeartRateBeltSettings from '../components/HeartRateBeltSettings';
-import ComputerLinkCard from '../components/ComputerLinkCard';
+import ConnectionSettings from '../components/ConnectionSettings';
 import { CARD_STYLE } from '../components/styles';
 import { FAMILY_ICON } from '../components/familyIcons';
 import { IconChevronRight, IconEye, IconEyeOff } from '../components/icons';
@@ -787,7 +786,7 @@ function SettingsPage() {
   const sensorsRef = useRef<HTMLDivElement>(null);
   const { search } = useLocation();
   const wanted = settingsBlockFromSearch(search);
-  const wantsConnection = wanted === 'capteurs' || wanted === 'relier' ? wanted : null;
+  const wantsConnection = wanted === 'capteurs' || wanted === SETTINGS_PAIRING_BLOCK ? wanted : null;
   useEffect(() => {
     if (wantsConnection === null) return;
     setBlocks({ connexion: true });
@@ -888,8 +887,7 @@ function SettingsPage() {
           help="Ce qui relie Tracker à un autre appareil : l'ordinateur ou le téléphone, les ceintures cardio et les montres." />
         {open.connexion && (
           <div className="settings-block__body">
-            <ComputerLinkCard />
-            <div ref={sensorsRef}><HeartRateBeltSettings /></div>
+            <ConnectionSettings beltsRef={sensorsRef} />
           </div>
         )}
       </div>

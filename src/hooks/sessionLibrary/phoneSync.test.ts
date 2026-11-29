@@ -3,17 +3,19 @@ import { emptySyncOutcome, type SyncOutcome } from '../../library/syncOutcome';
 import { describePhoneSync } from '../../library/syncReport';
 import type { SyncItem } from '../../library/syncPlan';
 import type { RouteSyncItem } from '../../library/syncRoutes';
+import type { WirelessPhone, WirelessState } from '../../platform/wirelessPhone';
 import type { SyncLockOptions } from './sync';
 
 /**
  * La couche du bouton « Synchroniser avec le téléphone » (lot 242-2) : un clic, étapes publiées, options passées à la
  * synchronisation, questions et réponses définitives, reprise sans recherche du téléphone, reprise automatique d'un
- * élément changé en route, attentes qui repartent seules. Le téléphone et la synchronisation elle-même sont simulés
- * (l'exécutant a ses propres tests, sur le faux dossier).
+ * élément changé en route, attentes qui repartent seules (relevé, arrivée par le Wi-Fi), pare-feu et téléphone jamais
+ * relié (lot 250-6). Le téléphone, le sans-fil et la synchronisation elle-même sont simulés (l'exécutant a ses propres
+ * tests, sur le faux dossier ; le sans-fil, les siens, sur le vrai serveur).
  */
 
 type State =
-  | { etat: 'pret'; nom: string; ecriture?: boolean }
+  | { etat: 'pret'; nom: string; ecriture?: boolean; canal?: 'sansFil' | 'cable'; enregistrement?: boolean }
   | { etat: 'absent' }
   | { etat: 'autorisation' }
   | { etat: 'plusieurs'; nombre: number }
@@ -55,11 +57,24 @@ let opened: string[];
 let recordingAsked: number;
 let notes: string[];
 
+/** Le sans-fil simulé : absent par défaut (programme sans sans-fil), comme le câble seul du lot 242. */
+let wireless: { available: boolean; state: WirelessState; phones: WirelessPhone[]; grant: 'accordee' | 'refusee' | 'echec' };
+let arrivals: Set<() => void>;
+let departures: Set<() => void>;
+let authorizations: number;
+
+const wirelessOn = (patch: Partial<WirelessState> = {}): WirelessState => ({
+  actif: true, ecoute: true, port: 48247, adresses: ['192.168.1.20'], pareFeu: 'ouvert', pareFeuReparable: false, erreur: null, appairage: null,
+  relies: [], ...patch,
+});
+const pixel: WirelessPhone = { id: 'p1', nom: 'Pixel', ajouteLe: 1000, vuLe: 5000, relie: false, partiLe: 9000, raisonDepart: 'ferme' };
+
 const load = async () => {
   vi.resetModules();
   vi.doMock('../../platform/phoneCable', () => ({
     phoneState: async () => stateQueue.shift() ?? state,
     phoneCanWrite: (s: State) => s.etat === 'pret' && s.ecriture === true,
+    phoneChannel: (s: Extract<State, { etat: 'pret' }>) => s.canal ?? 'cable',
     phoneMemoryFolder: (label: string) => ({
       label,
       recording: async () => {
@@ -84,6 +99,26 @@ const load = async () => {
     },
   }));
   vi.doMock('../../platform/desktopBridge', () => ({ noteJournal: (text: string) => notes.push(text) }));
+  vi.doMock('../../platform/wirelessPhone', () => ({
+    wirelessAvailable: () => wireless.available,
+    wirelessAuthorizable: () => wireless.available,
+    wirelessState: async () => wireless.state,
+    wirelessPhones: async () => wireless.phones,
+    phoneDeparture: (phone: WirelessPhone) => (!phone.relie && typeof phone.partiLe === 'number' ? { atMs: phone.partiLe, reason: 'closedByPhone' } : null),
+    authorizeWireless: async () => {
+      authorizations += 1;
+      if (wireless.grant === 'accordee') wireless.state = { ...wireless.state, pareFeu: 'ouvert', pareFeuReparable: false };
+      return { issue: wireless.grant, ...(wireless.grant === 'echec' ? { detail: 'Windows ne répond pas.' } : {}), etat: wireless.state };
+    },
+    onWirelessArrival: (listener: () => void) => {
+      arrivals.add(listener);
+      return () => arrivals.delete(listener);
+    },
+    onWirelessDeparture: (listener: () => void) => {
+      departures.add(listener);
+      return () => departures.delete(listener);
+    },
+  }));
   vi.doMock('./sync', () => ({
     synchronizePhone: async (_folder: unknown, options: SyncLockOptions) => {
       calls.push(options);
@@ -118,6 +153,10 @@ beforeEach(() => {
   opened = [];
   recordingAsked = 0;
   notes = [];
+  wireless = { available: false, state: wirelessOn(), phones: [], grant: 'accordee' };
+  arrivals = new Set();
+  departures = new Set();
+  authorizations = 0;
   state = READY;
   calls = [];
   outcomes = [];
@@ -150,7 +189,7 @@ describe('bouton « Synchroniser avec le téléphone » : un clic', () => {
     expect(sync.phoneSyncStep()).toMatchObject({ step: 'over', result: { kind: 'synced', phone: 'Xiaomi' } });
     calls[0].onPlanned?.({} as never, 'noBase');
     calls[0].onProgress?.(12, 50);
-    expect(sync.phoneSyncStep()).toEqual({ step: 'syncing', phone: 'Xiaomi', done: 12, total: 50, first: true });
+    expect(sync.phoneSyncStep()).toEqual({ step: 'syncing', phone: 'Xiaomi', channel: 'cable', done: 12, total: 50, first: true });
     // Chaque étape au journal du programme, sans nom.
     expect(notes).toEqual(['Synchroniser : recherche du téléphone', 'Synchroniser : échange avec le téléphone (câble)', 'Synchroniser : compte rendu']);
     expect(notes.join(' ')).not.toContain('Xiaomi');
@@ -173,6 +212,16 @@ describe('bouton « Synchroniser avec le téléphone » : un clic', () => {
     expect(sync.phoneSyncStep()).toMatchObject({ step: 'over', result: { kind: 'cannotWrite' } });
   });
 
+  it('par le Wi-Fi, le téléphone qui enregistre (`ecriture` faux) n’est pas pris pour une coquille trop ancienne', async () => {
+    state = { etat: 'pret', nom: 'Xiaomi', canal: 'sansFil', ecriture: false, enregistrement: true };
+    outcomes = [emptySyncOutcome('phoneRecording')];
+    const sync = await load();
+    await sync.synchronizeWithPhone();
+    expect(calls).toHaveLength(1);
+    expect(recordingAsked).toBe(1);
+    expect(sync.phoneSyncStep()).toMatchObject({ step: 'over', result: { kind: 'synced', channel: 'sansFil', outcome: { refusal: 'phoneRecording' } } });
+  });
+
   it('le téléphone qui enregistre : refus de l’exécutant, dit avec « Réessayer »', async () => {
     outcomes = [emptySyncOutcome('phoneRecording')];
     const sync = await load();
@@ -193,7 +242,7 @@ describe('première synchronisation : écran de départ et copie de sécurité',
     const sync = await load();
     const done = sync.synchronizeWithPhone();
     await stepIs(sync, 'firstStart');
-    expect(sync.phoneSyncStep()).toEqual({ step: 'firstStart', phone: 'Xiaomi', folder: copyFolder, choosing: false, problem: null });
+    expect(sync.phoneSyncStep()).toEqual({ step: 'firstStart', phone: 'Xiaomi', channel: 'cable', folder: copyFolder, choosing: false, problem: null });
     expect(copies).toEqual([]);
     sync.startFirstSync();
     await done;
@@ -435,23 +484,143 @@ describe('attentes', () => {
     expect(calls).toEqual([]);
   });
 
-  it('aucun téléphone jamais relié (registre du sans-fil) : l’écran « Aucun téléphone relié » ; sans registre, jamais', async () => {
+  it('aucun téléphone relié par le Wi-Fi ni branché : l’écran « Aucun téléphone relié » ; sans sans-fil (câble seul), jamais', async () => {
     vi.useFakeTimers();
     state = { etat: 'absent' };
+    wireless.available = true;
     const sync = await load();
-    sync.setKnownPhones(async () => 0);
     const done = sync.synchronizeWithPhone();
     await flush();
     expect(sync.phoneSyncStep()).toEqual({ step: 'noPhone' });
     await sync.cancelPhoneSyncWait();
     await done;
     expect(sync.phoneSyncStep()).toEqual({ step: 'idle' });
-    sync.setKnownPhones(null);
+    // L'outil du câble absent n'empêche pas l'écran : le câble n'est pas une chose à faire quand le Wi-Fi existe.
+    state = { etat: 'adbIntrouvable', dossier: 'C:\\outil' };
+    const tool = sync.synchronizeWithPhone();
+    await flush();
+    expect(sync.phoneSyncStep()).toEqual({ step: 'noPhone' });
+    await sync.cancelPhoneSyncWait();
+    await tool;
+    wireless.available = false;
     const again = sync.synchronizeWithPhone();
     await flush();
-    expect(sync.phoneSyncStep().step).toBe('waiting');
+    expect(sync.phoneSyncStep()).toMatchObject({ step: 'waiting', wait: { wireless: false, cable: 'adbIntrouvable' } });
     await sync.cancelPhoneSyncWait();
     await again;
+  });
+
+  it('téléphone relié par le Wi-Fi mais absent : l’attente dit son nom et son dernier passage, et part dès son arrivée, sans attendre le relevé', async () => {
+    vi.useFakeTimers();
+    state = { etat: 'absent' };
+    wireless.available = true;
+    wireless.phones = [pixel];
+    const sync = await load();
+    const done = sync.synchronizeWithPhone();
+    await flush();
+    expect(sync.phoneSyncStep()).toMatchObject({
+      step: 'waiting', firewallMessage: null, wait: { reason: 'absent', wireless: true, phone: 'Pixel', lastSeenMs: 9000, firewall: null, wirelessOff: false },
+    });
+    expect(arrivals.size).toBe(1);
+    expect(departures.size).toBe(1);
+    state = { etat: 'pret', nom: 'Pixel', ecriture: true, canal: 'sansFil' };
+    arrivals.forEach((wake) => wake());
+    await flush();
+    await done;
+    expect(calls).toHaveLength(1);
+    expect(sync.phoneSyncStep()).toMatchObject({ step: 'over', result: { kind: 'synced', phone: 'Pixel', channel: 'sansFil' } });
+    expect(notes).toContain('Synchroniser : échange avec le téléphone (Wi-Fi)');
+    // L'attente finie se désabonne.
+    expect(arrivals.size).toBe(0);
+    expect(departures.size).toBe(0);
+  });
+
+  it('sans-fil éteint avec un téléphone relié : l’attente le dit', async () => {
+    vi.useFakeTimers();
+    state = { etat: 'absent' };
+    wireless = { ...wireless, available: true, phones: [pixel], state: wirelessOn({ actif: false, ecoute: false }) };
+    const sync = await load();
+    const done = sync.synchronizeWithPhone();
+    await flush();
+    expect(sync.phoneSyncStep()).toMatchObject({ step: 'waiting', wait: { wirelessOff: true } });
+    await sync.cancelPhoneSyncWait();
+    await done;
+  });
+
+  it('pare-feu qui bloque : dit pendant l’attente ; « Autoriser Tracker » refusé, c’est dit ; accordé, le message s’en va', async () => {
+    vi.useFakeTimers();
+    state = { etat: 'absent' };
+    wireless = { ...wireless, available: true, phones: [pixel], state: wirelessOn({ pareFeu: 'bloque', pareFeuReparable: true }), grant: 'refusee' };
+    const sync = await load();
+    const done = sync.synchronizeWithPhone();
+    await flush();
+    expect(sync.phoneSyncStep()).toMatchObject({ step: 'waiting', wait: { firewall: { canAuthorize: true } }, firewallMessage: null });
+    await sync.authorizePhoneSyncFirewall();
+    await flush();
+    expect(authorizations).toBe(1);
+    expect(sync.phoneSyncStep()).toMatchObject({
+      step: 'waiting', wait: { firewall: { canAuthorize: true } }, firewallMessage: expect.stringMatching(/^Windows n'a pas donné l'autorisation/),
+    });
+    wireless.grant = 'accordee';
+    await sync.authorizePhoneSyncFirewall();
+    await flush();
+    expect(sync.phoneSyncStep()).toMatchObject({ step: 'waiting', wait: { firewall: null }, firewallMessage: null });
+    await sync.cancelPhoneSyncWait();
+    await done;
+    // Hors d'une attente : sans effet.
+    await sync.authorizePhoneSyncFirewall();
+    expect(authorizations).toBe(2);
+  });
+
+  it('première synchronisation : la copie ratée parce que le téléphone est parti attend son retour, au lieu de dire le dossier en faute', async () => {
+    vi.useFakeTimers();
+    firstMeeting = true;
+    copyFails = true;
+    stateQueue = [READY, { etat: 'absent' }, { etat: 'absent' }];
+    const sync = await load();
+    const done = sync.synchronizeWithPhone();
+    await flush();
+    expect(sync.phoneSyncStep().step).toBe('firstStart');
+    sync.startFirstSync();
+    await flush();
+    expect(sync.phoneSyncStep()).toMatchObject({ step: 'waiting', wait: { reason: 'lost', detail: 'disque plein' } });
+    copyFails = false;
+    await vi.advanceTimersByTimeAsync(sync.WAIT_POLL_MS);
+    expect(sync.phoneSyncStep().step).toBe('firstStart');
+    sync.startFirstSync();
+    await done;
+    expect(copies).toEqual(['C:\\copies\\x']);
+    expect(calls).toHaveLength(2);
+    expect(sync.phoneSyncStep()).toMatchObject({ step: 'over', result: { kind: 'synced' } });
+  });
+
+  it('copie de sécurité ratée à chaque retour du téléphone : quelques reprises au plus, puis le refus se dit, avec « Recommencer »', async () => {
+    vi.useFakeTimers();
+    firstMeeting = true;
+    copyFails = true;
+    const gone: State = { etat: 'absent' };
+    const sync = await load();
+    const done = sync.synchronizeWithPhone();
+    // Le téléphone part à chaque « Commencer » (pendant la copie), et revient pendant l'attente.
+    for (let i = 0; i < 12; i++) {
+      await flush();
+      const now = sync.phoneSyncStep();
+      if (now.step === 'firstStart') {
+        state = gone;
+        sync.startFirstSync();
+      } else if (now.step === 'waiting') {
+        expect(now.wait).toMatchObject({ reason: 'lost', midway: false });
+        state = READY;
+        await vi.advanceTimersByTimeAsync(sync.WAIT_POLL_MS);
+      } else break;
+    }
+    await done;
+    expect(calls).toHaveLength(sync.MAX_LOST_RESUMES + 1);
+    const step = sync.phoneSyncStep();
+    if (step.step !== 'over') throw new Error('compte rendu attendu');
+    expect(describePhoneSync(step.result)).toMatchObject({
+      paragraphs: ["La copie de sécurité n'a pas pu être faite : rien n'a été synchronisé."], action: 'restart',
+    });
   });
 
   it('liaison perdue pendant l’échange : ce qui est fait est gardé, la synchronisation reprend seule', async () => {
