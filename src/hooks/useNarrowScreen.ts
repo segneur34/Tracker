@@ -37,6 +37,8 @@ export const SCREEN_BREAKPOINTS = {
   topbarTight: '(max-width: 1199.98px)',
   /** Barre du haut : familles en icône seule, nom au survol (`AppShell.css`). */
   topbarFamilyIcons: '(max-width: 1439.98px)',
+  /** Champ de traînées de la voile, écran plus étroit que 3/4 (téléphone droit) : image portrait (`PageField.css`). */
+  fieldPortrait: '(max-aspect-ratio: 3/4)',
   /** Planification, grand écran (`PlanningPage.css`). */
   planningWide: '(min-width: 1200px)',
   /** Mouvement réduit demandé au système (case du bouton glissant, `ui.css` ; animation de la racine du Profil). */

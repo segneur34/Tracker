@@ -1112,7 +1112,7 @@ function LandModule({ family }: { family: LandFamily }) {
   );
 
   return (
-    <AnalysisShell title={isTestSport(profile.id) ? 'Analyse test' : page.title} family={family} backLabel={page.backLabel} file={gpx.fileName}
+    <AnalysisShell title={isTestSport(profile.id) ? 'Analyse test' : page.title} family={family} backLabel={page.backLabel} file={gpx.fileName} frameColor={activity.color}
       share={{ segments: mapSegments, stats: generalStats }} error={sessionError} draft={draft} loadError={gpx.error}
       empty={!stats && !gpx.error && requestedFile === null}
       reading={reading}

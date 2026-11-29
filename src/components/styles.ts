@@ -1,10 +1,21 @@
 /** Styles en ligne partagés entre les pages, sur les variables de `theme/tokens.css`. */
 
-/** Bloc blanc arrondi qui encadre chaque section d'un module, comme `Card`. */
+/**
+ * Marge intérieure d'un cadre, trait compris (lot 243) : `px` du bord extérieur au contenu, quelle que soit
+ * l'épaisseur du trait (`--frame-width`, 1 px par défaut, 2 px dans les bibliothèques et les analyses). Une valeur par
+ * côté, dans l'ordre de `padding`.
+ */
+export const framePadding = (...px: number[]): string => px.map((p) => `calc(${p}px - var(--frame-width, 1px))`).join(' ');
+
+/**
+ * Bloc blanc arrondi qui encadre chaque section d'un module, comme `Card`. Trait gris de 1 px, à la couleur du sport
+ * dans les bibliothèques et les analyses (`--frame-line`, `--frame-width`, lot 243) ; la marge intérieure rend
+ * l'épaisseur gagnée, pour que le contenu ne bouge pas (16 px du bord, trait compris).
+ */
 export const CARD_STYLE = {
-  padding: '15px',
+  padding: framePadding(16),
   backgroundColor: 'var(--surface)',
-  border: '1px solid var(--line)',
+  border: 'var(--frame-width, 1px) solid var(--frame-line, var(--line))',
   borderRadius: 'var(--radius-l)',
 } as const;
 

@@ -564,7 +564,7 @@ function SailingModule() {
   );
 
   return (
-    <AnalysisShell title="Analyse voile" family="voile" backLabel="Sessions voile" file={requestedFile}
+    <AnalysisShell title="Analyse voile" family="voile" backLabel="Sessions voile" file={requestedFile} frameColor={activity.color}
       share={{ segments: mapSegments, stats: generalStats }} error={sessionError}
       // Barre visible pendant un brouillon seulement : rien ne s'affiche quand tout est enregistré.
       draft={loadedFromMemory ? draft : null}

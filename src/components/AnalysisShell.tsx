@@ -1,12 +1,14 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import '../pages/analysisMobile.css';
+import { FAMILY_ACCENT } from '../core/activities';
 import type { ShareStat } from '../core/shareImage';
 import { shareableStats } from '../core/shareImage';
 import type { SportFamily } from '../core/sportProfiles';
 import { libraryPath } from '../core/parentPage';
 import { useScrollToTopOnMount } from '../hooks/useRetainedScroll';
 import { useNarrowScreen } from '../hooks/useNarrowScreen';
+import { useThemedShade } from '../hooks/useTheme';
 import type { useSessionDraft } from '../hooks/useSessionDraft';
 import AnalysisMap, { ANALYSIS_MAP_ANCHOR, type AnalysisMapProps } from './AnalysisMap';
 import CollapsibleSectionTabs from './CollapsibleSectionTabs';
@@ -15,6 +17,7 @@ import SessionNameEditor from './SessionNameEditor';
 import SessionSaveBar from './SessionSaveBar';
 import type { TrackSegment } from './TrackSegmentsLayer';
 import MotionLeftNotice from './MotionLeftNotice';
+import PageField from './PageField';
 import RecordingInterruptedNotice from './RecordingInterruptedNotice';
 import PageHeader from './ui/PageHeader';
 
@@ -61,11 +64,13 @@ interface AnalysisShellProps<K extends string> {
   /** Rangée de la carte ; absente pour une session sans trace. */
   map?: ShellMap;
   tabs: ShellTabs<K> | null;
+  /** Couleur de fiche de l'activité de la session : trait des cadres de la page (lot 243) ; à défaut, celle de la famille. */
+  frameColor?: string;
 }
 
 /** Rangée de la carte : un appel de fonction, pas un composant, pour ne rien ajouter à l'arbre de la page. */
 const mapRow = ({ rowZIndex, ...props }: ShellMap, saveBar: ReactNode) => (
-  <div className="an-map-row" style={{ marginTop: '10px', zIndex: rowZIndex }}>
+  <div className="an-map-row ui-mt-10" style={rowZIndex === undefined ? undefined : { zIndex: rowZIndex }}>
     <AnalysisMap {...props} saveBar={saveBar} anchorId={ANALYSIS_MAP_ANCHOR} />
   </div>
 );
@@ -79,7 +84,7 @@ const mapRow = ({ rowZIndex, ...props }: ShellMap, saveBar: ReactNode) => (
  * sont celles d'`analysisMobile.css`.
  */
 function AnalysisShell<K extends string>({
-  title, family, backLabel, file, share, error, draft, loadError, alerts, empty, reading = false, map, tabs,
+  title, family, backLabel, file, share, error, draft, loadError, alerts, empty, reading = false, map, tabs, frameColor,
 }: AnalysisShellProps<K>) {
   // Le filtre d'activité de la bibliothèque d'où l'on vient (lot 158) est rendu au retour.
   const [params] = useSearchParams();
@@ -89,8 +94,14 @@ function AnalysisShell<K extends string>({
   // disposition large la vue agrandie est masquée : la barre reste alors dans la page.
   const narrow = useNarrowScreen();
   const saveBarInMap = map?.expanded === true && narrow;
+  // Cadres de la page au trait de 2 px, à la couleur de l'activité vue du thème (lot 243) ; carte, barre d'onglets et
+  // en-tête gardent le leur. Champ de traînées derrière la voile seule (le surf garde son motif).
+  const themed = useThemedShade();
+  const field = family === 'voile';
   return (
-    <div className="an-page ui-p-20">
+    <div className={field ? 'an-page ui-p-20 has-field' : 'an-page ui-p-20'}
+      style={{ '--frame-line': frameColor ? themed(frameColor) : FAMILY_ACCENT[family], '--frame-width': 'var(--frame-width-sport)' } as CSSProperties}>
+      {field && <PageField />}
       <div className="an-sheet">
         <div className="an-sheet__head">
           <PageHeader title={title} subtitle={file ? (

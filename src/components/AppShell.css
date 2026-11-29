@@ -14,6 +14,9 @@
   display: flex;
   flex-direction: column;
   background: var(--bg);
+  /* Contexte d'empilement propre : le champ de la voile (`.page-field`, plan -1, `PageField.css`) passe devant ce
+     fond, derrière le reste. */
+  isolation: isolate;
 }
 
 .shell-main {

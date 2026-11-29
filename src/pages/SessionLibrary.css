@@ -9,9 +9,10 @@
   gap: var(--space-2);
 }
 
+/* Trait à la couleur de la famille (`--frame-line`, `--frame-width`, lot 243) ; liseré gauche de 4 px gardé. */
 .lib-row {
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: var(--frame-width, 1px) solid var(--frame-line, var(--line));
   border-left: 4px solid var(--lib-accent, var(--voile));
   border-radius: var(--radius-m);
   overflow: hidden;

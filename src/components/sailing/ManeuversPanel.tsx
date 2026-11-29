@@ -13,7 +13,7 @@ import PanelTitle from '../PanelTitle';
 import ResizablePanel from '../ResizablePanel';
 import { useHelp } from '../helpContext';
 import { HIGHLIGHT_PODIUM_COLORS, PODIUM_RANKS } from '../highlightColors';
-import { CARD_STYLE, HALF_PANEL_STYLE } from '../styles';
+import { CARD_STYLE, HALF_PANEL_STYLE, framePadding } from '../styles';
 import Button from '../ui/Button';
 import MapToggle from '../ui/MapToggle';
 import SegmentedControl from '../ui/SegmentedControl';
@@ -79,7 +79,7 @@ export default function ManeuversPanel({
   /** Explications repliées derrière le « ? » : enregistrement, virages écartés, lecture des podiums. */
   const maneuverHelpOpen = useHelp('voile:manoeuvres')?.open ?? false;
   return (
-    <ResizablePanel id={view.details ? 'sailing.carte.manoeuvres.details' : 'sailing.carte.manoeuvres'} anchorId={anchorId} style={{ ...CARD_STYLE, ...(view.details ? { flex: '1 1 100%' } : HALF_PANEL_STYLE), padding: '12px 15px' }}>
+    <ResizablePanel id={view.details ? 'sailing.carte.manoeuvres.details' : 'sailing.carte.manoeuvres'} anchorId={anchorId} style={{ ...CARD_STYLE, ...(view.details ? { flex: '1 1 100%' } : HALF_PANEL_STYLE), padding: framePadding(13, 16) }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '8px' }}>
         <PanelTitle label="Manœuvres" open={open} onToggle={onToggle} helpKey="voile:manoeuvres" />
         <span style={{ color: 'var(--muted)', fontSize: 'var(--text-xs)' }}>ratée si moins de {showThreshold(activeThresholdKn)} {speedSymbol} pendant au moins {MANEUVER_LOST_FLIGHT_S} s</span>

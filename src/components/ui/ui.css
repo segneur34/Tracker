@@ -156,12 +156,14 @@
 
 /* --- Carte --- */
 
+/* Trait gris de 1 px, à la couleur du sport dans les bibliothèques et les analyses (`--frame-line`, `--frame-width`,
+   lot 243, comme `CARD_STYLE`) ; la marge intérieure rend l'épaisseur gagnée : le contenu ne bouge pas. */
 .ui-card {
   box-sizing: border-box;
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: var(--frame-width, 1px) solid var(--frame-line, var(--line));
   border-radius: var(--radius-l);
-  padding: var(--space-4) 18px;
+  padding: calc(var(--space-4) + 1px - var(--frame-width, 1px)) calc(19px - var(--frame-width, 1px));
 }
 
 .ui-card__title {

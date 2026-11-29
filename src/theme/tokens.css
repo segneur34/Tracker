@@ -55,6 +55,10 @@
      Profil). Ordinateur et téléphone tourné gardent les leurs. */
   --frame-gap: 6px;
   --section-gap: 10px;
+  /* Trait des cadres (`CARD_STYLE` de `styles.ts`, `.ui-card`, `.lib-row`) : gris de 1 px par défaut ; les
+     bibliothèques et les analyses (lot 243) posent `--frame-line` à la couleur du sport et `--frame-width` à
+     celle-ci. Les cadres compensent l'épaisseur dans leur marge intérieure : le contenu ne bouge pas. */
+  --frame-width-sport: 2px;
 
   /* Pages d'analyse, sur ordinateur : largeur de la carte, centrée, la place de part et d'autre
      servant à faire défiler la page à la souris (`analysisMobile.css`). */
@@ -204,6 +208,11 @@
   --chart-tick: #666666;
   --chart-mark: #37474f;
   --chart-cursor: rgb(0 0 0 / 0.05);
+
+  /* Champ de traînées de la voile (`PageField.css`, lot 243) : opacité de l'image (cuite sur --bg), et voile de
+     lisibilité des blocs sans fond propre posés dessus (il laisse voir le champ à 20 %). */
+  --field-opacity: 0.62;
+  --field-veil: color-mix(in srgb, var(--bg) 80%, transparent);
 }
 
 /*
@@ -275,6 +284,9 @@
   --chart-tick: #98a2ad;
   --chart-mark: #b0bec5;
   --chart-cursor: rgb(255 255 255 / 0.06);
+
+  --field-opacity: 0.85;
+  --field-veil: color-mix(in srgb, var(--bg) 80%, transparent);
 }
 
 /*

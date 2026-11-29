@@ -1,0 +1,43 @@
+/* Champ de traînées (lot 243, repris de Gtracker), derrière la bibliothèque et l'analyse de voile seulement
+   (`PageField.tsx`). Une image fixe plein écran, au plan -1 du contexte d'empilement de `.shell` (`AppShell.css`,
+   `isolation: isolate`) : devant le fond de la page, derrière tout le reste. Pas de `background-attachment: fixed`,
+   capricieux dans la WebView. Les images sont cuites sur `--bg` (`outils/champ/rendre.mjs`) : un `--bg` changé
+   demande de les refaire. Seule l'image affichée est chargée. */
+.page-field {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: url('../assets/champ/champ-clair.webp') center / cover no-repeat;
+  opacity: var(--field-opacity);
+}
+
+:root[data-theme='dark'] .page-field {
+  background-image: url('../assets/champ/champ-sombre.webp');
+}
+
+/* Écran plus étroit que 3/4 (téléphone droit) : la bande centrale que `cover` y montre, même cadrage
+   (`SCREEN_BREAKPOINTS.fieldPortrait`). */
+@media (max-aspect-ratio: 3/4) {
+  .page-field {
+    background-image: url('../assets/champ/champ-clair-portrait.webp');
+  }
+
+  :root[data-theme='dark'] .page-field {
+    background-image: url('../assets/champ/champ-sombre-portrait.webp');
+  }
+}
+
+/* Économe : fond noir uni, pas de champ. */
+:root[data-eco] .page-field {
+  display: none;
+}
+
+/* Voile de lisibilité sur les blocs sans fond propre : en-tête de l'analyse, barre d'onglets, barre de la
+   bibliothèque (réalisées et planifiées, tris), onglets d'activité. Débord de 6 px par une ombre pleine : la mise en
+   page ne bouge pas. Cartes et panneaux restent opaques. */
+:root:not([data-eco]) .has-field :is(.an-sheet__head, .an-tabs, .lib-toolbar, .lib-page > .ui-tabs) {
+  background: var(--field-veil);
+  border-radius: var(--radius-m);
+  box-shadow: 0 0 0 6px var(--field-veil);
+}

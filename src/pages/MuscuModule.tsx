@@ -163,7 +163,7 @@ function MuscuModule() {
   }, [analysis, rating, isNight]);
 
   return (
-    <AnalysisShell title={isNight ? `Analyse ${profile.label}` : PAGE.title} family={FAMILY} backLabel={PAGE.backLabel} file={shownFile}
+    <AnalysisShell title={isNight ? `Analyse ${profile.label}` : PAGE.title} family={FAMILY} backLabel={PAGE.backLabel} file={shownFile} frameColor={activity.color}
       share={{ segments: [], stats: generalStats }} error={sessionError ?? loadError} draft={draft} empty={requested === null}
       alerts={shownFile && !analysis && (
         <div className="ui-alert ui-alert--warning ui-max-520">Le fichier n'a pas assez de points horodatés.</div>

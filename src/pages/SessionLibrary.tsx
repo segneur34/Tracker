@@ -3,6 +3,7 @@ import { weekdayDayMonthYear } from '../core/calendar';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import PageBackdrop from '../components/PageBackdrop';
+import PageField from '../components/PageField';
 import { FAMILY_ICON } from '../components/familyIcons';
 import { IconChevronDown, IconChevronUp, IconHelp } from '../components/icons';
 import SegmentedControl from '../components/ui/SegmentedControl';
@@ -685,8 +686,11 @@ function SessionLibrary({ family }: { family: SportFamily }) {
   );
 
   return (
-    <div className="ui-page ui-page--backdrop lib-page" style={{ '--lib-accent': accent, '--help-accent': accent, ...(family === 'fractionne' ? { '--btn-accent': accent } : {}) } as React.CSSProperties}>
-      <PageBackdrop variant={family} />
+    // Cadres au trait de 2 px à la couleur de la famille (lot 243) ; la voile pose son champ de traînées à la place du
+    // motif tuilé, les autres familles gardent le leur.
+    <div className={family === 'voile' ? 'ui-page ui-page--backdrop lib-page has-field' : 'ui-page ui-page--backdrop lib-page'}
+      style={{ '--lib-accent': accent, '--help-accent': accent, '--frame-line': accent, '--frame-width': 'var(--frame-width-sport)', ...(family === 'fractionne' ? { '--btn-accent': accent } : {}) } as React.CSSProperties}>
+      {family === 'voile' ? <PageField /> : <PageBackdrop variant={family} />}
       {/* Bandeau photo de la famille : son icône, son nom, ses activités et le nombre de sessions ; « … » en haut à droite. */}
       <header className="ui-photo-banner lib-banner" style={{ '--banner': `url(${banner})` } as React.CSSProperties}>
         <div className="lib-banner__more">
