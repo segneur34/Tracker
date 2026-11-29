@@ -98,17 +98,19 @@ export const speedGradientColor = (speedMs: number, minMs: number, maxMs: number
   return gradientColor((speedMs - minMs) / (maxMs - minMs));
 };
 
-const cssStops = (stops: typeof GRADIENT_STOPS, from: number, to: number): string =>
-  stops.map((s) => `rgb(${s.rgb.join(', ')}) ${Math.round(((s.at - from) / (to - from)) * 100)}%`).join(', ');
-
-/** Dégradé CSS de la légende, du bleu à la borne basse au rouge à la borne haute. */
-export const gradientCss = (): string =>
-  `linear-gradient(to right, ${cssStops(GRADIENT_STOPS.filter((s) => s.at <= 1), 0, 1)})`;
+/**
+ * Place de la borne haute (le rouge) sur la barre de la légende, de 0 (borne
+ * basse) à 1 (noir) : les positions y sont proportionnelles aux valeurs.
+ */
+export const GRADIENT_HIGH_SHARE = 1 / GRADIENT_END;
 
 /**
- * Dégradé CSS du prolongement au-dessus de la borne haute, du rouge au noir par
- * le violet (petite barre de la légende) ; `night`, au blanc cassé (légende des
- * graphes en thème sombre).
+ * Dégradé CSS de la légende, en un seul cadre (lot 275) : du bleu à la borne
+ * basse au rouge à la borne haute (à `GRADIENT_HIGH_SHARE` de la largeur),
+ * puis au violet et au noir au bout, aux positions proportionnelles aux
+ * valeurs ; `night`, au blanc cassé (légende des graphes en thème sombre).
  */
-export const gradientAboveCss = (night = false): string =>
-  `linear-gradient(to right, ${cssStops(stopsFor(night).filter((s) => s.at >= 1), 1, GRADIENT_END)})`;
+export const gradientScaleCss = (night = false): string =>
+  `linear-gradient(to right, ${stopsFor(night)
+    .map((s) => `rgb(${s.rgb.join(', ')}) ${Math.round((s.at / GRADIENT_END) * 1000) / 10}%`)
+    .join(', ')})`;

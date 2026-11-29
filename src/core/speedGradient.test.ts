@@ -3,10 +3,10 @@ import {
   ABOVE_RANGE_SHARE,
   GRADIENT_END,
   SLOW_COLOR,
-  gradientAboveCss,
+  GRADIENT_HIGH_SHARE,
   gradientBlackAt,
   gradientColor,
-  gradientCss,
+  gradientScaleCss,
   speedGradientColor,
 } from './speedGradient';
 
@@ -55,13 +55,14 @@ describe('dégradé de la trace, prolongé au-dessus de la borne haute', () => {
     expect(speedGradientColor(gradientBlackAt(2, 6), 2, 6)).toBe('rgb(20, 20, 20)');
   });
 
-  it('donne à la légende la barre du bleu au rouge, puis la petite barre du rouge au noir', () => {
-    expect(gradientCss()).toBe(
-      'linear-gradient(to right, rgb(30, 136, 229) 0%, rgb(0, 172, 193) 25%, rgb(67, 160, 71) 50%, rgb(192, 202, 51) 70%, rgb(251, 140, 0) 85%, rgb(229, 57, 53) 100%)'
+  it('donne à la légende un seul cadre, du bleu au noir, positions proportionnelles aux valeurs', () => {
+    expect(GRADIENT_HIGH_SHARE).toBeCloseTo(2 / 3);
+    expect(gradientScaleCss()).toBe(
+      'linear-gradient(to right, rgb(30, 136, 229) 0%, rgb(0, 172, 193) 16.7%, rgb(67, 160, 71) 33.3%, rgb(192, 202, 51) 46.7%, rgb(251, 140, 0) 56.7%, rgb(229, 57, 53) 66.7%, rgb(156, 0, 255) 83.3%, rgb(20, 20, 20) 100%)'
     );
-    expect(gradientAboveCss()).toBe(
-      'linear-gradient(to right, rgb(229, 57, 53) 0%, rgb(156, 0, 255) 50%, rgb(20, 20, 20) 100%)'
-    );
+    // Bornes 0 et 15 : le rouge à 15 tombe aux deux tiers de la barre, le noir à 22,5 au bout.
+    const [min, max] = [0, 15];
+    expect((max - min) / (gradientBlackAt(min, max) - min)).toBeCloseTo(GRADIENT_HIGH_SHARE);
   });
 });
 
@@ -90,10 +91,8 @@ describe('dégradé des graphes la nuit : blanc cassé au lieu du noir', () => {
     }
   });
 
-  it('donne la petite barre de nuit au blanc cassé, celle par défaut inchangée', () => {
-    expect(gradientAboveCss(true)).toBe(
-      'linear-gradient(to right, rgb(229, 57, 53) 0%, rgb(156, 0, 255) 50%, rgb(236, 233, 226) 100%)'
-    );
-    expect(gradientAboveCss(false)).toBe(gradientAboveCss());
+  it('donne le cadre de nuit au blanc cassé, celui par défaut inchangé', () => {
+    expect(gradientScaleCss(true)).toBe(gradientScaleCss().replace('rgb(20, 20, 20) 100%', 'rgb(236, 233, 226) 100%'));
+    expect(gradientScaleCss(false)).toBe(gradientScaleCss());
   });
 });

@@ -1,12 +1,15 @@
-import { SLOW_COLOR, gradientAboveCss, gradientBlackAt, gradientCss } from '../core/speedGradient';
+import { SLOW_COLOR, gradientBlackAt } from '../core/speedGradient';
 import { useAppliedTheme } from '../hooks/useTheme';
+import { GradientScale } from './SpeedGradientLegend';
+import './SpeedGradientLegend.css';
 import Button from './ui/Button';
 import Swatch from './ui/Swatch';
 
 /**
  * Légende de la pente sous un profil d'altitude : l'échelle de couleur (gris
- * sous la borne basse, dégradé jusqu'au rouge de la borne haute, puis violet et
- * noir au-dessus, blanc cassé la nuit comme sur le graphe) et « Voir sur la carte »,
+ * sous la borne basse, puis un seul cadre du bleu au rouge de la borne haute,
+ * au violet et au noir, blanc cassé la nuit comme sur le graphe, valeurs posées
+ * dessous à leur place : `GradientScale`) et « Voir sur la carte »,
  * qui colore la trace par la pente. `label` dit ce que le profil montre.
  */
 export default function GradeLegendRow({ label, gradeRange, onMap, onToggleMap }: {
@@ -26,11 +29,13 @@ export default function GradeLegendRow({ label, gradeRange, onMap, onToggleMap }
           <span>sous {Math.round(gradeRange.min * 100)} %,</span>
         </>
       )}
-      <span>{Math.round(gradeRange.min * 100)} %</span>
-      <span style={{ display: 'inline-block', width: '90px', height: '10px', borderRadius: '2px', background: gradientCss() }} />
-      <span>{Math.round(gradeRange.max * 100)} %</span>
-      <span style={{ display: 'inline-block', width: '30px', height: '10px', borderRadius: '2px', background: gradientAboveCss(night) }} />
-      <span>{Math.round(gradientBlackAt(gradeRange.min, gradeRange.max) * 100)} % et plus</span>
+      <GradientScale
+        low={`${Math.round(gradeRange.min * 100)} %`}
+        high={`${Math.round(gradeRange.max * 100)} %`}
+        end={`${Math.round(gradientBlackAt(gradeRange.min, gradeRange.max) * 100)} %`}
+        night={night}
+        className="gradient-scale--row"
+      />
       <Button size="s" aria-pressed={onMap} onClick={onToggleMap} className="ui-ml-auto">
         {onMap ? 'Masquer de la carte' : 'Voir sur la carte'}
       </Button>

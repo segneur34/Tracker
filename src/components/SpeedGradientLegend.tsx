@@ -1,18 +1,45 @@
-import { SLOW_COLOR, gradientAboveCss, gradientBlackAt, gradientCss, type SpeedRangeMs } from '../core/speedGradient';
+import { GRADIENT_HIGH_SHARE, SLOW_COLOR, gradientBlackAt, gradientScaleCss, type SpeedRangeMs } from '../core/speedGradient';
 import { formatSpeedValue, speedUnitLabel, toDisplaySpeed, type DistanceUnit, type SpeedUnit } from '../core/units';
 import './SpeedGradientLegend.css';
 
 /**
  * Légende du dégradé de couleur de la trace, en une ligne compacte posée sur
  * la carte, à gauche de la mention OSM (`AnalysisMap`) : la pastille grise,
- * puis le dégradé entre ses deux bornes, et une petite barre du rouge au noir
- * par le violet pour les vitesses au-dessus, dans l'unité ; la vitesse du noir
- * se lit dans le titre. Ce que dit le gris
+ * puis un seul cadre du bleu au rouge, au violet et au noir (`GradientScale`),
+ * avec dessous la borne basse, la borne haute sous le rouge et la vitesse du
+ * noir au bout, puis l'unité. Ce que dit le gris
  * (`slowLabel`) passe dans le titre, lu au survol et par un lecteur d'écran.
  * En lecture seule : les bornes se règlent dans l'onglet réglages du module
  * (`SpeedRangeEditor`). Partagée par les modules : seuls l'unité, les bornes
  * et le libellé du gris changent.
  */
+
+/**
+ * Échelle de couleur en un seul cadre (lot 275), partagée par les légendes de
+ * vitesse et de pente : le dégradé du bleu au noir, positions proportionnelles
+ * aux valeurs, et dessous la borne basse au début, la borne haute sous le
+ * rouge, la valeur du noir au bout. `night` (graphes en thème sombre
+ * seulement, jamais la carte) finit en blanc cassé. `className` règle la
+ * largeur de la barre.
+ */
+export function GradientScale({ low, high, end, night = false, className }: {
+  low: string;
+  high: string;
+  end: string;
+  night?: boolean;
+  className?: string;
+}) {
+  return (
+    <span className={`gradient-scale${className ? ` ${className}` : ''}`}>
+      <span className="gradient-scale__bar" style={{ background: gradientScaleCss(night) }} />
+      <span className="gradient-scale__marks">
+        <span className="num gradient-scale__low">{low}</span>
+        <span className="num gradient-scale__high" style={{ left: `${GRADIENT_HIGH_SHARE * 100}%` }}>{high}</span>
+        <span className="num gradient-scale__end">{end}</span>
+      </span>
+    </span>
+  );
+}
 
 interface SpeedGradientLegendProps {
   /** Unité d'affichage des bornes. */
@@ -35,10 +62,7 @@ function SpeedGradientLegend({ unit, distanceUnit = 'km', range, slowLabel }: Sp
   return (
     <div className="speed-legend" role="img" title={description} aria-label={description}>
       <span className="speed-legend__slow" style={{ backgroundColor: SLOW_COLOR }} />
-      <span className="num">{low}</span>
-      <span className="speed-legend__bar" style={{ background: gradientCss() }} />
-      <span className="num">{high}</span>
-      <span className="speed-legend__bar speed-legend__bar--above" style={{ background: gradientAboveCss() }} />
+      <GradientScale low={low} high={high} end={black} className="speed-legend__scale" />
       <span>{label}</span>
     </div>
   );

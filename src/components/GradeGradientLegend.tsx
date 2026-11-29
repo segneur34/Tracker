@@ -1,14 +1,15 @@
-import { SLOW_COLOR, gradientAboveCss, gradientBlackAt, gradientCss } from '../core/speedGradient';
+import { SLOW_COLOR, gradientBlackAt } from '../core/speedGradient';
 import type { GradeRange } from '../land/grade';
+import { GradientScale } from './SpeedGradientLegend';
 import './SpeedGradientLegend.css';
 
 /**
  * Légende de la trace colorée par la pente (« Voir sur la carte » sous le
  * graphe d'altitude), posée sur la carte comme celle de la vitesse
  * (`SpeedGradientLegend`), dont elle reprend le gabarit : la pastille grise si
- * la borne basse est au-dessus de zéro, puis le dégradé de la raideur, montée
- * ou descente confondues, et la petite barre du rouge au noir par le violet
- * pour les pentes plus raides (noir dans le titre). Les bornes se règlent par activité dans Réglages.
+ * la borne basse est au-dessus de zéro, puis l'échelle de la raideur en un seul
+ * cadre (`GradientScale`), montée ou descente confondues : bornes basse et
+ * haute, et pente du noir au bout. Les bornes se règlent par activité dans Réglages.
  */
 function GradeGradientLegend({ range }: { range: GradeRange }) {
   const low = Math.round(range.min * 100);
@@ -19,10 +20,7 @@ function GradeGradientLegend({ range }: { range: GradeRange }) {
   return (
     <div className="speed-legend" role="img" title={description} aria-label={description}>
       {low > 0 && <span className="speed-legend__slow" style={{ backgroundColor: SLOW_COLOR }} />}
-      <span className="num">{low}</span>
-      <span className="speed-legend__bar" style={{ background: gradientCss() }} />
-      <span className="num">{high}</span>
-      <span className="speed-legend__bar speed-legend__bar--above" style={{ background: gradientAboveCss() }} />
+      <GradientScale low={String(low)} high={String(high)} end={String(black)} className="speed-legend__scale" />
       <span>% pente</span>
     </div>
   );

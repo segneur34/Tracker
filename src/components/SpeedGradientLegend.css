@@ -1,9 +1,10 @@
-/* Légende de couleur de la trace (`SpeedGradientLegend.tsx`) : une ligne compacte, du même
-   gabarit que la mention OSM à sa droite (fond blanc translucide, petit texte). */
+/* Légende de couleur de la trace (`SpeedGradientLegend.tsx`, `GradeGradientLegend.tsx`) : compacte,
+   du même gabarit que la mention OSM à sa droite (fond blanc translucide, petit texte), l'échelle
+   sur deux étages (barre, puis valeurs dessous). */
 
 .speed-legend {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-1);
   padding: 0 5px;
   background: color-mix(in srgb, var(--surface) 80%, transparent);
@@ -15,19 +16,64 @@
 
 .speed-legend__slow {
   display: inline-block;
+  margin-top: 3px;
   width: 10px;
   height: 8px;
   border-radius: 2px;
 }
 
-.speed-legend__bar {
-  display: inline-block;
-  width: 64px;
+/* L'échelle (sa barre en haut) : la pastille grise et l'unité s'alignent sur la barre. */
+.speed-legend__scale {
+  width: 130px;
+}
+
+/* Échelle de couleur en un seul cadre (`GradientScale`, lot 275) : la barre du bleu au noir, puis
+   dessous la borne basse au début, la borne haute sous le rouge (place posée en ligne, calculée)
+   et la valeur du noir au bout. Largeur par une classe de plus (`speed-legend__scale`,
+   `gradient-scale--row`). */
+.gradient-scale {
+  display: inline-flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  padding-top: 3px;
+}
+
+.gradient-scale__bar {
   height: 8px;
   border-radius: 2px;
 }
 
-/* Prolongement au-dessus de la borne haute, du rouge au noir par le violet. */
-.speed-legend__bar--above {
-  width: 20px;
+.gradient-scale__marks {
+  position: relative;
+  height: 1.3em;
+  line-height: 1.3;
+}
+
+.gradient-scale__low,
+.gradient-scale__high,
+.gradient-scale__end {
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
+}
+
+.gradient-scale__low {
+  left: 0;
+}
+
+.gradient-scale__high {
+  transform: translateX(-50%);
+}
+
+.gradient-scale__end {
+  right: 0;
+}
+
+/* Sous le graphe d'altitude (`GradeLegendRow`), où la place ne manque pas. */
+.gradient-scale--row {
+  width: 170px;
+}
+
+.gradient-scale--row .gradient-scale__bar {
+  height: 10px;
 }
