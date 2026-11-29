@@ -26,3 +26,15 @@ Noms : `<ecran>-<variante>-<theme>.jpg` (variantes `aujourdhui`, `lisere`, `pinc
 - Prototype seulement, dans une copie de travail jetable : variantes derrière un attribut (`document.documentElement.dataset.cadre`), choisi pour les captures par un paramètre d'adresse ou une clé posée par la sonde. Rien ne part dans le dépôt principal.
 - Sonde hors du lanceur du banc : Vite sur le port 4193, Chrome sans fenêtre sur le port 9450, profil neuf, puis les deux arrêtés par leur port à la fin.
 - Mesurer le poids ajouté par les quatre WebP.
+
+## Choix de l'utilisateur (29/11, sur la planche https://claude.ai/artifact/FiZbiUoYSJ1vPJ3YWxuUS9)
+
+- **Fond** : oui, le nouveau champ de traînées, sur la **voile seulement** (`/voile`, `/voile/analyse`) ; le surf garde son motif « vague » actuel jusqu'à son propre fond (idée n° 261, plus tard). Le motif tuilé n'est retiré que de la bibliothèque de voile.
+- **Cadres** : **A, liseré** à la couleur du sport, sur les bibliothèques et les analyses de **tous les sports** (voile, à pied, vélo, surf, fractionné) : couleur de l'activité dans l'analyse, de la famille dans la bibliothèque. Profil, Réglages, Statistiques, Planifier et Itinéraires gardent le trait gris.
+- Pas de pinceau, pas de teinte.
+
+## Plan du code (orchestrateur, 29/11)
+
+1. Fond : reprendre du prototype (copie `.claude/worktrees/planche-243`, branche `planche-243`, commit ee24910) `outils/champ/` (rendre.mjs accordé aux fonds de Tracker, SVG, test) et les quatre WebP de `src/assets/champ/` ; variables `--field-opacity` et `--field-veil` dans `tokens.css` ; `.shell` isolé et la couche fixe (image portrait sur téléphone droit, cachée en Économe) ; un composant de couche posé par la bibliothèque et l'analyse de **voile** seulement ; motif tuilé retiré de la bibliothèque de voile seulement ; voile de lisibilité sur l'en-tête, la ligne des totaux et la barre d'onglets de ces deux pages.
+2. Liseré : une variable de couleur de cadre (défaut : le trait gris actuel), posée par chaque bibliothèque (couleur de la famille) et par le cadre commun des analyses (couleur de l'activité de la session), lue par `CARD_STYLE` et ses dérivés (`styles.ts`), `.ui-card` et `.lib-row` ; trait de 2 px ; le liseré gauche de 4 px des lignes de bibliothèque reste. Rien ne change sur les pages sans sport.
+3. Banc : pages des sports relevées avant et après (texte identique, le changement est visuel), captures de contrôle à 390 et 1440 px de jour et de nuit ; poids de l'APK mesuré.
