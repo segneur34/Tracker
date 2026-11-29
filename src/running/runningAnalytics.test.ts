@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildCumulativeTrack } from '../core/sessionStats';
-import { SLOW_COLOR, gradientColor, speedGradientColor } from '../core/speedGradient';
+import { GRADIENT_END, SLOW_COLOR, gradientColor, speedGradientColor } from '../core/speedGradient';
 import { GRADE_ANALYSIS as G, SPORT_PROFILES } from '../core/sportProfiles';
 import type { TrackPoint } from '../core/types';
 import { computeZoneStats, gradeZonePaths, ungradedMovingS } from './runningAnalytics';
@@ -222,10 +222,11 @@ describe('dégradé de vitesse', () => {
     expect(speedGradientColor(kmh(4.5), minMs, maxMs)).not.toBe(SLOW_COLOR);
   });
 
-  it('atteint le rouge à la borne haute, 15 km/h par défaut, et pas avant', () => {
+  it('atteint le rouge à la borne haute, 15 km/h par défaut, et pas avant ni après', () => {
     const red = gradientColor(1);
     expect(speedGradientColor(kmh(15), minMs, maxMs)).toBe(red);
-    expect(speedGradientColor(kmh(20), minMs, maxMs)).toBe(red);
+    expect(speedGradientColor(kmh(20), minMs, maxMs)).not.toBe(red);
+    expect(speedGradientColor(kmh(40), minMs, maxMs)).toBe(gradientColor(GRADIENT_END));
     expect(speedGradientColor(kmh(9.4), minMs, maxMs)).not.toBe(red);
     expect(speedGradientColor(kmh(12), minMs, maxMs)).not.toBe(red);
   });
@@ -251,8 +252,10 @@ describe('gradeGradientColor', () => {
     expect(gradeGradientColor(0.2, DEFAULT_GRADE_RANGE)).toBe(gradientColor(0.8));
   });
 
-  it('sature au-delà de la borne haute et grise sous la borne basse ou sans pente', () => {
-    expect(gradeGradientColor(0.4, DEFAULT_GRADE_RANGE)).toBe(gradientColor(1));
+  it('passe au violet puis au noir au-delà de la borne haute et grise sous la borne basse ou sans pente', () => {
+    expect(gradeGradientColor(0.25, DEFAULT_GRADE_RANGE)).toBe(gradientColor(1));
+    expect(gradeGradientColor(0.3125, DEFAULT_GRADE_RANGE)).toBe(gradientColor(1.25));
+    expect(gradeGradientColor(0.4, DEFAULT_GRADE_RANGE)).toBe(gradientColor(GRADIENT_END));
     expect(gradeGradientColor(0.02, { min: 0.05, max: 0.25 })).toBe(SLOW_COLOR);
     expect(gradeGradientColor(NaN, DEFAULT_GRADE_RANGE)).toBe(SLOW_COLOR);
   });
@@ -278,6 +281,17 @@ describe('gradeGradientStops', () => {
     expect(stops.map((s) => s.offset)).toEqual([0, 0.8, 1]);
     expect(stops[2].color).toBe(SLOW_COLOR);
   });
+
+  it('la nuit, finit en blanc cassé au lieu du noir ; violet et gris inchangés', () => {
+    const rows = [0, 1, 2, 3].map((dist) => ({ dist, grade: [0.4, 0.3125, null, 0.4][dist] }));
+    const day = gradeGradientStops(rows, DEFAULT_GRADE_RANGE);
+    const night = gradeGradientStops(rows, DEFAULT_GRADE_RANGE, true);
+    expect(day[0].color).toBe(gradientColor(GRADIENT_END));
+    expect(night[0].color).toBe(gradientColor(GRADIENT_END, true));
+    expect(night[1].color).toBe(day[1].color);
+    expect(night[2].color).toBe(SLOW_COLOR);
+    expect(gradeGradientColor(0.4, DEFAULT_GRADE_RANGE, false)).toBe(gradeGradientColor(0.4, DEFAULT_GRADE_RANGE));
+  });
 });
 
 describe('gradeColorPaths', () => {
@@ -300,8 +314,10 @@ describe('gradeColorPaths', () => {
     expect(paths).toEqual([{ color: SLOW_COLOR, positions: positions.slice(0, 3) }]);
   });
 
-  it('ramène la raideur au palier le plus proche, saturé au-delà de la borne haute', () => {
-    expect(gradeStepColor(0.4, DEFAULT_GRADE_RANGE)).toBe(gradientColor(1));
+  it("ramène la raideur au palier le plus proche, jusqu'au noir au-delà de la borne haute", () => {
+    expect(gradeStepColor(0.25, DEFAULT_GRADE_RANGE)).toBe(gradientColor(1));
+    expect(gradeStepColor(0.3125, DEFAULT_GRADE_RANGE)).toBe(gradientColor(1.25));
+    expect(gradeStepColor(0.4, DEFAULT_GRADE_RANGE)).toBe(gradientColor(GRADIENT_END));
     expect(gradeStepColor(0.1, DEFAULT_GRADE_RANGE, 4)).toBe(gradientColor(0.5));
   });
 

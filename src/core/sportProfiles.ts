@@ -903,7 +903,7 @@ export const UNCLASSIFIED_PROFILE: Pick<SportProfile, 'elevation' | 'maxSpeedWin
 /** Réglages communs aux supports à voile, surchargés au cas par cas. */
 const SAILING_DEFAULTS = {
   ...COMMON_DEFAULTS,
-  // Gris sous 8 nœuds, rouge franc à partir de 28 ; en voile, la suggestion tirée de l'allure prime.
+  // Gris sous 8 nœuds, rouge à 28, puis violet et noir au-dessus (noir dès 38) ; en voile, la suggestion tirée de l'allure prime.
   speedRange: { minMs: knotsToMs(8), maxMs: knotsToMs(28) },
   speedRangeFollowsPace: true,
   speedUnit: 'kn' as SpeedUnit,

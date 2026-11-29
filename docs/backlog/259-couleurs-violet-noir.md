@@ -28,3 +28,14 @@ Le haut de l'échelle (montées raides, vitesses de pointe) se confond aujourd'h
 - Nuit : le noir se perd sur la carte sombre et sur le fond des graphes en mode sombre ; proposer un violet très sombre ou un blanc cassé à sa place la nuit, sur planche.
 - Le violet sert déjà à la surbrillance d'une zone de pente (« Voir », `components/highlightColors.ts`, DECISIONS §2) : choisir une autre surbrillance ou un violet nettement distinct.
 - Légende compacte sur la carte et vignettes : à relever au banc ; les couleurs changent dans les relevés, c'est voulu.
+
+## Q78 tranchée (29/11 au soir) : blanc cassé la nuit, sur les graphes seulement
+
+Réponse de l'utilisateur : la nuit (thème sombre appliqué, mode économe compris), sur les **graphes** seulement, le bout du dégradé est un blanc cassé au lieu du noir ; violet inchangé, dégradé toujours continu (violet → blanc cassé, qui passe par le lavande). Le noir reste partout ailleurs : carte (trace, trace colorée par la pente, légende posée sur la carte, qui reste claire), vignettes, graphes de jour, image de partage.
+
+Complément à coder sur ce qui est déjà sur main (non commité) :
+- `core/speedGradient.ts` : une couleur blanc cassé (par exemple `[236, 233, 226]`), un paramètre `night = false` à `gradientColor` et à `gradientAboveCss` (paliers de nuit : le dernier palier en blanc cassé au lieu du noir). Rien ne change sans le paramètre.
+- `land/grade.ts` : `night = false` passé par `gradeGradientColor` et `gradeGradientStops` ; `gradeStepColor` et `gradeColorPaths` (carte) inchangés.
+- Appelants des graphes : `LandModule` (`gradeStopsAt`, les deux `gradeGradientStops` des graphes), `routeProfileChart` (planification, altitude suivie pendant l'enregistrement) et `planning/route.ts` s'il calcule les arrêts ; la nuit se lit par `useAppliedTheme().theme === 'dark'` (`hooks/useTheme.ts`), dans les composants et hooks seulement, jamais dans les calculs (paramètre). Vérifier dans `theme/theme.ts` si le mode économe implique le thème sombre.
+- `GradeLegendRow` (légende au-dessus des graphes d'altitude, Analyse et Planifier) : petite barre du prolongement en version nuit la nuit. `GradeGradientLegend` et `SpeedGradientLegend` (sur la carte) inchangés.
+- Tests : couleur de nuit au bout du dégradé, violet identique jour et nuit, rien de changé sans le paramètre.

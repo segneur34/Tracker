@@ -884,5 +884,5 @@ export type { GradeRange };
  * commune du profil, qui n'a pas à lire la terre (règle 13). `rows` : lignes du
  * graphe, `dist` dans l'unité affichée.
  */
-export const profileGradeStops = (rows: { dist: number; grade: number | null }[], range: GradeRange): GradientStop[] =>
-  gradeGradientStops(rows, range);
+export const profileGradeStops = (rows: { dist: number; grade: number | null }[], range: GradeRange, night = false): GradientStop[] =>
+  gradeGradientStops(rows, range, night);

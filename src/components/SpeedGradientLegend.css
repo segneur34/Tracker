@@ -26,3 +26,8 @@
   height: 8px;
   border-radius: 2px;
 }
+
+/* Prolongement au-dessus de la borne haute, du rouge au noir par le violet. */
+.speed-legend__bar--above {
+  width: 20px;
+}
