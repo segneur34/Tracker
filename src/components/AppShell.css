@@ -300,34 +300,117 @@
   text-decoration: none;
 }
 
+/* Deux groupes, chacun dans une pilule claire : « Sport » et les familles, puis Statistiques et Réglages ; icônes des
+   familles à leur couleur, l'onglet actif en pastille blanche (variante A de la planche du lot 260). */
 .shell-toplinks {
+  --pill-bg: var(--bg);
+  --pill-active: var(--surface);
   display: flex;
-  gap: var(--space-1);
+  align-items: center;
+  gap: var(--space-5);
   flex: 1;
 }
 
+:root[data-theme='dark'] .shell-toplinks {
+  --pill-bg: var(--surface-sunken);
+  --pill-active: var(--surface-hover);
+}
+
+.shell-topgroup {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--pill-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+}
+
 .shell-toplink {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  min-height: 36px;
+  gap: 6px;
+  min-height: 32px;
   padding: 0 var(--space-3);
   border-radius: var(--radius-pill);
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: var(--text-m);
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
 }
 
+.shell-toplink svg {
+  flex-shrink: 0;
+}
+
+.shell-toplink--family svg {
+  color: var(--tab-color);
+}
+
 @media (hover: hover) {
   .shell-toplink:hover {
-    background: var(--surface-hover);
+    background: color-mix(in srgb, var(--pill-active) 60%, transparent);
   }
 }
 
 .shell-toplink.active {
   color: var(--tab-color, var(--ink));
-  background: var(--surface-sunken);
+  background: var(--pill-active);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--shadow-color) 18%, transparent);
+}
+
+:root[data-theme='dark'] .shell-toplink.active {
+  color: var(--ink);
+}
+
+/* Nom d'une famille en icône seule, dessiné sous l'icône au survol et au clavier. */
+.shell-toplink--family::after {
+  content: attr(data-label) / '';
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  z-index: 1;
+  padding: 4px 9px;
+  border-radius: var(--radius-s);
+  background: var(--ink);
+  color: var(--surface);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateX(-50%);
+  pointer-events: none;
+  transition: opacity 0.12s;
+}
+
+/* Sous 1440 px, les familles passent en icône seule (le nom reste lu par le lecteur d'écran). */
+@media (max-width: 1439.98px) {
+  .shell-toplink--family {
+    justify-content: center;
+    width: 38px;
+    padding: 0;
+  }
+
+  .shell-toplink--family svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .shell-toplink--family .shell-toplink__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .shell-toplink--family:hover::after,
+  .shell-toplink--family:focus-visible::after {
+    opacity: 1;
+  }
 }
 
 /* Itinéraires et Enregistrer, côte à côte à droite de la barre du haut. */
@@ -346,12 +429,23 @@
   }
 
   .shell-toplinks {
+    gap: var(--space-2);
+  }
+
+  .shell-topgroup {
     gap: 0;
+    padding: 2px;
   }
 
   .shell-toplink {
-    padding: 0 var(--space-2);
+    gap: 4px;
+    padding: 0 6px;
     font-size: var(--text-s);
+  }
+
+  .shell-toplink--family {
+    width: 34px;
+    padding: 0;
   }
 
   .shell-topplan,

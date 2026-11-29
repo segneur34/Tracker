@@ -157,14 +157,17 @@ const tabLink = (d: Destination) => (
   </NavLink>
 );
 
-const topLink = (d: Destination) => (
+/** Une famille passe en icône seule quand la place manque (`AppShell.css`) : `data-label` dessine alors son nom au survol. */
+const topLink = (d: Destination, family = false) => (
   <NavLink
     key={d.to}
     to={d.to}
     end={EXACT.has(d.to)}
-    className="shell-toplink"
+    className={`shell-toplink${family ? ' shell-toplink--family' : ''}`}
+    data-label={d.label}
     style={{ '--tab-color': d.accent } as React.CSSProperties}>
-    {d.label}
+    <d.Icon size={18} />
+    <span className="shell-toplink__label">{d.label}</span>
   </NavLink>
 );
 
@@ -218,10 +221,14 @@ function AppShell() {
       <header className="shell-topbar">
         <Link to={PROFILE_PATH} className="shell-brand">Tracker</Link>
         <nav aria-label="Navigation principale" className="shell-toplinks">
-          {topLink(HOME)}
-          {families.map((f) => topLink(FAMILY_TABS[f]))}
-          {topLink(STATISTIQUES)}
-          {topLink(SETTINGS)}
+          <div className="shell-topgroup">
+            {topLink(HOME)}
+            {families.map((f) => topLink(FAMILY_TABS[f], true))}
+          </div>
+          <div className="shell-topgroup">
+            {topLink(STATISTIQUES)}
+            {topLink(SETTINGS)}
+          </div>
         </nav>
         <div className="shell-topactions">
           <NavLink to={PLAN_PATH} className="shell-topplan">

@@ -168,20 +168,34 @@ check("changer de page referme l'aide", (await evaluate('location.pathname')) ==
 const topLinks = () => evaluate(`[...document.querySelectorAll('.shell-toplinks a')].map((a) => a.textContent.trim())`);
 check('ordinateur : « Sport » en premier lien, plus de « Profil » en haut', (await topLinks())[0] === 'Sport' && !(await topLinks()).includes('Profil'), (await topLinks()).join(', '));
 check('ordinateur : le logo mène au Profil, à la racine', (await evaluate(`document.querySelector('.shell-brand')?.getAttribute('href')`)) === '/');
-for (const width of [1400, 1000, 800]) {
+for (const width of [1600, 1400, 1000, 800]) {
   await send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
   await wait(600);
   const bar = await evaluate(`(() => {
-    // Une ligne : chaque lien garde la hauteur d'une seule ligne de texte ; rien ne sort de l'écran.
+    // Une ligne : chaque lien garde la hauteur d'une seule ligne de texte ; rien ne sort de l'écran. Un nom caché exprès
+    // (famille en icône seule sous 1440 px, lot 260) n'est pas coupé : son infobulle, invisible, déborde du lien.
     const links = [...document.querySelectorAll('.shell-toplinks a')];
     const heights = links.map((a) => a.getBoundingClientRect().height);
-    const all = [...links, ...document.querySelectorAll('.shell-topplan, .shell-toprecord')];
-    const cut = all.filter((a) => a.scrollWidth > a.clientWidth + 1 || a.getBoundingClientRect().right > document.documentElement.clientWidth).map((a) => a.textContent.trim());
-    return { spread: Math.max(...heights) - Math.min(...heights), cut, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+    const right = document.documentElement.clientWidth;
+    const hidden = (a) => { const l = a.querySelector('.shell-toplink__label'); return Boolean(l) && getComputedStyle(l).clipPath !== 'none'; };
+    const cutLink = (a) => {
+      const r = a.getBoundingClientRect();
+      if (r.right > right) return true;
+      const l = a.querySelector('.shell-toplink__label');
+      if (!l) return a.scrollWidth > a.clientWidth + 1;
+      if (hidden(a)) return false;
+      const lr = l.getBoundingClientRect();
+      return lr.right > r.right + 1 || lr.left < r.left - 1;
+    };
+    const buttons = [...document.querySelectorAll('.shell-topplan, .shell-toprecord')];
+    const cut = [...links.filter(cutLink), ...buttons.filter((a) => a.scrollWidth > a.clientWidth + 1 || a.getBoundingClientRect().right > right)].map((a) => a.textContent.trim());
+    return { spread: Math.max(...heights) - Math.min(...heights), cut, overflow: document.documentElement.scrollWidth - right, iconOnly: links.filter(hidden).map((a) => a.textContent.trim()) };
   })()`);
   // 800 px : relevé seulement ; la barre n'y tient pas encore (Sport, familles, Statistiques, Réglages et deux boutons).
   if (width < 1000) console.log(`${width} px, pour information :`, JSON.stringify(bar));
   else check(`${width} px : liens de la barre du haut sur une ligne, aucun coupé`, bar.spread <= 1 && bar.cut.length === 0 && bar.overflow === 0, JSON.stringify(bar));
+  // Familles en icône seule sous 1440 px, toutes nommées au-dessus (lot 260).
+  if (width >= 1000) check(`${width} px : ${width < 1440 ? 'familles en icône seule' : 'tous les noms affichés'}`, width < 1440 ? bar.iconOnly.length === 5 : bar.iconOnly.length === 0, bar.iconOnly.join(', '));
   await shoot(`aides-barre-${width}`);
 }
 await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
