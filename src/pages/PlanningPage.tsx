@@ -107,7 +107,8 @@ import { jsonStore } from '../platform/storage';
  * ordinateur, depuis la barre du haut ; `?itineraire=<base>` ouvre un
  * itinéraire rangé (listes de l'accueil et des bibliothèques).
  *
- * Le crayon, sur la carte, verrouille l'itinéraire : verrouillé, la carte ne fait
+ * Le crayon, sur la carte, verrouille l'itinéraire ; son icône dit l'état (barré :
+ * verrouillé). Verrouillé, la carte ne fait
  * que se déplacer et se zoomer (ni point posé, ni point déplacé ou touché, ni
  * tronçon touché) ; le reste de la page, listes de points, « Précédent », boucle,
  * recherche, reste actif. Un nouvel itinéraire part modifiable, un itinéraire
@@ -1033,8 +1034,9 @@ function PlanningPage() {
               </Button>
               <Button size="s" onClick={toggleLock}
                 aria-label={locked ? "Modifier l'itinéraire" : "Verrouiller l'itinéraire"}
-                title={locked ? "Modifier l'itinéraire" : "Verrouiller l'itinéraire : la carte ne pose plus de point"}>
-                {locked ? <IconPencil size={16} /> : <IconPencilOff size={16} />}
+                title={locked ? "Itinéraire verrouillé : toucher pour le modifier" : "Itinéraire modifiable : toucher pour le verrouiller, la carte ne posera plus de point"}>
+                {/* L'icône dit l'état (crayon barré : verrouillé), pas le geste (n° 266, 29/11). */}
+                {locked ? <IconPencilOff size={16} /> : <IconPencil size={16} />}
               </Button>
             </div>
 
