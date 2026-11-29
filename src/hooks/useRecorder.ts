@@ -274,8 +274,12 @@ export interface RecorderState {
   measuringMotion: boolean;
   /** Ce que la capture en cours mesure, `null` sans capture. */
   motionSetup: MotionSetup | null;
-  /** Ceinture cardio de l'enregistrement : état de la connexion et dernière fréquence ; `null` sans ceinture. */
-  heartRate: { state: BeltState; bpm: number | null } | null;
+  /**
+   * Ceinture cardio de l'enregistrement : état de la connexion, dernière fréquence, et `measured`, vrai dès qu'une
+   * mesure lisible est venue depuis que l'enregistrement la tient (lot 271 : jointe sans jamais mesurer, la page propose
+   * de cesser de la chercher, la veille de la FC n'étant armée qu'à la première mesure) ; `null` sans ceinture.
+   */
+  heartRate: { state: BeltState; bpm: number | null; measured: boolean } | null;
   /** Repères du bouton « Note » de l'enregistrement en cours, pour la carte du direct ; vide au repos. */
   marks: SessionMark[];
   stats: RecordingStats;
@@ -1477,7 +1481,7 @@ const resumeSilently = async (text: string, read: ParsedJournal, activity: Activ
     if (!withoutBelt) {
       const release = await adoptBelt(RECORDING_BELT_HOLDER).catch(() => null);
       if (release) {
-        wireBelt(release, beltMaxAgeS);
+        wireBelt(release, beltMaxAgeS, true);
         beltRewired = true;
       } else if (!withPositions) {
         const belt = savedBelt();
@@ -1802,24 +1806,32 @@ export const retryRecordingBelt = async (): Promise<void> => {
   if (beltAttempt === mine) setState({ beltRetrying: false });
 };
 
-/** Suit dans l'état les mesures d'une ceinture tenue ; `release` la rend. */
-const wireBelt = (release: () => void, maxAgeS: number): void => {
+/**
+ * Suit dans l'état les mesures d'une ceinture tenue ; `release` la rend. `adopted` : ceinture reprise telle quelle
+ * après une page perdue (`adoptBelt`) ; encore connectée, elle compte comme mesurée, sa dernière mesure ayant été
+ * perdue avec la page (pas d'« Arrêter de chercher » le temps de la suivante).
+ */
+const wireBelt = (release: () => void, maxAgeS: number, adopted = false): void => {
   heartRateMaxAgeS = maxAgeS;
   beltWatch = START_GPS_WATCH;
   beltWatchOn = true;
   offBeltLost ??= onBeltLost(onBeltWatchExpired);
-  setState({ heartRate: { state: beltState(), bpm: null } });
+  // Une ceinture qui mesurait déjà sous un autre nom (avant le départ) compte comme mesurée : pas d'« Arrêter de
+  // chercher » le temps de sa mesure suivante.
+  const measuredBefore = beltState() === 'connected' && (adopted || heartRateAt(latestHeartRate(), Date.now(), maxAgeS) !== undefined);
+  setState({ heartRate: { state: beltState(), bpm: null, measured: measuredBefore } });
   const offSample = subscribeHeartRate((sample) => {
     receiveHeartSample(sample);
     const bpm = readableBpm(sample);
     // Une ceinture décollée qui émet encore ne mesure plus : seule une mesure lisible repousse le minuteur.
     if (beltWatchOn && bpm !== null && currentProfile) applyBeltWatch(gpsWatchOnFix(beltWatch, Date.now(), beltWatchSettings(currentProfile)));
-    if (state.heartRate && (state.heartRate.bpm !== bpm || state.heartRate.state !== beltState())) {
-      setState({ heartRate: { state: beltState(), bpm } });
+    const measured = state.heartRate !== null && (state.heartRate.measured || bpm !== null);
+    if (state.heartRate && (state.heartRate.bpm !== bpm || state.heartRate.state !== beltState() || state.heartRate.measured !== measured)) {
+      setState({ heartRate: { state: beltState(), bpm, measured } });
     }
   });
   const offState = subscribeBeltState((beltNow) => {
-    if (state.heartRate) setState({ heartRate: { state: beltNow, bpm: beltNow === 'connected' ? state.heartRate.bpm : null } });
+    if (state.heartRate) setState({ heartRate: { ...state.heartRate, state: beltNow, bpm: beltNow === 'connected' ? state.heartRate.bpm : null } });
   });
   dropBelt = () => {
     offSample();

@@ -4,6 +4,7 @@ import type { LocationFix, LocationSource, LocationWatchOptions } from '../platf
 import type { MotionCapture } from '../platform/motion';
 import { recordingDurationMs } from '../recording/session';
 import { journalFixLine, parseJournal } from '../recording/journal';
+import { beltRetryOffer } from '../recording/recordingRetry';
 
 /**
  * Journal en mémoire ; chaque écriture complète (l'en-tête) est relevée. `unreadable` : présent mais
@@ -1603,6 +1604,48 @@ describe('boutons de secours de la ceinture (lot 232)', () => {
     await recorder.retryRecordingBelt();
     await settle();
     expect(beltLines()).toEqual(['retry', 'found', 'retry', 'missed', 'retry', 'failed']);
+  });
+
+  describe('ceinture éteinte au départ, activité à positions (lot 271, essai 184)', () => {
+    /** Boutons que la page pose, lus sur l'état de l'enregistreur comme `BeltRescue`. */
+    const offer = () => {
+      const s = recorder.getRecorderState();
+      const active = s.status === 'recording' || s.status === 'paused';
+      return beltRetryOffer({ active, withPositions: true, heartRate: s.heartRate, beltLost: s.beltLost, beltAside: s.beltAside });
+    };
+    const RETRY_AND_STOP = { retry: true, stop: true, retake: false };
+
+    it.each(['connecting', 'searching', 'lost', 'off'] as const)('tenue sans être jointe (%s) : « Réessayer » et « Arrêter de chercher », puis « Reprendre la ceinture »', async (state) => {
+      belt.state = state;
+      await recorder.startRecording(activity, fakeSource(), { heartRate: BELT });
+      expect(recorder.getRecorderState().heartRate).toEqual({ state, bpm: null, measured: false });
+      expect(offer()).toEqual(RETRY_AND_STOP);
+      recorder.stopRecordingBeltSearch();
+      expect(offer()).toEqual({ retry: false, stop: false, retake: true });
+    });
+
+    it("jointe sans jamais mesurer (trames sans contact) : la veille de la FC ne s'arme pas, « Arrêter de chercher » reste proposé", async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(T0);
+      belt.state = 'connected';
+      const source = fakeSource();
+      await recorder.startRecording(activity, source, { heartRate: BELT });
+      source.emit(0);
+      for (let s = 0; s <= 300; s += 1) belt.emit(T0 + s * 1000, 0, false);
+      vi.setSystemTime(T0 + 300_000);
+      beltWatch.expire?.();
+      const state = recorder.getRecorderState();
+      // Avant le lot 271 : aucun bouton, ni alerte, tant que la ceinture ne mesure pas.
+      expect(state.beltLost).toBe(false);
+      expect(state.heartRate).toEqual({ state: 'connected', bpm: null, measured: false });
+      expect(offer()).toEqual({ retry: false, stop: true, retake: false });
+      // Première mesure lisible : plus rien à proposer, même si le contact se perd ensuite (la veille prend le relais).
+      belt.emit(T0 + 301_000, 120);
+      expect(offer()).toEqual({ retry: false, stop: false, retake: false });
+      belt.emit(T0 + 302_000, 0, false);
+      expect(recorder.getRecorderState().heartRate?.measured).toBe(true);
+      expect(offer()).toEqual({ retry: false, stop: false, retake: false });
+    });
   });
 
   it('hors enregistrement, rien : ni essai, ni reprise, ni ligne au journal', async () => {

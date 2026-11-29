@@ -7,7 +7,7 @@ import type { BeltState } from '../platform/heartRate';
 const input = (patch: Partial<BeltRetryInput>): BeltRetryInput => ({
   active: true,
   withPositions: true,
-  heartRate: { state: 'connected' },
+  heartRate: { state: 'connected', measured: true },
   beltLost: false,
   beltAside: null,
   ...patch,
@@ -24,7 +24,7 @@ describe('boutons de la ceinture pendant l’enregistrement', () => {
   });
 
   it.each<BeltState>(['connecting', 'searching', 'lost', 'off'])('ceinture tenue pas jointe (%s) : réessayer et arrêter de chercher', (state) => {
-    expect(beltRetryOffer(input({ heartRate: { state } }))).toEqual(RETRY_AND_STOP);
+    expect(beltRetryOffer(input({ heartRate: { state, measured: false } }))).toEqual(RETRY_AND_STOP);
   });
 
   it('jointe sans mesure, alerte de FC perdue : arrêter de chercher seulement, aussi sous l’alerte rouge', () => {
@@ -32,8 +32,17 @@ describe('boutons de la ceinture pendant l’enregistrement', () => {
     expect(beltRetryUnderAlert(input({ beltLost: true }))).toBe(true);
   });
 
+  it('jointe sans aucune mesure lisible depuis le départ (lot 271) : arrêter de chercher seulement, sous la tuile', () => {
+    // Liaison établie, trames sans contact ou à 0 bpm : ni recherche à devancer, ni veille de la FC armée, ni alerte.
+    const silent = input({ heartRate: { state: 'connected', measured: false } });
+    expect(beltRetryOffer(silent)).toEqual(STOP_ONLY);
+    expect(beltRetryUnderAlert(silent)).toBe(false);
+    // Muscu inchangée : rien sans position pour une ceinture jointe.
+    expect(beltRetryOffer({ ...silent, withPositions: false })).toEqual(NONE);
+  });
+
   it('appareil sans fréquence cardiaque : arrêter de chercher seulement', () => {
-    expect(beltRetryOffer(input({ heartRate: { state: 'unsupported' } }))).toEqual(STOP_ONLY);
+    expect(beltRetryOffer(input({ heartRate: { state: 'unsupported', measured: false } }))).toEqual(STOP_ONLY);
   });
 
   it('injoignable au départ : réessayer et arrêter de chercher, aussi sous l’alerte rouge', () => {
@@ -54,15 +63,15 @@ describe('boutons de la ceinture pendant l’enregistrement', () => {
   });
 
   it('sans position (muscu, FC de nuit) : « Réessayer » seulement, ceinture pas jointe ; jamais d’abandon', () => {
-    expect(beltRetryOffer(input({ withPositions: false, heartRate: { state: 'searching' } }))).toEqual(RETRY_ONLY);
-    expect(beltRetryOffer(input({ withPositions: false, heartRate: { state: 'lost' } }))).toEqual(RETRY_ONLY);
+    expect(beltRetryOffer(input({ withPositions: false, heartRate: { state: 'searching', measured: false } }))).toEqual(RETRY_ONLY);
+    expect(beltRetryOffer(input({ withPositions: false, heartRate: { state: 'lost', measured: true } }))).toEqual(RETRY_ONLY);
     expect(beltRetryOffer(input({ withPositions: false, beltLost: true }))).toEqual(NONE);
     expect(beltRetryUnderAlert(input({ withPositions: false, beltLost: true }))).toBe(false);
     expect(beltRetryOffer(input({ withPositions: false, heartRate: null }))).toEqual(NONE);
   });
 
   it('hors enregistrement (démarrage, arrêt, repos) : rien, même ceinture perdue ou laissée', () => {
-    for (const patch of [{ heartRate: { state: 'lost' as const } }, { beltAside: 'failed' as const }, { beltAside: 'stopped' as const }, { beltLost: true }]) {
+    for (const patch of [{ heartRate: { state: 'lost' as const, measured: true } }, { beltAside: 'failed' as const }, { beltAside: 'stopped' as const }, { beltLost: true }]) {
       expect(beltRetryOffer(input({ ...patch, active: false }))).toEqual(NONE);
       expect(beltRetryUnderAlert(input({ ...patch, active: false }))).toBe(false);
     }

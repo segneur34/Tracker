@@ -20,8 +20,11 @@ export interface BeltRetryInput {
    * elle ; seul « Réessayer » est proposé.
    */
   withPositions: boolean;
-  /** Ceinture tenue par l'enregistrement : état de la connexion ; `null` sans ceinture tenue. */
-  heartRate: { state: BeltState } | null;
+  /**
+   * Ceinture tenue par l'enregistrement : état de la connexion, et `measured`, vrai dès qu'une mesure lisible est
+   * venue depuis qu'il la tient ; `null` sans ceinture tenue.
+   */
+  heartRate: { state: BeltState; measured: boolean } | null;
   /** Alerte de FC perdue en cours. */
   beltLost: boolean;
   beltAside: BeltAside;
@@ -42,8 +45,9 @@ const NONE: BeltRetryOffer = { retry: false, stop: false, retake: false };
 const UNJOINED: readonly BeltState[] = ['connecting', 'searching', 'lost', 'off'];
 
 /**
- * Boutons de la ceinture pendant l'enregistrement. Jointe sans mesure (alerte de FC perdue, ceinture décollée) :
- * seulement l'abandon, une liaison établie n'ayant rien à relancer. Appareil sans fréquence cardiaque : l'abandon
+ * Boutons de la ceinture pendant l'enregistrement. Jointe sans mesure (alerte de FC perdue, ceinture décollée, ou
+ * aucune mesure lisible depuis le départ, que la veille de la FC ne voit pas : lot 271) : seulement l'abandon, une
+ * liaison établie n'ayant rien à relancer. Appareil sans fréquence cardiaque : l'abandon
  * aussi. Laissée de côté : la reprendre, ou, injoignable, réessayer ou retirer le message. Sans position, ni abandon
  * ni reprise : « Réessayer » seulement, ceinture pas jointe.
  */
@@ -57,7 +61,7 @@ export const beltRetryOffer = (input: BeltRetryInput): BeltRetryOffer => {
   if (input.heartRate === null) return NONE;
   const { state } = input.heartRate;
   if (UNJOINED.includes(state)) return { retry: true, stop: true, retake: false };
-  if (state === 'unsupported' || input.beltLost) return { retry: false, stop: true, retake: false };
+  if (state === 'unsupported' || input.beltLost || !input.heartRate.measured) return { retry: false, stop: true, retake: false };
   return NONE;
 };
 
