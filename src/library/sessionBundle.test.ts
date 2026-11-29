@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { escapeXmlText } from '../core/xml';
 import { RECORD_VERSION, completeRecord, parseRecordWithRaw, serializeRecord, type SessionRecord } from './record';
-import { bundleSessionGpx, unbundleSessionGpx } from './sessionBundle';
+import { bundleSessionGpx, elementsOf, unbundleSessionGpx } from './sessionBundle';
 import { familyRecords, sessionRecord } from '../test/record.fixture';
 
 const START_MS = Date.UTC(2026, 9, 10, 7, 0, 0);
@@ -222,5 +222,56 @@ describe('completeRecord', () => {
   it('rend la même fiche si rien ne manque', () => {
     const existing = record({ intervals: INTERVALS });
     expect(completeRecord(existing, record({ intervals: [] })).record).toBe(existing);
+  });
+});
+
+describe('paquet fabriqué pour occuper le lecteur (repris de Gtracker, lot 239)', () => {
+  const NS = 'https://github.com/segneur34/Tracker/session';
+  const CLOSE = '</tracker:session></extensions>';
+  /** GPX dont le bloc porte `junk` ; `fiche` : un vrai paquet, `junk` glissé avant la fin de son bloc. */
+  const trapped = (junk: string, fiche = false): string =>
+    fiche
+      ? bundleSessionGpx(GPX, record(), null).replace(CLOSE, `${junk}${CLOSE}`)
+      : GPX.replace('</gpx>', `<extensions><tracker:session xmlns:tracker="${NS}" version="1">${junk}${CLOSE}</gpx>`);
+  const timed = (text: string) => {
+    const start = performance.now();
+    const back = unbundleSessionGpx(text);
+    return { back, ms: performance.now() - start };
+  };
+
+  it('elementsOf rend ce que rendait l’expression paresseuse en recherche globale', () => {
+    const bodies = [
+      '<tracker:edit at="1" length="2">a</tracker:edit><tracker:edit at="5" length="0"></tracker:edit>',
+      '<tracker:edit at="1" length="2">a<tracker:edit at="3" length="4">b</tracker:edit>c</tracker:edit>',
+      '<tracker:edit at="1" length="2">a</tracker:edit><tracker:edit at="9" length="9">sans fin',
+      'rien<tracker:record>{}</tracker:record><tracker:record>x</tracker:record>',
+      '<tracker:edit at="x" length="2">a</tracker:edit>',
+    ];
+    const lazy = (body: string, re: RegExp) => [...body.matchAll(re)].map((m) => m.slice(1));
+    for (const body of bodies) {
+      expect(elementsOf(body, 'tracker', 'edit', ' at="(\\d+)" length="(\\d+)"'))
+        .toEqual(lazy(body, /<tracker:edit at="(\d+)" length="(\d+)">([\s\S]*?)<\/tracker:edit>/g));
+      expect(elementsOf(body, 'tracker', 'record')).toEqual(lazy(body, /<tracker:record>([\s\S]*?)<\/tracker:record>/g));
+    }
+  });
+
+  it('10 000 fiches ouvertes sans fermeture : lu vite, sans fiche', () => {
+    const { back, ms } = timed(trapped('<tracker:record>'.repeat(10_000)));
+    expect(ms).toBeLessThan(2000);
+    expect(back.gpx).toBe(GPX);
+    expect(back.record).toBeNull();
+  });
+
+  it('100 000 retouches ouvertes sans fermeture, derrière une vraie fiche : lu en moins de 2 s, GPX rendu', () => {
+    const { back, ms } = timed(trapped('<tracker:edit at="1" length="1">'.repeat(100_000), true));
+    expect(ms).toBeLessThan(2000);
+    expect(back.gpx).toBe(GPX);
+    expect(back.record).not.toBeNull();
+  });
+
+  it('100 000 retouches fermées, toutes au début : défaites en un passage, puis le GPX gardé tel quel', () => {
+    const { back, ms } = timed(trapped('<tracker:edit at="0" length="0">x</tracker:edit>'.repeat(100_000), true));
+    expect(ms).toBeLessThan(2000);
+    expect(back.gpx).toBe(GPX);
   });
 });

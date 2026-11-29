@@ -13,6 +13,8 @@
  * qu'un refus. Seul un fichier qui n'est pas un FIT lève une erreur.
  */
 
+import { isTrackPosition } from './geo';
+
 /** Type de fichier d'une activité (`file` du profil FIT). */
 export const FIT_FILE_ACTIVITY = 4;
 
@@ -44,6 +46,24 @@ export interface ParsedFit {
   timerEvents: FitTimerEvent[];
   /** Fichier coupé, ou abîmé au point qu'on ne peut lire la suite : ce qui précède est rendu. */
   truncated: boolean;
+  /** Plus de points que le plafond de lecture (`maxRecords`) : la lecture s'est arrêtée là, le fichier est à refuser. */
+  tooManyRecords: boolean;
+}
+
+/**
+ * Plafond de points (messages `record` datés) lus dans un FIT (repris de Gtracker, lot 239). Un FIT écrit ses points
+ * en quelques octets et en produit dix fois plus en GPX : sans borne, un fichier fabriqué exprès de quelques
+ * mégaoctets épuise la mémoire du téléphone. 4 h à 5 points par seconde font 72 000 points, 24 h à 1 point par
+ * seconde 86 400 ; ce plafond garde le GPX produit sous les 30 Mo d'une session de la mémoire. Gtracker en garde
+ * 120 000, mais n'écrit pas la cadence : avec elle, chaque champ à sa plus longue écriture, 120 000 points font 34 Mo
+ * (`fitToGpx.test.ts`).
+ */
+export const MAX_FIT_RECORDS = 100_000;
+
+/** Options de `parseFit`. */
+export interface ParseFitOptions {
+  /** Plafond de points lus, `MAX_FIT_RECORDS` par défaut. */
+  maxRecords?: number;
 }
 
 const HEADER_SIZES = new Set([12, 14]);
@@ -280,8 +300,30 @@ const readRecord = (timeMs: number, read: FieldReader): FitRecord => {
   return record;
 };
 
-/** Lit un FIT ; lève une erreur en clair si ce n'en est pas un (vide, signature fausse). */
-export const parseFit = (bytes: Uint8Array): ParsedFit => {
+/**
+ * Règle des positions écartées (lot 239, réponse de l'utilisateur du 29/11 ; la même que `positionFilter` du lecteur
+ * GPX) : la position exactement (0, 0), celle d'un enregistreur qui n'a pas encore capté les satellites, est retirée
+ * des points (gardés, sans position) quand le fichier porte aussi de vraies positions ; un fichier sans aucune
+ * position valable (tapis de course, salle) est rendu comme avant. Les positions hors du globe sont déjà écartées
+ * point par point (`readRecord`). Seul endroit où se décide ce cas pour un FIT.
+ */
+const dropNullIsland = (records: FitRecord[]): void => {
+  const hasTrackPosition = records.some((r) => r.lat !== undefined && r.lon !== undefined && isTrackPosition(r.lat, r.lon));
+  if (!hasTrackPosition) return;
+  for (const r of records) {
+    if (r.lat === 0 && r.lon === 0) {
+      delete r.lat;
+      delete r.lon;
+    }
+  }
+};
+
+/**
+ * Lit un FIT ; lève une erreur en clair si ce n'en est pas un (vide, signature fausse). Au-delà de `maxRecords`
+ * points, la lecture s'arrête et `tooManyRecords` est levé.
+ */
+export const parseFit = (bytes: Uint8Array, { maxRecords = MAX_FIT_RECORDS }: ParseFitOptions = {}): ParsedFit => {
+  let tooManyRecords = false;
   let fileType: number | null = null;
   let fileTypeSeen = false;
   const sessionSports: number[] = [];
@@ -293,7 +335,12 @@ export const parseFit = (bytes: Uint8Array): ParsedFit => {
     switch (global) {
       case MESG_RECORD: {
         const timeMs = timeOf(timestampS);
-        if (timeMs !== null) records.push(readRecord(timeMs, read));
+        if (timeMs === null) break;
+        if (records.length >= maxRecords) {
+          tooManyRecords = true;
+          return true;
+        }
+        records.push(readRecord(timeMs, read));
         break;
       }
       case MESG_EVENT: {
@@ -325,7 +372,8 @@ export const parseFit = (bytes: Uint8Array): ParsedFit => {
     }
   });
 
-  return { fileType, sportCodes: sessionSports.length > 0 ? sessionSports : sportMessages, records, timerEvents, truncated };
+  dropNullIsland(records);
+  return { fileType, sportCodes: sessionSports.length > 0 ? sessionSports : sportMessages, records, timerEvents, truncated, tooManyRecords };
 };
 
 /**

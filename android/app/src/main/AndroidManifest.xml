@@ -45,10 +45,10 @@
                 <data android:mimeType="application/xml" />
             </intent-filter>
 
-            <!-- « Ouvrir avec » d'un .gpx dont le gestionnaire de fichiers donne un type inattendu (text/plain, application/gpx,
-                 type vide ou générique selon l'application) : Tracker est proposé d'après l'extension du nom. Forme connue d'Android
-                 (type générique, hôte joker, motifs de chemin), limitée au GPX ; le JSON n'est jamais proposé. Seul content:// : la
-                 réception refuse file://. Le FIT passe par ses types, plus fiables. -->
+            <!-- « Ouvrir avec » d'un .gpx ou d'un .fit dont le gestionnaire de fichiers donne une adresse portant le nom du fichier
+                 mais un type inattendu (text/plain, type vide ou générique selon l'application) : Tracker est proposé d'après
+                 l'extension du nom. Forme connue d'Android (type générique, hôte joker, motifs de chemin), limitée au GPX et au FIT
+                 (lot 239) ; le JSON n'est jamais proposé. Seul content:// : la réception refuse file://. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -57,6 +57,8 @@
                 <data android:mimeType="*/*" />
                 <data android:pathPattern=".*\\.gpx" />
                 <data android:pathPattern=".*\\.GPX" />
+                <data android:pathPattern=".*\\.fit" />
+                <data android:pathPattern=".*\\.FIT" />
             </intent-filter>
 
             <!-- « Partager vers Tracker » : le fichier est dans EXTRA_STREAM, l'intention n'a pas d'adresse. Déclarer un schéma ici
@@ -65,6 +67,7 @@
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/gpx+xml" />
+                <data android:mimeType="application/gpx" />
                 <data android:mimeType="application/vnd.ant.fit" />
                 <data android:mimeType="application/fit" />
                 <data android:mimeType="application/octet-stream" />

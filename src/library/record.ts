@@ -149,8 +149,13 @@ export const RECORD_VERSION = 1;
  * il est fiable sort des vagues et reste dans le vol, comptée pompée : nombre
  * de vagues, temps et plus longue vague baissent sur certaines sessions. Le
  * retour au pic (page seulement) se mesure jusqu'à l'entrée dans la zone du pic.
+ * 26 (29 novembre 2026, lot 239) : un point exactement en (0, 0) ou hors du
+ * globe est écarté à la lecture d'une trace qui a aussi de vraies positions
+ * (GPX et FIT) : emprise de la carte, vignette, départ (donc lieu et nom),
+ * caps et manœuvres d'une trace qui en portait changent ; une trace sans
+ * aucune position valable (tapis, salle) est lue comme avant.
  */
-export const SUMMARY_CALC_VERSION = 25;
+export const SUMMARY_CALC_VERSION = 26;
 
 export type SessionSource = 'enregistrement' | 'import';
 

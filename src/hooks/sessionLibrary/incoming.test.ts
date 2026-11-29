@@ -29,11 +29,20 @@ let listeners: (() => void)[] = [];
 let removed: string[] = [];
 let removeRefused = false;
 let reads = 0;
+/** Témoins de lecture posés chez le téléphone, avec leur compte de lectures commencées ; ils survivent à un lancement comme la file. */
+const witnesses = new Map<string, number>();
+let markRefused = false;
+/** Gestes de la page sur la file, dans l'ordre : `mark <id> <vrai|faux>`, `read <id>`. */
+let steps: string[] = [];
+/** Compte du témoin au moment de chaque lecture. */
+let triesAtRead: number[] = [];
 
 const fakePort: IncomingFilesPort = {
-  list: async () => [...queue.entries()].map(([id, { name, refusal }]) => ({ id, name, size: 1, refusal })),
+  list: async () => [...queue.entries()].map(([id, { name, refusal }]) => ({ id, name, size: 1, refusal, tries: witnesses.get(id) ?? 0 })),
   read: async (id) => {
     reads += 1;
+    steps.push(`read ${id}`);
+    triesAtRead.push(witnesses.get(id) ?? 0);
     const content = queue.get(id)?.content ?? null;
     return typeof content === 'string' ? new TextEncoder().encode(content) : content;
   },
@@ -41,6 +50,13 @@ const fakePort: IncomingFilesPort = {
     if (removeRefused) throw new Error('retrait refusé');
     removed.push(id);
     queue.delete(id);
+    witnesses.delete(id);
+  },
+  mark: async (id, trying) => {
+    if (markRefused) throw new Error('témoin refusé');
+    steps.push(`mark ${id} ${trying}`);
+    if (trying && queue.has(id)) witnesses.set(id, (witnesses.get(id) ?? 0) + 1);
+    else witnesses.delete(id);
   },
   subscribe: (listener) => {
     listeners.push(listener);
@@ -99,6 +115,10 @@ beforeEach(() => {
   removeRefused = false;
   opened = 'ready';
   reads = 0;
+  witnesses.clear();
+  markRefused = false;
+  steps = [];
+  triesAtRead = [];
   stopTimers = trackTestTimers();
 });
 afterEach(() => {
@@ -410,6 +430,112 @@ describe('fichiers reçus d\'une autre application', () => {
     await expect(incomingFiles.list()).resolves.toEqual([]);
     await expect(incomingFiles.read('x')).resolves.toBeNull();
     await expect(incomingFiles.remove('x')).resolves.toBeUndefined();
+    await expect(incomingFiles.mark('x', true)).resolves.toBeUndefined();
     expect(() => incomingFiles.subscribe(() => undefined)).not.toThrow();
+  });
+});
+
+describe('témoin de lecture des fichiers reçus (repris de Gtracker, lot 239)', () => {
+  it('témoin de lecture posé avant de lire, à une lecture commencée, parti avec la copie', async () => {
+    const id = receive('sortie.gpx', gpxAt(2));
+    await launch();
+    expect(steps[0]).toBe(`mark ${id} true`);
+    expect(steps[1]).toBe(`read ${id}`);
+    expect(triesAtRead[0]).toBe(1);
+    expect(removed).toEqual([id]);
+    expect(witnesses.size).toBe(0);
+  });
+
+  it('Tracker arrêté une première fois pendant la lecture : relu au lancement suivant, compté, rangé, témoin retiré', async () => {
+    const id = receive('grosse-sortie.gpx', gpxAt(2));
+    witnesses.set(id, 1);
+    const { notices } = await launch();
+    expect(steps[0]).toBe(`mark ${id} true`);
+    expect(triesAtRead[0]).toBe(2);
+    expect(sessionGpx()).toHaveLength(1);
+    expect(removed).toEqual([id]);
+    expect(witnesses.size).toBe(0);
+    expect(notices()).toEqual([expect.objectContaining({ id, text: '« grosse-sortie.gpx » est rangé dans la mémoire.', trouble: false })]);
+  });
+
+  it('Tracker arrêté une seconde fois pendant la lecture : au lancement suivant, refusé et dit, copie retirée, sans rien lire', async () => {
+    const id = receive('piege.gpx', gpxAt(2));
+    // Deux lectures commencées, aucune finie : le plafond de la page.
+    witnesses.set(id, 2);
+    const { notices } = await launch();
+    expect(reads).toBe(0);
+    expect(steps).toEqual([]);
+    expect(removed).toEqual([id]);
+    expect(witnesses.size).toBe(0);
+    expect(sessionGpx()).toEqual([]);
+    expect(notices()).toEqual([{
+      id,
+      text: "« piege.gpx » n'a pas été rangé : Tracker s'est arrêté pendant sa lecture. S'il est bon, ouvrez-le de nouveau.",
+      file: null,
+      trouble: true,
+    }]);
+  });
+
+  it('copie gardée pour un autre essai (écriture refusée) : témoin retiré, rangée au lancement suivant', async () => {
+    writeRefused = true;
+    const id = receive('montre.fit', fitAt(1));
+    await launch();
+    expect(steps).toContain(`mark ${id} false`);
+    expect(witnesses.has(id)).toBe(false);
+    expect(queue.has(id)).toBe(true);
+    writeRefused = false;
+    const second = await launch();
+    expect(second.notices()[0].text).toBe('« montre.fit » est rangé dans la mémoire.');
+  });
+
+  it('itinéraire non rangé (écriture refusée) : témoin retiré, copie gardée', async () => {
+    writeRefused = true;
+    const id = receive('komoot.gpx', ROUTE_ONLY_GPX);
+    const { notices } = await launch();
+    expect(steps).toEqual([`mark ${id} true`, `read ${id}`, `mark ${id} false`]);
+    expect(witnesses.has(id)).toBe(false);
+    expect(queue.has(id)).toBe(true);
+    expect(notices()[0].text).toContain('Tracker le garde et réessaiera au prochain lancement.');
+  });
+
+  it('retrait de la copie refusé : le témoin est retiré à part, la relance dira « déjà présente »', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    removeRefused = true;
+    try {
+      const id = receive('sortie.gpx', gpxAt(2));
+      await launch();
+      expect(steps.slice(-1)).toEqual([`mark ${id} false`]);
+      expect(witnesses.has(id)).toBe(false);
+      expect(queue.has(id)).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('témoin impossible à poser : noté, le fichier est rangé quand même', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    markRefused = true;
+    try {
+      receive('sortie.gpx', gpxAt(2));
+      const { notices } = await launch();
+      expect(sessionGpx()).toHaveLength(1);
+      expect(notices()[0].text).toBe('« sortie.gpx » est rangé dans la mémoire.');
+      expect(warn).toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('compte du greffon : un nombre fini, arrondi vers le bas ; absent ou mal formé, 0', async () => {
+    const { triesOf } = await import('../../platform/incomingFile');
+    const { MAX_INCOMING_TRIES } = await import('./incoming');
+    expect(MAX_INCOMING_TRIES).toBe(2);
+    expect(triesOf(0)).toBe(0);
+    expect(triesOf(3)).toBe(3);
+    expect(triesOf(1.7)).toBe(1);
+    expect(triesOf(-2)).toBe(0);
+    expect(triesOf(undefined)).toBe(0);
+    expect(triesOf(Infinity)).toBe(0);
+    expect(triesOf('2')).toBe(0);
   });
 });

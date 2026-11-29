@@ -10,7 +10,10 @@
 //     l'activité seule ; le réseau rendu, la page rechargée relance la file : la plage la plus proche est retenue ;
 //  4. « Renommer » la première course en « Course · Le Grand Travers » : lieu corrigé (`user`), nom toujours calculé ;
 //     la seconde course, à 100 m, le reprend (`appris`) ; le wingfoil, loin, garde le sien ;
-//  5. nom libre, puis champ vidé : le nom calculé revient.
+//  5. nom libre, puis champ vidé : le nom calculé revient ;
+//  6. (lot 239) une course qui commence par trois points en (0, 0), partie près de la première : les points sont écartés à
+//     la lecture, le départ gardé est le vrai, et la session reprend le lieu corrigé (avant le lot : départ en (0, 0),
+//     aucun lieu).
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BLOCKED_URLS, connect } from './lib/cdp.mjs';
@@ -81,6 +84,17 @@ const writeGpx = (name, type, startMs, lat, lon, n, stepDeg) => {
 const run1 = writeGpx('course-1.gpx', 'running', t0, 43.6108, 3.8767, 600, 0.00004);
 const run2 = writeGpx('course-2.gpx', 'running', t0 + 86_400_000, 43.6117, 3.8767, 600, 0.00004);
 const wing = writeGpx('wing.gpx', 'wingfoil', t0 + 2 * 86_400_000, 43.548, 3.98, 600, 0.0001);
+// Une course partie à 100 m de la première, dont l'enregistreur a écrit trois points en (0, 0) avant d'avoir capté les satellites.
+const nullIsland = (() => {
+  const startMs = t0 + 3 * 86_400_000;
+  const pts = Array.from({ length: 600 }, (_, k) => {
+    const [lat, lon] = k < 3 ? ['0', '0'] : ['43.611700', (3.8767 + k * 0.00004).toFixed(6)];
+    return `<trkpt lat="${lat}" lon="${lon}"><time>${new Date(startMs + k * 1000).toISOString()}</time></trkpt>`;
+  });
+  const path = join(workDir, 'course-zero.gpx');
+  writeFileSync(path, `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="banc" xmlns="http://www.topografix.com/GPX/1/1"><trk><type>running</type><trkseg>\n${pts.join('\n')}\n</trkseg></trk></gpx>\n`);
+  return path;
+})();
 
 const rows = () => evaluate(`[...document.querySelectorAll('.lib-row__main')].map((r) => r.querySelector('.lib-row__head')?.innerText.replace(/\\n/g, ' / ') ?? '').join(' | ')`);
 const header = () => evaluate(`document.querySelector('.an-name-line span')?.textContent ?? '(aucun)'`);
@@ -165,6 +179,18 @@ console.log('en-tête :', await header());
 check('nom calculé rendu', (await header()) === 'Course · Le Grand Travers', await header());
 await go('/course');
 await waitFor(async () => (await rows()) !== '', { timeout: 4000, label: 'liste' });
+console.log('lignes :', await rows());
+
+step('6. Course qui commence en (0, 0) (lot 239)');
+await go('/course');
+console.log('import :', await importFiles(nullIsland, 'input[type=file][accept*=".gpx"][multiple]'));
+await waitFor(async () => (await records()).some((r) => r.gpx.startsWith('2026-10-09')), { timeout: 6000, label: 'course (0, 0) rangée' });
+await waitFor(async () => (await placeOf('2026-10-09')) !== 'aucun', { timeout: 6000, label: 'lieu de la course (0, 0)' });
+await settle({ max: 1500, label: 'course (0, 0)' });
+const zeroRecord = (await records()).find((r) => r.gpx.startsWith('2026-10-09'));
+console.log('départ :', JSON.stringify(zeroRecord?.summary?.start ?? null), '| lieu :', await placeOf('2026-10-09'));
+check('(0, 0) écartés : le départ gardé est le vrai', zeroRecord?.summary?.start?.lat === 43.6117, JSON.stringify(zeroRecord?.summary?.start ?? null));
+check('(0, 0) écartés : lieu repris du lieu corrigé', (await placeOf('2026-10-09')).startsWith('Le Grand Travers (appris'), await placeOf('2026-10-09'));
 console.log('lignes :', await rows());
 
 console.log(`requêtes à Overpass : ${queries.length}`);

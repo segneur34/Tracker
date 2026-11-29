@@ -9,7 +9,9 @@
 //  4. un brouillon ouvert sur l'analyse : aucune navigation seule ; « Voir la session » demande confirmation, refus : on reste ;
 //  5. un fichier refusé par le téléphone, et un FIT illisible : dits, copies retirées ;
 //  6. une session à classer : « Voir la session » demande son activité, puis ouvre l'analyse ;
-//  7. un enregistrement en cours : rien n'est rangé avant l'arrêt.
+//  7. un enregistrement en cours : rien n'est rangé avant l'arrêt ;
+//  8. témoin de lecture (lot 239) : un fichier pendant la lecture duquel Tracker s'est arrêté une fois est relu et rangé,
+//     deux fois, refusé et dit sans être lu.
 import { BLOCKED_URLS, connect } from './lib/cdp.mjs';
 import { ONGLETS } from './lib/onglets.mjs';
 
@@ -55,23 +57,33 @@ const plugQueue = () => evaluate(`(async () => {
   window.__fauxRecus = {
     queue,
     removed: [],
-    receive: (name, text, refusal = null) => {
-      queue.set(String(Date.now()) + '-' + queue.size + '__' + (refusal ?? 'ok') + '__' + name, { name, text, refusal });
+    // Témoins de lecture du faux téléphone : identifiant → lectures commencées (\`mark\`).
+    witnesses: new Map(),
+    reads: 0,
+    receive: (name, text, refusal = null, tries = 0) => {
+      const id = String(Date.now()) + '-' + queue.size + '__' + (refusal ?? 'ok') + '__' + name;
+      queue.set(id, { name, text, refusal });
+      if (tries > 0) window.__fauxRecus.witnesses.set(id, tries);
       listeners.forEach((listener) => listener());
     },
     recorderChanged: () => recorderListeners.forEach((listener) => listener()),
   };
   window.__fauxEnregistrement = false;
   const port = {
-    list: async () => [...queue.entries()].map(([id, f]) => ({ id, name: f.name, size: f.text.length, refusal: f.refusal })),
-    read: async (id) => (queue.has(id) ? new TextEncoder().encode(queue.get(id).text) : null),
-    remove: async (id) => { queue.delete(id); window.__fauxRecus.removed.push(id); },
+    list: async () => [...queue.entries()].map(([id, f]) => ({ id, name: f.name, size: f.text.length, refusal: f.refusal, tries: window.__fauxRecus.witnesses.get(id) ?? 0 })),
+    read: async (id) => { window.__fauxRecus.reads += 1; return queue.has(id) ? new TextEncoder().encode(queue.get(id).text) : null; },
+    remove: async (id) => { queue.delete(id); window.__fauxRecus.witnesses.delete(id); window.__fauxRecus.removed.push(id); },
+    mark: async (id, trying) => {
+      const witnesses = window.__fauxRecus.witnesses;
+      if (trying && queue.has(id)) witnesses.set(id, (witnesses.get(id) ?? 0) + 1);
+      else witnesses.delete(id);
+    },
     subscribe: (listener) => { listeners.push(listener); },
   };
   await library.startIncomingFiles(() => window.__fauxEnregistrement, (listener) => recorderListeners.push(listener), port);
   return true;
 })()`);
-const receive = (name, text, refusal = null) => evaluate(`window.__fauxRecus.receive(${JSON.stringify(name)}, ${JSON.stringify(text)}, ${JSON.stringify(refusal)})`);
+const receive = (name, text, refusal = null, tries = 0) => evaluate(`window.__fauxRecus.receive(${JSON.stringify(name)}, ${JSON.stringify(text)}, ${JSON.stringify(refusal)}, ${tries})`);
 const queueSize = () => evaluate('window.__fauxRecus.queue.size');
 const noticeWith = (text, label) => waitFor(async () => (await notices()).some((n) => n.includes(text)), { timeout: 8000, label });
 
@@ -177,6 +189,24 @@ check('pendant un enregistrement : rien de rangé, copie gardée, aucun bandeau'
 await evaluate('window.__fauxEnregistrement = false; window.__fauxRecus.recorderChanged()');
 await noticeWith('pendant.gpx', 'rangée après l\'arrêt');
 check('après l\'arrêt : rangée, copie retirée', (await queueSize()) === 0 && (await records()).length === 4);
+
+// --- 8. Témoin de lecture (lot 239) ---
+await closeNotice();
+await waitFor(async () => (await notices()).length === 0, { timeout: 3000, label: 'bandeau fermé avant le témoin' });
+await receive('relue.gpx', gpxText(40, 'running'), null, 1);
+await noticeWith('relue.gpx', 'relue après un arrêt');
+check('un arrêt pendant la lecture : relue et rangée, témoin parti avec la copie',
+  (await notices())[0] === '« relue.gpx » est rangé dans la mémoire.' && (await queueSize()) === 0
+  && (await evaluate('window.__fauxRecus.witnesses.size')) === 0 && (await records()).length === 5, (await notices())[0]);
+await closeNotice();
+await waitFor(async () => (await notices()).length === 0, { timeout: 3000, label: 'bandeau fermé avant le refus' });
+const readsBefore = await evaluate('window.__fauxRecus.reads');
+await receive('piege.gpx', gpxText(50, 'running'), null, 2);
+await noticeWith('piege.gpx', 'refus après deux arrêts');
+check('deux arrêts pendant la lecture : refusé et dit, sans être lu, copie retirée',
+  (await notices())[0] === '« piege.gpx » n\'a pas été rangé : Tracker s\'est arrêté pendant sa lecture. S\'il est bon, ouvrez-le de nouveau.'
+  && (await evaluate('window.__fauxRecus.reads')) === readsBefore && (await queueSize()) === 0 && (await records()).length === 5, (await notices())[0]);
+await shoot('fichier-recu-temoin');
 
 check('aucune question inattendue', (await questions()).length === 0);
 console.log(logs.length ? `console :\n${[...new Set(logs)].join('\n')}` : 'console : aucune erreur');

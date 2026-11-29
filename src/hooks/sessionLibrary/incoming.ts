@@ -23,9 +23,22 @@ import { isRouteGpx } from '../../planning/routeImport';
  *
  * Pendant un enregistrement, la copie native se fait, et la page ne touche à rien : la file reprend à l'arrêt.
  *
+ * Verrou contre le rejeu (repris de Gtracker, lot 239) : avant chaque lecture d'un fichier, la page augmente son témoin
+ * de lecture chez le téléphone (`mark`), qui survit à un arrêt net de Tracker ; il part avec la copie, ou est retiré
+ * quand la copie est gardée pour un autre essai. Un fichier listé avec un témoin a donc vu Tracker s'arrêter pendant sa
+ * lecture, peut-être en le figeant, peut-être par un arrêt ordinaire d'Android : sous `MAX_INCOMING_TRIES` lectures
+ * commencées il est relu, au plafond il est refusé, dit et retiré sans être relu, au lieu de figer chaque lancement.
+ *
  * Un GPX qui est un itinéraire (lot 194 : fiche d'un itinéraire de Tracker, ou tracé sans aucun point daté,
  * `isRouteGpx`) est rangé dans `itineraires/` au lieu des sessions (`routeArrival`) ; tout autre fichier suit l'import.
  */
+
+/**
+ * Lectures commencées au plus pour un fichier reçu. Android arrête parfois Tracker pendant la lecture d'un gros fichier
+ * honnête (application passée en arrière-plan, mémoire reprise) : le fichier a droit à un second essai. Un fichier
+ * pendant la lecture duquel Tracker s'est arrêté deux fois est refusé, plutôt que relu à chaque lancement.
+ */
+export const MAX_INCOMING_TRIES = 2;
 
 /** Verdict d'un fichier passé par `importEntries` : `retry` garde la copie, les autres la retirent. */
 export type IncomingVerdict =
@@ -89,6 +102,7 @@ const entryOf = (file: IncomingFile, read?: Uint8Array): ImportEntry => {
   return {
     name: file.name,
     key: file.id,
+    size: file.size,
     readBytes,
     readText: async () => {
       const bytes = await readBytes();
@@ -101,9 +115,26 @@ const notify = (notice: IncomingNotice): void => {
   setState({ incomingNotices: [...libraryState().incomingNotices, notice] });
 };
 
-/** Retire la copie. Un échec n'est pas une perte : au lancement suivant, le rangement dira « déjà présente ». */
+/** Compte une lecture de plus, ou retire le témoin de lecture ; un échec est noté, sans plus : le fichier se range quand même. */
+const markTrying = async (file: IncomingFile, trying: boolean): Promise<void> => {
+  try {
+    await port.mark(file.id, trying);
+  } catch (err) {
+    console.warn('Témoin de lecture du fichier reçu non changé', err);
+  }
+};
+
+/**
+ * Retire la copie, et son témoin de lecture avec elle. Un échec n'est pas une perte : le témoin retiré à part, au
+ * lancement suivant, le rangement dira « déjà présente ».
+ */
 const forget = async (file: IncomingFile): Promise<void> => {
-  await port.remove(file.id).catch((err: unknown) => console.warn('Fichier reçu non retiré', err));
+  try {
+    await port.remove(file.id);
+  } catch (err) {
+    console.warn('Fichier reçu non retiré', err);
+    await markTrying(file, false);
+  }
 };
 
 /**
@@ -128,6 +159,7 @@ const routeArrival = async (file: IncomingFile): Promise<'route' | Uint8Array | 
     notify({ id, text: `${quoted(name)} est rangé dans les itinéraires, sous « ${routeDisplayName(saved.record)} ».`, file: null, route: saved.base, trouble: false });
     await forget(file);
   } catch (err) {
+    await markTrying(file, false);
     notify({
       id,
       text: `${quoted(name)} n'a pas pu être rangé dans les itinéraires (${errorMessage(err, 'erreur inconnue')}). Tracker le garde et réessaiera au prochain lancement.`,
@@ -138,11 +170,27 @@ const routeArrival = async (file: IncomingFile): Promise<'route' | Uint8Array | 
   return 'route';
 };
 
+/** Ce que `importEntries` dit d'un fichier ; une erreur levée en route retire le témoin, la copie reste pour un autre essai. */
+const importVerdict = async (file: IncomingFile, read: Uint8Array | undefined): Promise<IncomingVerdict> => {
+  try {
+    return incomingVerdict(await importEntries([entryOf(file, read)], { quiet: true }), file.name);
+  } catch (err) {
+    await markTrying(file, false);
+    throw err;
+  }
+};
+
 const handle = async (file: IncomingFile): Promise<void> => {
   const { id, name } = file;
   handled.add(id);
   if (file.refusal) {
     notify({ id, text: refusalText(name, file.refusal), file: null, trouble: true });
+    await forget(file);
+    return;
+  }
+  // Tracker s'est arrêté pendant chacune des lectures commencées : refusé sans être relu.
+  if (file.tries >= MAX_INCOMING_TRIES) {
+    notify({ id, text: `${quoted(name)} n'a pas été rangé : Tracker s'est arrêté pendant sa lecture. S'il est bon, ouvrez-le de nouveau.`, file: null, trouble: true });
     await forget(file);
     return;
   }
@@ -152,9 +200,11 @@ const handle = async (file: IncomingFile): Promise<void> => {
     await forget(file);
     return;
   }
+  // Une lecture de plus comptée chez le téléphone, avant la première lecture de la copie.
+  await markTrying(file, true);
   const arrival = await routeArrival(file);
   if (arrival === 'route') return;
-  const verdict = incomingVerdict(await importEntries([entryOf(file, arrival)], { quiet: true }), name);
+  const verdict = await importVerdict(file, arrival);
   switch (verdict.kind) {
     case 'added':
       notify({ id, text: `${quoted(name)} est rangé dans la mémoire.`, file: verdict.file, trouble: false });
@@ -172,6 +222,7 @@ const handle = async (file: IncomingFile): Promise<void> => {
         file: null,
         trouble: true,
       });
+      await markTrying(file, false);
       return;
   }
   await forget(file);

@@ -5,6 +5,7 @@ import { describeImport, type ImportReport } from '../../library/importReport';
 import { importRecordChoice } from '../../library/importEntry';
 import { fitToGpx, isFitActivity, type FitConversion } from '../../library/fitToGpx';
 import { isBlankGpxText, isFitFileName, isGpxFileName } from '../../library/record';
+import { MAX_LISTED_FILE_BYTES, MAX_LISTED_FILE_MB } from '../../library/reconcile';
 import { unbundleSessionGpx } from '../../library/sessionBundle';
 import { readPickedBytes, readPickedFile } from '../../platform/files';
 import { pickFolderToImport, type ImportEntry } from '../../platform/memoryFolder';
@@ -72,6 +73,7 @@ export const saveRecordedSession = async (
 const pickedEntry = (file: File): ImportEntry => ({
   name: file.name,
   key: (file.webkitRelativePath || file.name).replace(/\.(gpx|fit|json|imu)$/i, '').toLowerCase(),
+  size: file.size,
   readText: () => readPickedFile(file),
   readBytes: () => readPickedBytes(file),
 });
@@ -108,6 +110,11 @@ const confirmWatchFolder = async (entries: ImportEntry[]): Promise<boolean> => {
 
 /** Porte au compte rendu ce que `addGpx` a fait d'un fichier. */
 const noteAddResult = (report: ImportReport, result: AddResult, name: string): void => {
+  // GPX trop gros (lot 239) : refusé avec sa raison, sans nouvel essai.
+  if (result.status === 'invalid' && result.tooLarge && result.message) {
+    report.failed.push(`${name} : ${result.message}`);
+    return;
+  }
   if (result.status === 'added' && result.file) report.added.push(result.file);
   else if (result.status === 'duplicate') {
     report.duplicates += 1;
@@ -198,6 +205,12 @@ export const importEntries = async (
     for (const entry of entries) {
       if (!isFitFileName(entry.name)) continue;
       try {
+        // FIT plus gros que la plus grosse session rangée : refusé sans être lu, une lecture d'un bloc pourrait faire
+        // tomber l'application (repris de Gtracker, lot 239).
+        if (entry.size !== undefined && entry.size > MAX_LISTED_FILE_BYTES) {
+          report.failed.push(`${entry.name} : il dépasse ${MAX_LISTED_FILE_MB} Mo`);
+          continue;
+        }
         const bytes = await entry.readBytes();
         if (bytes === null) {
           report.failed.push(`${entry.name} : illisible`);

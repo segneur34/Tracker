@@ -1,3 +1,4 @@
+import { isTrackPosition } from './geo';
 import type { RawTrackPoint, TimedTrackPoint } from './types';
 import { INVALID_XML_CHARS } from './xml';
 
@@ -75,6 +76,25 @@ const checkText = (raw: string): void => {
   if (raw.indexOf(']]>') !== -1) malformed();
   if (raw.indexOf('&#') !== -1) checkCharRefs(raw);
 };
+
+/*
+ * Plafonds du lecteur (repris de Gtracker, lot 239). Un fichier fabriqué exprès, de moins d'un mégaoctet, peut sinon
+ * l'occuper des minutes : le doublon d'attribut, le préfixe déclaré et le champ d'un point se cherchent chacun parmi
+ * ce qui est déjà ouvert, et ce coût grandit comme le carré de ce qu'on empile. Au-delà d'un plafond, le fichier est
+ * refusé comme mal formé. Les valeurs laissent une large marge aux fichiers des montres, téléphones et logiciels connus.
+ */
+
+/** Attributs d'une seule balise : un GPX en porte quelques-uns (la racine, une douzaine avec ses `xmlns`). */
+const MAX_ATTRIBUTES_PER_TAG = 64;
+
+/** Points (`trkpt`, `rtept`) ouverts l'un dans l'autre : un GPX n'en imbrique jamais ; quatre tolèrent un écart. */
+const MAX_OPEN_POINTS = 4;
+
+/**
+ * Déclarations d'espace de noms (`xmlns:…`) en portée à la fois, de la racine à la balise lue : une douzaine à la
+ * racine, plus celle que certains logiciels répètent sur chaque point.
+ */
+const MAX_NAMESPACE_DECLARATIONS = 64;
 
 const LT = 60;
 const GT = 62;
@@ -271,6 +291,7 @@ const scanXml = (text: string, visitor: XmlVisitor): void => {
         if (value.indexOf('<') !== -1) malformed();
         if (checkContent && value.indexOf('&#') !== -1) checkCharRefs(value);
         if (attributes === null) attributes = [];
+        if (attributes.length >= 2 * MAX_ATTRIBUTES_PER_TAG) malformed();
         for (let a = 0; a < attributes.length; a += 2) if (attributes[a] === attributeName) malformed();
         attributes.push(attributeName, value);
         k = close + 1;
@@ -281,6 +302,7 @@ const scanXml = (text: string, visitor: XmlVisitor): void => {
         if (!attrs[a].startsWith('xmlns:')) continue;
         const prefix = attrs[a].slice(6);
         if (prefix === '' || prefix === 'xmlns' || prefix.indexOf(':') !== -1) malformed();
+        if (nsPrefixes.length >= MAX_NAMESPACE_DECLARATIONS) malformed();
         nsPrefixes.push(prefix);
         nsDepths.push(names.length);
       }
@@ -467,6 +489,7 @@ const readGpxDocument = (text: string): GpxDocument => {
       let point: PointRecord | null = null;
       if (!prefixed) {
         if (name === 'trkpt' || name === 'rtept') {
+          if (openPoints.length >= MAX_OPEN_POINTS) malformed();
           point = { lat: attributeOf(attributes, 'lat'), lon: attributeOf(attributes, 'lon'), parent, slots: new Array<number>(2 * FIELD_COUNT).fill(-1) };
           doc[name].push(point);
           openPoints.push(point);
@@ -535,8 +558,24 @@ const readCourse = (doc: GpxDocument, span: number): number | undefined => {
   return course !== undefined && course >= 0 && course <= 360 ? course : undefined;
 };
 
+/**
+ * Règle des positions écartées (lot 239, réponse de l'utilisateur du 29/11) : un point fini mais hors du globe, ou
+ * exactement en (0, 0) (un enregistreur qui n'a pas encore capté les satellites), est écarté quand la trace porte
+ * aussi de vraies positions (`isTrackPosition`) ; le trou qu'il laisse est traité par `gapDistanceM`. Un fichier
+ * sans aucune position valable (tapis de course, salle) est lu comme avant le lot 239, tous ses points gardés : le
+ * filtre l'aurait vidé. `usable` dit quels points comptent (ceux qui seraient gardés à défaut de filtre).
+ * Seul endroit où se décide ce cas, pour `parseGpx` comme pour `parseGpxPath`.
+ */
+const positionFilter = (records: readonly PointRecord[], usable: (record: PointRecord) => boolean): ((lat: number, lon: number) => boolean) =>
+  records.some((r) => usable(r) && isTrackPosition(parseFloat(r.lat ?? ''), parseFloat(r.lon ?? ''))) ? isTrackPosition : () => true;
+
 export const parseGpx = (gpxContent: string): ParsedGpx => {
   const doc = readGpxDocument(gpxContent);
+  // Points qui comptent : à l'heure lisible (les autres sont écartés plus bas de toute façon).
+  const keepsPosition = positionFilter(doc.trkpt, (r) => {
+    const time = textOf(doc, fieldSpan(r, 'time'));
+    return !!time && isFinite(new Date(time).getTime());
+  });
   const rawPoints: RawTrackPoint[] = [];
   const timedPoints: TimedTrackPoint[] = [];
   let hasDeviceSpeed = false;
@@ -582,6 +621,8 @@ export const parseGpx = (gpxContent: string): ParsedGpx => {
       });
       continue;
     }
+    // Position hors du globe ou en (0, 0) d'une trace qui en a de vraies : écartée (`positionFilter`).
+    if (!keepsPosition(lat, lon)) continue;
     if (timeMs < lastRawTimeMs) continue;
     lastRawTimeMs = timeMs;
 
@@ -637,10 +678,12 @@ export const parseGpxPath = (gpxContent: string): ParsedGpxPath => {
 
   const read = (records: PointRecord[]) => {
     const points: ParsedGpxPath['points'] = [];
+    const keepsPosition = positionFilter(records, () => true);
     for (const record of records) {
       const lat = parseFloat(record.lat ?? '');
       const lon = parseFloat(record.lon ?? '');
       if (!isFinite(lat) || !isFinite(lon)) continue;
+      if (!keepsPosition(lat, lon)) continue;
       const eleM = numberOf(doc, fieldSpan(record, 'ele'));
       points.push(eleM !== undefined ? { lat, lon, eleM } : { lat, lon });
     }

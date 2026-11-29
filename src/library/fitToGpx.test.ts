@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { parseGpx } from '../core/gpxParser';
 import { computeKinematics } from '../core/kinematics';
 import { buildCumulativeTrack, segmentDistanceM } from '../core/sessionStats';
+import { MAX_FIT_RECORDS } from '../core/fitParser';
 import { buildFitActivity, type FitPointSpec } from '../test/fit.fixture';
 import { fitToGpx, isFitActivity } from './fitToGpx';
 import { guessSport } from './naming';
+import { MAX_LISTED_FILE_BYTES } from './reconcile';
 
 const T0 = Date.UTC(2026, 9, 10, 10, 0, 0);
 
@@ -190,5 +192,30 @@ describe('FIT refusés', () => {
     expect(isFitActivity(buildFitActivity({ points: seconds(2) }))).toBe(true);
     expect(isFitActivity(buildFitActivity({ points: seconds(2), fileType: 6 }))).toBe(false);
     expect(isFitActivity(new TextEncoder().encode('pas un FIT du tout'))).toBe(false);
+  });
+});
+
+describe('plafond de points d’un FIT (lot 239)', () => {
+  it('au-delà de `maxRecords`, refusé avec sa raison, sans GPX', () => {
+    expect(fitToGpx(buildFitActivity({ points: seconds(10) }), { maxRecords: 9 })).toEqual({
+      kind: 'refused', reason: 'trop de points pour une seule session : fichier refusé',
+    });
+    expect(fitToGpx(buildFitActivity({ points: seconds(10) }), { maxRecords: 10 }).kind).toBe('session');
+  });
+
+  it(`au plafond (${MAX_FIT_RECORDS} points, tous les champs, cadence comprise), le GPX produit tient dans les 30 Mo d’une session`, () => {
+    // Chaque valeur à sa plus longue écriture : longitude à trois chiffres et signe, sept décimales, altitude
+    // négative, vitesse au millième, FC et cadence à trois chiffres.
+    const longest = Array.from({ length: MAX_FIT_RECORDS }, (_, s): FitPointSpec => ({
+      timeMs: T0 + s * 1000, lat: -43.5123457 - s * 1.3e-6, lon: -123.4567891 + s * 1.7e-6, altitudeM: -123.4, speedMs: 12.345, hr: 188, cadence: 199, fractionalCadence: 127,
+    }));
+    const bytes = new TextEncoder().encode(gpxOf(buildFitActivity({ points: longest }))).length;
+    expect(bytes).toBeLessThanOrEqual(MAX_LISTED_FILE_BYTES);
+  }, 30_000);
+
+  it('un (0, 0) de tête n’entre pas dans le GPX d’une trace à vraies positions', () => {
+    const points = [{ ...point(0), lat: 0, lon: 0 }, ...seconds(4).slice(1)];
+    const parsed = parseGpx(gpxOf(buildFitActivity({ points })));
+    expect(parsed.rawPoints.map((p) => p.lat !== 0 || p.lon !== 0)).toEqual([true, true, true]);
   });
 });

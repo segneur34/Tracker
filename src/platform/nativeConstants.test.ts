@@ -53,6 +53,7 @@ const WEBVIEW_LISTENER = packageSource('@capacitor/android/capacitor/src/main/ja
 const MAIN_ACTIVITY = appJava('MainActivity.java');
 const RECOVERY_PLUGIN = appJava('RecoveryPlugin.java');
 const INCOMING_PLUGIN = appJava('IncomingFilePlugin.java');
+const INCOMING_PORT = fs.readFileSync(new URL('./incomingFile.ts', import.meta.url), 'utf8');
 const RECORDING_SERVICE = appJava('RecordingService.java');
 const RECORDING_PLUGIN = appJava('RecordingPlugin.java');
 const GNSS_PLUGIN = appJava('GnssPlugin.java');
@@ -263,6 +264,15 @@ describe('fichiers reçus d\'une autre application (lot 35)', () => {
     expect(entry).toContain('runOnWorker(() -> {');
     expect(entry.indexOf('receive(context, uri, refusalWithoutFile);')).toBeGreaterThan(entry.indexOf('runOnWorker(() -> {'));
     expect(between(INCOMING_PLUGIN, 'private static void runOnWorker', 'public void load()')).toContain('catch (Exception | OutOfMemoryError e)');
+  });
+
+  it('le témoin de lecture que la page augmente (`mark`) sur le fil de la file, et dont `list` rend le compte par `tries` (lot 239)', () => {
+    expect(between(INCOMING_PLUGIN, 'public void mark(PluginCall call)', 'writeTries(witness, triesOf(witness) + 1)')).toContain('runOnWorker(() -> {');
+    expect(between(INCOMING_PLUGIN, 'public void mark(PluginCall call)', 'writeTries(witness')).toContain('call.getBoolean("trying", false)');
+    expect(between(INCOMING_PLUGIN, 'public void list(PluginCall call)', 'public void read(PluginCall call)')).toMatch(/isWitness\(file\.getName\(\)\)\) continue;[\s\S]*entry\.put\("tries", /);
+    expect(captured(INCOMING_PLUGIN, /\bTRYING_SUFFIX = "([^"]+)";/)).toBe('.essai');
+    expect(INCOMING_PORT).toMatch(/tries\?: number/);
+    expect(INCOMING_PORT).toContain('plugin.mark({ id, trying })');
   });
 });
 

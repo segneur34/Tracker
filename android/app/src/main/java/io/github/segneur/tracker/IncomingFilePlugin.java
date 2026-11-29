@@ -28,8 +28,11 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
@@ -57,6 +60,13 @@ import org.json.JSONObject;
  * Un fichier reçu porte tout dans son nom : `<id>__<état>__<nom d'origine>`, l'état étant `ok` ou le motif
  * du refus (fichier vide, gardé jusqu'à ce que la page l'ait dit). Une copie en cours porte `<id>.tmp`,
  * effacée au lancement suivant : un fichier listé est toujours entier.
+ *
+ * Témoin de lecture (`mark`, repris de Gtracker, lot 239) : un fichier `<nom du fichier reçu>.essai` qui compte, en chiffres, les lectures commencées
+ * par la page ; chaque `mark` l'augmente avant une lecture, et il est retiré avec la copie ou quand la page la garde pour
+ * un autre essai. Un fichier sur disque survit à un processus tué : listé avec son compte (`tries`), le fichier reçu a
+ * vu Tracker s'arrêter pendant autant de lectures, et la page décide de le relire ou de le refuser. Seule une copie `ok`
+ * en porte un, et une copie `ok` finit par `.gpx` ou `.fit` : un refus dont le nom d'origine finit par `.essai` n'est pas
+ * pris pour un témoin.
  */
 @CapacitorPlugin(name = "IncomingFile")
 public class IncomingFilePlugin extends Plugin {
@@ -69,6 +79,9 @@ public class IncomingFilePlugin extends Plugin {
     private static final int NAME_CHARS = 60;
     private static final String DIR = "recus";
     private static final String TMP_SUFFIX = ".tmp";
+    private static final String TRYING_SUFFIX = ".essai";
+    /** Chiffres lus au plus dans un témoin : un compte tient en bien moins. */
+    private static final int TRIES_CHARS = 9;
     private static final String SEPARATOR = "__";
     private static final String STATE_OK = "ok";
     private static final String REFUSED_FORMAT = "format";
@@ -173,11 +186,66 @@ public class IncomingFilePlugin extends Plugin {
         return fileName.endsWith(TMP_SUFFIX) && !fileName.contains(SEPARATOR);
     }
 
+    /** Témoin de lecture d'une copie `ok` : `<id>__ok__<nom>.essai`. */
+    private static boolean isWitness(String fileName) {
+        if (!fileName.endsWith(TRYING_SUFFIX)) return false;
+        String[] parts = fileName.split(SEPARATOR, 3);
+        return parts.length == 3 && STATE_OK.equals(parts[1]);
+    }
+
+    private static File witnessOf(File entry) {
+        return new File(entry.getParentFile(), entry.getName() + TRYING_SUFFIX);
+    }
+
+    /**
+     * Lectures commencées que compte un témoin : 0 sans témoin. Un témoin présent en compte au moins une, même vide ou
+     * illisible : vide, il vient d'une version qui ne comptait pas, ou d'un compte pas encore écrit.
+     */
+    private static int triesOf(File witness) {
+        if (!witness.isFile()) return 0;
+        byte[] head = new byte[TRIES_CHARS];
+        int length = 0;
+        try (InputStream in = new FileInputStream(witness)) {
+            int n;
+            while (length < head.length && (n = in.read(head, length, head.length - length)) > 0) length += n;
+        } catch (IOException | RuntimeException e) {
+            Log.w(TAG, "Témoin de lecture illisible : " + witness.getName(), e);
+            return 1;
+        }
+        try {
+            return Math.max(1, Integer.parseInt(new String(head, 0, length, StandardCharsets.US_ASCII).trim()));
+        } catch (NumberFormatException e) {
+            return 1;
+        }
+    }
+
+    /**
+     * Écrit le compte d'un témoin par-dessus l'ancien, sans le vider d'abord : un compte ne fait que grandir, donc un
+     * processus tué pendant l'écriture laisse l'ancien compte ou le nouveau, jamais un témoin vide.
+     */
+    private static void writeTries(File witness, int tries) throws IOException {
+        byte[] digits = Integer.toString(tries).getBytes(StandardCharsets.US_ASCII);
+        try (RandomAccessFile out = new RandomAccessFile(witness, "rw")) {
+            out.seek(0);
+            out.write(digits);
+            out.setLength(digits.length);
+        }
+    }
+
+    /**
+     * Copies interrompues, et témoins restés sans leur copie (retrait à moitié fait). Le témoin d'une copie présente
+     * reste : c'est lui qui dit à la page que la lecture précédente n'a pas abouti.
+     */
     private static void deleteLeftovers(Context context) {
         File[] files = directory(context).listFiles();
         if (files == null) return;
         for (File file : files) {
-            if (isTemporary(file.getName()) && !file.delete()) Log.w(TAG, "Copie interrompue non effacée : " + file.getName());
+            String name = file.getName();
+            if (isTemporary(name) && !file.delete()) Log.w(TAG, "Copie interrompue non effacée : " + name);
+            if (isWitness(name) && !new File(file.getParentFile(), name.substring(0, name.length() - TRYING_SUFFIX.length())).exists()
+                && !file.delete()) {
+                Log.w(TAG, "Témoin orphelin non effacé : " + name);
+            }
         }
     }
 
@@ -288,7 +356,7 @@ public class IncomingFilePlugin extends Plugin {
         return base.isEmpty() ? "fichier" : base;
     }
 
-    /** Fichiers reçus, du plus ancien au plus récent, après toute copie demandée avant cet appel. */
+    /** Fichiers reçus, du plus ancien au plus récent, après toute copie demandée avant cet appel ; les témoins n'en sont pas. */
     @PluginMethod
     public void list(PluginCall call) {
         Context context = getContext().getApplicationContext();
@@ -298,7 +366,10 @@ public class IncomingFilePlugin extends Plugin {
                 File[] files = directory(context).listFiles();
                 if (files != null) {
                     Arrays.sort(files);
+                    Set<String> names = new HashSet<>();
+                    for (File file : files) names.add(file.getName());
                     for (File file : files) {
+                        if (isWitness(file.getName())) continue;
                         String[] parts = file.getName().split(SEPARATOR, 3);
                         if (parts.length < 3) continue;
                         JSObject entry = new JSObject();
@@ -306,6 +377,7 @@ public class IncomingFilePlugin extends Plugin {
                         entry.put("name", parts[2]);
                         entry.put("size", file.length());
                         entry.put("refusal", STATE_OK.equals(parts[1]) ? JSONObject.NULL : parts[1]);
+                        entry.put("tries", names.contains(file.getName() + TRYING_SUFFIX) ? triesOf(witnessOf(file)) : 0);
                         entries.put(entry);
                     }
                 }
@@ -354,17 +426,53 @@ public class IncomingFilePlugin extends Plugin {
         });
     }
 
-    /** Retire un fichier de la file, une fois son verdict rendu. Déjà absent : rien à faire. Toujours une réponse : la page l'attend. */
+    /**
+     * Retire un fichier de la file, une fois son verdict rendu, et son témoin de lecture d'abord : une copie restée sans
+     * témoin est relue au lancement suivant (« déjà présente »), un témoin resté sans copie est effacé au chargement.
+     * Déjà absent : rien à faire. Toujours une réponse : la page l'attend.
+     */
     @PluginMethod
     public void remove(PluginCall call) {
         File file = entryFile(call);
         runOnWorker(() -> {
             try {
+                if (file != null) {
+                    File witness = witnessOf(file);
+                    if (witness.exists() && !witness.delete()) Log.w(TAG, "Témoin de lecture non effacé : " + witness.getName());
+                }
                 if (file == null || !file.exists() || file.delete()) call.resolve();
                 else call.reject("Fichier reçu non retiré");
             } catch (RuntimeException e) {
                 Log.w(TAG, "Fichier reçu non retiré", e);
                 call.reject("Fichier reçu non retiré");
+            }
+        });
+    }
+
+    /**
+     * Compte une lecture de plus (`trying` vrai) ou retire le témoin de lecture d'un fichier reçu, sur le fil de la
+     * file : après toute copie, avant toute lecture demandée ensuite. Rien à protéger si la copie n'existe plus, ni pour
+     * un refus, que la page ne lit pas : aucun témoin posé.
+     */
+    @PluginMethod
+    public void mark(PluginCall call) {
+        File file = entryFile(call);
+        boolean trying = Boolean.TRUE.equals(call.getBoolean("trying", false));
+        runOnWorker(() -> {
+            try {
+                if (file == null) {
+                    call.reject("Fichier reçu inconnu");
+                    return;
+                }
+                File witness = witnessOf(file);
+                boolean done = true;
+                if (!trying) done = !witness.exists() || witness.delete();
+                else if (file.isFile() && isWitness(witness.getName())) writeTries(witness, triesOf(witness) + 1);
+                if (done) call.resolve();
+                else call.reject("Témoin de lecture non changé");
+            } catch (IOException | RuntimeException e) {
+                Log.w(TAG, "Témoin de lecture non changé", e);
+                call.reject("Témoin de lecture non changé");
             }
         });
     }

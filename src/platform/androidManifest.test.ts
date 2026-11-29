@@ -144,16 +144,16 @@ describe('manifeste Android : fichiers reçus d\'une autre application (lot 35)'
     expect(filter, 'json').not.toContain('json');
   });
 
-  it('VIEW : application/gpx en plus, pour un gestionnaire qui nomme ainsi le GPX', () => {
-    expect(withAction('VIEW')).toContain('android:mimeType="application/gpx"');
+  it.each(['VIEW', 'SEND'])('%s : application/gpx en plus, pour un gestionnaire qui nomme ainsi le GPX (SEND : lot 239)', (action) => {
+    expect(withAction(action)).toContain('android:mimeType="application/gpx"');
   });
 
-  it('un seul filtre VIEW à type générique, borné à l’extension .gpx (Tracker ne se propose pas pour tout)', () => {
+  it('un seul filtre VIEW à type générique, borné aux extensions .gpx et .fit (Tracker ne se propose pas pour tout ; .fit : lot 239)', () => {
     const generic = allWithAction('VIEW').filter((f) => f.includes('*/*'));
     expect(generic).toHaveLength(1);
     expect(extensionFilter).toContain('android:mimeType="*/*"');
     const patterns = [...extensionFilter.matchAll(/android:pathPattern="([^"]*)"/g)].map((m) => m[1]);
-    expect(patterns.sort()).toEqual(['.*\\\\.GPX', '.*\\\\.gpx']);
+    expect(patterns.sort()).toEqual(['.*\\\\.FIT', '.*\\\\.GPX', '.*\\\\.fit', '.*\\\\.gpx']);
     expect(extensionFilter).toContain('android:host="*"');
     expect(extensionFilter).toContain('android:scheme="content"');
     expect(extensionFilter).not.toContain('android:scheme="file"');
