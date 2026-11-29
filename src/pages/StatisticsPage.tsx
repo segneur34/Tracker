@@ -42,7 +42,7 @@ import { useVisibleStatSessions, visibleStatSessions } from '../hooks/useVisible
 import { effectiveDistanceUnit, effectiveEnergyModel, effectiveHrOffset, effectiveSpeedUnit, useGearGroups, useVisibility } from '../hooks/useSportSettings';
 import {
   STATS_PERIODS, TREND_SESSIONS, averageMovingSpeedMs, cardioLoadBars, cardioTotals, dateTicks, defaultMetricKey, heartRatePoints, formatDateTick,
-  gearFilterItems, gearFilterRows, gearParamOf, gearPickLabel, groupTotals, inBounds, isStatsMetricKey, matchesGearSelection, isStatsPeriod, readGearParam, withGearPick, metricSeries, metricsOf, recordKindsOf, regularity, statsMetric,
+  gearFilterItems, gearFilterRows, gearItemName, gearParamOf, gearPickLabel, groupTotals, inBounds, isStatsMetricKey, matchesGearSelection, isStatsPeriod, readGearParam, withGearPick, metricSeries, metricsOf, recordKindsOf, regularity, statsMetric,
   statsPeriodBounds, statsTotals, topSessions, weeklyDurations, type MetricPoint, type StatSession, type StatsMetricKey, type StatsPeriod, type StatsRecordKind,
   type StatsTotals, type ZoneBoundsOf,
   groupByActivity,
@@ -285,10 +285,18 @@ function StatisticsPage() {
       ? activityById.get(activityParam)!
       : null;
 
-  // Matériel : les pièces de l'activité choisie (Réglages), et celles de l'adresse, une par groupe, qui en sont.
+  const ofActivity = useMemo(
+    () => all.filter((s) => (family === null || s.family === family) && (activity === null || s.activityId === activity.id)),
+    [all, family, activity]
+  );
+  // Matériel : les pièces de l'activité choisie (Réglages), suivies des pièces hors liste que portent ses sessions
+  // (toutes périodes), et celles de l'adresse, une par groupe, qui en sont.
   const gearGroups = useGearGroups(activity);
-  const gearItems = useMemo(() => gearFilterItems(gearGroups ?? []), [gearGroups]);
-  const gearKnown = useMemo(() => new Set(gearItems.map((it) => it.key)), [gearItems]);
+  const gearItems = useMemo(
+    () => gearFilterItems(gearGroups ?? [], activity !== null && gearGroups !== null ? ofActivity : []),
+    [gearGroups, activity, ofActivity]
+  );
+  const gearCatalog = useMemo(() => gearGroups ?? [], [gearGroups]);
   const gearParam = params.get('materiel');
   const gearSelection = useMemo(() => readGearParam(gearParam, gearItems), [gearParam, gearItems]);
 
@@ -327,19 +335,15 @@ function StatisticsPage() {
     setParams(p, { replace });
   };
 
-  const ofActivity = useMemo(
-    () => all.filter((s) => (family === null || s.family === family) && (activity === null || s.activityId === activity.id)),
-    [all, family, activity]
-  );
   const scoped = useMemo(
-    () => (gearSelection.length === 0 ? ofActivity : ofActivity.filter((s) => matchesGearSelection(s, gearSelection, gearKnown))),
-    [ofActivity, gearSelection, gearKnown]
+    () => (gearSelection.length === 0 ? ofActivity : ofActivity.filter((s) => matchesGearSelection(s, gearSelection, gearCatalog))),
+    [ofActivity, gearSelection, gearCatalog]
   );
   const bounds = useMemo(() => statsPeriodBounds(period, nowMs), [period, nowMs]);
   // Lignes du matériel : les groupes dont une session de l'activité sur la période porte une pièce.
   const gearRows = useMemo(
-    () => (activity === null ? [] : gearFilterRows(gearItems, ofActivity.filter((s) => inBounds(s.startMs, bounds)), gearSelection, gearKnown)),
-    [activity, gearItems, ofActivity, bounds, gearSelection, gearKnown]
+    () => (activity === null ? [] : gearFilterRows(gearItems, ofActivity.filter((s) => inBounds(s.startMs, bounds)), gearSelection, gearCatalog)),
+    [activity, gearItems, ofActivity, bounds, gearSelection, gearCatalog]
   );
   const inPeriod = useMemo(() => scoped.filter((s) => inBounds(s.startMs, bounds)), [scoped, bounds]);
   const totals = useMemo(() => statsTotals(inPeriod), [inPeriod]);
@@ -565,7 +569,7 @@ function StatisticsPage() {
             {gearOpen && activity !== null && gearRows.map((row) => (
               <div key={row.groupId} className="stats-gear">
                 <span className="stats-gear__label">{row.groupName}</span>
-                <SegmentedControl label={`Matériel : ${row.groupName}`} items={[{ key: '', label: 'Tous' }, ...row.items.map((it) => ({ key: it.key, label: it.itemName }))]}
+                <SegmentedControl label={`Matériel : ${row.groupName}`} items={[{ key: '', label: 'Tous' }, ...row.items.map((it) => ({ key: it.key, label: gearItemName(it) }))]}
                   value={gearSelection.find((it) => it.groupId === row.groupId)?.key ?? ''} accent={accent}
                   onChange={(key) => go({ materiel: gearParamOf(withGearPick(gearSelection, row.groupId, row.items.find((it) => it.key === key) ?? null, gearItems)) })} />
               </div>

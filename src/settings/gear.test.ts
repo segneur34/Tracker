@@ -59,6 +59,12 @@ describe('matériel enregistré (lot 20)', () => {
     expect(withGearItem([wing], 'g-inconnu', 'Axis')).toBeNull();
   });
 
+  it('reprend une pièce écrite autrement : virgule décimale et espaces doublés (lot 240)', () => {
+    const unit = { id: 'g-unit', name: 'Aile', items: [{ id: 'u-55', name: 'Unit 5.5' }] };
+    expect(withGearItem([unit], 'g-unit', 'unit  5,5', 'neuf')?.item).toEqual({ id: 'u-55', name: 'Unit 5.5' });
+    expect(withGearItem([unit], 'g-unit', 'Unit 55', 'neuf')?.item).toEqual({ id: 'neuf', name: 'Unit 55' });
+  });
+
   it('« Par défaut » garde le matériel enregistré, et efface le reste', () => {
     const stored: StoredSettings = { gearGroups: { wing: [wing], kite: [mast] }, gearLabels: { wing: ['A', 'B'] }, thresholds: { wing: 9 } };
     const next = resetOverrides(stored, 'wing');

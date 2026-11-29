@@ -1,5 +1,6 @@
 import type { GearGroup, GearItem } from '../library/notes';
 import { newId } from '../core/basics';
+import { sameGearName } from '../library/gearMatch';
 import type { StoredSettings } from './activitySettings';
 
 /**
@@ -29,8 +30,11 @@ export const resolveGearLabels = (stored: StoredSettings, id: string): [string, 
 export const cleanGearName = (value: unknown): string =>
   typeof value === 'string' ? value.trim().slice(0, MAX_GEAR_LABEL_LENGTH) : '';
 
-/** Même nom, aux espaces et à la casse près. */
-export const sameGearName = (a: string, b: string): boolean => a.trim().toLocaleLowerCase('fr') === b.trim().toLocaleLowerCase('fr');
+/**
+ * Même nom, à la casse, aux espaces et à la virgule décimale près : la règle
+ * de `library/gearMatch.ts`, commune à l'analyse et aux Statistiques.
+ */
+export { sameGearName };
 
 /**
  * Matériel enregistré relu : noms rognés et tronqués, groupes et pièces sans

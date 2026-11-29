@@ -1,6 +1,6 @@
 // Banc de test : onglet « matériel et notes » dans toutes les activités (lot 2 des demandes du 14/10, seconde série).
 // Usage : node materiel.mjs <port> [<dossier des captures>]
-// Sur un profil neuf, sans réseau. Dure environ 1 min. Le script :
+// Sur un profil neuf, sans réseau. Dure environ 1 min 30. Le script :
 //  1. ouvre dans Réglages les cartes Voile, Course, Route et Surf, partie Matériel : la ligne « Matériel » n'est
 //     pas en Voile ; intitulés « Chaussures » et « Sac » rangés pour Course ;
 //  2. importe une course : onglet « matériel et notes » juste avant « réglages », champs sous les intitulés de
@@ -12,6 +12,10 @@
 //     équipées par l'onglet « matériel et notes » ; une ligne par groupe porté (pas celle du groupe jamais porté),
 //     croisement en ET (Trail : 2 sessions, Trail et 5 L : 1), adresse `materiel=groupe:piece,…`, résumé de
 //     « Sélection », retour arrière d'un cran, ancienne adresse à une pièce relue dans son groupe.
+//  6. liste refaite (lot 240) : deux courses équipées sous une ancienne liste (« foil  700 », « Prototype »), puis
+//     la liste refaite sous d'autres identifiants (« Foil 700 ») ; une seule ligne « Foil » dans l'analyse, la course
+//     comptée par le filtre de Statistiques, « Prototype (hors liste) » proposé et relu dans l'adresse, et un choix
+//     sur la ligne puis « Enregistrer la session » ne laisse qu'un choix « Foil » dans la fiche.
 import { connect } from './lib/cdp.mjs';
 import { ONGLETS } from './lib/onglets.mjs';
 
@@ -266,6 +270,97 @@ await mat('?.click()');
 await wait(300);
 check('320 px : rien ne déborde, chevrons visibles', await evaluate(`document.documentElement.scrollWidth <= window.innerWidth && [...document.querySelectorAll('.stats-choice button[data-chart-fold]')].every((b) => { const c = b.querySelector('svg')?.getBoundingClientRect(); return !!c && c.right <= window.innerWidth + 1; })`));
 await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 1000, deviceScaleFactor: 1, mobile: false });
+
+// --- 6. Liste refaite (lot 240, d'après Gtracker) : matériel rapproché par son nom ---
+// Deux courses équipées sous une ancienne liste (« foil » / « foil  700 », « Prototype »), puis la liste refaite :
+// autres identifiants, « Foil » / « Foil 700 ». Une seule ligne « Foil » dans l'analyse, la pièce retrouvée par son
+// nom ; la pièce disparue montrée « (hors liste) » dans Statistiques ; un choix sur la ligne ne laisse qu'un choix.
+const setRunningGear = (groups) => evaluate(`(() => {
+  const s = JSON.parse(localStorage.getItem('tracker.sportSettings') ?? '{}');
+  s.gearGroups = { ...s.gearGroups, running: ${JSON.stringify(groups)} };
+  localStorage.setItem('tracker.sportSettings', JSON.stringify(s));
+  return 'ok';
+})()`);
+const keptGroups = [
+  { id: 'g-ch', name: 'Chaussures', items: [{ id: 'c-trail', name: 'Trail' }, { id: 'c-route', name: 'Route' }] },
+  { id: 'g-sac', name: 'Sac', items: [{ id: 's-5', name: '5 L' }, { id: 's-10', name: '10 L' }] },
+  { id: 'g-montre', name: 'Montre', items: [{ id: 'm-1', name: 'Jamais portée' }] },
+];
+await go('/accueil', 3000);
+await setRunningGear([...keptGroups, { id: 'old-foil', name: 'foil', items: [{ id: 'old-700', name: 'foil  700' }, { id: 'old-proto', name: 'Prototype' }] }]);
+/** Importe une course, choisit `item` dans le groupe `group`, enregistre ; rend l'adresse de l'analyse. */
+const equipOne = async (startIso, group, item) => {
+  const start = Date.parse(startIso);
+  const day = startIso.slice(0, 10);
+  await go('/course', 3000);
+  console.log(`\nimport course ${day} :`, await importGpx(lineGpx('running', 2.8, start), `course-${day}.gpx`));
+  await waitFor(async () => (await records())?.find((r) => r.summary?.startMs === start), { timeout: 4000, label: 'fiche' });
+  await settle({ max: 2000, label: 'import' });
+  const rec = (await records()).find((r) => r.summary?.startMs === start);
+  const path = `/course/analyse?session=${encodeURIComponent(rec?.gpx ?? '')}`;
+  await go(path, 6000);
+  await tabsReady();
+  await openTab('matériel et notes'); await settle({ max: 800, label: 'onglet matériel' });
+  await evaluate(`document.querySelector('[data-testid="gear-picker-${group}"]')?.click()`);
+  await wait(300);
+  console.log(`  ${group} → ${item} :`, await clickText(item, '[data-testid="gear-sheet"] button'));
+  await wait(300);
+  console.log('  Enregistrer la session :', await clickText('Enregistrer la session'));
+  await waitFor(async () => (await records()).find((r) => r.summary?.startMs === start)?.notes?.gear?.length === 1, { timeout: 2000, label: 'matériel écrit' });
+  await settle({ max: 1500, label: 'enregistrement' });
+  return { path, start };
+};
+const foil700 = await equipOne('2026-10-10T08:00:00Z', 'old-foil', 'foil  700');
+const proto = await equipOne('2026-10-11T08:00:00Z', 'old-foil', 'Prototype');
+const fiche = async (start) => (await records()).find((r) => r.summary?.startMs === start)?.notes?.gear ?? [];
+check('ancienne liste : « foil  700 » et « Prototype » dans les fiches', (await fiche(foil700.start))[0]?.itemId === 'old-700' && (await fiche(proto.start))[0]?.itemId === 'old-proto',
+  JSON.stringify([await fiche(foil700.start), await fiche(proto.start)]));
+await setRunningGear([...keptGroups, { id: 'g-foil', name: 'Foil', items: [{ id: 'f-700', name: 'Foil 700' }, { id: 'f-900', name: 'Foil 900' }] }]);
+/** Lignes du matériel de l'onglet : « groupe : pièce », dans l'ordre. */
+const pickerLines = () => evaluate(`[...document.querySelectorAll('[data-testid^="gear-picker-"]')].map((b) => b.getAttribute('aria-label')).join(' | ')`);
+const openNotes = async (path) => { await go(path, 6000); await tabsReady(); await openTab('matériel et notes'); await settle({ max: 800, label: 'onglet matériel' }); };
+await openNotes(foil700.path);
+console.log('\nlignes, liste refaite :', await pickerLines());
+check('liste refaite : une seule ligne « Foil », « foil  700 » retrouvé sous « Foil 700 »',
+  (await pickerLines()) === 'Chaussures : aucun | Sac : aucun | Montre : aucun | Foil : Foil 700'
+  && (await evaluate(`document.querySelector('[data-testid="gear-picker-old-foil"]')`)) === null, await pickerLines());
+await shoot('materiel-liste-refaite');
+await openNotes(proto.path);
+check('pièce disparue : montrée sous son nom, sur la ligne « Foil »', (await pickerLines()) === 'Chaussures : aucun | Sac : aucun | Montre : aucun | Foil : Prototype', await pickerLines());
+// Statistiques : la session de l'ancienne liste comptée par son nom, la pièce disparue « (hors liste) ».
+await go('/statistiques?famille=course&activite=running', 4000);
+if ((await evaluate(`document.querySelector('.stats-choice button[data-chart-fold]')?.getAttribute('aria-expanded')`)) !== 'true') {
+  await evaluate(`document.querySelector('.stats-choice button[data-chart-fold]')?.click()`);
+  await settle({ max: 800, label: 'sélection' });
+}
+if ((await mat("?.getAttribute('aria-expanded')")) !== 'true') { await mat('?.click()'); await settle({ max: 800, label: 'matériel déplié' }); }
+console.log('lignes du matériel :', await gearRows());
+check('Statistiques : ligne « Foil » avec la pièce hors liste', (await gearRows()).includes('Foil : [Tous], Foil 700, Foil 900, Prototype (hors liste)'), await gearRows());
+console.log('Foil 700 :', await pickGear('Foil', 'Foil 700'));
+await settle({ max: 800, label: 'Foil 700' });
+check('Foil 700 : la course de l\'ancienne liste comptée', (await statSessions()) === '1' && (await address()) === '/statistiques?famille=course&activite=running&materiel=g-foil%3Af-700',
+  `${await statSessions()} ; ${await address()}`);
+console.log('Prototype :', await pickGear('Foil', 'Prototype (hors liste)'));
+await settle({ max: 800, label: 'Prototype' });
+check('Prototype (hors liste) : 1 session, clé du nom dans l\'adresse, résumé', (await statSessions()) === '1'
+  && (await address()) === '/statistiques?famille=course&activite=running&materiel=g-foil%3Anom%253Aprototype'
+  && (await choiceText()).includes('Foil Prototype (hors liste)'), `${await statSessions()} ; ${await address()} ; ${await choiceText()}`);
+await go(await address(), 4000);
+check('adresse « (hors liste) » relue après rechargement', (await statSessions()) === '1' && (await mat('?.textContent')).includes('Prototype (hors liste)'),
+  `${await statSessions()} ; ${await mat('?.textContent')}`);
+// Un choix sur la ligne remplace celui de l'ancienne liste : un seul choix pour « Foil » dans la fiche.
+await openNotes(foil700.path);
+await evaluate(`document.querySelector('[data-testid="gear-picker-g-foil"]')?.click()`);
+await wait(300);
+console.log('\nFoil → Foil 900 :', await clickText('Foil 900', '[data-testid="gear-sheet"] button'));
+await wait(300);
+console.log('Enregistrer la session :', await clickText('Enregistrer la session'));
+await waitFor(async () => (await fiche(foil700.start))[0]?.itemId === 'f-900', { timeout: 2000, label: 'matériel écrit' });
+await settle({ max: 1500, label: 'enregistrement' });
+const rechoisi = await fiche(foil700.start);
+check('un seul choix « Foil » dans la fiche, celui de la liste refaite', rechoisi.length === 1 && rechoisi[0].groupId === 'g-foil' && rechoisi[0].itemName === 'Foil 900', JSON.stringify(rechoisi));
+await openNotes(foil700.path);
+check('relu : une ligne « Foil », Foil 900', (await pickerLines()) === 'Chaussures : aucun | Sac : aucun | Montre : aucun | Foil : Foil 900', await pickerLines());
 
 console.log('\n--- console (erreurs, avertissements) ---');
 logs.forEach((l) => console.log(l));
