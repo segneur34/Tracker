@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { SETTINGS_PAIRING_PATH } from '../core/parentPage';
+import { createStore } from '../hooks/createStore';
 import { isRecordingActive } from '../hooks/useRecorder';
 import {
   answerPhoneSyncQuestion, authorizePhoneSyncFirewall, cancelPhoneSyncWait, chooseFirstSyncFolder, declineFirstSync, leavePhoneSyncQuestion, openSafetyCopyFolder,
@@ -40,6 +41,8 @@ import './PhoneSyncButton.css';
  * sécurité (lot 242-3) ; le compte rendu dit où est la copie, avec « Ouvrir le dossier », et une copie ratée propose
  * aussi « Choisir un autre dossier ». À côté du bouton, « Redmi relié » tant que le sans-fil tient un téléphone ; rien
  * ne se lance à son arrivée. Absent ailleurs (navigateur, téléphone, coquille plus ancienne).
+ * Depuis le lot 257, « Synchroniser » ouvre aussi la fenêtre depuis la barre du haut (`PhoneSyncTopButton`), sur
+ * n'importe quelle page : la fenêtre (`PhoneSyncWindow`) est posée une fois par le cadre, ouverte par l'un ou l'autre.
  */
 
 /** Relecture des téléphones reliés, pour une coquille qui n'annonce pas les départs. */
@@ -103,11 +106,70 @@ const windowOf = (step: PhoneSyncStep): { title: string; subtitle: string | null
   }
 };
 
+/** Fenêtre de synchronisation ouverte ou non : une seule, qu'elle parte de la barre du haut ou de Réglages › Mémoire. */
+const windowOpen = createStore(false);
+
+/**
+ * Ouvre la fenêtre de synchronisation, par-dessus la page où l'on est. Une question en attente se rouvre telle quelle ;
+ * une synchronisation en cours n'est pas doublée.
+ */
+const openPhoneSyncWindow = () => {
+  windowOpen.set(true);
+  const now = phoneSyncStep().step;
+  if (now === 'idle' || now === 'over') run();
+};
+
+/** Étapes où la synchronisation tourne : recherche, attente du téléphone, comparaison, copie, échange. */
+const RUNNING_STEPS: ReadonlySet<PhoneSyncStep['step']> = new Set(['searching', 'waiting', 'computerBusy', 'comparing', 'safetyCopy', 'syncing']);
+
+/** « Synchroniser avec le téléphone », dans Réglages › Mémoire, précédé de « Redmi relié » tant que le sans-fil tient un téléphone. */
 function PhoneSyncButton() {
   const [available] = useState(phoneCableAvailable);
-  const [open, setOpen] = useState(false);
+  const linked = useLinkedPhone();
+  if (!available) return null;
+  return (
+    <>
+      {linked !== null && (
+        <span className="phone-sync__linked" role="status" title={linkedPhoneText(linked.name)}>
+          <span className="phone-sync__dot" aria-hidden="true" />{linkedPhoneText(linked.name)}
+        </span>
+      )}
+      <Button className="phone-sync" onClick={openPhoneSyncWindow}>
+        <IconRefresh size={18} />
+        Synchroniser avec le téléphone
+      </Button>
+    </>
+  );
+}
+
+/**
+ * « Synchroniser », dans la barre du haut du programme Windows, à la place d'« Enregistrer » (lot 257) : la même fenêtre
+ * que le bouton de Réglages › Mémoire. Un point vert tant que le sans-fil tient un téléphone, la flèche qui tourne pendant
+ * la synchronisation, rien de plus. Rendu seulement là où la synchronisation existe : c'est `AppShell` qui le choisit
+ * (programme Windows qui sait lire un téléphone), et garde « Enregistrer » ailleurs.
+ */
+export function PhoneSyncTopButton({ className }: { className: string }) {
   const step = usePhoneSync();
   const linked = useLinkedPhone();
+  const running = RUNNING_STEPS.has(step.step);
+  const title = running ? SYNC_RUNNING_TITLE : linked !== null ? linkedPhoneText(linked.name) : undefined;
+  return (
+    <button type="button" className={`${className}${running ? ` ${className}--running` : ''}`} title={title} onClick={openPhoneSyncWindow}>
+      <IconRefresh size={16} strokeWidth={2.5} className={`${className}__icon`} aria-hidden="true" />
+      Synchroniser
+      {linked !== null && <span className={`${className}__linked`} aria-label={linkedPhoneText(linked.name)} />}
+    </button>
+  );
+}
+
+/**
+ * La fenêtre de synchronisation, posée une fois par le cadre (`AppShell`) dans le programme Windows : elle s'ouvre par-dessus
+ * n'importe quelle page, depuis la barre du haut comme depuis Réglages › Mémoire.
+ */
+export function PhoneSyncWindow() {
+  const [available] = useState(phoneCableAvailable);
+  const open = useSyncExternalStore(windowOpen.subscribe, windowOpen.get);
+  const step = usePhoneSync();
   const navigate = useNavigate();
 
   // La synchronisation a pu changer les itinéraires de l'ordinateur : leur liste est relue à son issue, question
@@ -117,15 +179,9 @@ function PhoneSyncButton() {
     if (ended) routeStore.reload();
   }, [ended]);
 
-  if (!available) return null;
+  if (!available || !open) return null;
 
-  // Une question en attente se rouvre telle quelle ; une synchronisation en cours n'est pas doublée.
-  const start = () => {
-    setOpen(true);
-    const now = phoneSyncStep().step;
-    if (now === 'idle' || now === 'over') run();
-  };
-  const close = () => setOpen(false);
+  const close = () => windowOpen.set(false);
   // Annuler l'attente (ou fermer pendant l'attente) : la fenêtre se ferme, sauf si une passe partielle laisse un compte
   // rendu de ce qui est fait, qu'elle montre alors.
   const cancel = () => {
@@ -150,28 +206,15 @@ function PhoneSyncButton() {
       : step.step === 'waiting' || step.step === 'noPhone' ? cancel : close;
 
   return (
-    <>
-      {linked !== null && (
-        <span className="phone-sync__linked" role="status" title={linkedPhoneText(linked.name)}>
-          <span className="phone-sync__dot" aria-hidden="true" />{linkedPhoneText(linked.name)}
-        </span>
-      )}
-      <Button className="phone-sync" onClick={start}>
-        <IconRefresh size={18} />
-        Synchroniser avec le téléphone
-      </Button>
-      {open && (
-        <Dialog title={view.title} onClose={onClose} className="phone-sync__dialog">
-          {view.subtitle !== null && <p className="phone-sync__subtitle">{view.subtitle}</p>}
-          {step.step === 'question' ? <QuestionView question={step.question} />
-            : step.step === 'waiting' ? <WaitView wait={step.wait} atMs={step.atMs} firewallMessage={step.firewallMessage} onCancel={cancel} />
-              : step.step === 'noPhone' ? <NoPhoneView onClose={cancel} onPair={pair} />
-                : step.step === 'firstStart' ? <FirstStartView step={step} />
-                  : view.said !== null ? <ReportView said={view.said} onClose={close} />
-                    : <ProgressView step={step} />}
-        </Dialog>
-      )}
-    </>
+    <Dialog title={view.title} onClose={onClose} className="phone-sync__dialog">
+      {view.subtitle !== null && <p className="phone-sync__subtitle">{view.subtitle}</p>}
+      {step.step === 'question' ? <QuestionView question={step.question} />
+        : step.step === 'waiting' ? <WaitView wait={step.wait} atMs={step.atMs} firewallMessage={step.firewallMessage} onCancel={cancel} />
+          : step.step === 'noPhone' ? <NoPhoneView onClose={cancel} onPair={pair} />
+            : step.step === 'firstStart' ? <FirstStartView step={step} />
+              : view.said !== null ? <ReportView said={view.said} onClose={close} />
+                : <ProgressView step={step} />}
+    </Dialog>
   );
 }
 

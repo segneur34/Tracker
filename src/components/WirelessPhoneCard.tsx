@@ -93,7 +93,7 @@ function WirelessPhoneCard() {
     <div className="ui-stack-3 wireless-card" ref={cardRef} data-sansfil={state === null ? 'lecture' : status?.kind}>
       <p className="ui-eyebrow ui-m-0">Téléphone</p>
       <p className="ui-muted ui-text-s ui-m-0">
-        {"Reliez votre téléphone une fois, par un code. Ensuite, ouvrez Tracker sur le téléphone, sur le même réseau que cet ordinateur (la même box Wi-Fi, ou un partage de connexion), puis cliquez sur « Synchroniser avec le téléphone », dans Réglages › Mémoire."}
+        {"Reliez votre téléphone une fois, par un code. Ensuite, ouvrez Tracker sur le téléphone, sur le même réseau que cet ordinateur (la même box Wi-Fi, ou un partage de connexion), puis cliquez sur « Synchroniser », en haut de l'écran, à côté d'« Itinéraires »."}
       </p>
       <label className="ui-row-s2 ui-center">
         <input type="checkbox" className="wireless-card__toggle" checked={active} disabled={busy || state === null}

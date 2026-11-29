@@ -35,6 +35,9 @@
 //  i. téléphone pas prêt (fichier d'état d'essai, `TRACKER_BANC_TELEPHONE_ETAT_FICHIER`) : câble absent et aucun
 //     téléphone relié par le Wi-Fi, « Aucun téléphone relié » (lot 250-6) ; branché qui demande l'autorisation, la
 //     fenêtre attend en disant quoi faire ; sans rien écrire, elle part seule quand le téléphone est là ;
+//  la barre du haut (lot 257) : « Itinéraires » puis « Synchroniser », plus « Enregistrer » ; b part de ce bouton, sur
+//     Statistiques : la fenêtre s'ouvre par-dessus la page où l'on est, une seule ; en c, ce bouton cliqué pendant la
+//     question ne double ni la fenêtre ni la synchronisation ;
 //  j. le journal daté du programme (`journal.txt` du profil) note les étapes, sans nom de téléphone ni chemin ;
 //  à chaque lancement, la console de la page sans erreur ; aucun temporaire laissé d'aucun côté.
 // `--sansfil` (lot 250-6, repris de Gtracker) rejoue a, b, c, e, f, g et h avec les mêmes contrôles, mais le téléphone est
@@ -193,6 +196,8 @@ async function avecProgramme(profil, memoire, env, quoi, essai) {
 }
 
 const BOUTON = 'button.phone-sync';
+/** « Synchroniser » de la barre du haut, à la place d'« Enregistrer » (lot 257). */
+const BOUTON_HAUT = 'button.shell-topsync';
 const FENETRE = '.phone-sync__dialog';
 /** Réponses qui marquent une étape où la fenêtre s'arrête : compte rendu, écran de départ, attente, question. */
 const ARRETS = ['Fermer', 'Commencer', 'Annuler', 'Tout garder', 'La garder', 'Les garder', 'Le garder'];
@@ -361,6 +366,8 @@ try {
     await reglages(b);
     const libelle = await b.evaluate(`document.querySelector(${JSON.stringify(BOUTON)})?.textContent.trim() ?? null`);
     check('a. le bouton « Synchroniser avec le téléphone » est dans Réglages › Mémoire', libelle === 'Synchroniser avec le téléphone', libelle);
+    const barre = await b.evaluate(`[...document.querySelectorAll('.shell-topactions > a, .shell-topactions > button')].map((x) => x.textContent.trim())`);
+    check('257. la barre du haut montre « Itinéraires » puis « Synchroniser », plus « Enregistrer »', JSON.stringify(barre) === JSON.stringify(['Itinéraires', 'Synchroniser']), JSON.stringify(barre));
     check('a. « Récupérer les sessions du téléphone » n’existe plus', !(await b.evaluate(`document.body.textContent.includes('Récupérer les sessions du téléphone')`)));
     const telAvant = empreinte(tel);
     const pcAvant = empreinte(join(MC, 'sessions'));
@@ -427,13 +434,23 @@ try {
 
     // b
     supprimerSurTelephone(tel, surTel[0]);
-    r = await synchroniser(b, 'b');
+    // Lot 257 : cette synchronisation part de la barre du haut, sur une autre page que Réglages.
+    await b.go('/statistiques', 5000);
+    await b.waitFor(`Boolean(document.querySelector(${JSON.stringify(BOUTON_HAUT)}))`, { timeout: 10000, label: 'Synchroniser en haut' });
+    const barreStat = await b.evaluate(`[...document.querySelectorAll('.shell-topactions > a, .shell-topactions > button')].map((x) => x.textContent.trim())`);
+    check('257. sur Statistiques aussi, « Itinéraires » puis « Synchroniser », plus « Enregistrer »', JSON.stringify(barreStat) === JSON.stringify(['Itinéraires', 'Synchroniser']), JSON.stringify(barreStat));
+    check('257. b. clic sur « Synchroniser » dans la barre du haut', (await b.click(BOUTON_HAUT)) === 'ok');
+    r = await attendre(b, 'b');
+    check('257. b. la fenêtre s’ouvre par-dessus Statistiques, une seule',
+      (await b.evaluate(`location.pathname === '/statistiques' && document.querySelectorAll(${JSON.stringify(FENETRE)}).length === 1 && Boolean(document.querySelector('.stats-page'))`)) === true,
+      String(await b.evaluate(`location.pathname + ' ; ' + document.querySelectorAll(${JSON.stringify(FENETRE)}).length + ' fenêtre(s)'`)));
     check('b. un clic, aucune question : le compte rendu tout de suite', !question(r) && r?.titre === 'Synchronisation terminée', `${r?.titre} ${r?.boutons?.join('/')}`);
     check('b. ligne « Supprimé : 1 session supprimée sur le téléphone : … corbeille des deux appareils… »',
       (r?.lignes ?? []).includes('Supprimé : 1 session supprimée sur le téléphone : elle est dans la corbeille des deux appareils pour 30 jours'), JSON.stringify(r?.lignes));
     await ecrituresFinies(b, [MC, tel], 1500, 'b. après la synchronisation');
     check('b. six sessions sur l’ordinateur, une dans sa corbeille', gpxDe(MC).length === 6 && corbeilleDe(MC).filter((e) => e.kind === 'session').length === 1, `${gpxDe(MC).length} ; ${JSON.stringify(corbeilleDe(MC).map((e) => e.main))}`);
     await fermerFenetre(b);
+    await reglages(b); // le bandeau des réglages se lit dans Réglages, et c repart de son bouton
     check('b. après une synchronisation de plus, le bandeau des réglages ne revient pas', !(await b.evaluate(`[...document.querySelectorAll('.ui-alert')].some((x) => x.textContent.includes('sont différents de ceux de cet ordinateur'))`)));
 
     // c
@@ -445,6 +462,12 @@ try {
     check('c. rangée par appareil : « Sur le téléphone : 2 sessions supprimées »', (r?.lignes ?? []).join('|') === 'Sur le téléphone : 2 sessions supprimées', JSON.stringify(r?.lignes));
     check('c. deux réponses : « Tout garder » / « Supprimer des deux côtés »', r?.boutons?.join('/') === 'Tout garder/Supprimer des deux côtés', r?.boutons?.join('/'));
     check('c. rien n’est retiré de l’ordinateur avant la réponse', gpxDe(MC).join() === avantGardeFou.join() && corbeilleDe(MC).length === 1);
+    check('257. c. clic sur « Synchroniser » de la barre du haut pendant la question', (await b.click(BOUTON_HAUT)) === 'ok');
+    await b.settle({ max: 300, label: 'c. second clic' });
+    const apres = await releve(b);
+    check('257. c. toujours une seule fenêtre, la même question, rien de relancé',
+      (await b.evaluate(`document.querySelectorAll(${JSON.stringify(FENETRE)}).length`)) === 1 && apres?.titre === r?.titre && apres?.boutons?.join('/') === r?.boutons?.join('/')
+        && gpxDe(MC).join() === avantGardeFou.join(), `${apres?.titre} ; ${apres?.boutons?.join('/')}`);
     r = await repondre(b, 'Tout garder', 'c. « Tout garder »');
     check('c. « Tout garder » : ligne « Gardé : 2 sessions gardées : remises là où elles manquaient »', (r?.lignes ?? []).includes('Gardé : 2 sessions gardées : remises là où elles manquaient'), JSON.stringify(r?.lignes));
     await ecrituresFinies(b, [MC, tel], 1500, 'c. après « Tout garder »');

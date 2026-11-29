@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useRef, type ComponentType } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { FAMILY_ACCENT, FAMILY_LABEL } from '../core/activities';
 import { HOME_PATH, PROFILE_PATH, parentPage } from '../core/parentPage';
@@ -11,6 +11,8 @@ import { effectiveLongPressMs, useVisibility } from '../hooks/useSportSettings';
 import { formatIntervalClock, phaseName } from '../recording/intervalTimer';
 import { TIMER_RECORD_PATH } from '../recording/workoutLists';
 import { setBackNavigator } from '../platform/backButton';
+import { phoneCableAvailable } from '../platform/phoneCable';
+import { isDesktopApp } from '../platform/runtime';
 import { lockOrientation } from '../platform/screen';
 import { IconChart, IconHeartbeat, IconPause, IconPlay, IconRoute, IconSettings, IconUser } from './icons';
 import { FAMILY_ICON } from './familyIcons';
@@ -19,6 +21,7 @@ import { HelpProvider } from './Help';
 import HoldDial from './ui/HoldDial';
 import ImportQuestion from './ImportQuestion';
 import IncomingFileNotice from './IncomingFileNotice';
+import { PhoneSyncTopButton, PhoneSyncWindow } from './PhoneSyncButton';
 
 /**
  * Cadre de toutes les pages : navigation et bandeau d'enregistrement.
@@ -31,7 +34,8 @@ import IncomingFileNotice from './IncomingFileNotice';
  * enregistrement.
  * Sur ordinateur, toutes les destinations dans une barre en haut (l'accueil en
  * tête, les statistiques avant Réglages ; le Profil par le logo), et « Itinéraires » à côté du
- * bouton Enregistrer. Une famille cachée dans Réglages n'y est pas ; son
+ * bouton Enregistrer ; dans le programme Windows, qui n'enregistre pas, « Synchroniser » prend la place
+ * d'« Enregistrer » et ouvre la fenêtre de synchronisation par-dessus la page (lot 257). Une famille cachée dans Réglages n'y est pas ; son
  * adresse s'ouvre toujours (§10, point 100). Le choix se fait en CSS (`AppShell.css`), sans lecture de la
  * taille d'écran en JavaScript.
  *
@@ -187,6 +191,8 @@ function AppShell() {
   const { pressingMs, handlers } = useLongPress(onLongPress, effectiveLongPressMs, canToggle);
 
   const { families } = useVisibility();
+  // Programme Windows qui sait lire un téléphone : « Synchroniser » à la place d'« Enregistrer » dans la barre du haut.
+  const [syncInTopbar] = useState(() => isDesktopApp() && phoneCableAvailable());
 
   // Orientation figée par le cadenas d'Enregistrer : rendue libre à la fin de l'enregistrement.
   useEffect(() => {
@@ -222,10 +228,12 @@ function AppShell() {
             <IconRoute size={18} />
             Itinéraires
           </NavLink>
-          <NavLink to={RECORD_PATH} className={`shell-toprecord${busy ? ' shell-toprecord--busy' : ''}`}>
-            <span className={`ui-record-dot${busy ? ' ui-record-dot--stop' : ''}`} />
-            {busy ? <RecordingClock /> : 'Enregistrer'}
-          </NavLink>
+          {syncInTopbar ? <PhoneSyncTopButton className="shell-topsync" /> : (
+            <NavLink to={RECORD_PATH} className={`shell-toprecord${busy ? ' shell-toprecord--busy' : ''}`}>
+              <span className={`ui-record-dot${busy ? ' ui-record-dot--stop' : ''}`} />
+              {busy ? <RecordingClock /> : 'Enregistrer'}
+            </NavLink>
+          )}
         </div>
       </header>
 
@@ -271,6 +279,7 @@ function AppShell() {
       )}
 
       <ImportQuestion />
+      {syncInTopbar && <PhoneSyncWindow />}
     </div>
   );
 }
