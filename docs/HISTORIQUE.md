@@ -1706,3 +1706,23 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
 353. Crayon de Planifier : il dit l'état, non le geste (lot 266, demandé le 29/11 ; version 1.0.57 ; validé le 29/11).
     - **Décision** : crayon barré quand l'itinéraire est verrouillé, crayon quand il est modifiable (l'inverse d'avant). Nom du bouton pour les lecteurs d'écran inchangé, titre au survol qui dit l'état puis le geste ; DECISIONS §7 accordée.
     - **Pourquoi** : l'icône du geste à venir semblait illogique à l'utilisateur.
+
+354. Corbeille de l'ordinateur et « Récupérer » : le programme Windows ne supprime plus (lot 217, parties « Récupérer » et corbeille, portées de Gtracker ; versions 1.0.26 à 1.0.30 ; validé le 29/11, essai 194).
+    - **Décision** : dans le programme Windows, supprimer une session ou un itinéraire le met dans le sous-dossier « corbeille » de la mémoire, 30 jours, restaurable avec sa fiche et ses capteurs ; copie d'abord, index écrit, originaux effacés ensuite. « Récupérer » lisait le téléphone par le câble (adb), en lecture seule : une session se range entière ou pas du tout. Navigateur et téléphone inchangés à ce stade.
+    - **Pourquoi** : la mémoire est un vrai dossier que l'on voit ; une suppression devait pouvoir se défaire avant de brancher une synchronisation.
+    - **Piège** : une session réimportée sans fiche perdait ses notes, la fiche gardée en corbeille est reprise avant que l'entrée parte ; un index de corbeille absent ne doit rien purger, les entrées se refont depuis les sous-dossiers. Non posé : une garde contre une horloge avancée de plus de 30 jours.
+
+355. « Synchroniser » avec le téléphone en un geste, corbeilles jumelles (lots 217 et 242, d'après Gtracker ; versions 1.0.38 à 1.0.43 ; validé le 29/11, essais 194 et 217 ; Q70 et Q77 de l'utilisateur).
+    - **Décision** : « Synchroniser » remplace « Récupérer » : un clic, une fenêtre, une copie de sécurité entière avant toute écriture, une question seulement si une perte est possible. Un moteur à trois états (ordinateur, téléphone, dernière synchronisation réussie) : première rencontre sans aucun retrait ; suppression d'un côté = corbeille de l'autre (30 jours, restaurable, la restauration revient de l'autre côté) ; la saisie la plus récente gagne (`editedAt`) ; les réglages d'un autre appareil ne sont jamais adoptés sans choix. Le téléphone se relit seul après l'échange.
+    - **Pourquoi** : plus de « Mettre à jour » à toucher, et une suppression par erreur reste rattrapable des deux côtés.
+    - **Piège** : une session supprimée d'un côté et modifiée de l'autre est gardée et revient ; un seul écrivain par index de corbeille (l'ordinateur ne pose qu'un `depose.json`, adopté par l'appareil). Jouée sur le vrai téléphone dans un dossier d'essai (Documents/Tracker-essai), le vrai dossier seulement lu.
+
+356. Corbeille facile à trouver (lot 268 ; version 1.0.59 ; validé le 29/11, essais 194, 201 à 203 et 217).
+    - **Décision** : section « Corbeille » à elle dans Réglages, après Mémoire, liste toujours dépliée et visible même vide ; absente sans dossier du disque ou du téléphone et en lecture seule. Bouton poubelle dans le bandeau des bibliothèques, qui ouvre Réglages sur elle ; le retour d'Android ramène à la bibliothèque et à son filtre.
+    - **Pourquoi** : les essais 194 et 201 à 203 n'avaient pu être faits, faute de trouver la corbeille, cachée quand vide dans Mémoire.
+    - **Piège** : la lecture seule montrait à tort une corbeille vide.
+
+357. Synchronisation sans câble : message du téléphone éteint et mise à jour rapide (lot 269 ; version 1.0.61 ; validé le 29/11, essai 219).
+    - **Décision** : si le téléphone ne répond pas par le Wi-Fi (liaison coupée, délai dépassé), la fenêtre commence par « Allumez l'écran du téléphone sur Tracker. » en gras rouge ; jamais par le câble, ni pour le pare-feu ou une erreur de l'ordinateur. Le téléphone relit le marqueur toutes les 2 s pendant un échange, 20 s après (25 s avant).
+    - **Pourquoi** : la mise à jour prenait plus de 30 s après l'échange (essai du 29/11, point 347).
+    - **Piège** : le délai dépassé se reconnaît à la phrase de `bureau/sansFil.ts` ; la relecture a trouvé la phrase posée quand la cause était l'ordinateur. À l'essai 219, la synchronisation passe même téléphone verrouillé, dans les deux sens, et vite : le message d'échec n'a donc pas paru, il reste non vu en conditions réelles.
