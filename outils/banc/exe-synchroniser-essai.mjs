@@ -258,7 +258,7 @@ try {
     await reglages(b);
     const essaiAvant = empreinte(ESSAI);
     let r = await synchroniser(b, 'a');
-    check('a. l’écran de départ, « Commencer » seul', /^Première synchronisation avec/.test(r?.titre ?? '') && r?.boutons?.join('/') === 'Commencer', `${r?.titre} ${r?.boutons?.join('/')}`);
+    check('a. l’écran de départ, « Choisir un autre dossier » et « Commencer »', /^Première synchronisation avec/.test(r?.titre ?? '') && r?.boutons?.join('/') === 'Choisir un autre dossier/Commencer', `${r?.titre} ${r?.boutons?.join('/')}`);
     check('a. l’écran de départ n’a rien écrit sur le téléphone (dossier d’essai)', empreinte(ESSAI) === essaiAvant);
     check('a. l’écran de départ annonce la copie de sécurité', (r?.phrases ?? []).some((x) => x.includes('par sécurité')), JSON.stringify(r?.phrases));
     await fermerFenetre(b, true);
