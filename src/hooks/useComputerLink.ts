@@ -6,18 +6,20 @@ import {
 import {
   ComputerLinkRefused, computerLink, linkFolderOf, type ComputerLinkPort, type ComputerLinkStatus, type LinkFolder,
 } from '../platform/computerLink';
+import { followExchanges } from '../library/syncWatch';
 import { deviceFolderLocation } from '../platform/memoryFolder';
 import { onAppResume } from '../platform/permissions';
 import { isForeground, keepScreenOn } from '../platform/screen';
 import { isRecordingActive, useRecorderStatus } from './useRecorder';
 import { isRestingHrTestRunning } from './useRestingHrTest';
-import { useLibraryFields } from './useSessionLibrary';
+import { checkSyncMarker, useLibraryFields } from './useSessionLibrary';
 
 /**
  * La liaison sans fil avec le programme Windows, côté téléphone (`platform/computerLink.ts`). Deux usages :
  * - `useComputerLinkLauncher`, monté une fois pour toute l'application, tente la liaison toute seule à l'ouverture, au
  *   retour au premier plan, quand le dossier mémoire devient accessible et à intervalle régulier tant que Tracker est
- *   affiché, sans rien afficher ; il garde l'écran allumé pendant un échange avec l'ordinateur ;
+ *   affiché, sans rien afficher ; il garde l'écran allumé pendant un échange avec l'ordinateur, et relit le marqueur de
+ *   la mémoire de près pendant et juste après, pour que la liste suive la synchronisation en quelques secondes ;
  * - `useComputerLink`, pour le bloc « Ordinateur » de Réglages › Connexion, seul endroit où l'état se dit.
  * Rien n'est tenté pendant un enregistrement ni pendant un test de FC repos (`busyElsewhere`). Le greffon garde seul le jumelage, et ferme la liaison quand
  * l'application quitte l'écran.
@@ -133,8 +135,26 @@ export const holdScreenDuringExchange = (link: ComputerLinkPort): (() => void) =
 };
 
 /**
+ * Relit de près le marqueur de la mémoire pendant et juste après un échange avec l'ordinateur (`followExchanges`,
+ * lot 269) : l'ordinateur y pose l'instant de la synchronisation en dernier, et le téléphone relit alors sa mémoire,
+ * itinéraires compris, en quelques secondes au lieu d'attendre la relecture lente (25 s). Seules les demandes d'une
+ * liaison ouverte comptent. `check` : la relecture du marqueur. Rend l'arrêt.
+ */
+export const followComputerExchanges = (link: ComputerLinkPort, check: () => void = () => void checkSyncMarker()): (() => void) => {
+  const follower = followExchanges(check);
+  const stopStatus = link.onStatus((status) => {
+    if (status.state === 'linked') follower.exchanged(status.lastExchangeMs);
+  });
+  return () => {
+    stopStatus();
+    follower.stop();
+  };
+};
+
+/**
  * À monter une fois, dans l'application : tente la liaison à l'ouverture, à chaque retour au premier plan et à
- * intervalle régulier tant que Tracker est affiché (`keepLinking`) ; garde l'écran allumé pendant un échange.
+ * intervalle régulier tant que Tracker est affiché (`keepLinking`) ; garde l'écran allumé pendant un échange, et suit
+ * la synchronisation de près (`followComputerExchanges`).
  */
 export function useComputerLinkLauncher(): void {
   const folder = useLinkFolder();
@@ -147,7 +167,12 @@ export function useComputerLinkLauncher(): void {
   useEffect(() => {
     const link = computerLink();
     if (link === null) return;
-    return holdScreenDuringExchange(link);
+    const releaseScreen = holdScreenDuringExchange(link);
+    const stopFollowing = followComputerExchanges(link);
+    return () => {
+      releaseScreen();
+      stopFollowing();
+    };
   }, []);
 }
 

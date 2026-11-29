@@ -246,6 +246,7 @@ function WaitView({ wait, atMs, firewallMessage, onCancel }: { wait: SyncWait; a
   return (
     <>
       <div className="phone-sync__body" aria-live="polite">
+        {text.alert !== null && <Alert text={text.alert} />}
         {wait.firewall !== null && (
           <div className="phone-sync__note phone-sync__firewall">
             <p>
@@ -310,6 +311,11 @@ function Rows({ rows, open = false }: { rows: SyncReportRow[]; open?: boolean })
   );
 }
 
+/** La première chose à faire, en tête, en gras et en rouge (« Allumez l'écran du téléphone sur Tracker. », lot 269). */
+function Alert({ text }: { text: string }) {
+  return <p className="ui-danger-text"><strong>{text}</strong></p>;
+}
+
 /** Une raison technique, repliée sous « Détail ». */
 function Detail({ text }: { text: string }) {
   return (
@@ -362,6 +368,7 @@ function ReportView({ said, onClose }: { said: SyncReport; onClose: () => void }
   return (
     <>
       <div className="phone-sync__body" aria-live="polite">
+        {said.alert !== null && <Alert text={said.alert} />}
         {said.paragraphs.map((text, i) => <p key={i}>{text}</p>)}
         {said.folder && <code className="phone-sync__folder">{said.folder}</code>}
         {said.folder && safetyCopyOpenable() && (

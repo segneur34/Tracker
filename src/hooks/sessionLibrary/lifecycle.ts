@@ -53,10 +53,11 @@ const syncWatch = createSyncMarkerWatch(() => refreshLibrary());
 let stopMarkerPolling: (() => void) | null = null;
 
 /**
- * Retour de l'application au premier plan, ou relecture lente : le marqueur de la mémoire est relu, et la mémoire aussi
- * si une synchronisation l'a changée entre-temps. Rien pendant une ouverture ou une relecture, qui le relisent elles-mêmes.
+ * Retour de l'application au premier plan, relecture lente, ou relecture rapprochée pendant un échange avec
+ * l'ordinateur (`followComputerExchanges`, lot 269) : le marqueur de la mémoire est relu, et la mémoire aussi si une
+ * synchronisation l'a changée entre-temps. Rien pendant une ouverture ou une relecture, qui le relisent elles-mêmes.
  */
-const checkSyncMarker = async (): Promise<void> => {
+export const checkSyncMarker = async (): Promise<void> => {
   const f = lib.folder;
   if (!f || libraryState().status !== 'ready' || lib.refreshing) return;
   await syncWatch.check(folderId(f), () => f.readText(MARKER_FILE));

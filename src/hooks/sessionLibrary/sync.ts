@@ -72,8 +72,9 @@ import { holdTrashDuring, recordShownName, reloadTrash, trashFolderOf } from './
  * - Le téléphone qui enregistre une session n'est pas touché : refus avant toute écriture (`phoneRecording`), et arrêt
  *   de tout si un enregistrement commence en route (la coquille refuse alors chaque écriture).
  * - À la fin, si un fichier du téléphone a été écrit ou mis de côté, l'instant de la synchronisation est posé dans son
- *   marqueur (`markerTextWithSync`) : l'application du téléphone, qui le relit au retour au premier plan et toutes les
- *   25 s tant qu'elle est affichée (`library/syncWatch.ts`), relit alors sa mémoire seule.
+ *   marqueur (`markerTextWithSync`) : l'application du téléphone, qui le relit au retour au premier plan, toutes les
+ *   25 s tant qu'elle est affichée, et toutes les 2 s pendant et juste après un échange par le Wi-Fi
+ *   (`library/syncWatch.ts`), relit alors sa mémoire seule.
  */
 
 /** Témoin d'une synchronisation en cours : présent au départ suivant, la précédente a été coupée. */

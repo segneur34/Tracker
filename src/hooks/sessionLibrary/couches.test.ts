@@ -25,7 +25,7 @@ const LAYERS = [
 
 /** Valeurs exportées par le point d'entrée, les mêmes qu'avant le découpage (et cinq types). */
 const ENTRY_VALUES = [
-  'adoptSettingsFile', 'answerImportQuestion', 'canChooseMemoryFolder', 'canImportSessions', 'chooseFolder', 'currentMemoryFolder', 'deleteFromTrash', 'dismissIncomingNotice', 'dismissLibraryMessage',
+  'adoptSettingsFile', 'answerImportQuestion', 'canChooseMemoryFolder', 'canImportSessions', 'checkSyncMarker', 'chooseFolder', 'currentMemoryFolder', 'deleteFromTrash', 'dismissIncomingNotice', 'dismissLibraryMessage',
   'emptyWholeTrash', 'restoreFromTrash', 'stashRoute', 'trashStore',
   'answerPhoneSyncQuestion', 'authorizePhoneSyncFirewall', 'cancelPhoneSyncWait', 'chooseFirstSyncFolder', 'declineFirstSync', 'dismissPhoneSync', 'leavePhoneSyncQuestion',
   'openSafetyCopyFolder', 'phoneSyncStep', 'pickSafetyFolder', 'reopenPhoneSyncQuestion',

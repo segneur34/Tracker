@@ -85,3 +85,57 @@ export const createSyncMarkerWatch = (refresh: () => Promise<void>): SyncMarkerW
     },
   };
 };
+
+/**
+ * Relecture rapprochée du marqueur pendant et juste après un échange avec l'ordinateur par le Wi-Fi (lot 269) : le
+ * marqueur est la dernière écriture d'une synchronisation, et la relecture lente (`SYNC_MARKER_POLL_MS`) laissait
+ * jusqu'à 25 s, plus la relecture de la mémoire, entre la fin et la liste à jour. Tant qu'une demande de l'ordinateur
+ * a été entendue depuis moins de `EXCHANGE_FOLLOW_MS`, le marqueur est relu toutes les `EXCHANGE_FOLLOW_POLL_MS` ;
+ * ensuite, plus rien que la relecture lente. Hors d'une synchronisation, rien de plus n'est lu.
+ */
+export const EXCHANGE_FOLLOW_POLL_MS = 2_000;
+
+/**
+ * Durée de la relecture rapprochée après la dernière demande entendue. Le greffon n'annonce les demandes qu'une fois
+ * par seconde au plus, et l'ordinateur peut se taire quelques secondes entre deux passes (calcul, question) : la
+ * fenêtre couvre la dernière écriture, même tue.
+ */
+export const EXCHANGE_FOLLOW_MS = 20_000;
+
+/** La relecture rapprochée : `exchanged` à chaque demande entendue (son heure), `stop` pour tout arrêter. */
+export interface ExchangeFollower {
+  /** Une demande de l'ordinateur, à l'heure `atMs` ; `null` (aucune demande connue) ou la même heure qu'avant : rien. */
+  exchanged(atMs: number | null): void;
+  stop(): void;
+}
+
+/**
+ * Relit `check` toutes les `pollMs` jusqu'à `forMs` après la dernière demande entendue ; une seule minuterie à la
+ * fois. `now` : l'horloge, remplaçable pour les essais.
+ */
+export const followExchanges = (
+  check: () => void,
+  { pollMs = EXCHANGE_FOLLOW_POLL_MS, forMs = EXCHANGE_FOLLOW_MS, now = Date.now }: { pollMs?: number; forMs?: number; now?: () => number } = {},
+): ExchangeFollower => {
+  let last: number | null = null;
+  let until = 0;
+  let timer: ReturnType<typeof setInterval> | null = null;
+  const stop = (): void => {
+    if (timer === null) return;
+    clearInterval(timer);
+    timer = null;
+  };
+  return {
+    exchanged: (atMs) => {
+      if (atMs === null || atMs === last) return;
+      last = atMs;
+      until = now() + forMs;
+      if (timer !== null) return;
+      timer = setInterval(() => {
+        check();
+        if (now() >= until) stop();
+      }, pollMs);
+    },
+    stop,
+  };
+};

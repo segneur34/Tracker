@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComputerLinkPort, ComputerLinkStatus } from '../platform/computerLink';
 import type { ScreenOnReason } from '../platform/screen';
-import { RELINK_INTERVAL_MS, autoConnect, holdScreenDuringExchange, keepLinking } from './useComputerLink';
+import { EXCHANGE_FOLLOW_POLL_MS } from '../library/syncWatch';
+import { RELINK_INTERVAL_MS, autoConnect, followComputerExchanges, holdScreenDuringExchange, keepLinking } from './useComputerLink';
 
 const fake = vi.hoisted(() => ({
   port: null as unknown as ComputerLinkPort,
@@ -253,5 +254,29 @@ describe('holdScreenDuringExchange : l\'écran allumé pendant un échange', () 
     stop();
     expect(screenForLink()).toBe(false);
     expect(listeners.size).toBe(0);
+  });
+});
+
+describe('followComputerExchanges : la mémoire suivie de près pendant un échange (lot 269)', () => {
+  const T0 = Date.UTC(2026, 10, 29, 10, 0, 0);
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('une demande d’une liaison ouverte fait relire le marqueur toutes les 2 s ; rien sans liaison', async () => {
+    const { port, emit, listeners } = makePort(STATUS);
+    const check = vi.fn();
+    const stop = followComputerExchanges(port, check);
+    emit({ ...STATUS, state: 'idle', lastExchangeMs: T0 });
+    await vi.advanceTimersByTimeAsync(EXCHANGE_FOLLOW_POLL_MS * 3);
+    expect(check).not.toHaveBeenCalled();
+    emit({ ...STATUS, state: 'linked', lastExchangeMs: T0 + 6_000 });
+    await vi.advanceTimersByTimeAsync(EXCHANGE_FOLLOW_POLL_MS);
+    expect(check).toHaveBeenCalledTimes(1);
+    stop();
+    expect(listeners.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

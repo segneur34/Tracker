@@ -60,7 +60,7 @@ export {
   updateSessionRecord,
 } from './sessionLibrary/sessionRecords';
 export {
-  canChooseMemoryFolder, chooseFolder, currentMemoryFolder, flushBeforeExit, openLibrary, reconnectFolder, refreshLibrary,
+  canChooseMemoryFolder, checkSyncMarker, chooseFolder, currentMemoryFolder, flushBeforeExit, openLibrary, reconnectFolder, refreshLibrary,
   startLibraryUi, switchToBrowserMemory,
 } from './sessionLibrary/lifecycle';
 export { stashRoute, trashStore } from './sessionLibrary/trash';

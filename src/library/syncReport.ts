@@ -77,11 +77,27 @@ export interface SyncReport {
   action: SyncReportAction;
   /** Vrai après une copie de sécurité ratée : la fenêtre propose « Choisir un autre dossier » (lot 242-3). */
   chooseFolder: boolean;
+  /** Phrase à montrer en tête, en gras et en rouge (`PHONE_SCREEN_ALERT`), `null` sinon. */
+  alert: string | null;
 }
 
 const report = (title: string, paragraphs: string[], action: SyncReportAction, patch: Partial<SyncReport> = {}): SyncReport => ({
-  title, paragraphs, detail: null, rows: [], notes: [], folder: null, action, chooseFolder: false, ...patch,
+  title, paragraphs, detail: null, rows: [], notes: [], folder: null, action, chooseFolder: false, alert: null, ...patch,
 });
+
+/**
+ * Première chose à faire quand le téléphone relié par le Wi-Fi ne répond pas (lot 269, demandé par l'utilisateur le
+ * 29/11) : verrouillé, ou Tracker quitté, il ferme la liaison. Montrée en tête, en gras et en rouge, avant les autres
+ * causes, qui restent telles quelles.
+ */
+export const PHONE_SCREEN_ALERT = "Allumez l'écran du téléphone sur Tracker.";
+
+/**
+ * Vrai si une panne est le délai dépassé d'une réponse du téléphone (phrase fixe du programme Windows,
+ * `bureau/sansFil.ts`) : la seule panne qui désigne le téléphone. Toute autre (disque plein, fiche illisible) vient
+ * de l'ordinateur.
+ */
+const phoneTimedOut = (detail: string | null): boolean => detail !== null && /Le téléphone ne répond pas/.test(detail);
 
 const clean = (detail: string): string => detail.replace(/\.\s*$/, '');
 
@@ -136,6 +152,8 @@ export interface SyncWaitText {
   notes: string[];
   /** Un dossier à montrer à part, pour qu'on puisse le recopier (où copier l'outil de Google). */
   folder: string | null;
+  /** Phrase à montrer en tête, en gras et en rouge (`PHONE_SCREEN_ALERT`), `null` sinon. */
+  alert: string | null;
 }
 
 /** L'ordinateur occupé : la synchronisation démarre dès qu'il a fini. */
@@ -164,8 +182,12 @@ export const lastSeenText = (phone: string, lastSeenMs: number | null, nowMs: nu
 /** Phrases de la fenêtre qui attend ; `nowMs` : l'heure, pour « à 14 h 32 » ou « hier ». */
 export const describeWait = (wait: SyncWait, nowMs: number): SyncWaitText => {
   const subtitle = wait.phone !== null ? lastSeenText(wait.phone, wait.lastSeenMs, nowMs) : null;
-  const base = { subtitle, steps: [], notes: wait.wirelessOff ? [WIRELESS_OFF_NOTE] : [], folder: null };
-  if (wait.reason === 'busy') return { ...base, title: 'Synchronisation en attente', lead: COMPUTER_BUSY_TEXT, closing: null, notes: [] };
+  // Téléphone attendu par le Wi-Fi, absent ou parti, sans câble branché qui attende : l'écran à allumer d'abord. Pas
+  // quand la cause est du côté de l'ordinateur (pare-feu qui bloque, sans-fil éteint).
+  const phoneSilent = wait.wireless && wait.reason !== 'busy' && wait.cable === null && wait.firewall === null && !wait.wirelessOff;
+  const alert = phoneSilent ? PHONE_SCREEN_ALERT : null;
+  const base = { subtitle, steps: [], notes: wait.wirelessOff ? [WIRELESS_OFF_NOTE] : [], folder: null, alert };
+  if (wait.reason === 'busy') return { ...base, title: 'Synchronisation en attente', lead: COMPUTER_BUSY_TEXT, closing: null, notes: [], alert: null };
   const title = 'En attente de votre téléphone';
   const closing = "La synchronisation démarre toute seule dès qu'il est là.";
   switch (wait.cable) {
@@ -619,9 +641,16 @@ export const describePhoneSync = (result: PhoneSyncResult, unanswered: SyncQuest
       return report('Synchronisation impossible', ['Ce programme ne sait pas encore écrire sur le téléphone : installez sa dernière version.'], 'close');
     // Panne avant l'échange, téléphone présent : elle se dit, avec « Recommencer ».
     case 'error':
-      return report('Synchronisation arrêtée', ["La synchronisation s'est arrêtée. Ce qui est fait est gardé."], 'restart', { detail: clean(result.detail) });
-    case 'synced':
-      return describeSync(result.outcome, unanswered, answerFailed);
+      return report('Synchronisation arrêtée', ["La synchronisation s'est arrêtée. Ce qui est fait est gardé."], 'restart', {
+        detail: clean(result.detail), alert: result.channel === 'sansFil' && phoneTimedOut(result.detail) ? PHONE_SCREEN_ALERT : null,
+      });
+    case 'synced': {
+      const said = describeSync(result.outcome, unanswered, answerFailed);
+      // Par le Wi-Fi, seule une liaison coupée (copie de sécurité ratée faute de téléphone comprise, refus marqué de la
+      // liaison perdue) ou un délai dépassé du téléphone le désigne ; une panne de l'ordinateur ne dit rien de l'écran.
+      const silent = result.outcome.linkLost !== null || phoneTimedOut(result.outcome.error);
+      return result.channel === 'sansFil' && silent ? { ...said, alert: PHONE_SCREEN_ALERT } : said;
+    }
   }
 };
 

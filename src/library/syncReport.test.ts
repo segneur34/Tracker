@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { emptySyncOutcome, type SyncOutcome } from './syncOutcome';
 import { SYNC_GUARD_LIMITS, type SyncCase, type SyncItem, type SyncOp, type SyncPlan } from './syncPlan';
 import {
-  computerScanText, describeFirstStart, describeNoPhone, describePhoneSync, describeQuestion, describeSync, describeSyncQuestion, describeWait,
+  PHONE_SCREEN_ALERT, computerScanText, describeFirstStart, describeNoPhone, describePhoneSync, describeQuestion, describeSync, describeSyncQuestion, describeWait,
   lastSeenText, linkedPhoneText, mergeSyncPasses, safetyCopyProgressText, syncHasChangedItems, syncProgressText, syncSubtitle, type SyncQuestion,
   type SyncReport, type SyncWait,
 } from './syncReport';
@@ -59,7 +59,7 @@ describe('compte rendu : ce qui s’est échangé', () => {
   it('rien à faire : « Tout est à jour », un seul bouton', () => {
     expect(describeSync(outcomeOf([]))).toEqual({
       title: 'Tout est à jour', paragraphs: ['Rien à échanger : les deux appareils ont les mêmes sessions et les mêmes itinéraires.'],
-      detail: null, rows: [], notes: [], folder: null, action: 'close', chooseFolder: false,
+      detail: null, rows: [], notes: [], folder: null, action: 'close', chooseFolder: false, alert: null,
     });
   });
 
@@ -212,6 +212,18 @@ describe('synchronisation impossible et téléphone pas prêt', () => {
   it('coquille trop ancienne, panne avant l’échange ; avancement et sous-titre', () => {
     expect(describePhoneSync({ kind: 'cannotWrite' })).toMatchObject({ action: 'close', paragraphs: ['Ce programme ne sait pas encore écrire sur le téléphone : installez sa dernière version.'] });
     expect(describePhoneSync({ kind: 'error', detail: 'lecture impossible.' })).toMatchObject({ title: 'Synchronisation arrêtée', detail: 'lecture impossible', action: 'restart' });
+    expect(describePhoneSync({ kind: 'error', detail: 'lecture impossible.' }).alert).toBeNull();
+    expect(describePhoneSync({ kind: 'error', detail: 'Le téléphone ne répond pas (délai dépassé).', channel: 'sansFil' }).alert).toBe(PHONE_SCREEN_ALERT);
+    expect(describePhoneSync({ kind: 'error', detail: 'x', channel: 'cable' }).alert).toBeNull();
+    // Wi-Fi, erreur de disque de l'ordinateur : pas d'alerte, avant comme pendant l'échange.
+    expect(describePhoneSync({ kind: 'error', detail: 'ENOSPC: disque plein.', channel: 'sansFil' }).alert).toBeNull();
+    expect(describePhoneSync({ kind: 'synced', phone: 'Redmi', channel: 'sansFil', outcome: { ...emptySyncOutcome(null), error: 'ENOSPC: disque plein.' } }).alert).toBeNull();
+    expect(describePhoneSync({ kind: 'synced', phone: 'Redmi', channel: 'sansFil', outcome: { ...emptySyncOutcome(null), error: 'Le téléphone ne répond pas (délai dépassé).' } }).alert).toBe(PHONE_SCREEN_ALERT);
+    const cut = { ...emptySyncOutcome(null), linkLost: 'liaison fermée.' };
+    expect(describePhoneSync({ kind: 'synced', phone: 'Redmi', channel: 'sansFil', outcome: cut }).alert).toBe(PHONE_SCREEN_ALERT);
+    expect(describePhoneSync({ kind: 'synced', phone: 'Redmi', channel: 'cable', outcome: cut }).alert).toBeNull();
+    expect(describePhoneSync({ kind: 'synced', phone: 'Redmi', channel: 'sansFil', outcome: emptySyncOutcome(null) }).alert).toBeNull();
+    expect(describePhoneSync({ kind: 'synced', phone: 'Redmi', channel: 'sansFil', outcome: { ...emptySyncOutcome('safetyCopy'), error: 'disque plein.' } }).alert).toBeNull();
     expect(syncSubtitle('Redmi', 'cable')).toBe('Redmi · par le câble');
     expect(syncSubtitle('Redmi', 'sansFil')).toBe('Redmi · par le Wi-Fi');
     expect(linkedPhoneText('Redmi')).toBe('Redmi relié');
@@ -260,6 +272,24 @@ describe('la fenêtre qui attend', () => {
     });
     expect(JSON.stringify(text)).not.toMatch(/USB/);
     expect(describeWait(wait({ wireless: true, reason: 'lost', midway: true }), NOW).lead).toMatch(/écran allumé, Tracker affiché \(ou câble rebranché\)\.$/);
+  });
+
+  it('téléphone muet par le Wi-Fi : « Allumez l’écran du téléphone sur Tracker. » en tête, les autres causes inchangées (lot 269)', () => {
+    expect(PHONE_SCREEN_ALERT).toBe("Allumez l'écran du téléphone sur Tracker.");
+    const absent = describeWait(wait({ wireless: true }), NOW);
+    expect(absent.alert).toBe(PHONE_SCREEN_ALERT);
+    expect(absent.steps).toHaveLength(3);
+    expect(describeWait(wait({ wireless: true, reason: 'lost', midway: true }), NOW).alert).toBe(PHONE_SCREEN_ALERT);
+    // Câble seul, câble branché qui attend, ordinateur occupé : rien en tête.
+    expect(describeWait(wait(), NOW).alert).toBeNull();
+    expect(describeWait(wait({ reason: 'lost' }), NOW).alert).toBeNull();
+    expect(describeWait(wait({ wireless: true, cable: 'horsLigne' }), NOW).alert).toBeNull();
+    expect(describeWait(wait({ wireless: true, reason: 'busy' }), NOW).alert).toBeNull();
+    // Cause du côté de l'ordinateur : pare-feu qui bloque, sans-fil éteint.
+    const firewall = { text: 'Windows ne laisse pas passer votre téléphone sur ce réseau.', canAuthorize: true };
+    expect(describeWait(wait({ wireless: true, firewall }), NOW).alert).toBeNull();
+    expect(describeWait(wait({ wireless: true, reason: 'lost', firewall }), NOW).alert).toBeNull();
+    expect(describeWait(wait({ wireless: true, wirelessOff: true }), NOW).alert).toBeNull();
   });
 
   it('sans-fil éteint avec un téléphone relié : la remarque qui mène à Réglages › Connexion, pas pendant une attente de l’ordinateur', () => {

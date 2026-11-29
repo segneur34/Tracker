@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { markerText } from './folderLayout';
 import { markerTextWithSync } from './syncBase';
-import { SYNC_MARKER_POLL_MS, createSyncMarkerWatch, pollWhileVisible, type VisibilitySource } from './syncWatch';
+import {
+  EXCHANGE_FOLLOW_MS, EXCHANGE_FOLLOW_POLL_MS, SYNC_MARKER_POLL_MS, createSyncMarkerWatch, followExchanges, pollWhileVisible,
+  type VisibilitySource,
+} from './syncWatch';
 
 const synced = (atMs: number): string => markerTextWithSync(markerText(), atMs) as string;
 const reading = (text: string | null) => () => Promise.resolve(text);
@@ -141,5 +144,55 @@ describe('guet du marqueur au retour au premier plan', () => {
     const watch = createSyncMarkerWatch(() => Promise.reject(new Error('dossier perdu')));
     watch.note('dossier', markerText());
     expect(await watch.check('dossier', reading(synced(1000)))).toBe(true);
+  });
+});
+
+describe('relecture rapprochée pendant un échange avec l’ordinateur (lot 269)', () => {
+  it('fin de synchronisation vue en 2 s au plus, au lieu de 25 s', async () => {
+    vi.useFakeTimers();
+    try {
+      let marker = markerText();
+      const refresh = vi.fn(() => Promise.resolve());
+      const watch = createSyncMarkerWatch(refresh);
+      watch.note('dossier', marker);
+      const follower = followExchanges(() => void watch.check('dossier', () => Promise.resolve(marker)));
+      // L'ordinateur lit et écrit pendant 5 s, annoncé une fois par seconde, puis pose le marqueur sans être annoncé.
+      for (let s = 0; s < 5; s++) {
+        follower.exchanged(Date.now());
+        await vi.advanceTimersByTimeAsync(1_000);
+      }
+      expect(refresh).not.toHaveBeenCalled();
+      marker = synced(Date.now());
+      await vi.advanceTimersByTimeAsync(EXCHANGE_FOLLOW_POLL_MS);
+      expect(refresh).toHaveBeenCalledTimes(1);
+      follower.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('plus rien de lu passé la fenêtre ; une même heure ou aucune ne relance pas ; une seule minuterie', async () => {
+    vi.useFakeTimers();
+    try {
+      const check = vi.fn();
+      const follower = followExchanges(check);
+      follower.exchanged(null);
+      expect(vi.getTimerCount()).toBe(0);
+      follower.exchanged(1000);
+      follower.exchanged(2000);
+      expect(vi.getTimerCount()).toBe(1);
+      await vi.advanceTimersByTimeAsync(EXCHANGE_FOLLOW_MS + EXCHANGE_FOLLOW_POLL_MS);
+      const reads = check.mock.calls.length;
+      expect(reads).toBe(Math.ceil(EXCHANGE_FOLLOW_MS / EXCHANGE_FOLLOW_POLL_MS));
+      expect(vi.getTimerCount()).toBe(0);
+      follower.exchanged(2000);
+      await vi.advanceTimersByTimeAsync(EXCHANGE_FOLLOW_MS);
+      expect(check).toHaveBeenCalledTimes(reads);
+      follower.exchanged(3000);
+      follower.stop();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
