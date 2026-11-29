@@ -1,5 +1,6 @@
 import { useId, type CSSProperties } from 'react';
 import { backdropTile, type BackdropVariant } from '../core/backdropPattern';
+import PageField from './PageField';
 
 /**
  * Fond dessiné d'une page (refonte du 22/10, dessins du 23/10) : courbes de
@@ -10,9 +11,11 @@ import { backdropTile, type BackdropVariant } from '../core/backdropPattern';
  * espacement ; l'encre et l'épaisseur viennent de `.page-backdrop--<fond>`
  * (`ui.css`), le trait gardant son épaisseur quel que soit l'espacement. La
  * page porte `ui-page--backdrop`, qui fait passer son contenu au-dessus.
+ * Le fond de la voile est le champ de traînées (`PageField`, lots 243 et 262), où qu'il paraisse.
  */
 function PageBackdrop({ variant }: { variant: BackdropVariant }) {
   const id = `fond-${useId().replace(/:/g, '')}`;
+  if (variant === 'voile') return <PageField />;
   const tile = backdropTile(variant);
   return (
     <svg className={`page-backdrop page-backdrop--${variant}`} aria-hidden="true"
