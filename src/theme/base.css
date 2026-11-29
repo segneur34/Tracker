@@ -37,6 +37,14 @@ textarea {
   color: var(--ink);
 }
 
+/* Un appui long sur un bouton, un lien-bouton ou un article de menu ne sélectionne pas son texte et n'ouvre pas le
+   menu du système (WebView d'Android), partout ; un texte à copier dedans garde son propre `user-select`. */
+:where(button, [role='button'], [role='menuitem'], [role='tab'], .ui-btn) {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
 a {
   color: var(--voile);
 }
