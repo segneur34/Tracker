@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   HOME_PATH, LEGACY_PROFILE_PATH, PROFILE_PATH, SETTINGS_SENSORS_PATH, analysisPath, legacyRedirect, libraryPath, parentPage, sessionFamily,
-  settingsBlockFromSearch,
+  settingsBlockFromSearch, settingsTrashPath,
 } from './parentPage';
 
 describe('Réglages ouverts sur un bloc (lot 232)', () => {
@@ -17,6 +17,22 @@ describe('Réglages ouverts sur un bloc (lot 232)', () => {
     expect(parentPage('/parametres/', '?bloc=capteurs')).toBe('/enregistrer');
     expect(parentPage('/parametres', '?bloc=autre')).toBe(PROFILE_PATH);
     expect(parentPage('/parametres', '')).toBe(PROFILE_PATH);
+  });
+});
+
+describe('Réglages ouverts sur la corbeille depuis une bibliothèque (lot 268)', () => {
+  it("porte le bloc, la famille et le filtre d'activité", () => {
+    expect(settingsTrashPath('course')).toBe('/parametres?bloc=corbeille&famille=course');
+    expect(settingsTrashPath('velo', 'a-vtt é')).toBe('/parametres?bloc=corbeille&famille=velo&activite=a-vtt+%C3%A9');
+    expect(settingsBlockFromSearch('?bloc=corbeille&famille=course')).toBe('corbeille');
+  });
+
+  it('le retour ramène à la bibliothèque, filtre compris ; sans famille connue, au Profil', () => {
+    const search = (path: string) => path.slice(path.indexOf('?'));
+    expect(parentPage('/parametres', search(settingsTrashPath('voile')))).toBe('/voile');
+    expect(parentPage('/parametres', search(settingsTrashPath('velo', 'a-vtt é')))).toBe(libraryPath('velo', 'a-vtt é'));
+    expect(parentPage('/parametres', '?bloc=corbeille')).toBe(PROFILE_PATH);
+    expect(parentPage('/parametres', '?bloc=corbeille&famille=inconnue')).toBe(PROFILE_PATH);
   });
 });
 

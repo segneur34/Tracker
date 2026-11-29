@@ -474,7 +474,7 @@ export const trashCounts = (entries: readonly TrashEntry[]): { sessions: number;
   };
 };
 
-/** Ligne de Réglages › Mémoire : « Corbeille : 4 sessions, gardées 30 jours » ; `null` si elle est vide. */
+/** Ligne de Réglages › Corbeille : « Corbeille : 4 sessions, gardées 30 jours » ; `null` si elle est vide. */
 export const trashSummaryText = ({ sessions, routes }: { sessions: number; routes: number }): string | null => {
   if (sessions + routes === 0) return null;
   const days = TRASH_KEEP_DAYS;

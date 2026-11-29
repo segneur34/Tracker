@@ -19,7 +19,7 @@ import { useFavoriteBackdrop } from '../hooks/useFavoriteBackdrop';
 import { useOpenSections } from '../hooks/useOpenSections';
 import { useTutorials } from '../hooks/useTutorials';
 import { Link, useLocation } from 'react-router-dom';
-import { SETTINGS_PAIRING_BLOCK, settingsBlockFromSearch } from '../core/parentPage';
+import { SETTINGS_PAIRING_BLOCK, SETTINGS_TRASH_BLOCK, settingsBlockFromSearch } from '../core/parentPage';
 import { useTileCache } from '../hooks/useTileCache';
 import { isTileTemplate, type MapBase } from '../core/mapBase';
 import { useThemedShade, useThemeSettings } from '../hooks/useTheme';
@@ -63,6 +63,9 @@ import { CARD_STYLE } from '../components/styles';
 import { FAMILY_ICON } from '../components/familyIcons';
 import { IconChevronRight, IconEye, IconEyeOff } from '../components/icons';
 import MemoryStatus from '../components/MemoryStatus';
+import TrashZone from '../components/TrashZone';
+import { useHasTrash } from '../hooks/useTrash';
+import { TRASH_KEEP_DAYS } from '../library/trash';
 import PageBackdrop from '../components/PageBackdrop';
 import { PermissionsSettings } from '../components/PermissionsStatus';
 import PanelTitle from '../components/PanelTitle';
@@ -183,9 +186,9 @@ function AnalysisTabsSetting({ view, profile, onChange }: {
 const cardStyle = { ...CARD_STYLE, marginBottom: '15px' } as const;
 
 /** Blocs repliables de la page, tous fermés au départ ; l'état est mémorisé. */
-type SettingsBlock = 'memoire' | 'connexion' | 'autorisations' | 'activites' | 'enregistrement' | 'affichage' | 'cartes' | 'coureur' | 'tutoriels' | 'apropos';
+type SettingsBlock = 'memoire' | 'corbeille' | 'connexion' | 'autorisations' | 'activites' | 'enregistrement' | 'affichage' | 'cartes' | 'coureur' | 'tutoriels' | 'apropos';
 const SETTINGS_BLOCK_DEFAULTS: Record<SettingsBlock, boolean> = {
-  memoire: false, connexion: false, autorisations: false, activites: false, enregistrement: false, affichage: false, cartes: false,
+  memoire: false, corbeille: false, connexion: false, autorisations: false, activites: false, enregistrement: false, affichage: false, cartes: false,
   coureur: false, tutoriels: false, apropos: false,
 };
 /** Attente d'une partie de bloc montée à l'ouverture du bloc, avant de l'amener à l'écran : 20 essais, 50 ms d'écart. */
@@ -780,26 +783,31 @@ function SettingsPage() {
   /**
    * Arrivée par `?bloc=capteurs` (lien « Aucune ceinture choisie » de la page Enregistrer, lot 232) : « Connexion »
    * s'ouvre et ses ceintures viennent en haut de l'écran, une fois ; par `?bloc=relier`, « Connexion » s'ouvre et vient
-   * en haut de l'écran. Ouverts par la barre, les blocs gardent leur état.
+   * en haut de l'écran ; par `?bloc=corbeille` (bouton « Corbeille » des bibliothèques, lot 268), « Corbeille »
+   * s'ouvre et vient en haut de l'écran. Ouverts par la barre, les blocs gardent leur état.
    */
   const connectionRef = useRef<HTMLDivElement>(null);
+  const trashRef = useRef<HTMLDivElement>(null);
+  /** La corbeille n'existe qu'avec un dossier du disque ou du téléphone : ailleurs, pas de section. */
+  const hasTrash = useHasTrash();
   const sensorsRef = useRef<HTMLDivElement>(null);
   const { search } = useLocation();
   const wanted = settingsBlockFromSearch(search);
   const wantsConnection = wanted === 'capteurs' || wanted === SETTINGS_PAIRING_BLOCK ? wanted : null;
+  const wantsTrash = wanted === SETTINGS_TRASH_BLOCK;
   useEffect(() => {
-    if (wantsConnection === null) return;
-    setBlocks({ connexion: true });
-    // Les ceintures ne sont montées qu'une fois le bloc ouvert : on les guette un court moment.
+    if (wantsConnection === null && !wantsTrash) return;
+    setBlocks(wantsTrash ? { corbeille: true } : { connexion: true });
+    // Les ceintures ne sont montées qu'une fois le bloc ouvert, la corbeille qu'une fois la mémoire lue : on les guette un court moment.
     let tries = 0;
     const id = window.setInterval(() => {
-      const target = wantsConnection === 'capteurs' ? sensorsRef.current : connectionRef.current;
+      const target = wantsTrash ? trashRef.current : wantsConnection === 'capteurs' ? sensorsRef.current : connectionRef.current;
       tries += 1;
       if (target) target.scrollIntoView({ block: 'start' });
       if (target || tries >= SCROLL_TRIES) window.clearInterval(id);
     }, SCROLL_TRY_MS);
     return () => window.clearInterval(id);
-  }, [wantsConnection, setBlocks]);
+  }, [wantsConnection, wantsTrash, setBlocks]);
   const { open: openActivity, toggle: toggleActivity, closeAll: closeActivities } = useOpenSections<string>('settings-activities', NO_ACTIVITY_OPEN);
   const { open: openPart, toggle: togglePart, closeAll: closeParts } = useOpenSections<ActivityPartKey>('settings-activity-parts', ACTIVITY_PART_DEFAULTS);
   const { open: openFamily, toggle: toggleFamily, closeAll: closeFamilies } = useOpenSections<SportFamily>('settings-families', FAMILY_OPEN_DEFAULTS);
@@ -881,6 +889,14 @@ function SettingsPage() {
       <div className="ui-mb-15">
         <MemoryStatus detailed collapse={{ open: open.memoire, onToggle: () => toggle('memoire') }} />
       </div>
+
+      {hasTrash && (
+        <div style={cardStyle} ref={trashRef}>
+          <BlockTitle label="Corbeille" open={open.corbeille} onToggle={() => toggle('corbeille')} helpKey="corbeille"
+            help={`Une session ou un itinéraire supprimé y reste ${TRASH_KEEP_DAYS} jours, puis s'efface. « Restaurer » le remet dans la mémoire. Une suppression faite sur l'autre appareil y arrive aussi, à la synchronisation.`} />
+          {open.corbeille && <div className="settings-block__body"><TrashZone /></div>}
+        </div>
+      )}
 
       <div style={cardStyle} ref={connectionRef}>
         <BlockTitle label="Connexion" open={open.connexion} onToggle={() => toggle('connexion')} helpKey="connexion"

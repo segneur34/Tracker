@@ -1,5 +1,5 @@
-/* Corbeille du programme Windows (`TrashZone.tsx`), dans Réglages › Mémoire : une ligne qui se déplie sur la liste,
-   en petit texte comme le reste de la carte. */
+/* Corbeille du programme Windows et du téléphone (`TrashZone.tsx`), section « Corbeille » de Réglages : la ligne
+   du compte, puis la liste, en petit texte comme le reste des cartes. */
 
 .trash-zone {
   display: flex;
@@ -7,28 +7,11 @@
   gap: var(--space-2);
 }
 
-.trash-zone__toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  align-self: flex-start;
-  padding: 0;
-  border: 0;
-  background: none;
+.trash-zone__summary {
+  margin: 0;
   color: var(--ink);
-  font: inherit;
   font-size: var(--text-s);
   font-weight: 600;
-  cursor: pointer;
-}
-
-.trash-zone__chevron {
-  flex-shrink: 0;
-  transition: transform 0.15s;
-}
-
-.trash-zone__chevron--open {
-  transform: rotate(90deg);
 }
 
 .trash-zone__list {

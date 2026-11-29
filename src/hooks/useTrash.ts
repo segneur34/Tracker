@@ -14,8 +14,19 @@ export const useDeletesToTrash = (): boolean => {
 };
 
 /**
- * Corbeille du programme Windows, pour Réglages › Mémoire : ses entrées, et les gestes qui les ramènent ou les
- * effacent (`sessionLibrary/trashRestore.ts`). Vide hors du programme Windows.
+ * Vrai si la mémoire ouverte a une corbeille : le dossier du disque du programme Windows ou le dossier mémoire du
+ * téléphone, prêt et en écriture (`deletesToTrash`, la condition du magasin de la corbeille, vidé en lecture seule :
+ * il dirait à tort « Corbeille vide »). Ailleurs (navigateur, dossier choisi dans le navigateur), il n'y en a pas : ni
+ * section « Corbeille » dans Réglages, ni bouton dans les bibliothèques (lot 268).
+ */
+export const useHasTrash = (): boolean => {
+  const { status, folderKind, memoryReadOnly } = useLibraryFields('status', 'folderKind', 'memoryReadOnly');
+  return status === 'ready' && deletesToTrash(folderKind, memoryReadOnly);
+};
+
+/**
+ * Corbeille du programme Windows et du téléphone, pour Réglages › Corbeille : ses entrées, et les gestes qui les ramènent ou les
+ * effacent (`sessionLibrary/trashRestore.ts`). Vide là où il n'y a pas de corbeille.
  */
 export const useTrash = (): TrashState => useSyncExternalStore(trashStore.subscribe, trashStore.get);
 

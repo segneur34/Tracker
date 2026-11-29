@@ -2,19 +2,23 @@ import { useRef, useState } from 'react';
 import { dayMonthYear } from '../core/calendar';
 import { errorMessage } from '../core/basics';
 import { formatSessionDate } from '../core/units';
-import { groupedTrashEntries, trashCounts, trashSummaryText, type TrashEntry, type TrashGroup } from '../library/trash';
+import { TRASH_KEEP_DAYS, groupedTrashEntries, trashCounts, trashSummaryText, type TrashEntry, type TrashGroup } from '../library/trash';
 import { deleteTrashEntry, emptyTrash, restoreTrashEntry, useTrash } from '../hooks/useTrash';
-import { IconChevronRight, IconTrash, IconUndo } from './icons';
+import { IconTrash, IconUndo } from './icons';
 import Button from './ui/Button';
 import './TrashZone.css';
 
 /**
- * Corbeille du programme Windows, dans Réglages › Mémoire (élément 217, sous-lot 3a) : une ligne « Corbeille : n
- * sessions, gardées 30 jours » qui se déplie sur la liste (nom, date de la session, date de suppression), une ligne
- * par session ou itinéraire, avec « Restaurer » et « Supprimer définitivement », puis « Vider la corbeille ». Les
- * deux gestes qui effacent demandent une confirmation sur place (jamais la fenêtre du navigateur), comme la
- * suppression d'un itinéraire. Rien quand elle est vide, ni hors du programme Windows, où elle l'est toujours.
+ * Corbeille du programme Windows et du téléphone, corps de la section « Corbeille » de Réglages (élément 217,
+ * sous-lot 3a ; section à elle depuis le lot 268, juste après Mémoire) : la ligne « Corbeille : n sessions, gardées
+ * 30 jours », puis la liste (nom, date de la session, date de suppression), une ligne par session ou itinéraire, avec
+ * « Restaurer » et « Supprimer définitivement », puis « Vider la corbeille ». Les deux gestes qui effacent demandent
+ * une confirmation sur place (jamais la fenêtre du navigateur), comme la suppression d'un itinéraire. Vide, une
+ * phrase le dit. La section n'existe pas là où il n'y a pas de corbeille (`useHasTrash`).
  */
+
+/** Phrase de la corbeille vide. */
+const EMPTY_TEXT = `Corbeille vide : une session supprimée y reste ${TRASH_KEEP_DAYS} jours.`;
 
 /** Date montrée d'une ligne : celle de la session, rien pour un itinéraire. */
 const entryDate = (entry: TrashEntry): string | null => (entry.startMs !== null ? formatSessionDate(entry.startMs) : null);
@@ -27,7 +31,6 @@ const deletedOn = ({ entry, deletedAtMs }: TrashGroup): string => {
 
 function TrashZone() {
   const { entries, error } = useTrash();
-  const [open, setOpen] = useState(false);
   const [note, setNote] = useState<{ text: string; failed: boolean } | null>(null);
   /** Ligne dont la suppression définitive attend sa confirmation (son sous-dossier), ou `vider` pour toute la corbeille. */
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -65,17 +68,10 @@ function TrashZone() {
     return 'Corbeille vidée.';
   });
 
-  if (summary === null && error === null && note === null) return null;
-
   return (
     <section className="trash-zone" aria-label="Corbeille">
+      <p className="trash-zone__summary">{summary ?? EMPTY_TEXT}</p>
       {summary !== null && (
-        <button type="button" className="trash-zone__toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-          <IconChevronRight size={14} className={open ? 'trash-zone__chevron trash-zone__chevron--open' : 'trash-zone__chevron'} />
-          <span>{summary}</span>
-        </button>
-      )}
-      {open && summary !== null && (
         <>
           <ul className="trash-zone__list">
             {groupedTrashEntries(entries).map((group) => (

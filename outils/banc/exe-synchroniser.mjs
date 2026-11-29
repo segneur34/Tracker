@@ -558,7 +558,8 @@ try {
       const ouverte = `/Emplacement : .*, sur ce PC\\./.test(document.body.innerText)`;
       if (!(await b.evaluate(ouverte))) await b.click(`[...document.querySelectorAll('[role=button]')].find((x) => x.textContent.trim() === 'Mémoire')`);
       await b.waitFor(ouverte, { timeout: 8000, label: 'carte Mémoire dépliée' });
-      await b.evaluate(`(() => { const t = document.querySelector('.trash-zone__toggle'); if (t && t.getAttribute('aria-expanded') !== 'true') t.click(); })()`);
+      // Depuis le lot 268, la corbeille est une section de Réglages à elle, sa liste toujours dépliée : l'ouvrir.
+      if (!(await b.evaluate(`Boolean(document.querySelector('.trash-zone'))`))) await b.click(`[...document.querySelectorAll('[role=button]')].find((x) => x.textContent.trim() === 'Corbeille')`);
       check('h. la corbeille de l’ordinateur se déplie sur la session supprimée sur l’ordinateur', Boolean(await b.waitFor(`[...document.querySelectorAll('.trash-zone__name')].some((x) => x.textContent.trim() === ${JSON.stringify(SUR_PC)})`, { timeout: 5000, label: 'ligne de la corbeille' })),
         String(await b.evaluate(`document.querySelector('.trash-zone')?.innerText ?? 'pas de corbeille'`)));
       check('h. « Restaurer » sur la session supprimée sur l’ordinateur', (await restaurer(b, SUR_PC)) === 'ok');

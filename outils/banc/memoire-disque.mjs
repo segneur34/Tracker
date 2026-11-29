@@ -349,8 +349,21 @@ try {
   const sansBom = (s) => s.replace(/^﻿/, '');
   const indexG = () => { try { return JSON.parse(sansBom(readFileSync(join(corbeille, 'corbeille.json'), 'utf8'))); } catch { return null; } };
   const sousDossiers = () => (existsSync(corbeille) ? readdirSync(corbeille, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort() : []);
-  /** Ligne « Corbeille : … » de Réglages › Mémoire (`TrashZone`), `null` si elle n'est pas montrée. */
-  const ligneCorbeille = (b) => b.evaluate(`document.querySelector('.trash-zone__toggle')?.textContent.trim() ?? null`);
+  /**
+   * Section « Corbeille » de Réglages ouverte (lot 268 : elle a quitté la carte Mémoire, et se montre même vide). Le
+   * bloc garde son état d'une page à l'autre : on ne l'ouvre que s'il ne montre pas encore sa zone.
+   */
+  const ouvrirCorbeille = async (b) => {
+    if (!(await b.evaluate(`Boolean(document.querySelector('.trash-zone'))`))) {
+      await b.click(`[...document.querySelectorAll('[role=button]')].find((x) => x.textContent.trim() === 'Corbeille')`);
+    }
+    await b.waitFor(`Boolean(document.querySelector('.trash-zone__summary'))`, { timeout: 5000, label: 'section Corbeille' });
+  };
+  /** Ligne « Corbeille : … » de la section Corbeille (`TrashZone`), `null` quand elle dit « Corbeille vide : … ». */
+  const ligneCorbeille = async (b) => {
+    await ouvrirCorbeille(b);
+    return b.evaluate(`(() => { const t = document.querySelector('.trash-zone__summary')?.textContent.trim() ?? null; return t && !/^Corbeille vide/.test(t) ? t : null; })()`);
+  };
   /**
    * Réglages › Mémoire dépliée. Repliée, la carte garde sa ligne d'état et « Mettre à jour » : c'est la ligne
    * « Emplacement : …, sur ce PC. », montrée carte ouverte seulement, qui dit qu'elle l'est (la carte garde son état
@@ -366,10 +379,10 @@ try {
     await b.waitFor(ouverte, { timeout: 8000, label: 'carte Mémoire dépliée' });
     await b.settle({ max: 1500 });
   };
-  /** Déplie la ligne « Corbeille : … » (si elle est repliée) et rend les lignes de la liste (texte de chacune). */
+  /** Ouvre la section « Corbeille » (la liste y est toujours dépliée depuis le lot 268) et rend ses lignes (texte de chacune). */
   const deplierCorbeille = async (b) => {
-    await b.evaluate(`(() => { const t = document.querySelector('.trash-zone__toggle'); if (t && t.getAttribute('aria-expanded') !== 'true') t.click(); })()`);
-    await b.waitFor(`document.querySelector('.trash-zone__toggle')?.getAttribute('aria-expanded') === 'true' && document.querySelectorAll('li.trash-zone__row').length > 0`, { timeout: 300, label: 'corbeille dépliée' });
+    await ouvrirCorbeille(b);
+    await b.waitFor(`document.querySelectorAll('li.trash-zone__row').length > 0`, { timeout: 300, label: 'corbeille dépliée' });
     return b.evaluate(`[...document.querySelectorAll('li.trash-zone__row')].map((li) => li.innerText.replace(/\\n+/g, ' / '))`);
   };
   /** Clique, dans la ligne de la corbeille qui contient `contenu`, le bouton de texte `texte`. */
@@ -576,7 +589,7 @@ try {
     check('confirmation « Vider la corbeille »', (await b.clickText('Vider la corbeille', '.trash-zone__confirm button')) === 'ok');
     // Index vide, sous-dossiers d'entrée partis, et la page l'a dit (au plus 800 ms, l'ancienne attente).
     await b.waitFor(() => indexG()?.entries?.length === 0 && sousDossiers().every((d) => !/^\d{13}-/.test(d)), { timeout: 10000, label: 'corbeille vidée' });
-    await b.waitFor(`/Corbeille vidée\\./.test(document.body.innerText) && !document.querySelector('.trash-zone__toggle')`, { timeout: 800, label: 'page après le vidage' });
+    await b.waitFor(`/Corbeille vidée\\./.test(document.body.innerText) && !/^Corbeille :/.test(document.querySelector('.trash-zone__summary')?.textContent.trim() ?? '')`, { timeout: 800, label: 'page après le vidage' });
     check('« Vider la corbeille » : l\'index est vide, plus aucun sous-dossier d\'entrée', indexG().entries.length === 0 && sousDossiers().every((d) => !/^\d{13}-/.test(d)), `${sousDossiers().join(',')}`);
     check('« Vider la corbeille » : le dossier posé à la main reste, fichier compris', existsSync(join(corbeille, '2024-vacances', 'photo.txt')), sousDossiers().join(','));
     const apres = await texte(b);

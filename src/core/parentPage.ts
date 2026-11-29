@@ -38,6 +38,19 @@ export const SETTINGS_PAIRING_BLOCK = 'relier';
 /** Réglages ouverts pour relier un téléphone : « Relier mon téléphone » de la fenêtre « Synchroniser » sans téléphone connu. */
 export const SETTINGS_PAIRING_PATH = `${SETTINGS_ROUTE}?bloc=${SETTINGS_PAIRING_BLOCK}`;
 
+/** Bloc désigné par `?bloc=corbeille` : la section « Corbeille » s'ouvre et vient en haut de l'écran (lot 268). */
+export const SETTINGS_TRASH_BLOCK = 'corbeille';
+
+/**
+ * Réglages ouverts sur la corbeille depuis la bibliothèque d'une famille (bouton « Corbeille », lot 268) : la famille
+ * et le filtre d'activité de la bibliothèque suivent dans l'adresse, pour que le retour d'Android y ramène.
+ */
+export const settingsTrashPath = (family: SportFamily, activityId?: string | null): string => {
+  const params = new URLSearchParams({ bloc: SETTINGS_TRASH_BLOCK, famille: family });
+  if (activityId) params.set('activite', activityId);
+  return `${SETTINGS_ROUTE}?${params.toString()}`;
+};
+
 /** Bloc de Réglages désigné par l'adresse (`?bloc=`), `null` s'il n'y en a pas : les blocs gardent alors leur état. */
 export const settingsBlockFromSearch = (search: string): string | null => new URLSearchParams(search).get('bloc');
 
@@ -51,7 +64,8 @@ export const settingsBlockFromSearch = (search: string): string | null => new UR
  * leçon des tutoriels à leur liste, et celle-ci à Réglages ; les
  * Statistiques remontent d'un cran (activité, famille, vue d'ensemble), la
  * période gardée ; Réglages ouverts par le lien de la ceinture d'Enregistrer
- * (`?bloc=capteurs`) y renvoient. Depuis le lot 238, le Profil est la base : ce
+ * (`?bloc=capteurs`) y renvoient, ceux ouverts sur la corbeille par une bibliothèque
+ * (`?bloc=corbeille&famille=`) à cette bibliothèque. Depuis le lot 238, le Profil est la base : ce
  * qui s'ouvre depuis l'accueil (bibliothèque d'une famille et toute adresse sous
  * elle sans page au-dessus, Planifier, liste des itinéraires) y renvoie,
  * l'accueil lui-même et toute autre page (Statistiques à leur dernier cran,
@@ -64,6 +78,12 @@ export const parentPage = (pathname: string, search: string): string | null => {
   if (path === HOME_PATH) return PROFILE_PATH;
   // Réglages ouverts par le lien de la page Enregistrer (`?bloc=capteurs`, lot 232) : retour à Enregistrer.
   if (path === SETTINGS_ROUTE && settingsBlockFromSearch(search) === 'capteurs') return '/enregistrer';
+  // Réglages ouverts sur la corbeille par le bouton d'une bibliothèque (lot 268) : retour à cette bibliothèque, filtre compris.
+  if (path === SETTINGS_ROUTE && settingsBlockFromSearch(search) === SETTINGS_TRASH_BLOCK) {
+    const params = new URLSearchParams(search);
+    const famille = params.get('famille');
+    if (famille !== null && isFamily(famille)) return libraryPath(famille, params.get('activite') ?? undefined);
+  }
   const parts = path.split('/').filter(Boolean);
   if (parts.length === 2 && parts[1] === 'analyse' && isFamily(parts[0])) {
     return libraryPath(parts[0], new URLSearchParams(search).get('activite') ?? undefined);

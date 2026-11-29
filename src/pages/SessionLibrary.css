@@ -226,6 +226,27 @@
 
 .lib-banner__more {
   align-self: flex-end;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Bouton « Corbeille » (lot 268), rond et discret comme le « … » voisin : mène à Réglages › Corbeille. */
+.lib-banner__trash {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  color: var(--ink);
+}
+
+@media (hover: hover) {
+  .lib-banner__trash:hover {
+    background: var(--surface-hover);
+  }
 }
 
 .lib-banner__more .ui-more__button {

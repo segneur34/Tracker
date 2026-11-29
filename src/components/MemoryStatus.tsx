@@ -16,7 +16,6 @@ import PhoneSyncButton from './PhoneSyncButton';
 import SafetyCopyFolderSetting from './SafetyCopyFolderSetting';
 import RefreshLibraryButton from './RefreshLibraryButton';
 import SettingsFiles, { SettingsOfferBanner } from './SettingsFiles';
-import TrashZone from './TrashZone';
 import { HelpText, HelpToggle } from './Help';
 import { useInSettings } from './helpContext';
 import Button from './ui/Button';
@@ -45,9 +44,9 @@ import { MAX_LISTED_FILE_BYTES } from '../library/reconcile';
  * premier lancement (« Utiliser ce dossier », « Choisir un autre dossier »),
  * introuvable (« Réessayer »), dans OneDrive ; jamais la mémoire du navigateur. Dans Réglages, il y ajoute
  * « Synchroniser avec le téléphone » (`PhoneSyncButton`), qui met l'ordinateur et le téléphone branché par câble à
- * jour l'un de l'autre en un clic, dans sa fenêtre (une question seulement si une perte est possible), et la
- * corbeille de l'ordinateur (`TrashZone`) quand elle n'est pas vide, et le dossier des copies de sécurité
- * (`SafetyCopyFolderSetting`, lot 242-3).
+ * jour l'un de l'autre en un clic, dans sa fenêtre (une question seulement si une perte est possible), et le dossier
+ * des copies de sécurité (`SafetyCopyFolderSetting`, lot 242-3). La corbeille a sa section à elle, juste après
+ * (`TrashZone`, lot 268).
  */
 
 
@@ -360,7 +359,6 @@ function MemoryStatus({
         {detailed && desktop && <SafetyCopyFolderSetting />}
         <SettingsOfferBanner />
         {detailed && status === 'ready' && <SettingsFiles />}
-        {detailed && status === 'ready' && (folderKind === 'disk' || folderKind === 'device') && <TrashZone />}
 
         {alert}
       </div>

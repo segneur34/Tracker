@@ -1,10 +1,11 @@
 import { plural } from '../core/basics';
 import { weekdayDayMonthYear } from '../core/calendar';
+import { settingsTrashPath } from '../core/parentPage';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import PageBackdrop from '../components/PageBackdrop';
 import { FAMILY_ICON } from '../components/familyIcons';
-import { IconChevronDown, IconChevronUp, IconHelp } from '../components/icons';
+import { IconChevronDown, IconChevronUp, IconHelp, IconTrash } from '../components/icons';
 import SegmentedControl from '../components/ui/SegmentedControl';
 import { SESSION_SORTS, SESSION_SORT_DEFAULT, isSessionSort, sortSessions, type SessionSort } from '../library/sessionSort';
 import { jsonStore } from '../platform/storage';
@@ -40,7 +41,7 @@ import { useElementSize } from '../hooks/useElementSize';
 import { useNearViewport } from '../hooks/useNearViewport';
 import { useRetainedScroll } from '../hooks/useRetainedScroll';
 import { useRouteLibrary } from '../hooks/useRouteLibrary';
-import { useDeletesToTrash } from '../hooks/useTrash';
+import { useDeletesToTrash, useHasTrash } from '../hooks/useTrash';
 import { useAppliedTheme, useThemedShade } from '../hooks/useTheme';
 import { readSessionGpx, removeSession, updateSessionRecord, useLibraryFields } from '../hooks/useSessionLibrary';
 import { PLANNING_FAMILIES } from '../settings/activitySettings';
@@ -608,6 +609,8 @@ function SessionLibrary({ family }: { family: SportFamily }) {
     return updated;
   }, { replace: true });
   const { routes } = useRouteLibrary();
+  /** Bouton « Corbeille » du bandeau, là seulement où la mémoire en a une (dossier du disque ou du téléphone). */
+  const hasTrash = useHasTrash();
   const folderHelp = useHelp('biblio:dossier');
   const helpOpen = folderHelp?.open ?? false;
   const [confirmFile, setConfirmFile] = useState<string | null>(null);
@@ -690,9 +693,16 @@ function SessionLibrary({ family }: { family: SportFamily }) {
     <div className={family === 'voile' ? 'ui-page ui-page--backdrop lib-page has-field' : 'ui-page ui-page--backdrop lib-page'}
       style={{ '--lib-accent': accent, '--help-accent': accent, '--frame-line': accent, '--frame-width': 'var(--frame-width-sport)', ...(family === 'fractionne' ? { '--btn-accent': accent } : {}) } as React.CSSProperties}>
       <PageBackdrop variant={family} />
-      {/* Bandeau photo de la famille : son icône, son nom, ses activités et le nombre de sessions ; « … » en haut à droite. */}
+      {/* Bandeau photo de la famille : son icône, son nom, ses activités et le nombre de sessions ; « Corbeille » et « … » en haut à droite. */}
       <header className="ui-photo-banner lib-banner" style={{ '--banner': `url(${banner})` } as React.CSSProperties}>
         <div className="lib-banner__more">
+          {/* Corbeille (lot 268) : mène à sa section de Réglages, ouverte ; le retour ramène ici, filtre compris. */}
+          {hasTrash && (
+            <Link to={settingsTrashPath(family, filter === 'all' ? null : filter)} className="lib-banner__trash"
+              aria-label="Corbeille" title="Corbeille">
+              <IconTrash size={20} />
+            </Link>
+          )}
           {/* Imports et mise à jour, de moindre usage : derrière « … », pour que la liste vienne tout de suite. */}
           <MoreMenu label="Importer, mettre à jour">
             {library.status === 'ready' && (
