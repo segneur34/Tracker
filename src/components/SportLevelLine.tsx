@@ -1,8 +1,8 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { HelpText, HelpToggle } from './Help';
 import { IconChevronRight } from './icons';
 import { formatDecimal } from '../core/units';
-import { useOpenSections } from '../hooks/useOpenSections';
 import { LEVEL_PART_LABEL, LEVEL_RULES, type LevelPart, type SportLevel } from '../library/sportLevel';
 import './SportLevelLine.css';
 
@@ -12,11 +12,10 @@ import './SportLevelLine.css';
  * Repliée, une ligne de hauteur constante (dans tous les états : lecture de la
  * mémoire, profil incomplet, note) : le chiffre, le palier et l'échelle des six
  * paliers. Dépliée, une part par bloc (sa note en barre, son poids effectif, sa
- * preuve ou ce qui la donnerait), la phrase du plafond. Pliage retenu sur
- * l'appareil, replié au départ.
+ * preuve ou ce qui la donnerait), la phrase du plafond. Repliée à chaque visite
+ * du Profil (lot 263), jamais retenue.
  */
 
-const OPEN_DEFAULT = { niveau: false };
 const HELP_KEY = 'profil:niveau';
 const BODY_ID = 'profile-level-body';
 
@@ -48,8 +47,7 @@ export default function SportLevelLine({ level, loading }: {
   /** Mémoire en cours de lecture : ni note ni invite. */
   loading: boolean;
 }) {
-  const { open, toggle } = useOpenSections('profil', OPEN_DEFAULT);
-  const expanded = open.niveau;
+  const [expanded, setExpanded] = useState(false);
   const note = !loading && level ? level.note : null;
   const caption = loading
     ? 'Lecture de la mémoire…'
@@ -62,7 +60,7 @@ export default function SportLevelLine({ level, loading }: {
   return (
     <section className="profile-level" aria-label="Niveau sportif">
       <div className="profile-level__row">
-        <button type="button" className="profile-level__toggle" aria-expanded={expanded} aria-controls={BODY_ID} onClick={() => toggle('niveau')}>
+        <button type="button" className="profile-level__toggle" aria-expanded={expanded} aria-controls={BODY_ID} onClick={() => setExpanded((v) => !v)}>
           <span className="ui-eyebrow profile-level__eyebrow">Niveau</span>
           <span className="profile-level__note num">{note ?? '—'}</span>
           <span className="profile-level__palier">
@@ -81,8 +79,12 @@ export default function SportLevelLine({ level, loading }: {
         Ta note va de 0 à 100 et compare ce que tu fais aux repères des gens de ton âge. Les efforts comptent ton temps
         de sport des 6 dernières semaines, une minute intense valant deux minutes tranquilles. La régularité regarde si
         tu bouges au moins 3 jours par semaine, sur 12 semaines. La forme te situe parmi les gens de ton âge et de ton
-        sexe, d'après un 5 km, un 10 km, une sortie vélo ou ta FC de repos. Une part sans mesure n'est pas comptée, elle
-        n'est jamais mise à zéro.
+        sexe, d'après ta VO2 max de course, une sortie vélo ou ta FC de repos. La VO2 max vient d'un test récent s'il y
+        en a un ; sinon de ta FC et de ta vitesse, pente comprise, sur les minutes d'allure régulière avec la ceinture
+        de tes sorties des 3 derniers mois, au fractionné à pied dans les répétitions d'au moins 3 min (il faut ta FC
+        max et ta FC de repos dans Réglages › Pratiquant) ; sinon de ton meilleur effort ramené au plat (5 km, 10 km, 6,
+        12 ou 20 min). La forme dépliée dit laquelle a servi. Une
+        part sans mesure n'est pas comptée, elle n'est jamais mise à zéro.
       </HelpText>
       {expanded && (
         <div className="profile-level__body" id={BODY_ID}>

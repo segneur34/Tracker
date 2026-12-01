@@ -72,3 +72,29 @@ export const phasesTrack = (
 /** Positions vers le nord, `stepM` mètres par seconde depuis 43,6 N ; `extra` s'ajoute à chaque position. */
 export const headingTrack = (count: number, stepM: number, extra: Partial<LocationFix> = {}): LocationFix[] =>
   Array.from({ length: count }, (_, i) => ({ timeMs: i * 1000, lat: ORIGIN.lat + (i * stepM) / M_PER_DEG_LAT, lon: ORIGIN.lon, ...extra }));
+
+/**
+ * Course vallonnée brute vers l'est (lot 263), `hz` points par seconde : chaque tronçon `[durée en s, vitesse en
+ * m/s, pente en fraction, FC en bpm]` monte ou descend d'autant (altitude de départ 100 m), la FC posée sur
+ * chaque point.
+ */
+export const hillyRun = (segments: [number, number, number, number][], hz = 1, startMs = T0): RawTrackPoint[] => {
+  const step = 1 / hz;
+  const perDegLon = mPerDegLon(ORIGIN.lat);
+  const points: RawTrackPoint[] = [];
+  let meters = 0;
+  let ele = 100;
+  let t = 0;
+  const push = (hr: number) =>
+    points.push({ lat: ORIGIN.lat, lon: ORIGIN.lon + meters / perDegLon, time: new Date(startMs + Math.round(t * 1000)).toISOString(), ele, hr });
+  push(segments[0]?.[3] ?? 0);
+  for (const [durationS, speedMs, grade, hr] of segments) {
+    for (let i = 0; i < Math.round(durationS * hz); i++) {
+      meters += speedMs * step;
+      ele += speedMs * step * grade;
+      t += step;
+      push(hr);
+    }
+  }
+  return points;
+};

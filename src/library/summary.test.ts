@@ -12,7 +12,8 @@ import { suggestActiveThresholdKn } from '../sailing/sailingConfig';
 import { runSurfSession, surfProfileOf } from '../surfing/surfSession';
 import { SUMMARY_CALC_VERSION } from './record';
 import { ORIGIN, at, mPerDegLon } from '../test/geo.fixture';
-import { phasesTrack } from '../test/track.fixture';
+import { hillyRun, phasesTrack } from '../test/track.fixture';
+import { danielsCostMlKgMin, flatEquivalentFactor } from '../core/aerobicCost';
 import { analysisTrack, summarizeHeartRateSession, summarizeSession } from './summary';
 
 const START_MS = Date.parse('2026-09-20T10:00:00Z');
@@ -462,5 +463,66 @@ describe('summarizeHeartRateSession (muscu, lot I du 25/10)', () => {
       expect('heartRate' in s).toBe(false);
       expect(s.distanceM).toBe(0);
     }
+  });
+});
+
+describe('VO2max préparée au résumé, à pied (lot 263)', () => {
+  /** Six tronçons de 8 min : plat, montée de 6 %, descente de 5 %, montée de 10 % (FC 141 seule dans sa tranche), plat, montée de 4 %. */
+  const HILLY: [number, number, number, number][] = [
+    [480, 2.6, 0, 148], [480, 1.95, 0.06, 152], [480, 3.4, -0.05, 147], [480, 1.5, 0.1, 141], [480, 2.75, 0, 157], [480, 2.2, 0.04, 155],
+  ];
+
+  it('course vallonnée : cases FC × coût pente comprise, meilleurs efforts ramenés au plat ; 1 Hz = 5 Hz', () => {
+    const at1 = summarizeSession(hillyRun(HILLY, 1, START_MS), 'running')!;
+    const bins = at1.aerobic!.bins;
+    expect(bins.map(([bpm]) => bpm)).toEqual([140, 145, 150, 155]);
+    // Tranche 140 : la montée de 10 % à 1,5 m/s, qui coûte comme 2,49 m/s au plat.
+    const [, cost140] = bins.find(([bpm]) => bpm === 140)!;
+    expect(cost140).toBeCloseTo(danielsCostMlKgMin(1.5 * flatEquivalentFactor(0.1)), 0);
+    // Chaque tronçon garde ses fenêtres hors des 2 min qui suivent un changement d'allure (temps en minutes entières).
+    for (const [, , seconds] of bins) expect(seconds % 60).toBe(0);
+    expect(at1.bests!.d5kmFlatS).toBeDefined();
+    expect(at1.bests!.d5kmFlatS).not.toBe(at1.bests!.d5kmS);
+    expect(at1.bests!.t20minFlatM).toBeGreaterThan(0);
+
+    const at5 = summarizeSession(hillyRun(HILLY, 5, START_MS), 'running')!;
+    expect(at5.aerobic!.bins.map(([bpm]) => bpm)).toEqual([140, 145, 150, 155]);
+    at5.aerobic!.bins.forEach(([, cost, seconds], k) => {
+      expect(cost).toBeCloseTo(bins[k][1], 0);
+      expect(Math.abs(seconds - bins[k][2])).toBeLessThanOrEqual(60);
+    });
+    expect(at5.bests!.t20minFlatM).toBeCloseTo(at1.bests!.t20minFlatM!, -1);
+  });
+
+  it('fractionné à pied (Q79) : répétitions du compteur seules, 6, 12 et 20 min sans 5 ni 10 km ; rien sans compteur, ni au fractionné à vélo ni au test', () => {
+    // 10 min d'échauffement, 3 × 5 min à 4 m/s (FC 170) séparées de 2 min à 2 m/s (FC 140), 5 min de retour.
+    const segments: [number, number, number, number][] = [
+      [600, 2.5, 0, 130], [300, 4, 0, 170], [120, 2, 0, 140], [300, 4, 0, 170], [120, 2, 0, 140], [300, 4, 0, 170], [300, 2, 0, 135],
+    ];
+    const raw = hillyRun(segments, 1, START_MS);
+    const lap = (fromS: number, toS: number, kind: 'travail' | 'repos', rep: number) => ({ kind, rep, startMs: START_MS + fromS * 1000, endMs: START_MS + toS * 1000 });
+    const intervals = [{
+      workout: { reps: 3, workS: 300, restS: 120 },
+      laps: [lap(600, 900, 'travail', 1), lap(900, 1020, 'repos', 1), lap(1020, 1320, 'travail', 2), lap(1320, 1440, 'repos', 2), lap(1440, 1740, 'travail', 3)],
+    }];
+    const withCounter = summarizeSession(raw, 'run-intervals', { intervals })!;
+    // 3 fenêtres par répétition de 5 min, passé 90 s ; ni échauffement, ni récupérations.
+    expect(withCounter.aerobic!.bins.map(([bpm, , seconds]) => [bpm, seconds])).toEqual([[170, 3 * 3 * 60]]);
+    expect(withCounter.bests!.t6minFlatM).toBeGreaterThan(0);
+    expect(withCounter.bests!.t20minFlatM).toBeGreaterThan(0);
+    expect(withCounter.bests!.d5kmFlatS).toBeUndefined();
+    expect(withCounter.bests!.d5kmS).toBeDefined();
+    expect(summarizeSession(raw, 'run-intervals')!.aerobic).toBeUndefined();
+    for (const sport of ['bike-intervals', 'run-test'] as const) {
+      const other = summarizeSession(raw, sport, { intervals })!;
+      expect(other.aerobic).toBeUndefined();
+      expect(other.bests?.t6minFlatM).toBeUndefined();
+    }
+  });
+
+  it('ni à vélo, ni sans FC', () => {
+    expect(summarizeSession(hillyRun(HILLY, 1, START_MS), 'cycling')!.aerobic).toBeUndefined();
+    const noHr = hillyRun(HILLY, 1, START_MS).map(({ hr: _hr, ...p }) => p);
+    expect(summarizeSession(noHr, 'running')!.aerobic).toBeUndefined();
   });
 });

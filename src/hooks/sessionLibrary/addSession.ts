@@ -146,7 +146,10 @@ export const addGpx = async (text: string, source: SessionSource, options: AddOp
   let analyzed: AnalyzedGpx | null;
   try {
     const sport = options.sport !== undefined ? options.sport : from?.sport ?? undefined;
-    const fields = options.test ? { ...from, test: options.test } : from;
+    // Test guidé et séances du compteur d'un enregistrement : le résumé en tient compte (VO2max du fractionné, lot 263).
+    const fields = options.test || options.intervals?.length
+      ? { ...from, ...(options.test ? { test: options.test } : {}), ...(options.intervals?.length ? { intervals: options.intervals } : {}) }
+      : from;
     // Hors du fil de l'affichage (lot 161) : « Rangement… » se peint et la page répond pendant le calcul. Réglages lus
     // avant l'envoi ; le GPX seul part, jamais les capteurs ; mêmes chiffres et mêmes erreurs qu'en ligne (`runTrackJob`).
     analyzed = await runInWorker('summarize', text, summarizeGpxOptions({ ...fields, sport }, sessionSummarySettings(from, options.activityId ?? from?.activityId)));

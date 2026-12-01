@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SportType } from '../core/types';
 import { sessionRecord } from '../test/record.fixture';
 import { gpxOf, sailRaw, slowPolar, upDownLegs } from '../test/sailing.fixture';
+import { hillyRun } from '../test/track.fixture';
 import type { SessionAnalysis, SessionRecord } from './record';
 import { summarizeGpx, summarizeGpxOptions } from './summarizeGpx';
 import { analyzeGpx, type ActivitySummarySettings } from './summaryOptions';
@@ -27,6 +28,12 @@ const both = (text: string, record: SessionRecord | undefined) => {
   const options = summarizeGpxOptions(record, activityOf);
   const direct = analyzeGpx(text, record ? record.sport : undefined, record?.analysis, activityOf, record);
   return { direct, viaTable: summarizeGpx(text, structuredClone(options)), options };
+};
+
+/** GPX d'une trace brute avec sa FC (`hillyRun`). */
+const gpxWithHr = (raw: ReturnType<typeof hillyRun>): string => {
+  const points = raw.map((p) => `<trkpt lat="${p.lat}" lon="${p.lon}"><ele>${p.ele}</ele><time>${p.time}</time><extensions><hr>${p.hr}</hr></extensions></trkpt>`).join('');
+  return `<?xml version="1.0"?><gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>${points}</trkseg></trk></gpx>`;
 };
 
 const muscuGpx = (seconds: number): string => {
@@ -74,6 +81,20 @@ describe('summarizeGpx : le résumé d’analyzeGpx, réglages en table', () => 
       expect(viaTable).toStrictEqual(direct);
     });
   }
+
+  it('fractionné à pied : les séances du compteur de la fiche vont au résumé (VO2max des répétitions, lot 263)', () => {
+    const startMs = Date.UTC(2026, 10, 4, 8);
+    // 10 min d'échauffement, puis 2 × 5 min à 4 m/s (FC 170) séparées de 2 min, et 5 min de retour au calme.
+    const raw = hillyRun([[600, 2.5, 0, 130], [300, 4, 0, 170], [120, 2, 0, 140], [300, 4, 0, 170], [300, 2, 0, 135]], 1, startMs);
+    const lap = (fromS: number, toS: number, kind: 'travail' | 'repos', rep: number) => ({ kind, rep, startMs: startMs + fromS * 1000, endMs: startMs + toS * 1000 });
+    const intervals = [{ workout: { reps: 2, workS: 300, restS: 120 }, laps: [lap(600, 900, 'travail', 1), lap(900, 1020, 'repos', 1), lap(1020, 1320, 'travail', 2)] }];
+    const record = sessionRecord({ sport: 'run-intervals', intervals });
+    const { direct, viaTable, options } = both(gpxWithHr(raw), record);
+    expect(options.elevation?.intervals).toEqual(intervals);
+    expect(viaTable).toStrictEqual(direct);
+    expect(direct!.summary.aerobic!.bins.map(([bpm, , seconds]) => [bpm, seconds])).toEqual([[170, 2 * 3 * 60]]);
+    expect(both(gpxWithHr(raw), sessionRecord({ sport: 'run-intervals' })).direct!.summary.aerobic).toBeUndefined();
+  });
 
   it('muscu : points sans position, résumé de la FC', () => {
     const record = sessionRecord({ sport: 'muscu' });

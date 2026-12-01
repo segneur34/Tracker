@@ -24,7 +24,7 @@ import {
   type HeartRateProfile,
 } from '../core/sportProfiles';
 import type { CumulativeTrack, RawTrackPoint, SportType, TimedTrackPoint, TrackPoint } from '../core/types';
-import type { BikeType } from '../core/domainTypes';
+import type { BikeType, IntervalSeries } from '../core/domainTypes';
 import { computeCyclingEnergy, cyclingEnergyParams } from '../cycling/energy';
 import { applyTerrainElevation, type TerrainSamples } from '../land/terrainElevation';
 import { msToKnots } from '../core/units';
@@ -35,10 +35,12 @@ import { NIGHT_HR_TEST } from '../recording/nightHrTest';
 import { nightHrResults } from '../core/nightHeartRate';
 import { fitnessTestResults, summaryOfTest } from '../running/fitnessTestResults';
 import {
-  SUMMARY_CALC_VERSION, type SessionSummary, type SummaryBests, type SummaryCadence, type SummaryHeartRate, type SummaryNight,
+  SUMMARY_CALC_VERSION, type SessionSummary, type SummaryAerobic, type SummaryBests, type SummaryCadence, type SummaryHeartRate,
+  type SummaryNight,
 } from './record';
 import { analyzeCadence, sessionCadence, type CadenceDetection } from '../running/cadence';
 import { summaryPoint } from './sessionPlace';
+import { VO2_RULES, aerobicBins, flatBests, flatEquivalentCum, repSpansS, vo2ReadingOf } from './vo2Summary';
 
 /**
  * Résumé d'une session pour la bibliothèque : ce que la liste affiche sans
@@ -82,6 +84,11 @@ export interface SummaryOptions {
    * pratiquant (`riderKg` `null`), ou absent, elle n'est pas cherchée.
    */
   cyclingPower?: { bikeType: BikeType; bikeKg: number; riderKg: number | null };
+  /**
+   * Séances du compteur de la fiche (lot 263, Q79) : au fractionné à pied, la VO2max d'après la FC ne lit que leurs
+   * répétitions ; absentes, elle n'y lit rien.
+   */
+  intervals?: readonly IntervalSeries[];
 }
 
 /**
@@ -217,7 +224,11 @@ export const summarizeSession = (
   const cadence = cadenceParams ? summaryCadence(track, analyzed.mask ?? track.map(() => true), cadenceParams) : undefined;
   const test = options.test ? summaryOfTest(fitnessTestResults(track, options.test, FITNESS_TESTS[options.test.protocol])) : null;
   const tops = summaryTops(analyzed.track, cum, sport);
-  const bests = sport !== null ? summaryBests(sport, analyzed.track, cum, track, elevation, analyzed.mask, options.cyclingPower) : undefined;
+  const efforts = sport !== null
+    ? summaryBests(sport, analyzed.track, cum, track, elevation, analyzed.mask, options.cyclingPower, options.intervals ?? [])
+    : undefined;
+  const bests = efforts?.bests;
+  const aerobic = efforts?.aerobic;
 
   return {
     calcVersion: SUMMARY_CALC_VERSION,
@@ -237,6 +248,7 @@ export const summarizeSession = (
     ...(test ? { test } : {}),
     ...tops,
     ...(bests ? { bests } : {}),
+    ...(aerobic ? { aerobic } : {}),
     // Départ et arrivée (lot 215) : le lieu de la session.
     start: summaryPoint(track[0].lat, track[0].lon),
     end: summaryPoint(track[track.length - 1].lat, track[track.length - 1].lon),
@@ -260,6 +272,9 @@ const bestOfTarget = (sport: SportType, key: string, track: TrackPoint[], cum: C
  * (règle 6, trous de trace écartés) ; à vélo, la meilleure puissance mécanique moyenne sur 20 min, par les mêmes
  * tops sur le travail cumulé du modèle du vélo (`computeCyclingEnergy`, roulement moyen, sans revêtement, pente de
  * l'altitude retenue comme l'analyse, roue libre et arrêts à 0 W). `undefined` hors de ces traitements ou sans rien.
+ * À pied (lot 263), sur le cumul « équivalent plat » de la même pente (`library/vo2Summary.ts`) : les meilleurs
+ * efforts ramenés au plat (voie A) et les cases FC × coût de la VO2max (voie B, `aerobic`) ; au fractionné à pied
+ * (Q79), les 6, 12 et 20 min seules et les répétitions du compteur (`intervals`) ; rien pour un test guidé.
  */
 const summaryBests = (
   sport: SportType,
@@ -268,8 +283,9 @@ const summaryBests = (
   track: TrackPoint[],
   elevation: ReturnType<typeof computeElevationStats>,
   mask: boolean[] | undefined,
-  power: SummaryOptions['cyclingPower']
-): SummaryBests | undefined => {
+  power: SummaryOptions['cyclingPower'],
+  intervals: readonly IntervalSeries[]
+): { bests?: SummaryBests; aerobic?: SummaryAerobic } | undefined => {
   const treatment = sportTreatment(sport);
   if (treatment !== 'course' && treatment !== 'velo') return undefined;
   const bests: SummaryBests = {};
@@ -277,10 +293,20 @@ const summaryBests = (
     const best = bestOfTarget(sport, key, analysisTrack, cum);
     if (best) bests[field] = roundTo(best.value / best.rate, 1);
   }
+  const profile = getSportProfile(sport);
+  const gradesOf = () => (elevation.coverage >= MIN_ELEVATION_COVERAGE ? computeGrades(elevation.smoothed, cum, profile.grade.halfWindowM, track) : []);
+  let aerobic: SummaryAerobic | undefined;
+  const reading = vo2ReadingOf(sport);
+  if (reading !== null) {
+    // Pente de l'altitude retenue, comme l'analyse ; sans assez d'altitude, tout compte au plat.
+    const flatCum = flatEquivalentCum(cum, gradesOf());
+    const whole = reading === 'sortie';
+    Object.assign(bests, flatBests(analysisTrack, cum, flatCum, VO2_RULES, whole));
+    aerobic = aerobicBins(track, cum, flatCum, VO2_RULES, whole ? undefined : repSpansS(intervals, track[0].timeMs));
+  }
   if (treatment === 'velo' && power && power.riderKg !== null) {
     bests.powerRiderKg = power.riderKg;
-    const profile = getSportProfile(sport);
-    const grades = elevation.coverage >= MIN_ELEVATION_COVERAGE ? computeGrades(elevation.smoothed, cum, profile.grade.halfWindowM, track) : [];
+    const grades = gradesOf();
     const params = { ...cyclingEnergyParams(power.bikeType, power.bikeKg, power.riderKg), gradeZones: profile.grade };
     const { mechanicalPowerW } = computeCyclingEnergy(track, grades, mask ?? track.map(() => true), params, 0);
     // Travail cumulé : ses meilleures 20 min, sur le temps, sont la meilleure puissance moyenne.
@@ -293,7 +319,10 @@ const summaryBests = (
     const best = bestOfTarget(sport, BEST_POWER_KEY, track, { cumDist: cumWork, cumTime: cum.cumTime });
     if (best) bests.p20minW = Math.round(best.rate);
   }
-  return Object.keys(bests).length > 0 ? bests : undefined;
+  return {
+    ...(Object.keys(bests).length > 0 ? { bests } : {}),
+    ...(aerobic ? { aerobic } : {}),
+  };
 };
 
 /**

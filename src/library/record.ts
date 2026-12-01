@@ -31,6 +31,23 @@ export const SUMMARY_BESTS_BOUNDS = {
   p20minW: { min: 20, max: 2_000 },
   /** Poids du pratiquant de l'estimation, en kg. */
   powerRiderKg: { min: 20, max: 300 },
+  /** À pied, équivalent plat (lot 263) : meilleur 5 km et 10 km, en secondes. */
+  d5kmFlatS: { min: 300, max: 10_800 },
+  d10kmFlatS: { min: 600, max: 21_600 },
+  /** À pied, équivalent plat : mètres des meilleures 6, 12 et 20 min. */
+  t6minFlatM: { min: 100, max: 5_000 },
+  t12minFlatM: { min: 200, max: 10_000 },
+  t20minFlatM: { min: 300, max: 15_000 },
+} as const;
+
+/** Bornes de vraisemblance d'une case de la voie B relue (`SummaryAerobic`, lot 263), comprises. */
+export const SUMMARY_AEROBIC_BOUNDS = {
+  /** Borne basse de la tranche de FC, en bpm. */
+  bpm: { min: 30, max: 250 },
+  /** Coût moyen, en ml/kg/min. */
+  costMlKgMin: { min: 0, max: 120 },
+  /** Temps de la case, en secondes (une journée au plus). */
+  seconds: { min: 1, max: 86_400 },
 } as const;
 
 /**
@@ -154,8 +171,13 @@ export const RECORD_VERSION = 1;
  * (GPX et FIT) : emprise de la carte, vignette, départ (donc lieu et nom),
  * caps et manœuvres d'une trace qui en portait changent ; une trace sans
  * aucune position valable (tapis, salle) est lue comme avant.
+ * 27 (29 novembre 2026, lot 263) : à pied (traitement course), la VO2max se
+ * prépare au résumé : cases FC × coût des fenêtres d'allure stable (`aerobic`)
+ * et meilleurs efforts équivalent plat (`bests.d5kmFlatS`… `t20minFlatM`) ;
+ * au fractionné à pied (Q79), les 6, 12 et 20 min seules et les cases des
+ * seules répétitions du compteur ; rien pour un test guidé.
  */
-export const SUMMARY_CALC_VERSION = 26;
+export const SUMMARY_CALC_VERSION = 27;
 
 export type SessionSource = 'enregistrement' | 'import';
 
@@ -221,6 +243,8 @@ export interface SessionSummary {
   avgPowerW?: number;
   /** Meilleurs efforts à pied et à vélo (lot 146, version 18), pour l'onglet « niveau » des statistiques. */
   bests?: SummaryBests;
+  /** À pied : cases de la VO2max d'après la FC et la vitesse (lot 263, version 27) ; absentes sans ceinture ni allure stable. */
+  aerobic?: SummaryAerobic;
   /** Premier et dernier point de la trace, arrondis au mètre (lot 215, version 23) : lieu de la session ; absents sans positions. */
   start?: SummaryPoint;
   end?: SummaryPoint;
@@ -601,7 +625,39 @@ export interface SummaryBests {
    * renseigné au moment du résumé (rien n'est alors estimé, et le résumé est refait une fois le poids connu).
    */
   powerRiderKg?: number;
+  /** À pied, équivalent plat (lot 263, chaque mètre compté au coût de sa pente, Minetti) : meilleur 5 km, en secondes. */
+  d5kmFlatS?: number;
+  /** À pied, équivalent plat : meilleur 10 km, en secondes. */
+  d10kmFlatS?: number;
+  /** À pied, équivalent plat : mètres des meilleures 6 min. */
+  t6minFlatM?: number;
+  /** À pied, équivalent plat : mètres des meilleures 12 min. */
+  t12minFlatM?: number;
+  /** À pied, équivalent plat : mètres des meilleures 20 min. */
+  t20minFlatM?: number;
 }
+
+/**
+ * VO2max d'après la FC et la vitesse, préparée au résumé (lot 263, `library/vo2Summary.ts`) : par tranche de FC
+ * (borne basse, tranches de `VO2_RULES.binBpm`), le coût moyen des fenêtres d'allure stable en ml/kg/min (Daniels,
+ * à la vitesse équivalent plat) et leur temps en secondes. Rien du pratiquant : FC max et de repos à la lecture.
+ */
+export interface SummaryAerobic {
+  bins: [bpm: number, costMlKgMin: number, seconds: number][];
+}
+
+const inBounds = (value: unknown, bounds: { min: number; max: number }): value is number =>
+  isFiniteNumber(value) && value >= bounds.min && value <= bounds.max;
+
+/** Cases relues : une case abîmée ou invraisemblable est oubliée ; aucune : `null`. */
+const readSummaryAerobic = (raw: unknown): SummaryAerobic | null => {
+  if (!isObject(raw) || !Array.isArray(raw.bins)) return null;
+  const { bpm, costMlKgMin, seconds } = SUMMARY_AEROBIC_BOUNDS;
+  const bins = raw.bins.filter((b): b is [number, number, number] =>
+    Array.isArray(b) && b.length === 3 && inBounds(b[0], bpm) && inBounds(b[1], costMlKgMin) && inBounds(b[2], seconds)
+  ).map(([b, c, t]) => [b, c, t] as [number, number, number]);
+  return bins.length > 0 ? { bins } : null;
+};
 
 const readSummaryBests = (raw: unknown): SummaryBests | null => {
   if (!isObject(raw)) return null;
@@ -670,6 +726,9 @@ const readSummary = (raw: unknown): SessionSummary | null => {
   const bests = readSummaryBests(raw.bests);
   if (bests) summary.bests = bests;
   else delete summary.bests;
+  const aerobic = readSummaryAerobic(raw.aerobic);
+  if (aerobic) summary.aerobic = aerobic;
+  else delete summary.aerobic;
   for (const field of ['start', 'end'] as const) {
     const point = readSummaryPoint(raw[field]);
     if (point) summary[field] = point;
@@ -1123,7 +1182,8 @@ export const completeRecord = (
   if (!existing.mapBase && incoming.mapBase) patch.mapBase = incoming.mapBase;
   if (!existing.place && incoming.place) patch.place = incoming.place;
   if (Object.keys(patch).length === 0) return { record: existing, resummarize: false };
-  const resummarize = ['sport', 'activityId', 'analysis', 'terrainElevation', 'elevationSource', 'test'].some((key) => key in patch);
+  // Les séances du compteur aussi : la VO2 max du fractionné à pied (voie B) ne lit que leurs répétitions (lot 263).
+  const resummarize = ['sport', 'activityId', 'analysis', 'terrainElevation', 'elevationSource', 'test', 'intervals'].some((key) => key in patch);
   // Support ou activité reçus : ce que portait le résumé était à une autre ; réglages reçus : il garde les siens.
   const next = 'sport' in patch || 'activityId' in patch ? withoutCarriedSettings(existing) : 'analysis' in patch ? withCarriedSettingsFixed(existing) : existing;
   return { record: { ...next, ...patch }, resummarize };

@@ -9,12 +9,13 @@ import { AGE_GRADE_BELOW_LABEL, AGE_GRADE_CLASSES } from '../running/ageGradeTab
 import { VO2MAX_PERCENTILES, type Vo2maxStanding } from '../running/vo2maxNorms';
 import type { RunnerProfile } from '../library/athleteProfile';
 import type { StatSession } from '../library/stats';
-import { cyclingLevel, levelProfileOf, runningLevel, type LevelProfile, type RaceLevel } from '../library/statsLevel';
+import { cyclingLevel, levelProfileOf, runningLevel, vo2maxEstimate, type LevelProfile, type RaceLevel } from '../library/statsLevel';
 
 /**
  * Onglet « niveau » des statistiques (lot 146), à pied et à vélo : les meilleurs efforts de la période situés par
  * rapport aux références publiées (`library/statsLevel.ts`), d'après l'année de naissance, le sexe et le poids de
- * Réglages › Pratiquant. Chaque meilleur ouvre sa session, comme les records.
+ * Réglages › Pratiquant. Chaque meilleur ouvre sa session, comme les records. La VO2max est celle du Profil
+ * (`vo2maxEstimate`, lot 263) : ses propres fenêtres, quelle que soit la période choisie.
  */
 
 /** Jour et mois d'une session, « 12/10 ». */
@@ -65,10 +66,13 @@ const SETTINGS_LINK = <Link to="/parametres">Réglages › Pratiquant</Link>;
 /** Classes de la référence de l'âge, pour l'aide : « mondial dès 90 %, … ». */
 const CLASSES_TEXT = `${AGE_GRADE_CLASSES.map((c) => `${c.label.replace('niveau ', '')} dès ${c.minPercent} %`).join(', ')}, ${AGE_GRADE_BELOW_LABEL.replace('niveau ', '')} en dessous`;
 
-export default function StatsLevelPanel({ family, sessions, runner, open, onToggle, onOpen }: {
+export default function StatsLevelPanel({ family, sessions, vo2Sessions, nowMs, runner, open, onToggle, onOpen }: {
   family: 'course' | 'velo';
   /** Sessions de la sélection sur la période ; à pied, sans la marche. */
   sessions: readonly StatSession[];
+  /** Toutes les sessions visibles, toutes périodes, sans la marche : la VO2max, la même qu'au Profil. */
+  vo2Sessions: readonly StatSession[];
+  nowMs: number;
   runner: RunnerProfile;
   open: boolean;
   onToggle: () => void;
@@ -76,6 +80,7 @@ export default function StatsLevelPanel({ family, sessions, runner, open, onTogg
 }) {
   const profile = useMemo(() => levelProfileOf(runner), [runner]);
   const running = useMemo(() => (profile && family === 'course' ? runningLevel(sessions, profile) : null), [profile, family, sessions]);
+  const vo2 = useMemo(() => (profile && family === 'course' ? vo2maxEstimate(vo2Sessions, profile, nowMs) : null), [profile, family, vo2Sessions, nowMs]);
   const cycling = useMemo(() => (profile && family === 'velo' ? cyclingLevel(sessions, profile) : null), [profile, family, sessions]);
   return (
     <>
@@ -85,8 +90,12 @@ export default function StatsLevelPanel({ family, sessions, runner, open, onTogg
           <>
             <div>Référence de l'âge : tables WMA et USATF d'Alan Jones (2025, domaine public) ; 100 % est le record de l'âge ; {CLASSES_TEXT}.</div>
             <div>
-              VO2max : estimée d'après la course (formule de Daniels et Gilbert), comparée au registre FRIEND 2022 (Mayo Clinic Proceedings) :
-              VO2 de pointe mesurée en laboratoire sur tapis, population américaine ; ici une estimation d'après une course, à prendre comme un ordre de grandeur.
+              VO2max : d'abord un test récent ; sinon la FC et la vitesse, pente comprise, sur les minutes d'allure régulière avec la ceinture
+              des sorties des 3 derniers mois, fractionné à pied compris, dans ses répétitions d'au moins 3 min (FC max et FC de repos de
+              Réglages › Pratiquant, part de la réserve cardiaque) ; sinon le meilleur
+              effort ramené au plat (5 km, 10 km, 6, 12 ou 20 min, formule de Daniels et Gilbert). La même qu'au Profil, quelle que soit la période.
+              Comparée au registre FRIEND 2022 (Mayo Clinic Proceedings) : VO2 de pointe mesurée en laboratoire sur tapis, population américaine ;
+              ici une estimation, à prendre comme un ordre de grandeur.
             </div>
           </>
         ) : (
@@ -104,11 +113,11 @@ export default function StatsLevelPanel({ family, sessions, runner, open, onTogg
             <>
               {raceRow('Meilleur 5 km', running.d5km, onOpen)}
               {raceRow('Meilleur 10 km', running.d10km, onOpen)}
-              <LevelRow session={running.vo2?.session ?? null} onOpen={onOpen}>
-                {running.vo2 ? (
+              <LevelRow session={vo2?.session ?? null} onOpen={onOpen}>
+                {vo2 ? (
                   <>
-                    <strong className="num">VO2max estimée : {Math.round(running.vo2.vo2)} ml/kg/min</strong>
-                    {' '}(d'après votre {running.vo2.from === 'd5kmS' ? '5 km' : '10 km'}) · {standingText(running.vo2.standing, profile.sex)}
+                    <strong className="num">VO2max estimée : {Math.round(vo2.vo2)} ml/kg/min</strong>
+                    {' · '}{vo2.text}{vo2.note ? ` ; ${vo2.note}` : ''} · {standingText(vo2.standing, profile.sex)}
                   </>
                 ) : (
                   <><strong>VO2max estimée</strong> : —</>

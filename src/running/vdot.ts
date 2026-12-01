@@ -6,19 +6,17 @@
  * VDOT = coût ÷ part tenue. Une estimation : elle suppose une course menée à fond sur un parcours plat.
  */
 
-/** Coefficients de Daniels et Gilbert. */
-export const DANIELS_GILBERT = {
-  sustained: { base: 0.8, a: 0.1894393, ka: 0.012778, b: 0.2989558, kb: 0.1932605 },
-  cost: { c0: -4.6, c1: 0.182258, c2: 0.000104 },
-} as const;
+import { DANIELS_GILBERT, danielsCostMlKgMin } from '../core/aerobicCost';
+
+/** Coefficients de Daniels et Gilbert : dans le noyau depuis le lot 263, avec le coût de la vitesse. */
+export { DANIELS_GILBERT };
 
 /** VDOT d'une course de `distanceM` mètres en `timeS` secondes, en ml/kg/min ; `null` pour une course vide. */
 export const vdotFromRace = (distanceM: number, timeS: number): number | null => {
   if (!Number.isFinite(distanceM) || !Number.isFinite(timeS) || distanceM <= 0 || timeS <= 0) return null;
   const t = timeS / 60;
-  const v = distanceM / t;
-  const { sustained: s, cost: c } = DANIELS_GILBERT;
+  const { sustained: s } = DANIELS_GILBERT;
   const fraction = s.base + s.a * Math.exp(-s.ka * t) + s.b * Math.exp(-s.kb * t);
-  const vo2 = c.c0 + c.c1 * v + c.c2 * v * v;
+  const vo2 = danielsCostMlKgMin(distanceM / timeS);
   return vo2 > 0 ? vo2 / fraction : null;
 };

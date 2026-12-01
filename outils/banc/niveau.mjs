@@ -2,12 +2,14 @@
 // Usage : node niveau.mjs <port> [<dossier des captures>]
 // Sur un profil neuf, sans réseau, environ 3 min. Deux sportifs synthétiques de l'étude (`docs/backlog/230-etude.md`, §6),
 // chacun dans un contexte de navigation neuf, importés par la page Course, l'heure de la page fixée à un jeudi midi :
-//  - le coureur de 28 ans : 3 courses de 45 min à 15 km/h par semaine depuis 12 semaines ; sa forme vient de son
-//    meilleur 10 km (40 min 02, VO2max 52, rang 73) plutôt que du 5 km de l'étude (rang 65) : note 80, « Très sportif » ; puis le même sans année de naissance : l'invite vers Réglages › Pratiquant ;
+//  - le coureur de 28 ans : 3 courses de 45 min à 15 km/h par semaine depuis 12 semaines, au plat et sans ceinture ;
+//    sa forme vient de son meilleur 10 km ramené au plat (le même au plat, 40 min 02, VO2max 52, rang 73 ; lot 263 :
+//    sans FC max ni FC de repos, la preuve le dit) : note 80, « Très sportif » ; puis le même sans année de naissance : l'invite vers Réglages › Pratiquant ;
 //  - la marcheuse de 62 ans : 1 h de marche à 4,8 km/h chaque jour depuis 6 semaines, 3 par semaine avant, sans
 //    forme mesurée : note 74 au plafond, « Sportif ».
 // Pour chacun, à 390×844, 844×390 et 1400×1000 : le chiffre et le palier de la ligne repliée, sa hauteur, la longueur de
 // la racine (`data-longueur`) repliée puis dépliée (elle ne doit pas changer), les parts dépliées, aucun débordement.
+// À 390×844, dépliée puis Profil → Sport → retour au Profil par la barre : la ligne est repliée (lot 263, jamais retenue).
 // Avec un dossier, une capture par taille, repliée et dépliée.
 import { writeFileSync } from 'node:fs';
 import { connect } from './lib/cdp.mjs';
@@ -120,12 +122,15 @@ const scenario = async (label, files, profile, expected) => {
     input.dispatchEvent(new Event('change', { bubbles: true }));
     return 'ok';
   })()`), `${files.length} fichiers`);
-  await b.waitFor(async () => ((await b.records())?.length ?? 0) >= files.length, { timeout: 60000, every: 500, label: 'fiches importées' });
+  await b.waitFor(async () => ((await b.records())?.length ?? 0) >= files.length, { timeout: 120000, every: 500, label: 'fiches importées' });
+  // `waitFor` rend la main sans erreur à son plafond : un import inachevé, coupé par le rechargement qui suit, ôte
+  // les sessions les plus récentes et fausse la note sans rien dire (32 courses sur 38 : 67 au lieu de 80).
+  const imported = (await b.records())?.length ?? 0;
+  check(`${label} : import complet avant le Profil`, imported >= files.length, `${imported} / ${files.length} fiches`);
   await b.settle({ max: 3000, label: 'import' });
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: clockSource(NOW) });
   const setProfile = (p) => b.evaluate(`(() => {
     localStorage.setItem('tracker.runnerProfile', JSON.stringify({ me: ${JSON.stringify(p)} }));
-    const s = JSON.parse(localStorage.getItem('tracker.sections') ?? '{}'); delete s.profil; localStorage.setItem('tracker.sections', JSON.stringify(s));
     return 'ok';
   })()`);
   await setProfile(profile);
@@ -135,7 +140,6 @@ const scenario = async (label, files, profile, expected) => {
     await b.send('Emulation.setDeviceMetricsOverride', { width: size.w, height: size.h, deviceScaleFactor: 1, mobile: size.mobile });
     // Toucher émulé au téléphone : pointeur grossier, donc barre du bas, ou rail à gauche une fois tourné.
     await b.send('Emulation.setTouchEmulationEnabled', { enabled: size.mobile, maxTouchPoints: size.mobile ? 5 : 1 });
-    await b.evaluate(`(() => { const s = JSON.parse(localStorage.getItem('tracker.sections') ?? '{}'); delete s.profil; localStorage.setItem('tracker.sections', JSON.stringify(s)); })()`);
     await b.go('/', 6000);
     await b.waitFor(`Number(document.querySelector('canvas.profile-root')?.dataset.longueur) > 0`, { timeout: 8000, label: 'racine dessinée' });
     await b.settle({ max: 1500, label: 'racine' });
@@ -154,16 +158,29 @@ const scenario = async (label, files, profile, expected) => {
     for (const p of open.parts) console.log(`  ${p}`);
     for (const p of open.corps) console.log(`  « ${p} »`);
     check(`${size.name} : dépliée`, open.ouvert === 'true' && open.parts.length === expected.parts);
+    if (expected.proof) check(`${size.name} : preuve de la forme`, open.parts.some((p) => expected.proof.test(p)), open.parts.find((p) => p.includes('VO2max')) ?? 'absente');
     check(`${size.name} : longueur de la racine identique repliée et dépliée`, shut.longueur > 0 && open.longueur === shut.longueur, `${shut.longueur} / ${open.longueur}`);
     check(`${size.name} : rien ne déborde`, !shut.debordement && !open.debordement);
     if (expected.parts > 0) check(`${size.name} : parts ${size.w >= 600 ? 'en trois colonnes' : 'empilées'}`, open.colonnes === (size.w >= 600 ? 3 : 1), String(open.colonnes));
     if (shotDir) await capture(b, `niveau-${expected.id}-${size.name}-depliee`, size);
+    if (size.name === '390x844') {
+      // Dépliée, puis Sport et retour au Profil par la barre du bas, sans recharger : la ligne revient repliée.
+      const toSport = await b.click('a[href="/accueil"]');
+      await b.settle({ max: 1500, label: 'Sport' });
+      const back = await b.click('a[href="/"]');
+      await b.waitFor(`Boolean(document.querySelector('.profile-level__toggle'))`, { timeout: 5000, label: 'retour au Profil' });
+      await b.settle({ max: 1500, label: 'Profil' });
+      const again = await b.evaluate(MEASURE);
+      check(`${size.name} : Profil → Sport → Profil, ligne repliée`, toSport === 'ok' && back === 'ok' && again.ouvert === 'false', `${toSport} / ${back} / ${again.ouvert}`);
+    }
   }
   return { b, collapsed390, setProfile };
 };
 
 const runner = await scenario('coureur de 28 ans', runnerFiles(12), { birthYear: 1998, sex: 'm', weightKg: 70 },
-  { id: 'coureur', note: '80', palier: 'Très sportif', parts: 3 });
+  { id: 'coureur', note: '80', palier: 'Très sportif', parts: 3,
+    // Lot 263 : au plat, le 10 km ramené au plat est le 10 km tel quel (VO2max 52) ; sans FC au profil, la preuve le dit.
+    proof: /VO2max estimée 52 d'après 10 km en 40 min 02 ramené au plat le .+ ; FC max et FC de repos à renseigner dans Réglages › Pratiquant/ });
 // Le même sans année de naissance : l'invite, à la même hauteur repliée.
 await runner.b.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
 await runner.b.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });

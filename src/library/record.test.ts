@@ -334,6 +334,12 @@ describe('séances du compteur de la fiche', () => {
     expect(parseRecord(JSON.stringify({ ...record(), intervals: [{ workout: {}, laps: intervals[0].laps }] }))).not.toHaveProperty('intervals');
   });
 
+  it('reçues par une session déjà là, refont son résumé (VO2 max du fractionné, lot 263)', () => {
+    const completed = completeRecord(record({ sport: 'run-intervals' }), record({ sport: 'run-intervals', intervals }));
+    expect(completed.record.intervals).toEqual(intervals);
+    expect(completed.resummarize).toBe(true);
+  });
+
   it('restent quand l\'activité ou le support changent', () => {
     const changed = applyRecordPatch(record({ sport: 'run-intervals', intervals }), { sport: 'running', activityId: 'running' });
     expect(changed.record.intervals).toEqual(intervals);

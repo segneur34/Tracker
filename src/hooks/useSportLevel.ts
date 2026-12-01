@@ -11,7 +11,8 @@ import { effectiveEnergyModel, effectiveHrOffset } from './useSportSettings';
  * Note de niveau sportif du Profil (lot 230, `library/sportLevel.ts`) : les
  * sessions du Profil (classées, visibles, toutes périodes confondues), chacune
  * avec le calcul et les zones cardiaques de son activité ; la forme pour l'âge
- * d'après la course (sans la marche) et le vélo (`formeForAge`) et le dernier
+ * d'après la VO2max à pied (sans la marche, `vo2maxEstimate` : test, FC et
+ * vitesse, effort ramené au plat) et le vélo (`formeForAge`) et le dernier
  * test de FC de repos. `null` sans année de naissance ou sans sexe : la ligne
  * porte alors l'invite vers Réglages › Pratiquant.
  */

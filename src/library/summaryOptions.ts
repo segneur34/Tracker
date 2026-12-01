@@ -69,8 +69,8 @@ export const sessionFoil = (
   deviceFoil: boolean | null
 ): boolean => record?.analysis?.foil ?? sessionActivitySettings(record, { thresholdOverride: undefined, foil: deviceFoil }).foil ?? false;
 
-/** Altitude de la fiche (celle du terrain, et la source choisie) et son test guidé. */
-export type SessionElevation = Pick<SessionRecord, 'terrainElevation' | 'elevationSource' | 'test'>;
+/** Altitude de la fiche (celle du terrain, et la source choisie), son test guidé et ses séances du compteur (lot 263). */
+export type SessionElevation = Pick<SessionRecord, 'terrainElevation' | 'elevationSource' | 'test' | 'intervals'>;
 
 /**
  * Réglages qui changent le résumé : ceux de l'activité de la session, et ceux
@@ -100,6 +100,8 @@ export const summaryOptions = (
     waveThreshold: analysis?.waveThreshold ?? undefined,
     waveDirectionDeg: getSportProfile(sport).surf ? analysis?.waveDirectionDeg ?? undefined : undefined,
     test: elevation?.test,
+    // Fractionné à pied : la VO2max d'après la FC ne lit que les répétitions du compteur (lot 263, Q79).
+    ...(elevation?.intervals && elevation.intervals.length > 0 ? { intervals: elevation.intervals } : {}),
     ...(sportTreatment(sport) === 'velo' && activity.cycling
       ? {
         cyclingPower: {

@@ -1,4 +1,5 @@
 import { partitionPoint } from '../core/search';
+import { MINETTI_FLAT_JKGM, MINETTI_MAX_GRADE, minettiCost } from '../core/aerobicCost';
 import { integrateEnergy, type EnergyStepCost } from '../land/energy';
 import { J_PER_KCAL } from '../core/units';
 import type { TrackPoint } from '../core/types';
@@ -88,7 +89,7 @@ export const DEFAULT_ENERGY_PARAMS: EnergyParams = {
   economyMlKgKm: 200,
   joulesPerMlO2: 20.9,
   airDragJs2M3Kg: 0.0065,
-  maxGrade: 0.45,
+  maxGrade: MINETTI_MAX_GRADE,
   restingMlKgMin: 3.5,
   mechanicalEfficiency: 0.25,
   gradeZones: GRADE_ANALYSIS,
@@ -116,14 +117,8 @@ export const walkingEnergyParams = (economyMlKgKm: number | null, bodyKg: number
   bodyKg: bodyKg !== null && isFinite(bodyKg) && bodyKg > 0 ? bodyKg : null,
 });
 
-/** Coût sur le plat du polynôme de Minetti, en J/kg/m. */
-const MINETTI_FLAT_JKGM = 3.6;
-
-/** Courbe de Minetti (2002), en J/kg/m, bornée à ±`maxGrade`. */
-export const minettiCost = (grade: number, maxGrade = DEFAULT_ENERGY_PARAMS.maxGrade): number => {
-  const i = Math.max(-maxGrade, Math.min(maxGrade, grade));
-  return 155.4 * i ** 5 - 30.4 * i ** 4 - 43.3 * i ** 3 + 46.3 * i ** 2 + 19.5 * i + MINETTI_FLAT_JKGM;
-};
+/** Courbe de Minetti (2002), en J/kg/m, bornée à ±`maxGrade` : dans le noyau depuis le lot 263, partagée avec le résumé. */
+export { minettiCost };
 
 /** Économie sur le plat en J/kg/m. */
 export const flatCostJkgM = (params: EnergyParams): number =>

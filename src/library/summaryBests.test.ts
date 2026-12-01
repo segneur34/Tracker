@@ -30,7 +30,8 @@ describe('meilleurs efforts du résumé (lot 146)', () => {
   });
 
   it('rien sur une session trop courte, rien en voile ni en surf', () => {
-    expect(summarizeSession(track([[600, 3]]), 'running')!.bests).toBeUndefined();
+    // 10 min à 3 m/s, sans altitude : ni 5 km ni 10 km ; seules les 6 min équivalent plat (lot 263), au plat.
+    expect(summarizeSession(track([[600, 3]]), 'running')!.bests).toEqual({ t6minFlatM: 1080 });
     expect(summarizeSession(track([[3000, 5]]), 'wingfoil')!.bests).toBeUndefined();
     expect(summarizeSession(track([[3000, 5]]), 'surf')!.bests).toBeUndefined();
   });
@@ -106,6 +107,20 @@ describe('meilleurs efforts du résumé (lot 146)', () => {
     expect(parseRecord(JSON.stringify({ ...raw, summary: { ...summary, bests: { d5kmS: 299, d10kmS: 599 } } }))!.summary.bests).toBeUndefined();
     const edges = { d5kmS: SUMMARY_BESTS_BOUNDS.d5kmS.max, d10kmS: SUMMARY_BESTS_BOUNDS.d10kmS.min, p20minW: 2000, powerRiderKg: 20 };
     expect(parseRecord(JSON.stringify({ ...raw, summary: { ...summary, bests: edges } }))!.summary.bests).toEqual(edges);
+  });
+
+  it('fiche relue : cases de la VO2max et efforts ramenés au plat gardés, une case abîmée oubliée (lot 263)', () => {
+    const summary = summarizeSession(track([[1500, 3]]), 'running')!;
+    const bins = [[140, 24.5, 480], [150, 27, 600]];
+    const raw = { ...sessionRecord(), summary: { ...summary, aerobic: { bins }, bests: { d5kmFlatS: 1500, t6minFlatM: 1300, t12minFlatM: 50 } } };
+    const read = parseRecord(JSON.stringify(raw))!;
+    expect(read.summary.aerobic).toEqual({ bins });
+    // 50 m en 12 min : sous la borne, oublié.
+    expect(read.summary.bests).toEqual({ d5kmFlatS: 1500, t6minFlatM: 1300 });
+    const damaged = { ...raw, summary: { ...raw.summary, aerobic: { bins: [[140, 24.5], [400, 27, 600], [150, 'x', 60], [150, 27, 600]] } } };
+    expect(parseRecord(JSON.stringify(damaged))!.summary.aerobic).toEqual({ bins: [[150, 27, 600]] });
+    const none = { ...raw, summary: { ...raw.summary, aerobic: { bins: [[1, 2, 3]] } } };
+    expect(parseRecord(JSON.stringify(none))!.summary.aerobic).toBeUndefined();
   });
 
   it('à refaire une fois le poids du pratiquant connu, ou si le vélo de l’activité change dans Réglages', () => {

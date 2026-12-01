@@ -14,7 +14,7 @@ import { DAY_MS, addDays, addMonths, isoWeek, monthYearLong, monthYearShort, sho
 import { CHART_PERIODS, chartPeriodBounds, type ChartRange } from './activityChart';
 import { effectiveGear, gearNameKey } from './gearMatch';
 import type { GearChoice, GearGroup } from './notes';
-import type { ManeuverResults, SessionRecord, SummaryBests, SummaryHeartRate } from './record';
+import type { ManeuverResults, SessionRecord, SummaryAerobic, SummaryBests, SummaryHeartRate } from './record';
 import { sessionDisplayName } from './sessionName';
 
 export type StatsPeriod = ChartRange;
@@ -78,8 +78,10 @@ export interface StatSession {
   cadenceSpm: number | null;
   /** Matériel enregistré choisi dans les notes (saisi, pas calculé : hors du résumé), `null` sans choix. */
   gear: readonly GearChoice[] | null;
-  /** Meilleurs 5 km, 10 km et 20 min à vélo du résumé (version 17, lot 146), `null` sans eux. */
+  /** Meilleurs 5 km, 10 km et 20 min à vélo du résumé (version 17, lot 146), et à pied ceux ramenés au plat (lot 263), `null` sans eux. */
   bests: SummaryBests | null;
+  /** À pied : cases FC × coût de la VO2max du résumé (lot 263, version 27), `null` sans elles. */
+  aerobic: SummaryAerobic | null;
 }
 
 /**
@@ -116,6 +118,7 @@ export const statSessionOf = (file: string, record: SessionRecord, activity: Act
     cadenceSpm: summary.cadence?.avgSpm ?? null,
     gear: record.notes?.gear ?? null,
     bests: summary.bests ?? null,
+    aerobic: summary.aerobic ?? null,
   };
 };
 

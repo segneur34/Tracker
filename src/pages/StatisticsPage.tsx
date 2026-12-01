@@ -405,6 +405,11 @@ function StatisticsPage() {
     () => (levelFamily === 'course' ? inPeriod.filter((s) => !isWalking(activityById.get(s.activityId))) : inPeriod),
     [levelFamily, inPeriod, activityById]
   );
+  // VO2max : la même qu'au Profil, toutes périodes, sans la marche (`vo2maxEstimate`, lot 263).
+  const vo2Sessions = useMemo(
+    () => (levelFamily === 'course' ? all.filter((s) => !isWalking(activityById.get(s.activityId))) : []),
+    [levelFamily, all, activityById]
+  );
   const sections = STATS_SECTIONS.filter((s) => (family !== null || s.key !== 'records') && (s.key !== 'cardio' || hasCardio)
     && (s.key !== 'niveau' || levelFamily !== null));
 
@@ -930,7 +935,7 @@ function StatisticsPage() {
 
             {open.niveau && levelFamily !== null && (
               <ResizablePanel id={panelId('niveau')} style={ANALYSIS_PANEL_STYLE}>
-                <StatsLevelPanel family={levelFamily} sessions={levelSessions} runner={runner} open={open.niveau}
+                <StatsLevelPanel family={levelFamily} sessions={levelSessions} vo2Sessions={vo2Sessions} nowMs={nowMs} runner={runner} open={open.niveau}
                   onToggle={() => toggle('niveau')} onOpen={(s) => openSession(s.file, s.family)} />
               </ResizablePanel>
             )}

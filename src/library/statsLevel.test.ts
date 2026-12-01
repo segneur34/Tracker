@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { statSession } from '../test/record.fixture';
 import { LEVEL_RULES } from './sportLevel';
-import { bestOf, cyclingLevel, formeForAge, levelProfileOf, runningLevel } from './statsLevel';
+import { hillyRun } from '../test/track.fixture';
+import { summarizeSession } from './summary';
+import { bestOf, cyclingLevel, formeForAge, levelProfileOf, runningLevel, vo2maxEstimate } from './statsLevel';
 
 const at = (y: number, m: number, d: number) => new Date(y, m - 1, d, 12).getTime();
 
@@ -9,8 +11,9 @@ describe('onglet « niveau » des statistiques (lot 146)', () => {
   const man = levelProfileOf({ sex: 'm', birthYear: 1986, weightKg: 70 })!;
 
   it('lit le sexe et l’année de naissance, rien sans l’un d’eux', () => {
-    expect(man).toEqual({ sex: 'h', birthYear: 1986, weightKg: 70 });
-    expect(levelProfileOf({ sex: 'f', birthYear: 1990, weightKg: null })).toEqual({ sex: 'f', birthYear: 1990, weightKg: null });
+    expect(man).toEqual({ sex: 'h', birthYear: 1986, weightKg: 70, hrMax: null, hrRest: null });
+    expect(levelProfileOf({ sex: 'f', birthYear: 1990, weightKg: null, hrMax: 190, hrRest: 50 }))
+      .toEqual({ sex: 'f', birthYear: 1990, weightKg: null, hrMax: 190, hrRest: 50 });
     expect(levelProfileOf({ sex: null, birthYear: 1986, weightKg: 70 })).toBeNull();
     expect(levelProfileOf({ sex: 'm', birthYear: null, weightKg: 70 })).toBeNull();
   });
@@ -26,7 +29,7 @@ describe('onglet « niveau » des statistiques (lot 146)', () => {
     expect(bestOf([statSession(at(2026, 9, 5))], 'd5kmS')).toBeNull();
   });
 
-  it('à pied : la référence de l’âge l’année de la session, et la VO2max la plus haute des deux', () => {
+  it('à pied : la référence de l’âge l’année de la session', () => {
     // 40 ans en 2026 : 10 km en 41 min, 66,8 % ; 5 km en 19 min 57 s.
     const run10 = statSession(at(2026, 10, 12), { bests: { d10kmS: 2460 } });
     const run5 = statSession(at(2026, 10, 4), { bests: { d5kmS: 1197 } });
@@ -35,18 +38,10 @@ describe('onglet « niveau » des statistiques (lot 146)', () => {
     expect(level.d10km?.classLabel).toBe('niveau local');
     expect(level.d10km?.session).toBe(run10);
     expect(level.d5km?.percent).toBeCloseTo((812 / 1197) * 100, 6);
-    // 41 min au 10 km vaut un peu mieux que 19 min 57 s au 5 km (VDOT 50) : l'estimation vient du 10 km.
-    expect(level.vo2?.from).toBe('d10kmS');
-    expect(level.vo2?.session).toBe(run10);
-    expect(level.vo2?.vo2).toBeGreaterThan(50);
-    expect(level.vo2?.standing).toMatchObject({ kind: 'within', band: { fromAge: 40, toAge: 49 } });
-    const slower = runningLevel([statSession(at(2026, 10, 12), { bests: { d10kmS: 2700 } }), run5], man);
-    expect(slower.vo2?.from).toBe('d5kmS');
-    expect(slower.vo2?.vo2).toBeCloseTo(50, 0);
     // Une course d'il y a dix ans : l'âge de cette année-là.
     const old = runningLevel([statSession(at(2016, 10, 12), { bests: { d10kmS: 2460 } })], man);
     expect(old.d10km?.percent).toBeCloseTo((1584 / 2460) * 100, 6);
-    expect(runningLevel([], man)).toEqual({ d5km: null, d10km: null, vo2: null });
+    expect(runningLevel([], man)).toEqual({ d5km: null, d10km: null });
   });
 
   it('à vélo : 95 % des meilleurs 20 min sur le poids de l’estimation, puis le barème ; sans poids, pas de niveau', () => {
@@ -66,14 +61,14 @@ describe('formeForAge : sources « course » et « vélo » de la note de niveau
   const NOW = new Date(2026, 10, 26, 12).getTime();
   const daysAgo = (d: number) => new Date(2026, 10, 26 - d, 8).getTime();
 
-  it('coureur de 28 ans, 5 km en 20 min : VO2max 49,8, rang 65 parmi les hommes de 20 à 29 ans', () => {
+  it('coureur de 28 ans, 5 km en 20 min ramené au plat : VO2max 49,8, rang 65 parmi les hommes de 20 à 29 ans', () => {
     const man28 = levelProfileOf({ sex: 'm', birthYear: 1998, weightKg: 70 })!;
-    const run = statSession(daysAgo(40), { bests: { d5kmS: 1200 } });
+    const run = statSession(daysAgo(40), { bests: { d5kmS: 1300, d5kmFlatS: 1200 } });
     const [source, ...rest] = formeForAge([run], man28, NOW);
     expect(rest).toEqual([]);
     expect(source).toMatchObject({ kind: 'course', atMs: run.startMs, file: run.file });
     expect(source.points).toBeCloseTo(65, 0);
-    expect(source.text).toMatch(/^5 km en 20 min 00 le .+, VO2max estimée 50, mieux que 65 % des hommes de 20 à 29 ans$/);
+    expect(source.text).toMatch(/^VO2max estimée 50 d'après 5 km en 20 min 00 ramené au plat le .+ ; FC max et FC de repos à renseigner dans Réglages › Pratiquant pour la lire d'après la FC, mieux que 65 % des hommes de 20 à 29 ans$/);
   });
 
   it('vélo, homme de 35 ans, 3,0 W/kg au seuil : VO2max 11 × 3 / 0,75 + 7 = 51, rang 83', () => {
@@ -85,13 +80,105 @@ describe('formeForAge : sources « course » et « vélo » de la note de niveau
     expect(source.text).toMatch(/3,0 W\/kg au seuil, VO2max estimée 51 \(approximatif\), mieux que 83 % des hommes de 30 à 39 ans$/);
   });
 
-  it("fenêtre de 365 jours ; marche écartée ; un 5 km d'une séance de fractionné non pris ; sans poids, pas de vélo", () => {
+  it("fenêtre de 365 jours ; marche et fractionné à vélo écartés ; sans poids, pas de vélo", () => {
     const man28 = levelProfileOf({ sex: 'm', birthYear: 1998, weightKg: null })!;
-    const old = statSession(daysAgo(365), { bests: { d5kmS: 1100 } });
-    const walk = statSession(daysAgo(5), { activityId: 'marche', bests: { d5kmS: 3000 } });
-    const intervals = statSession(daysAgo(5), { family: 'fractionne', bests: { d5kmS: 1100 } });
+    const old = statSession(daysAgo(365), { bests: { d5kmFlatS: 1100 } });
+    const walk = statSession(daysAgo(5), { activityId: 'marche', bests: { d5kmFlatS: 3000 } });
+    const bikeIntervals = statSession(daysAgo(5), { family: 'fractionne', treatment: 'velo', bests: { t6minFlatM: 1800 } });
     const ride = statSession(daysAgo(10), { family: 'velo', treatment: 'velo', bests: { p20minW: 250 } });
-    expect(formeForAge([old, walk, intervals, ride], man28, NOW, LEVEL_RULES, (s) => s.activityId !== 'marche')).toEqual([]);
-    expect(formeForAge([statSession(daysAgo(364), { bests: { d5kmS: 1100 } })], man28, NOW)).toHaveLength(1);
+    expect(formeForAge([old, walk, bikeIntervals, ride], man28, NOW, LEVEL_RULES, (s) => s.activityId !== 'marche')).toEqual([]);
+    // Fractionné à pied (Q79, 01/12) : ses meilleures 6 min comptent.
+    const runIntervals = statSession(daysAgo(5), { family: 'fractionne', treatment: 'course', bests: { t6minFlatM: 1500 } });
+    expect(formeForAge([runIntervals], man28, NOW)).toMatchObject([{ kind: 'course', file: runIntervals.file }]);
+    expect(formeForAge([statSession(daysAgo(364), { bests: { d5kmFlatS: 1100 } })], man28, NOW)).toHaveLength(1);
+    // Une allure de marche (1,6 km en 20 min, 700 m en 6 min, 5 km en 1 h ramenés au plat) n'est pas un effort de course.
+    expect(formeForAge([statSession(daysAgo(5), { bests: { t20minFlatM: 1600, t6minFlatM: 700, d5kmFlatS: 3600 } })], man28, NOW)).toEqual([]);
+    expect(formeForAge([statSession(daysAgo(5), { bests: { t20minFlatM: 2400 } })], man28, NOW)).toHaveLength(1);
+    // Le meilleur 5 km tel quel ne compte plus : seul l'effort ramené au plat.
+    expect(formeForAge([statSession(daysAgo(10), { bests: { d5kmS: 1100 } })], man28, NOW)).toEqual([]);
+  });
+});
+
+describe('vo2maxEstimate : test, puis FC et vitesse, puis effort ramené au plat (lot 263)', () => {
+  const NOW = new Date(2026, 10, 29, 12).getTime();
+  const daysAgo = (d: number, hour = 8) => new Date(2026, 10, 29 - d, hour).getTime();
+  /** Le coureur de l'étude : homme de 31 ans, 96 kg, FC max 189, FC de repos 45. */
+  const runner = levelProfileOf({ sex: 'm', birthYear: 1995, weightKg: 96, hrMax: 189, hrRest: 45 })!;
+  const noHr = { ...runner, hrMax: null, hrRest: null };
+  /** Cases d'une sortie : 20 min à FC 150 (74,7 % de la réserve) au coût donné. */
+  const steady = (cost: number) => ({ bins: [[150, cost, 1200]] as [number, number, number][] });
+  const vo2At = (cost: number) => 3.5 + (cost - 3.5) / ((152.5 - 45) / 144);
+
+  it('un test des 120 derniers jours prime ; plus vieux, il ne compte plus', () => {
+    const run = statSession(daysAgo(3), { aerobic: steady(27), bests: { d5kmFlatS: 1500 } });
+    const testRun = statSession(daysAgo(30));
+    const fromTest = vo2maxEstimate([run], runner, NOW, undefined, [{ session: testRun, vo2: 42 }])!;
+    expect(fromTest).toMatchObject({ vo2: 42, source: 'test', session: testRun, note: null });
+    expect(fromTest.text).toMatch(/^d'après le test du /);
+    const stale = vo2maxEstimate([run], runner, NOW, undefined, [{ session: statSession(daysAgo(120)), vo2: 42 }])!;
+    expect(stale.source).toBe('fc');
+  });
+
+  it('FC et vitesse : la médiane des 3 meilleures sorties des 90 derniers jours, la séance du milieu', () => {
+    const sessions = [24, 26, 27, 28, 30].map((cost, k) => statSession(daysAgo(10 + k), { aerobic: steady(cost) }));
+    const old = statSession(daysAgo(90), { aerobic: steady(40) });
+    const estimate = vo2maxEstimate([...sessions, old], runner, NOW)!;
+    expect(estimate.source).toBe('fc');
+    // Meilleures : 30, 28, 27 ; médiane 28.
+    expect(estimate.vo2).toBeCloseTo(vo2At(28), 6);
+    expect(estimate.session).toBe(sessions[3]);
+    expect(estimate.text).toMatch(/^d'après la FC et la vitesse, pente comprise \(médiane des 3 meilleures sorties des 90 derniers jours, dont celle du .+\)$/);
+    expect(estimate.standing.band).toMatchObject({ fromAge: 30, toAge: 39 });
+    // Une seule sortie : la sienne.
+    expect(vo2maxEstimate([sessions[0]], runner, NOW)!.vo2).toBeCloseTo(vo2At(24), 6);
+  });
+
+  it('sans FC max ni FC de repos, ou sans assez de minutes : l’effort ramené au plat, et il le dit', () => {
+    const run = statSession(daysAgo(3), { aerobic: steady(27), bests: { d5kmFlatS: 1684, t6minFlatM: 1300 } });
+    const flat = vo2maxEstimate([run], noHr, NOW)!;
+    expect(flat.source).toBe('plat');
+    expect(flat.note).toMatch(/^FC max et FC de repos à renseigner/);
+    // 1 300 m en 6 min (≈ 37,2, le fractionné de l’étude) vaut mieux que 5 km en 28 min 04 (≈ 33,4) : le plus haut des deux.
+    expect(flat.text).toMatch(/^d'après 1,30 km en 6 min ramenés au plat le /);
+    expect(flat.vo2).toBeGreaterThan(36);
+    const tooShort = statSession(daysAgo(3), { aerobic: { bins: [[150, 27, 240]] }, bests: { d5kmFlatS: 1684 } });
+    const fallback = vo2maxEstimate([tooShort], runner, NOW)!;
+    expect(fallback.source).toBe('plat');
+    expect(fallback.vo2).toBeCloseTo(33.4, 0);
+    expect(fallback.note).toMatch(/^pas assez de minutes d'allure régulière avec la ceinture/);
+    expect(vo2maxEstimate([statSession(daysAgo(3))], runner, NOW)).toBeNull();
+  });
+
+  it('à pied seulement, fractionné à pied compris (Q79) ; la marche écartée par formeForAge', () => {
+    const bike = statSession(daysAgo(3), { family: 'velo', treatment: 'velo', aerobic: steady(30) });
+    expect(vo2maxEstimate([bike], runner, NOW)).toBeNull();
+    const bikeIntervals = statSession(daysAgo(3), { family: 'fractionne', treatment: 'velo', aerobic: steady(30) });
+    expect(vo2maxEstimate([bikeIntervals], runner, NOW)).toBeNull();
+    const runIntervals = statSession(daysAgo(3), { family: 'fractionne', treatment: 'course', aerobic: steady(30) });
+    expect(vo2maxEstimate([runIntervals], runner, NOW)).toMatchObject({ source: 'fc', session: runIntervals });
+    const walk = statSession(daysAgo(3), { activityId: 'marche', aerobic: steady(30) });
+    expect(formeForAge([walk], runner, NOW, LEVEL_RULES, (s) => s.activityId !== 'marche')).toEqual([]);
+  });
+
+  it('le coureur de l’étude, trois sorties vallonnées à FC 140 à 160 : VO2max entre 33 et 38', () => {
+    // FC de chaque tronçon posée d'après une VO2max vraie de 35,5 (réserve cardiaque, Swain).
+    const outings: [number, number, number, number][][] = [
+      [[600, 2.6, 0, 148], [600, 1.95, 0.06, 152], [600, 3.4, -0.05, 147], [600, 1.5, 0.1, 141], [600, 2.75, 0, 157]],
+      [[900, 2.5, 0.02, 150], [600, 1.7, 0.08, 146], [900, 2.8, -0.02, 143], [600, 2.2, 0.04, 155]],
+      [[1200, 2.45, 0, 141], [600, 1.8, 0.1, 158], [900, 3.2, -0.04, 145]],
+    ];
+    const sessions = outings.map((segments, k) => {
+      const startMs = daysAgo(5 + 7 * k);
+      const summary = summarizeSession(hillyRun(segments, 1, startMs), 'running')!;
+      return statSession(startMs, { aerobic: summary.aerobic ?? null, bests: summary.bests ?? null });
+    });
+    const estimate = vo2maxEstimate(sessions, runner, NOW)!;
+    expect(estimate.source).toBe('fc');
+    expect(estimate.vo2).toBeGreaterThanOrEqual(33);
+    expect(estimate.vo2).toBeLessThanOrEqual(38);
+    // Sans FC au profil : l'effort ramené au plat.
+    const flat = vo2maxEstimate(sessions, noHr, NOW)!;
+    expect(flat.source).toBe('plat');
+    expect(flat.vo2).toBeGreaterThan(28);
   });
 });

@@ -1,7 +1,7 @@
 /**
  * Onglet « niveau » des statistiques (lot 146) : les meilleurs efforts de la période (résumé des fiches,
  * `SummaryBests`) situés par rapport à des références publiées, d'après l'âge, le sexe et le poids du pratiquant.
- * À pied : la référence de l'âge sur 5 et 10 km (`running/ageGrade.ts`) et la VO2max estimée (`running/vdot.ts`)
+ * À pied : la référence de l'âge sur 5 et 10 km (`running/ageGrade.ts`) et la VO2max (`vo2maxEstimate`, lot 263)
  * parmi la population de son âge (`running/vo2maxNorms.ts`) ; à vélo : la puissance au seuil rapportée au poids
  * (`cycling/powerLevels.ts`). Pur : les sessions et le profil sont donnés.
  * Aussi, pour la note de niveau du Profil (lot 230), les sources « course » et « vélo » de la forme pour l'âge
@@ -18,19 +18,28 @@ import { vdotFromRace } from '../running/vdot';
 import { vo2maxPercentile, type Vo2maxStanding } from '../running/vo2maxNorms';
 import { LEVEL_RULES, type FormeSource, type LevelRules } from './sportLevel';
 import type { StatSession } from './stats';
+import { VO2_RULES, aerobicEstimate, type FlatDistanceField, type FlatDurationField, type Vo2Rules } from './vo2Summary';
 
 /** Ce que l'onglet lit du pratiquant ; `null` sans sexe ni année de naissance (`levelProfileOf`). */
 export interface LevelProfile {
   sex: AgeGradeSex;
   birthYear: number;
   weightKg: number | null;
+  /** FC max et FC de repos (Réglages › Pratiquant), pour la VO2max d'après la FC (lot 263) ; `null` sans elles. */
+  hrMax: number | null;
+  hrRest: number | null;
 }
 
 /** Profil de l'onglet, `null` s'il manque le sexe ou l'année de naissance. */
-export const levelProfileOf = (runner: Pick<RunnerProfile, 'sex' | 'birthYear' | 'weightKg'>): LevelProfile | null =>
+export const levelProfileOf = (
+  runner: Pick<RunnerProfile, 'sex' | 'birthYear' | 'weightKg'> & Partial<Pick<RunnerProfile, 'hrMax' | 'hrRest'>>
+): LevelProfile | null =>
   runner.sex === null || runner.birthYear === null
     ? null
-    : { sex: runner.sex === 'f' ? 'f' : 'h', birthYear: runner.birthYear, weightKg: runner.weightKg };
+    : {
+      sex: runner.sex === 'f' ? 'f' : 'h', birthYear: runner.birthYear, weightKg: runner.weightKg,
+      hrMax: runner.hrMax ?? null, hrRest: runner.hrRest ?? null,
+    };
 
 /** Âge du pratiquant l'année d'une session. */
 const ageAt = (profile: LevelProfile, startMs: number): number =>
@@ -60,19 +69,9 @@ export interface RaceLevel {
   classLabel: string;
 }
 
-/** VO2max estimée d'après le meilleur 5 km ou 10 km, la plus haute des deux, et sa place parmi la population. */
-export interface Vo2Level {
-  vo2: number;
-  /** Course d'où vient l'estimation. */
-  from: 'd5kmS' | 'd10kmS';
-  session: StatSession;
-  standing: Vo2maxStanding;
-}
-
 export interface RunningLevel {
   d5km: RaceLevel | null;
   d10km: RaceLevel | null;
-  vo2: Vo2Level | null;
 }
 
 const DISTANCE_OF: Record<'d5kmS' | 'd10kmS', number> = { d5kmS: AGE_GRADE_DISTANCES_M.d5km, d10kmS: AGE_GRADE_DISTANCES_M.d10km };
@@ -85,18 +84,128 @@ const raceLevel = (sessions: readonly StatSession[], field: 'd5kmS' | 'd10kmS', 
 };
 
 /** Niveau à pied sur les sessions données (course : la marche est écartée par l'appelant). */
-export const runningLevel = (sessions: readonly StatSession[], profile: LevelProfile): RunningLevel => {
-  const d5km = raceLevel(sessions, 'd5kmS', profile);
-  const d10km = raceLevel(sessions, 'd10kmS', profile);
-  let vo2: Vo2Level | null = null;
-  for (const [from, race] of [['d5kmS', d5km], ['d10kmS', d10km]] as const) {
-    if (!race) continue;
-    const value = vdotFromRace(DISTANCE_OF[from], race.timeS);
-    if (value !== null && (vo2 === null || value > vo2.vo2)) {
-      vo2 = { vo2: value, from, session: race.session, standing: vo2maxPercentile(profile.sex, ageAt(profile, race.session.startMs), value) };
+export const runningLevel = (sessions: readonly StatSession[], profile: LevelProfile): RunningLevel => ({
+  d5km: raceLevel(sessions, 'd5kmS', profile),
+  d10km: raceLevel(sessions, 'd10kmS', profile),
+});
+
+/** D'où vient la VO2max : un test guidé récent, la FC et la vitesse (voie B), le meilleur effort ramené au plat (voie A). */
+export type Vo2Source = 'test' | 'fc' | 'plat';
+
+/** Un test guidé de VO2max (263b) : sa session et la VO2max qu'il donne. */
+export interface Vo2Test {
+  session: StatSession;
+  vo2: number;
+}
+
+/** VO2max du pratiquant, sa source, la séance d'où elle vient, la preuve en clair et sa place parmi la population. */
+export interface Vo2Estimate {
+  vo2: number;
+  source: Vo2Source;
+  session: StatSession;
+  /** « d'après la FC et la vitesse, pente comprise (…) », sans le chiffre. */
+  text: string;
+  /** Pourquoi la voie B n'a pas servi quand le chiffre vient du plat ; `null` sinon. */
+  note: string | null;
+  standing: Vo2maxStanding;
+}
+
+const FLAT_LABEL: Record<FlatDistanceField | FlatDurationField, string> = {
+  d5kmFlatS: '5 km', d10kmFlatS: '10 km', t6minFlatM: '6 min', t12minFlatM: '12 min', t20minFlatM: '20 min',
+};
+
+const lastDaysText = (days: number): string => `des ${days} derniers jours`;
+
+/** Médiane d'une liste rangée. */
+const medianOf = (sorted: readonly number[]): number => {
+  const half = sorted.length / 2;
+  return sorted.length % 2 === 1 ? sorted[Math.floor(half)] : (sorted[half - 1] + sorted[half]) / 2;
+};
+
+/**
+ * VO2max du pratiquant (lot 263), d'après le résumé des sorties à pied (traitement course : la famille à pied et le
+ * fractionné à pied, Q79 ; un test guidé n'y range rien ; l'appelant écarte la marche), sans relire aucune trace.
+ * Par ordre :
+ * 1. un test guidé des `rules.testDays` derniers jours, le plus récent (`tests`, rempli par le lot 263b) ;
+ * 2. la FC et la vitesse (voie B) des `rules.hrDays` derniers jours : chaque sortie lue par `aerobicEstimate` (FC
+ *    max et FC de repos du profil, sans lesquelles la voie ne sert pas), la médiane des `rules.bestSessions`
+ *    meilleures ;
+ * 3. le meilleur effort ramené au plat (voie A) des `rules.flatDays` derniers jours : la plus haute VO2max de
+ *    Daniels sur les 5 et 10 km et les 6, 12 et 20 min équivalent plat ; `note` dit pourquoi B n'a pas servi.
+ * `null` sans rien de tout cela.
+ */
+export const vo2maxEstimate = (
+  sessions: readonly StatSession[],
+  profile: LevelProfile,
+  nowMs: number,
+  rules: Vo2Rules = VO2_RULES,
+  tests: readonly Vo2Test[] = []
+): Vo2Estimate | null => {
+  const today = startOfDay(nowMs);
+  const since = (days: number) => addDays(today, 1 - days);
+  const standingOf = (vo2: number, session: StatSession) => vo2maxPercentile(profile.sex, ageAt(profile, session.startMs), vo2);
+
+  const testFrom = since(rules.testDays);
+  const test = tests
+    .filter((t) => t.session.startMs >= testFrom && t.session.startMs <= nowMs && Number.isFinite(t.vo2) && t.vo2 > 0)
+    .reduce<Vo2Test | null>((last, t) => (last === null || t.session.startMs > last.session.startMs ? t : last), null);
+  if (test) {
+    return {
+      vo2: test.vo2, source: 'test', session: test.session, note: null, standing: standingOf(test.vo2, test.session),
+      text: `d'après le test du ${shortDate(test.session.startMs)}`,
+    };
+  }
+
+  const runs = sessions.filter((s) => s.treatment === 'course' && s.startMs <= nowMs);
+  const { hrMax, hrRest } = profile;
+  if (hrMax !== null && hrRest !== null && hrMax > hrRest) {
+    const hrFrom = since(rules.hrDays);
+    const read = runs
+      .filter((s) => s.startMs >= hrFrom && s.aerobic !== null)
+      .flatMap((s) => {
+        const estimate = aerobicEstimate(s.aerobic!, hrMax, hrRest, rules);
+        return estimate ? [{ session: s, vo2: estimate.vo2 }] : [];
+      })
+      .sort((a, b) => b.vo2 - a.vo2 || a.session.startMs - b.session.startMs)
+      .slice(0, Math.max(1, rules.bestSessions));
+    if (read.length > 0) {
+      const vo2 = medianOf(read.map((r) => r.vo2).reverse());
+      // La séance montrée : celle du milieu (la meilleure des deux du milieu en nombre pair).
+      const { session } = read[Math.ceil(read.length / 2) - 1];
+      const which = read.length === 1
+        ? `la meilleure sortie ${lastDaysText(rules.hrDays)}, le ${shortDate(session.startMs)}`
+        : `médiane des ${read.length} meilleures sorties ${lastDaysText(rules.hrDays)}, dont celle du ${shortDate(session.startMs)}`;
+      return { vo2, source: 'fc', session, note: null, standing: standingOf(vo2, session), text: `d'après la FC et la vitesse, pente comprise (${which})` };
     }
   }
-  return { d5km, d10km, vo2 };
+
+  const flatFrom = since(rules.flatDays);
+  let best: { session: StatSession; vo2: number; text: string } | null = null;
+  for (const s of runs) {
+    const bests = s.bests;
+    if (s.startMs < flatFrom || !bests) continue;
+    const consider = (vo2: number | null, text: () => string) => {
+      if (vo2 !== null && (best === null || vo2 > best.vo2)) best = { session: s, vo2, text: text() };
+    };
+    for (const [field, distanceM] of Object.entries(rules.flatDistancesM) as [FlatDistanceField, number][]) {
+      const timeS = bests[field];
+      if (timeS !== undefined && distanceM / timeS >= rules.minRunSpeedMs) consider(vdotFromRace(distanceM, timeS), () => `${FLAT_LABEL[field]} en ${formatShortDuration(timeS)} ramené au plat le ${shortDate(s.startMs)}`);
+    }
+    for (const [field, timeS] of Object.entries(rules.flatDurationsS) as [FlatDurationField, number][]) {
+      const distanceM = bests[field];
+      if (distanceM !== undefined && distanceM / timeS >= rules.minRunSpeedMs) consider(vdotFromRace(distanceM, timeS), () => `${formatDecimal(distanceM / 1000, 2)} km en ${FLAT_LABEL[field]} ramenés au plat le ${shortDate(s.startMs)}`);
+    }
+  }
+  const found = best as { session: StatSession; vo2: number; text: string } | null;
+  if (!found) return null;
+  const hasHr = hrMax !== null && hrRest !== null && hrMax > hrRest;
+  return {
+    vo2: found.vo2, source: 'plat', session: found.session, standing: standingOf(found.vo2, found.session),
+    text: `d'après ${found.text}`,
+    note: hasHr
+      ? `pas assez de minutes d'allure régulière avec la ceinture ${lastDaysText(rules.hrDays)} pour la lire d'après la FC`
+      : "FC max et FC de repos à renseigner dans Réglages › Pratiquant pour la lire d'après la FC",
+  };
 };
 
 export interface CyclingLevel {
@@ -126,12 +235,11 @@ const vo2StandingText = (standing: Vo2maxStanding, sex: AgeGradeSex): string => 
   return `mieux que ${Math.round(standing.percentile)} % ${who}`;
 };
 
-const RACE_LABEL: Record<'d5kmS' | 'd10kmS', string> = { d5kmS: '5 km', d10kmS: '10 km' };
-
 /**
- * Sources « course » et « vélo » de la forme pour l'âge (note de niveau, lot 230), sur les sessions des
- * `rules.formeWindowDays` derniers jours : la VO2max estimée du meilleur 5 ou 10 km (familles à pied, sans les
- * sessions que `isRun` écarte, la marche), puis celle du vélo d'après la puissance au seuil rapportée au poids
+ * Sources « course » et « vélo » de la forme pour l'âge (note de niveau, lot 230) : la VO2max à pied
+ * (`vo2maxEstimate`, avec ses propres fenêtres depuis le lot 263 ; à pied, fractionné à pied compris, sans les
+ * sessions que `isRun` écarte, la marche), puis, sur les `rules.formeWindowDays` derniers jours, celle du vélo d'après la puissance au
+ * seuil rapportée au poids
  * (équation de l'ACSM pour le pédalage, seuil pris à `rules.ftpShareOfMax` de la puissance maximale :
  * approximatif), chacune située parmi les tables FRIEND de son âge et de son sexe ; points = ce rang.
  */
@@ -140,22 +248,22 @@ export const formeForAge = (
   profile: LevelProfile,
   nowMs: number,
   rules: LevelRules = LEVEL_RULES,
-  isRun: (session: StatSession) => boolean = () => true
+  isRun: (session: StatSession) => boolean = () => true,
+  vo2Rules: Vo2Rules = VO2_RULES,
+  tests: readonly Vo2Test[] = []
 ): FormeSource[] => {
   const fromMs = addDays(startOfDay(nowMs), 1 - rules.formeWindowDays);
   const recent = sessions.filter((s) => s.startMs >= fromMs && s.startMs <= nowMs);
   const sources: FormeSource[] = [];
 
-  const running = runningLevel(recent.filter((s) => s.family === 'course' && isRun(s)), profile);
-  const vo2 = running.vo2;
-  const race = vo2 ? (vo2.from === 'd5kmS' ? running.d5km : running.d10km) : null;
-  if (vo2 && race) {
+  const vo2 = vo2maxEstimate(sessions.filter(isRun), profile, nowMs, vo2Rules, tests);
+  if (vo2) {
     sources.push({
       kind: 'course',
       points: vo2.standing.percentile,
       atMs: vo2.session.startMs,
       file: vo2.session.file,
-      text: `${RACE_LABEL[vo2.from]} en ${formatShortDuration(race.timeS)} le ${shortDate(vo2.session.startMs)}, VO2max estimée ${formatDecimal(vo2.vo2, 0)}, ${vo2StandingText(vo2.standing, profile.sex)}`,
+      text: `VO2max estimée ${formatDecimal(vo2.vo2, 0)} ${vo2.text}${vo2.note ? ` ; ${vo2.note}` : ''}, ${vo2StandingText(vo2.standing, profile.sex)}`,
     });
   }
 

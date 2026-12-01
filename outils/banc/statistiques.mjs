@@ -23,7 +23,7 @@
 //  5c. l'onglet « niveau » (lot 146), après « records », à pied et à vélo seulement (ni voile, ni surf, ni
 //     Entraînement, ni Marche) : sans profil, la phrase d'invite ; sans poids, « Poids à renseigner » à vélo ;
 //     profil d'un homme de 40 ans, 70 kg, une course de 50 min (10 km en 41 min) et une sortie à vélo de 30 min
-//     à 9 m/s importées : 5 km, 10 km et VO2max situés, la ligne du 10 km ouvre sa session ; les meilleurs 20 min
+//     à 9 m/s importées : 5 km, 10 km et VO2max (celle du Profil, lot 263) situés, la ligne du 10 km ouvre sa session ; les meilleurs 20 min
 //     à vélo (puissance du modèle, vélo Route de 12 kg) et leur niveau ; une sortie résumée sans poids, refaite ;
 //  6. à 390×844 : rien ne déborde ; la case « Statistiques » de la barre du bas ouvre la page, allumée.
 import { execFileSync } from 'node:child_process';
@@ -415,8 +415,9 @@ const run5 = l5?.match(/^Meilleur 5 km : (\d+) min (\d\d) \(\d\d\/\d\d\) · (\d+
 check('5 km : 20 min 30 à 10 s près, 66 %, niveau local', run5 && Math.abs(seconds(run5[1], run5[2]) - 1230) <= 10 && Number(run5[3]) === 66, l5);
 const run10 = l10?.match(/^Meilleur 10 km : (\d+) min (\d\d) \(\d\d\/\d\d\) · (\d+) % de la référence de votre âge : niveau local$/);
 check('10 km : 41 min 00 à 10 s près, 67 %, niveau local', run10 && Math.abs(seconds(run10[1], run10[2]) - 2460) <= 10 && Number(run10[3]) === 67, l10);
-const vo2 = lvo2?.match(/^VO2max estimée : (\d+) ml\/kg\/min \(d'après votre 10 km\) · au-dessus de (\d+) % des hommes de 40 à 49 ans$/);
-check('VO2max : 50, d\'après le 10 km, au-dessus de 90 % des hommes de 40 à 49 ans', vo2 && Number(vo2[1]) === 50 && Math.abs(Number(vo2[2]) - 90) <= 1, lvo2);
+// Lot 263 : la VO2max du Profil ; course au plat sans ceinture, donc le 10 km ramené au plat (le même), et la FC max manquante dite.
+const vo2 = lvo2?.match(/^VO2max estimée : (\d+) ml\/kg\/min · d'après 10 km en \d+ min \d\d ramené au plat le [^;]+ ; .+ · au-dessus de (\d+) % des hommes de 40 à 49 ans$/);
+check('VO2max : 50, d\'après le 10 km ramené au plat, au-dessus de 90 % des hommes de 40 à 49 ans', vo2 && Number(vo2[1]) === 50 && Math.abs(Number(vo2[2]) - 90) <= 1, lvo2);
 await shoot('stats-niveau');
 await evaluate(`document.querySelectorAll('.stats-level__text')[1]?.closest('button')?.click()`);
 await settle({ max: 2500 });

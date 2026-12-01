@@ -32,14 +32,30 @@ export const useOpenSections = <K extends string>(moduleId: string, defaults: Re
 const FORMER_TAB_KEYS = ['analyses-avance', 'sailing-onglets', 'running', 'cycling', 'intervals', 'muscu', 'surf'];
 
 /**
+ * Replis retenus dans un module qui ne le sont plus, par module : la ligne « Niveau » du Profil se replie à chaque
+ * visite depuis le lot 263 (`SportLevelLine`) ; le repli « Autres » (`profil.detail`) reste retenu.
+ */
+const FORMER_SUB_KEYS: Record<string, readonly string[]> = { profil: ['niveau'] };
+
+/**
  * Efface au démarrage les onglets ouverts que les analyses retenaient avant le
  * 05/11 : ces clés-là seulement, les replis des graphes (`running.graphes`…), la
- * barre cachée (`analyses-barre`) et les tailles des panneaux restent. Rien
- * n'est écrit quand elles sont déjà parties : le nettoyage ne se fait qu'une fois.
+ * barre cachée (`analyses-barre`) et les tailles des panneaux restent ; et les
+ * replis qui ne sont plus retenus (`FORMER_SUB_KEYS`). Rien n'est écrit quand
+ * ils sont déjà partis : le nettoyage ne se fait qu'une fois.
  */
 export const forgetFormerAnalysisTabs = (): void => {
   const sections = jsonStore.read<Record<string, unknown>>('tracker.sections');
-  if (!sections || typeof sections !== 'object' || !FORMER_TAB_KEYS.some((key) => Object.hasOwn(sections, key))) return;
+  if (!sections || typeof sections !== 'object') return;
+  const hasSub = (key: string) => {
+    const record = sections[key];
+    return !!record && typeof record === 'object' && FORMER_SUB_KEYS[key].some((sub) => Object.hasOwn(record, sub));
+  };
+  const subKeys = Object.keys(FORMER_SUB_KEYS).filter(hasSub);
+  if (!FORMER_TAB_KEYS.some((key) => Object.hasOwn(sections, key)) && subKeys.length === 0) return;
   const kept = Object.fromEntries(Object.entries(sections).filter(([key]) => !FORMER_TAB_KEYS.includes(key)));
+  for (const key of subKeys) {
+    kept[key] = Object.fromEntries(Object.entries(kept[key] as Record<string, unknown>).filter(([sub]) => !FORMER_SUB_KEYS[key].includes(sub)));
+  }
   jsonStore.write('tracker.sections', kept);
 };
