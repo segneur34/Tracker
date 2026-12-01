@@ -17,21 +17,21 @@ import './SpeedGradientLegend.css';
 /**
  * Échelle de couleur en un seul cadre (lot 275), partagée par les légendes de
  * vitesse et de pente : le dégradé du bleu au noir, positions proportionnelles
- * aux valeurs, et dessous la borne basse au début, la borne haute sous le
- * rouge, la valeur du noir au bout. `night` (graphes en thème sombre
- * seulement, jamais la carte) finit en blanc cassé. `className` règle la
- * largeur de la barre.
+ * aux valeurs, un trait sur la barre au rouge de la borne haute, et dessous la
+ * borne basse au début, la borne haute centrée sous ce trait, la valeur du
+ * noir au bout. `className` règle la largeur de la barre.
  */
-export function GradientScale({ low, high, end, night = false, className }: {
+export function GradientScale({ low, high, end, className }: {
   low: string;
   high: string;
   end: string;
-  night?: boolean;
   className?: string;
 }) {
   return (
     <span className={`gradient-scale${className ? ` ${className}` : ''}`}>
-      <span className="gradient-scale__bar" style={{ background: gradientScaleCss(night) }} />
+      <span className="gradient-scale__bar" style={{ background: gradientScaleCss() }}>
+        <span className="gradient-scale__tick" style={{ left: `${GRADIENT_HIGH_SHARE * 100}%` }} />
+      </span>
       <span className="gradient-scale__marks">
         <span className="num gradient-scale__low">{low}</span>
         <span className="num gradient-scale__high" style={{ left: `${GRADIENT_HIGH_SHARE * 100}%` }}>{high}</span>

@@ -281,12 +281,12 @@
 
   --shadow-color: #000000;
 
-  /* Cadre des graphes en gris, moins noir que la page (lot 274) : les couleurs des données (pente : rouge,
-     violet, blanc cassé) s'y détachent mieux ; quadrillage éclairci d'autant. Le thème économe le garde. */
-  --chart-surface: #2e353d;
-  --chart-grid: #46505b;
+  /* Cadre des graphes en gris, nettement plus clair que la page (lots 274, 276) : les couleurs des données (pente :
+     rouge, violet, noir au bout, comme de jour) s'y détachent ; quadrillage et graduations éclaircis d'autant. Le thème économe le garde. */
+  --chart-surface: #454e59;
+  --chart-grid: #5f6975;
   --chart-axis: #a3acb6;
-  --chart-tick: #98a2ad;
+  --chart-tick: #c3cad2;
   --chart-mark: #b0bec5;
   --chart-cursor: rgb(255 255 255 / 0.06);
 

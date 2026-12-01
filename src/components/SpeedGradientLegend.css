@@ -24,23 +24,37 @@
 
 /* L'échelle (sa barre en haut) : la pastille grise et l'unité s'alignent sur la barre. */
 .speed-legend__scale {
-  width: 130px;
+  width: 160px;
 }
 
-/* Échelle de couleur en un seul cadre (`GradientScale`, lot 275) : la barre du bleu au noir, puis
-   dessous la borne basse au début, la borne haute sous le rouge (place posée en ligne, calculée)
+/* Échelle de couleur en un seul cadre (`GradientScale`, lot 275) : la barre du bleu au noir, son trait au
+   rouge de la borne haute, puis dessous la borne basse au début, la borne haute sous ce trait (places posées en ligne, calculées)
    et la valeur du noir au bout. Largeur par une classe de plus (`speed-legend__scale`,
    `gradient-scale--row`). */
 .gradient-scale {
   display: inline-flex;
   flex-direction: column;
   flex-shrink: 0;
-  padding-top: 3px;
+  padding: 3px 4px 0;
+  border-radius: var(--radius-s);
+  /* Le gris des graphes en thème sombre (transparent de jour) : le noir du bout s'y voit. */
+  background: var(--chart-surface);
 }
 
 .gradient-scale__bar {
+  position: relative;
   height: 8px;
   border-radius: 2px;
+}
+
+/* Trait à la couleur exacte de la borne haute, qui dépasse sous la barre vers sa valeur. */
+.gradient-scale__tick {
+  position: absolute;
+  top: 0;
+  bottom: -3px;
+  width: 2px;
+  background: var(--ink);
+  transform: translateX(-50%);
 }
 
 .gradient-scale__marks {

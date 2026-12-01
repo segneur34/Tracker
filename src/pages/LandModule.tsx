@@ -72,7 +72,6 @@ import {
 import { useChartZoomSource, type ChartZoom } from '../hooks/useChartZoom';
 import ZoomView from '../components/ZoomView';
 import { useNarrowScreen } from '../hooks/useNarrowScreen';
-import { useAppliedTheme } from '../hooks/useTheme';
 import { useGpxSession } from '../hooks/useGpxSession';
 import { useAnalysisSession } from '../hooks/useAnalysisSession';
 import { sessionActivitySettings } from '../library/summaryOptions';
@@ -671,11 +670,10 @@ function LandModule({ family }: { family: LandFamily }) {
   const heartEfficiency = useMemo((): HeartRateEfficiency => ({ speedsMs: chartSpeed, active: activityMask, speedUnit }), [chartSpeed, activityMask, speedUnit]);
 
   /** Thème sombre : le bout du dégradé de pente des graphes passe du noir au blanc cassé (la carte garde le noir). */
-  const nightCharts = useAppliedTheme().theme === 'dark';
   /** Arrêts du dégradé de pente, sur l'étendue des lignes qui portent une altitude (celle de l'aire tracée). */
   const gradeStopsAt = useMemo(
-    () => lastByRange((view) => gradeGradientStops(chartDataAt(view).filter((row) => row.altitude !== null), gradeRange, nightCharts)),
-    [chartDataAt, gradeRange, nightCharts]
+    () => lastByRange((view) => gradeGradientStops(chartDataAt(view).filter((row) => row.altitude !== null), gradeRange)),
+    [chartDataAt, gradeRange]
   );
   /** Profil compact de l'onglet « général » : sa plage zoomée, au plus `PROFILE_MAX_POINTS` lignes. */
   const profileRowsAt = useMemo(() => lastByRange((view): ElevationProfileRow[] => {
@@ -694,8 +692,8 @@ function LandModule({ family }: { family: LandFamily }) {
   /** Le profil a des lignes, quelle que soit la plage (deux points au moins). */
   const profileShown = open.general && Boolean(stats?.hasElevation) && gpx.track.length > 1 && trackDist.length > 1;
   const profileStopsAt = useMemo(
-    () => lastByRange((view) => gradeGradientStops(profileRowsAt(view).filter((row) => row.altitude !== null), gradeRange, nightCharts)),
-    [profileRowsAt, gradeRange, nightCharts]
+    () => lastByRange((view) => gradeGradientStops(profileRowsAt(view).filter((row) => row.altitude !== null), gradeRange)),
+    [profileRowsAt, gradeRange]
   );
   const gradientId = useId();
   const overlayGradientId = `${gradientId}-superpose`;

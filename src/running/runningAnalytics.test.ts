@@ -281,17 +281,6 @@ describe('gradeGradientStops', () => {
     expect(stops.map((s) => s.offset)).toEqual([0, 0.8, 1]);
     expect(stops[2].color).toBe(SLOW_COLOR);
   });
-
-  it('la nuit, finit en blanc cassé au lieu du noir ; violet et gris inchangés', () => {
-    const rows = [0, 1, 2, 3].map((dist) => ({ dist, grade: [0.4, 0.3125, null, 0.4][dist] }));
-    const day = gradeGradientStops(rows, DEFAULT_GRADE_RANGE);
-    const night = gradeGradientStops(rows, DEFAULT_GRADE_RANGE, true);
-    expect(day[0].color).toBe(gradientColor(GRADIENT_END));
-    expect(night[0].color).toBe(gradientColor(GRADIENT_END, true));
-    expect(night[1].color).toBe(day[1].color);
-    expect(night[2].color).toBe(SLOW_COLOR);
-    expect(gradeGradientColor(0.4, DEFAULT_GRADE_RANGE, false)).toBe(gradeGradientColor(0.4, DEFAULT_GRADE_RANGE));
-  });
 });
 
 describe('gradeColorPaths', () => {

@@ -65,34 +65,3 @@ describe('dégradé de la trace, prolongé au-dessus de la borne haute', () => {
     expect((max - min) / (gradientBlackAt(min, max) - min)).toBeCloseTo(GRADIENT_HIGH_SHARE);
   });
 });
-
-describe('dégradé des graphes la nuit : blanc cassé au lieu du noir', () => {
-  it('finit en blanc cassé avec night, noir sans', () => {
-    expect(gradientColor(GRADIENT_END, true)).toBe('rgb(236, 233, 226)');
-    expect(gradientColor(3, true)).toBe('rgb(236, 233, 226)');
-    expect(gradientColor(GRADIENT_END)).toBe('rgb(20, 20, 20)');
-    expect(gradientColor(GRADIENT_END, false)).toBe('rgb(20, 20, 20)');
-  });
-
-  it('garde le violet et tout le bas de l\'échelle identiques jour et nuit', () => {
-    for (const t of [-1, 0, 0.25, 0.5, 0.7, 0.85, 1, 1.1, 1.25]) {
-      expect(gradientColor(t, true)).toBe(gradientColor(t));
-    }
-    expect(gradientColor(1.25, true)).toBe('rgb(156, 0, 255)');
-  });
-
-  it('reste continu du violet au blanc cassé', () => {
-    let previous = rgbOf(gradientColor(1.25, true));
-    for (let t = 1.26; t <= GRADIENT_END + 1e-9; t += 0.01) {
-      const current = rgbOf(gradientColor(t, true));
-      const jump = Math.max(...current.map((v, k) => Math.abs(v - previous[k])));
-      expect(jump).toBeLessThanOrEqual(12);
-      previous = current;
-    }
-  });
-
-  it('donne le cadre de nuit au blanc cassé, celui par défaut inchangé', () => {
-    expect(gradientScaleCss(true)).toBe(gradientScaleCss().replace('rgb(20, 20, 20) 100%', 'rgb(236, 233, 226) 100%'));
-    expect(gradientScaleCss(false)).toBe(gradientScaleCss());
-  });
-});

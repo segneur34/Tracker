@@ -5,7 +5,6 @@ import { CHART_MAX_POINTS } from '../core/displayConfig';
 import type { GradientStop } from '../core/speedGradient';
 import { DISTANCE_UNIT_SYMBOL, commaDecimal, toDisplayDistance, type DistanceUnit } from '../core/units';
 import { useChartZoom, type ChartZoom } from '../hooks/useChartZoom';
-import { useAppliedTheme } from '../hooks/useTheme';
 import { profileGradeStops, type GradeRange, type ProfileRow } from '../planning/route';
 import type { Readout } from './ChartReadout';
 import { inChartView } from './chartHover';
@@ -47,10 +46,9 @@ export const useRouteProfileChart = (
     });
   }, [profile, profileDist, profileEle, zoom.view]);
   /** La nuit, le bout du dégradé passe au blanc cassé sur le graphe (le noir s'y perdrait). */
-  const night = useAppliedTheme().theme === 'dark';
   const gradeStops = useMemo(
-    () => (gradeRange ? profileGradeStops(chartRows.filter((r) => r.altitude !== null), gradeRange, night) : []),
-    [chartRows, gradeRange, night]
+    () => (gradeRange ? profileGradeStops(chartRows.filter((r) => r.altitude !== null), gradeRange) : []),
+    [chartRows, gradeRange]
   );
   const gradientId = `${useId()}-profil`;
   const view = zoom.view;

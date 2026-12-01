@@ -131,12 +131,11 @@ const steepnessShare = (grade: number, range: GradeRange): number | null => {
  * Couleur d'une pente, sur la palette de la trace (rouge à la borne haute,
  * violet puis noir au-dessus). La raideur seule compte :
  * une descente à 20 % a la couleur d'une montée à 20 %, le sens se lit sur la
- * courbe. Gris sous la borne basse et là où la pente manque. `night` (graphes
- * en thème sombre) finit en blanc cassé au lieu du noir.
+ * courbe. Gris sous la borne basse et là où la pente manque.
  */
-export const gradeGradientColor = (grade: number, range: GradeRange, night = false): string => {
+export const gradeGradientColor = (grade: number, range: GradeRange): string => {
   const share = steepnessShare(grade, range);
-  return share === null ? SLOW_COLOR : gradientColor(share, night);
+  return share === null ? SLOW_COLOR : gradientColor(share);
 };
 
 /**
@@ -192,13 +191,11 @@ export const gradeColorPaths = (
  * du graphe, placés selon la distance entre la première et la dernière ligne
  * (l'étendue de l'aire tracée). Dans une suite de couleurs identiques, seuls
  * le premier et le dernier arrêt sont gardés : le rendu ne change pas, le
- * nombre d'arrêts fond sur le plat. `night` : couleurs de nuit des graphes
- * (`gradeGradientColor`).
+ * nombre d'arrêts fond sur le plat.
  */
 export const gradeGradientStops = (
   rows: { dist: number; grade: number | null }[],
-  range: GradeRange,
-  night = false
+  range: GradeRange
 ): GradientStop[] => {
   if (rows.length === 0) return [];
   const start = rows[0].dist;
@@ -207,7 +204,7 @@ export const gradeGradientStops = (
   for (const row of rows) {
     const stop = {
       offset: span > 0 ? (row.dist - start) / span : 0,
-      color: gradeGradientColor(row.grade ?? NaN, range, night),
+      color: gradeGradientColor(row.grade ?? NaN, range),
     };
     const n = stops.length;
     // Troisième arrêt de même couleur à la suite : il prolonge le précédent.

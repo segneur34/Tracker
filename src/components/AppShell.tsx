@@ -39,7 +39,7 @@ import { PhoneSyncTopButton, PhoneSyncWindow } from './PhoneSyncButton';
  * adresse s'ouvre toujours (§10, point 100). Le choix se fait en CSS (`AppShell.css`), sans lecture de la
  * taille d'écran en JavaScript. Le programme Windows est un ordinateur à toute largeur (lot 273) : barre du haut même
  * sous 768 px (coquille posée sur `<html>` par `main.tsx`), « Synchroniser » raccourci en « Synchro » quand la place
- * manque, et ni barre du bas ni bouton rond.
+ * manque, et ni barre du bas ni bouton rond ; les familles y sortent aussi de la barre, « Sport » menant à chacune.
  *
  * Pendant un enregistrement, un bandeau rouge rappelle sur chaque page qu'il
  * tourne et ramène à la page d'enregistrement ; sa durée (`RecordingClock`)

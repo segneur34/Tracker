@@ -47,9 +47,6 @@ const RED: [number, number, number] = [229, 57, 53];
 const VIOLET: [number, number, number] = [156, 0, 255];
 /** Noir presque pur, au bout du dégradé. */
 const BLACK: [number, number, number] = [20, 20, 20];
-/** Blanc cassé, au bout du dégradé des graphes la nuit (Q78) : le noir s'y perdrait sur le fond sombre. */
-const NIGHT_END: [number, number, number] = [236, 233, 226];
-
 /** Paliers du dégradé, position (0 à la borne basse, 1 à la borne haute, jusqu'à `GRADIENT_END`) et couleur en composantes RVB. */
 const GRADIENT_STOPS: { at: number; rgb: [number, number, number] }[] = [
   { at: 0, rgb: [30, 136, 229] },
@@ -62,29 +59,22 @@ const GRADIENT_STOPS: { at: number; rgb: [number, number, number] }[] = [
   { at: GRADIENT_END, rgb: BLACK },
 ];
 
-/** Paliers de nuit, pour les graphes en thème sombre : les mêmes, blanc cassé au bout au lieu du noir. */
-const NIGHT_GRADIENT_STOPS = GRADIENT_STOPS.map((s) => (s.at === GRADIENT_END ? { at: s.at, rgb: NIGHT_END } : s));
-
-const stopsFor = (night: boolean) => (night ? NIGHT_GRADIENT_STOPS : GRADIENT_STOPS);
-
 /**
  * Couleur du dégradé à une position : 0 à la borne basse, 1 (rouge) à la borne
- * haute, noir dès `GRADIENT_END`. `night` (graphes en thème sombre seulement,
- * jamais la carte) finit en blanc cassé au lieu du noir.
+ * haute, noir dès `GRADIENT_END`, le jour comme la nuit.
  */
-export const gradientColor = (t: number, night = false): string => {
+export const gradientColor = (t: number): string => {
   const x = Math.min(GRADIENT_END, Math.max(0, t));
-  const stops = stopsFor(night);
-  for (let i = 1; i < stops.length; i++) {
-    const a = stops[i - 1];
-    const b = stops[i];
+  for (let i = 1; i < GRADIENT_STOPS.length; i++) {
+    const a = GRADIENT_STOPS[i - 1];
+    const b = GRADIENT_STOPS[i];
     if (x <= b.at) {
       const ratio = (x - a.at) / (b.at - a.at);
       const c = a.rgb.map((v, k) => Math.round(v + (b.rgb[k] - v) * ratio));
       return `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
     }
   }
-  const last = stops[stops.length - 1].rgb;
+  const last = GRADIENT_STOPS[GRADIENT_STOPS.length - 1].rgb;
   return `rgb(${last[0]}, ${last[1]}, ${last[2]})`;
 };
 
@@ -108,9 +98,9 @@ export const GRADIENT_HIGH_SHARE = 1 / GRADIENT_END;
  * Dégradé CSS de la légende, en un seul cadre (lot 275) : du bleu à la borne
  * basse au rouge à la borne haute (à `GRADIENT_HIGH_SHARE` de la largeur),
  * puis au violet et au noir au bout, aux positions proportionnelles aux
- * valeurs ; `night`, au blanc cassé (légende des graphes en thème sombre).
+ * valeurs.
  */
-export const gradientScaleCss = (night = false): string =>
-  `linear-gradient(to right, ${stopsFor(night)
+export const gradientScaleCss = (): string =>
+  `linear-gradient(to right, ${GRADIENT_STOPS
     .map((s) => `rgb(${s.rgb.join(', ')}) ${Math.round((s.at / GRADIENT_END) * 1000) / 10}%`)
     .join(', ')})`;

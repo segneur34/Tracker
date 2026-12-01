@@ -39,7 +39,7 @@ export const SCREEN_BREAKPOINTS = {
   topbarLinkIcons: '(max-width: 999.98px)',
   /** Barre du haut : Itinéraires aussi en icône seule (`AppShell.css`, lot 267). */
   topbarPlanIcon: '(max-width: 859.98px)',
-  /** Barre du haut du programme Windows étroit : « Synchroniser » en « Synchro », logo et marges resserrés (`AppShell.css`, lot 273). */
+  /** Barre du haut du programme Windows étroit : « Synchroniser » en « Synchro », logo et marges resserrés, familles retirées (`AppShell.css`, lots 273, 276). */
   topbarSyncShort: '(max-width: 659.98px)',
   /** Barre du haut : familles en icône seule, nom au survol (`AppShell.css`). */
   topbarFamilyIcons: '(max-width: 1439.98px)',

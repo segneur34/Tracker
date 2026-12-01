@@ -630,8 +630,8 @@
 }
 
 /* Sous 660 px, seul le programme Windows montre encore la barre du haut (lot 273) : « Synchroniser » devient
-   « Synchro » (la fin du mot, à part, s'efface ; point vert et flèche gardés), logo, marges et icônes resserrés. La
-   barre tient sur une ligne jusqu'à une fenêtre de 560 px environ, barre de défilement comprise. */
+   « Synchro » (la fin du mot, à part, s'efface ; point vert et flèche gardés), logo, marges et icônes resserrés, familles
+   retirées de la barre. */
 @media (max-width: 659.98px) {
   .shell-topbar {
     gap: var(--space-2);
@@ -646,9 +646,13 @@
     gap: var(--space-1);
   }
 
-  .shell-toplink,
-  .shell-toplink--family {
+  .shell-toplink {
     width: 32px;
+  }
+
+  /* Les familles s'effacent : « Sport » (la courbe de cœur) reste seul, et sa page mène à chacune. */
+  .shell-topgroup .shell-toplink--family {
+    display: none;
   }
 
   .shell-topactions {
