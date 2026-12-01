@@ -41,7 +41,8 @@ function FitnessTestPlanChart({ params, v0Ms, steps }: { params: FitnessTestPara
   /** Cible du palier au bip : celle du plan à cet instant (le pas du protocole, non une valeur en dur). */
   const palierKmh = (tS: number, k: number): number => {
     const point = plan.points.find((p) => p.tS === tS && p.targetMs !== null);
-    return roundTo(msToKmh(point?.targetMs ?? v0Ms + k * params.protocol.stepMs), 1);
+    const stepMs = params.protocol.kind === 'rampe' ? params.protocol.stepMs : 0;
+    return roundTo(msToKmh(point?.targetMs ?? v0Ms + k * stepMs), 1);
   };
   const xAxis = (hide: boolean) => (
     <XAxis dataKey="minutes" type="number" domain={[0, endMin]} tickFormatter={formatClockMinutes} tick={CHART_TICK} hide={hide} />

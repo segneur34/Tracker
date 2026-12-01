@@ -14,7 +14,8 @@ import { DAY_MS, addDays, addMonths, isoWeek, monthYearLong, monthYearShort, sho
 import { CHART_PERIODS, chartPeriodBounds, type ChartRange } from './activityChart';
 import { effectiveGear, gearNameKey } from './gearMatch';
 import type { GearChoice, GearGroup } from './notes';
-import type { ManeuverResults, SessionRecord, SummaryAerobic, SummaryBests, SummaryHeartRate } from './record';
+import type { ManeuverResults, SessionRecord, SessionSummary, SummaryAerobic, SummaryBests, SummaryHeartRate } from './record';
+import { FITNESS_TESTS, effortOf } from '../recording/fitnessTest';
 import { sessionDisplayName } from './sessionName';
 
 export type StatsPeriod = ChartRange;
@@ -82,7 +83,28 @@ export interface StatSession {
   bests: SummaryBests | null;
   /** À pied : cases FC × coût de la VO2max du résumé (lot 263, version 27), `null` sans elles. */
   aerobic: SummaryAerobic | null;
+  /** Test de VO2max allé au bout (263b), d'après le résumé ; `null` ailleurs. */
+  vo2Test: StatVo2Test | null;
 }
+
+/** Un test de VO2max fait : sa VO2max, le nom du test, la distance et la durée de l'effort, le terrain. */
+export interface StatVo2Test {
+  vo2: number;
+  /** « demi-Cooper », « Cooper ». */
+  name: string;
+  distanceM: number;
+  effortS: number;
+  /** Terrain vallonné : résultat moins sûr. */
+  hilly: boolean;
+}
+
+/** Test de VO2max du résumé, s'il est allé au bout ; `null` sinon (FC max, effort interrompu, pas de test). */
+const vo2TestOf = (test: SessionSummary['test']): StatVo2Test | null => {
+  if (!test?.protocol || test.effortS === undefined || test.vo2 == null || test.effortM == null) return null;
+  const protocol = FITNESS_TESTS[test.protocol];
+  if (protocol.kind !== 'effort') return null;
+  return { vo2: test.vo2, name: effortOf(protocol, test.effortS).name, distanceM: test.effortM, effortS: test.effortS, hilly: test.hilly === true };
+};
 
 /**
  * Session des statistiques, d'après sa fiche et son activité (`sessionActivity`) ;
@@ -119,6 +141,7 @@ export const statSessionOf = (file: string, record: SessionRecord, activity: Act
     gear: record.notes?.gear ?? null,
     bests: summary.bests ?? null,
     aerobic: summary.aerobic ?? null,
+    vo2Test: vo2TestOf(summary.test),
   };
 };
 

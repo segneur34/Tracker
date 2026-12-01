@@ -15,20 +15,26 @@ import { CHART_MAX_POINTS } from '../core/displayConfig';
 import type { TrackPoint } from '../core/types';
 import {
   editSpeedUnit,
-  SPEED_UNIT_LABEL, formatClockMinutes, formatShortDuration, formatSpeed, toDisplaySpeed, type SpeedUnit,
+  SPEED_UNIT_LABEL, formatClockMinutes, formatDecimal, formatMeters, formatShortDuration, formatSpeed, toDisplaySpeed, type SpeedUnit,
 } from '../core/units';
 import { useZoomState, type ChartZoomSource } from '../hooks/useChartZoom';
-import { FITNESS_TESTS, TEST_SIGNAL_LABEL, type SessionTest, type TestEndReason } from '../recording/fitnessTest';
+import { FITNESS_TESTS, TEST_SIGNAL_LABEL, type EffortProtocol, type RampProtocol, type SessionTest, type TestEndReason } from '../recording/fitnessTest';
 import type { TestSignal } from '../recording/signalTones';
-import { fitnessTestResults } from '../running/fitnessTestResults';
+import { effortTestResults, fitnessTestResults } from '../running/fitnessTestResults';
 import StatTile from './ui/StatTile';
 import { CHART_MARK_COLOR, SPEED_COLOR } from './chartStyle';
+import './FitnessTestPanel.css';
 
 const TARGET_COLOR = '#0d47a1';
 const CURVE_HEIGHT_PX = 150;
 
-/** Signaux tracés sur la courbe : ceux des phases ; les corrections, trop nombreuses, restent dans le direct. */
+/** Signaux tracés sur la courbe : ceux des phases ; les corrections, trop nombreuses, restent dans le direct (minutes de l'effort comprises). */
 const DRAWN_SIGNALS: readonly TestSignal[] = ['debut', 'palier', 'finRampe', 'finTest'];
+const DRAWN_EFFORT_SIGNALS: readonly TestSignal[] = ['debut', 'depart', 'finEffort'];
+
+/** Signaux tracés d'un test, selon son protocole. */
+const drawnSignals = (test: SessionTest): readonly TestSignal[] =>
+  FITNESS_TESTS[test.protocol].kind === 'effort' ? DRAWN_EFFORT_SIGNALS : DRAWN_SIGNALS;
 
 const END_REASON_LABEL: Record<TestEndReason, string> = {
   auto: 'vitesse effondrée sous la cible',
@@ -92,6 +98,9 @@ export function FitnessTestCurves({ track, test, minutes, speedsMs, hrSmoothed, 
   const t0 = track[0]?.timeMs ?? 0;
   const lastMs = track[track.length - 1]?.timeMs ?? t0;
   const rampEndMs = test.rampEndMs ?? lastMs;
+  // Effort minuté (VO2max) : échauffement, puis effort, sans rampe ni récupération.
+  const effortStartMs = test.effortStartMs ?? null;
+  const warmupEndMs = test.rampStartMs ?? effortStartMs ?? test.endMs ?? lastMs;
   const toMin = (ms: number) => (ms - t0) / 60_000;
 
   const rows = useMemo((): Row[] => {
@@ -113,11 +122,13 @@ export function FitnessTestCurves({ track, test, minutes, speedsMs, hrSmoothed, 
   if (rows.length < 2) return null;
 
   const phases = [
-    { key: 'echauffement' as const, from: test.startMs, to: test.rampStartMs ?? test.endMs ?? lastMs },
+    { key: 'echauffement' as const, from: test.startMs, to: warmupEndMs },
     ...(test.rampStartMs !== null ? [{ key: 'rampe' as const, from: test.rampStartMs, to: rampEndMs }] : []),
+    ...(effortStartMs !== null ? [{ key: 'effort' as const, from: effortStartMs, to: test.effortEndMs ?? lastMs }] : []),
     ...(test.rampEndMs !== null ? [{ key: 'recuperation' as const, from: test.rampEndMs, to: test.endMs ?? lastMs }] : []),
   ];
-  const signals = test.signals.filter((s) => DRAWN_SIGNALS.includes(s.s));
+  const drawn = drawnSignals(test);
+  const signals = test.signals.filter((s) => drawn.includes(s.s));
   // Des listes d'éléments, pas des composants : Recharts ne voit pas un ReferenceLine rangé dans un composant à lui.
   const areas = phases.map((p) => ({ phase: p.key, x1: toMin(p.from), x2: toMin(p.to) }));
   const signalLines = signals.map((s) => (
@@ -152,7 +163,7 @@ export function FitnessTestCurves({ track, test, minutes, speedsMs, hrSmoothed, 
         yAxes={[{ color: HEART_RATE_COLOR, unit: 'bpm', domain: ['dataMin - 5', 'dataMax + 5'], allowDecimals: false, width: 46 }]}
         margin={{ top: 4, right: 10, left: 0, bottom: 0 }} showReset={false} onShowOnMap={onShowOnMap} style={{ width: '100%', height: `${CURVE_HEIGHT_PX}px` }}>
         {phaseAreas(areas, false)}
-        <ReferenceArea x1={toMin(test.startMs)} x2={toMin(test.rampStartMs ?? test.endMs ?? lastMs)} y1={test.settings.lowBpm} y2={test.settings.highBpm}
+        <ReferenceArea x1={toMin(test.startMs)} x2={toMin(warmupEndMs)} y1={test.settings.lowBpm} y2={test.settings.highBpm}
           fill={HEART_RATE_COLOR} fillOpacity={0.15} stroke="none" ifOverflow="hidden" />
         {signalLines}
       </TrackChart>
@@ -160,22 +171,15 @@ export function FitnessTestCurves({ track, test, minutes, speedsMs, hrSmoothed, 
   );
 }
 
-/**
- * Onglet « test » de l'analyse d'une session de test guidé (Entraînement ›
- * Tests) : les résultats tirés de la trace et du test de la fiche
- * (`fitnessTestResults`), « Retenir cette FC max » vers Pratiquant, et les
- * courbes annotées. Posé dans le `ResizablePanel` du module.
- */
-export default function FitnessTestPanel({
-  track, test, minutes, speedsMs, hrSmoothed, speedUnit, profileHrMax, onRetainHrMax, zoom, onShowOnMap,
-  open, onToggle,
-}: {
+interface PanelProps {
   track: TrackPoint[];
   test: SessionTest;
   minutes: readonly number[];
   speedsMs: readonly number[];
   hrSmoothed: readonly (number | null)[];
   speedUnit: SpeedUnit;
+  /** Pente de la trace, point par point (vide sans altitude) : la distance de l'effort ramenée au plat (VO2max). */
+  grades: readonly number[];
   /** FC max saisie dans Pratiquant. */
   profileHrMax: number | null;
   onRetainHrMax: (bpm: number) => void;
@@ -183,8 +187,81 @@ export default function FitnessTestPanel({
   onShowOnMap?: () => void;
   open: boolean;
   onToggle: () => void;
-}) {
-  const protocol = FITNESS_TESTS[test.protocol];
+}
+
+/**
+ * Onglet « test » de l'analyse d'une session de test guidé (Entraînement ›
+ * Tests) : les résultats tirés de la trace et du test de la fiche
+ * (`fitnessTestResults`), « Retenir cette FC max » vers Pratiquant, et les
+ * courbes annotées ; pour la VO2max (263b), ceux de l'effort
+ * (`effortTestResults`). Posé dans le `ResizablePanel` du module.
+ */
+export default function FitnessTestPanel(props: PanelProps) {
+  const protocol = FITNESS_TESTS[props.test.protocol];
+  return protocol.kind === 'effort' ? <EffortTestPanel {...props} protocol={protocol} /> : <RampTestPanel {...props} protocol={protocol} />;
+}
+
+const END_EFFORT_LABEL: Record<TestEndReason, string> = {
+  auto: "effort mené jusqu'au bout",
+  manuel: "effort mené jusqu'au bout",
+  arret: "enregistrement arrêté avant la fin de l'effort : pas de VO2 max",
+};
+
+/** Résultats d'un test de VO2max : VO2 max, distance de l'effort, ramenée au plat, D+, FC ; le terrain vallonné dit. */
+function EffortTestPanel({
+  track, test, minutes, speedsMs, hrSmoothed, speedUnit, grades, zoom, onShowOnMap, open, onToggle, protocol,
+}: PanelProps & { protocol: EffortProtocol }) {
+  const results = useMemo(() => effortTestResults(track, test, protocol, grades), [track, test, protocol, grades]);
+  const speed = (ms: number | null) => (ms === null ? '—' : formatSpeed(ms, editSpeedUnit(speedUnit)));
+  const bpm = (v: number | null) => (v === null ? '—' : `${v} bpm`);
+  const stat = (label: string, value: string) => <StatTile label={label} value={value} />;
+  const { lowBpm, highBpm } = test.settings;
+  const effortMin = Math.round(results.effortS / 60);
+
+  return (
+    <>
+      <PanelHeading label={`Test ${protocol.label}`} open={open} onToggle={onToggle} helpKey="analyse:test" />
+      <HelpText helpKey="analyse:test" note>
+        Test {results.name} : {effortMin} min à fond. La distance de l'effort (pauses ôtées) est ramenée au plat d'après la pente, puis
+        {results.name === 'demi-Cooper' ? ' VO2 max = 3,5 × VMA en km/h (Léger)' : ' VO2 max = (distance − 504,9) ÷ 44,73 (Cooper)'}.
+        Au-delà de {protocol.hillyClimbMPerKm} m de D+ par km d'effort, le terrain est dit vallonné et le résultat moins sûr.
+        Le survol des courbes déplace le repère sur la carte.
+      </HelpText>
+      <div className="an-sheet__stats an-sheet__stats--always">
+        {stat('VO2 max', results.vo2 === null ? '—' : formatDecimal(results.vo2, 1))}
+        {stat(`Distance en ${effortMin} min`, formatMeters(results.distanceM))}
+        {stat('Ramenée au plat', formatMeters(results.flatDistanceM))}
+        {stat(results.name === 'demi-Cooper' ? 'VMA' : 'Vitesse ramenée au plat', speed(results.flatSpeedMs))}
+        {stat("D+ de l'effort", formatMeters(results.climbM))}
+        {stat("FC max de l'effort", bpm(results.hrMaxBpm))}
+        {stat("FC moyenne de l'effort", bpm(results.hrAvgBpm))}
+        {stat('FC de l’échauffement', `${bpm(results.warmupAvgBpm)} (cible ${lowBpm} à ${highBpm})`)}
+      </div>
+
+      {results.hilly && (
+        <div className="ui-alert ui-alert--warning ui-my-8">
+          Terrain vallonné ({formatMeters(results.climbM)} de D+ pendant l'effort) : résultat moins sûr. Une piste ou une route plate donne le chiffre le plus juste.
+        </div>
+      )}
+
+      <div className="ui-mt-6">
+        <FitnessTestCurves track={track} test={test} minutes={minutes} speedsMs={speedsMs} hrSmoothed={hrSmoothed} speedUnit={speedUnit} zoom={zoom}
+          onShowOnMap={onShowOnMap} />
+      </div>
+
+      <div className="ui-muted ui-text-xs ui-mt-8">
+        {test.effortStartMs == null ? "Effort non parti. " : test.endReason ? `Fin : ${END_EFFORT_LABEL[test.endReason]}. ` : 'Effort non terminé. '}
+        En haut, <span className="fit-legend--speed">vitesse lissée</span> ;
+        en bas, <span className="fit-legend--hr">FC</span> et sa bande d'échauffement ; traits : {DRAWN_EFFORT_SIGNALS.map((s) => TEST_SIGNAL_LABEL[s].toLowerCase()).join(', ')}.
+      </div>
+    </>
+  );
+}
+
+/** Résultats d'un test de FC max. */
+function RampTestPanel({
+  track, test, minutes, speedsMs, hrSmoothed, speedUnit, profileHrMax, onRetainHrMax, zoom, onShowOnMap, open, onToggle, protocol,
+}: PanelProps & { protocol: RampProtocol }) {
   const results = useMemo(() => fitnessTestResults(track, test, protocol), [track, test, protocol]);
   const speed = (ms: number | null) => (ms === null ? '—' : formatSpeed(ms, editSpeedUnit(speedUnit)));
   const bpm = (v: number | null) => (v === null ? '—' : `${v} bpm`);

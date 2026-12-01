@@ -66,6 +66,7 @@ export const statSession = (startMs: number, over: Partial<StatSession> = {}): S
   gear: null,
   bests: null,
   aerobic: null,
+  vo2Test: null,
   ...over,
 });
 

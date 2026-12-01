@@ -15,6 +15,7 @@ import {
   replayFitnessTest,
   resolveFitnessTestParams,
   sanitizeFitnessTestSettings,
+  startEffortNow,
   startFitnessTest,
   stepFitnessTest,
   testPlan,
@@ -619,5 +620,138 @@ describe('guideReadings', () => {
       expect(b.speedMs).toBeCloseTo(a.speedMs!, 3);
       expect(Math.abs(b.hrBpm! - a.hrBpm!)).toBeLessThan(0.5);
     }
+  });
+});
+
+describe('effort minuté : test de VO2max (263b)', () => {
+  const VO2 = FITNESS_TESTS.vo2max;
+  const vo2Params = (effortS = 360) => resolveFitnessTestParams(VO2, { warmupS: 480, warmupCeilingBpm: 155, effortS }, RUNNER);
+  /** Échauffement à 9 km/h dans la bande, puis 15 km/h. */
+  const vo2Samples = (hz: number, endS: number, skip: (t: number) => boolean = () => false): TestSample[] => {
+    const out: TestSample[] = [];
+    for (let k = 0; k <= endS * hz; k++) {
+      const t = k / hz;
+      if (skip(t)) continue;
+      out.push({ timeMs: T0 + Math.round(t * 1000), speedMs: kmhToMs(t < 480 ? 9 : 15), hrBpm: t < 480 ? 84 : 170 });
+    }
+    return out;
+  };
+  const runVo2 = (list: TestSample[], state: FitnessTestState = startFitnessTest(vo2Params()), resumedAt: number | null = null) => {
+    const signals: { t: number; s: TestSignal }[] = [];
+    let current = state;
+    for (const sample of list) {
+      const step = stepFitnessTest(current, sample, { resumed: resumedAt !== null && sample.timeMs === T0 + resumedAt * 1000 });
+      current = step.state;
+      if (step.signal) signals.push({ t: (sample.timeMs - T0) / 1000, s: step.signal });
+    }
+    return { state: current, signals };
+  };
+  const effortPart = (signals: { t: number; s: TestSignal }[]) => signals.filter((x) => ['depart', 'minute', 'finEffort'].includes(x.s));
+
+  it('réglages : 6 min par défaut, 12 min gardées, une autre durée écartée ; la FC max n\'en a pas', () => {
+    expect(sanitizeFitnessTestSettings(null, VO2)).toEqual({ warmupS: 480, warmupCeilingBpm: 155, effortS: 360 });
+    expect(sanitizeFitnessTestSettings({ effortS: 720 }, VO2).effortS).toBe(720);
+    expect(sanitizeFitnessTestSettings({ effortS: 600 }, VO2).effortS).toBe(360);
+    expect(vo2Params(720).effortS).toBe(720);
+    expect(params().effortS).toBeNull();
+  });
+
+  it('début, départ, 5 bips de minute, fin de l\'effort : les mêmes à 1 Hz et à 5 Hz', () => {
+    const a = runVo2(vo2Samples(1, 900));
+    const b = runVo2(vo2Samples(5, 900));
+    expect(b.signals.map((x) => x.s)).toEqual(a.signals.map((x) => x.s));
+    expect(a.signals[0]).toEqual({ t: 0, s: 'debut' });
+    expect(effortPart(a.signals)).toEqual([
+      { t: 480, s: 'depart' }, { t: 540, s: 'minute' }, { t: 600, s: 'minute' }, { t: 660, s: 'minute' },
+      { t: 720, s: 'minute' }, { t: 780, s: 'minute' }, { t: 840, s: 'finEffort' },
+    ]);
+    expect(effortPart(b.signals)).toEqual(effortPart(a.signals));
+    // Rien pendant l'effort que les minutes : ni « bien » ni correction.
+    expect(a.signals.filter((x) => x.t > 480 && !['minute', 'finEffort'].includes(x.s))).toEqual([]);
+    for (const { state } of [a, b]) {
+      expect(state.phase).toBe('fini');
+      expect(state.test).toMatchObject({ effortStartMs: T0 + 480_000, effortEndMs: T0 + 840_000, endMs: T0 + 840_000, endReason: 'auto' });
+      expect(state.test!.settings.effortS).toBe(360);
+      expect(state.effortDistM).toBeCloseTo(1500, 6);
+    }
+  });
+
+  it('12 min : 11 bips de minute, fin à 720 s d\'effort', () => {
+    const { signals } = runVo2(vo2Samples(1, 1300), startFitnessTest(vo2Params(720)));
+    expect(signals.filter((x) => x.s === 'minute')).toHaveLength(11);
+    expect(signals.find((x) => x.s === 'finEffort')?.t).toBe(1200);
+  });
+
+  it.each([[1], [5]])('à %i Hz : une pause manuelle repousse la fin, sans bip pendant la pause', (hz) => {
+    // Pause de 30 s entre 600 et 630 : les positions y manquent, la première après est une reprise.
+    const { signals, state } = runVo2(vo2Samples(hz, 900, (t) => t > 600 && t < 630), undefined, 630);
+    expect(signals.some((x) => x.t > 600 && x.t < 630)).toBe(false);
+    expect(effortPart(signals).map((x) => [x.t, x.s])).toEqual([
+      [480, 'depart'], [540, 'minute'], [600, 'minute'], [690, 'minute'], [750, 'minute'], [810, 'minute'], [870, 'finEffort'],
+    ]);
+    expect(state.test!.effortEndMs).toBe(T0 + 870_000);
+  });
+
+  it('un trou de positions compte dans le temps de l\'effort', () => {
+    const { signals } = runVo2(vo2Samples(1, 900, (t) => t > 600 && t < 608));
+    expect(signals.find((x) => x.s === 'finEffort')?.t).toBe(840);
+    // Un trou qui passe une minute : un seul bip, à la position qui le referme.
+    const holed = runVo2(vo2Samples(1, 900, (t) => t > 595 && t < 603)).signals;
+    expect(holed.filter((x) => x.s === 'minute').map((x) => x.t)).toEqual([540, 603, 660, 720, 780]);
+  });
+
+  it('« Partir maintenant » avance le départ à la dernière position ; sans effet ailleurs', () => {
+    let { state } = runVo2(vo2Samples(1, 200));
+    expect(state.phase).toBe('echauffement');
+    const early = startEffortNow(state);
+    expect(early.signal).toBe('depart');
+    expect(early.state.test!.effortStartMs).toBe(T0 + 200_000);
+    state = early.state;
+    const after = runVo2(vo2Samples(1, 700).filter((x) => x.timeMs > T0 + 200_000), state);
+    expect(effortPart(after.signals).map((x) => x.t)).toEqual([260, 320, 380, 440, 500, 560]);
+    expect(after.state.phase).toBe('fini');
+    expect(startEffortNow(after.state).state).toBe(after.state);
+    // Ni sans position, ni pendant l'échauffement d'une FC max.
+    expect(startEffortNow(startFitnessTest(vo2Params())).signal).toBeNull();
+    expect(startEffortNow(stateAt(1, 100)).signal).toBeNull();
+  });
+
+  it.each([[1], [5]])('à %i Hz : le rejeu refait l\'état du direct, départ avancé et pause compris', (hz) => {
+    const asFix = (sample: TestSample): LocationFix => ({ timeMs: sample.timeMs, lat: 43, lon: 3, speedMs: sample.speedMs, heartRateBpm: sample.hrBpm });
+    const all = vo2Samples(hz, 600).map(asFix);
+    const tap = all.findIndex((f) => f.timeMs === T0 + 300_000);
+    const segments = [all.slice(0, tap + 1 + 100 * hz), all.slice(tap + 1 + 130 * hz)];
+    let state = startFitnessTest(vo2Params());
+    let previous: LocationFix | null = null;
+    segments.forEach((segment, i) => segment.forEach((fix, j) => {
+      const speedMs = fixSpeedMs(fix, previous, VO2.derivedSpeedMaxGapS);
+      previous = fix;
+      state = stepFitnessTest(state, { timeMs: fix.timeMs, speedMs, hrBpm: fix.heartRateBpm }, { resumed: i > 0 && j === 0 }).state;
+      if (fix.timeMs === T0 + 300_000) state = startEffortNow(state).state;
+    }));
+    expect(state.phase).toBe('effort');
+    expect(state.test!.effortStartMs).toBe(T0 + 300_000);
+    const replayed = replayFitnessTest(vo2Params(), segments, state.test!);
+    expect(replayed.state).toEqual(state);
+  });
+
+  it('fiche : relue telle quelle ; arrêtée pendant l\'effort, raison « arret » ; une fiche de FC max sans champ d\'effort', () => {
+    const done = runVo2(vo2Samples(1, 900)).state.test!;
+    expect(readSessionTest(JSON.parse(JSON.stringify(done)))).toEqual(done);
+    const cut = runVo2(vo2Samples(1, 600)).state;
+    expect(cut.test!.effortEndMs).toBeNull();
+    expect(readSessionTest(JSON.parse(JSON.stringify(cut.test)))).toEqual(cut.test);
+    expect(closeFitnessTest(cut)).toMatchObject({ effortEndMs: T0 + 600_000, endReason: 'arret', endMs: null });
+    const warm = runVo2(vo2Samples(1, 100)).state;
+    expect(closeFitnessTest(warm)).toEqual(warm.test);
+    const fcMax = run(samples(1)).state.test!;
+    expect('effortStartMs' in fcMax || 'effortEndMs' in fcMax || 'effortS' in fcMax.settings).toBe(false);
+  });
+
+  it('décompte de l\'effort entier, le même à 1 Hz et à 5 Hz', () => {
+    expect(phaseRemainingS(runVo2(vo2Samples(1, 600)).state)).toBe(240);
+    expect(phaseRemainingS(runVo2(vo2Samples(5, 600)).state)).toBe(240);
+    expect(phaseRemainingS(runVo2(vo2Samples(1, 300)).state)).toBe(180);
+    expect(phaseRemainingS(runVo2(vo2Samples(1, 900)).state)).toBeNull();
   });
 });

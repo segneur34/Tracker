@@ -9,7 +9,7 @@
  */
 
 import { addDays, shortDate, startOfDay } from '../core/calendar';
-import { formatDecimal, formatShortDuration } from '../core/units';
+import { formatDecimal, formatMeters, formatShortDuration } from '../core/units';
 import { powerLevel, thresholdWkg } from '../cycling/powerLevels';
 import { ageGradeClass, ageGradePercent } from '../running/ageGrade';
 import { AGE_GRADE_DISTANCES_M, type AgeGradeSex } from '../running/ageGradeTables';
@@ -92,11 +92,27 @@ export const runningLevel = (sessions: readonly StatSession[], profile: LevelPro
 /** D'où vient la VO2max : un test guidé récent, la FC et la vitesse (voie B), le meilleur effort ramené au plat (voie A). */
 export type Vo2Source = 'test' | 'fc' | 'plat';
 
-/** Un test guidé de VO2max (263b) : sa session et la VO2max qu'il donne. */
+/** Un test guidé de VO2max (263b) : sa session et la VO2max qu'il donne ; le nom du test, sa distance et sa durée pour la preuve. */
 export interface Vo2Test {
   session: StatSession;
   vo2: number;
+  name?: string;
+  distanceM?: number;
+  effortS?: number;
+  hilly?: boolean;
 }
+
+/** Tests de VO2max allés au bout parmi les sessions données (résumé des fiches, `StatSession.vo2Test`). */
+export const vo2TestsOf = (sessions: readonly StatSession[]): Vo2Test[] =>
+  sessions.flatMap((session) => (session.vo2Test ? [{ session, ...session.vo2Test }] : []));
+
+/** Preuve d'un test : « d'après le test demi-Cooper du 03/12, 1500 m en 6 min », et le terrain vallonné. */
+const testText = (test: Vo2Test): string => {
+  const detail = test.distanceM !== undefined && test.effortS !== undefined
+    ? `, ${formatMeters(test.distanceM)} en ${Math.round(test.effortS / 60)} min`
+    : '';
+  return `d'après le test${test.name ? ` ${test.name}` : ''} du ${shortDate(test.session.startMs)}${detail}${test.hilly ? ' (terrain vallonné, résultat moins sûr)' : ''}`;
+};
 
 /** VO2max du pratiquant, sa source, la séance d'où elle vient, la preuve en clair et sa place parmi la population. */
 export interface Vo2Estimate {
@@ -126,7 +142,7 @@ const medianOf = (sorted: readonly number[]): number => {
  * VO2max du pratiquant (lot 263), d'après le résumé des sorties à pied (traitement course : la famille à pied et le
  * fractionné à pied, Q79 ; un test guidé n'y range rien ; l'appelant écarte la marche), sans relire aucune trace.
  * Par ordre :
- * 1. un test guidé des `rules.testDays` derniers jours, le plus récent (`tests`, rempli par le lot 263b) ;
+ * 1. un test guidé des `rules.testDays` derniers jours, le plus récent (`tests`, `vo2TestsOf`, 263b) ;
  * 2. la FC et la vitesse (voie B) des `rules.hrDays` derniers jours : chaque sortie lue par `aerobicEstimate` (FC
  *    max et FC de repos du profil, sans lesquelles la voie ne sert pas), la médiane des `rules.bestSessions`
  *    meilleures ;
@@ -152,7 +168,7 @@ export const vo2maxEstimate = (
   if (test) {
     return {
       vo2: test.vo2, source: 'test', session: test.session, note: null, standing: standingOf(test.vo2, test.session),
-      text: `d'après le test du ${shortDate(test.session.startMs)}`,
+      text: testText(test),
     };
   }
 

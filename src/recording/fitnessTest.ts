@@ -1,6 +1,7 @@
 import { haversineDistance } from '../core/geo';
 import { heartRateZones, type HeartRateAthlete, type HeartRateZoneModel, type HeartRateZones, type ZoneMethod } from '../core/heartRate';
 import { kmhToMs } from '../core/units';
+import type { Vo2Formula } from '../core/aerobicCost';
 import { windowMean, type WindowSample } from '../core/windowMean';
 import type { LocationFix } from '../platform/location';
 import { finiteOr, isFiniteNumber } from '../core/basics';
@@ -9,7 +10,10 @@ import type { TestSignal } from './signalTones';
 /**
  * Tests guidés par bips (Entraînement › Tests, 24/10), d'abord la FC max :
  * un échauffement dans une bande de FC, une rampe de +0,6 km/h par minute tenue
- * jusqu'à ce qu'on lâche, puis une récupération mesurée.
+ * jusqu'à ce qu'on lâche, puis une récupération mesurée. Puis la VO2max (263b) :
+ * le même échauffement, puis un effort à fond de 6 min (demi-Cooper) ou de
+ * 12 min (Cooper), un bip à chaque minute de temps actif, sans récupération ;
+ * « Partir maintenant » avance le départ.
  *
  * Le test avance à chaque position, sur l'heure des positions (le rejeu le
  * fait donc tourner à sa vitesse), pauses manuelles ôtées : son temps est le
@@ -33,15 +37,15 @@ import type { TestSignal } from './signalTones';
  * pendant 30 s, ou 50 % pendant 10 s), jamais sur un virage ou un bout de terrain.
  */
 
-export type FitnessTestId = 'fc-max';
+export type FitnessTestId = 'fc-max' | 'vo2max';
 
-export const FITNESS_TEST_IDS: readonly FitnessTestId[] = ['fc-max'];
+export const FITNESS_TEST_IDS: readonly FitnessTestId[] = ['fc-max', 'vo2max'];
 
 export const isFitnessTestId = (value: unknown): value is FitnessTestId =>
   typeof value === 'string' && (FITNESS_TEST_IDS as readonly string[]).includes(value);
 
-/** Protocole d'un test, en unités SI ; les fenêtres et délais en secondes. */
-export interface FitnessTestProtocol {
+/** Part commune des protocoles : l'échauffement guidé sur la FC, le lissage, les écarts entre bips, les trous. */
+interface CommonProtocol {
   id: FitnessTestId;
   label: string;
   /** Version du protocole, rangée dans la fiche. */
@@ -64,30 +68,10 @@ export interface FitnessTestProtocol {
   defaultAge: number;
   /** Début de l'échauffement sans correction, le temps que la FC monte. */
   warmupGraceS: number;
-  /** Durée d'un palier de la rampe. */
-  stepS: number;
-  /** Hausse de la vitesse cible à chaque palier, en m/s. */
-  stepMs: number;
-  /** Vitesse de départ : moyenne de la fin de l'échauffement sur cette durée… */
-  startWindowS: number;
-  /** … arrondie à ce pas, en m/s. */
-  startRoundMs: number;
-  /** Départ sans aucune vitesse mesurée pendant l'échauffement, en m/s. */
-  fallbackStartMs: number;
   /** Lissage de la vitesse et de la FC du guidage. */
   smoothS: number;
-  /** Tolérance autour de la vitesse cible, en m/s. */
-  speedToleranceMs: number;
-  /** « Trop vite » sur la rampe : vitesse lissée au-dessus de la cible d'au moins tant (m/s)… */
-  rampTooFastMs: number;
-  /** … pendant tant de secondes. */
-  rampTooFastS: number;
-  /** Fin automatique de la rampe : vitesse lissée sous la cible d'au moins cette part, pendant tant de secondes ; la première règle tenue la finit. */
-  collapseRules: readonly { deficitRatio: number; holdS: number }[];
-  /** Sans correction après un palier, une reprise ou le départ de la rampe. */
+  /** Sans correction après une reprise (et, sur la rampe, après un palier ou son départ). */
   stepGraceS: number;
-  /** Récupération mesurée après la rampe. */
-  recoveryS: number;
   /** Écart minimal entre une correction et le signal précédent. */
   correctionGapS: number;
   /** Écart minimal entre deux « bien ». */
@@ -102,44 +86,103 @@ export interface FitnessTestProtocol {
   derivedSpeedMaxGapS: number;
   /** Lissage de la FC des résultats (pic). */
   resultHrSmoothS: number;
+}
+
+/** Test de FC max : échauffement, rampe de vitesse jusqu'à ne plus tenir, récupération mesurée. */
+export interface RampProtocol extends CommonProtocol {
+  kind: 'rampe';
+  /** Durée d'un palier de la rampe. */
+  stepS: number;
+  /** Hausse de la vitesse cible à chaque palier, en m/s. */
+  stepMs: number;
+  /** Vitesse de départ : moyenne de la fin de l'échauffement sur cette durée… */
+  startWindowS: number;
+  /** … arrondie à ce pas, en m/s. */
+  startRoundMs: number;
+  /** Départ sans aucune vitesse mesurée pendant l'échauffement, en m/s. */
+  fallbackStartMs: number;
+  /** Tolérance autour de la vitesse cible, en m/s. */
+  speedToleranceMs: number;
+  /** « Trop vite » sur la rampe : vitesse lissée au-dessus de la cible d'au moins tant (m/s)… */
+  rampTooFastMs: number;
+  /** … pendant tant de secondes. */
+  rampTooFastS: number;
+  /** Fin automatique de la rampe : vitesse lissée sous la cible d'au moins cette part, pendant tant de secondes ; la première règle tenue la finit. */
+  collapseRules: readonly { deficitRatio: number; holdS: number }[];
+  /** Récupération mesurée après la rampe. */
+  recoveryS: number;
   /** FC de récupération lue tant de secondes après la fin de la rampe. */
   recoveryReadS: number;
 }
 
-export const FITNESS_TESTS: Record<FitnessTestId, FitnessTestProtocol> = {
+/** Test de VO2max (263b) : échauffement, puis un effort à fond de durée fixe, sa distance ramenée au plat. */
+export interface EffortProtocol extends CommonProtocol {
+  kind: 'effort';
+  /** Durées d'effort proposées, en secondes ; la première par défaut. */
+  effortChoicesS: readonly number[];
+  /** Un bip court à chaque fois ce temps d'effort. */
+  minuteS: number;
+  /** Formule et nom du test, par durée d'effort. */
+  efforts: Readonly<Record<number, { name: string; formula: Vo2Formula }>>;
+  /** Au-delà de tant de mètres de D+ par kilomètre d'effort, le résultat est dit moins sûr (terrain vallonné). */
+  hillyClimbMPerKm: number;
+}
+
+export type FitnessTestProtocol = RampProtocol | EffortProtocol;
+
+const COMMON_GUIDE = {
+  warmupS: 480,
+  warmupZones: { from: 2, to: 3 },
+  warmupCeilingBpm: 155,
+  warmupMinBandBpm: 10,
+  warmupTrendRecentS: 20,
+  warmupTrendBeforeS: 30,
+  warmupTrendMs: kmhToMs(0.5),
+  defaultAge: 35,
+  warmupGraceS: 30,
+  smoothS: 10,
+  stepGraceS: 10,
+  correctionGapS: 10,
+  goodGapS: 30,
+  repeatCount: 3,
+  repeatGapS: 30,
+  fixGapS: 5,
+  derivedSpeedMaxGapS: 5,
+  resultHrSmoothS: 5,
+} as const;
+
+export const FITNESS_TESTS: { 'fc-max': RampProtocol; vo2max: EffortProtocol } = {
   'fc-max': {
+    ...COMMON_GUIDE,
+    kind: 'rampe',
     id: 'fc-max',
     label: 'FC max',
     version: 2,
-    warmupS: 480,
-    warmupZones: { from: 2, to: 3 },
-    warmupCeilingBpm: 155,
-    warmupMinBandBpm: 10,
-    warmupTrendRecentS: 20,
-    warmupTrendBeforeS: 30,
-    warmupTrendMs: kmhToMs(0.5),
-    defaultAge: 35,
-    warmupGraceS: 30,
     stepS: 60,
     stepMs: kmhToMs(0.6),
     startWindowS: 60,
     startRoundMs: kmhToMs(0.5),
     fallbackStartMs: kmhToMs(8),
-    smoothS: 10,
     speedToleranceMs: kmhToMs(0.3),
     rampTooFastMs: kmhToMs(1),
     rampTooFastS: 20,
     collapseRules: [{ deficitRatio: 0.2, holdS: 30 }, { deficitRatio: 0.5, holdS: 10 }],
-    stepGraceS: 10,
     recoveryS: 120,
-    correctionGapS: 10,
-    goodGapS: 30,
-    repeatCount: 3,
-    repeatGapS: 30,
-    fixGapS: 5,
-    derivedSpeedMaxGapS: 5,
-    resultHrSmoothS: 5,
     recoveryReadS: 60,
+  },
+  vo2max: {
+    ...COMMON_GUIDE,
+    kind: 'effort',
+    id: 'vo2max',
+    label: 'VO2 max',
+    version: 1,
+    effortChoicesS: [360, 720],
+    minuteS: 60,
+    efforts: {
+      360: { name: 'demi-Cooper', formula: { kind: 'leger', perKmh: 3.5 } },
+      720: { name: 'Cooper', formula: { kind: 'cooper', offsetM: 504.9, perM: 44.73 } },
+    },
+    hillyClimbMPerKm: 10,
   },
 };
 
@@ -160,6 +203,8 @@ export const fixSpeedMs = (fix: LocationFix, previous: LocationFix | null, maxGa
 export interface FitnessTestSettings {
   warmupS: number;
   warmupCeilingBpm: number;
+  /** Durée de l'effort, une de `effortChoicesS` ; absente pour un test sans effort minuté (FC max). */
+  effortS?: number;
 }
 
 export const FITNESS_TEST_LIMITS = {
@@ -176,8 +221,18 @@ export const sanitizeFitnessTestSettings = (raw: unknown, protocol: FitnessTestP
   return {
     warmupS: inRange(r.warmupS, FITNESS_TEST_LIMITS.warmupS) ? Math.round(r.warmupS) : protocol.warmupS,
     warmupCeilingBpm: inRange(r.warmupCeilingBpm, FITNESS_TEST_LIMITS.warmupCeilingBpm) ? Math.round(r.warmupCeilingBpm) : protocol.warmupCeilingBpm,
+    ...(protocol.kind === 'effort'
+      ? { effortS: typeof r.effortS === 'number' && protocol.effortChoicesS.includes(r.effortS) ? r.effortS : defaultEffortS(protocol) }
+      : {}),
   };
 };
+
+/** Durée d'effort par défaut d'un protocole : la première proposée. */
+export const defaultEffortS = (protocol: EffortProtocol): number => protocol.effortChoicesS[0];
+
+/** Nom et formule de l'effort d'une durée ; ceux de la durée par défaut pour une durée inconnue. */
+export const effortOf = (protocol: EffortProtocol, effortS: number): { name: string; formula: Vo2Formula } =>
+  protocol.efforts[effortS] ?? protocol.efforts[defaultEffortS(protocol)];
 
 export type AgeSource = 'profil' | 'defaut';
 
@@ -193,6 +248,8 @@ export interface TestRunner {
 export interface FitnessTestParams {
   protocol: FitnessTestProtocol;
   warmupS: number;
+  /** Durée de l'effort minuté ; `null` pour la rampe. */
+  effortS: number | null;
   age: number;
   ageSource: AgeSource;
   /** Zones du cardio, FC max estimée par l'âge (celui par défaut au besoin) si elle n'est pas saisie. */
@@ -224,6 +281,9 @@ export const resolveFitnessTestParams = (
   return {
     protocol,
     warmupS: settings.warmupS,
+    effortS: protocol.kind === 'effort'
+      ? (settings.effortS !== undefined && protocol.effortChoicesS.includes(settings.effortS) ? settings.effortS : defaultEffortS(protocol))
+      : null,
     age: used,
     ageSource: usable ? 'profil' : 'defaut',
     zones,
@@ -237,7 +297,7 @@ export const resolveFitnessTestParams = (
 
 // --- Fiche ---
 
-const TEST_SIGNALS: readonly TestSignal[] = ['debut', 'bien', 'trop', 'accelere', 'palier', 'finRampe', 'finTest'];
+const TEST_SIGNALS: readonly TestSignal[] = ['debut', 'bien', 'trop', 'accelere', 'palier', 'finRampe', 'finTest', 'depart', 'minute', 'finEffort'];
 
 /** Ce que dit chaque signal, en clair. */
 export const TEST_SIGNAL_LABEL: Record<TestSignal, string> = {
@@ -248,9 +308,15 @@ export const TEST_SIGNAL_LABEL: Record<TestSignal, string> = {
   palier: 'Palier',
   finRampe: 'Fin de la rampe',
   finTest: 'Fin du test',
+  depart: "Départ de l'effort",
+  minute: 'Minute',
+  finEffort: "Fin de l'effort",
 };
 
-/** Fin de la rampe : vitesse effondrée sous la cible, « Finir la rampe », ou enregistrement arrêté (ou activité changée) avant. */
+/**
+ * Fin de la rampe : vitesse effondrée sous la cible, « Finir la rampe », ou enregistrement arrêté (ou activité
+ * changée) avant. Fin d'un effort minuté : sa durée atteinte (« auto »), ou enregistrement arrêté avant.
+ */
 export type TestEndReason = 'auto' | 'manuel' | 'arret';
 
 /** Un palier de la rampe : son début et sa vitesse cible. */
@@ -267,7 +333,7 @@ export interface SessionTest {
   protocol: FitnessTestId;
   version: number;
   /** Bande de l'échauffement, et d'où viennent les zones. */
-  settings: { warmupS: number; age: number; ageSource: AgeSource; lowBpm: number; highBpm: number; zoneMethod: ZoneMethod };
+  settings: { warmupS: number; age: number; ageSource: AgeSource; lowBpm: number; highBpm: number; zoneMethod: ZoneMethod; effortS?: number };
   startMs: number;
   rampStartMs: number | null;
   /** Vitesse du premier palier. */
@@ -277,10 +343,17 @@ export interface SessionTest {
   /** Début du manque qui a fini la rampe (fin automatique) ; l'appui sinon. */
   dropMs: number | null;
   endReason: TestEndReason | null;
-  /** Fin de la récupération. */
+  /** Fin de la récupération ; d'un effort minuté, sa fin. */
   endMs: number | null;
   signals: { t: number; s: TestSignal }[];
+  /** Effort minuté (VO2max) : son départ, à la fin de l'échauffement ou avancé par « Partir maintenant » ; absent pour la rampe. */
+  effortStartMs?: number | null;
+  /** Fin de l'effort : la position qui atteint sa durée en temps actif, sinon la dernière avant l'arrêt. */
+  effortEndMs?: number | null;
 }
+
+/** Le test a passé son échauffement (rampe ou effort commencés) : il ne se refait pas dans le même enregistrement. */
+export const testBegun = (test: SessionTest): boolean => test.rampStartMs !== null || (test.effortStartMs ?? null) !== null;
 
 /** Test d'une fiche ou d'un journal ; `null` s'il est mal formé. */
 export const readSessionTest = (raw: unknown): SessionTest | null => {
@@ -305,6 +378,7 @@ export const readSessionTest = (raw: unknown): SessionTest | null => {
     settings: {
       warmupS: s.warmupS, age: s.age, ageSource: s.ageSource === 'profil' ? 'profil' : 'defaut',
       lowBpm: s.lowBpm, highBpm: s.highBpm, zoneMethod: s.zoneMethod === 'saisis' || s.zoneMethod === 'perso' ? 'saisis' : s.zoneMethod === 'reserve' ? 'reserve' : 'max',
+      ...(isFiniteNumber(s.effortS) ? { effortS: s.effortS } : {}),
     },
     startMs: r.startMs,
     rampStartMs: finiteOr(r.rampStartMs, null),
@@ -315,12 +389,15 @@ export const readSessionTest = (raw: unknown): SessionTest | null => {
     endReason,
     endMs: finiteOr(r.endMs, null),
     signals,
+    // Champs de l'effort minuté, seulement s'ils sont rangés : une fiche de FC max reste telle quelle.
+    ...('effortStartMs' in r ? { effortStartMs: finiteOr(r.effortStartMs, null) } : {}),
+    ...('effortEndMs' in r ? { effortEndMs: finiteOr(r.effortEndMs, null) } : {}),
   };
 };
 
 // --- Guidage ---
 
-export type TestPhase = 'attente' | 'echauffement' | 'rampe' | 'recuperation' | 'fini';
+export type TestPhase = 'attente' | 'echauffement' | 'rampe' | 'effort' | 'recuperation' | 'fini';
 
 /** Une mesure : l'heure de la position, sa vitesse et la FC jointe, si elles y sont. */
 export interface TestSample {
@@ -354,6 +431,12 @@ export interface FitnessTestState {
   repeat: { signal: TestSignal | null; count: number };
   /** Dernier signal joué : pour la carte du direct. */
   lastSignal: { signal: TestSignal; timeMs: number } | null;
+  /** Effort minuté : son début, en temps actif ; `null` avant. */
+  effortStartActiveMs: number | null;
+  /** Minutes d'effort déjà signalées. */
+  effortMinute: number;
+  /** Distance de l'effort pour le direct, vitesse reçue intégrée sur le temps actif ; le résultat se lit sur la trace. */
+  effortDistM: number;
   test: SessionTest | null;
 }
 
@@ -367,13 +450,16 @@ export const startFitnessTest = (params: FitnessTestParams): FitnessTestState =>
   rampStartActiveMs: null,
   rampEndActiveMs: null,
   step: 0,
-  collapseSince: params.protocol.collapseRules.map(() => null),
+  collapseSince: params.protocol.kind === 'rampe' ? params.protocol.collapseRules.map(() => null) : [],
   tooFastSince: null,
   graceUntilMs: 0,
   lastSignalMs: -Infinity,
   lastGoodMs: null,
   repeat: { signal: null, count: 0 },
   lastSignal: null,
+  effortStartActiveMs: null,
+  effortMinute: 0,
+  effortDistM: 0,
   test: null,
 });
 
@@ -430,6 +516,7 @@ const newTest = (params: FitnessTestParams, startMs: number): SessionTest => ({
   settings: {
     warmupS: params.warmupS, age: params.age, ageSource: params.ageSource,
     lowBpm: params.warmupLowBpm, highBpm: params.warmupHighBpm, zoneMethod: params.zones.method,
+    ...(params.effortS !== null ? { effortS: params.effortS } : {}),
   },
   startMs,
   rampStartMs: null,
@@ -440,17 +527,19 @@ const newTest = (params: FitnessTestParams, startMs: number): SessionTest => ({
   endReason: null,
   endMs: null,
   signals: [],
+  // Effort minuté : sa durée et ses instants, absents de la fiche d'une rampe.
+  ...(params.protocol.kind === 'effort' ? { effortStartMs: null, effortEndMs: null } : {}),
 });
 
-/** Vitesse cible du palier en cours. */
+/** Vitesse cible du palier en cours ; `null` hors d'une rampe. */
 export const stepTargetMs = (state: FitnessTestState): number | null => {
   const v0 = state.test?.v0Ms ?? null;
-  return v0 === null ? null : v0 + state.step * state.params.protocol.stepMs;
+  const { protocol } = state.params;
+  return v0 === null || protocol.kind !== 'rampe' ? null : v0 + state.step * protocol.stepMs;
 };
 
 /** Vitesse de départ de la rampe : la fin de l'échauffement, sinon tout l'échauffement, sinon le repli ; arrondie. */
-const startSpeedMs = (state: FitnessTestState): number => {
-  const { protocol } = state.params;
+const startSpeedMs = (state: FitnessTestState, protocol: RampProtocol): number => {
   const last = windowMean(state.window, 'speedMs', protocol.startWindowS, state.activeMs);
   const raw = last ?? (state.warmupSpeed.durMs > 0 ? state.warmupSpeed.sum / state.warmupSpeed.durMs : protocol.fallbackStartMs);
   return Math.max(1, Math.round(raw / protocol.startRoundMs)) * protocol.startRoundMs;
@@ -499,16 +588,20 @@ export const stepFitnessTest = (
       state.warmupSpeed.sum += sample.speedMs * dtMs;
       state.warmupSpeed.durMs += dtMs;
     }
+    // Distance de l'effort, pour le direct : la vitesse reçue sur tout le pas, trou compris (son temps compte).
+    if (state.phase === 'effort' && sample.speedMs !== undefined) state.effortDistM += (sample.speedMs * dtMs) / 1000;
   }
   state.window.push({ activeMs: state.activeMs, speedMs: sample.speedMs, hrBpm: sample.hrBpm });
-  const keepMs = Math.max(protocol.smoothS, protocol.startWindowS, protocol.warmupTrendRecentS + protocol.warmupTrendBeforeS) * 1000
+  const startWindowS = protocol.kind === 'rampe' ? protocol.startWindowS : 0;
+  const keepMs = Math.max(protocol.smoothS, startWindowS, protocol.warmupTrendRecentS + protocol.warmupTrendBeforeS) * 1000
     + protocol.fixGapS * 1000;
   while (state.window.length > 2 && state.window[1].activeMs < state.activeMs - keepMs) state.window.shift();
   const test = state.test!;
 
   if (state.phase === 'echauffement') {
-    if (state.activeMs >= state.params.warmupS * 1000) {
-      const v0 = startSpeedMs(state);
+    if (state.activeMs >= state.params.warmupS * 1000 && protocol.kind === 'effort') return { state, signal: beginEffort(state, timeMs) };
+    if (state.activeMs >= state.params.warmupS * 1000 && protocol.kind === 'rampe') {
+      const v0 = startSpeedMs(state, protocol);
       state.phase = 'rampe';
       state.rampStartActiveMs = state.activeMs;
       state.step = 0;
@@ -529,7 +622,25 @@ export const stepFitnessTest = (
     return { state, signal: allowed(state, kind) ? emit(state, kind, timeMs) : null };
   }
 
-  if (state.phase === 'rampe') {
+  if (state.phase === 'effort' && protocol.kind === 'effort') {
+    const doneMs = state.activeMs - state.effortStartActiveMs!;
+    if (doneMs >= state.params.effortS! * 1000) {
+      state.phase = 'fini';
+      test.effortEndMs = timeMs;
+      test.endReason = 'auto';
+      test.endMs = timeMs;
+      return { state, signal: emit(state, 'finEffort', timeMs) };
+    }
+    // Une minute de plus en temps actif (pauses ôtées, trous comptés) : un bip, un seul si un trou en a passé plusieurs.
+    const minute = Math.floor(doneMs / (protocol.minuteS * 1000));
+    if (minute > state.effortMinute) {
+      state.effortMinute = minute;
+      return { state, signal: emit(state, 'minute', timeMs) };
+    }
+    return { state, signal: null };
+  }
+
+  if (state.phase === 'rampe' && protocol.kind === 'rampe') {
     const speed = windowMean(state.window, 'speedMs', protocol.smoothS, state.activeMs);
     const target = stepTargetMs(state)!;
     const outOfGrace = state.activeMs >= state.graceUntilMs;
@@ -560,11 +671,11 @@ export const stepFitnessTest = (
       return { state, signal: emit(state, 'palier', timeMs) };
     }
     if (speed === null) return { state, signal: null };
-    const kind = rampVerdict(state, speed, target);
+    const kind = rampVerdict(state, protocol, speed, target);
     return { state, signal: kind !== null && allowed(state, kind) ? emit(state, kind, timeMs) : null };
   }
 
-  if (state.phase === 'recuperation' && state.activeMs - state.rampEndActiveMs! >= protocol.recoveryS * 1000) {
+  if (state.phase === 'recuperation' && protocol.kind === 'rampe' && state.activeMs - state.rampEndActiveMs! >= protocol.recoveryS * 1000) {
     state.phase = 'fini';
     test.endMs = timeMs;
     return { state, signal: emit(state, 'finTest', timeMs) };
@@ -577,8 +688,7 @@ export const stepFitnessTest = (
  * avance tenue assez longtemps, « trop vite » ; à la cible, « bien » ; un peu
  * en avance, rien (ni « bien » à qui monte trop vite, ni frein).
  */
-const rampVerdict = (state: FitnessTestState, speed: number, target: number): 'bien' | 'trop' | 'accelere' | null => {
-  const { protocol } = state.params;
+const rampVerdict = (state: FitnessTestState, protocol: RampProtocol, speed: number, target: number): 'bien' | 'trop' | 'accelere' | null => {
   if (speed < target - protocol.speedToleranceMs) return 'accelere';
   if (state.tooFastSince !== null && state.activeMs - state.tooFastSince >= protocol.rampTooFastS * 1000) return 'trop';
   return speed <= target + protocol.speedToleranceMs ? 'bien' : null;
@@ -600,6 +710,27 @@ const endRamp = (state: FitnessTestState, timeMs: number, reason: TestEndReason,
   test.rampEndMs = timeMs;
   test.dropMs = dropMs;
   test.endReason = reason;
+};
+
+/** Départ de l'effort minuté, à l'heure `timeMs` (mutable : appelé sur une copie) ; rend le signal. */
+const beginEffort = (state: FitnessTestState, timeMs: number): TestSignal => {
+  state.phase = 'effort';
+  state.effortStartActiveMs = state.activeMs;
+  state.effortMinute = 0;
+  state.effortDistM = 0;
+  // Aucune correction pendant l'effort : à fond, les seuls bips sont les minutes.
+  state.graceUntilMs = Infinity;
+  state.test!.effortStartMs = timeMs;
+  return emit(state, 'depart', timeMs);
+};
+
+/** « Partir maintenant » : l'effort part à l'heure de la dernière position ; sans effet hors de l'échauffement d'un effort minuté. */
+export const startEffortNow = (previous: FitnessTestState): { state: FitnessTestState; signal: TestSignal | null } => {
+  if (previous.phase !== 'echauffement' || previous.params.protocol.kind !== 'effort' || previous.lastTimeMs === null) {
+    return { state: previous, signal: null };
+  }
+  const state = copyState(previous);
+  return { state, signal: beginEffort(state, previous.lastTimeMs) };
 };
 
 /** « Finir la rampe », à l'heure de la dernière position ; sans effet hors de la rampe. */
@@ -624,11 +755,14 @@ export const replayFitnessTest = (
   let state = startFitnessTest(params);
   let previous: LocationFix | null = null;
   const manualEndMs = kept.endReason === 'manuel' ? kept.rampEndMs : null;
+  // Départ de l'effort : avancé par « Partir maintenant », il est rejoué ; à la fin de l'échauffement, sans effet.
+  const effortStartMs = kept.effortStartMs ?? null;
   for (const segment of segments) {
     let opening = true;
     for (const fix of segment) {
       if (fix.timeMs < kept.startMs) continue;
       if (manualEndMs !== null && fix.timeMs > manualEndMs) state = finishRamp(state).state;
+      if (effortStartMs !== null && fix.timeMs > effortStartMs) state = startEffortNow(state).state;
       const speedMs = fixSpeedMs(fix, previous, params.protocol.derivedSpeedMaxGapS);
       state = stepFitnessTest(state, { timeMs: fix.timeMs, speedMs, hrBpm: fix.heartRateBpm }, { resumed: opening }).state;
       opening = false;
@@ -639,26 +773,33 @@ export const replayFitnessTest = (
 };
 
 /**
- * Test interrompu (arrêt de l'enregistrement, autre activité) : une rampe en
- * cours finit à la dernière position, raison « arret ». Rend le test à ranger,
- * `null` s'il n'a pas commencé.
+ * Test interrompu (arrêt de l'enregistrement, autre activité) : une rampe ou
+ * un effort en cours finit à la dernière position, raison « arret ». Rend le
+ * test à ranger, `null` s'il n'a pas commencé.
  */
 export const closeFitnessTest = (state: FitnessTestState): SessionTest | null =>
   state.test && state.lastTimeMs !== null ? closeSessionTest(state.test, state.lastTimeMs) : state.test;
 
 /**
  * Test relu d'un journal (arrêt brutal) ou interrompu : une rampe commencée et
- * pas finie finit à `lastMs`, la dernière position, raison « arret ».
+ * pas finie finit à `lastMs`, la dernière position, raison « arret » ; un
+ * effort minuté de même, sans résultat (il n'est pas allé au bout).
  */
-export const closeSessionTest = (test: SessionTest, lastMs: number): SessionTest =>
-  test.rampStartMs !== null && test.rampEndMs === null
+export const closeSessionTest = (test: SessionTest, lastMs: number): SessionTest => {
+  if ((test.effortStartMs ?? null) !== null && (test.effortEndMs ?? null) === null) return { ...test, effortEndMs: lastMs, endReason: 'arret' };
+  return test.rampStartMs !== null && test.rampEndMs === null
     ? { ...test, rampEndMs: lastMs, dropMs: lastMs, endReason: 'arret' }
     : test;
+};
 
 /** Temps restant de la phase en cours, en secondes ; `null` hors d'une phase minutée. */
 export const phaseRemainingS = (state: FitnessTestState): number | null => {
   const { protocol } = state.params;
   if (state.phase === 'echauffement') return Math.max(0, state.params.warmupS - state.activeMs / 1000);
+  if (state.phase === 'effort' && state.effortStartActiveMs !== null && state.params.effortS !== null) {
+    return Math.max(0, state.params.effortS - (state.activeMs - state.effortStartActiveMs) / 1000);
+  }
+  if (protocol.kind !== 'rampe') return null;
   if (state.phase === 'rampe' && state.rampStartActiveMs !== null) {
     const inStepMs = (state.activeMs - state.rampStartActiveMs) % (protocol.stepS * 1000);
     return Math.max(0, protocol.stepS - inStepMs / 1000);
@@ -707,6 +848,8 @@ const PLAN_STEP_S = 5;
  */
 export const testPlan = (params: FitnessTestParams, example: { v0Ms: number; steps: number }): TestPlan => {
   const { protocol, warmupS, hrMaxRefBpm, warmupLowBpm, warmupHighBpm } = params;
+  // Le graphique est celui de la rampe ; un effort minuté n'en a pas (page du protocole).
+  if (protocol.kind !== 'rampe') return { points: [], phases: [], hrBand: { lowBpm: warmupLowBpm, highBpm: warmupHighBpm }, beeps: [] };
   // FC d'exemple de l'échauffement : le milieu de la bande.
   const targetBpm = Math.round((warmupLowBpm + warmupHighBpm) / 2);
   const rampS = example.steps * protocol.stepS;

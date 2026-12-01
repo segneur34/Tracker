@@ -9,7 +9,7 @@ import { getSportProfile, sportFamily, sportTreatment } from '../core/sportProfi
 import type { SportType } from '../core/types';
 import type { TerrainSamples } from '../land/terrainElevation';
 import { readSurfaceRuns, type SurfaceRuns } from '../planning/surface';
-import { readSessionTest, type SessionTest } from '../recording/fitnessTest';
+import { isFitnessTestId, readSessionTest, type SessionTest } from '../recording/fitnessTest';
 import type { SummaryTest } from '../running/fitnessTestResults';
 import { readIntervalSeries, type IntervalSeries } from '../recording/intervalTimer';
 import { isSportType } from '../core/sportProfiles';
@@ -307,7 +307,15 @@ export interface ManeuverResults {
 
 const readSummaryTest = (raw: unknown): SummaryTest | null => {
   if (!isObject(raw) || !isFiniteNumber(raw.steps)) return null;
-  return { hrMaxBpm: finiteOr(raw.hrMaxBpm, null), lastStepSpeedMs: finiteOr(raw.lastStepSpeedMs, null), steps: raw.steps };
+  const test: SummaryTest = { hrMaxBpm: finiteOr(raw.hrMaxBpm, null), lastStepSpeedMs: finiteOr(raw.lastStepSpeedMs, null), steps: raw.steps };
+  // Test de VO2max (263b) : ses champs, seulement s'il les porte ; une durée d'effort illisible n'en fait pas un.
+  if (isFitnessTestId(raw.protocol) && isFiniteNumber(raw.effortS)) {
+    Object.assign(test, {
+      protocol: raw.protocol, effortS: raw.effortS, effortM: finiteOr(raw.effortM, null), vo2: finiteOr(raw.vo2, null),
+      climbM: finiteOr(raw.climbM, null), hilly: raw.hilly === true,
+    });
+  }
+  return test;
 };
 
 /** Chiffres d'une nuit du test « FC de nuit » dans son résumé (`core/nightHeartRate.ts`). */

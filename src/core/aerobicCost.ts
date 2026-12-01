@@ -1,7 +1,10 @@
+import type { CumulativeTrack } from './types';
+
 /**
  * Coût aérobie de la course à pied, partagé par la dépense (`running/energy.ts`), la VO2max d'après une course
- * (`running/vdot.ts`) et la VO2max du résumé (`library/vo2Summary.ts`, lot 263) : un seul endroit, dans le noyau,
- * pour que le résumé, qui ne lit pas `running/` (règle 13), parle du même coût. Pur, unités SI.
+ * (`running/vdot.ts`), la VO2max du résumé (`library/vo2Summary.ts`, lot 263) et le test guidé de VO2max
+ * (`running/fitnessTestResults.ts`, 263b) : un seul endroit, dans le noyau, pour que le résumé, qui ne lit pas
+ * `running/` (règle 13), parle du même coût. Pur, unités SI.
  *
  * - Pente : courbe de Minetti et al. (2002), J Appl Physiol 93:1039-1046, mesurée sur tapis de −45 % à +45 %, en
  *   J/kg/m ; sa forme seule sert à ramener une vitesse en pente à la vitesse qui coûte autant sur le plat.
@@ -41,4 +44,39 @@ export const danielsCostMlKgMin = (speedMs: number): number => {
   const v = speedMs * SECONDS_PER_MINUTE;
   const { cost: c } = DANIELS_GILBERT;
   return c.c0 + c.c1 * v + c.c2 * v * v;
+};
+
+/** Pente d'un pas : la moyenne de celles de ses deux points, celle qui existe, sinon `NaN` (compté au plat). */
+export const stepGrade = (grades: readonly number[], i: number): number => {
+  const a = grades[i - 1];
+  const b = grades[i];
+  const okA = Number.isFinite(a);
+  const okB = Number.isFinite(b);
+  return okA && okB ? (a + b) / 2 : okB ? b : okA ? a : Number.NaN;
+};
+
+/**
+ * Cumul de la distance « équivalent plat », en mètres : chaque pas compté au coût de sa pente sur celui du plat
+ * (Minetti). Sans pente (`grades` vide ou `NaN`), la distance retenue telle quelle.
+ */
+export const flatEquivalentCum = (cum: Pick<CumulativeTrack, 'cumDist'>, grades: readonly number[], maxGrade = MINETTI_MAX_GRADE): number[] => {
+  const { cumDist } = cum;
+  const out = cumDist.length > 0 ? [0] : [];
+  for (let i = 1; i < cumDist.length; i++) out.push(out[i - 1] + (cumDist[i] - cumDist[i - 1]) * flatEquivalentFactor(stepGrade(grades, i), maxGrade));
+  return out;
+};
+
+/**
+ * VO2max tirée de la distance d'un effort minuté mené à fond (test guidé, 263b) : Léger, VO2 = `perKmh` × VMA en
+ * km/h, la vitesse moyenne de l'effort (demi-Cooper, 6 min) ; Cooper, VO2 = (distance − `offsetM`) ÷ `perM`
+ * (12 min).
+ */
+export type Vo2Formula = { kind: 'leger'; perKmh: number } | { kind: 'cooper'; offsetM: number; perM: number };
+
+/** VO2max d'un effort de `effortS` secondes couvrant `distanceM` mètres, en ml/kg/min ; `null` sans distance ni durée. */
+export const vo2FromEffort = (distanceM: number, effortS: number, formula: Vo2Formula): number | null => {
+  if (!(distanceM > 0) || !(effortS > 0)) return null;
+  if (formula.kind === 'leger') return formula.perKmh * ((distanceM / effortS) * 3.6);
+  const vo2 = (distanceM - formula.offsetM) / formula.perM;
+  return vo2 > 0 ? vo2 : null;
 };

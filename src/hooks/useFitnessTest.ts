@@ -6,7 +6,7 @@ import { playPattern } from '../platform/beeper';
 import type { LocationFix } from '../platform/location';
 import {
   FITNESS_TESTS, closeFitnessTest, finishRamp, fixSpeedMs, guideReadings, phaseRemainingS, replayFitnessTest, resolveFitnessTestParams,
-  startFitnessTest, stepFitnessTest, stepTargetMs,
+  startEffortNow, startFitnessTest, stepFitnessTest, stepTargetMs, testBegun,
   type FitnessTestId, type FitnessTestParams, type FitnessTestState, type SessionTest, type TestPhase, type TestRunner,
 } from '../recording/fitnessTest';
 import { TEST_SIGNAL_TONES, type TestSignal } from '../recording/signalTones';
@@ -17,7 +17,7 @@ import { effectiveHrOffset, readFitnessTestSettings } from './useSportSettings';
 import { createStore } from './createStore';
 
 /**
- * Guidage d'un test (Entraînement › Tests, d'abord la FC max) pendant
+ * Guidage d'un test (Entraînement › Tests : FC max, VO2max) pendant
  * l'enregistrement, hors des composants comme l'enregistreur et les balises
  * (`useMarkGuide`) : il tourne écran éteint, page fermée, sur les positions
  * reçues (`subscribeToFixes`), la seule boucle sûre écran éteint.
@@ -26,8 +26,9 @@ import { createStore } from './createStore';
  * en cours de route, avec les réglages du test armé (`armFitnessTest`, le
  * choix de la rangée « Test ») et les zones du cardio de Pratiquant ; il
  * s'arrête à l'arrêt ou au passage à une activité qui n'est pas un test, et
- * ce qui est fait reste dans la fiche. Un test qui a atteint sa rampe n'est pas refait dans
- * le même enregistrement.
+ * ce qui est fait reste dans la fiche. Un test qui a atteint sa rampe ou son effort n'est pas
+ * refait dans le même enregistrement. « Partir maintenant » (`startFitnessEffortNow`) avance le
+ * départ de l'effort minuté de la VO2max.
  *
  * À chaque position, l'état avance (`stepFitnessTest`) avec la FC jointe par
  * l'enregistreur et la vitesse du GPS (sinon celle des deux dernières
@@ -47,8 +48,14 @@ export interface FitnessTestView {
   phase: TestPhase;
   /** Temps restant de la phase, en secondes ; `null` hors d'une phase minutée. */
   remainingS: number | null;
-  /** Palier en cours, compté depuis 1 ; 0 avant la rampe. */
+  /** Palier en cours, ou minute de l'effort, comptés depuis 1 ; 0 avant la rampe ou l'effort. */
   step: number;
+  /** Minutes de l'effort minuté, `null` pour la rampe. */
+  stepOf: number | null;
+  /** Durée de l'effort minuté, en secondes ; `null` pour la rampe. */
+  effortS: number | null;
+  /** Distance de l'effort depuis son départ, pour le direct ; `null` avant lui et pour la rampe. */
+  effortDistanceM: number | null;
   /** Vitesse cible du palier en cours, `null` hors de la rampe. */
   targetMs: number | null;
   /** FC et vitesse lissées que lit le guidage. */
@@ -63,6 +70,9 @@ const INACTIVE: FitnessTestView = {
   phase: 'attente',
   remainingS: null,
   step: 0,
+  stepOf: null,
+  effortS: null,
+  effortDistanceM: null,
   targetMs: null,
   hrBpm: null,
   speedMs: null,
@@ -98,12 +108,18 @@ const publish = () => {
   }
   const { state } = session;
   const readings = guideReadings(state);
+  const { protocol, effortS } = state.params;
+  const minutes = protocol.kind === 'effort' && effortS !== null ? Math.round(effortS / protocol.minuteS) : null;
+  const effortBegun = state.effortStartActiveMs !== null;
   store.set({
     active: true,
     params: state.params,
     phase: state.phase,
     remainingS: phaseRemainingS(state),
-    step: state.phase === 'rampe' ? state.step + 1 : 0,
+    step: state.phase === 'rampe' ? state.step + 1 : state.phase === 'effort' && minutes !== null ? Math.min(minutes, state.effortMinute + 1) : 0,
+    stepOf: minutes,
+    effortS,
+    effortDistanceM: effortBegun ? state.effortDistM : null,
     targetMs: state.phase === 'rampe' ? stepTargetMs(state) : null,
     hrBpm: readings.hrBpm,
     speedMs: readings.speedMs,
@@ -167,10 +183,15 @@ const sync = () => {
     return;
   }
   if (!session) {
-    if (closed?.rampStartMs != null) return;
+    if (closed && testBegun(closed)) return;
     if (kept) armed = kept.protocol;
     const protocol = FITNESS_TESTS[armed];
-    const params = resolveFitnessTestParams(protocol, readFitnessTestSettings(armed), fitnessTestRunner(readRunnerProfile(), recorder.activity!));
+    // Repris : la durée d'effort rangée dans le test, même si le réglage a changé depuis.
+    const settings = readFitnessTestSettings(armed);
+    const keptEffortS = kept?.settings.effortS;
+    const params = resolveFitnessTestParams(
+      protocol, keptEffortS !== undefined ? { ...settings, effortS: keptEffortS } : settings, fitnessTestRunner(readRunnerProfile(), recorder.activity!)
+    );
     session = kept
       ? { ...replayFitnessTest(params, getLiveSegments(), kept), sawPause: false }
       : { state: startFitnessTest(params), previous: null, sawPause: false };
@@ -202,6 +223,14 @@ export const finishFitnessRamp = (): void => {
   const current = session;
   if (!current) return;
   advance(current, finishRamp(current.state));
+  publish();
+};
+
+/** « Partir maintenant » : l'effort minuté part à l'heure de la dernière position ; sans effet hors de son échauffement. */
+export const startFitnessEffortNow = (): void => {
+  const current = session;
+  if (!current) return;
+  advance(current, startEffortNow(current.state));
   publish();
 };
 

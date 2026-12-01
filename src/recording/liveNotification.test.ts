@@ -134,6 +134,13 @@ describe('trainingStep (26/10)', () => {
     expect(trainingStep(null, null)).toBeNull();
   });
 
+  it("rend la minute de l'effort de la VO2max sur ses minutes (263b), rien à l'échauffement", () => {
+    expect(trainingStep(null, { active: true, phase: 'effort', step: 3, stepOf: 6 })).toEqual({ rep: 3, of: 6 });
+    expect(trainingStep(null, { active: true, phase: 'echauffement', step: 0, stepOf: 6 })).toBeNull();
+    expect(trainingStep(null, { active: true, phase: 'fini', step: 6, stepOf: 6 })).toBeNull();
+    expect(trainingStep({ rep: 2, of: 8 }, { active: true, phase: 'effort', step: 3, stepOf: 6 })).toEqual({ rep: 2, of: 8 });
+  });
+
   it("met l'étape sur la ligne repliée, la phase restant dans le titre", () => {
     const n = liveNotification(input({ activityName: 'Fractionné à pied', fields: ['step', 'speed'], context: context({ step: { rep: 5, of: 20 } }) }));
     expect(n.text).toBe('Étape 5/20 · Vit. 36,0 km/h');

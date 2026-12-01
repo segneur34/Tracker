@@ -21,14 +21,16 @@ import { liveFieldLabel, liveFieldShortLabel, liveFieldValue, type LiveFieldCont
 /**
  * Étape de l'entraînement pour le chiffre « Étape » (26/10) : celle du
  * compteur quand une séance avance ou attend en pause, sinon le palier de la
- * rampe d'un test guidé, sans total ; `null` hors des deux.
+ * rampe d'un test guidé, sans total, ou la minute de l'effort de la VO2max sur
+ * ses minutes (« 3/6 », 263b) ; `null` hors de tout cela.
  */
 export const trainingStep = (
   interval: IntervalStep | null,
-  test: { active: boolean; phase: TestPhase; step: number } | null,
+  test: { active: boolean; phase: TestPhase; step: number; stepOf?: number | null } | null,
 ): LiveFieldContext['step'] => {
   if (interval) return { rep: interval.rep, of: interval.of };
   if (test?.active && test.phase === 'rampe' && test.step > 0) return { rep: test.step, of: null };
+  if (test?.active && test.phase === 'effort' && test.step > 0) return { rep: test.step, of: test.stepOf ?? null };
   return null;
 };
 

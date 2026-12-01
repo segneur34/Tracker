@@ -390,6 +390,12 @@ Un script **à verdict** contrôle lui-même des chiffres ou des états attendus
   - « Lancer » : Enregistrer ouvert prêt (Entraînement › Tests › FC max), sans compteur, lien vers le protocole ; le type Fractionné rend le compteur ; la case « FC repos » qui mène à sa page ;
   - rejeu ×10 d'une sortie synthétique avec FC : la carte « Test » suit les phases, les signaux sont ceux de `stepFitnessTest` rejoué dans la page, les bips ceux de leurs motifs ; l'arrêt range le test et ouvre l'analyse (lot 212) ; titre « Analyse test », onglet « test » et ses deux courbes, « Retenir cette FC max », ligne de la bibliothèque ;
   - à 390 et 320 px : les pages sans débordement.
+- `test-vo2.mjs <port> [<dossier des captures>]` : accéléré (`TEMPS=10`) ; test de VO2max de l'Entraînement (lot 263b, demi-Cooper ou Cooper), sur un profil neuf, sans réseau. Il vérifie :
+  - la tuile « VO2 max » dans la liste des tests, la page du protocole (déroulé, bips, terrain plat, pas de graphique) ; la durée de l'effort (6 min par défaut, non écrite ; 12 min retenue) et l'échauffement réglé à 3 min, retenus ;
+  - « Lancer » : Enregistrer ouvert prêt (Entraînement › Tests › VO2 max), la durée de l'effort choisie sur la carte du test ;
+  - rejeu ×10 d'une course plate avec FC (3 min à 9 km/h, 6 min à 15 km/h) : « Partir maintenant » à l'échauffement, la carte « Effort · minute n sur 6 » avec distance et vitesse, les signaux de `stepFitnessTest` rejoué dans la page (départ à 180 s, 5 minutes, fin à 540 s), les bips de leurs motifs ; l'arrêt range le test et ouvre l'analyse ;
+  - onglet « test » (VO2 max 52,5, distance en 6 min, VMA 15 km/h, pas de « Retenir »), ligne de la bibliothèque, ligne « Niveau » du Profil « d'après le test demi-Cooper » ;
+  - à 390 et 320 px : les pages sans débordement.
 - `test-fcrepos.mjs <port> [<dossier des captures>]` : test de FC repos de l'Entraînement (24/10), sur un profil neuf, sans réseau, environ 35 s. Pas de ceinture dans le navigateur : la page joue la FC d'exemple de `exampleRestingHr`, à ×1 puis à ×30 (`?vitesse=30`). Il vérifie :
   - la tuile « FC repos » dans Tests, la page (déroulé, et « sans GPS » sous le « ? » du déroulé) ;
   - à ×1 : le décompte de préparation, la mesure (courbe qui se remplit, FC lue, un bip court), « Annuler » qui ne garde rien ;

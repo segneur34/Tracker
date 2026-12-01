@@ -1,0 +1,12 @@
+/*
+ * Onglet « test » d'une session de test guidé (`FitnessTestPanel`) : les mots de la légende des courbes, dans la
+ * couleur de leur courbe. Couleurs de données, en dur comme dans les graphes : `SPEED_COLOR` (`chartStyle.ts`) et
+ * `HEART_RATE_COLOR` (`heartRateColors.ts`).
+ */
+.fit-legend--speed {
+  color: #1e88e5;
+}
+
+.fit-legend--hr {
+  color: #d32f2f;
+}

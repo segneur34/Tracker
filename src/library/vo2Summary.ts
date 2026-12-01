@@ -1,5 +1,5 @@
 import { roundTo } from '../core/basics';
-import { MINETTI_MAX_GRADE, danielsCostMlKgMin, flatEquivalentFactor } from '../core/aerobicCost';
+import { MINETTI_MAX_GRADE, danielsCostMlKgMin, flatEquivalentCum } from '../core/aerobicCost';
 import { firstIndexAtOrAfter, firstIndexAfter } from '../core/search';
 import type { IntervalSeries } from '../core/domainTypes';
 import { isIntervalSport, sportFamily, sportTreatment } from '../core/sportProfiles';
@@ -123,25 +123,8 @@ export const repSpansS = (series: readonly IntervalSeries[], t0Ms: number): [num
     .flatMap((s) => s.laps.filter((lap) => lap.kind === 'travail').map((lap): [number, number] => [(lap.startMs - t0Ms) / 1000, (lap.endMs - t0Ms) / 1000]))
     .sort(([a], [b]) => a - b);
 
-/** Pente d'un pas : la moyenne de celles de ses deux points, celle qui existe, sinon `NaN` (compté au plat). */
-const stepGrade = (grades: readonly number[], i: number): number => {
-  const a = grades[i - 1];
-  const b = grades[i];
-  const okA = Number.isFinite(a);
-  const okB = Number.isFinite(b);
-  return okA && okB ? (a + b) / 2 : okB ? b : okA ? a : Number.NaN;
-};
-
-/**
- * Cumul de la distance « équivalent plat », en mètres : chaque pas compté au coût de sa pente sur celui du plat
- * (Minetti). Sans pente (`grades` vide ou `NaN`), la distance retenue telle quelle.
- */
-export const flatEquivalentCum = (cum: Pick<CumulativeTrack, 'cumDist'>, grades: readonly number[], maxGrade = VO2_RULES.maxGrade): number[] => {
-  const { cumDist } = cum;
-  const out = cumDist.length > 0 ? [0] : [];
-  for (let i = 1; i < cumDist.length; i++) out.push(out[i - 1] + (cumDist[i] - cumDist[i - 1]) * flatEquivalentFactor(stepGrade(grades, i), maxGrade));
-  return out;
-};
+/** Cumul de la distance « équivalent plat », descendu dans le noyau (263b : le test guidé le lit aussi). */
+export { flatEquivalentCum };
 
 /** Valeur d'un cumul à l'instant `x` (secondes depuis le départ), interpolée entre les deux points qui l'encadrent. */
 const valueAt = (cumTime: readonly number[], values: readonly number[], x: number): number => {

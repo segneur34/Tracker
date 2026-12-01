@@ -35,7 +35,7 @@ import { heartRatePreviewPath, repsDone } from '../land/heartRateSession';
 import { parseGpx } from '../core/gpxParser';
 import { getSportProfile, hasPositions, sportFamily, sportTreatment, type SportFamily } from '../core/sportProfiles';
 import { HEART_RATE_COLOR } from '../components/heartRateColors';
-import { formatDuration, formatShortDuration, formatLandSpeed, formatSpeed, formatDistanceAuto } from '../core/units';
+import { formatDecimal, formatDuration, formatMeters, formatShortDuration, formatLandSpeed, formatSpeed, formatDistanceAuto } from '../core/units';
 import { useOpenSession } from '../hooks/useLibraryNavigation';
 import { useElementSize } from '../hooks/useElementSize';
 import { useNearViewport } from '../hooks/useNearViewport';
@@ -116,6 +116,11 @@ const rowStats = (session: LibrarySession, activity: Activity | null): string[] 
     if (summary.waveCount !== undefined) stats.push(`${summary.waveCount} vague${summary.waveCount > 1 ? 's' : ''}`);
     if (summary.longestWaveM != null) stats.push(`plus longue ${Math.round(summary.longestWaveM)} m`);
     if (summary.longestFlightS != null) stats.push(`vol ${formatShortDuration(summary.longestFlightS)}`);
+  } else if (summary.test?.effortS !== undefined) {
+    // Test de VO2max (263b) : sa VO2max, sinon l'effort interrompu, et la distance de l'effort.
+    const { vo2, effortM, effortS } = summary.test;
+    stats.push(vo2 != null ? `VO2 max ${formatDecimal(vo2, 0)}` : 'effort interrompu');
+    if (effortM != null) stats.push(vo2 != null ? `${formatMeters(effortM)} en ${Math.round(effortS / 60)} min` : formatMeters(effortM));
   } else if (summary.test) {
     // Test guidé : FC max et vitesse du dernier palier tenu.
     if (summary.test.hrMaxBpm !== null) stats.push(`FC max ${summary.test.hrMaxBpm}`);

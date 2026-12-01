@@ -33,7 +33,7 @@ import { runSurfSession, surfProfileOf } from '../surfing/surfSession';
 import { FITNESS_TESTS, type SessionTest } from '../recording/fitnessTest';
 import { NIGHT_HR_TEST } from '../recording/nightHrTest';
 import { nightHrResults } from '../core/nightHeartRate';
-import { fitnessTestResults, summaryOfTest } from '../running/fitnessTestResults';
+import { effortTestResults, fitnessTestResults, summaryOfEffort, summaryOfTest, type SummaryTest } from '../running/fitnessTestResults';
 import {
   SUMMARY_CALC_VERSION, type SessionSummary, type SummaryAerobic, type SummaryBests, type SummaryCadence, type SummaryHeartRate,
   type SummaryNight,
@@ -77,7 +77,7 @@ export interface SummaryOptions {
   waveThreshold?: number;
   /** Sens des vagues saisi pour la session, cap vers lequel elles vont, en degrés (surf). Absent : estimé sur la trace. */
   waveDirectionDeg?: number;
-  /** Test guidé de la fiche, dont le résumé garde la FC max et le dernier palier tenu. */
+  /** Test guidé de la fiche, dont le résumé garde la FC max et le dernier palier tenu ; d'un test de VO2max, la distance et la VO2max. */
   test?: SessionTest;
   /**
    * Vélo (lot 146) : vélo et poids du pratiquant pour la meilleure puissance estimée sur 20 min ; sans poids du
@@ -222,10 +222,17 @@ export const summarizeSession = (
   const heartRate = summaryHeartRate(track, profile.heartRate);
   const cadenceParams = sport ? getSportProfile(sport).cadence : null;
   const cadence = cadenceParams ? summaryCadence(track, analyzed.mask ?? track.map(() => true), cadenceParams) : undefined;
-  const test = options.test ? summaryOfTest(fitnessTestResults(track, options.test, FITNESS_TESTS[options.test.protocol])) : null;
+  // Pente de l'altitude retenue, comme l'analyse, calculée une fois au besoin (meilleurs efforts, test de VO2max) ;
+  // sans assez d'altitude, vide : tout compte au plat.
+  let grades: number[] | null = null;
+  const gradeHalfWindowM = sport !== null ? getSportProfile(sport).grade.halfWindowM : null;
+  const gradesOf = (): number[] => (grades ??= gradeHalfWindowM !== null && elevation.coverage >= MIN_ELEVATION_COVERAGE
+    ? computeGrades(elevation.smoothed, cum, gradeHalfWindowM, track)
+    : []);
+  const test = options.test ? summaryOfSessionTest(track, options.test, gradesOf) : null;
   const tops = summaryTops(analyzed.track, cum, sport);
   const efforts = sport !== null
-    ? summaryBests(sport, analyzed.track, cum, track, elevation, analyzed.mask, options.cyclingPower, options.intervals ?? [])
+    ? summaryBests(sport, analyzed.track, cum, track, gradesOf, analyzed.mask, options.cyclingPower, options.intervals ?? [])
     : undefined;
   const bests = efforts?.bests;
   const aerobic = efforts?.aerobic;
@@ -255,6 +262,17 @@ export const summarizeSession = (
   };
 };
 
+/**
+ * Résumé du test guidé de la fiche : FC max et paliers de la rampe ; distance de l'effort et VO2max, ramenée au plat
+ * sur la pente de la trace, pour la VO2max (263b).
+ */
+const summaryOfSessionTest = (track: TrackPoint[], test: SessionTest, gradesOf: () => number[]): SummaryTest | null => {
+  const protocol = FITNESS_TESTS[test.protocol];
+  return protocol.kind === 'effort'
+    ? summaryOfEffort(test.protocol, effortTestResults(track, test, protocol, gradesOf()))
+    : summaryOfTest(fitnessTestResults(track, test, protocol));
+};
+
 /** Cibles des meilleurs efforts, par la clé de leur top (`SportProfile.topTargets`). */
 const BEST_DISTANCE_KEYS = { d5kmS: 'd5km', d10kmS: 'd10km' } as const;
 const BEST_POWER_KEY = 't20min';
@@ -281,7 +299,7 @@ const summaryBests = (
   analysisTrack: TrackPoint[],
   cum: CumulativeTrack,
   track: TrackPoint[],
-  elevation: ReturnType<typeof computeElevationStats>,
+  gradesOf: () => number[],
   mask: boolean[] | undefined,
   power: SummaryOptions['cyclingPower'],
   intervals: readonly IntervalSeries[]
@@ -294,7 +312,6 @@ const summaryBests = (
     if (best) bests[field] = roundTo(best.value / best.rate, 1);
   }
   const profile = getSportProfile(sport);
-  const gradesOf = () => (elevation.coverage >= MIN_ELEVATION_COVERAGE ? computeGrades(elevation.smoothed, cum, profile.grade.halfWindowM, track) : []);
   let aerobic: SummaryAerobic | undefined;
   const reading = vo2ReadingOf(sport);
   if (reading !== null) {

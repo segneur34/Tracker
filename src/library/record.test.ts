@@ -119,6 +119,16 @@ describe('parseRecord et serializeRecord', () => {
     expect(parseRecord(JSON.stringify(abimee))?.summary.test).toBeUndefined();
   });
 
+  it('relisent le test de VO2max du résumé (263b), sans ceinture compris ; une FC max reste sans champ d’effort', () => {
+    const vo2 = { hrMaxBpm: null, lastStepSpeedMs: null, steps: 0, protocol: 'vo2max' as const, effortS: 360, effortM: 1500, vo2: 52.5, climbM: 3, hilly: false };
+    expect(parseRecord(serializeRecord(record({ summary: { ...record().summary, test: vo2 } })))?.summary.test).toEqual(vo2);
+    const cut = { ...vo2, vo2: null, effortM: 900 };
+    expect(parseRecord(serializeRecord(record({ summary: { ...record().summary, test: cut } })))?.summary.test).toEqual(cut);
+    const fcMax = parseRecord(serializeRecord(record({ summary: { ...record().summary, test: { hrMaxBpm: 189, lastStepSpeedMs: 3.9, steps: 12 } } })))?.summary.test;
+    expect(fcMax).not.toHaveProperty('protocol');
+    expect(fcMax).not.toHaveProperty('vo2');
+  });
+
   it('relisent la nuit du test « FC de nuit » du résumé, et écartent une nuit mal formée (lot 213)', () => {
     const night = { protocol: 1, lowBpm: 48.6, lowAtMs: 1_700_000_000_000, avgBpm: 55.2, surges: 3, coverage: 0.98 };
     const r = record({ summary: { ...record().summary, night } });

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { TrackPoint } from '../core/types';
 import { kmhToMs, msToKmh } from '../core/units';
 import { FITNESS_TESTS, type SessionTest } from '../recording/fitnessTest';
-import { fitnessTestResults, summaryOfTest } from './fitnessTestResults';
+import { effortTestResults, fitnessTestResults, summaryOfEffort, summaryOfTest } from './fitnessTestResults';
+import { flatEquivalentFactor } from '../core/aerobicCost';
 
 const PROTOCOL = FITNESS_TESTS['fc-max'];
 const T0 = Date.UTC(2026, 9, 24, 8, 0, 0);
@@ -107,5 +108,99 @@ describe('FC moyenne de l’échauffement', () => {
     const uneven = fitnessTestResults(irregular(5, 4), TEST, PROTOCOL).warmupAvgBpm!;
     expect(Math.abs(regular - 90)).toBeLessThanOrEqual(1);
     expect(Math.abs(uneven - regular)).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('effortTestResults : test de VO2max (263b)', () => {
+  const VO2 = FITNESS_TESTS.vo2max;
+  /** 8 min d'échauffement à 9 km/h, puis l'effort à `kmh`, jusqu'à `endS` ; `pause` : secondes sans point, la première d'après en reprise. */
+  const effortTrack = (hz: number, kmh: number, endS: number, pause: [number, number] | null = null, hr = true): TrackPoint[] => {
+    const out: TrackPoint[] = [];
+    for (let k = 0; k <= endS * hz; k++) {
+      const t = k / hz;
+      if (pause && t > pause[0] && t < pause[1]) continue;
+      const v = kmhToMs(t < 480 ? 9 : kmh);
+      const timeMs = T0 + Math.round(t * 1000);
+      out.push({
+        lat: 45, lon: 3, time: new Date(timeMs), timeMs, ...(hr ? { hr: t < 480 ? 130 : 175 } : {}), speedMs: v, smoothedSpeedMs: v, bearing: 0,
+        speedSource: 'doppler', ...(pause && t === pause[1] ? { segmentStart: true as const } : {}),
+      });
+    }
+    return out;
+  };
+  const vo2Test = (effortS: number, endS: number, extra: Partial<SessionTest> = {}): SessionTest => ({
+    protocol: 'vo2max', version: 1,
+    settings: { warmupS: 480, age: 35, ageSource: 'defaut', lowBpm: 110, highBpm: 147, zoneMethod: 'max', effortS },
+    startMs: T0, rampStartMs: null, v0Ms: null, steps: [], rampEndMs: null, dropMs: null,
+    endReason: 'auto', endMs: T0 + endS * 1000, signals: [], effortStartMs: T0 + 480_000, effortEndMs: T0 + endS * 1000,
+    ...extra,
+  });
+
+  it('1500 m en 6 min : VO2max 52,5 (Léger), à 1 Hz comme à 5 Hz', () => {
+    for (const hz of [1, 5]) {
+      const r = effortTestResults(effortTrack(hz, 15, 900), vo2Test(360, 840), VO2, []);
+      expect(r.complete).toBe(true);
+      expect(r.name).toBe('demi-Cooper');
+      expect(r.distanceM).toBeCloseTo(1500, 6);
+      expect(r.flatDistanceM).toBeCloseTo(1500, 6);
+      expect(r.vo2).toBeCloseTo(52.5, 6);
+      expect(msToKmh(r.flatSpeedMs!)).toBeCloseTo(15, 6);
+      expect(r.climbM).toBeNull();
+      expect(r.hilly).toBe(false);
+      expect(r.hrMaxBpm).toBe(175);
+      expect(r.hrAvgBpm).toBe(175);
+      expect(r.warmupAvgBpm).toBe(130);
+      expect(summaryOfEffort('vo2max', r)).toEqual({
+        hrMaxBpm: 175, lastStepSpeedMs: null, steps: 0, protocol: 'vo2max', effortS: 360, effortM: 1500, vo2: 52.5, climbM: null, hilly: false,
+      });
+    }
+  });
+
+  it('2400 m en 12 min : VO2max 42,4 (Cooper)', () => {
+    const r = effortTestResults(effortTrack(1, 12, 1300), vo2Test(720, 1200), VO2, []);
+    expect(r.name).toBe('Cooper');
+    expect(r.distanceM).toBeCloseTo(2400, 6);
+    expect(r.vo2).toBeCloseTo(42.4, 1);
+  });
+
+  it('une pause ne compte pas : la fin repoussée, la même distance', () => {
+    for (const hz of [1, 5]) {
+      const r = effortTestResults(effortTrack(hz, 15, 900, [600, 630]), vo2Test(360, 870), VO2, []);
+      expect(r.distanceM).toBeCloseTo(1500, 6);
+      expect(r.vo2).toBeCloseTo(52.5, 6);
+    }
+  });
+
+  it('effort interrompu : la distance faite, pas de VO2max ; pas parti : rien', () => {
+    const cut = effortTestResults(effortTrack(1, 15, 700), vo2Test(360, 700, { endReason: 'arret', endMs: null, effortEndMs: T0 + 700_000 }), VO2, []);
+    expect(cut.complete).toBe(false);
+    expect(cut.doneS).toBeCloseTo(220, 6);
+    expect(cut.vo2).toBeNull();
+    expect(summaryOfEffort('vo2max', cut)?.vo2).toBeNull();
+    const none = effortTestResults(effortTrack(1, 9, 300), vo2Test(360, 300, { endReason: 'arret', endMs: null, effortStartMs: null, effortEndMs: null }), VO2, []);
+    expect(none.distanceM).toBeNull();
+    expect(none.vo2).toBeNull();
+    expect(summaryOfEffort('vo2max', none)).toBeNull();
+  });
+
+  it('sans ceinture, le résultat est gardé', () => {
+    const r = effortTestResults(effortTrack(1, 15, 900, null, false), vo2Test(360, 840), VO2, []);
+    expect(r.hrMaxBpm).toBeNull();
+    expect(summaryOfEffort('vo2max', r)).toMatchObject({ vo2: 52.5, hrMaxBpm: null });
+  });
+
+  it('en côte, la distance est ramenée au plat et le terrain dit vallonné ; sur le plat mesuré, rien', () => {
+    for (const hz of [1, 5]) {
+      const track = effortTrack(hz, 12, 900);
+      const up = effortTestResults(track, vo2Test(360, 840), VO2, track.map(() => 0.05));
+      expect(up.distanceM).toBeCloseTo(1200, 6);
+      expect(up.flatDistanceM).toBeCloseTo(1200 * flatEquivalentFactor(0.05), 6);
+      expect(up.vo2).toBeGreaterThan(3.5 * 12);
+      expect(up.climbM).toBeCloseTo(60, 6);
+      expect(up.hilly).toBe(true);
+      const flat = effortTestResults(track, vo2Test(360, 840), VO2, track.map(() => 0));
+      expect(flat.climbM).toBe(0);
+      expect(flat.hilly).toBe(false);
+    }
   });
 });

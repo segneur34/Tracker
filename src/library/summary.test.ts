@@ -88,6 +88,23 @@ describe('summarizeSession', () => {
     expect(summarizeSession(points, 'run-test')!.test).toBeUndefined();
   });
 
+  it('range le test de VO2max de la fiche (263b) : distance et VO2max de l’effort, sans ceinture', () => {
+    // 3 min à 2,5 m/s, puis 6 min à 4,1667 m/s (15 km/h) : 1500 m.
+    const points = buildTrack([[180, 2.5], [360, 15 / 3.6], [60, 2]]);
+    const test: SessionTest = {
+      protocol: 'vo2max', version: 1,
+      settings: { warmupS: 180, age: 35, ageSource: 'defaut', lowBpm: 110, highBpm: 147, zoneMethod: 'max', effortS: 360 },
+      startMs: START_MS, rampStartMs: null, v0Ms: null, steps: [], rampEndMs: null, dropMs: null, endReason: 'auto',
+      endMs: START_MS + 540_000, signals: [], effortStartMs: START_MS + 180_000, effortEndMs: START_MS + 540_000,
+    };
+    const summary = summarizeSession(points, 'run-test', { test })!.test!;
+    expect(summary).toMatchObject({ protocol: 'vo2max', effortS: 360, hrMaxBpm: null, hilly: false });
+    expect(summary.effortM).toBeGreaterThan(1490);
+    expect(summary.effortM).toBeLessThan(1510);
+    expect(summary.vo2).toBeGreaterThan(52);
+    expect(summary.vo2).toBeLessThan(53);
+  });
+
   it('range la cadence à pied (cad du GPX, en foulées), rien sans elle ni à vélo', () => {
     const points = buildTrack([[600, 3]]).map((p) => ({ ...p, cadence: 85 }));
     const cad = summarizeSession(points, 'running')!.cadence!;

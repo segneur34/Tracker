@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DANIELS_GILBERT, MINETTI_MAX_GRADE, danielsCostMlKgMin, flatEquivalentFactor, minettiCost } from './aerobicCost';
+import { DANIELS_GILBERT, MINETTI_MAX_GRADE, danielsCostMlKgMin, flatEquivalentFactor, minettiCost, vo2FromEffort } from './aerobicCost';
 import { DEFAULT_ENERGY_PARAMS, minettiCost as energyMinetti } from '../running/energy';
 import { DANIELS_GILBERT as VDOT_DANIELS, vdotFromRace } from '../running/vdot';
 
@@ -27,5 +27,14 @@ describe('coût aérobie partagé (lot 263)', () => {
     expect(VDOT_DANIELS).toBe(DANIELS_GILBERT);
     // VDOT 50 pour 19 min 57 s au 5 km (tables de Daniels).
     expect(vdotFromRace(5000, 1197)).toBeCloseTo(50, 0);
+  });
+});
+
+describe('vo2FromEffort (263b)', () => {
+  it('Léger : 3,5 × VMA ; Cooper : (d − 504,9) ÷ 44,73 ; rien sans distance', () => {
+    expect(vo2FromEffort(1500, 360, { kind: 'leger', perKmh: 3.5 })).toBeCloseTo(52.5, 9);
+    expect(vo2FromEffort(2400, 720, { kind: 'cooper', offsetM: 504.9, perM: 44.73 })).toBeCloseTo(42.37, 2);
+    expect(vo2FromEffort(0, 360, { kind: 'leger', perKmh: 3.5 })).toBeNull();
+    expect(vo2FromEffort(400, 720, { kind: 'cooper', offsetM: 504.9, perM: 44.73 })).toBeNull();
   });
 });

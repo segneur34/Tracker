@@ -245,7 +245,7 @@ export interface StoredSettings {
   lastTimerWorkout?: IntervalWorkout;
   /** Son de tous les bips, plus ou moins grave (24/10) ; absent : `DEFAULT_BEEP_SOUND`. */
   beepSound?: BeepSound;
-  /** Réglages des tests guidés (durée d'échauffement, pourcentage de la cible), communs aux activités ; absents : ceux du protocole. */
+  /** Réglages des tests guidés, rangés par test (durée d'échauffement, plafond, durée de l'effort de la VO2max), communs aux activités ; absents : ceux du protocole. */
   fitnessTests?: Partial<Record<FitnessTestId, Partial<FitnessTestSettings>>>;
 }
 

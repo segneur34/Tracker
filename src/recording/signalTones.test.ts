@@ -11,4 +11,10 @@ describe('TEST_SIGNAL_TONES', () => {
     expect(TEST_SIGNAL_TONES.palier.map((t) => t.tone)).toEqual(['long']);
     expect(TEST_SIGNAL_TONES.finRampe.map((t) => t.tone)).toEqual(['court', 'long', 'final']);
   });
+
+  it('effort minuté (263b) : un long au départ, un court à chaque minute, court, long, long double à la fin', () => {
+    expect(TEST_SIGNAL_TONES.depart.map((t) => t.tone)).toEqual(['long']);
+    expect(TEST_SIGNAL_TONES.minute.map((t) => t.tone)).toEqual(['court']);
+    expect(TEST_SIGNAL_TONES.finEffort).toEqual(TEST_SIGNAL_TONES.finRampe);
+  });
 });

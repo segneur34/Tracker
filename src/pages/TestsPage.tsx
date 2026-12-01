@@ -5,9 +5,9 @@ import './TrainingPages.css';
 
 /**
  * Tuiles des tests (24/10), chacune vers son protocole : la FC max (guidée
- * par bips), la FC repos (à la ceinture seule, sans GPS), la FC de nuit (lot
- * 213, une session de la ceinture seule toute la nuit) ; la VMA (VAMeval)
- * viendra. Rangées sous la liste des séances de « Fractionné et tests »
+ * par bips), la VO2max (263b, un effort à fond de 6 ou 12 min), la FC repos
+ * (à la ceinture seule, sans GPS), la FC de nuit (lot 213, une session de la
+ * ceinture seule toute la nuit). Rangées sous la liste des séances de « Fractionné et tests »
  * (lot I du 25/10).
  */
 export function TestTiles() {
@@ -18,6 +18,14 @@ export function TestTiles() {
         <span className="train-tile__text">
           <span className="ui-subtitle">FC max</span>
           <span className="train-tile__sub">Échauffement, rampe de +0,6 km/h par minute jusqu'à ne plus tenir, récupération</span>
+        </span>
+        <IconChevronRight size={14} className="train-tile__go" />
+      </Link>
+      <Link to="/fractionne/tests/vo2max" className="train-tile">
+        <span className="train-tile__icon" aria-hidden="true"><IconPulse size={16} /></span>
+        <span className="train-tile__text">
+          <span className="ui-subtitle">VO2 max</span>
+          <span className="train-tile__sub">Échauffement, puis 6 ou 12 minutes à fond sur le plat : la distance donne la VO2 max</span>
         </span>
         <IconChevronRight size={14} className="train-tile__go" />
       </Link>

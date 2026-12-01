@@ -13,7 +13,7 @@ import { jsonStore } from '../platform/storage';
 import { createJsonSelector, sameJson, type JsonSelector } from './createStore';
 import { setBeepPitch } from '../platform/beeper';
 import { DEFAULT_BEEP_SOUND, beepSoundHz, isBeepSound, type BeepSound } from '../recording/beepSound';
-import { FITNESS_TESTS, sanitizeFitnessTestSettings, type FitnessTestId, type FitnessTestSettings } from '../recording/fitnessTest';
+import { FITNESS_TESTS, defaultEffortS, sanitizeFitnessTestSettings, type FitnessTestId, type FitnessTestSettings } from '../recording/fitnessTest';
 import {
   DEFAULT_INTERVAL_WORKOUT, DEFAULT_TIMER_WORKOUT, addPreset, replacePreset, sameWorkout, sanitizePresets, sanitizeWorkout, withoutPreset,
   type IntervalPreset, type IntervalWorkout, type WorkoutKind,
@@ -347,7 +347,10 @@ export const removeIntervalPreset = (kind: WorkoutKind, id: string): void => wri
 /** Réglages des tests, rendus tels quels tant que leur texte ne change pas (`useSyncExternalStore` compare les références). */
 const fitnessTestSettings = createJsonSelector<Record<FitnessTestId, FitnessTestSettings>>(STORAGE_KEY, () => {
   const stored = readStoredSettings().fitnessTests ?? null;
-  return { 'fc-max': sanitizeFitnessTestSettings(stored?.['fc-max'], FITNESS_TESTS['fc-max']) };
+  return {
+    'fc-max': sanitizeFitnessTestSettings(stored?.['fc-max'], FITNESS_TESTS['fc-max']),
+    vo2max: sanitizeFitnessTestSettings(stored?.vo2max, FITNESS_TESTS.vo2max),
+  };
 });
 
 /** Réglages d'un test, hors composant (guidage du direct). */
@@ -365,6 +368,7 @@ export const saveFitnessTestSettings = (id: FitnessTestId, patch: Partial<Fitnes
   const own: Partial<FitnessTestSettings> = {};
   if (next.warmupS !== protocol.warmupS) own.warmupS = next.warmupS;
   if (next.warmupCeilingBpm !== protocol.warmupCeilingBpm) own.warmupCeilingBpm = next.warmupCeilingBpm;
+  if (next.effortS !== undefined && protocol.kind === 'effort' && next.effortS !== defaultEffortS(protocol)) own.effortS = next.effortS;
   const tests = { ...stored.fitnessTests };
   if (Object.keys(own).length > 0) tests[id] = own;
   else delete tests[id];

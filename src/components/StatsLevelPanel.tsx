@@ -9,7 +9,7 @@ import { AGE_GRADE_BELOW_LABEL, AGE_GRADE_CLASSES } from '../running/ageGradeTab
 import { VO2MAX_PERCENTILES, type Vo2maxStanding } from '../running/vo2maxNorms';
 import type { RunnerProfile } from '../library/athleteProfile';
 import type { StatSession } from '../library/stats';
-import { cyclingLevel, levelProfileOf, runningLevel, vo2maxEstimate, type LevelProfile, type RaceLevel } from '../library/statsLevel';
+import { cyclingLevel, levelProfileOf, runningLevel, vo2TestsOf, vo2maxEstimate, type LevelProfile, type RaceLevel } from '../library/statsLevel';
 
 /**
  * Onglet « niveau » des statistiques (lot 146), à pied et à vélo : les meilleurs efforts de la période situés par
@@ -80,7 +80,10 @@ export default function StatsLevelPanel({ family, sessions, vo2Sessions, nowMs, 
 }) {
   const profile = useMemo(() => levelProfileOf(runner), [runner]);
   const running = useMemo(() => (profile && family === 'course' ? runningLevel(sessions, profile) : null), [profile, family, sessions]);
-  const vo2 = useMemo(() => (profile && family === 'course' ? vo2maxEstimate(vo2Sessions, profile, nowMs) : null), [profile, family, vo2Sessions, nowMs]);
+  const vo2 = useMemo(
+    () => (profile && family === 'course' ? vo2maxEstimate(vo2Sessions, profile, nowMs, undefined, vo2TestsOf(vo2Sessions)) : null),
+    [profile, family, vo2Sessions, nowMs]
+  );
   const cycling = useMemo(() => (profile && family === 'velo' ? cyclingLevel(sessions, profile) : null), [profile, family, sessions]);
   return (
     <>

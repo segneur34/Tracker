@@ -268,6 +268,7 @@ const PAGES = [
   { name: 'séances', path: '/fractionne/seances' },
   { name: 'tests', path: '/fractionne/tests' },
   { name: 'test FC max', path: '/fractionne/tests/fc-max' },
+  { name: 'test VO2 max', path: '/fractionne/tests/vo2max' },
   { name: 'test FC repos', path: '/fractionne/tests/fc-repos' },
   { name: 'enregistrer', path: '/enregistrer' },
   { name: 'planifier', path: '/itineraires', ms: 3500 },

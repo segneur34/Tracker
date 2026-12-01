@@ -3,7 +3,7 @@ import type { Activity } from '../core/activities';
 import { runnerAge, zonesFor, type RunnerProfile } from '../library/athleteProfile';
 import { LEVEL_RULES, levelSessionOf, restingHrForme, sportLevel, type LevelSession, type SportLevel } from '../library/sportLevel';
 import type { StatSession } from '../library/stats';
-import { formeForAge, levelProfileOf } from '../library/statsLevel';
+import { formeForAge, levelProfileOf, vo2TestsOf } from '../library/statsLevel';
 import { useRestingHrResults } from './useRestingHrResults';
 import { effectiveEnergyModel, effectiveHrOffset } from './useSportSettings';
 
@@ -44,7 +44,8 @@ export const useSportLevel = (
       const activity = activityById.get(s.activityId);
       return !activity || effectiveEnergyModel(activity) !== 'marche';
     };
-    const forme = formeForAge(sessions, profile, nowMs, LEVEL_RULES, isRun);
+    // Un test de VO2max fait (263b) prime : il vient de la famille Entraînement, d'où toutes les sessions.
+    const forme = formeForAge(sessions, profile, nowMs, LEVEL_RULES, isRun, undefined, vo2TestsOf(sessions));
     const heart = restingHrForme(results.map((r) => ({ atMs: r.startedAtMs, bpm: r.lowestBpm })), profile.sex, profile.birthYear, nowMs);
     if (heart) forme.push(heart);
     return sportLevel(levelSessions, runnerAge(runner, nowMs), forme, nowMs);

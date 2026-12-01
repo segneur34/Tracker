@@ -1172,7 +1172,7 @@ function LandModule({ family }: { family: LandFamily }) {
             {open.test && isTestSport(profile.id) && (sessionTest ? (
               <ResizablePanel id={panelId('test')} style={ANALYSIS_PANEL_STYLE}>
                 <FitnessTestPanel track={gpx.track} test={sessionTest} minutes={trackMinutes} speedsMs={chartSpeed} hrSmoothed={heart.smoothed}
-                  speedUnit={speedUnit} profileHrMax={runner.hrMax} onRetainHrMax={(bpm) => retainHr('hrMax', bpm, { kind: 'test', atMs: sessionTest.startMs })}
+                  speedUnit={speedUnit} grades={grades} profileHrMax={runner.hrMax} onRetainHrMax={(bpm) => retainHr('hrMax', bpm, { kind: 'test', atMs: sessionTest.startMs })}
                   zoom={testZoom} 
                   onShowOnMap={() => zoomOnMap.show('test')} open={open.test} onToggle={toggleOf('test')} />
               </ResizablePanel>

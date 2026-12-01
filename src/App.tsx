@@ -164,6 +164,7 @@ function App() {
           <Route path="/fractionne/timer/editer" element={<TrainingSessionEditPage key="timer" kind="timer" />} />
           <Route path="/fractionne/tests" element={<TestsPage />} />
           <Route path="/fractionne/tests/fc-max" element={<FitnessTestPage />} />
+          <Route path="/fractionne/tests/vo2max" element={<FitnessTestPage testId="vo2max" />} />
           <Route path="/fractionne/tests/fc-repos" element={<RestingHrTestPage />} />
           <Route path="/fractionne/tests/fc-nuit" element={<NightHrTestPage />} />
           <Route path="/surf" element={<SessionLibrary key="surf" family="surf" />} />

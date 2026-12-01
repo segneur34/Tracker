@@ -15,7 +15,9 @@ import { fitnessTestRunner } from '../hooks/useFitnessTest';
 import { useRunnerProfile } from '../hooks/useRunnerProfile';
 import type { RunnerProfile } from '../library/athleteProfile';
 import { lastRecordedOrFirst, saveFitnessTestSettings, useFitnessTestSettings, useVisibility } from '../hooks/useSportSettings';
-import { FITNESS_TESTS, FITNESS_TEST_LIMITS, resolveFitnessTestParams, type FitnessTestParams } from '../recording/fitnessTest';
+import {
+  FITNESS_TESTS, FITNESS_TEST_LIMITS, effortOf, resolveFitnessTestParams, type FitnessTestId, type FitnessTestParams,
+} from '../recording/fitnessTest';
 import { WORKOUT_LISTS, recordPath } from '../recording/workoutLists';
 import './TrainingPages.css';
 
@@ -53,25 +55,159 @@ function ZonesSource({ params, runner }: { params: FitnessTestParams; runner: Ru
   );
 }
 
-/**
- * Test de FC max (24/10), depuis Tests : le protocole (déroulé, bips,
- * ceinture, santé), son graphique annoté, ses réglages (durée et plafond de
- * l'échauffement ; sa bande vient des zones du cardio de Pratiquant, coupée au plafond), et « Lancer », qui ouvre Enregistrer
- * prêt (Entraînement › Tests › FC max, ceinture cochée). Le bouton rond démarre.
- */
-function FitnessTestPage() {
+/** Ce que partagent les pages des tests guidés : réglages, profil, activité de test, paramètres résolus, « Lancer ». */
+const useTestPage = (testId: FitnessTestId) => {
   const navigate = useNavigate();
-  const settings = useFitnessTestSettings('fc-max');
+  const settings = useFitnessTestSettings(testId);
   const { profile } = useRunnerProfile();
   const { activities, isShown } = useVisibility();
   const activity = useMemo(
     () => lastRecordedOrFirst(activitiesOfFamily(activities.filter(isShown), 'fractionne').filter((a) => isTestSport(a.base))),
     [activities, isShown]
   );
-  const params = useMemo(() => resolveFitnessTestParams(PROTOCOL, settings, fitnessTestRunner(profile, activity)), [settings, profile, activity]);
+  const params = useMemo(
+    () => resolveFitnessTestParams(FITNESS_TESTS[testId], settings, fitnessTestRunner(profile, activity)), [testId, settings, profile, activity]
+  );
   const launch = () => {
-    if (activity) navigate(recordPath(activity.id, 'fc-max'));
+    if (activity) navigate(recordPath(activity.id, testId));
   };
+  return { profile, activity, params, launch };
+};
+
+/** Avertissement sans activité de test visible. */
+const NoTestActivity = () => (
+  <div className="ui-alert ui-alert--warning">
+    Aucune activité de test visible : ajoutez-en une, ou ré-affichez « Tests », dans <Link to="/parametres">Réglages</Link>.
+  </div>
+);
+
+/** Durée et plafond de l'échauffement, communs aux tests. */
+function WarmupSettings({ testId, params }: { testId: FitnessTestId; params: FitnessTestParams }) {
+  return (
+    <>
+      <label className="fit-settings__row">
+        <span>Échauffement</span>
+        <select className="ui-field ui-field--s" value={params.warmupS}
+          onChange={(e) => saveFitnessTestSettings(testId, { warmupS: Number(e.target.value) })}>
+          {WARMUP_CHOICES_S.map((s) => <option key={s} value={s}>{s / 60} min</option>)}
+        </select>
+      </label>
+      <label className="fit-settings__row">
+        <span>Plafond d'échauffement</span>
+        <select className="ui-field ui-field--s" value={params.warmupCeilingBpm}
+          onChange={(e) => saveFitnessTestSettings(testId, { warmupCeilingBpm: Number(e.target.value) })}>
+          {CEILING_CHOICES_BPM.map((v) => <option key={v} value={v}>{v} bpm</option>)}
+        </select>
+      </label>
+    </>
+  );
+}
+
+/** Mise en garde de santé, commune aux tests à fond. */
+const HealthWarning = () => (
+  <div className="ui-alert ui-alert--danger">
+    Effort maximal : à ne faire qu'en bonne santé, reposé, sans contre-indication médicale. Arrêtez-vous au moindre malaise :
+    douleur dans la poitrine, vertige, essoufflement anormal.
+  </div>
+);
+
+/** « Lancer », vers Enregistrer prêt. */
+const LaunchRow = ({ disabled, onLaunch }: { disabled: boolean; onLaunch: () => void }) => (
+  <div className="train-actions">
+    <Button variant="primary" disabled={disabled} onClick={onLaunch}>
+      <IconPlay size={18} />
+      Lancer
+    </Button>
+    <span className="ui-hint">Ouvre Enregistrer, prêt ; le bouton rond démarre.</span>
+  </div>
+);
+
+/**
+ * Test de VO2max (263b), depuis Tests : le protocole (déroulé, bips, terrain,
+ * santé), ses réglages (durée de l'effort, 6 ou 12 min ; durée et plafond de
+ * l'échauffement), et « Lancer », qui ouvre Enregistrer prêt. Pas de graphique :
+ * le déroulé tient en deux phases.
+ */
+function Vo2maxTestPage() {
+  const protocol = FITNESS_TESTS.vo2max;
+  const { profile, activity, params, launch } = useTestPage('vo2max');
+  const effortS = params.effortS ?? protocol.effortChoicesS[0];
+  const effortMin = Math.round(effortS / 60);
+  const { from, to } = protocol.warmupZones;
+  const choices = protocol.effortChoicesS.map((s) => `${Math.round(s / 60)} min (${effortOf(protocol, s).name})`).join(' ou ');
+
+  return (
+    <div className="ui-page train-page train-page--help">
+      <PageHeader title="VO2 max" back={{ to: WORKOUT_LISTS.fractionne.listPath, label: WORKOUT_LISTS.fractionne.title }}
+        subtitle="Test guidé par bips : un échauffement, puis un effort à fond de durée fixe ; la distance parcourue donne la VO2 max." />
+
+      {!activity && <NoTestActivity />}
+
+      <div className="ui-alert ui-alert--warning">
+        Sur une piste ou une route plate, sans arrêt : la distance est ramenée au plat d'après la pente, mais un terrain vallonné rend le
+        résultat moins sûr. Ceinture cardio facultative : avec elle, l'échauffement est guidé sur la FC et la FC de l'effort est mesurée.
+      </div>
+
+      <Card heading={<>Déroulé<HelpToggle helpKey="test:deroule" label="Déroulé" size="s" /></>}>
+        <HelpText helpKey="test:deroule" note>
+          Résultat dans l'analyse de la session : la distance de l'effort, ramenée au plat, et la VO2 max qu'elle donne ; 6 min :
+          VO2 max = 3,5 × VMA en km/h (Léger) ; 12 min : (distance − 504,9) ÷ 44,73 (Cooper). Au-delà de {protocol.hillyClimbMPerKm} m de D+
+          par km d'effort, le terrain est dit vallonné. Fait depuis moins de 4 mois, le test prime sur les autres estimations de la VO2 max
+          (Profil, Statistiques).
+        </HelpText>
+        <ol className="fit-steps">
+          <li><strong>Échauffement, {Math.round(params.warmupS / 60)} min</strong>, la FC en zones {from} à {to} du cardio : de {params.warmupLowBpm} à
+            {' '}{params.warmupHighBpm} bpm (plafond {params.warmupCeilingBpm} bpm), guidé par les bips avec la ceinture. « Partir maintenant »
+            avance le départ de l'effort.</li>
+          <li><strong>Effort, {choices}</strong> : courez la plus grande distance possible, à allure régulière, à fond jusqu'au bout.
+            Une pause arrête le chrono de l'effort.</li>
+          <li><strong>Fin</strong> : le test s'arrête au bout de l'effort ; marchez pour récupérer, puis arrêtez l'enregistrement. Un effort
+            interrompu ne donne pas de VO2 max.</li>
+        </ol>
+      </Card>
+
+      <Card heading="Les bips">
+        <ul className="fit-beeps">
+          <li><span className="fit-beeps__sound">1 court</span>début de l'échauffement</li>
+          <li><span className="fit-beeps__sound">1, 2 ou 3 courts</span>échauffement, avec la ceinture : bien, trop vite, accélère</li>
+          <li><span className="fit-beeps__sound">1 long</span>départ de l'effort</li>
+          <li><span className="fit-beeps__sound">1 court</span>chaque minute d'effort</li>
+          <li><span className="fit-beeps__sound">court, long, long double</span>fin de l'effort, fin du test</li>
+        </ul>
+      </Card>
+
+      <Card heading="Réglages">
+        <div className="fit-settings">
+          <label className="fit-settings__row">
+            <span>Durée de l'effort</span>
+            <select className="ui-field ui-field--s" value={effortS}
+              onChange={(e) => saveFitnessTestSettings('vo2max', { effortS: Number(e.target.value) })}>
+              {protocol.effortChoicesS.map((s) => <option key={s} value={s}>{Math.round(s / 60)} min, {effortOf(protocol, s).name}</option>)}
+            </select>
+          </label>
+          <WarmupSettings testId="vo2max" params={params} />
+          <p className="ui-hint">
+            Effort de {effortMin} min, choisi aussi sur la carte du test dans Enregistrer. Échauffement en zones {from} à {to}, sans passer le
+            plafond : {params.warmupLowBpm} à {params.warmupHighBpm} bpm.
+            {' '}<ZonesSource params={params} runner={profile} />
+          </p>
+        </div>
+      </Card>
+
+      <HealthWarning />
+      <LaunchRow disabled={!activity} onLaunch={launch} />
+    </div>
+  );
+}
+
+/**
+ * Test de FC max (24/10), depuis Tests : le protocole (déroulé, bips,
+ * ceinture, santé), son graphique annoté, ses réglages (durée et plafond de
+ * l'échauffement ; sa bande vient des zones du cardio de Pratiquant, coupée au plafond), et « Lancer », qui ouvre Enregistrer
+ * prêt (Entraînement › Tests › FC max, ceinture cochée). Le bouton rond démarre.
+ */
+function FcMaxTestPage() {
+  const { profile, activity, params, launch } = useTestPage('fc-max');
   const warmupMin = Math.round(params.warmupS / 60);
   const { from, to } = PROTOCOL.warmupZones;
 
@@ -80,11 +216,7 @@ function FitnessTestPage() {
       <PageHeader title="FC max" back={{ to: WORKOUT_LISTS.fractionne.listPath, label: WORKOUT_LISTS.fractionne.title }}
         subtitle="Test guidé par bips : un échauffement, une rampe de vitesse jusqu'à ne plus tenir, une récupération." />
 
-      {!activity && (
-        <div className="ui-alert ui-alert--warning">
-          Aucune activité de test visible : ajoutez-en une, ou ré-affichez « Tests », dans <Link to="/parametres">Réglages</Link>.
-        </div>
-      )}
+      {!activity && <NoTestActivity />}
 
       <div className="ui-alert ui-alert--warning">
         Ceinture cardio (ou autre capteur de FC) connectée avant de commencer : sans elle, ni guidage de l'échauffement, ni FC max.
@@ -129,20 +261,7 @@ function FitnessTestPage() {
 
       <Card heading="Réglages">
         <div className="fit-settings">
-          <label className="fit-settings__row">
-            <span>Échauffement</span>
-            <select className="ui-field ui-field--s" value={params.warmupS}
-              onChange={(e) => saveFitnessTestSettings('fc-max', { warmupS: Number(e.target.value) })}>
-              {WARMUP_CHOICES_S.map((s) => <option key={s} value={s}>{s / 60} min</option>)}
-            </select>
-          </label>
-          <label className="fit-settings__row">
-            <span>Plafond d'échauffement</span>
-            <select className="ui-field ui-field--s" value={params.warmupCeilingBpm}
-              onChange={(e) => saveFitnessTestSettings('fc-max', { warmupCeilingBpm: Number(e.target.value) })}>
-              {CEILING_CHOICES_BPM.map((v) => <option key={v} value={v}>{v} bpm</option>)}
-            </select>
-          </label>
+          <WarmupSettings testId="fc-max" params={params} />
           <p className="ui-hint">
             Échauffement en zones {from} à {to}, sans passer le plafond : {params.warmupLowBpm} à {params.warmupHighBpm} bpm.
             {' '}<ZonesSource params={params} runner={profile} />
@@ -150,20 +269,15 @@ function FitnessTestPage() {
         </div>
       </Card>
 
-      <div className="ui-alert ui-alert--danger">
-        Effort maximal : à ne faire qu'en bonne santé, reposé, sans contre-indication médicale. Arrêtez-vous au moindre malaise :
-        douleur dans la poitrine, vertige, essoufflement anormal.
-      </div>
-
-      <div className="train-actions">
-        <Button variant="primary" disabled={!activity} onClick={launch}>
-          <IconPlay size={18} />
-          Lancer
-        </Button>
-        <span className="ui-hint">Ouvre Enregistrer, prêt ; le bouton rond démarre.</span>
-      </div>
+      <HealthWarning />
+      <LaunchRow disabled={!activity} onLaunch={launch} />
     </div>
   );
+}
+
+/** Page du protocole d'un test guidé, par son identifiant (`/fractionne/tests/fc-max`, `/fractionne/tests/vo2max`). */
+function FitnessTestPage({ testId = 'fc-max' }: { testId?: FitnessTestId }) {
+  return testId === 'vo2max' ? <Vo2maxTestPage /> : <FcMaxTestPage />;
 }
 
 export default FitnessTestPage;

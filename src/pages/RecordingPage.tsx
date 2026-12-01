@@ -1031,10 +1031,10 @@ function RecordingScreen() {
       void beltWarmup.handOver(() => startRecording(startActivity, null, { heartRate }));
       return;
     }
-    // Test sans ceinture connectée (ni FC dans le fichier rejoué) : on demande, sans bloquer.
+    // Test de FC max sans ceinture connectée (ni FC dans le fichier rejoué) : on demande, sans bloquer. La VO2max (263b) s'en passe.
     const replayHasHr = sourceChoice === 'replay' && replay !== null && replay.fixes.some((f) => f.heartRateBpm !== undefined);
     const beltReady = native && sourceChoice === 'device' && measureHeartRate && beltLive.state === 'connected';
-    if (isTest && !beltReady && !replayHasHr && !window.confirm(
+    if (isTest && guidedTestId === 'fc-max' && !beltReady && !replayHasHr && !window.confirm(
       `Aucune ceinture cardio connectée. Le test ${FITNESS_TESTS[guidedTestId].label} guide l'échauffement sur la FC et en mesure le maximum : `
       + "sans elle, ni l'un ni l'autre. Démarrer quand même ?"
     )) return;

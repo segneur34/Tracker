@@ -8,10 +8,10 @@ import { ReferenceArea } from 'recharts';
 import type { ReactElement } from 'react';
 import { PHASE_FILL } from './chartStyle';
 
-/** Les trois phases d'un test, dans l'ordre. */
-export type TestChartPhase = 'echauffement' | 'rampe' | 'recuperation';
+/** Les phases d'un test, dans l'ordre : échauffement, rampe et récupération (FC max), ou échauffement et effort (VO2max). */
+export type TestChartPhase = 'echauffement' | 'rampe' | 'effort' | 'recuperation';
 
-const PHASE_LABEL: Record<TestChartPhase, string> = { echauffement: 'Échauffement', rampe: 'Rampe', recuperation: 'Récup.' };
+const PHASE_LABEL: Record<TestChartPhase, string> = { echauffement: 'Échauffement', rampe: 'Rampe', effort: 'Effort', recuperation: 'Récup.' };
 
 /** Nom d'une phase, tel qu'il s'écrit sur les graphes. */
 export const phaseLabel = (phase: TestChartPhase): string => PHASE_LABEL[phase];

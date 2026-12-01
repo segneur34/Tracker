@@ -3,7 +3,8 @@ import { statSession } from '../test/record.fixture';
 import { LEVEL_RULES } from './sportLevel';
 import { hillyRun } from '../test/track.fixture';
 import { summarizeSession } from './summary';
-import { bestOf, cyclingLevel, formeForAge, levelProfileOf, runningLevel, vo2maxEstimate } from './statsLevel';
+import { bestOf, cyclingLevel, formeForAge, levelProfileOf, runningLevel, vo2TestsOf, vo2maxEstimate } from './statsLevel';
+import { shortDate } from '../core/calendar';
 
 const at = (y: number, m: number, d: number) => new Date(y, m - 1, d, 12).getTime();
 
@@ -117,6 +118,25 @@ describe('vo2maxEstimate : test, puis FC et vitesse, puis effort ramené au plat
     expect(fromTest.text).toMatch(/^d'après le test du /);
     const stale = vo2maxEstimate([run], runner, NOW, undefined, [{ session: statSession(daysAgo(120)), vo2: 42 }])!;
     expect(stale.source).toBe('fc');
+  });
+
+  it('test de VO2max des fiches (263b) : le plus récent prime 120 jours, plus au 121e ; la preuve dit le test et l’effort', () => {
+    const run = statSession(daysAgo(3), { aerobic: steady(27), bests: { d5kmFlatS: 1500 } });
+    const half = { vo2: 52.5, name: 'demi-Cooper', distanceM: 1500, effortS: 360, hilly: false };
+    const test = statSession(daysAgo(119), { family: 'fractionne', vo2Test: half });
+    const older = statSession(daysAgo(200), { family: 'fractionne', vo2Test: { ...half, vo2: 60 } });
+    const interrupted = statSession(daysAgo(1), { family: 'fractionne' });
+    const sessions = [run, test, older, interrupted];
+    expect(vo2TestsOf(sessions).map((t) => t.vo2)).toEqual([52.5, 60]);
+    const estimate = vo2maxEstimate(sessions, runner, NOW, undefined, vo2TestsOf(sessions))!;
+    expect(estimate).toMatchObject({ vo2: 52.5, source: 'test', session: test });
+    expect(estimate.text).toBe(`d'après le test demi-Cooper du ${shortDate(test.startMs)}, 1500 m en 6 min`);
+    const day121 = statSession(daysAgo(120), { family: 'fractionne', vo2Test: half });
+    expect(vo2maxEstimate([run, day121], runner, NOW, undefined, vo2TestsOf([run, day121]))!.source).toBe('fc');
+    const hilly = statSession(daysAgo(5), { family: 'fractionne', vo2Test: { ...half, name: 'Cooper', distanceM: 2400, effortS: 720, hilly: true } });
+    expect(vo2maxEstimate([hilly], runner, NOW, undefined, vo2TestsOf([hilly]))!.text)
+      .toBe(`d'après le test Cooper du ${shortDate(hilly.startMs)}, 2400 m en 12 min (terrain vallonné, résultat moins sûr)`);
+    expect(formeForAge([run, test], runner, NOW, undefined, undefined, undefined, vo2TestsOf([run, test]))[0].text).toMatch(/^VO2max estimée 53 d'après le test demi-Cooper/);
   });
 
   it('FC et vitesse : la médiane des 3 meilleures sorties des 90 derniers jours, la séance du milieu', () => {

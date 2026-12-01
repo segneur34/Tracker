@@ -1761,6 +1761,40 @@ describe('guidages rejoués en silence', () => {
     expect(parseJournal(journal.text!).test?.startMs).toBe(T0);
   });
 
+  it('test de VO2max (263b) : effort parti avant l\'heure, repris après coupure à la même minute, sans bip rejoué', async () => {
+    const test = baseActivity('run-test');
+    const guide = await import('./useFitnessTest');
+    guide.startFitnessTestGuide();
+    guide.armFitnessTest('vo2max');
+    const live = fakeSource();
+    await recorder.startRecording(test, live);
+    run(live.emit, 0, 30, 1);
+    await settle();
+    guide.startFitnessEffortNow();
+    run(live.emit, 31, 100, 1);
+    await settle();
+    const before = guide.getFitnessTestView();
+    expect(before.phase).toBe('effort');
+    expect(before.step).toBe(2);
+    expect(before.stepOf).toBe(6);
+    expect(before.remainingS).toBe(360 - 70);
+    const played = sounds.patterns;
+
+    services.gps = true;
+    const fresh = await reload();
+    const freshGuide = await import('./useFitnessTest');
+    freshGuide.startFitnessTestGuide();
+    await fresh.recoverInterruptedRecording();
+    const after = freshGuide.getFitnessTestView();
+    expect(after.active).toBe(true);
+    expect(after.params?.protocol.id).toBe('vo2max');
+    expect(after.phase).toBe('effort');
+    expect(after.step).toBe(2);
+    expect(after.remainingS).toBe(before.remainingS);
+    expect(sounds.patterns).toBe(played);
+    expect(fresh.getRecordedTest()?.effortStartMs).toBe(T0 + 30_000);
+  });
+
   it('test de FC max, GPS qui se cale au départ (lot 232) : le test part du premier point gardé, en direct comme rejoué', async () => {
     const test = baseActivity('run-test');
     const guide = await import('./useFitnessTest');
