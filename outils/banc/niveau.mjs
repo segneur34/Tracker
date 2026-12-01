@@ -86,7 +86,7 @@ const MEASURE = `(() => {
     hauteur: Math.round(line?.getBoundingClientRect().height ?? -1),
     ouvert: toggle?.getAttribute('aria-expanded'),
     longueur: Number(c?.dataset.longueur), niveau: c?.dataset.niveau,
-    premier: document.querySelector('.profile-level') === document.querySelector('.profile-head')?.nextElementSibling,
+    premier: document.querySelector('.profile-level') === document.querySelector('.welcome-banner')?.nextElementSibling,
     avantPeriode: Boolean(line && document.querySelector('.profile-periods') && (line.compareDocumentPosition(document.querySelector('.profile-periods')) & Node.DOCUMENT_POSITION_FOLLOWING)),
     parts: [...(line?.querySelectorAll('.profile-level__part') ?? [])].map((p) => [
       p.querySelector('.profile-level__part-name')?.textContent, p.querySelector('.profile-level__part-points')?.textContent,

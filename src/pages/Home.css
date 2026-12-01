@@ -1,44 +1,9 @@
-/* Accueil : en-tête photo, cartes des familles à photo fondue, boutons de planification, fond de courbes de niveau. */
+/* Accueil : cartes des familles à photo fondue, boutons de planification, fond de courbes de niveau. */
 
 /* Colonne plus étroite que les autres pages sur ordinateur (la maquette est au format téléphone). */
 .ui-page.home {
   max-width: 560px;
   overflow: hidden;
-}
-
-/* En-tête : la photo déborde des marges de la page, en haut et sur les côtés. */
-.home-header {
-  /* Plus haute que la photo (1079 × 432), recadrée sur les côtés. */
-  aspect-ratio: 1079 / 580;
-  padding: var(--space-3) var(--space-4) var(--space-4);
-  text-shadow: 0 1px 6px rgb(0 0 0 / 0.45);
-}
-
-.home-logo {
-  margin: 0;
-  font-family: var(--font-logo);
-  font-size: var(--logo-size);
-  font-weight: 400;
-  letter-spacing: 0.01em;
-  line-height: 1.1;
-  text-transform: uppercase;
-}
-
-.home-version {
-  margin-left: var(--space-2);
-  font-family: var(--font);
-  font-size: var(--text-s);
-  font-weight: 500;
-  letter-spacing: 0;
-  text-transform: none;
-  opacity: 0.85;
-}
-
-.home-welcome {
-  margin: 0;
-  font-family: var(--font-title);
-  font-size: var(--text-l);
-  font-weight: 700;
 }
 
 .home-families {
@@ -151,11 +116,6 @@
     grid-column: 1 / -1;
   }
 
-  .home-header {
-    aspect-ratio: auto;
-    height: clamp(72px, 22vh, 110px);
-  }
-
   .home-families {
     display: contents;
   }
@@ -169,17 +129,7 @@
   }
 }
 
-/* Économe : pas de photo, ni en tête ni sur les cartes de famille ; l'en-tête se réduit au logo et à l'accueil. */
-:root[data-eco] .home-header {
-  aspect-ratio: auto;
-  height: auto;
-  gap: var(--space-3);
-  /* La photo est posée en ligne (`Home.tsx`) : seul `!important` passe devant. */
-  background-image: none !important;
-  color: var(--ink);
-  text-shadow: none;
-}
-
+/* Économe : pas de photo sur les cartes de famille. */
 :root[data-eco] .home-family {
   padding-right: var(--space-4);
 }

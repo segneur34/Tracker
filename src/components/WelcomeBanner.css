@@ -1,0 +1,82 @@
+/* Bande d'en-tête du Profil (`WelcomeBanner.tsx`) : la photo déborde des marges de la page (`.ui-photo-banner`) ;
+   texte blanc ombré pour rester lisible sur l'image. */
+
+.welcome-banner {
+  /* Plus haute que la photo (1079 × 432), recadrée sur les côtés ; plafonnée sur un grand écran. */
+  aspect-ratio: 1079 / 580;
+  max-height: 300px;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  background-image: url('../assets/accueil/entete-accueil.webp');
+  text-shadow: 0 1px 6px rgb(0 0 0 / 0.45);
+}
+
+.welcome-logo {
+  margin: 0;
+  font-family: var(--font-logo);
+  font-size: var(--logo-size);
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  line-height: 1.1;
+  text-transform: uppercase;
+}
+
+.welcome-version {
+  margin-left: var(--space-2);
+  font-family: var(--font);
+  font-size: var(--text-s);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  opacity: 0.85;
+}
+
+.welcome-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.welcome-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-title);
+  font-size: var(--text-l);
+  font-weight: 700;
+}
+
+/* Le carré de la racine se lit sur l'image : même couleur que le texte de la bande. */
+.welcome-banner .profile-root-slot,
+.welcome-banner .profile-root-slot__count small {
+  color: inherit;
+}
+
+/* Téléphone tourné : bande basse, logo et salut sur une ligne ; la photo ronde et la racine rapetissent. */
+@media (orientation: landscape) and (max-height: 499.98px) and (pointer: coarse) {
+  .welcome-banner {
+    aspect-ratio: auto;
+    height: clamp(88px, 26vh, 110px);
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+  }
+
+  .welcome-banner .profile-head__avatar,
+  .welcome-banner .profile-root-slot {
+    width: 64px;
+    height: 64px;
+  }
+}
+
+/* Économe : pas de photo ; la bande se réduit au logo et au salut. */
+:root[data-eco] .welcome-banner {
+  aspect-ratio: auto;
+  max-height: none;
+  height: auto;
+  gap: var(--space-3);
+  background-image: none;
+  color: var(--ink);
+  text-shadow: none;
+}

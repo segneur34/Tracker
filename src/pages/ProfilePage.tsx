@@ -8,6 +8,7 @@ import PageBackdrop from '../components/PageBackdrop';
 import { AvatarPicker, ProfileAvatar } from '../components/ProfileAvatar';
 import ProfileRoot, { RootSlot } from '../components/ProfileRoot';
 import SportLevelLine from '../components/SportLevelLine';
+import WelcomeBanner from '../components/WelcomeBanner';
 import { IconChevronRight } from '../components/icons';
 import SegmentedControl from '../components/ui/SegmentedControl';
 import { activityFamily, type Activity } from '../core/activities';
@@ -35,9 +36,10 @@ import './ProfilePage.css';
 
 /**
  * Profil : une période en un coup d'œil (`library/profile.ts`), sur la
- * maquette du 22/10 et un fond de courbes de niveau. En tête, la photo ronde
+ * maquette du 22/10 et un fond de courbes de niveau. En tête, une bande
+ * (`WelcomeBanner`, lot 277) : image d'en-tête, logo et version, la photo ronde
  * (un dessin d'activité ou une image importée, choisis en la touchant ; sans
- * choix, le dessin du sport préféré de toutes les sessions) et le pseudo. Puis
+ * choix, le dessin du sport préféré de toutes les sessions) et « Bienvenue » au pseudo. Puis
  * la ligne « Niveau » (note de niveau sportif, lot 230, hors période), puis
  * la période, qui règle toute la page : semaine, 30 jours, 6 mois, année (les
  * bornes du graphe d'activités et des statistiques) ou depuis le début ; choix
@@ -110,7 +112,7 @@ function ProfilePage() {
   const memoryNeedsAction = status === 'unavailable' || status === 'needs-permission' || error !== null;
   const backdrop = useFavoriteBackdrop();
   const { activities } = useVisibility();
-  /** Le nom ou pseudo de Réglages en titre, « Profil » sans lui. */
+  /** Le nom ou pseudo de Réglages, au salut de la bande. */
   const { profile, setAvatar } = useRunnerProfile();
   const name = runnerName(profile);
   const avatar = runnerAvatar(profile);
@@ -196,15 +198,15 @@ function ProfilePage() {
   return (
     <div className="ui-page ui-page--backdrop profile">
       <PageBackdrop variant={backdrop} />
-      <header className="profile-head">
-        <button type="button" className="profile-head__avatar" aria-label="Changer la photo de profil" aria-expanded={picking}
-          onClick={() => setPicking(!picking)}>
-          <ProfileAvatar avatar={avatar}
-            fallback={overallFavorite ? { icon: activityIcon(overallFavorite), color: shown(overallFavorite.color) } : null} />
-        </button>
-        <h1 className="profile-head__title">{name ?? 'Profil'}</h1>
-        <RootSlot growth={root.growth} open={rootOpen} onToggle={() => setRootOpen(!rootOpen)} />
-      </header>
+      <WelcomeBanner name={name}
+        before={(
+          <button type="button" className="profile-head__avatar" aria-label="Changer la photo de profil" aria-expanded={picking}
+            onClick={() => setPicking(!picking)}>
+            <ProfileAvatar avatar={avatar}
+              fallback={overallFavorite ? { icon: activityIcon(overallFavorite), color: shown(overallFavorite.color) } : null} />
+          </button>
+        )}
+        after={<RootSlot growth={root.growth} open={rootOpen} onToggle={() => setRootOpen(!rootOpen)} />} />
       {picking && <AvatarPicker avatar={avatar} onPick={setAvatar} onClose={() => setPicking(false)} />}
 
       <SportLevelLine level={level} loading={status === 'opening'} />

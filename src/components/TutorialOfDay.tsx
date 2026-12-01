@@ -16,12 +16,12 @@ let decidedThisLaunch: 'blocked' | 'free' | null = null;
 /**
  * Carte « Aujourd'hui : … » de l'accueil (lot 147) : la leçon du jour d'ouverture,
  * son accroche, « Lire » qui ouvre la leçon, et une croix qui la ferme pour la
- * journée ; rien une fois la leçon lue, ou au-delà du programme. Le jour est
+ * journée, et « Ne plus proposer » qui coupe la carte (Réglages › Tutoriels la rallume) ; rien une fois la leçon lue, ou au-delà du programme. Le jour est
  * compté à chaque passage sur l'accueil (une fois par jour). `gate` : la garde
  * de l'accueil (`tutorialCardGate`), qui la fait passer après les autres cartes.
  */
 function TutorialOfDay({ gate }: { gate: 'wait' | 'blocked' | 'free' }) {
-  const { state, hiddenFamilies, open, dismiss } = useTutorials();
+  const { state, hiddenFamilies, open, dismiss, setCardOff } = useTutorials();
   const [today] = useState(() => dayKey(new Date()));
   useEffect(() => {
     open(today);
@@ -46,7 +46,10 @@ function TutorialOfDay({ gate }: { gate: 'wait' | 'blocked' | 'free' }) {
         </button>
       </div>
       <p className="tutorial-card__hook">{lesson.hook}</p>
-      <Link to={`/tutoriels/${lesson.id}`} className="ui-btn ui-btn--primary ui-btn--s tutorial-card__read">Lire</Link>
+      <div className="tutorial-card__actions">
+        <Link to={`/tutoriels/${lesson.id}`} className="ui-btn ui-btn--primary ui-btn--s tutorial-card__read">Lire</Link>
+        <button type="button" className="tutorial-card__off" onClick={() => setCardOff(true)}>Ne plus proposer</button>
+      </div>
     </Card>
   );
 }

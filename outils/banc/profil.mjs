@@ -130,7 +130,7 @@ check('le logo ouvre la page, à la racine', (await search()) === '/', await sea
 check('barre du haut : aucun lien allumé au Profil', !(await evaluate(`[...document.querySelectorAll('.shell-toplink')].some((a) => a.classList.contains('active'))`)));
 
 // 2. L'année en cours.
-check('titre', (await text('.profile-head__title')) === 'Profil', await text('.profile-head__title'));
+check('titre : la bande de bienvenue (lot 277)', (await text('.welcome-title')) === 'Bienvenue', await text('.welcome-title'));
 check('périodes en tête, « Année » au départ', (await evaluate(`[...document.querySelectorAll('.profile-periods [role=radio]')].map((b) => b.textContent.replace(/\\u00a0/g, ' ').trim()).join(' | ')`))
   === 'Semaine | 30 jours | 6 mois | Année | Depuis le début' && (await pressed()) === 'Année', await pressed());
 check("plus de flèches d'année", (await evaluate(`!!document.querySelector('.profile-year')`)) === false);
@@ -146,7 +146,7 @@ const gainM = parseFr(gain);
 check('D+ de l\'année : la côte', gain?.endsWith('m') && gainM > 150 && gainM < 230, gain);
 check('nombre de sessions (graphe)', (await chartCount()) === '4 sessions', await chartCount());
 const ordre = await evaluate(`[...document.querySelectorAll('.profile > *')].map((el) => (el.getAttribute('class') ?? '').split(' ')[0] || el.tagName).join(' > ')`);
-check('ordre : fond, en-tête, niveau, période, chiffres, répartition, graphe', /^page-backdrop > profile-head > profile-level > ui-segmented.*profile-figures.*profile-split.*actchart/.test(ordre ?? ''), ordre);
+check('ordre : fond, en-tête, niveau, période, chiffres, répartition, graphe', /^page-backdrop > ui-photo-banner > profile-level > ui-segmented.*profile-figures.*profile-split.*actchart/.test(ordre ?? ''), ordre);
 check('Profil : fond de la famille du sport préféré', (await backdrop()) === 'page-backdrop page-backdrop--course', await backdrop());
 check('détail par activité replié au départ', (await evaluate(`document.querySelector('.profile-fold')?.getAttribute('aria-expanded')`)) === 'false'
   && (await legend()).length === 0);

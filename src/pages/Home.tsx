@@ -1,6 +1,5 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
-import headerPhoto from '../assets/accueil/entete-accueil.webp';
 import vignetteAPied from '../assets/accueil/vignette-a-pied.webp';
 import vignetteFractionne from '../assets/accueil/vignette-fractionne.webp';
 import vignetteSurf from '../assets/accueil/vignette-surf.webp';
@@ -16,8 +15,6 @@ import { FAMILY_ACCENT, FAMILY_LABEL } from '../core/activities';
 import type { SportFamily } from '../core/sportProfiles';
 import { libraryPath } from '../core/parentPage';
 import { useRouteLibrary } from '../hooks/useRouteLibrary';
-import { runnerName } from '../library/athleteProfile';
-import { useRunnerProfile } from '../hooks/useRunnerProfile';
 import { useFavoriteBackdrop } from '../hooks/useFavoriteBackdrop';
 import { useLibraryFields } from '../hooks/useSessionLibrary';
 import { useVisibility } from '../hooks/useSportSettings';
@@ -26,8 +23,8 @@ import { tutorialCardGate } from '../tutorials/tutorials';
 import './Home.css';
 
 /**
- * Accueil, sur la maquette du 22/10 : en-tête photo avec le logo, la version
- * et le salut au pseudo ; une carte par famille visible, ses activités visibles
+ * Accueil, sur la maquette du 22/10 : sans bandeau (logo, version et salut sont
+ * en tête du Profil, lot 277) ; une carte par famille visible, ses activités visibles
  * en sous-titre et sa photo fondue dans sa couleur (après les cartes de la
  * mémoire, des autorisations, le pop-up du profil et la leçon du jour des
  * tutoriels, chacune s'il y a lieu) ; puis créer un parcours et
@@ -50,8 +47,6 @@ function Home() {
   const backdrop = useFavoriteBackdrop();
   const { routes: allRoutes, loaded: routesLoaded } = useRouteLibrary();
   const { activities, families, isShown, shownActivities } = useVisibility();
-  const { profile } = useRunnerProfile();
-  const name = runnerName(profile);
   const routes = useMemo(() => shownRoutes(allRoutes, activities, isShown), [allRoutes, activities, isShown]);
   // Premier lancement sur le téléphone, ou dossier devenu inaccessible : la mémoire d'abord. Une erreur
   // (écriture refusée, réglages du dossier illisibles) se voit aussi dès l'accueil.
@@ -65,11 +60,6 @@ function Home() {
   return (
     <div className="ui-page ui-page--backdrop home">
       <PageBackdrop variant={backdrop} />
-      <header className="ui-photo-banner home-header" style={{ backgroundImage: `url(${headerPhoto})` }}>
-        <h1 className="home-logo">Tracker<span className="home-version">v{__APP_VERSION__}</span></h1>
-        <p className="home-welcome">{name ? `Bienvenue ${name}` : 'Bienvenue'}</p>
-      </header>
-
       {memoryNeedsAction && <MemoryStatus />}
       {/* Le dossier de la mémoire d'abord, puis les autorisations (téléphone seulement, s'il en manque), puis le profil,
           s'il manque un champ, une fois par lancement (Profil et accueil confondus) ; jamais par-dessus ces deux cartes. */}

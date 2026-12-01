@@ -17,9 +17,11 @@ export interface TutorialState {
   read: string[];
   /** Jour où la carte du jour a été fermée, `null` sinon. */
   dismissed: string | null;
+  /** Leçon du jour coupée dans Réglages › Tutoriels : plus de carte sur la page Sport (la liste reste lisible). */
+  cardOff: boolean;
 }
 
-export const EMPTY_TUTORIAL_STATE: TutorialState = { days: [], read: [], dismissed: null };
+export const EMPTY_TUTORIAL_STATE: TutorialState = { days: [], read: [], dismissed: null, cardOff: false };
 
 /** Jours gardés au plus : bien au-delà du programme, sans grossir sans fin. */
 export const TUTORIAL_DAYS_MAX = 400;
@@ -40,6 +42,7 @@ export const readTutorialState = (raw: unknown): TutorialState => {
     days,
     read: [...new Set(strings(r.read))],
     dismissed: typeof r.dismissed === 'string' && DAY_RE.test(r.dismissed) ? r.dismissed : null,
+    cardOff: r.cardOff === true,
   };
 };
 
@@ -50,6 +53,15 @@ export const markOpened = (state: TutorialState, today: string): TutorialState =
 /** La carte du jour fermée d'un toucher : elle ne revient pas de la journée. */
 export const dismissToday = (state: TutorialState, today: string): TutorialState =>
   state.dismissed === today ? state : { ...state, dismissed: today };
+
+/**
+ * La leçon du jour coupée ou rallumée. Rallumée, la carte ne paraît pas le jour même (la journée compte comme
+ * fermée) : elle revient au prochain jour d'ouverture.
+ */
+export const setCardOff = (state: TutorialState, off: boolean, today: string): TutorialState => {
+  if (state.cardOff === off) return state;
+  return { ...state, cardOff: off, dismissed: off ? state.dismissed : today };
+};
 
 /** Une leçon ouverte : elle est lue. */
 export const markRead = (state: TutorialState, id: string): TutorialState =>
@@ -73,12 +85,12 @@ export const dayIndexOf = (state: TutorialState, today: string): number => {
 
 /**
  * Leçon de la carte du jour, `null` s'il n'y en a pas : au-delà du programme,
- * carte fermée aujourd'hui, ou leçon déjà lue (depuis la carte ou la liste).
+ * carte coupée dans Réglages, fermée aujourd'hui, ou leçon déjà lue (depuis la carte ou la liste).
  */
 export const todayLesson = (
   state: TutorialState, today: string, hiddenFamilies: readonly SportFamily[], lessons: readonly Lesson[] = LESSONS,
 ): Lesson | null => {
-  if (state.dismissed === today) return null;
+  if (state.cardOff || state.dismissed === today) return null;
   const lesson = lessonOfDay(dayIndexOf(state, today), hiddenFamilies, lessons);
   return lesson && !state.read.includes(lesson.id) ? lesson : null;
 };

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LESSONS, type Lesson } from './lessons';
 import {
   EMPTY_TUTORIAL_STATE, TUTORIAL_DAYS_MAX, dayIndexOf, dayKey, dismissToday, lessonOfDay, markOpened, markRead,
-  readTutorialState, shownLessons, todayLesson, tutorialCardGate,
+  readTutorialState, setCardOff, shownLessons, todayLesson, tutorialCardGate,
 } from './tutorials';
 
 const lesson = (id: string, families?: Lesson['families']): Lesson => ({ id, title: id, hook: id, families, icon: 'analyse', target: '/', body: [id] });
@@ -84,7 +84,7 @@ describe('état des tutoriels', () => {
   it(`relecture contrôlée, jours plafonnés à ${TUTORIAL_DAYS_MAX}`, () => {
     expect(readTutorialState(null)).toEqual(EMPTY_TUTORIAL_STATE);
     expect(readTutorialState({ days: ['2026-11-05', 'x', 3, '2026-11-05'], read: ['a', 1], dismissed: 'hier' }))
-      .toEqual({ days: ['2026-11-05'], read: ['a'], dismissed: null });
+      .toEqual({ days: ['2026-11-05'], read: ['a'], dismissed: null, cardOff: false });
     const many = Array.from({ length: TUTORIAL_DAYS_MAX + 20 }, (_, k) => dayKey(new Date(2025, 0, 1 + k)));
     const read = readTutorialState({ days: many, read: [], dismissed: '2026-11-05' });
     expect(read.days).toHaveLength(TUTORIAL_DAYS_MAX);
@@ -93,6 +93,20 @@ describe('état des tutoriels', () => {
     state = markOpened(state, '2030-01-01');
     expect(state.days).toHaveLength(TUTORIAL_DAYS_MAX);
     expect(state.days.at(-1)).toBe('2030-01-01');
+  });
+
+  it('leçon du jour coupée : plus de carte ; rallumée, elle revient le jour suivant', () => {
+    const day1 = markOpened(EMPTY_TUTORIAL_STATE, '2026-11-05');
+    expect(todayLesson(day1, '2026-11-05', [])).not.toBeNull();
+    const off = setCardOff(day1, true, '2026-11-05');
+    expect(off.cardOff).toBe(true);
+    expect(todayLesson(off, '2026-11-05', [])).toBeNull();
+    expect(setCardOff(off, true, '2026-11-05')).toBe(off);
+    const on = setCardOff(off, false, '2026-11-05');
+    expect(todayLesson(on, '2026-11-05', [])).toBeNull();
+    expect(todayLesson(markOpened(on, '2026-11-06'), '2026-11-06', [])).not.toBeNull();
+    expect(readTutorialState({ cardOff: true }).cardOff).toBe(true);
+    expect(readTutorialState({ cardOff: 'oui' }).cardOff).toBe(false);
   });
 
   it('jour local, sur deux chiffres', () => {

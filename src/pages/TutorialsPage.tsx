@@ -10,17 +10,22 @@ import '../components/Tutorials.css';
 /**
  * Tous les tutoriels (`/tutoriels`, lot 147) : les leçons dans l'ordre du
  * programme, celles des familles cachées retirées, une coche sur celles lues ;
- * ouverte depuis Réglages › Tutoriels, où le retour ramène.
+ * ouverte depuis Réglages › Tutoriels, où le retour ramène. Un interrupteur en tête coupe
+ * la leçon du jour de la page Sport (lot 278) ; la liste reste lisible.
  */
 function TutorialsPage() {
   const backdrop = useFavoriteBackdrop();
-  const { state, lessons } = useTutorials();
+  const { state, lessons, setCardOff } = useTutorials();
   const readCount = lessons.filter((l) => state.read.includes(l.id)).length;
   return (
     <div className="ui-page ui-page--backdrop">
       <PageBackdrop variant={backdrop} />
       <PageHeader title="Tutoriels" back={{ to: '/parametres', label: 'Réglages' }}
         subtitle={`${readCount} ${readCount >= 2 ? 'lues' : 'lue'} sur ${lessons.length}`} />
+      <label className="tutorial-switch">
+        <input type="checkbox" checked={!state.cardOff} onChange={(e) => setCardOff(!e.target.checked)} />
+        <span>Leçon du jour sur la page Sport</span>
+      </label>
       <ol className="tutorial-list" aria-label="Leçons">
         {lessons.map((lesson) => {
           const read = state.read.includes(lesson.id);

@@ -4,7 +4,7 @@ import { SPORT_FAMILIES, type SportFamily } from '../core/sportProfiles';
 import { favoriteFamily } from '../library/profile';
 import type { Lesson } from '../tutorials/lessons';
 import {
-  EMPTY_TUTORIAL_STATE, dismissToday, markOpened, markRead, readTutorialState, shownLessons, type TutorialState,
+  EMPTY_TUTORIAL_STATE, dayKey, dismissToday, markOpened, markRead, readTutorialState, setCardOff, shownLessons, type TutorialState,
 } from '../tutorials/tutorials';
 import { readStoredRecord, useStoredRecord } from './useStoredRecord';
 import { useVisibility } from './useSportSettings';
@@ -36,6 +36,7 @@ export function useTutorials() {
     open: useCallback((today: string) => change((s) => markOpened(s, today)), [change]),
     dismiss: useCallback((today: string) => change((s) => dismissToday(s, today)), [change]),
     read: useCallback((id: string) => change((s) => markRead(s, id)), [change]),
+    setCardOff: useCallback((off: boolean) => change((s) => setCardOff(s, off, dayKey(new Date()))), [change]),
   };
 }
 
