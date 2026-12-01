@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
-import type { Activity } from '../core/activities';
-import { ELEVATION_PRESETS } from '../core/sportProfiles';
+import { Link, useNavigate } from 'react-router-dom';
+import { activityFamily, type Activity } from '../core/activities';
+import { ELEVATION_PRESETS, usesMarkCourse } from '../core/sportProfiles';
 import { formatDistance, formatDuration } from '../core/units';
 import { useGoOnRoute } from '../hooks/useGoOnRoute';
 import type { SavedRoute } from '../hooks/useRouteLibrary';
@@ -11,6 +11,7 @@ import { useThemedShade } from '../hooks/useTheme';
 import { routeDisplayName } from '../library/routeName';
 import { routeActivity, routeDistanceM, routeDurationS } from '../planning/routeList';
 import ActivityIcon from './ActivityIcon';
+import RoutePreviewMap from './RoutePreviewMap';
 import Button from './ui/Button';
 import './RouteList.css';
 
@@ -24,6 +25,11 @@ import './RouteList.css';
  * « Partir » le suit et ouvre la page Enregistrer, son activité proposée : il
  * reste à toucher « Démarrer ». Grisé pendant un enregistrement, où la trace
  * suivie ne se change pas.
+ *
+ * Avec `previews` (page Itinéraires, vues « Planifiées », lot 270), chaque
+ * ligne porte à droite la vignette de son tracé (`RoutePreviewMap`), à la
+ * place et à la taille de celle d'une session ; « Partir » et les actions
+ * passent alors sous le nom et les chiffres.
  */
 
 interface RouteListProps {
@@ -36,11 +42,14 @@ interface RouteListProps {
   actions?: (saved: SavedRoute) => ReactNode;
   /** Bouton « Partir » sur chaque ligne ; oui par défaut. */
   go?: boolean;
+  /** Vignette du tracé à droite de chaque ligne ; non par défaut. */
+  previews?: boolean;
 }
 
 const routePath = (saved: SavedRoute): string => `/itineraires?itineraire=${encodeURIComponent(saved.base)}`;
 
-function RouteList({ routes, activities, onOpen, currentBase = null, actions, go: withGo = true }: RouteListProps) {
+function RouteList({ routes, activities, onOpen, currentBase = null, actions, go: withGo = true, previews = false }: RouteListProps) {
+  const navigate = useNavigate();
   const distances = useMemo(() => new Map(routes.map((s) => [s.base, routeDistanceM(s.record)])), [routes]);
   const riderKg = useRunnerProfile().profile.weightKg;
   const shown = useThemedShade();
@@ -74,13 +83,13 @@ function RouteList({ routes, activities, onOpen, currentBase = null, actions, go
             </span>
           </>
         );
-        return (
-          <li key={saved.base} className={`route-list__item${currentBase === saved.base ? ' route-list__item--current' : ''}`}>
-            {onOpen ? (
-              <button type="button" className="route-list__open" onClick={() => onOpen(saved)}>{body}</button>
-            ) : (
-              <Link to={routePath(saved)} className="route-list__open">{body}</Link>
-            )}
+        const open = onOpen ? (
+          <button type="button" className="route-list__open" onClick={() => onOpen(saved)}>{body}</button>
+        ) : (
+          <Link to={routePath(saved)} className="route-list__open">{body}</Link>
+        );
+        const buttons = (
+          <>
             {withGo && (
               <Button size="s" variant="record" disabled={!canGo} onClick={() => go(saved)}
                 title={canGo ? undefined : 'Un enregistrement est en cours'} aria-label={`Partir sur ${routeDisplayName(saved.record)}`}>
@@ -88,6 +97,19 @@ function RouteList({ routes, activities, onOpen, currentBase = null, actions, go
               </Button>
             )}
             {actions?.(saved)}
+          </>
+        );
+        const itemClass = `route-list__item${currentBase === saved.base ? ' route-list__item--current' : ''}`;
+        if (!previews) return <li key={saved.base} className={itemClass}>{open}{buttons}</li>;
+        return (
+          <li key={saved.base} className={`${itemClass} route-list__item--preview`}>
+            <div className="route-list__side">
+              {open}
+              <div className="route-list__buttons">{buttons}</div>
+            </div>
+            <RoutePreviewMap base={saved.base} record={saved.record}
+              markCourse={activity !== null && usesMarkCourse(activityFamily(activity))}
+              onOpen={() => (onOpen ? onOpen(saved) : navigate(routePath(saved)))} />
           </li>
         );
       })}

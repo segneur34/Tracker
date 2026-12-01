@@ -140,7 +140,7 @@ function RoutesPage() {
 
       <Card>
         {shown.length > 0 ? (
-          <RouteList routes={shown} activities={activities} currentBase={imported}
+          <RouteList routes={shown} activities={activities} currentBase={imported} previews
             actions={(saved) => (
               <RouteRowActions saved={saved} activities={activities} toTrash={toTrash}
                 onDelete={(s) => void deleteRoute(s)} onNote={setNote} />

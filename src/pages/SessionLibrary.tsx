@@ -20,12 +20,12 @@ import SessionRenameField from '../components/SessionRenameField';
 import RouteList from '../components/RouteList';
 import TrainingHub from '../components/TrainingHub';
 import { sessionColorTrack, sessionSpeedRange, type SessionColorTrack } from '../library/sessionTrack';
-import { drawTrackPreview, thinForPreview, trackPreviewView } from '../components/drawTrackPreview';
+import { TRACK_PREVIEW, drawTrackPreview, thinForPreview, trackPreviewView } from '../components/drawTrackPreview';
+import { TrackPreviewFrame, TrackPreviewImage, TrackPreviewStatus } from '../components/TrackPreviewFrame';
 import Button from '../components/ui/Button';
 import Card from '../components/ui/Card';
 import MoreMenu from '../components/ui/MoreMenu';
 import { PREVIEW_MAX_POINTS } from '../core/displayConfig';
-import { MAP_BASES } from '../core/mapBase';
 import { coloredSegments } from '../core/trackColor';
 import { createHeldCache } from '../core/heldCache';
 import { FAMILY_ACCENT, FAMILY_LABEL, activitiesOfFamily, activityCounts, sessionActivity, type Activity } from '../core/activities';
@@ -61,10 +61,6 @@ import bannerSurf from '../assets/bandeaux/surf.webp';
 import bannerVelo from '../assets/bandeaux/velo.webp';
 import bannerVoile from '../assets/bandeaux/voile.webp';
 import './SessionLibrary.css';
-
-/** Mention des vignettes (toujours sur le plan, `drawTrackPreview`), « © » puis le nom, en couleur de lien comme sur la carte. */
-const [PREVIEW_CREDIT_MARK, ...previewCreditName] = MAP_BASES.plan.credit.split(' ');
-const PREVIEW_CREDIT_NAME = previewCreditName.join(' ');
 
 /**
  * Bibliothèque d'une famille : Voile, À pied, Vélo, Surf, Entraînement (l'ancien Fractionné, 24/10). La liste des
@@ -156,7 +152,7 @@ function SessionHeartRatePreview({ session, folderLabel, onOpen }: { session: Li
   const { file } = session;
   const sport = session.record.sport;
   const cacheKey = `${folderLabel}|${file}|${sport}`;
-  const near = useNearViewport(frame, heartPreviewCache.has(cacheKey), PREVIEW_PRELOAD_MARGIN);
+  const near = useNearViewport(frame, heartPreviewCache.has(cacheKey), TRACK_PREVIEW.preloadMargin);
   const [path, setPath] = useState<string | null | undefined>(() => heartPreviewCache.get(cacheKey));
 
   useEffect(() => {
@@ -184,21 +180,19 @@ function SessionHeartRatePreview({ session, folderLabel, onOpen }: { session: Li
   }, [near, file, sport, cacheKey]);
 
   return (
-    <div ref={frame} className="lib-row__preview" role="link" aria-label="Ouvrir l'analyse" onClick={onOpen}>
+    <TrackPreviewFrame ref={frame} label="Ouvrir l'analyse" onOpen={onOpen}>
       {path ? (
         <svg viewBox={`0 0 ${HEART_PREVIEW_VIEW.width} ${HEART_PREVIEW_VIEW.height}`} preserveAspectRatio="none" aria-hidden="true"
           style={{ position: 'absolute', inset: '12% 6%', width: '88%', height: '76%', overflow: 'visible' }}>
           <path d={path} fill="none" stroke={HEART_RATE_COLOR} strokeWidth={2} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
         </svg>
       ) : (
-        <span className="lib-row__preview-status">{path === NO_HEART_RATE ? 'Sans FC' : path === null ? 'Courbe indisponible' : 'FC…'}</span>
+        <TrackPreviewStatus>{path === NO_HEART_RATE ? 'Sans FC' : path === null ? 'Courbe indisponible' : 'FC…'}</TrackPreviewStatus>
       )}
-    </div>
+    </TrackPreviewFrame>
   );
 }
 
-/** Marge sous l'écran où une vignette se charge déjà, pour être prête quand on y arrive. */
-const PREVIEW_PRELOAD_MARGIN = '200px';
 
 /**
  * Ce qu'il faut savoir d'une trace pour cadrer et colorer sa vignette :
@@ -285,7 +279,7 @@ function SessionPreviewMap({ session, activity, family, folderLabel, onOpen }: {
   const [loaded, setLoaded] = useState<{ key: string; meta: PreviewMeta } | null>(null);
   const meta = previewMeta.get(cacheKey) ?? (loaded?.key === cacheKey ? loaded.meta : null);
   // Déjà calculée, rien à attendre.
-  const near = useNearViewport(frame, meta !== null, PREVIEW_PRELOAD_MARGIN);
+  const near = useNearViewport(frame, meta !== null, TRACK_PREVIEW.preloadMargin);
   const [image, setImage] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -420,17 +414,11 @@ function SessionPreviewMap({ session, activity, family, folderLabel, onOpen }: {
   }, [meta, minMs, maxMs, width, height, eco, cacheKey, loadTrack, storeKey, fingerprint]);
 
   return (
-    <div ref={frame} className="lib-row__preview" role="link" aria-label="Ouvrir l'analyse" onClick={onOpen}>
-      {image ? (
-        <>
-          <img className="lib-row__preview-image" src={image} alt="" draggable={false} />
-          {/* Mention qu'exigent les conditions d'usage du plan, celle de l'image de partage, sans lien : un toucher ouvre l'analyse. */}
-          {!eco && <span className="lib-row__preview-credit">{PREVIEW_CREDIT_MARK} <span className="lib-row__preview-credit-name">{PREVIEW_CREDIT_NAME}</span></span>}
-        </>
-      ) : (
-        <span className="lib-row__preview-status">{failed ? 'Carte indisponible' : 'Carte…'}</span>
-      )}
-    </div>
+    <TrackPreviewFrame ref={frame} label="Ouvrir l'analyse" onOpen={onOpen}>
+      {image
+        ? <TrackPreviewImage src={image} withMap={!eco} />
+        : <TrackPreviewStatus>{failed ? 'Carte indisponible' : 'Carte…'}</TrackPreviewStatus>}
+    </TrackPreviewFrame>
   );
 }
 
@@ -788,7 +776,7 @@ function SessionLibrary({ family }: { family: SportFamily }) {
       {planned && (shownRoutes.length > 0 || hiddenCount === 0) && (
         <Card>
           {shownRoutes.length > 0 ? (
-            <RouteList routes={shownRoutes} activities={activities} />
+            <RouteList routes={shownRoutes} activities={activities} previews />
           ) : (
             <p className="ui-hint ui-hint--m">
               Aucun itinéraire {FAMILY[family].of} pour l'instant.{' '}

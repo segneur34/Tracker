@@ -16,6 +16,27 @@
   border-top: 1px solid var(--line-soft);
 }
 
+/* Avec vignette (lot 270) : nom, chiffres et boutons à gauche, vignette à droite, aussi haute que la ligne. */
+.route-list__item--preview {
+  align-items: stretch;
+}
+
+.route-list__side {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-1);
+}
+
+.route-list__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .route-list__item:first-child {
   border-top: 0;
 }

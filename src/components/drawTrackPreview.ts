@@ -12,7 +12,9 @@ import { loadMapTile, tileImage } from '../platform/mapTiles';
  * d'OpenStreetMap (décision §8 : vignettes toujours en plan, sans liseré),
  * trace colorée de 3 px par-dessus, peinte comme sur la carte. Sans fond
  * (thème économe), la trace seule sur un fond transparent. La mention d'OSM
- * est posée en HTML par la page, par-dessus l'image.
+ * est posée en HTML par la page, par-dessus l'image. Aussi la vignette d'un
+ * itinéraire planifié (`RoutePreviewMap`, lot 270) : son tracé d'une seule
+ * couleur, ses balises en ronds.
  *
  * Aussi le tracé d'une trace colorée sur un canevas (`strokeColoredTrack`),
  * commun à la vignette et à l'image de partage (`drawShareImage.ts`).
@@ -26,10 +28,17 @@ export const TRACK_PREVIEW = {
   lineWidthPx: 3,
   /** Un point de la trace est gardé dès qu'il s'écarte de ce nombre de pixels du précédent (réponse du 30/10). */
   thinPx: 0.5,
+  /** Rond d'une balise et son cercle blanc (`dots`). */
+  dotRadiusPx: 3.5,
+  dotRingPx: 1.5,
+  /** Marge sous l'écran où une vignette de liste se charge déjà, pour être prête quand on y arrive (`useNearViewport`). */
+  preloadMargin: '200px',
 } as const;
 
 /** Fond de la carte de Leaflet sous les tuiles (`leaflet.css`) : donnée de carte, en dur. */
 const LEAFLET_BACKGROUND = '#dddddd';
+/** Cercle des ronds (`dots`), blanc comme celui des points de la carte de planification. */
+const DOT_RING = '#ffffff';
 
 /** Cadrage de la vignette de `widthPx` × `heightPx` sur l'emprise de la trace. */
 export const trackPreviewView = (bounds: TrackBounds, widthPx: number, heightPx: number): ShareView | null =>
@@ -99,6 +108,8 @@ export interface TrackPreviewContent {
   pixelRatio: number;
   /** Fond gris et tuiles du plan ; sans lui (thème économe), la trace seule, fond transparent. */
   withMap: boolean;
+  /** Ronds posés sur la trace (balises d'un parcours planifié, lot 270), de sa couleur cerclée de blanc. */
+  dots?: { points: ReadonlyArray<{ lat: number; lon: number }>; color: string };
 }
 
 /** Vignette dessinée : son PNG, et vrai si chaque tuile de son fond était là (`allTilesPresent`). */
@@ -115,7 +126,7 @@ export interface DrawnTrackPreview {
  * vide hors réseau, ni agrandissement d'un zoom inférieur).
  */
 export const drawTrackPreview = async (
-  { view, segments, pixelRatio, withMap }: TrackPreviewContent,
+  { view, segments, pixelRatio, withMap, dots }: TrackPreviewContent,
   { signal, onTrace }: { signal: AbortSignal; onTrace?: (png: Blob) => void }
 ): Promise<DrawnTrackPreview | null> => {
   const canvas = document.createElement('canvas');
@@ -140,6 +151,18 @@ export const drawTrackPreview = async (
     }
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     strokeColoredTrack(ctx, segments, at, { width: TRACK_PREVIEW.lineWidthPx });
+    if (dots) {
+      ctx.fillStyle = dots.color;
+      ctx.strokeStyle = DOT_RING;
+      ctx.lineWidth = TRACK_PREVIEW.dotRingPx;
+      for (const point of dots.points) {
+        const { x, y } = projectPoint(view, point.lat, point.lon);
+        ctx.beginPath();
+        ctx.arc(x, y, TRACK_PREVIEW.dotRadiusPx, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
   };
 
   paint([]);
