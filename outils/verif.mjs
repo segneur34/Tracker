@@ -4,6 +4,11 @@
 //   node outils/verif.mjs --rapide             tsc -b + lint + vitest run --changed (sans build, ordre fixe)
 //   node outils/verif.mjs --noms <fichier>     écrit aussi la liste triée « fichier > describe > test »
 //   node outils/verif.mjs --tests <motifs…>    passe les motifs (fichiers ou noms) à vitest
+//   node outils/verif.mjs --lents              après le passage, les dix fichiers et les dix tests les plus longs
+//
+// Durée des tests : la passe dure autant que son fichier de test le plus long (les fichiers tournent côte à côte). En
+// mode complet, un fichier qui dépasse `PLAFOND_FICHIER_MS` est nommé sur une ligne de plus, sans jamais faire échouer
+// (une durée dépend de la charge du poste) ; `--lents` dit où part le temps, avec la part du temps cumulé.
 //
 // Mode complet : les tests passent dans un ordre mélangé, d'une graine tirée à chaque passage (`VERIF_GRAINE=<n>`
 // pour l'imposer) ; un test qui dépend de l'ordre échoue un jour, et la sortie dit alors la graine et la commande
@@ -12,7 +17,7 @@
 // Les deux modes vérifient aussi les documents vivants : chaque fichier ou nom cité existe (`outils/docs-cites.mjs`) et la
 // carte `docs/INVENTAIRE.md` colle au disque (`outils/docs-inventaire.mjs`).
 //
-// Tout passe : 5 ou 6 lignes. Sinon : seulement les échecs. Code de sortie 1 si un outil échoue ; un avertissement de
+// Tout passe : 5 ou 6 lignes (une de plus pour un fichier de test trop long). Sinon : seulement les échecs. Code de sortie 1 si un outil échoue ; un avertissement de
 // lint fait échouer (`--deny-warnings`). Sans dépendance.
 
 import { spawn } from 'node:child_process'
@@ -48,9 +53,23 @@ const BIN = {
 const MAX_TESTS_DETAILLES = 5
 const LIGNES_PAR_TEST = 10
 
+/**
+ * Plafond de durée d'un fichier de test, en ms. La passe dure autant que son fichier le plus long : au-delà de 8 s,
+ * un fichier pèse sur toute la vérification et mérite d'être regardé (attente d'horloge, calcul refait par chaque
+ * test, fichier à couper). Un simple avis, jamais un échec.
+ */
+export const PLAFOND_FICHIER_MS = 8000
+
+/** Nombre de fichiers nommés par l'avis de durée ; les autres sont comptés. */
+const LENTS_NOMMES = 3
+
+/** Nombre de fichiers et de tests listés par `--lents`. */
+const LENTS_LISTES = 10
+
 // ---------- arguments ----------
 const args = process.argv.slice(2)
 const rapide = args.includes('--rapide')
+const lents = args.includes('--lents')
 let fichierNoms = null
 const motifs = []
 for (let i = 0; i < args.length; i++) {
@@ -84,6 +103,52 @@ const milliers = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f')
 const ECHAP = String.fromCharCode(27)
 const sansCouleur = (s) => s.split(ECHAP).map((p, i) => (i === 0 ? p : p.replace(/^\[[0-9;]*m/, ''))).join('')
 const relatif = (chemin) => resolve(chemin).slice(RACINE.length + 1).replace(/\\/g, '/')
+
+// ---------- durées des tests ----------
+/**
+ * Durées lues dans le rapport JSON de vitest : chaque fichier (de son début à sa fin dans son processus, sinon la
+ * somme de ses tests) et chaque test, en ms, du plus long au plus court. `nommer` rend le chemin affiché d'un fichier.
+ */
+export function dureesDuRapport(rapport, nommer = relatif) {
+  const fichiers = []
+  const tests = []
+  for (const f of rapport?.testResults ?? []) {
+    const fichier = nommer(f.name)
+    const sesTests = (f.assertionResults ?? []).filter((t) => Number.isFinite(t.duration))
+    for (const t of sesTests) tests.push({ fichier, nom: [...(t.ancestorTitles ?? []), t.title].join(' > '), ms: t.duration })
+    const ms = f.endTime - f.startTime
+    fichiers.push({ fichier, ms: Number.isFinite(ms) && ms >= 0 ? ms : sesTests.reduce((s, t) => s + t.duration, 0) })
+  }
+  const parDuree = (a, b) => b.ms - a.ms || (a.fichier < b.fichier ? -1 : a.fichier > b.fichier ? 1 : 0)
+  return { fichiers: fichiers.sort(parDuree), tests: tests.sort(parDuree) }
+}
+
+/**
+ * Ligne d'avis des fichiers de test qui dépassent le plafond (les plus longs nommés, les autres comptés), ou `null`
+ * quand aucun ne le dépasse. `fichiers` est trié du plus long au plus court.
+ */
+export function avisFichiersLents(fichiers, plafondMs = PLAFOND_FICHIER_MS) {
+  const lents = fichiers.filter((f) => f.ms > plafondMs)
+  if (!lents.length) return null
+  const nommes = lents.slice(0, LENTS_NOMMES).map((f) => `${f.fichier} ${secondes(f.ms)}`)
+  const reste = lents.length > LENTS_NOMMES ? `, et ${lents.length - LENTS_NOMMES} autre${lents.length - LENTS_NOMMES > 1 ? 's' : ''}` : ''
+  return `  fichiers de test de plus de ${secondes(plafondMs)} : ${nommes.join(', ')}${reste} (docs/DEVELOPPER.md, « Vérifier »)`
+}
+
+/** Lignes de `--lents` : les fichiers et les tests les plus longs, et la part du temps cumulé qu'ils portent. */
+export function rapportLents({ fichiers, tests }, n = LENTS_LISTES) {
+  const pourcent = (part, total) => (total > 0 ? Math.round((100 * part) / total) : 0)
+  const bloc = (titre, liste, ligne) => {
+    const tete = liste.slice(0, n)
+    const total = liste.reduce((s, x) => s + x.ms, 0)
+    const part = tete.reduce((s, x) => s + x.ms, 0)
+    return [
+      `${titre} les plus longs : ${tete.length} sur ${milliers(liste.length)}, ${pourcent(part, total)} % des ${secondes(total)} cumulées`,
+      ...tete.map((x) => `  ${secondes(x.ms).padStart(8)}  ${ligne(x)}`.slice(0, 200)),
+    ]
+  }
+  return [...bloc('fichiers', fichiers, (f) => f.fichier), ...bloc('tests', tests, (t) => `${t.fichier} > ${t.nom}`)]
+}
 
 /** Ports du banc (4191 à 4199) qui écoutent : un serveur Vite voisin fait échouer vitest. */
 function portsDuBanc() {
@@ -245,6 +310,10 @@ async function briqueTests(ports) {
     details.push(...lignes.slice(-LIGNES_PAR_TEST).map((x) => '    ' + x.trim().slice(0, 160)))
   }
   const ok = nbEchecs === 0 && j.success !== false && r.code === 0
+  const durees = dureesDuRapport(j)
+  // Mode complet seulement : `--rapide` ne joue que quelques fichiers, et l'avis n'y servirait pas.
+  const avis = GRAINE === null ? null : avisFichiersLents(durees.fichiers)
+  if (avis) details.push(avis)
   if (!ok && GRAINE !== null) {
     details.push(`  ordre mélangé, graine ${GRAINE} : le même ordre se rejoue par « set VERIF_GRAINE=${GRAINE}&& npm run verif »,`)
     details.push(`  ou par « npx vitest run --sequence.shuffle --sequence.seed=${GRAINE} --maxWorkers=1 » (un seul processus)`)
@@ -254,21 +323,27 @@ async function briqueTests(ports) {
     : horsTest
       ? `tests : erreur hors test (code ${r.code}), ${milliers(passes)} passés (${nbFichiers} fichiers) en ${secondes(r.ms)}`
       : `tests : ${nbEchecs} échec${nbEchecs > 1 ? 's' : ''}, ${milliers(passes)} passés (${nbFichiers} fichiers) en ${secondes(r.ms)}`
-  return { ok, ms: r.ms, resume, details, noms }
+  return { ok, ms: r.ms, resume, details, noms, durees }
 }
 
 // ---------- programme ----------
-const debut = performance.now()
-const ports = await portsDuBanc()
-const [lint, construction, tests, documents] = await Promise.all([briqueLint(), rapide ? briqueTypecheck() : briqueBuild(), briqueTests(ports), briqueDocuments()])
+// Lancé comme commande seulement : son test l'importe pour ses fonctions de durée.
+const lanceEnCommande = process.argv[1] !== undefined && resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase()
 
-if (fichierNoms) writeFileSync(fichierNoms, tests.noms.join('\n') + '\n', 'utf8')
+if (lanceEnCommande) {
+  const debut = performance.now()
+  const ports = await portsDuBanc()
+  const [lint, construction, tests, documents] = await Promise.all([briqueLint(), rapide ? briqueTypecheck() : briqueBuild(), briqueTests(ports), briqueDocuments()])
 
-const sortie = []
-for (const b of [lint, tests, construction, documents]) {
-  sortie.push(b.resume)
-  sortie.push(...b.details)
+  if (fichierNoms) writeFileSync(fichierNoms, tests.noms.join('\n') + '\n', 'utf8')
+
+  const sortie = []
+  for (const b of [lint, tests, construction, documents]) {
+    sortie.push(b.resume)
+    sortie.push(...b.details)
+  }
+  if (lents) sortie.push(...(tests.durees ? rapportLents(tests.durees) : ["--lents : vitest n'a pas rendu de rapport, aucune durée à dire"]))
+  sortie.push(`total : ${secondes(performance.now() - debut)}`)
+  console.log(sortie.join('\n'))
+  process.exit(lint.ok && tests.ok && construction.ok && documents.ok ? 0 : 1)
 }
-sortie.push(`total : ${secondes(performance.now() - debut)}`)
-console.log(sortie.join('\n'))
-process.exit(lint.ok && tests.ok && construction.ok && documents.ok ? 0 : 1)

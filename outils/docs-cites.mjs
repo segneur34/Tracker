@@ -34,6 +34,8 @@ const HORS_DEPOT = new Set([
   'vignettes.json', 'tracker.json', 'reglages.json', 'dist/', 'leaflet.css', 'local.properties', 'keystore.properties',
   'node_modules/', 'gradlew', 'JAVA_HOME', 'ANDROID_HOME', 'MEMORY.md', '/', 'itineraires/', 'N-titre.md', 'docs/backlog/N-titre.md', 'Explore',
   'licences.json', 'fc-repos.json',
+  // Liste des fichiers d'un lot, posée puis retirée par l'orchestrateur du mode chaîne (`.claude/hooks/garde-lot.mjs`).
+  '.claude/lot-fichiers.json',
 ])
 // Documents dont les noms seuls viennent de Claude Code (modèles, options), pas du code : seuls leurs chemins comptent.
 const SANS_NOMS = new Set(['docs/MODELES.md'])

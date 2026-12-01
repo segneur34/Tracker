@@ -13,9 +13,21 @@ Une page pour qui reprend le dépôt : de quoi on a besoin, comment on vérifie,
 ```
 npm run verif                     lint (sans avertissement toléré), tous les tests dans un ordre mélangé, build
 node outils/verif.mjs --rapide    typecheck, lint, tests des fichiers modifiés
+node outils/verif.mjs --lents     en plus : les dix fichiers et les dix tests les plus longs du passage
 ```
 
 `npm run verif` vérifie aussi les renvois des documents (`outils/docs-cites.mjs`, `outils/docs-inventaire.mjs`) : un fichier cité qui n'existe plus fait échouer. La même commande tourne à chaque envoi vers `main` (`.github/workflows/verif.yml`), suivie de `npx cap sync android` puis du test JUnit du format `.imu` (`./gradlew testDebugUnitTest`). Ce test ne fait pas partie de `npm run verif` en local.
+
+### Garder la passe de tests courte
+
+Les fichiers de test tournent côte à côte : la passe ne peut pas durer moins que son fichier le plus long, et le nombre de tests y change peu (la plupart durent moins d'une milliseconde ; quelques dizaines de tests portent l'essentiel du temps). Un test qui attend l'horloge allonge la passe sans rien calculer : c'est le premier à chercher. `npm run verif` ajoute une ligne qui nomme les fichiers de plus de 8 s (`PLAFOND_FICHIER_MS` d'`outils/verif.mjs`) sans jamais échouer, une durée dépendant de la charge du poste ; `--lents` donne le détail. Pour écrire un test qui ne ralentit pas :
+
+- **Pas d'horloge réelle.** Sous Windows, `setTimeout(r, 0)` de Node dure environ 15 ms, setImmediate environ 0. Attendre un état borné plutôt qu'un délai fixe ; pour prouver une absence de réponse, poser une question témoin dont la réponse ne peut venir qu'après. Les attentes qui prouvent qu'il ne se passe rien pendant un délai, et les délais qui sont l'objet du test, restent.
+- **Un fichier de calcul de plus de 5 s se coupe par thème** en deux fichiers côte à côte, le corps commun dans une fixture à côté du test (`<nom>.fixture.ts`), sans crochet de vitest ni objet modifiable partagé.
+- **Pas d'`expect` dans une boucle de milliers de tours** : chacun fabrique un objet. Garder l'assertion derrière la négation exacte de ce qu'elle vérifie, `NaN` compris (`if (!(x < 0)) expect(x).toBeLessThan(0)`). Hors de ces boucles le gain est nul : ne pas l'appliquer.
+- **Tests des outils** : un dépôt git jetable construit une fois, lu par les tests qui ne l'écrivent pas, recopié pour ceux qui y commitent (un appel de git coûte 20 à 125 ms).
+
+Trois règles de méthode. On n'accélère jamais un test en le faisant vérifier moins (mêmes scénarios, mêmes tailles). Un test retouché se prouve par une panne volontaire : casser un instant ce qu'il garde, le voir échouer. Une durée se mesure fichier seul (`node node_modules/vitest/vitest.mjs run <fichier>`), poste calme ; un écart de 30 % n'est pas un résultat.
 
 ## Web
 

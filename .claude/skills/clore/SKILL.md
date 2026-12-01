@@ -1,7 +1,7 @@
 ---
 name: clore
-description: Clôture d'une session de travail sur Tracker : vérification et commit du travail en cours, résultats d'essais et passe doc des lots validés, reste à faire (docs/BACKLOG.md), point de reprise, envoi sur GitHub, compte rendu et prompt de reprise.
-argument-hint: "[ok partout | ok sauf N : … | ok sauf lot L : … ] [sans envoi]"
+description: Clôture d'une session de travail sur Tracker : vérification et commit du travail en cours, résultats d'essais et passe doc des lots validés, reste à faire (docs/BACKLOG.md), point de reprise, envoi sur GitHub seulement avec « avec envoi », compte rendu et prompt de reprise.
+argument-hint: "[ok partout | ok sauf N : … | ok sauf lot L : … ] [avec envoi]"
 disable-model-invocation: true
 ---
 
@@ -10,11 +10,11 @@ disable-model-invocation: true
 Tu clos la session de travail sur Tracker (`C:\Users\segne\tracker`). Tu suis les règles de `CLAUDE.md` (Environnement, Documentation) et de `docs/MODELES.md` (Mode chaîne), et l'en-tête de `docs/BACKLOG.md`. La doc passe par le sous-agent `doc`, jamais par toi ; les vérifications se lancent depuis la conversation (`npm run verif`). Tu ne réécris jamais l'historique git (pas d'amend, pas de rebase, pas de force).
 
 Argument reçu : `$ARGUMENTS`
-- Vide : pas de résultats d'essais, envoi sur GitHub à la fin.
+- Vide : pas de résultats d'essais, et rien n'est envoyé sur GitHub.
 - `ok partout` : tous les lots de Maintenant sont validés, ceux qui ont des essais au téléphone comme ceux « à valider sur lecture ».
 - `ok sauf N : remarque, M : remarque` : les essais N et M (sous-lignes `essai N` de Maintenant) sont ratés ; tout le reste est validé, lots sur lecture compris.
 - `ok sauf lot L : remarque` : retient un lot sans essai (sur lecture) ; se combine avec la forme précédente.
-- `sans envoi` (seul ou en plus) : tout faire sauf l'envoi sur GitHub.
+- `avec envoi` (seul ou en plus) : envoyer aussi sur GitHub à la fin (étape 6). Sans ces mots, jamais d'envoi (`CLAUDE.md` : « un envoi après accord de l'utilisateur »).
 
 ## 1. État des lieux (lecture seule)
 
@@ -31,6 +31,8 @@ Classe les fichiers modifiés :
   - Si le travail est un lot entier (sujet fini, vérifié, banc joué si le brief le demandait) : augmente la version dans `package.json` si `src/` a changé et qu'elle n'a pas déjà bougé depuis le dernier commit ; commit « à valider » dans le style des commits récents (`git log -5` : sujet du lot, décisions, tests, verif, banc, version) ; mets à jour la ligne du lot dans Maintenant (état « à valider (commit, version) »).
   - Si ce n'est pas un lot entier : ne committe pas. Note le lot « en cours » dans sa ligne, avec ce qui est fait et ce qui reste, et dis-le dans le compte rendu.
 - **Doc et outillage seuls** (`docs/`, `CLAUDE.md`, `.claude/`, mémoire) : commit direct, sans vérification, message court en français.
+
+**Une autre session peut travailler dans le même arbre** (une autre conversation, une planche, un audit) : un fichier modifié que la session n'a pas touché n'est pas d'elle. Dans ce cas, chaque commit se fait par liste explicite de fichiers (`git add -- <fichiers>` puis commit, ou commit `-- <fichiers>`), jamais par `git add -A` ni `git commit -a` ; les fichiers de l'autre session restent tels quels, jamais défaits ni rangés (ni `git checkout`, ni `git stash`, ni `git clean`), et le compte rendu les nomme.
 
 Un commit se termine par la ligne d'attribution demandée dans la conversation, si elle y est.
 
@@ -64,12 +66,13 @@ Tu ne construis pas d'APK ici (procédure au §12 d'ETAT, à demander à part), 
 
 ## 6. Envoi sur GitHub
 
-Sauf `sans envoi` : `git push origin main --follow-tags` (les tags annotés des APK partent avec), puis `git log --oneline origin/main..main` doit être vide ; cite ce résultat. Si le push échoue, donne l'erreur et ne retente pas autrement.
+Seulement avec `avec envoi` dans l'argument (sinon saute cette étape et dis « rien envoyé » dans le compte rendu) : `git push origin main --follow-tags` (les tags annotés des APK partent avec), puis `git log --oneline origin/main..main` doit être vide ; cite ce résultat. Si le push échoue, donne l'erreur et ne retente pas autrement.
 
 ## 7. Compte rendu
 
 Un message qui tient seul, pour quelqu'un qui n'a pas vu la session, en français courant :
-- les commits de la session (hash court, sujet, version) et s'ils sont envoyés ;
+- les commits de la session (hash court, sujet, version) et s'ils sont envoyés ou non (jamais sans `avec envoi`) ;
+- les fichiers d'une autre session trouvés dans l'arbre et laissés tels quels, s'il y en avait ;
 - ce qui est validé, ce qui attend l'utilisateur : essais par numéro, questions ouvertes (Q n) avec ce que Claude fera sans réponse ;
 - ce qui a été laissé de côté et pourquoi (lot en cours non commité, vérification en échec, doc non faite faute de résultats) ;
 - la version de `package.json`, et l'APK : installée à l'étape 5, construite mais à installer (téléphone débranché), ou à construire (version plus haute que celle de la première ligne de Maintenant) ;
@@ -77,7 +80,7 @@ Un message qui tient seul, pour quelqu'un qui n'a pas vu la session, en françai
 
 ## Ce que /clore ne fait pas
 
-Pas de construction d'APK (procédure au §12 d'ETAT, à demander à part) : seulement l'installation d'une APK déjà construite, étape 5. Pas de passe doc sans résultats d'essais. Pas de commit d'un code non vérifié. Pas de question à l'utilisateur sauf vérification en échec ou doute sur ce qu'est un lot entier.
+Pas de construction d'APK (procédure au §12 d'ETAT, à demander à part) : seulement l'installation d'une APK déjà construite, étape 5. Pas de passe doc sans résultats d'essais. Pas de commit d'un code non vérifié. Pas d'envoi sur GitHub sans « avec envoi ». Pas de question à l'utilisateur sauf vérification en échec ou doute sur ce qu'est un lot entier.
 
 ## Pièges du poste
 

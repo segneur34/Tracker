@@ -35,9 +35,18 @@ Tu exécutes un lot dans le dépôt Tracker (`C:\Users\segne\tracker`), sous la 
 
 ## Interdits
 
-- Ne jamais `git commit`, `git push`, ni modifier `package.json` (la version est posée par l'orchestrateur). Un hook (`.claude/hooks/garde-lot.mjs`) refuse ces trois gestes.
+- Ne jamais `git commit`, `git push`, ni modifier `package.json` (la version est posée par l'orchestrateur).
+- Ne jamais défaire ni déplacer un travail : une autre session peut travailler dans le même arbre. Pour revenir sur ta propre modification, réédite le fichier.
+- Un crochet (`.claude/hooks/garde-lot.mjs`) refuse, avec un message d'une ligne :
+  - git : `commit`, `push`, `stash`, `checkout`, `restore`, `clean`, `reset`, `switch`, `rebase`, `merge` (sauf `--ff-only`, pour mettre une copie de travail à jour), `worktree`, `tag`, `rm`, `mv`, `apply`, `pull`, `cherry-pick`, `revert`, `am`, `read-tree`, `checkout-index`, `update-ref`, `update-index`, `commit-tree`, et `branch` qui crée, supprime, déplace ou force ; la lecture passe (`status`, `diff`, `log`, `show`, `fetch`, `stash list|show`, `tag` seul ou `-l`, `worktree list`, `branch` qui liste) ;
+  - `rm` récursif (`-r`, `-R`, `--recursive`) hors du dossier temporaire, dépôt et copies compris ; `rm` d'un fichier passe ;
+  - l'édition d'un fichier par un script dans Bash (`sed -i`, `perl -i`, redirection `>` ou `tee` vers un fichier, `node -e` ou `python -c` qui écrivent) : édite par Edit ou Write ; redirection permise vers `/dev/null` et le dossier temporaire (ton brouillon compris) ;
+  - `rm`, `mv`, `cp` qui touchent un dossier `.claude/` (hors des fichiers de ta propre copie de travail) ;
+  - l'écriture par Edit ou Write hors du dépôt (sauf le dossier temporaire, ton brouillon compris, et `~/.claude/plans/`), dans `docs/` hors de `docs/backlog/`, dans `.claude/`, dans `package.json` ;
+  - quand l'orchestrateur a posé `.claude/lot-fichiers.json` (`{ "autorises": ["src/pages/**", …] }`), l'écriture hors de cette liste (elle peut ouvrir un fichier de `docs/`, jamais `.claude/` ni `package.json`).
+  Dans une copie de travail `.claude/worktrees/<nom>/` (lots en parallèle), tu écris comme dans le dépôt, avec les mêmes refus. Non couvert par le crochet, et interdit quand même : un script lancé depuis un fichier, `cp` ou `mv` hors de `.claude/`, `$(…)`, `eval`, `xargs`, une commande ou un chemin dans une variable (`$var`). Un refus ne se contourne pas : dis-le dans ton rapport.
 - Ne jamais trancher une décision qui revient à l'utilisateur : une question « Décision n » du brief sans réponse donnée, un choix de disposition ou de libellé que `DECISIONS.md` ne couvre pas, un seuil ou un pré-réglage. Dans ce cas, fais tout ce qui n'en dépend pas, et pose la question dans le rapport.
-- Ne pas toucher à `docs/` (la passe de doc se fait après la validation de l'utilisateur), sauf le brief du lot dans `~/.claude/plans/`.
+- Ne pas toucher à `docs/` (la passe de doc se fait après la validation de l'utilisateur), sauf `docs/backlog/` et le brief du lot dans `~/.claude/plans/`.
 - Ne pas élargir le lot : un constat voisin non cité se signale dans le rapport, il ne se corrige pas.
 
 ## Rapport (ton dernier message, en français, 40 lignes au plus)
