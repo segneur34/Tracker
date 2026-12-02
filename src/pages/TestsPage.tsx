@@ -17,7 +17,7 @@ export function TestTiles() {
         <span className="train-tile__icon" aria-hidden="true"><IconPulse size={16} /></span>
         <span className="train-tile__text">
           <span className="ui-subtitle">FC max</span>
-          <span className="train-tile__sub">Échauffement, rampe de +0,6 km/h par minute jusqu'à ne plus tenir, récupération</span>
+          <span className="train-tile__sub">Rampe de vitesse jusqu'à ne plus tenir</span>
         </span>
         <IconChevronRight size={14} className="train-tile__go" />
       </Link>
@@ -25,7 +25,7 @@ export function TestTiles() {
         <span className="train-tile__icon" aria-hidden="true"><IconPulse size={16} /></span>
         <span className="train-tile__text">
           <span className="ui-subtitle">VO2 max</span>
-          <span className="train-tile__sub">Échauffement, puis 6 ou 12 minutes à fond sur le plat : la distance donne la VO2 max</span>
+          <span className="train-tile__sub">6 ou 12 minutes à fond sur le plat</span>
         </span>
         <IconChevronRight size={14} className="train-tile__go" />
       </Link>
@@ -33,7 +33,7 @@ export function TestTiles() {
         <span className="train-tile__icon" aria-hidden="true"><IconPulse size={16} /></span>
         <span className="train-tile__text">
           <span className="ui-subtitle">FC repos</span>
-          <span className="train-tile__sub">3 minutes immobile, la ceinture seule, sans GPS : la moyenne de 30 s la plus basse, après la première minute</span>
+          <span className="train-tile__sub">3 minutes immobile, ceinture seule</span>
         </span>
         <IconChevronRight size={14} className="train-tile__go" />
       </Link>
@@ -41,7 +41,7 @@ export function TestTiles() {
         <span className="train-tile__icon" aria-hidden="true"><IconPulse size={16} /></span>
         <span className="train-tile__text">
           <span className="ui-subtitle">FC de nuit</span>
-          <span className="train-tile__sub">La ceinture portée toute la nuit, sans GPS : la FC la plus basse, sa place, les sursauts, nuit après nuit</span>
+          <span className="train-tile__sub">Ceinture portée toute la nuit</span>
         </span>
         <IconChevronRight size={14} className="train-tile__go" />
       </Link>

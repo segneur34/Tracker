@@ -14,3 +14,47 @@
   font-size: var(--text-xs);
   line-height: 1.45;
 }
+
+/* Consignes de sécurité d'un test : un petit « ! » rouge, son mot, et le texte dessous une fois ouvert (`SafetyNote`). */
+.safety {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.safety__button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--danger);
+  color: var(--on-accent);
+  cursor: pointer;
+}
+
+.safety__button[aria-expanded='true'] {
+  background: var(--danger-ink);
+}
+
+.safety__label {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.safety__text {
+  flex-basis: 100%;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-s);
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}

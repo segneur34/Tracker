@@ -60,41 +60,41 @@ function NightHrTestPage() {
   const lowMin = Math.round(PROTOCOL.lowWindowS / 60);
 
   return (
-    <div className="ui-page train-page train-page--help">
+    <div className="ui-page train-page train-page--help train-page--test">
       <PageHeader title={PROTOCOL.label} back={{ to: WORKOUT_LISTS.fractionne.listPath, label: WORKOUT_LISTS.fractionne.title }}
-        subtitle="La ceinture portée toute la nuit, le téléphone posé près du lit, sans GPS : la FC la plus basse de la nuit, sa place, les sursauts, et la suite des nuits." />
+        subtitle="La ceinture portée toute la nuit, sans GPS : la FC la plus basse, nuit après nuit." />
 
-      <div className="ui-alert ui-alert--warning">
-        Ceinture cardio connectée avant de vous coucher : sans elle, ce test ne mesure rien.
-      </div>
+      <div className="ui-alert ui-alert--warning">Ceinture cardio connectée avant de vous coucher : sans elle, rien n'est mesuré.</div>
 
       <Card heading={<>Mise en place<HelpToggle helpKey="nuit:mise-en-place" label="Mise en place" size="s" /></>}>
         <HelpText helpKey="nuit:mise-en-place" note>
           Humidifiez les plots de la ceinture, serrez-la sans gêner, posez le téléphone en charge à moins de 3 mètres, Bluetooth allumé.
+          La nuit est silencieuse : ni son ni vibration. Au réveil, « Arrêter » (bouton tenu) range la session ; son analyse montre l'onglet « test ».
           Cette mesure ne dit rien du sommeil lui-même, ni de votre santé : elle sert à suivre votre récupération d'une nuit à l'autre.
         </HelpText>
         <ol className="fit-steps">
-          <li><strong>Avant de vous coucher</strong> : humidifiez les plots de la ceinture et serrez-la sans gêner.</li>
-          <li><strong>Le téléphone</strong> en charge près du lit, Bluetooth allumé.</li>
-          <li><strong>« Lancer »</strong>, puis le bouton rond au coucher. La nuit est silencieuse : ni son ni vibration.</li>
-          <li><strong>Au réveil</strong>, « Arrêter » (bouton tenu) : la session est rangée, son analyse montre l'onglet « test ».</li>
+          <li><strong>Ceinture</strong> humidifiée et serrée, avant de vous coucher.</li>
+          <li><strong>Téléphone</strong> en charge près du lit, Bluetooth allumé.</li>
+          <li><strong>« Lancer »</strong>, puis le bouton rond au coucher.</li>
+          <li><strong>Au réveil</strong> : « Arrêter » (bouton tenu).</li>
         </ol>
       </Card>
 
-      <Card heading="Ce qui est mesuré">
+      <Card heading={<>Ce qui est mesuré<HelpToggle helpKey="nuit:mesures" label="Ce qui est mesuré" size="s" /></>}>
+        <HelpText helpKey="nuit:mesures" note>
+          La FC la plus basse est la moyenne la plus basse sur {lowMin} minutes de suite, avec son heure, sa place dans la nuit et son écart à votre
+          FC repos, si elle est saisie dans Pratiquant. Les sursauts, moments où le cœur accélère nettement, sont rangés par leur durée en réveils,
+          éveils brefs et mouvements (une estimation, pas une mesure du sommeil). La régularité de la nuit est un indice maison pour comparer vos
+          nuits entre elles. La stabilisation est le moment où la FC se pose près de la plus basse. La qualité de l'enregistrement dit la part de
+          la nuit mesurée, les trous de la ceinture et l'intervalle entre deux mesures. Moins de {Math.round(PROTOCOL.shortNightS / 3600)} h :
+          les chiffres sont montrés, avec la mention « nuit incomplète ».
+        </HelpText>
         <ul className="fit-steps">
-          <li><strong>FC la plus basse</strong> : la moyenne la plus basse sur {lowMin} minutes de suite, son heure, et sa place dans la nuit
-            (en début, au milieu ou en fin de nuit) ; son écart à votre FC repos, si elle est saisie dans Pratiquant.</li>
-          <li><strong>FC moyenne</strong> de la nuit, et la première moitié contre la seconde moitié.</li>
-          <li><strong>Sursauts</strong> : les moments où le cœur accélère nettement, rangés par leur durée en réveils, éveils brefs et
-            mouvements (une estimation, pas une mesure du sommeil).</li>
-          <li><strong>Part de nuit calme</strong> et <strong>régularité de la nuit</strong> : la part où le cœur bat régulièrement, et un
-            indice maison pour comparer vos nuits entre elles.</li>
-          <li><strong>Stabilisation</strong> : quand la FC se pose près de la plus basse, et le temps passé près d'elle.</li>
-          <li><strong>Courbe de la nuit</strong> en heures d'horloge, et un tableau heure par heure.</li>
-          <li><strong>Qualité de l'enregistrement</strong> : la part de la nuit mesurée, les trous de la ceinture, l'intervalle entre deux mesures.</li>
+          <li><strong>FC la plus basse</strong>, sa place dans la nuit, la FC moyenne.</li>
+          <li><strong>Sursauts</strong> : réveils, éveils brefs, mouvements.</li>
+          <li><strong>Nuit calme</strong> et <strong>régularité</strong>, stabilisation.</li>
+          <li><strong>Courbe</strong> de la nuit, tableau heure par heure, qualité de la mesure.</li>
         </ul>
-        <p className="ui-hint">Moins de {Math.round(PROTOCOL.shortNightS / 3600)} h : les chiffres sont montrés, avec la mention « nuit incomplète ».</p>
       </Card>
 
       <div className="train-actions">

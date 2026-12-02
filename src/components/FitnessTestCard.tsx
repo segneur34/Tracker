@@ -1,15 +1,16 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
+import { SafetyNote } from './Help';
 import Button from './ui/Button';
 import Card from './ui/Card';
 import SegmentedControl from './ui/SegmentedControl';
 import { FAMILY_ACCENT, type Activity } from '../core/activities';
-import { formatLandSpeed, formatMeters } from '../core/units';
+import { formatDecimal, formatLandSpeed, formatMeters, msToKmh } from '../core/units';
 import { finishFitnessRamp, fitnessTestRunner, startFitnessEffortNow, useFitnessTest, type FitnessTestView } from '../hooks/useFitnessTest';
 import { useRunnerProfile } from '../hooks/useRunnerProfile';
 import { effectiveDistanceUnit, effectiveSpeedUnit, saveFitnessTestSettings, useFitnessTestSettings } from '../hooks/useSportSettings';
 import {
-  FITNESS_TESTS, TEST_SIGNAL_LABEL, effortOf, resolveFitnessTestParams, type EffortProtocol, type FitnessTestId, type TestPhase,
+  FITNESS_SAFETY_TEXT, FITNESS_TESTS, TEST_SIGNAL_LABEL, effortOf, resolveFitnessTestParams, type EffortProtocol, type FitnessTestId, type TestPhase,
 } from '../recording/fitnessTest';
 import type { TestSignal } from '../recording/signalTones';
 import { formatIntervalClock } from '../recording/intervalTimer';
@@ -50,23 +51,24 @@ function TestPreview({ testId, activity }: { testId: FitnessTestId; activity: Ac
   const params = useMemo(
     () => resolveFitnessTestParams(protocol, settings, fitnessTestRunner(profile, activity)), [protocol, settings, profile, activity]
   );
-  const { from, to } = protocol.warmupZones;
-  const warmup = `Échauffement ${Math.round(params.warmupS / 60)} min en zones ${from} à ${to} (${params.warmupLowBpm} à ${params.warmupHighBpm} bpm)`;
+  const warmup = `Échauffement ${Math.round(params.warmupS / 60)} min, FC de ${params.warmupLowBpm} à ${params.warmupHighBpm} bpm`;
   return (
     <>
       <div className="ivl-live">
-        <span className="ivl-live__phase">Test {protocol.label}</span>
+        <span className="ivl-live__phase ivl-live__phase--small">Test {protocol.label}</span>
         {protocol.kind === 'effort' ? (
           <EffortPreview protocol={protocol} effortS={params.effortS ?? protocol.effortChoicesS[0]} warmup={warmup} />
         ) : (
-          <span className="ivl-live__left">
-            {warmup}, puis la vitesse cible monte de 0,6 km/h chaque minute jusqu'à ne plus tenir, puis {Math.round(protocol.recoveryS / 60)} min de
-            récupération.
-          </span>
+          <>
+            <span className="ivl-live__rule">{warmup}</span>
+            <span className="ivl-live__rule">Rampe : +{formatDecimal(msToKmh(protocol.stepMs))} km/h par minute, jusqu'à ne plus tenir</span>
+            <span className="ivl-live__rule">Récupération {Math.round(protocol.recoveryS / 60)} min</span>
+          </>
         )}
       </div>
-      <p className="ivl-note">
-        « Démarrer » lance l'enregistrement et le test ; les bips guident. <Link to={`/fractionne/tests/${testId}`}>Protocole et réglages</Link>
+      <div className="ivl-safety"><SafetyNote>{FITNESS_SAFETY_TEXT}</SafetyNote></div>
+      <p className="ivl-note ivl-note--small">
+        « Démarrer » lance le test ; les bips guident. <Link to={`/fractionne/tests/${testId}`}>Protocole et réglages</Link>
       </p>
     </>
   );
@@ -79,10 +81,9 @@ function EffortPreview({ protocol, effortS, warmup }: { protocol: EffortProtocol
     <>
       <SegmentedControl label="Durée de l'effort" value={String(effortS)} items={items} accent={FAMILY_ACCENT.fractionne}
         onChange={(key) => saveFitnessTestSettings(protocol.id, { effortS: Number(key) })} />
-      <span className="ivl-live__left">
-        {warmup}, puis {Math.round(effortS / 60)} min à fond ({effortOf(protocol, effortS).name}) : la distance donne la VO2 max. Sur piste ou
-        route plate ; ceinture facultative.
-      </span>
+      <span className="ivl-live__rule">{warmup}</span>
+      <span className="ivl-live__rule">Puis {Math.round(effortS / 60)} min à fond ({effortOf(protocol, effortS).name})</span>
+      <span className="ivl-live__rule">Piste ou route plate ; ceinture facultative</span>
     </>
   );
 }

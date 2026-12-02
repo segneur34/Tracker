@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { HelpContext, SettingsScopeContext, useHelp } from './helpContext';
 import HelpButton from './ui/HelpButton';
+import { IconAlert } from './icons';
 import './Help.css';
 
 /**
@@ -50,6 +51,25 @@ export function HelpText({ helpKey, note = false, children }: { helpKey: string;
   const help = useHelp(helpKey);
   if (!help?.open) return null;
   return note ? <div className="help-note">{children}</div> : <p className="settings-help">{children}</p>;
+}
+
+/**
+ * Consignes de sécurité d'un test, derrière un petit « ! » rouge : fermées par
+ * défaut, en quelques mots (lot 281). L'état est local à la page ; à la différence
+ * d'une aide « ? », il ne referme pas les autres.
+ */
+export function SafetyNote({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="safety">
+      <button type="button" className="safety__button" aria-label="Consignes de sécurité" aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}>
+        <IconAlert size={18} />
+      </button>
+      <span className="safety__label">Sécurité</span>
+      {open && <p className="safety__text" role="note">{children}</p>}
+    </div>
+  );
 }
 
 /**

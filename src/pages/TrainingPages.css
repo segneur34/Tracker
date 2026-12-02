@@ -228,6 +228,29 @@
   font-weight: 700;
 }
 
+/* Pages des tests guidés (lot 281) : règles et bips en petit, les chiffres lus pendant l'effort gardent leur taille. */
+.train-page--test .fit-steps,
+.train-page--test .fit-beeps,
+.train-page--test .ui-alert {
+  font-size: var(--text-s);
+}
+
+.train-page--test .fit-steps {
+  gap: var(--space-1);
+}
+
+.train-page--test .fit-beeps__sound {
+  min-width: 8rem;
+}
+
+.train-page--test .rest-belt {
+  font-size: var(--text-s);
+}
+
+.train-page--test .ui-hint {
+  font-size: var(--text-xs);
+}
+
 .fit-settings {
   display: flex;
   flex-direction: column;

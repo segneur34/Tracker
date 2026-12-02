@@ -313,6 +313,10 @@ export const TEST_SIGNAL_LABEL: Record<TestSignal, string> = {
   finEffort: "Fin de l'effort",
 };
 
+/** Consignes de santé des tests à fond, en bref : derrière le « ! » rouge de la page du test et de sa carte (lot 281). */
+export const FITNESS_SAFETY_TEXT =
+  "Effort maximal : seulement en bonne santé et reposé. Stop au moindre malaise : douleur dans la poitrine, vertige, essoufflement anormal.";
+
 /**
  * Fin de la rampe : vitesse effondrée sous la cible, « Finir la rampe », ou enregistrement arrêté (ou activité
  * changée) avant. Fin d'un effort minuté : sa durée atteinte (« auto »), ou enregistrement arrêté avant.

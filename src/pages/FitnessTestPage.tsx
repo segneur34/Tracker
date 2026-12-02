@@ -2,7 +2,7 @@ import { roundTo } from '../core/basics';
 import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import FitnessTestPlanChart from '../components/FitnessTestPlanChart';
-import { HelpText, HelpToggle } from '../components/Help';
+import { HelpText, HelpToggle, SafetyNote } from '../components/Help';
 import { zonesOriginText } from '../components/heartRateOrigin';
 import Button from '../components/ui/Button';
 import Card from '../components/ui/Card';
@@ -16,7 +16,7 @@ import { useRunnerProfile } from '../hooks/useRunnerProfile';
 import type { RunnerProfile } from '../library/athleteProfile';
 import { lastRecordedOrFirst, saveFitnessTestSettings, useFitnessTestSettings, useVisibility } from '../hooks/useSportSettings';
 import {
-  FITNESS_TESTS, FITNESS_TEST_LIMITS, effortOf, resolveFitnessTestParams, type FitnessTestId, type FitnessTestParams,
+  FITNESS_SAFETY_TEXT, FITNESS_TESTS, FITNESS_TEST_LIMITS, effortOf, resolveFitnessTestParams, type FitnessTestId, type FitnessTestParams,
 } from '../recording/fitnessTest';
 import { WORKOUT_LISTS, recordPath } from '../recording/workoutLists';
 import './TrainingPages.css';
@@ -103,12 +103,9 @@ function WarmupSettings({ testId, params }: { testId: FitnessTestId; params: Fit
   );
 }
 
-/** Mise en garde de santé, commune aux tests à fond. */
+/** Consignes de santé, communes aux tests à fond : derrière le « ! » rouge, en bref (lot 281). */
 const HealthWarning = () => (
-  <div className="ui-alert ui-alert--danger">
-    Effort maximal : à ne faire qu'en bonne santé, reposé, sans contre-indication médicale. Arrêtez-vous au moindre malaise :
-    douleur dans la poitrine, vertige, essoufflement anormal.
-  </div>
+  <SafetyNote>{FITNESS_SAFETY_TEXT}</SafetyNote>
 );
 
 /** « Lancer », vers Enregistrer prêt. */
@@ -137,32 +134,27 @@ function Vo2maxTestPage() {
   const choices = protocol.effortChoicesS.map((s) => `${Math.round(s / 60)} min (${effortOf(protocol, s).name})`).join(' ou ');
 
   return (
-    <div className="ui-page train-page train-page--help">
+    <div className="ui-page train-page train-page--help train-page--test">
       <PageHeader title="VO2 max" back={{ to: WORKOUT_LISTS.fractionne.listPath, label: WORKOUT_LISTS.fractionne.title }}
-        subtitle="Test guidé par bips : un échauffement, puis un effort à fond de durée fixe ; la distance parcourue donne la VO2 max." />
+        subtitle="Un échauffement, puis un effort à fond : la distance donne la VO2 max." />
 
       {!activity && <NoTestActivity />}
 
-      <div className="ui-alert ui-alert--warning">
-        Sur une piste ou une route plate, sans arrêt : la distance est ramenée au plat d'après la pente, mais un terrain vallonné rend le
-        résultat moins sûr. Ceinture cardio facultative : avec elle, l'échauffement est guidé sur la FC et la FC de l'effort est mesurée.
-      </div>
+      <div className="ui-alert ui-alert--warning">Piste ou route plate, sans arrêt. Ceinture cardio facultative.</div>
 
       <Card heading={<>Déroulé<HelpToggle helpKey="test:deroule" label="Déroulé" size="s" /></>}>
         <HelpText helpKey="test:deroule" note>
-          Résultat dans l'analyse de la session : la distance de l'effort, ramenée au plat, et la VO2 max qu'elle donne ; 6 min :
-          VO2 max = 3,5 × VMA en km/h (Léger) ; 12 min : (distance − 504,9) ÷ 44,73 (Cooper). Au-delà de {protocol.hillyClimbMPerKm} m de D+
-          par km d'effort, le terrain est dit vallonné. Fait depuis moins de 4 mois, le test prime sur les autres estimations de la VO2 max
-          (Profil, Statistiques).
+          Avec la ceinture, l'échauffement est guidé par les bips sur la FC (zones {from} à {to} du cardio, plafond {params.warmupCeilingBpm} bpm)
+          et la FC de l'effort est mesurée. « Partir maintenant » avance le départ de l'effort ; une pause arrête son chrono ; un effort
+          interrompu ne donne pas de VO2 max. La distance est ramenée au plat d'après la pente ; au-delà de {protocol.hillyClimbMPerKm} m de D+
+          par km d'effort, le terrain est dit vallonné et le résultat moins sûr. Résultat dans l'analyse de la session : la distance de
+          l'effort et la VO2 max qu'elle donne ; 6 min : VO2 max = 3,5 × VMA en km/h (Léger) ; 12 min : (distance − 504,9) ÷ 44,73 (Cooper).
+          Fait depuis moins de 4 mois, le test prime sur les autres estimations de la VO2 max (Profil, Statistiques).
         </HelpText>
         <ol className="fit-steps">
-          <li><strong>Échauffement, {Math.round(params.warmupS / 60)} min</strong>, la FC en zones {from} à {to} du cardio : de {params.warmupLowBpm} à
-            {' '}{params.warmupHighBpm} bpm (plafond {params.warmupCeilingBpm} bpm), guidé par les bips avec la ceinture. « Partir maintenant »
-            avance le départ de l'effort.</li>
-          <li><strong>Effort, {choices}</strong> : courez la plus grande distance possible, à allure régulière, à fond jusqu'au bout.
-            Une pause arrête le chrono de l'effort.</li>
-          <li><strong>Fin</strong> : le test s'arrête au bout de l'effort ; marchez pour récupérer, puis arrêtez l'enregistrement. Un effort
-            interrompu ne donne pas de VO2 max.</li>
+          <li><strong>Échauffement, {Math.round(params.warmupS / 60)} min</strong> : FC de {params.warmupLowBpm} à {params.warmupHighBpm} bpm.</li>
+          <li><strong>Effort, {choices}</strong> : la plus grande distance, à allure régulière.</li>
+          <li><strong>Fin</strong> : marchez, puis arrêtez l'enregistrement.</li>
         </ol>
       </Card>
 
@@ -176,7 +168,11 @@ function Vo2maxTestPage() {
         </ul>
       </Card>
 
-      <Card heading="Réglages">
+      <Card heading={<>Réglages<HelpToggle helpKey="test:reglages" label="Réglages" size="s" /></>}>
+        <HelpText helpKey="test:reglages" note>
+          Effort de {effortMin} min, choisi aussi sur la carte du test dans Enregistrer. Échauffement en zones {from} à {to}, sans passer le
+          plafond : {params.warmupLowBpm} à {params.warmupHighBpm} bpm. <ZonesSource params={params} runner={profile} />
+        </HelpText>
         <div className="fit-settings">
           <label className="fit-settings__row">
             <span>Durée de l'effort</span>
@@ -186,11 +182,6 @@ function Vo2maxTestPage() {
             </select>
           </label>
           <WarmupSettings testId="vo2max" params={params} />
-          <p className="ui-hint">
-            Effort de {effortMin} min, choisi aussi sur la carte du test dans Enregistrer. Échauffement en zones {from} à {to}, sans passer le
-            plafond : {params.warmupLowBpm} à {params.warmupHighBpm} bpm.
-            {' '}<ZonesSource params={params} runner={profile} />
-          </p>
         </div>
       </Card>
 
@@ -212,27 +203,27 @@ function FcMaxTestPage() {
   const { from, to } = PROTOCOL.warmupZones;
 
   return (
-    <div className="ui-page train-page" style={{ '--help-accent': FAMILY_ACCENT.fractionne } as React.CSSProperties}>
+    <div className="ui-page train-page train-page--test" style={{ '--help-accent': FAMILY_ACCENT.fractionne } as React.CSSProperties}>
       <PageHeader title="FC max" back={{ to: WORKOUT_LISTS.fractionne.listPath, label: WORKOUT_LISTS.fractionne.title }}
-        subtitle="Test guidé par bips : un échauffement, une rampe de vitesse jusqu'à ne plus tenir, une récupération." />
+        subtitle="Un échauffement, une rampe de vitesse jusqu'à ne plus tenir, une récupération." />
 
       {!activity && <NoTestActivity />}
 
-      <div className="ui-alert ui-alert--warning">
-        Ceinture cardio (ou autre capteur de FC) connectée avant de commencer : sans elle, ni guidage de l'échauffement, ni FC max.
-      </div>
+      <div className="ui-alert ui-alert--warning">Ceinture cardio connectée avant de commencer : sans elle, pas de FC max.</div>
 
       <Card heading={<>Déroulé<HelpToggle helpKey="test:deroule" label="Déroulé" size="s" /></>}>
-        <HelpText helpKey="test:deroule" note>Résultats dans l'analyse de la session : FC max, vitesse du dernier palier tenu, vitesse max, récupération.</HelpText>
+        <HelpText helpKey="test:deroule" note>
+          Échauffement en zones {from} à {to} du cardio (plafond {params.warmupCeilingBpm} bpm), en trottinant ou en marchant vite.
+          La rampe part à la vitesse moyenne de la dernière minute d'échauffement, arrondie au {kmh(PROTOCOL.startRoundMs)} km/h, puis la
+          vitesse cible monte de {kmh(PROTOCOL.stepMs)} km/h toutes les {PROTOCOL.stepS} s : donnez-vous à fond. Elle finit quand la vitesse
+          s'effondre ({COLLAPSE_TEXT}) ; un ralentissement passager (virage, côte) ne la finit pas. La baisse de la FC est mesurée pendant la
+          récupération, en marchant. Résultats dans l'analyse de la session : FC max, vitesse du dernier palier tenu, vitesse max, récupération.
+        </HelpText>
         <ol className="fit-steps">
-          <li><strong>Échauffement, {warmupMin} min</strong>, la FC en zones {from} à {to} du cardio : de {params.warmupLowBpm} à
-            {' '}{params.warmupHighBpm} bpm (plafond {params.warmupCeilingBpm} bpm). En trottinant, ou en marchant vite.</li>
-          <li><strong>Rampe</strong> : elle part à la vitesse moyenne de la dernière minute d'échauffement, arrondie au
-            {' '}{kmh(PROTOCOL.startRoundMs)} km/h, puis la vitesse cible monte de {kmh(PROTOCOL.stepMs)} km/h toutes les {PROTOCOL.stepS} s.
-            Donnez-vous à fond : suivez-la le plus longtemps possible.</li>
-          <li><strong>Fin de la rampe</strong> : quand la vitesse s'effondre, {COLLAPSE_TEXT} ; un ralentissement passager (virage, côte)
-            ne la finit pas. Ou par « Finir la rampe ».</li>
-          <li><strong>Récupération, {Math.round(PROTOCOL.recoveryS / 60)} min</strong>, en marchant : la baisse de la FC est mesurée.</li>
+          <li><strong>Échauffement, {warmupMin} min</strong> : FC de {params.warmupLowBpm} à {params.warmupHighBpm} bpm.</li>
+          <li><strong>Rampe</strong> : +{kmh(PROTOCOL.stepMs)} km/h par minute, tenez le plus longtemps possible.</li>
+          <li><strong>Fin</strong> : quand la vitesse s'effondre, ou « Finir la rampe ».</li>
+          <li><strong>Récupération, {Math.round(PROTOCOL.recoveryS / 60)} min</strong>, en marchant.</li>
         </ol>
       </Card>
 
@@ -259,13 +250,13 @@ function FcMaxTestPage() {
         <FitnessTestPlanChart params={params} v0Ms={EXAMPLE_V0_MS} steps={EXAMPLE_STEPS} />
       </Card>
 
-      <Card heading="Réglages">
+      <Card heading={<>Réglages<HelpToggle helpKey="test:reglages" label="Réglages" size="s" /></>}>
+        <HelpText helpKey="test:reglages" note>
+          Échauffement en zones {from} à {to}, sans passer le plafond : {params.warmupLowBpm} à {params.warmupHighBpm} bpm.
+          {' '}<ZonesSource params={params} runner={profile} />
+        </HelpText>
         <div className="fit-settings">
           <WarmupSettings testId="fc-max" params={params} />
-          <p className="ui-hint">
-            Échauffement en zones {from} à {to}, sans passer le plafond : {params.warmupLowBpm} à {params.warmupHighBpm} bpm.
-            {' '}<ZonesSource params={params} runner={profile} />
-          </p>
         </div>
       </Card>
 

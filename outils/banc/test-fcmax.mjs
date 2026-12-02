@@ -62,10 +62,16 @@ console.log('FC max :', await clickText('FC max', '.train-tile'));
 await wait(1200);
 check('page du protocole', (await evaluate('location.pathname')) === '/fractionne/tests/fc-max', await evaluate('location.pathname'));
 const page = await evaluate('document.querySelector(".ui-page").innerText');
-check('déroulé : 8 min en zones 2 à 3, 130 à 155 bpm (FC max 184 estimée à 35 ans : S1 144, S2 164, haut 158 coupé au plafond de 155)', /Échauffement, 8 min/.test(page) && /zones 2 à 3 du cardio : de 130 à\s*155 bpm/.test(page), page.slice(0, 300));
+check('déroulé : 8 min en zones 2 à 3, 130 à 155 bpm (FC max 184 estimée à 35 ans : S1 144, S2 164, haut 158 coupé au plafond de 155)', /Échauffement, 8 min/.test(page) && /FC de 130 à\s*155 bpm/.test(page), page.slice(0, 300));
 check('les bips : 1, 2, 3 courts, long', /1 court\s*bien/.test(page) && /2 courts\s*trop vite/.test(page) && /3 courts\s*accélère/.test(page), '');
-check('ceinture et santé', /Ceinture cardio \(ou autre capteur de FC\) connectée/.test(page) && /Effort maximal/.test(page), '');
-check("zones estimées par l'âge par défaut, dit", /S1 144 et S2 164 bpm, tirés de la FC max 184 \(estimée par l'âge\), sans FC repos\. Âge : 35 ans par défaut/.test(page), '');
+// Lot 281 : la sécurité est derrière un « ! » rouge (fermée d'abord), le détail des zones derrière le « ? » de Réglages.
+check('ceinture dite ; consignes de sécurité fermées', /Ceinture cardio connectée/.test(page) && !/Effort maximal/.test(page), '');
+console.log('« ! » :', await evaluate(`(() => { const b = document.querySelector('button.safety__button[aria-label="Consignes de sécurité"]'); if (!b) return 'absent'; b.click(); return 'ok'; })()`));
+await wait(200);
+check('« ! » : les consignes se déplient, en bref', /Effort maximal/.test(await evaluate('document.querySelector(".ui-page").innerText')), '');
+console.log('« ? » Réglages :', await evaluate(`(() => { const b = document.querySelector('button.ui-help[aria-label="Aide : Réglages"]'); if (!b) return 'absent'; b.click(); return 'ok'; })()`));
+await wait(200);
+check("zones estimées par l'âge par défaut, dit", /S1 144 et S2 164 bpm, tirés de la FC max 184 \(estimée par l'âge\), sans FC repos\. Âge : 35 ans par défaut/.test(await evaluate('document.querySelector(".ui-page").innerText')), '');
 const chart = await evaluate(`(() => { const f = document.querySelector('.fit-plan'); return f ? { svgs: f.querySelectorAll('svg.recharts-surface').length, dots: f.querySelectorAll('.recharts-reference-dot').length, areas: f.querySelectorAll('.recharts-reference-area').length } : null; })()`);
 check('graphique annoté : deux graphes, 10 paliers, phases', chart?.svgs === 2 && chart?.dots === 10 && chart?.areas === 6, JSON.stringify(chart));
 await shoot('fcmax-protocole');
@@ -145,7 +151,8 @@ const holdStop = async () => {
 };
 const cardText = () => evaluate(`[...document.querySelectorAll('.ivl-live')].map((n) => n.innerText.replace(/\\s+/g, ' ')).join(' | ')`);
 await go('/enregistrer?activite=run-test&test=fc-max');
-check('carte du test au repos : résumé à 3 min, zones 2 à 3', /Test FC max/.test(await cardText()) && /Échauffement 3 min en zones 2 à 3 \(130 à 155 bpm\)/.test(await cardText()), await cardText());
+check('carte du test au repos : règles en bref, échauffement de 3 min, 130 à 155 bpm', /Test FC max/.test(await cardText()) && /Échauffement 3 min, FC de 130 à 155 bpm/.test(await cardText())
+  && /Rampe : \+0[.,]6 km\/h par minute/.test(await cardText()), await cardText());
 await evaluate(`[...document.querySelectorAll('input[type=radio]')][1].click(); 'ok'`);
 await wait(300);
 await setFile('input[type=file][accept*=".gpx"]', replayPath);

@@ -91,9 +91,9 @@ function RestingHrTestPage() {
   const remainingS = run ? Math.ceil(restingRemainingS(run.state, run.nowMs)) : 0;
 
   return (
-    <div className="ui-page train-page" style={{ '--help-accent': FAMILY_ACCENT.fractionne } as React.CSSProperties}>
+    <div className="ui-page train-page train-page--test" style={{ '--help-accent': FAMILY_ACCENT.fractionne } as React.CSSProperties}>
       <PageHeader title="FC repos" back={{ to: WORKOUT_LISTS.fractionne.listPath, label: WORKOUT_LISTS.fractionne.title }}
-        subtitle={`Trois minutes immobile, la FC lue sur la ceinture, sans GPS : la moyenne de ${PROTOCOL.windowS} s la plus basse, après la première minute, est votre FC de repos.`} />
+        subtitle={`${PROTOCOL.durationS / 60} minutes immobile, la FC lue sur la ceinture, sans GPS.`} />
 
       {native && !beltChosen && (
         <div className="ui-alert ui-alert--warning">
@@ -106,15 +106,16 @@ function RestingHrTestPage() {
         <>
           <Card heading={<>Déroulé<HelpToggle helpKey="repos:deroule" label="Déroulé" size="s" /></>}>
             <HelpText helpKey="repos:deroule" note>
-              Le téléphone reste allumé pendant le test ; aucun GPS ni enregistrement, rien ne peut le couper.
-              Si la ceinture lâche, le test va quand même à son terme, et dit la part du temps mesurée.
+              Allongé ou assis, au calme depuis quelques minutes (le matin au réveil est idéal), la ceinture posée et connectée.
+              Respirez calmement. Le téléphone reste allumé pendant le test ; aucun GPS ni enregistrement, rien ne peut le couper.
+              Si la ceinture lâche, le test va quand même à son terme, et dit la part du temps mesurée. Le résultat est la
+              moyenne de {PROTOCOL.windowS} s la plus basse après les {PROTOCOL.settleS} premières secondes (le temps que le cœur se pose), avec la courbe.
             </HelpText>
             <ol className="fit-steps">
-              <li><strong>Installez-vous</strong>, allongé ou assis, au calme, depuis quelques minutes (le matin au réveil est idéal),
-                la ceinture posée et connectée.</li>
+              <li><strong>Installez-vous</strong>, ceinture connectée.</li>
               <li><strong>« Démarrer »</strong> : {PROTOCOL.leadInS} s pour vous poser, puis un bip court.</li>
-              <li><strong>{PROTOCOL.durationS / 60} min</strong> sans bouger ni parler, en respirant calmement. Un bip long à la fin.</li>
-              <li><strong>Résultat</strong> : la moyenne de {PROTOCOL.windowS} s la plus basse après les {PROTOCOL.settleS} premières secondes (le temps que le cœur se pose), avec la courbe.</li>
+              <li><strong>{PROTOCOL.durationS / 60} min</strong> sans bouger ni parler. Un bip long à la fin.</li>
+              <li><strong>Résultat</strong> : la FC la plus basse, avec la courbe.</li>
             </ol>
           </Card>
           <Card heading="Mesure">

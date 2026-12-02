@@ -63,7 +63,10 @@ const page = await evaluate('document.querySelector(".ui-page").innerText');
 check('déroulé : échauffement de 8 min, effort de 6 ou 12 min', /Échauffement, 8 min/.test(page) && /Effort, 6 min \(demi-Cooper\) ou 12 min \(Cooper\)/.test(page), page.slice(0, 300));
 check('les bips : long au départ, court à chaque minute, fin', /1 long\s*départ de l'effort/.test(page) && /1 court\s*chaque minute d'effort/.test(page)
   && /court, long, long double\s*fin de l'effort/.test(page), '');
-check('terrain plat, ceinture facultative, santé', /piste ou une route plate/.test(page) && /Ceinture cardio facultative/.test(page) && /Effort maximal/.test(page), '');
+check('terrain plat, ceinture facultative ; consignes de sécurité fermées', /Piste ou route plate/.test(page) && /Ceinture cardio facultative/.test(page) && !/Effort maximal/.test(page), '');
+console.log('« ! » :', await evaluate(`(() => { const b = document.querySelector('button.safety__button[aria-label="Consignes de sécurité"]'); if (!b) return 'absent'; b.click(); return 'ok'; })()`));
+await wait(200);
+check('« ! » : les consignes se déplient, en bref', /Effort maximal/.test(await evaluate('document.querySelector(".ui-page").innerText')), '');
 check('pas de graphique', !(await evaluate(`!!document.querySelector('.fit-plan')`)), '');
 await shoot('vo2-protocole');
 const pick = (label, value) => evaluate(`(() => {
@@ -94,10 +97,10 @@ check('Entraînement › Tests › VO2 max', (await segmented('Famille')) === 'E
   `${await segmented('Famille')} / ${await segmented('Type')} / ${await segmented('Test')}`);
 const cardText = () => evaluate(`[...document.querySelectorAll('.ivl-live')].map((n) => n.innerText.replace(/\\s+/g, ' ')).join(' | ')`);
 check('carte du test au repos : 6 min, demi-Cooper', (await segmented("Durée de l'effort")) === '6 min'
-  && /Échauffement 3 min en zones 2 à 3 \(130 à 155 bpm\), puis 6 min à fond \(demi-Cooper\)/.test(await cardText()), await cardText());
+  && /Échauffement 3 min, FC de 130 à 155 bpm Puis 6 min à fond \(demi-Cooper\)/.test(await cardText()), await cardText());
 console.log('12 min sur la carte :', await clickText('12 min', `.ui-segmented[aria-label="Durée de l'effort"] [role=radio]`));
 await wait(300);
-check('la carte change la durée, retenue', /puis 12 min à fond \(Cooper\)/.test(await cardText()) && (await storedTests()) === '{"vo2max":{"warmupS":180,"effortS":720}}',
+check('la carte change la durée, retenue', /Puis 12 min à fond \(Cooper\)/.test(await cardText()) && (await storedTests()) === '{"vo2max":{"warmupS":180,"effortS":720}}',
   await storedTests());
 console.log('6 min sur la carte :', await clickText('6 min', `.ui-segmented[aria-label="Durée de l'effort"] [role=radio]`));
 await wait(300);

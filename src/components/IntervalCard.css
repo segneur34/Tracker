@@ -30,6 +30,24 @@
   line-height: 1.5;
 }
 
+/* Carte d'un test guidé (lot 281) : règles en bref, en petit, sous un titre plus discret ; les chiffres du direct gardent leur taille. */
+.ivl-note--small {
+  font-size: var(--text-xs);
+}
+
+.ivl-live__phase--small {
+  font-size: var(--text-m);
+}
+
+.ivl-live__rule {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.ivl-safety {
+  margin-top: var(--space-2);
+}
+
 .ivl-actions {
   display: flex;
   flex-wrap: wrap;
