@@ -31,6 +31,16 @@ Noté le 29/11, redemandé le 02/12 : « améliorer les fonds autres que celui d
    - planche en images, montrée à l'utilisateur, qui choisit.
 2. **Code** du choix : fonds en WebP, `PageField` par famille, `PageBackdrop` ne garde son motif tuilé que pour ce qui n'a pas de fond ; tests du rendu (`rendre.test.mjs`) ; banc `familles`, `profil`, `tailles`, et les bibliothèques.
 
+## Avancement
+
+**02/12, à pied, premier tour de planche (Opus)**, en pause faute de jetons, à reprendre dans la même discussion.
+- Demande de l'utilisateur : partir de son extrait de carte IGN (Forêt domaniale de l'Espinouse, Col du Poirier, Rocs du Baus), le simplifier (ni légende, ni domaines verts, ni limites violettes, ni noms, moins de traits) pour un fond plus beau que le motif tuilé actuel, à la densité du champ de la voile, dans un esprit course et rando. Si l'équilibre est bon, une version vélo plus douce suivra.
+- Méthode retenue : relief reconstruit d'après l'extrait (points cotés, ruisseaux, environ 600 ravines tracées par la plus grande pente), puis courbes de niveau tous les 20 m (maîtresses tous les 100 m), dans le cadre 1280 × 1024 de la voile. Gommer l'image aurait laissé des trous aux noms.
+- Six styles sur ce relief, en clair et en sombre : 1 carte épurée (courbes brun-roux, ruisseaux, sentier rouge pointillé), 2 tirets d'altitude (ocre vers pourpre, cousin de la voile), 3 estompe (ombrage doux, courbes de 50 m), 4 gravure (hachures de pente), 5 traces de sortie (courbes pâles, sorties aux couleurs de vitesse), 6 strates (aplats sable par 50 m).
+- Recommandation de Claude : la 1 (la plus rando, discrète, facile à adoucir pour le vélo) ; la 2 pour l'air de famille avec la voile ; un mélange 1 et 3 est possible. Réponse de l'utilisateur : « bon départ », pas encore de choix.
+- Tout est dans `.claude/worktrees/fonds-course/` (hors dépôt) : `relief.mjs` (relief et courbes), `styles.mjs` (les six SVG dans `styles/`, relief en cache dans `relief.json`), `planche.html` (`?all=voile,epuree,…&th=clair` ou `?s=<style>`, capture par Chrome sans fenêtre), planches `vue-clair.png`, `vue-sombre.png`, `detail-<style>.png`, extrait d'origine `extrait-carte.png`.
+- Suite : choix de l'utilisateur, second tour sur une ou deux propositions, puis version vélo ; ensuite seulement les WebP (`outils/champ/rendre.mjs` généralisé) et le code (étape 2).
+
 ## Décisions à suivre
 
 CLAUDE.md (DA de la maquette Canva, une couleur par famille, variables de `theme/tokens.css`) ; DECISIONS §11 (« Accueil et fonds de page ») et HISTORIQUE points 342 et 352. Ne pas toucher au fond de la voile.
