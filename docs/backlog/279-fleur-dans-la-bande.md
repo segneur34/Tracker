@@ -66,7 +66,7 @@ Maquettes validées, à tenir pour référence. Elles sont gardées sur la branc
      - un léger reflet de lumière ;
      - dessin soigné à l'agrandissement (×4) comme à la taille réelle ;
      - montrer deux ou trois propositions en image avant de la figer ;
-   - trois libellules dessinées le 02/12 (branche `maquettes-279`, commit aecc158, planche `maquettes-279/libellules.png` gardée hors dépôt) : L1 bleu nuit métallique, L2 demoiselle émeraude (ailes repliées une fois posée), L3 noire à anneaux turquoise ; choix à faire (question Q81) ; code prêt à reprendre dans `src/components/dragonflies.ts` de la copie (`drawDragonfly`, `DRAGONFLY_LOOKS`), placement posé `top + (6,5 k ; −3 k)`, angle −0,3, en vol `BUTTERFLY_BESIDE + (1 ; −2) k`, angle −0,5 ;
+   - trois libellules dessinées le 02/12 (branche `maquettes-279`, commit aecc158, planche `maquettes-279/libellules.png` gardée hors dépôt) : L1 bleu nuit métallique, L2 demoiselle émeraude (ailes repliées une fois posée), L3 noire à anneaux turquoise ; choix de l'utilisateur le 02/12 (Q81) : L2, la demoiselle émeraude ; posée, ailes repliées le long du corps, elle ne fait plus qu'un trait vert foncé sur la fleur : la garder lisible (ailes à peine entrouvertes, ou reflet plus marqué) sans trahir l'allure d'une demoiselle ; code prêt à reprendre dans `src/components/dragonflies.ts` de la copie (`drawDragonfly`, `DRAGONFLY_LOOKS`), placement posé `top + (6,5 k ; −3 k)`, angle −0,3, en vol `BUTTERFLY_BESIDE + (1 ; −2) k`, angle −0,5 ;
    - `drawDragonfly` remplace `drawButterfly` et ses formes ;
    - couleurs `--root-dragonfly*` dans `tokens.css`, avec le thème sombre ;
    - le mot « papillon » devient « libellule » dans la bulle (`ProfileRoot.tsx`, `flowerText`).
