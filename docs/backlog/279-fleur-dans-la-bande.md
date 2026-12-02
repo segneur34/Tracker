@@ -20,3 +20,15 @@ Recommandation de Claude : A, la plus proche de son idée ; B en variante si le 
 ## Décisions à suivre
 
 `docs/DECISIONS.md` §9 (Profil, racine : rien ne change de la règle de pousse ni de la fleur, seulement où et sur quoi elle se dessine) et la DA (CLAUDE.md : variables de `theme/tokens.css`).
+
+## Choix de l'utilisateur (02/12)
+
+- Style : Monet (planches `maquettes-279`, hors dépôt). Sur les premières maquettes, la racine sortait trop loin. Voulu : la partie aérienne monte depuis la racine, au-dessus du cadre « Niveau », et entre dans l'image ; aucune boucle hors de la page.
+- Retenu : N1, un mélange de M3 et M5 :
+  - seulement le coin bas droit est repeint façon Monet, jusqu'au bord de la bande, avec des nénuphars ; le reste de la photo est intact ;
+  - le bord de la zone peinte est fondu comme en M3, pas net ;
+  - la tige sort de l'eau, et le départ de la racine vers la tige est continu (même vert, épaisseur qui s'affine) ;
+  - fleur rose comme un nymphéa, tige plus haute qu'avant : montrées sur N1 et retenues avec lui.
+- La fleur est à préparer à chaque étape de sa pousse.
+- Le papillon est remplacé par une libellule ou une demoiselle, assez foncée pour trancher sur le décor. Cela change la décision du papillon monarque du 06/11 (DECISIONS §9), à reporter à la passe doc.
+- Pour la vraie version : la zone peinte est une image toute faite (fichier .webp, sans calcul au téléphone). La tige effilée va dans `drawRoot.ts` (`drawSprout`), le départ et le premier tronçon dans `rootPath.ts` (`rootRoute`), et le banc `racine.mjs` est à revoir.
