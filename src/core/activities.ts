@@ -148,9 +148,14 @@ export const DEFAULT_ACTIVITIES: Activity[] = [
  * (point 90) ; 5 : Surf et Surf foil (point 97) ; 6 : Marche (20/10) ; 7 : couleurs de la
  * refonte (22/10) ; 8 : Tests (24/10) ; 9 : Muscu (lot I du 25/10) ; 10 : Bateau (lot 205, 11/11). Une liste d'avant est mise à jour une fois
  * (`upgradeActivities`) ; toute liste écrite ensuite porte ce numéro, pour
- * qu'une activité supprimée ne revienne pas.
+ * qu'une activité supprimée ne revienne pas. 11 : l'ancienne « Voile » renommée « Bateau » devient « Wing » (lot 280).
  */
-export const ACTIVITIES_VERSION = 10;
+export const ACTIVITIES_VERSION = 11;
+
+/** Version de la liste qui a renommé l'ancienne « Voile » appelée « Bateau » (lot 280, 02/12). */
+const BATEAU_RENAME_VERSION = 11;
+/** Nom donné à cette ancienne activité quand elle calcule en wingfoil ; sinon, le libellé de son calcul. */
+const WING_RENAMED_NAME = 'Wing';
 
 /**
  * Activités ajoutées à une liste d'avant, avec la version de la liste qui les a apportées.
@@ -356,6 +361,10 @@ const foldName = (name: string): string =>
  * - Version 9 : Muscu.
  * - Version 10 : Bateau, sauf si une activité porte déjà son identifiant ou
  *   calcule en bateau (règle propre à cette graine, `present`).
+ * - Version 11 : si une activité nommée « Bateau » calcule autre chose que le
+ *   bateau alors que la liste a aussi un vrai bateau, elle prend le nom de son
+ *   calcul (« Wing » en wingfoil), une fois ; identifiant, couleur et réglages
+ *   restent (`renameShadowedBateau`).
  *
  * Une activité ajoutée se range avec sa famille, sauf si une autre porte déjà
  * son identifiant, ou son nom dans la même famille (casse et accents ignorés :
@@ -375,7 +384,20 @@ export const upgradeActivities = (activities: Activity[], fromVersion: number): 
     const color = list.some((a) => a.color.toLowerCase() === seed.color) ? nextActivityColor(list, family) : seed.color;
     list = insertActivity(list, { ...seed, color });
   }
+  if (fromVersion < BATEAU_RENAME_VERSION) list = renameShadowedBateau(list);
   return fromVersion >= 7 ? list : recolorActivities(list);
+};
+
+/**
+ * Deux « Bateau » dans la liste (lot 280) : celle qui ne calcule pas en bateau, ancienne « Voile » renommée
+ * par l'utilisateur, prend le nom de son calcul. Sans vrai bateau dans la liste, rien ne change.
+ */
+const renameShadowedBateau = (list: Activity[]): Activity[] => {
+  if (!list.some((a) => a.base === 'bateau')) return list;
+  return list.map((a) => {
+    if (a.base === 'bateau' || foldName(a.name) !== foldName(BATEAU_ACTIVITY.name)) return a;
+    return { ...a, name: a.base === 'wingfoil' ? WING_RENAMED_NAME : SPORT_PROFILES[a.base].label };
+  });
 };
 
 /**

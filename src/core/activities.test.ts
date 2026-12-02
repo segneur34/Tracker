@@ -155,13 +155,51 @@ describe('upgradeActivities', () => {
     // Une activité qui calcule déjà en bateau suffit, quel que soit son nom.
     const regate: Activity = { id: 'a-regate', name: 'Régate', base: 'bateau', color: FAMILY_SHADES.voile[2] };
     expect(upgradeActivities([sail, regate, run], 9)).toEqual([sail, regate, run]);
-    // L'ancienne « Voile » renommée « Bateau » calcule en wingfoil : le vrai Bateau s'ajoute à côté, elle reste intacte.
+    // L'ancienne « Voile » renommée « Bateau » calcule en wingfoil : le vrai Bateau s'ajoute à côté (version 10),
+    // puis elle devient « Wing » (version 11), sans autre changement.
     const renamed: Activity = { ...sail, name: 'Bateau' };
     const both = upgradeActivities([renamed, run], 9);
     expect(both.map((a) => [a.id, a.name, a.base])).toEqual([
-      ['wingfoil', 'Bateau', 'wingfoil'], [BATEAU_ACTIVITY.id, 'Bateau', 'bateau'], ['running', 'Course', 'running'],
+      ['wingfoil', 'Wing', 'wingfoil'], [BATEAU_ACTIVITY.id, 'Bateau', 'bateau'], ['running', 'Course', 'running'],
     ]);
-    expect(both[0]).toEqual(renamed);
+    expect(both[0]).toEqual({ ...renamed, name: 'Wing' });
+  });
+
+  describe('version 11 : deux « Bateau » (lot 280)', () => {
+    const wingBateau: Activity = { ...sail, name: 'Bateau' };
+
+    it("l'ancienne « Voile » renommée « Bateau » devient « Wing » quand le vrai Bateau est là, le reste intact", () => {
+      const list = [wingBateau, BATEAU_ACTIVITY, run];
+      const upgraded = upgradeActivities(list, 10);
+      expect(upgraded).toEqual([{ ...wingBateau, name: 'Wing' }, BATEAU_ACTIVITY, run]);
+      expect(upgraded[0]).toMatchObject({ id: sail.id, color: sail.color, base: 'wingfoil' });
+      // La liste reçue n'est pas modifiée.
+      expect(wingBateau.name).toBe('Bateau');
+    });
+
+    it('sans vrai Bateau dans la liste, rien ne change', () => {
+      const list = [wingBateau, run];
+      expect(upgradeActivities(list, 10)).toEqual(list);
+    });
+
+    it('« bateau » en minuscules ou entouré d’espaces compte aussi ; le calcul autre que wingfoil donne son libellé', () => {
+      const kiteBateau: Activity = { id: 'a-k', name: ' bateau ', base: 'kite', color: FAMILY_SHADES.voile[3] };
+      const upgraded = upgradeActivities([{ ...wingBateau, name: 'bateau' }, kiteBateau, BATEAU_ACTIVITY], 10);
+      expect(upgraded.map((a) => a.name)).toEqual(['Wing', SPORT_PROFILES.kite.label, 'Bateau']);
+    });
+
+    it('un second passage est sans effet, et une activité renommée « Bateau » ensuite n’est plus touchée', () => {
+      const once = upgradeActivities([wingBateau, BATEAU_ACTIVITY, run], 10);
+      expect(upgradeActivities(once, 11)).toEqual(once);
+      const again = once.map((a) => (a.id === sail.id ? { ...a, name: 'Bateau' } : a));
+      expect(upgradeActivities(again, 11)).toEqual(again);
+    });
+
+    it('une liste déjà neuve (un seul Bateau, ou aucun nom en double) reste inchangée', () => {
+      const fresh = [sail, BATEAU_ACTIVITY, run];
+      expect(upgradeActivities(fresh, 10)).toEqual(fresh);
+      expect(upgradeActivities(fresh, 11)).toEqual(fresh);
+    });
   });
 
   it('prend une couleur libre si la sienne est déjà portée', () => {
