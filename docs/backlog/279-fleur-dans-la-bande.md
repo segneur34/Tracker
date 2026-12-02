@@ -32,3 +32,36 @@ Recommandation de Claude : A, la plus proche de son idée ; B en variante si le 
 - La fleur est à préparer à chaque étape de sa pousse.
 - Le papillon est remplacé par une libellule ou une demoiselle, assez foncée pour trancher sur le décor. Cela change la décision du papillon monarque du 06/11 (DECISIONS §9), à reporter à la passe doc.
 - Pour la vraie version : la zone peinte est une image toute faite (fichier .webp, sans calcul au téléphone). La tige effilée va dans `drawRoot.ts` (`drawSprout`), le départ et le premier tronçon dans `rootPath.ts` (`rootRoute`), et le banc `racine.mjs` est à revoir.
+
+## Brief du lot (02/12) · Opus/high, plan d'abord
+
+Maquettes validées, à tenir pour référence. Elles sont gardées sur la branche locale `maquettes-279`, copie `.claude/worktrees/maquettes-279`, jamais à fusionner :
+- images dans `maquettes-279/` : `N1-final.png` (vue entière), `etapes-ajustees.png` et `etapes.png` (étapes de la fleur), `M3.png` (bord fondu voulu), `E7.png` (à corriger) ;
+- code de maquette : `src/components/M279Paint.tsx` (moteur de peinture touche par touche), `M279Scene.tsx`, `M279Art.tsx`, `M279.css`, `src/maquette279.ts`, et les retouches de `rootPath.ts`, `drawRoot.ts`, `ProfileRoot.tsx` et `WelcomeBanner.tsx` (`git -C .claude/worktrees/maquettes-279 diff main`).
+
+À faire, d'après N1 :
+1. **Coin peint.**
+   - Le coin bas droit de la bande du Profil (`WelcomeBanner`) est repeint façon Monet, avec des nénuphars. Il fait environ 170 × 150 px à 390 px de large, est plein dans le coin, touche le bord droit et le bas de la bande, et se fond dans la photo sans bord net (comme M3).
+   - La peinture se fait une fois, hors de l'application : un script dans `outils/` repris de `M279Paint`, qui produit un `.webp` (clair et sombre si le rendu sombre le demande).
+   - Elle est posée par-dessus la photo et calée sur son recadrage, par la même règle de taille et de position que l'image de fond. Aucun calcul de peinture au téléphone.
+   - Téléphone tourné (bande basse) et ordinateur sont à traiter : le coin reste dans le coin.
+2. **Racine et tige** (`core/rootPath.ts`, `rootRoute` ; `components/drawRoot.ts`, `drawSprout`) :
+   - la racine longe le haut du cadre « Niveau » puis entre dans l'image ; aucune boucle hors de la page ;
+   - la partie aérienne sort de l'eau peinte, avec un voile d'eau au pied et deux ronds dans l'eau ;
+   - la tige prolonge la racine : même vert, même liseré, épaisseur qui s'affine jusqu'à la fleur ;
+   - la hauteur de tige de N1 (1,5 fois l'actuelle) est retenue ;
+   - point de départ en paramètre, pas en dur.
+3. **Fleur** :
+   - rose comme un nymphéa, par les variables `--root-flower*` ;
+   - ajustements validés : bouton ×1,6 ; fleur ×1,3 à l'objectif, retombant à ×1 à deux fois l'objectif ; feuilles bordées du liseré foncé ;
+   - le reste de la règle de pousse (§9 de DECISIONS) est inchangé.
+4. **Libellule à la place du papillon** :
+   - vue de dessus, corps bleu nuit (#141d36), reflet bleu, quatre ailes translucides à nervures sombres, environ 16 px ;
+   - à 4,6 fois l'objectif, en vol à côté de la fleur ;
+   - à 5 fois, posée SUR la fleur, sur ses pétales, bien visible, et non sur la tige comme dans `E7.png` (retour de l'utilisateur) ;
+   - `drawDragonfly` remplace `drawButterfly` et ses formes ;
+   - couleurs `--root-dragonfly*` dans `tokens.css`, avec le thème sombre ;
+   - le mot « papillon » devient « libellule » dans la bulle (`ProfileRoot.tsx`, `flowerText`).
+5. **Banc** : `racine.mjs` (repérer la libellule par la couleur de son corps), `profil`, `racine-periodes`, `niveau`, `tailles`. Captures à 390 × 844 aux huit étapes, à comparer aux maquettes.
+
+Décisions à suivre : DECISIONS §9 (le papillon monarque du 06/11 devient la libellule ; à reporter à la passe doc) et DA de CLAUDE.md (variables de `theme/tokens.css`).
