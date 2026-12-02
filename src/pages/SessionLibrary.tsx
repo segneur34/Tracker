@@ -10,7 +10,6 @@ import SegmentedControl from '../components/ui/SegmentedControl';
 import { SESSION_SORTS, SESSION_SORT_DEFAULT, isSessionSort, sortSessions, type SessionSort } from '../library/sessionSort';
 import { jsonStore } from '../platform/storage';
 import ActivityFilterTabs from '../components/ActivityFilterTabs';
-import ActivityIcon from '../components/ActivityIcon';
 import ActivitySelect, { ActivitySheet } from '../components/ActivitySelect';
 import ImportButtons from '../components/ImportButtons';
 import { useHelp } from '../components/helpContext';
@@ -20,7 +19,9 @@ import SessionRenameField from '../components/SessionRenameField';
 import RouteList from '../components/RouteList';
 import TrainingHub from '../components/TrainingHub';
 import { sessionColorTrack, sessionSpeedRange, type SessionColorTrack } from '../library/sessionTrack';
-import { TRACK_PREVIEW, drawTrackPreview, thinForPreview, trackPreviewView } from '../components/drawTrackPreview';
+import { TRACK_PREVIEW, thinForPreview } from '../components/drawTrackPreview';
+import ListRow from '../components/ListRow';
+import type { ShareView } from '../core/shareImage';
 import { TrackPreviewFrame, TrackPreviewImage, TrackPreviewStatus } from '../components/TrackPreviewFrame';
 import Button from '../components/ui/Button';
 import Card from '../components/ui/Card';
@@ -37,12 +38,11 @@ import { getSportProfile, hasPositions, sportFamily, sportTreatment, type SportF
 import { HEART_RATE_COLOR } from '../components/heartRateColors';
 import { formatDecimal, formatDuration, formatMeters, formatShortDuration, formatLandSpeed, formatSpeed, formatDistanceAuto } from '../core/units';
 import { useOpenSession } from '../hooks/useLibraryNavigation';
-import { useElementSize } from '../hooks/useElementSize';
 import { useNearViewport } from '../hooks/useNearViewport';
 import { useRetainedScroll } from '../hooks/useRetainedScroll';
 import { useRouteLibrary } from '../hooks/useRouteLibrary';
 import { useDeletesToTrash, useHasTrash } from '../hooks/useTrash';
-import { useAppliedTheme, useThemedShade } from '../hooks/useTheme';
+import { useTrackPreviewImage, type KeptTrackPreview, type TrackPreviewFrameParts, type TrackPreviewPaint } from '../components/useTrackPreviewImage';
 import { readSessionGpx, removeSession, updateSessionRecord, useLibraryFields } from '../hooks/useSessionLibrary';
 import { PLANNING_FAMILIES } from '../settings/activitySettings';
 import { activitySpeedRanges, effectiveDistanceUnit, effectiveSpeedUnit, useVisibility } from '../hooks/useSportSettings';
@@ -205,6 +205,8 @@ function SessionHeartRatePreview({ session, folderLabel, onOpen }: { session: Li
  * dont la trace dépend ; un GPX rangé n'est jamais réécrit.
  */
 type PreviewMeta = Pick<SessionColorTrack, 'bounds' | 'suggested'>;
+/** Ce qu'une vignette dessine : son emprise et ses bornes de couleur (`useTrackPreviewImage`). */
+type DrawnPreview = PreviewMeta & { minMs: number; maxMs: number };
 const previewMeta = new Map<string, PreviewMeta>();
 const PREVIEW_META_MAX = 400;
 
@@ -270,8 +272,6 @@ function SessionPreviewMap({ session, activity, family, folderLabel, onOpen }: {
   onOpen: () => void;
 }) {
   const frame = useRef<HTMLDivElement>(null);
-  const { eco } = useAppliedTheme();
-  const size = useElementSize(frame);
   const { file } = session;
   const sport = session.record.sport;
   const referenceOverrideMs = session.record.analysis?.referenceSpeedMs ?? null;
@@ -285,7 +285,7 @@ function SessionPreviewMap({ session, activity, family, folderLabel, onOpen }: {
   const meta = previewMeta.get(cacheKey) ?? (loaded?.key === cacheKey ? loaded.meta : null);
   // Déjà calculée, rien à attendre.
   const near = useNearViewport(frame, meta !== null, TRACK_PREVIEW.preloadMargin);
-  const [image, setImage] = useState<string | null>(null);
+  /** Emprise introuvable : GPX manquant ou illisible. */
   const [failed, setFailed] = useState(false);
 
   /**
@@ -331,98 +331,65 @@ function SessionPreviewMap({ session, activity, family, folderLabel, onOpen }: {
     () => (meta ? sessionSpeedRange(session.record, activity ? activitySpeedRanges(activity) : null, family, meta.suggested) : null),
     [meta, session, activity, family]
   );
-  const width = size?.width ?? 0;
-  const height = size?.height ?? 0;
   const minMs = range?.minMs ?? null;
   const maxMs = range?.maxMs ?? null;
 
-  useEffect(() => {
-    if (!meta || minMs === null || maxMs === null || width < 1 || height < 1) return undefined;
-    const view = trackPreviewView(meta.bounds, width, height);
-    if (!view) return undefined;
-    const pixelRatio = window.devicePixelRatio || 1;
-    const imageKey = previewImageKey({ cacheKey, fingerprint, width, height, pixelRatio, eco, minMs, maxMs });
-    const controller = new AbortController();
-    let held = false;
-    let draft: string | null = null;
-    const dropDraft = () => {
-      if (draft) URL.revokeObjectURL(draft);
-      draft = null;
-    };
-    /**
-     * Points réduits une fois au zoom de la vignette, puis gardés ainsi ; arrondis avant le premier dessin à la
-     * précision gardée sur l'appareil, pour que le lancement suivant dessine la même image. Tirés du GPX, ils y sont gardés.
-     */
-    const thinned = (stored: { points: SessionColorTrack['points']; zoom: number }): SessionColorTrack['points'] => {
-      if (stored.zoom === view.zoom) return stored.points;
-      const points = roundPreviewPoints(thinForPreview(stored.points, view));
-      rememberPoints(cacheKey, points, view.zoom);
-      if (stored.zoom === Infinity) void previewStore.keep(storeKey, fingerprint, { zoom: view.zoom, bounds: meta.bounds, suggested: meta.suggested, points });
-      return points;
-    };
-    void (async () => {
-      const cached = previewImages.acquire(imageKey);
-      if (cached) {
-        held = true;
-        setImage(cached);
-        return;
-      }
-      // Image finie gardée sur l'appareil : montrée d'un coup, sans image d'attente ni tuile à relire.
-      if (!eco) {
-        const kept = await previewImageStore.stored(storeKey, imageKey);
-        if (controller.signal.aborted) return;
-        if (kept) {
-          held = true;
-          setImage(previewImages.put(imageKey, URL.createObjectURL(kept)));
-          // Trace oubliée du magasin des traces mais image gardée : l'emprise vient d'être relue du GPX, la trace réduite y retourne.
-          const whole = previewPoints.get(cacheKey);
-          if (whole?.zoom === Infinity) thinned(whole);
-          return;
-        }
-      }
-      let stored = previewPoints.get(cacheKey);
-      if (!stored || stored.zoom < view.zoom) {
-        // Zoom de la trace rendue, pas `Infinity` d'office : celle gardée sur l'appareil est déjà réduite.
-        const track = await loadTrack(view.zoom);
-        stored = track ? { points: track.points, zoom: track.zoom } : undefined;
-      }
-      if (controller.signal.aborted) return;
-      if (!stored) {
-        setFailed(true);
-        return;
-      }
-      const points = thinned(stored);
-      const drawn = await drawTrackPreview(
-        { view, segments: coloredSegments(points, { minMs, maxMs }), pixelRatio, withMap: !eco },
-        {
-          signal: controller.signal,
-          onTrace: (trace) => {
-            dropDraft();
-            draft = URL.createObjectURL(trace);
-            setImage(draft);
-          },
-        }
-      );
-      if (controller.signal.aborted || !drawn) return;
-      held = true;
-      setImage(previewImages.put(imageKey, URL.createObjectURL(drawn.png)));
-      // Gardée pour le lancement suivant si son fond est entier (une tuile manquante hors réseau : non).
-      if (!eco && drawn.complete) void previewImageStore.keep(storeKey, imageKey, drawn.png);
-      // L'image d'attente, remplacée, part après le rendu.
-      setTimeout(dropDraft, 0);
-    })();
-    return () => {
-      controller.abort();
-      dropDraft();
-      if (held) previewImages.release(imageKey);
-    };
-  }, [meta, minMs, maxMs, width, height, eco, cacheKey, loadTrack, storeKey, fingerprint]);
+  /**
+   * Points réduits une fois au zoom de la vignette, puis gardés ainsi ; arrondis avant le premier dessin à la
+   * précision gardée sur l'appareil, pour que le lancement suivant dessine la même image. Tirés du GPX, ils y sont gardés.
+   */
+  const thinned = useCallback((stored: { points: SessionColorTrack['points']; zoom: number }, view: ShareView, shown: PreviewMeta): SessionColorTrack['points'] => {
+    if (stored.zoom === view.zoom) return stored.points;
+    const points = roundPreviewPoints(thinForPreview(stored.points, view));
+    rememberPoints(cacheKey, points, view.zoom);
+    if (stored.zoom === Infinity) void previewStore.keep(storeKey, fingerprint, { zoom: view.zoom, bounds: shown.bounds, suggested: shown.suggested, points });
+    return points;
+  }, [cacheKey, storeKey, fingerprint]);
+
+  /** Ce que la vignette dessine : emprise, allure et bornes de couleur ; rien tant qu'il en manque. */
+  const drawn = useMemo<DrawnPreview | null>(
+    () => (meta && minMs !== null && maxMs !== null ? { ...meta, minMs, maxMs } : null),
+    [meta, minMs, maxMs]
+  );
+  const imageKey = useCallback(
+    (parts: TrackPreviewFrameParts, { minMs, maxMs }: DrawnPreview) => previewImageKey({ cacheKey, fingerprint, ...parts, minMs, maxMs }),
+    [cacheKey, fingerprint]
+  );
+  const paint = useCallback(async (view: ShareView, shown: DrawnPreview, signal: AbortSignal): Promise<TrackPreviewPaint | null> => {
+    let stored = previewPoints.get(cacheKey);
+    if (!stored || stored.zoom < view.zoom) {
+      // Zoom de la trace rendue, pas `Infinity` d'office : celle gardée sur l'appareil est déjà réduite.
+      const track = await loadTrack(view.zoom);
+      stored = track ? { points: track.points, zoom: track.zoom } : undefined;
+    }
+    // Dessin abandonné : rien n'est réduit ni gardé au zoom de son ancien cadrage (le hook n'en fait rien).
+    if (signal.aborted) return null;
+    if (!stored) return null;
+    return { segments: coloredSegments(thinned(stored, view, shown), { minMs: shown.minMs, maxMs: shown.maxMs }) };
+  }, [cacheKey, loadTrack, thinned]);
+  /** Image finie gardée d'un lancement à l'autre (`previewImageStore`, lot 121). */
+  const kept = useMemo<KeptTrackPreview<DrawnPreview>>(() => ({
+    read: (key) => previewImageStore.stored(storeKey, key),
+    // Trace oubliée du magasin des traces mais image gardée : l'emprise vient d'être relue du GPX, la trace réduite y retourne.
+    onRead: (view, shown) => {
+      const whole = previewPoints.get(cacheKey);
+      if (whole?.zoom === Infinity) thinned(whole, view, shown);
+    },
+    write: (key, png) => void previewImageStore.keep(storeKey, key, png),
+  }), [storeKey, cacheKey, thinned]);
+  const drawing = useTrackPreviewImage(frame, {
+    source: drawn,
+    cache: previewImages,
+    imageKey,
+    paint,
+    kept,
+  });
 
   return (
     <TrackPreviewFrame ref={frame} label="Ouvrir l'analyse" onOpen={onOpen}>
-      {image
-        ? <TrackPreviewImage src={image} withMap={!eco} />
-        : <TrackPreviewStatus>{failed ? 'Carte indisponible' : 'Carte…'}</TrackPreviewStatus>}
+      {drawing.image
+        ? <TrackPreviewImage src={drawing.image} withMap={drawing.withMap} />
+        : <TrackPreviewStatus>{failed || drawing.failed ? 'Carte indisponible' : 'Carte…'}</TrackPreviewStatus>}
     </TrackPreviewFrame>
   );
 }
@@ -449,7 +416,6 @@ const SessionRow = memo(function SessionRow({
   const openSession = useOpenSession();
   /** Programme Windows : la session part à la corbeille, et le bouton de confirmation le dit. */
   const toTrash = useDeletesToTrash();
-  const shown = useThemedShade();
   const { record } = session;
   const { startMs } = record.summary;
   const unclassified = record.sport === null;
@@ -484,27 +450,18 @@ const SessionRow = memo(function SessionRow({
   };
 
   return (
-    <li className="lib-row">
-      <div className="lib-row__head-line">
-        <button type="button" className="lib-row__main" onClick={open}>
-          {record.name && <span className="lib-row__name">{record.name}</span>}
-          <span className="lib-row__head">
-            <span className={record.name ? 'lib-row__sport lib-row__sport--sub' : 'lib-row__sport'}>
-              {activity && <ActivityIcon activity={activity} className="lib-row__icon" style={{ color: shown(activity.color) }} />}
-              {/* Sans nom saisi : « Activité · Lieu » à la place de l'activité, la date à côté. */}
-              {activity ? (record.name ? activity.name : shownName) : 'À classer'}
-            </span>
-            <span className="lib-row__date">{weekdayDayMonthYear(startMs)} · {formatTime(startMs)}</span>
-          </span>
-          <span className="lib-row__stats num">{rowStats(session, activity).join(' · ')}</span>
-          {record.notes?.comment && <span className="lib-row__note">{record.notes.comment}</span>}
-          {session.warning && <span className="lib-row__warning">{session.warning}</span>}
-        </button>
-        {record.sport !== null && !hasPositions(record.sport)
-          ? <SessionHeartRatePreview session={session} folderLabel={folderLabel} onOpen={open} />
-          : <SessionPreviewMap session={session} activity={activity} family={family} folderLabel={folderLabel} onOpen={open} />}
-      </div>
-      {asking && (
+    <ListRow
+      name={record.name}
+      activity={activity}
+      // Sans nom saisi : « Activité · Lieu » à la place de l'activité, la date à côté.
+      label={activity ? (record.name ? activity.name : shownName) : 'À classer'}
+      date={<>{weekdayDayMonthYear(startMs)} · {formatTime(startMs)}</>}
+      stats={rowStats(session, activity).join(' · ')}
+      onOpen={open}
+      preview={record.sport !== null && !hasPositions(record.sport)
+        ? <SessionHeartRatePreview session={session} folderLabel={folderLabel} onOpen={open} />
+        : <SessionPreviewMap session={session} activity={activity} family={family} folderLabel={folderLabel} onOpen={open} />}
+      sheet={asking && (
         <ActivitySheet
           activities={activities}
           value={null}
@@ -512,38 +469,37 @@ const SessionRow = memo(function SessionRow({
           onChoose={classifyAndOpen}
           onClose={() => setAsking(false)} />
       )}
-
-      <div className="lib-row__actions">
-        {nameDraft !== null ? (
-          <>
-            <SessionRenameField value={nameDraft} onChange={setNameDraft} onSave={saveName} onCancel={() => setNameDraft(null)}
-              className="ui-field ui-field--s lib-row__rename" />
-          </>
-        ) : (
-          <>
-            {unclassified && !session.readOnly && (
-              <ActivitySelect
-                activities={activities}
-                value={null}
-                placeholder="Classer…"
-                label="Classer la session"
-                onChange={(chosen) => updateSessionRecord(session.file, { sport: chosen.base, activityId: chosen.id })} />
-            )}
-            {!session.readOnly && !confirming && (
-              <Button size="s" variant="ghost" onClick={() => setNameDraft(shownName ?? '')}>Renommer</Button>
-            )}
-            {!session.readOnly && (confirming ? (
-              <>
-                <Button size="s" variant="danger" onClick={() => void removeSession(session.file)}>{trashDeleteButton(toTrash, 'Confirmer')}</Button>
-                <Button size="s" variant="ghost" onClick={onCancelDelete}>Annuler</Button>
-              </>
-            ) : (
-              <Button size="s" variant="ghost" onClick={() => onAskDelete(session.file)}>Supprimer</Button>
-            ))}
-          </>
-        )}
-      </div>
-    </li>
+      actions={nameDraft !== null ? (
+        <>
+          <SessionRenameField value={nameDraft} onChange={setNameDraft} onSave={saveName} onCancel={() => setNameDraft(null)}
+            className="ui-field ui-field--s lib-row__rename" />
+        </>
+      ) : (
+        <>
+          {unclassified && !session.readOnly && (
+            <ActivitySelect
+              activities={activities}
+              value={null}
+              placeholder="Classer…"
+              label="Classer la session"
+              onChange={(chosen) => updateSessionRecord(session.file, { sport: chosen.base, activityId: chosen.id })} />
+          )}
+          {!session.readOnly && !confirming && (
+            <Button size="s" variant="ghost" onClick={() => setNameDraft(shownName ?? '')}>Renommer</Button>
+          )}
+          {!session.readOnly && (confirming ? (
+            <>
+              <Button size="s" variant="danger" onClick={() => void removeSession(session.file)}>{trashDeleteButton(toTrash, 'Confirmer')}</Button>
+              <Button size="s" variant="ghost" onClick={onCancelDelete}>Annuler</Button>
+            </>
+          ) : (
+            <Button size="s" variant="ghost" onClick={() => onAskDelete(session.file)}>Supprimer</Button>
+          ))}
+        </>
+      )}>
+      {record.notes?.comment && <span className="lib-row__note">{record.notes.comment}</span>}
+      {session.warning && <span className="lib-row__warning">{session.warning}</span>}
+    </ListRow>
   );
 });
 
@@ -778,18 +734,17 @@ function SessionLibrary({ family }: { family: SportFamily }) {
         </p>
       )}
 
-      {planned && (shownRoutes.length > 0 || hiddenCount === 0) && (
+      {/* Itinéraires en lignes de session (lot 282), sans carte autour ; la carte ne porte que la liste vide. */}
+      {planned && (shownRoutes.length > 0 ? (
+        <RouteList routes={shownRoutes} activities={activities} previews />
+      ) : hiddenCount === 0 && (
         <Card>
-          {shownRoutes.length > 0 ? (
-            <RouteList routes={shownRoutes} activities={activities} previews />
-          ) : (
-            <p className="ui-hint ui-hint--m">
-              Aucun itinéraire {FAMILY[family].of} pour l'instant.{' '}
-              <Link to="/itineraires">Planifiez-en un</Link> et rangez-le sous une de ces activités : il apparaîtra ici.
-            </p>
-          )}
+          <p className="ui-hint ui-hint--m">
+            Aucun itinéraire {FAMILY[family].of} pour l'instant.{' '}
+            <Link to="/itineraires">Planifiez-en un</Link> et rangez-le sous une de ces activités : il apparaîtra ici.
+          </p>
         </Card>
-      )}
+      ))}
 
       {!planned && unclassified.length > 0 && (
         <Card heading="À classer">

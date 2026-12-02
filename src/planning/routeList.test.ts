@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Activity } from '../core/activities';
 import { EMPTY_ROUTE, addWaypoint } from './route';
-import { routeDistanceM, routeDurationS, routesOfFamily, sortRoutes } from './routeList';
+import { routeDistanceM, routeDurationS, routeGainM, routesOfFamily, sortRoutes } from './routeList';
 import { routeToRecord } from './routeRecord';
 
 const activities: Activity[] = [
@@ -70,6 +70,18 @@ describe('distance et temps d\'une fiche', () => {
     expect(routeDistanceM(record)).toBe(first);
     // Une autre fiche, même identique, se calcule à part.
     expect(routeDistanceM(routeToRecord(planned, meta))).toBe(first);
+  });
+
+  it('D+ : null sans altitude, sinon celui du tracé au seuil donné, gardé par seuil', () => {
+    expect(routeGainM(routeToRecord(planned, meta), 3)).toBeNull();
+    // Chaque tronçon monte de 20 m : 40 m en tout.
+    const climbing = { ...planned, legs: planned.legs.map((leg, i) => ({ ...leg, points: leg.points.map((p, j) => ({ ...p, eleM: 100 + 20 * (i + j) })) })) };
+    const record = routeToRecord(climbing, meta);
+    expect(routeGainM(record, 3)).toBeCloseTo(40, 6);
+    // Au-dessus des 20 m de chaque marche, plus rien ne compte, sans toucher au D+ du seuil 3.
+    const high = routeGainM(record, 50);
+    expect(high).not.toBe(routeGainM(record, 3));
+    expect(routeGainM(record, 3)).toBeCloseTo(40, 6);
   });
 
   it('le temps est gardé par réglage', () => {

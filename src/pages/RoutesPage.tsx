@@ -138,19 +138,20 @@ function RoutesPage() {
           withoutCount={withoutActivity} withoutId={WITHOUT_ACTIVITY} />
       )}
 
-      <Card>
-        {shown.length > 0 ? (
-          <RouteList routes={shown} activities={activities} currentBase={imported} previews
-            actions={(saved) => (
-              <RouteRowActions saved={saved} activities={activities} toTrash={toTrash}
-                onDelete={(s) => void deleteRoute(s)} onNote={setNote} />
-            )} />
-        ) : (
+      {/* Itinéraires en lignes de session (lot 282), sans carte autour ; la carte ne porte que la liste vide. */}
+      {shown.length > 0 ? (
+        <RouteList routes={shown} activities={activities} currentBase={imported} previews
+          actions={(saved) => (
+            <RouteRowActions saved={saved} activities={activities} toTrash={toTrash}
+              onDelete={(s) => void deleteRoute(s)} onNote={setNote} />
+          )} />
+      ) : (
+        <Card>
           <p className="ui-hint ui-hint--m">
             Aucun itinéraire pour l'instant. <Link to="/itineraires">Planifiez-en un</Link> : il apparaîtra ici, prêt à suivre.
           </p>
-        )}
-      </Card>
+        </Card>
+      )}
     </div>
   );
 }

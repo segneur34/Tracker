@@ -152,9 +152,10 @@ for (const activityId of ['running', 'cycling']) {
   await waitFor(() => routeSaved(name), { timeout: 1500, label: 'itinéraire rangé' });
   await evaluate(`localStorage.setItem('tracker.planning', JSON.stringify({ ...JSON.parse(localStorage.getItem('tracker.planning')), loop: false })); 'ok'`);
   await go('/itineraires', 3000);
-  await ready('.route-list__open');
+  // Ligne d'itinéraire : `.lib-row__main` depuis le lot 282 (`.route-list__open` avant, gardé pour la passe d'avant).
+  await ready('.route-list__open, .lib-row__main');
   const before = await brouterCalls();
-  console.log('rouvrir :', await clickIn('.route-list__open', name));
+  console.log('rouvrir :', await clickIn('.route-list__open, .lib-row__main', name));
   await settle({ max: 3000 });
   await log('rouvert');
   console.log('requêtes au serveur depuis la réouverture :', (await brouterCalls()) - before);

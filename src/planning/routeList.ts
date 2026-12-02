@@ -31,6 +31,8 @@ export const routesOfFamily = <T extends WithActivity>(routes: T[], activities: 
 interface RecordFigures {
   distanceM?: number;
   durations: Map<string, number | null>;
+  /** D+ par seuil de dénivelé. */
+  gains?: Map<number, number | null>;
 }
 
 const figures = new WeakMap<RouteRecord, RecordFigures>();
@@ -49,6 +51,18 @@ export const routeDistanceM = (record: RouteRecord): number => {
   const known = figuresOf(record);
   known.distanceM ??= routeTotals(recordToRoute(record), 0).distanceM;
   return known.distanceM;
+};
+
+/**
+ * D+ d'un itinéraire rangé, en mètres, au seuil de dénivelé `minGainM`, comme
+ * l'onglet général de la planification ; `null` sans altitude (voile, surf,
+ * tracé sans profil). Calculé une fois par fiche et par seuil.
+ */
+export const routeGainM = (record: RouteRecord, minGainM: number): number | null => {
+  const known = figuresOf(record);
+  known.gains ??= new Map();
+  if (!known.gains.has(minGainM)) known.gains.set(minGainM, routeTotals(recordToRoute(record), minGainM).gainM);
+  return known.gains.get(minGainM) ?? null;
 };
 
 /**

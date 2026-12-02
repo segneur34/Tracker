@@ -159,8 +159,9 @@ await go('/itineraires', 3000);
 // Rouvrir (n° 89) : la liste des itinéraires est relue de la mémoire (OPFS), puis l'itinéraire rouvert relit son GPX ; ni l'un
 // ni l'autre ne touche au DOM ou au réseau avant la fin, et un sommeil fixe pouvait relever « Points (0) ». On attend donc
 // le bouton de la liste, puis les points de l'itinéraire rouvert.
-await waitFor(`[...document.querySelectorAll('.route-list__open')].some((x) => x.textContent.includes('Sentier des crêtes'))`, { timeout: 5000, label: 'liste des itinéraires' });
-console.log('rouvrir :', await clickText('Sentier des crêtes', '.route-list__open'));
+// Ligne d'itinéraire : `.lib-row__main` depuis le lot 282 (`.route-list__open` avant, gardé pour la passe d'avant).
+await waitFor(`[...document.querySelectorAll('.route-list__open, .lib-row__main')].some((x) => x.textContent.includes('Sentier des crêtes'))`, { timeout: 5000, label: 'liste des itinéraires' });
+console.log('rouvrir :', await clickText('Sentier des crêtes', '.route-list__open, .lib-row__main'));
 await waitFor(async () => /^Points \((?!0\))\d+\)$/.test(JSON.parse(await state()).title ?? ''), { timeout: 5000, label: 'points rouverts' });
 await settle({ max: 800 });
 await log('rouvert');
