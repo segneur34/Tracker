@@ -59,6 +59,13 @@ Maquettes validées, à tenir pour référence. Elles sont gardées sur la branc
    - vue de dessus, corps bleu nuit (#141d36), reflet bleu, quatre ailes translucides à nervures sombres, environ 16 px ;
    - à 4,6 fois l'objectif, en vol à côté de la fleur ;
    - à 5 fois, posée SUR la fleur, sur ses pétales, bien visible, et non sur la tige comme dans `E7.png` (retour de l'utilisateur) ;
+   - plus belle que celle des maquettes (retour de l'utilisateur, 02/12), qui fait schématique :
+     - corps fin et segmenté, effilé vers la queue, thorax plus épais ;
+     - grands yeux ronds aux reflets ;
+     - ailes longues et étroites, légèrement irisées (bleu, vert, une pointe de violet), nervures fines et tache sombre au bout ;
+     - un léger reflet de lumière ;
+     - dessin soigné à l'agrandissement (×4) comme à la taille réelle ;
+     - montrer deux ou trois propositions en image avant de la figer ;
    - `drawDragonfly` remplace `drawButterfly` et ses formes ;
    - couleurs `--root-dragonfly*` dans `tokens.css`, avec le thème sombre ;
    - le mot « papillon » devient « libellule » dans la bulle (`ProfileRoot.tsx`, `flowerText`).
