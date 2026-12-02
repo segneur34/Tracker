@@ -22,7 +22,7 @@ import { plural } from '../core/basics';
  * affiche ses sessions, chacune ouvrant son analyse. Sous le graphe, les
  * totaux de la période par activité, chacun ouvrant la bibliothèque filtrée
  * sur son activité, précédés de la légende (dates de la période, toucher une
- * barre) ; une ligne fine les replie ou les déplie tous d'un coup.
+ * barre) ; une ligne fine les replie ou les déplie d'un coup, repliés au départ.
  * Les sessions d'une activité ou d'une famille cachée n'y sont pas (§10, point 100).
  */
 
@@ -33,8 +33,8 @@ const STACK_GAP = 2;
 /** Une pile reste visible, si tassée soit-elle. */
 const STACK_MIN_H = 1;
 
-/** Totaux par activité dépliés tant qu'on ne les a pas repliés. */
-const TOTALS_DEFAULT = { totaux: true };
+/** Totaux par activité repliés tant qu'on ne les a pas dépliés (le choix est gardé sur l'appareil). */
+const TOTALS_DEFAULT = { totaux: false };
 
 /** Distance dans l'unité choisie pour l'activité dans Réglages. */
 const distanceText = (m: number, activity: Activity): string => formatDistance(m, effectiveDistanceUnit(activity), 1);
@@ -154,7 +154,7 @@ function ActivityChart({ period, nowMs }: { period: ChartRange; nowMs: number })
                   <span className="actchart__meta num">
                     {plural(t.sessions, 'session')} · {formatDuration(t.durationS * 1000)} · {distanceText(t.distanceM, activity)}
                   </span>
-                  <IconChevronRight size={16} className="actchart__chevron" />
+                  <IconChevronRight size={14} className="actchart__chevron" />
                 </button>
               </li>
             );

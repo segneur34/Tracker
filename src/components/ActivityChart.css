@@ -78,9 +78,9 @@
 .actchart__detail {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  min-height: 20px;
-  font-size: var(--text-s);
+  gap: var(--space-1);
+  min-height: 16px;
+  font-size: var(--text-xs);
 }
 
 .actchart__detail strong::first-letter {
@@ -105,16 +105,16 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--space-1) var(--space-2);
+  gap: 0 var(--space-2);
   width: 100%;
-  min-height: 40px;
-  padding: var(--space-1) 0;
+  min-height: 28px;
+  padding: 2px 0;
   border: none;
   border-top: 1px solid var(--line-soft);
   background: none;
   color: var(--ink);
   font: inherit;
-  font-size: var(--text-s);
+  font-size: var(--text-xs);
   text-align: left;
 }
 
@@ -123,7 +123,7 @@
   cursor: pointer;
 }
 
-/* En-tête des totaux, en ligne fine : un seul appui les replie ou les déplie tous. */
+/* En-tête des totaux, en ligne fine : un seul appui les replie ou les déplie (repliés au départ). */
 .actchart__fold {
   display: flex;
   align-items: center;

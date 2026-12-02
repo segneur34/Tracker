@@ -205,7 +205,7 @@ const filled = await evaluate(`(() => {
   return n;
 })()`);
 const before = await evaluate(`localStorage.getItem('tracker.sections') ?? '(rien)'`);
-const toggled = await evaluate(`(() => { const b = document.querySelector('.actchart__fold'); if (!b) return 'bouton absent'; b.click(); return 'totaux du graphe ' + (b.getAttribute('aria-expanded') === 'true' ? 'repliés' : 'dépliés'); })()`);
+const toggled = await evaluate(`(() => { const b = document.querySelector('.actchart__fold'); if (!b) return 'bouton absent'; b.click(); return 'totaux du graphe ' + (b.getAttribute('aria-expanded') === 'true' ? 'dépliés' : 'repliés'); })()`);
 await wait(500);
 const stored = await evaluate(`localStorage.getItem('tracker.sections') ?? '(rien)'`);
 const inMemory = await evaluate(`(async () => JSON.stringify((await import('/src/platform/storage.ts')).jsonStore.read('tracker.sections')))()`);
