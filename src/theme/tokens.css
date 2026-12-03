@@ -167,7 +167,8 @@
   --backdrop-surf: #1ba1e2;
   --backdrop-velo: #7f9f7c;
   /* Racine du Profil (`components/drawRoot.ts`, lues par le canevas) : racine vivante, radicelles
-     de la période, radicelle flétrie, partie sèche, pousse, sol, graine, fleur. */
+     de la période, radicelle flétrie, partie sèche, pousse, graine, fleur rose de nymphéa (lot 279),
+     eau du pied de la tige et ses ronds. */
   --root-live: #4c8a43;
   --root-edge: #2d5a29;
   --root-fresh: #6fbf45;
@@ -175,14 +176,23 @@
   --root-dry: #d3cab9;
   --root-dry-edge: #b0a691;
   --root-sprout: #3f8a3a;
-  --root-soil: #9a8570;
   --root-seed: #8a5a32;
-  --root-flower: #f2c94c;
-  --root-flower-edge: #c99a1a;
-  --root-flower-heart: #b8641d;
-  /* Papillon de la fleur, monarque orange, ses deux dernières étapes : aplat et bord épais (maquette du 06/11). */
-  --root-butterfly: #ec7a1c;
-  --root-butterfly-edge: #3a2415;
+  --root-flower: #f7c3d6;
+  --root-flower-edge: #d46f98;
+  --root-flower-heart: #f2c14e;
+  --root-water: #309fc4;
+  --root-ripple: #e8fbff;
+  /* Libellule de la fleur, demoiselle émeraude (lot 279, `drawDragonfly` dans `components/drawRoot.ts`) : corps sombre, vert métallique
+     et reflet ; yeux ; ailes fumées irisées de la base au bout ; nervures. */
+  --root-dragonfly: #05352a;
+  --root-dragonfly-mid: #0f7a56;
+  --root-dragonfly-sheen: #86f2c6;
+  --root-dragonfly-eye: #0b2c28;
+  --root-dragonfly-eye-light: #5fd6b4;
+  --root-dragonfly-wing: rgba(20, 80, 100, 0.4);
+  --root-dragonfly-wing-mid: rgba(20, 95, 115, 0.55);
+  --root-dragonfly-wing-tip: rgba(60, 40, 120, 0.62);
+  --root-dragonfly-vein: #0a1c24;
   --record: #2e7d32;
   --recording: #c62828;
 
@@ -257,16 +267,16 @@
   --home-action-edge: #e04848;
   --neutral-accent: #4a5562;
   --contour: #263039;
-  /* Sol et parties sèches plus foncés, fleur gardée. */
+  /* Parties sèches plus foncées ; fleur et eau gardées (posées sur la photo, la même dans les deux thèmes). */
   --root-live: #5a9a50;
   --root-withered: #7d6c55;
   --root-dry: #5e5649;
   --root-dry-edge: #4a4338;
   --root-sprout: #4f9a48;
-  --root-soil: #5a4b3e;
-  /* Papillon un cran plus clair, bord plus sombre ; le thème économe en hérite. */
-  --root-butterfly: #ff9a45;
-  --root-butterfly-edge: #21140b;
+  /* Libellule un cran plus claire, qui se lit encore sur le fond noir du thème économe (sans photo), qui en hérite. */
+  --root-dragonfly: #0b4a3a;
+  --root-dragonfly-mid: #18946a;
+  --root-dragonfly-vein: #1d3a44;
   --record: #3a9a40;
   --recording: #e04848;
 

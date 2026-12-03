@@ -10,16 +10,17 @@ import './ProfileRoot.css';
 import { formatDecimal, formatDuration } from '../core/units';
 
 /**
- * Racine du Profil (maquette validée le 22/10) : elle part du carré à droite
- * du pseudo (`RootSlot`) et pousse autour des cadres de la page, d'une étape
- * par semaine tenue (`library/rootGrowth.ts`) ; elle recule des semaines
- * manquées (−3, −6, puis la graine), la partie perdue restant dessinée sèche.
- * Le temps de la semaine fait pousser des radicelles et la pousse au-dessus du
- * sol, dont la fleur paraît à la première minute, s'ouvre à l'objectif et
- * continue d'évoluer jusqu'à 4 fois l'objectif (maquette du 31/10), puis un
- * papillon arrive à côté d'elle à 4,6 fois et s'y pose à 5 fois (six étapes) ;
- * après une semaine manquée, ses feuilles tombent et restent mortes au sol, de
- * nouvelles repoussant avec le temps fait.
+ * Racine du Profil (maquette validée le 22/10) : elle part du pied de la
+ * pousse, dans l'eau peinte du coin de la bande (lot 279, `RootSlot`), et
+ * pousse autour des cadres de la page, d'une étape par semaine tenue
+ * (`library/rootGrowth.ts`) ; elle recule des semaines manquées (−3, −6, puis
+ * la graine), la partie perdue restant dessinée sèche. Le temps de la semaine
+ * fait pousser des radicelles et la pousse hors de l'eau, dont la fleur paraît
+ * à la première minute, s'ouvre à l'objectif et continue d'évoluer jusqu'à
+ * 4 fois l'objectif (maquette du 31/10), puis une libellule arrive à côté
+ * d'elle à 4,6 fois et s'y pose à 5 fois (six étapes) ; après une semaine
+ * manquée, ses feuilles tombent et flottent mortes sur l'eau, de nouvelles
+ * repoussant avec le temps fait.
  *
  * Un canevas posé sur toute la page, au-dessus des cadres (la racine peut en
  * mordre le bord), sans capter le toucher. Les cadres sont lus sur la page
@@ -49,6 +50,8 @@ const readSeen = (): LastSeen => {
 };
 
 const SLOT_CLASS = 'profile-root-slot';
+/** Carré de la pousse, dans le bouton du niveau, posé par la bande dans le coin peint : la racine part du milieu de son bas. */
+const PLANT_CLASS = 'profile-root-slot__plant';
 
 const plural = (n: number, word: string): string => `${word}${n >= 2 ? 's' : ''}`;
 /** Nombre et mot liés par une espace insécable : jamais séparés en fin de ligne. */
@@ -63,20 +66,23 @@ const timesText = (goalTimes: number): string => {
   return Number.isInteger(tenth) ? String(tenth) : formatDecimal(tenth, 1);
 };
 
-/** Où en est la fleur, en clair (textes de la maquette du 31/10 ; le papillon des étapes 5 et 6, lot 147). */
+/** Où en est la fleur, en clair (textes de la maquette du 31/10 ; la libellule des étapes 5 et 6, lots 147 et 279). */
 const flowerText = (growth: RootGrowth, goalMin: number): string => {
   if (growth.minutes <= 0) return 'Pas encore de fleur : elle paraît à la première minute.';
   const reached = Math.min(BLOOM_MAX, Math.floor(growth.goalTimes + 1e-9));
   const at = (times: number) => minutesText(times * goalMin);
   if (reached <= 0) return `Fleur en bouton ; elle s'ouvre à ${minutesText(goalMin)}.`;
-  // Fleur épanouie à 4 fois (4e étape), papillon à côté d'elle à 4,6 (5e), posé à 5 fois (6e), tout figé au-delà.
-  if (reached >= BLOOM_MAX) return `Papillon posé : étape ${BLOOM_STEPS} sur ${BLOOM_STEPS}.`;
-  if (growth.goalTimes + 1e-9 >= BLOOM_BESIDE) return `Le papillon est là : étape ${BLOOM_STEPS - 1} sur ${BLOOM_STEPS} ; il se pose à ${at(BLOOM_MAX)}.`;
-  if (reached === BLOOM_MAX - 1) return `Fleur épanouie : étape ${reached} sur ${BLOOM_STEPS} ; un papillon arrive à ${minutesText(Math.ceil(BLOOM_BESIDE * goalMin - 1e-9))}.`;
+  // Fleur épanouie à 4 fois (4e étape), libellule à côté d'elle à 4,6 (5e), posée à 5 fois (6e), tout figé au-delà.
+  if (reached >= BLOOM_MAX) return `Libellule posée : étape ${BLOOM_STEPS} sur ${BLOOM_STEPS}.`;
+  if (growth.goalTimes + 1e-9 >= BLOOM_BESIDE) return `La libellule est là : étape ${BLOOM_STEPS - 1} sur ${BLOOM_STEPS} ; elle se pose à ${at(BLOOM_MAX)}.`;
+  if (reached === BLOOM_MAX - 1) return `Fleur épanouie : étape ${reached} sur ${BLOOM_STEPS} ; une libellule arrive à ${minutesText(Math.ceil(BLOOM_BESIDE * goalMin - 1e-9))}.`;
   return `Fleur à l'étape ${reached} sur ${BLOOM_STEPS} ; la suivante à ${at(reached + 1)}.`;
 };
 
-/** Carré à droite du pseudo : le niveau de la racine ; le toucher ouvre le détail. */
+/**
+ * Niveau de la racine, à droite du pseudo, et carré de la pousse (`PLANT_CLASS`), que la bande pose dans son coin
+ * peint (`WelcomeBanner.css`) : toucher l'un ou l'autre ouvre le détail.
+ */
 export function RootSlot({ growth, open, onToggle }: { growth: RootGrowth; open: boolean; onToggle: () => void }) {
   return (
     <button type="button" className={SLOT_CLASS} aria-expanded={open} onClick={onToggle}
@@ -85,6 +91,7 @@ export function RootSlot({ growth, open, onToggle }: { growth: RootGrowth; open:
         <b>{levelText(growth.level)}</b>
         <small>{plural(growth.level, 'étape')}</small>
       </span>
+      <span className={PLANT_CLASS} />
     </button>
   );
 }
@@ -241,9 +248,10 @@ function ProfileRoot({ growth, goalMin, cardSelectors, ready, open, onClose }: {
       const r = el.getBoundingClientRect();
       return { x: r.left - origin.left, y: r.top - origin.top, r: r.right - origin.left, b: r.bottom - origin.top };
     };
-    const slotEl = page.querySelector(`.${SLOT_CLASS}`);
+    const slotEl = page.querySelector(`.${PLANT_CLASS}`);
     if (!slotEl) return;
     const cards = cardSelectors.map((s) => page.querySelector(s)).filter((el): el is Element => el !== null).map(boxOf);
+    // La graine au milieu du bas du carré de la pousse (`rootRoute`, sans `seed`).
     const layout: RootLayout = { slot: boxOf(slotEl), cards };
     const width = page.offsetWidth;
     const layoutId = `${layoutKey(layout)}|${width}`;

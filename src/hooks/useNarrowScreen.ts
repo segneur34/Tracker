@@ -27,6 +27,8 @@ export const SCREEN_BREAKPOINTS = {
   iconTabs: '(max-width: 339.98px)',
   /** Profil : anneau, légende et en-tête empilés (`ProfilePage.css`, `ProfileRoot.css`, `ProfileAvatar.css`). */
   profileStacked: '(max-width: 599px)',
+  /** Profil, au-delà de l'empilement : coin peint de la bande agrandi (`WelcomeBanner.css`). */
+  profileWide: '(min-width: 600px)',
   /** Profil : très petit écran (`ProfilePage.css`). */
   profileTiny: '(max-width: 359px)',
   /** Analyses, très petit écran : cadres du surf resserrés, une vague ou une remontée par cadre (`analysisMobile.css`). */

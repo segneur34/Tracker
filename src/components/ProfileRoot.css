@@ -10,12 +10,9 @@
   pointer-events: none;
 }
 
-/* Carré à droite du pseudo, de la taille de la photo : la racine y sort de terre. */
+/* Niveau de la racine, à droite du pseudo. Sans position : le carré de la pousse qu'il porte se place sur la bande. */
 .profile-root-slot {
   flex: 0 0 auto;
-  position: relative;
-  width: 88px;
-  height: 88px;
   margin-left: auto;
   padding: 0;
   border: none;
@@ -26,16 +23,17 @@
   cursor: pointer;
 }
 
-/* Le chiffre, en bas à gauche, dans la terre : la pousse et la racine occupent la droite du carré. */
 .profile-root-slot__count {
-  position: absolute;
-  left: 0;
-  bottom: 0;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   line-height: 1;
   text-align: left;
+}
+
+/* Carré de la pousse (88 px de haut : taille d'origine du dessin), placé par la bande (`WelcomeBanner.css`). */
+.profile-root-slot__plant {
+  position: absolute;
 }
 
 .profile-root-slot__count b {
@@ -50,11 +48,6 @@
 }
 
 @media (max-width: 599px) {
-  .profile-root-slot {
-    width: 72px;
-    height: 72px;
-  }
-
   .profile-root-slot__count b {
     font-size: var(--text-l);
   }

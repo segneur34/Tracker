@@ -2,12 +2,56 @@
    texte blanc ombré pour rester lisible sur l'image. */
 
 .welcome-banner {
+  /* Taille du coin peint et de la pousse : 1 sur téléphone (maquette N1 du lot 279, à 390 px de large). */
+  --pond-k: 1;
+  position: relative;
+  /* Le coin peint passe sous le texte, au-dessus de la photo. */
+  isolation: isolate;
   /* Plus haute que la photo (1079 × 432), recadrée sur les côtés ; plafonnée sur un grand écran. */
   aspect-ratio: 1079 / 580;
   max-height: 300px;
   padding: var(--space-3) var(--space-4) var(--space-4);
   background-image: url('../assets/accueil/entete-accueil.webp');
   text-shadow: 0 1px 6px rgb(0 0 0 / 0.45);
+}
+
+/* Coin peint (lot 279) : la photo repeinte façon Monet, posée comme elle (même recadrage : ses touches tombent sur ce
+   qu'elles repeignent), et des nénuphars calés sur le coin ; fondus dans la photo vers le haut et la gauche, sans
+   bord net. Images faites une fois par `outils/coin-peint/peindre.mjs`. */
+.welcome-pond {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: url('../assets/accueil/coin-nenuphars.webp'), url('../assets/accueil/coin-peint.webp');
+  background-repeat: no-repeat;
+  background-size: calc(150px * var(--pond-k)) auto, cover;
+  background-position: right bottom, center;
+  --pond-fade: radial-gradient(ellipse calc(168px * var(--pond-k)) calc(150px * var(--pond-k)) at 100% 100%,
+    #000 38%, rgb(0 0 0 / 0.7) 60%, rgb(0 0 0 / 0.25) 80%, transparent 100%);
+  -webkit-mask-image: var(--pond-fade);
+  mask-image: var(--pond-fade);
+}
+
+/* Le niveau laisse le coin à la pousse. */
+.welcome-banner .profile-root-slot {
+  align-self: flex-end;
+  margin-right: calc(90px * var(--pond-k) - var(--space-4));
+}
+
+/* Carré de la pousse : la tige sort de l'eau du coin, la racine part du milieu de son bas, sous la bande, au ras du
+   premier cadre ; sa hauteur règle la taille du dessin (`drawRoot.ts`, 88 px : taille d'origine). */
+.welcome-banner .profile-root-slot__plant {
+  right: calc(14px * var(--pond-k));
+  bottom: -5px;
+  width: calc(72px * var(--pond-k));
+  height: calc(96px * var(--pond-k));
+}
+
+@media (min-width: 600px) {
+  .welcome-banner {
+    --pond-k: 1.25;
+  }
 }
 
 .welcome-logo {
@@ -46,15 +90,31 @@
   font-weight: 700;
 }
 
-/* Le carré de la racine se lit sur l'image : même couleur que le texte de la bande. */
+/* Le niveau de la racine se lit sur l'image : même couleur que le texte de la bande. */
 .welcome-banner .profile-root-slot,
 .welcome-banner .profile-root-slot__count small {
   color: inherit;
 }
 
-/* Téléphone tourné : bande basse, logo et salut sur une ligne ; la photo ronde et la racine rapetissent. */
+/* Téléphone étroit (320 px) : coin plus petit, salut un cran plus petit, pour que « Bienvenue » tienne sur une ligne. */
+@media (max-width: 359.98px) {
+  .welcome-banner {
+    --pond-k: 0.8;
+  }
+
+  .welcome-row {
+    gap: var(--space-3);
+  }
+
+  .welcome-title {
+    font-size: var(--text-m);
+  }
+}
+
+/* Téléphone tourné : bande basse, logo et salut sur une ligne ; la photo ronde, le coin peint et la pousse rapetissent. */
 @media (orientation: landscape) and (max-height: 499.98px) and (pointer: coarse) {
   .welcome-banner {
+    --pond-k: 0.85;
     aspect-ratio: auto;
     height: clamp(88px, 26vh, 110px);
     flex-direction: row;
@@ -63,8 +123,7 @@
     gap: var(--space-4);
   }
 
-  .welcome-banner .profile-head__avatar,
-  .welcome-banner .profile-root-slot {
+  .welcome-banner .profile-head__avatar {
     width: 64px;
     height: 64px;
   }
@@ -79,4 +138,8 @@
   background-image: none;
   color: var(--ink);
   text-shadow: none;
+}
+
+:root[data-eco] .welcome-pond {
+  display: none;
 }

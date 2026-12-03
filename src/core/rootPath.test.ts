@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildRootModel, inCard, MAX_ROOTLETS, placeRootlets, ROOT_SEED_LENGTH, ROOT_STYLE, rootMaturity, rootRoute, rootVisibility,
+  buildRootModel, inCard, layoutKey, MAX_ROOTLETS, placeRootlets, ROOT_SEED_LENGTH, ROOT_STYLE, rootMaturity, rootRoute, rootVisibility,
   sampleRoute, tourLength, type Box, type RootLayout,
 } from './rootPath';
 
@@ -29,6 +29,31 @@ describe('rootRoute', () => {
     const route = rootRoute({ slot: DESKTOP.slot, cards: [DESKTOP.cards[0]] })!;
     expect(route.branches).toHaveLength(0);
     expect(route.trunk.vertices.at(-1)!.y).toBeCloseTo(DESKTOP.cards[0].b + 10);
+  });
+
+  it('sans départ donné, la graine au milieu du bas du carré ; elle descend au ras du premier cadre puis le longe vers la droite', () => {
+    const route = rootRoute(DESKTOP)!;
+    expect(route.seed).toEqual({ x: 696, y: 108 });
+    expect(route.trunk.vertices.slice(0, 3)).toEqual([{ x: 696, y: 108 }, { x: 696, y: 123 }, { x: 750, y: 123 }]);
+  });
+
+  it('départ en paramètre (lot 279 : sous l\'eau peinte de la bande, au ras du premier cadre) : la racine longe aussitôt le cadre', () => {
+    const seed = { x: 340, y: 124 };
+    const route = rootRoute({ ...DESKTOP, seed })!;
+    expect(route.seed).toEqual(seed);
+    expect(route.trunk.vertices.slice(0, 3)).toEqual([seed, { x: 750, y: 124 }, { x: 750, y: (DESKTOP.cards[0].b + DESKTOP.cards[1].y) / 2 }]);
+    const model = buildRootModel({ ...DESKTOP, seed }, FLAT)!;
+    expect(model.seed).toEqual(seed);
+    expect(model.pieces[0].pts[0]).toMatchObject(seed);
+    // Aucune boucle : tant que la racine n'a pas atteint la marge de droite, elle ne fait qu'avancer vers la droite.
+    const trunk = model.pieces[0].pts;
+    const toLane = trunk.slice(0, trunk.findIndex((p) => p.x >= 749));
+    for (let i = 1; i < toLane.length; i++) expect(toLane[i].x).toBeGreaterThanOrEqual(toLane[i - 1].x);
+    for (const p of trunk) expect(p.x).toBeLessThanOrEqual(760);
+  });
+
+  it('le départ change la clé de la disposition', () => {
+    expect(layoutKey({ ...DESKTOP, seed: { x: 340, y: 124 } })).not.toBe(layoutKey(DESKTOP));
   });
 
   it('sans cadre : pas de racine', () => {

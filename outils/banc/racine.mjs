@@ -4,14 +4,14 @@
 // Sur un profil neuf, sans réseau. Le script écrit un historique de courses de 45 min, le lundi, sur les semaines 0 à 29,
 // 33 et 34 (la semaine 0 commence 50 semaines avant celle d'aujourd'hui), trois de 15 min les mardi, mercredi et jeudi
 // de la semaine 35, puis trois de 45 min les vendredi, samedi et dimanche (2, 3 et 4 fois l'objectif) et deux de plus le
-// dimanche, de 27 min à 13 h et de 18 min à 15 h (4,6 et 5 fois : le papillon, lot 147) ; il les importe par
+// dimanche, de 27 min à 13 h et de 18 min à 15 h (4,6 et 5 fois : la libellule, lots 147 et 279) ; il les importe par
 // la page Course. Puis il ouvre le Profil à des dates choisies, l'heure de la page décalée par un script posé avant son
 // chargement (`Date` remplacé), et vérifie :
 //  1. le niveau : semaines 1, 6, 13, 26, 30 ; 1, 2, 3 semaines manquées (27, 21, 0), la reprise (1, puis 2) ;
 //  2. la bulle : recul de 3, « de 6 de plus », « revient à sa graine », feuilles tombées, temps de la semaine et radicelles ;
 //     la fleur de la semaine 35 (`data-fleur`, multiples de l'objectif) : rien, bouton, ouverte, étapes 2 et 3,
-//     épanouie, sans papillon (étape 4 sur 6, dimanche 12 h à 4 fois), le papillon à côté (5 sur 6, 14 h à 4,6 fois), posé (6 sur 6, 16 h à 5 fois) :
-//     ses deux états se lisent aux pixels de sa couleur sur le canevas, présence et place ;
+//     épanouie, sans libellule (étape 4 sur 6, dimanche 12 h à 4 fois), la libellule à côté (5 sur 6, 14 h à 4,6 fois), posée (6 sur 6, 16 h à 5 fois) :
+//     ses deux états se lisent aux pixels de la couleur de son corps sur le canevas, présence et place ;
 //  3. Réglages, « Pratiquant » : une seule ligne « Objectif par semaine » ; à 60 min, plus rien de tenu ; vidée, 45 ;
 //  4. un état vu d'avant la règle (sans version) est ignoré ; le rejeu d'un recul de 9 (30 → 21) à l'ouverture ;
 //  5. à 390 et 320 px : rien ne déborde, le carré et la bulle restent dans l'écran.
@@ -59,19 +59,25 @@ for (const d of [4, 5, 6]) files.push([`course-s35-${d}.gpx`, gpxOf(dayAt(35, d,
 for (const [h, min] of [[13, 27], [15, 18]]) files.push([`course-s35-6-${h}h.gpx`, gpxOf(dayAt(35, 6, h), min, `course s35 j6 ${h} h`)]);
 
 const slotText = () => evaluate(`document.querySelector('.profile-root-slot')?.textContent ?? null`);
-/** Étape de la fleur dessinée, en multiples de l'objectif (0 à 5, papillon posé). */
+/** Étape de la fleur dessinée, en multiples de l'objectif (0 à 5, libellule posée). */
 const flowerDrawn = () => evaluate(`Number(document.querySelector('canvas.profile-root')?.dataset.fleur ?? NaN)`);
-/** Pixels du canevas de la couleur du papillon (`--root-butterfly`) et leur centre, en pixels de la page ; le reste du dessin n'a pas cette couleur. */
-const butterflyDrawn = () => evaluate(`(() => {
+/**
+ * Pixels du canevas de la couleur du corps de la libellule (`--root-dragonfly`, fond sombre, et `--root-dragonfly-mid`,
+ * vert métallique) et leur centre, en pixels de la page ; le reste du dessin n'a pas ces couleurs. Corps fin : une
+ * dizaine de pixels à la densité 1 de ce banc.
+ */
+const dragonflyDrawn = () => evaluate(`(() => {
   const c = document.querySelector('canvas.profile-root');
   if (!c || !c.width) return null;
-  const hex = getComputedStyle(c).getPropertyValue('--root-butterfly').trim();
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const colors = ['--root-dragonfly', '--root-dragonfly-mid'].map((v) => {
+    const hex = getComputedStyle(c).getPropertyValue(v).trim();
+    return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  });
   const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
   const scale = c.width / c.offsetWidth;
   let n = 0, x = 0;
   for (let i = 0; i < d.length; i += 4) {
-    if (d[i + 3] > 200 && Math.abs(d[i] - r) < 16 && Math.abs(d[i + 1] - g) < 16 && Math.abs(d[i + 2] - b) < 16) {
+    if (d[i + 3] > 200 && colors.some(([r, g, b]) => Math.abs(d[i] - r) < 16 && Math.abs(d[i + 1] - g) < 16 && Math.abs(d[i + 2] - b) < 16)) {
       n++;
       x += ((i / 4) % c.width) / scale;
     }
@@ -125,11 +131,11 @@ const profileAt = async (fakeMs, forget = true, ms = 4500) => { await setClock(f
 
 // --- Captures et planche ---
 const plate = [];
-/** Capture de la page, et gros plan de la pousse (carré du pseudo), avec sa légende sur la planche. */
+/** Capture de la page, et gros plan de la pousse (carré de la pousse, dans le coin peint de la bande), avec sa légende sur la planche. */
 const shootState = async (name, label) => {
   if (!shotDir) return;
   await shoot(name);
-  const r = await evaluate(`(() => { const b = document.querySelector('.profile-root-slot').getBoundingClientRect(); return { x: b.left + scrollX - 10, y: b.top + scrollY - 40, w: b.width + 20, h: b.height + 50 }; })()`);
+  const r = await evaluate(`(() => { const b = document.querySelector('.profile-root-slot__plant').getBoundingClientRect(); return { x: b.left + scrollX - 10, y: b.top + scrollY - 40, w: b.width + 20, h: b.height + 50 }; })()`);
   const shot = await send('Page.captureScreenshot', { format: 'png', clip: { x: r.x, y: r.y, width: r.w, height: r.h, scale: 3 } });
   writeFileSync(`${shotDir}/${name}-pousse.png`, Buffer.from(shot.result.data, 'base64'));
   plate.push({ name, label });
@@ -168,10 +174,10 @@ const states = [
   { w: 35, d: 3, level: '2étapes', fleur: 1, label: 'Jeudi : 45 min, fleur ouverte', bubble: ["Cette semaine : 45 min sur 45 min · 1 fois l'objectif · 9 radicelles", "Fleur à l'étape 1 sur 6 ; la suivante à 1 h 30.", 'Objectif tenu : la racine gagne une étape dimanche soir.'] },
   { w: 35, d: 4, level: '2étapes', fleur: 2, label: 'Vendredi : 1 h 30, pétales plus longs', bubble: ["Cette semaine : 1 h 30 sur 45 min · 2 fois l'objectif · 18 radicelles", "Fleur à l'étape 2 sur 6 ; la suivante à 2 h 15."] },
   { w: 35, d: 5, level: '2étapes', fleur: 3, label: 'Samedi : 2 h 15, second rang de pétales', bubble: ["Cette semaine : 2 h 15 sur 45 min · 3 fois l'objectif", "Fleur à l'étape 3 sur 6 ; la suivante à 3 h 00."] },
-  { w: 35, d: 6, level: '2étapes', fleur: 4, label: 'Dimanche : 3 h 00, fleur épanouie', bubble: ["Cette semaine : 3 h 00 sur 45 min · 4 fois l'objectif", 'Fleur épanouie : étape 4 sur 6 ; un papillon arrive à 3 h 27.'], papillon: false },
-  // Deux sessions de plus le dimanche après-midi, le papillon à côté de la fleur (4,6 fois), puis posé (5 fois), sans vol entre les deux.
-  { w: 35, d: 6, h: 14, level: '2étapes', fleur: 4.6, label: 'Dimanche 14 h : 3 h 27, le papillon à côté', bubble: ["Cette semaine : 3 h 27 sur 45 min · 4,6 fois l'objectif", 'Le papillon est là : étape 5 sur 6 ; il se pose à 3 h 45.'], papillon: true },
-  { w: 35, d: 6, h: 16, level: '2étapes', fleur: 5, label: 'Dimanche 16 h : 3 h 45, papillon posé', bubble: ["Cette semaine : 3 h 45 sur 45 min · 5 fois l'objectif", 'Papillon posé : étape 6 sur 6.'], papillon: true },
+  { w: 35, d: 6, level: '2étapes', fleur: 4, label: 'Dimanche : 3 h 00, fleur épanouie', bubble: ["Cette semaine : 3 h 00 sur 45 min · 4 fois l'objectif", 'Fleur épanouie : étape 4 sur 6 ; une libellule arrive à 3 h 27.'], libellule: false },
+  // Deux sessions de plus le dimanche après-midi, la libellule à côté de la fleur (4,6 fois), puis posée (5 fois), sans vol entre les deux.
+  { w: 35, d: 6, h: 14, level: '2étapes', fleur: 4.6, label: 'Dimanche 14 h : 3 h 27, la libellule à côté', bubble: ["Cette semaine : 3 h 27 sur 45 min · 4,6 fois l'objectif", 'La libellule est là : étape 5 sur 6 ; elle se pose à 3 h 45.'], libellule: true },
+  { w: 35, d: 6, h: 16, level: '2étapes', fleur: 5, label: 'Dimanche 16 h : 3 h 45, libellule posée', bubble: ["Cette semaine : 3 h 45 sur 45 min · 5 fois l'objectif", 'Libellule posée : étape 6 sur 6.'], libellule: true },
 ];
 let besideX = null;
 for (const st of states) {
@@ -182,12 +188,12 @@ for (const st of states) {
     const f = await flowerDrawn();
     check(`${st.label} : fleur à ${st.fleur.toFixed(2)} fois l'objectif`, Math.abs(f - st.fleur) < 0.03, String(f));
   }
-  if (st.papillon !== undefined) {
-    const b = await butterflyDrawn();
-    check(`${st.label} : papillon ${st.papillon ? 'dessiné' : 'absent'}`, st.papillon ? b?.n > 10 : b?.n === 0, JSON.stringify(b));
-    // Du côté droit de la fleur jusqu'à son cœur : 17 px de moins à la taille du carré de 88 px.
-    if (st.fleur === 5) check(`${st.label} : posé à gauche de sa place à côté de la fleur`, besideX !== null && besideX - b?.x > 10, `${besideX} → ${b?.x}`);
-    else if (st.papillon) besideX = b?.x ?? null;
+  if (st.libellule !== undefined) {
+    const b = await dragonflyDrawn();
+    check(`${st.label} : libellule ${st.libellule ? 'dessinée' : 'absente'}`, st.libellule ? b?.n > 5 : b?.n === 0, JSON.stringify(b));
+    // En vol à droite de la fleur, posée sur ses pétales de droite : 11,5 px de moins à la taille du carré de 88 px.
+    if (st.fleur === 5) check(`${st.label} : posée à gauche de sa place à côté de la fleur`, besideX !== null && besideX - b?.x > 10, `${besideX} → ${b?.x}`);
+    else if (st.libellule) besideX = b?.x ?? null;
   }
   await shootState(`racine-${tag}`, st.label);
   if (st.bubble) {
@@ -254,9 +260,11 @@ await rootReady();
   check(`${width} px : rien ne déborde`, (await overflow()) === false);
   await evaluate(`document.querySelector('.profile-root-slot').click()`);
   await wait(300);
-  check(`${width} px : carré et bulle dans l'écran`, await evaluate(`(() => {
-    const s = document.querySelector('.profile-root-slot').getBoundingClientRect(), b = document.querySelector('.profile-root__bubble')?.getBoundingClientRect();
-    return s.right <= innerWidth && s.width >= 70 && !!b && b.left >= 0 && b.right <= innerWidth;
+  // Le niveau, le carré de la pousse (dans le coin de la bande, lot 279) et la bulle.
+  check(`${width} px : niveau, pousse et bulle dans l'écran`, await evaluate(`(() => {
+    const s = document.querySelector('.profile-root-slot').getBoundingClientRect(), p = document.querySelector('.profile-root-slot__plant').getBoundingClientRect();
+    const b = document.querySelector('.profile-root__bubble')?.getBoundingClientRect();
+    return s.left >= 0 && s.right <= p.left && p.right <= innerWidth && p.width >= 50 && !!b && b.left >= 0 && b.right <= innerWidth;
   })()`));
   check(`${width} px : la racine est dessinée`, (await inked()) > 1000);
   await shoot(`racine-${width}`);

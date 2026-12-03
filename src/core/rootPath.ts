@@ -5,7 +5,8 @@ import { clamp } from './basics';
  * Géométrie de la racine du Profil (`components/ProfileRoot.tsx`), en pixels
  * de la page, sans dessin : le canevas est l'affaire de `components/drawRoot.ts`.
  *
- * Du carré à droite du pseudo, la racine descend dans la marge de droite, puis
+ * Du pied de la pousse (lot 279 : dans l'eau peinte du coin de la bande), la
+ * racine longe le haut du premier cadre vers la droite, descend dans la marge, puis
  * serpente d'un intervalle entre cadres à l'autre (au-dessus du premier cadre
  * vers la gauche, le long de son côté gauche, sous lui vers la droite…) ; à
  * chaque virage, une branche continue tout droit et ferme le côté resté libre
@@ -83,16 +84,22 @@ export interface RootModel {
   /** Point le plus bas de la racine mère : la page doit descendre au moins jusque-là. */
   bottom: number;
   rootlets: Rootlet[];
-  /** Point de la graine, sur la ligne de sol du carré. */
+  /** Point de la graine : départ de la racine et pied de la tige. */
   seed: { x: number; y: number };
   slot: Box;
   cards: Box[];
 }
 
-/** Disposition lue sur la page : le carré, et les cadres dans l'ordre de la page. */
+/** Disposition lue sur la page : le carré de la pousse, les cadres dans l'ordre de la page, et le départ de la racine. */
 export interface RootLayout {
+  /** Carré de la pousse : sa hauteur règle la taille de la pousse (88 px : taille d'origine). */
   slot: Box;
   cards: Box[];
+  /**
+   * Départ de la racine et pied de la tige, en pixels de la page ; sans lui, le milieu du bas du carré. Lot 279 : sous
+   * l'eau peinte du coin de la bande du Profil, juste au-dessus du premier cadre.
+   */
+  seed?: { x: number; y: number };
 }
 
 export interface RootStyle {
@@ -216,25 +223,33 @@ interface Route {
   branches: { vertices: Vertex[]; radii: number[] }[];
 }
 
+/** Hauteur, au-dessus du premier cadre, où la racine le longe avant de descendre dans la marge de droite. */
+const HUG_ABOVE = 5;
+
 /**
  * Chemin de la racine mère et des branches qui ferment les cadres, sans
  * ondulation. `null` sans cadre. La marge de la racine est la moitié de la
  * gouttière de la page, 10 px au plus. `tail` : longueur ajoutée sous le
  * dernier cadre, le long de la marge, quand la page est plus courte que la
  * page de référence.
+ *
+ * Départ (lot 279) : de la graine (`seed`, sinon le milieu du bas du carré),
+ * la racine descend s'il le faut jusqu'au-dessus du premier cadre, le longe
+ * vers la droite jusqu'à la marge, puis serpente ; aucune boucle hors de la page.
  */
-export const rootRoute = ({ slot, cards }: RootLayout, tail = 0): Route | null => {
+export const rootRoute = ({ slot, cards, seed: at }: RootLayout, tail = 0): Route | null => {
   if (cards.length === 0) return null;
   const left = Math.min(...cards.map((c) => c.x));
   const right = Math.max(...cards.map((c) => c.r));
   const o = clamp(left / 2, 2, 10);
   const lane = (side: number) => (side > 0 ? right + o : left - o);
   const rc = CARD_RADIUS + o;
-  // Graine à droite du carré, à mi-hauteur : son chiffre est en bas à gauche.
-  const seed = { x: slot.x + (slot.r - slot.x) * 0.68, y: slot.y + (slot.b - slot.y) * 0.42 };
-  const yA = (slot.b + cards[0].y) / 2;
-  const vertices: Vertex[] = [seed, { x: seed.x, y: yA }, { x: lane(1), y: yA }];
-  const radii = [0, 9, 9];
+  const seed = at ?? { x: (slot.x + slot.r) / 2, y: slot.b };
+  const yA = cards[0].y - HUG_ABOVE;
+  // Graine déjà au ras du premier cadre : la racine le longe tout de suite.
+  const flat = seed.y > yA - 6;
+  const vertices: Vertex[] = flat ? [seed, { x: lane(1), y: seed.y }] : [seed, { x: seed.x, y: yA }, { x: lane(1), y: yA }];
+  const radii = flat ? [0, 9] : [0, 9, 9];
   const branches: Route['branches'] = [];
   let side = 1;
   const yB = cards[cards.length - 1].b + o;
@@ -284,7 +299,7 @@ const routeLength = (route: Route): number => sampleRoute(route.trunk.vertices, 
  * qui garde du réel la largeur de la colonne, le carré et le haut du premier
  * cadre, et pour le reste des cadres de hauteur fixe. `null` sans cadre.
  */
-export const tourLength = ({ slot, cards }: RootLayout, heights: readonly number[] = REFERENCE_CARD_HEIGHTS): number | null => {
+export const tourLength = ({ slot, cards, seed }: RootLayout, heights: readonly number[] = REFERENCE_CARD_HEIGHTS): number | null => {
   if (cards.length === 0) return null;
   const x = Math.min(...cards.map((c) => c.x));
   const r = Math.max(...cards.map((c) => c.r));
@@ -294,7 +309,7 @@ export const tourLength = ({ slot, cards }: RootLayout, heights: readonly number
     y += h + REFERENCE_GAP;
     return box;
   });
-  const route = rootRoute({ slot, cards: reference });
+  const route = rootRoute({ slot, cards: reference, seed });
   return route ? routeLength(route) : null;
 };
 
@@ -523,5 +538,6 @@ export const placeRootlets = (model: RootModel, vis: readonly (number | null)[],
 };
 
 /** Clé d'une disposition, au pixel près : la racine se reconstruit quand elle change. */
-export const layoutKey = ({ slot, cards }: RootLayout): string =>
-  [slot, ...cards].map((b) => [b.x, b.y, b.r, b.b].map(Math.round).join(',')).join(';');
+export const layoutKey = ({ slot, cards, seed }: RootLayout): string =>
+  [slot, ...cards].map((b) => [b.x, b.y, b.r, b.b].map(Math.round).join(',')).join(';')
+  + (seed ? `@${Math.round(seed.x)},${Math.round(seed.y)}` : '');
