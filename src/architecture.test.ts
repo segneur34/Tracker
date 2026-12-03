@@ -197,7 +197,8 @@ const SEAM = [
   'library/summary → land/terrainElevation',
   'library/summaryOptions → cycling/energy',
   'library/stats → land/heartRateSession',
-  'pages/SessionLibrary → land/heartRateSession',
+  // Ligne d'une session, sortie de la bibliothèque (lot 285) : le même fil, déplacé.
+  'components/SessionRow → land/heartRateSession',
   'pages/SettingsPage → running/energy', 'pages/SettingsPage → cycling/energy', 'pages/SettingsPage → land/grade',
   'pages/PlanningPage → land/grade',
   'planning/route → land/grade',

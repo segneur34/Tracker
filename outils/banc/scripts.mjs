@@ -29,6 +29,8 @@ const ms = [/\d+(?:[.,]\d+)? ?ms\b/g, 'N ms'];
 const heure = [/\b\d{2}:\d{2}:\d{2}\b/g, 'HEURE'];
 
 export const SCRIPTS = [
+  // Rangée « Dernières activités » de la page Sport (lot 285) : ordre, 10 lignes au plus, à classer et activité cachée absentes.
+  { nom: 'accueil-recents', args: ['{port}', '{captures?}'], pages: ['accueil', 'bibliotheque', 'planification'] },
   { nom: 'activite', args: ['{port}', '{gpx}', '{captures?}'], pages: ['enregistrer', 'voile', 'course', 'planification'] },
   { nom: 'aides', args: ['{port}', '{captures?}'], pages: ['course', 'voile', 'statistiques', 'profil', 'accueil'] },
   { nom: 'allure-session', args: ['{port}', '{gpx}', '{gpx2}'], pages: ['voile', 'enregistrer'] },

@@ -1,0 +1,10 @@
+/* Ligne d'une session (`SessionRow.tsx`) : ce qui ne tient pas à `ListRow.css`. */
+
+/* Courbe de FC d'une vignette sans trace (muscu), étirée dans son cadre. */
+.session-row__heart-curve {
+  position: absolute;
+  inset: 12% 6%;
+  width: 88%;
+  height: 76%;
+  overflow: visible;
+}
