@@ -1,8 +1,8 @@
 import type { AgeGradeSex } from './ageGradeTables';
 
 /**
- * Normes de VO2max de la population générale (lot 146) : deux tables, HUNT 2013 par défaut depuis le lot 258c
- * (`VO2MAX_HUNT_2013`, plus bas), FRIEND 2022 gardée (`VO2MAX_FRIEND_2022`).
+ * Normes de VO2max de la population générale (lot 146) : Edvardsen 2013 par défaut depuis le lot 258e
+ * (`VO2MAX_EDVARDSEN_2013`, plus bas), HUNT 2013 (`VO2MAX_HUNT_2013`) et FRIEND 2022 (`VO2MAX_FRIEND_2022`) gardées.
  *
  * FRIEND : registre FRIEND, standards de 2022 sur tapis (Kaminsky et al., Mayo Clinic Proceedings 2022,
  * 97(2):285-293, doi 10.1016/j.mayocp.2021.08.020) : adultes américains en bonne santé apparente, de 20 à 89 ans,
@@ -44,11 +44,11 @@ export const VO2MAX_NORMS: Record<AgeGradeSex, readonly Vo2maxBand[]> = {
 /**
  * Une table de VO2max : son nom, la population qu'elle décrit (dite à l'écran), ses colonnes de percentiles et ses
  * tranches d'âge par sexe. Passée en paramètre (`vo2maxPercentile`, `formeForAge`) pour pouvoir en changer
- * (question Q82, tranchée le 03/12 : HUNT par défaut, FRIEND gardée).
+ * (question Q82, tranchée le 03/12 : HUNT, puis Edvardsen par défaut au lot 258e ; HUNT et FRIEND gardées).
  */
 export interface Vo2maxTable {
   name: string;
-  /** « adultes norvégiens en bonne santé (HUNT) » : la référence en clair. */
+  /** « adultes norvégiens tirés au sort (Oslo, Edvardsen 2013) » : la référence en clair. */
   reference: string;
   /** Les gens de la population, par sexe, pour les phrases de rang : « Norvégiens » / « Norvégiennes » (« mieux que 65 % des Norvégiens de 30 à 39 ans »). */
   people: Record<AgeGradeSex, string>;
@@ -114,7 +114,7 @@ const HUNT_2013_MEAN_SD: Record<AgeGradeSex, readonly MeanSdBand[]> = {
   ],
 };
 
-/** La table HUNT 2013 (européenne), celle de l'application depuis le lot 258c (Q82). */
+/** La table HUNT 2013 (européenne), celle de l'application du lot 258c au lot 258e ; gardée comme table possible. */
 export const VO2MAX_HUNT_2013: Vo2maxTable = Object.freeze({
   name: 'HUNT 2013',
   reference: 'adultes norvégiens en bonne santé (HUNT)',
@@ -123,8 +123,45 @@ export const VO2MAX_HUNT_2013: Vo2maxTable = Object.freeze({
   norms: { h: HUNT_2013_MEAN_SD.h.map(normalBand), f: HUNT_2013_MEAN_SD.f.map(normalBand) },
 });
 
+/**
+ * Oslo (Norvège), adultes tirés au sort : Edvardsen E, Hansen BH, Holme IM, Dyrstad SM, Anderssen SA, « Reference
+ * values for cardiorespiratory response and fitness on the treadmill in a 20- to 85-year-old population », Chest
+ * 2013;144(1):241-248, doi 10.1378/chest.12-1458. 904 adultes tirés au sort, tapis, gaz mesurés, 759 VO2max valides
+ * (RER ≥ 1,10 ou Borg ≥ 17). Chiffres lus dans la fiche de l'hôpital Diakonhjemmet (Oslo, reprise autorisée),
+ * recoupés avec le résumé de l'article ; moyenne ± écart-type en ml/kg/min par sexe et par décennie, n par tranche
+ * en commentaire. Centiles tirés de la loi normale (`normalBand`) comme pour HUNT. Dernière tranche publiée
+ * « 70 à 85 ans », prise comme « 70 ans et plus » (jusqu'à 89, comme HUNT).
+ */
+const EDVARDSEN_2013_MEAN_SD: Record<AgeGradeSex, readonly MeanSdBand[]> = {
+  h: [
+    { fromAge: 20, toAge: 29, mean: 48.6, sd: 9.6 }, // n 38
+    { fromAge: 30, toAge: 39, mean: 46.2, sd: 8.5 }, // n 73
+    { fromAge: 40, toAge: 49, mean: 42.7, sd: 9.3 }, // n 91
+    { fromAge: 50, toAge: 59, mean: 36.8, sd: 6.6 }, // n 88
+    { fromAge: 60, toAge: 69, mean: 32.4, sd: 6.4 }, // n 81
+    { fromAge: 70, toAge: 89, mean: 30.1, sd: 4.8 }, // n 23
+  ],
+  f: [
+    { fromAge: 20, toAge: 29, mean: 40.3, sd: 7.1 }, // n 37
+    { fromAge: 30, toAge: 39, mean: 37.6, sd: 7.5 }, // n 63
+    { fromAge: 40, toAge: 49, mean: 33.0, sd: 6.4 }, // n 86
+    { fromAge: 50, toAge: 59, mean: 30.4, sd: 5.1 }, // n 79
+    { fromAge: 60, toAge: 69, mean: 28.7, sd: 6.6 }, // n 59
+    { fromAge: 70, toAge: 89, mean: 23.5, sd: 4.1 }, // n 41
+  ],
+};
+
+/** La table Edvardsen 2013 (Oslo, tirée au sort), celle de l'application depuis le lot 258e (HUNT, trop dure : volontaires actifs). */
+export const VO2MAX_EDVARDSEN_2013: Vo2maxTable = Object.freeze({
+  name: 'Edvardsen 2013',
+  reference: 'adultes norvégiens tirés au sort (Oslo, Edvardsen 2013)',
+  people: { h: 'Norvégiens', f: 'Norvégiennes' },
+  percentiles: VO2MAX_PERCENTILES,
+  norms: { h: EDVARDSEN_2013_MEAN_SD.h.map(normalBand), f: EDVARDSEN_2013_MEAN_SD.f.map(normalBand) },
+});
+
 /** La table par défaut, partout (Profil et Statistiques). */
-export const VO2MAX_DEFAULT_TABLE: Vo2maxTable = VO2MAX_HUNT_2013;
+export const VO2MAX_DEFAULT_TABLE: Vo2maxTable = VO2MAX_EDVARDSEN_2013;
 
 /** Tranche d'un âge : avant la première, la première ; après la dernière, la dernière. */
 export const vo2maxBand = (sex: AgeGradeSex, age: number, table: Vo2maxTable = VO2MAX_DEFAULT_TABLE): Vo2maxBand => {

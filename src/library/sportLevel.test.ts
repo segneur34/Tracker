@@ -176,12 +176,12 @@ describe('note de niveau : parts absentes, plafond, âge', () => {
   it('plafond : un test de FC de repos lève le plafond de la marcheuse (62 bpm à 62 ans)', () => {
     const walks = Array.from({ length: 181 }, (_, d) => session(d, 60, 'running', 5));
     const heart = restingHrForme([{ atMs: dayAt(10), bpm: 62 }], 'f', 1964, NOW)!;
-    // Femmes de 60 à 79 ans : 59 au 10e percentile, 64 au 25e ; 62 → rang 19, 81 points.
-    expect(heart.points).toBeCloseTo(81, 6);
+    // Femmes de 60 à 79 ans : 64 au 25e percentile, 70 au 50e ; 62 + 7 (écart de la table) = 69 → rang 25 + (5 / 6) × 25 = 45,8, 54,2 points.
+    expect(heart.points).toBeCloseTo(100 - (25 + (5 / 6) * 25), 6);
     const level = sportLevel(walks, 62, [heart], NOW);
     expect(level.capped).toBe(false);
-    // 0,5 × 75 + 0,3 × 100 + 0,2 × 81 = 83,7.
-    expect(level.note).toBe(84);
+    // 0,5 × 75 + 0,3 × 100 + 0,2 × 54,17 = 78,3.
+    expect(level.note).toBe(78);
     expect(level.palier?.label).toBe('Très sportif');
   });
 
@@ -193,13 +193,15 @@ describe('note de niveau : parts absentes, plafond, âge', () => {
     expect(level.palier?.label).toBe('Sportif');
   });
 
-  it('wing avec un test de FC de repos à 58 bpm : forme 82, note 64', () => {
+  it('wing avec un test de FC de repos à 58 bpm : forme 61, note 60', () => {
     const heart = restingHrForme([{ atMs: dayAt(10), bpm: 58 }], 'h', 1981, NOW)!;
-    expect(heart.points).toBeCloseTo(82.5, 6);
-    expect(levelPlainText(heart.text)).toMatch(/^FC de repos 58 le .+, plus basse que celle de 83 % des Américains de 40 à 59 ans$/);
+    // Hommes de 40 à 59 ans : 61 au 25e percentile, 68 au 50e ; 58 + 7 = 65 → rang 25 + (4 / 7) × 25 = 39,3, 60,7 points.
+    expect(heart.points).toBeCloseTo(100 - (25 + (4 / 7) * 25), 6);
+    expect(levelPlainText(heart.text)).toMatch(/^FC de repos 58 le .+, plus basse que celle de 61 % des Américains de 40 à 59 ans$/);
     const woman = restingHrForme([{ atMs: dayAt(10), bpm: 58 }], 'f', 1981, NOW)!;
     expect(levelPlainText(woman.text)).toMatch(/ des Américaines de 40 à 59 ans$/);
-    expect(sportLevel(wing, 45, [heart], NOW).note).toBe(64);
+    // Avant l'écart de 7 bpm (lot 258e), la forme faisait 82,5 et la note 64 : 0,2 × (82,5 − 60,7) = 4,4 points de moins.
+    expect(sportLevel(wing, 45, [heart], NOW).note).toBe(60);
   });
 
   it('moins de 18 ans : repères des efforts multipliés par 420/150', () => {
@@ -309,8 +311,8 @@ describe('note de niveau : fenêtres', () => {
 
 describe('source « cœur » de la forme : dernier test de FC de repos des 180 jours', () => {
   it('garde le plus récent de la fenêtre ; aucun au-delà de 180 jours', () => {
-    const tests = [{ atMs: dayAt(200), bpm: 50 }, { atMs: dayAt(30), bpm: 69 }, { atMs: dayAt(60), bpm: 55 }];
-    // Homme de 30 ans (20-39) : 69 est la médiane, 50 points.
+    const tests = [{ atMs: dayAt(200), bpm: 50 }, { atMs: dayAt(30), bpm: 62 }, { atMs: dayAt(60), bpm: 55 }];
+    // Homme de 30 ans (20-39) : 62 + 7 = 69 est la médiane, 50 points.
     const source = restingHrForme(tests, 'h', 1996, NOW)!;
     expect(source.kind).toBe('coeur');
     expect(source.atMs).toBe(dayAt(30));
@@ -321,7 +323,8 @@ describe('source « cœur » de la forme : dernier test de FC de repos des 180 j
   });
 
   it('sous la plus petite valeur publiée : 99 points, dit « parmi les 1 % les plus basses »', () => {
-    const source = restingHrForme([{ atMs: dayAt(1), bpm: 40 }], 'h', 1996, NOW)!;
+    // 39 + 7 = 46, sous les 47 du premier percentile des hommes de 20 à 39 ans.
+    const source = restingHrForme([{ atMs: dayAt(1), bpm: 39 }], 'h', 1996, NOW)!;
     expect(source.points).toBe(99);
     expect(levelPlainText(source.text)).toMatch(/parmi les 1 % les plus basses des Américains de 20 à 39 ans$/);
     // 80 ans et plus, premier percentile non publié : la plus basse publiée est le 2,5e.
@@ -330,9 +333,12 @@ describe('source « cœur » de la forme : dernier test de FC de repos des 180 j
     expect(levelPlainText(old.text)).toMatch(/parmi les 2,5 % les plus basses des Américaines de 80 ans et plus$/);
   });
 
-  it('l\'écart de la table est ajouté à la mesure (0 par défaut)', () => {
+  it('l\'écart de la table est ajouté à la mesure : 7 bpm par défaut (couché au réveil contre assis au cabinet, lot 258e)', () => {
+    expect(LEVEL_RULES.restHrTableOffsetBpm).toBe(7);
     const tests = [{ atMs: dayAt(1), bpm: 61 }];
-    expect(restingHrForme(tests, 'h', 1996, NOW)!.points).toBeCloseTo(75, 6);
+    // Hommes de 20 à 39 ans : 61 au 25e, 69 au 50e. Sans écart, 61 est le 25e (75 points) ; avec 7, 68 est le 25 + (7 / 8) × 25 = 46,9e.
+    expect(restingHrForme(tests, 'h', 1996, NOW, { ...LEVEL_RULES, restHrTableOffsetBpm: 0 })!.points).toBeCloseTo(75, 6);
+    expect(restingHrForme(tests, 'h', 1996, NOW)!.points).toBeCloseTo(100 - (25 + (7 / 8) * 25), 6);
     expect(restingHrForme(tests, 'h', 1996, NOW, { ...LEVEL_RULES, restHrTableOffsetBpm: 8 })!.points).toBeCloseTo(50, 6);
   });
 
@@ -346,7 +352,7 @@ describe('source « cœur » de la forme : dernier test de FC de repos des 180 j
       ...RESTING_HR_NHANES, name: 'Essai', reference: 'essai', people: { h: 'Terriens', f: 'Terriennes' },
       norms: { h: RESTING_HR_NHANES.norms.h.map((b) => ({ ...b, values: b.values.map((v) => (v === null ? null : v - 8)) })), f: RESTING_HR_NHANES.norms.f },
     };
-    const other = restingHrForme(tests, 'h', 1996, NOW, LEVEL_RULES, lower)!;
+    const other = restingHrForme(tests, 'h', 1996, NOW, { ...LEVEL_RULES, restHrTableOffsetBpm: 0 }, lower)!;
     expect(other.points).toBeCloseTo(50, 6);
     expect(other.scale).toMatchObject({ table: 'Essai', reference: 'essai', groupText: 'Terriens de 20 à 39 ans' });
   });
@@ -487,28 +493,30 @@ describe('pistes pour progresser (lot 258b)', () => {
   });
 
   it('FC de repos −5 bpm : plus basse vaut mieux, rang relu dans les repères de sa tranche', () => {
-    // Homme de 30 ans, 69 bpm : médiane, 50 points. 64 bpm : rang 25 + 3/8 × 25 = 34,4, 65,6 points.
-    const heart = restingHrForme([{ atMs: dayAt(10), bpm: 69 }], 'h', 1996, NOW)!;
+    // Homme de 30 ans, 62 bpm (69 avec l'écart de 7) : médiane, 50 points. 57 bpm (64) : rang 25 + 3/8 × 25 = 34,4, 65,6 points.
+    const heart = restingHrForme([{ atMs: dayAt(10), bpm: 62 }], 'h', 1996, NOW)!;
     const inputs: LevelInputs = { ...inputsOf(150, weeks([12, 0])), forme: [heart] };
     // 25 + 0 + 10 = 35 ; forme 65,6 : 38,1.
     const piste = pisteOf(levelPistes(inputs), 'fc-repos')!;
     expect(piste).toMatchObject({ part: 'forme', source: 'coeur', gain: 3, note: 38, holdWeeks: null });
-    expect(levelPlainText(piste.text)).toBe('FC de repos −5 bpm (de 69 à 64) : +3 points');
-    // Déjà sous la plus basse valeur publiée : au bout de la table, la forme est au maximum.
-    const best = restingHrForme([{ atMs: dayAt(10), bpm: 40 }], 'h', 1996, NOW)!;
+    expect(levelPlainText(piste.text)).toBe('FC de repos −5 bpm (de 62 à 57) : +3 points');
+    // Déjà sous la plus basse valeur publiée (39 + 7 = 46 < 47) : au bout de la table, la forme est au maximum.
+    const best = restingHrForme([{ atMs: dayAt(10), bpm: 39 }], 'h', 1996, NOW)!;
     const top = levelPistes({ ...inputs, forme: [best] });
     expect(pisteOf(top, 'fc-repos')).toBeUndefined();
     expect(top.parts.forme.atMax).toBe(true);
   });
 
   it('barre de la FC de repos : repères de la tranche, rang et « mieux que » cohérents avec les points', () => {
-    const heart = restingHrForme([{ atMs: dayAt(10), bpm: 65 }], 'h', 1996, NOW)!;
+    // 58 + 7 = 65, entre 61 (25e) et 69 (50e) : 37,5e.
+    const heart = restingHrForme([{ atMs: dayAt(10), bpm: 58 }], 'h', 1996, NOW)!;
     const scale = heart.scale!;
-    expect(scale).toMatchObject({ value: 65, unit: 'bpm', position: 'within', lowerIsBetter: true, sex: 'h', fromAge: 20, toAge: 39, people: 'Américains', groupText: 'Américains de 20 à 39 ans', table: 'NHANES 1999-2008' });
+    expect(scale).toMatchObject({ value: 58, unit: 'bpm', position: 'within', lowerIsBetter: true, sex: 'h', fromAge: 20, toAge: 39, people: 'Américains', groupText: 'Américains de 20 à 39 ans', table: 'NHANES 1999-2008' });
     expect(scale.percentile).toBeCloseTo(37.5, 9);
     expect(scale.betterThan).toBeCloseTo(heart.points, 9);
     expect(rankOnScale(scale.refs, scale.value)?.percentile).toBeCloseTo(scale.percentile, 9);
-    expect(scale.refs[0]).toEqual({ percentile: 1, value: 47 });
+    // Repères ramenés à l'échelle de la mesure : 47 de la table moins l'écart de 7.
+    expect(scale.refs[0]).toEqual({ percentile: 1, value: 40 });
     expect(scale.refs.every((r, k) => k === 0 || r.percentile > scale.refs[k - 1].percentile)).toBe(true);
     // L'écart de la table déplace les repères, pas la mesure.
     const shifted = restingHrForme([{ atMs: dayAt(10), bpm: 61 }], 'h', 1996, NOW, { ...LEVEL_RULES, restHrTableOffsetBpm: 8 })!.scale!;

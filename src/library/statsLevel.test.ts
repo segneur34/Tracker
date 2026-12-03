@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { statSession } from '../test/record.fixture';
 import { LEVEL_RULES, levelPlainText, rankOnScale } from './sportLevel';
-import { VO2MAX_FRIEND_2022, VO2MAX_HUNT_2013, type Vo2maxTable } from '../running/vo2maxNorms';
+import { VO2MAX_EDVARDSEN_2013, VO2MAX_FRIEND_2022, type Vo2maxTable } from '../running/vo2maxNorms';
 import { hillyRun } from '../test/track.fixture';
 import { summarizeSession } from './summary';
 import { bestOf, cyclingLevel, formeForAge, levelProfileOf, runningLevel, vo2TestsOf, vo2maxEstimate } from './statsLevel';
@@ -63,17 +63,17 @@ describe('formeForAge : sources « course » et « vélo » de la note de niveau
   const NOW = new Date(2026, 10, 26, 12).getTime();
   const daysAgo = (d: number) => new Date(2026, 10, 26 - d, 8).getTime();
 
-  it('coureur de 28 ans, 5 km en 20 min ramené au plat : VO2max 49,8, rang 30 parmi les Norvégiens de 20 à 29 ans (HUNT)', () => {
+  it('coureur de 28 ans, 5 km en 20 min ramené au plat : VO2max 49,8, rang 55 parmi les Norvégiens de 20 à 29 ans (Edvardsen)', () => {
     const man28 = levelProfileOf({ sex: 'm', birthYear: 1998, weightKg: 70 })!;
     const run = statSession(daysAgo(40), { bests: { d5kmS: 1300, d5kmFlatS: 1200 } });
     const [source, ...rest] = formeForAge([run], man28, NOW);
     expect(rest).toEqual([]);
     expect(source).toMatchObject({ kind: 'course', atMs: run.startMs, file: run.file });
-    // HUNT, hommes de 20 à 29 ans : 48,7 au 25e, 54,4 au 50e ; 49,81 en est au 29,9e.
-    expect(source.points).toBeCloseTo(25 + ((source.scale!.value - 48.7) / (54.4 - 48.7)) * 25, 6);
-    expect(source.points).toBeCloseTo(29.85, 1);
-    expect(source.text.filter((c) => c.strong).map((c) => c.text)).toEqual(['VO2max estimée 50', 'mieux que 30 %']);
-    expect(levelPlainText(source.text)).toMatch(/^VO2max estimée 50 d'après 5 km en 20 min 00 ramené au plat le .+ ; FC max et FC de repos à renseigner dans Réglages › Pratiquant pour la lire d'après la FC, mieux que 30 % des Norvégiens de 20 à 29 ans$/);
+    // Edvardsen, hommes de 20 à 29 ans : 48,6 au 50e, 55,1 au 75e ; 49,81 en est au 54,6e.
+    expect(source.points).toBeCloseTo(50 + ((source.scale!.value - 48.6) / (55.1 - 48.6)) * 25, 6);
+    expect(source.points).toBeCloseTo(54.64, 1);
+    expect(source.text.filter((c) => c.strong).map((c) => c.text)).toEqual(['VO2max estimée 50', 'mieux que 55 %']);
+    expect(levelPlainText(source.text)).toMatch(/^VO2max estimée 50 d'après 5 km en 20 min 00 ramené au plat le .+ ; FC max et FC de repos à renseigner dans Réglages › Pratiquant pour la lire d'après la FC, mieux que 55 % des Norvégiens de 20 à 29 ans$/);
     // Une femme : « Norvégiennes », et FRIEND dit « Américains ».
     const woman28 = levelProfileOf({ sex: 'f', birthYear: 1998, weightKg: 60 })!;
     expect(levelPlainText(formeForAge([run], woman28, NOW)[0].text)).toMatch(/ des Norvégiennes de 20 à 29 ans$/);
@@ -82,15 +82,15 @@ describe('formeForAge : sources « course » et « vélo » de la note de niveau
     expect(source.origin).toMatch(/^D'après 5 km en 20 min 00 ramené au plat le .+ ; FC max et FC de repos à renseigner/);
   });
 
-  it('vélo, homme de 35 ans, 3,0 W/kg au seuil : VO2max 11 × 3 / 0,75 + 7 = 51, rang 59 (HUNT)', () => {
+  it('vélo, homme de 35 ans, 3,0 W/kg au seuil : VO2max 11 × 3 / 0,75 + 7 = 51, rang 71 (Edvardsen)', () => {
     const man35 = levelProfileOf({ sex: 'm', birthYear: 1991, weightKg: 80 })!;
     const ride = statSession(daysAgo(10), { family: 'velo', treatment: 'velo', activityId: 'velo', bests: { p20minW: (3 * 70) / 0.95, powerRiderKg: 70 } });
     const [source] = formeForAge([ride], man35, NOW);
     expect(source.kind).toBe('velo');
-    // HUNT, hommes de 30 à 39 ans : 49,1 au 50e, 54,2 au 75e.
-    expect(source.points).toBeCloseTo(50 + ((51 - 49.1) / (54.2 - 49.1)) * 25, 6);
-    expect(source.text.filter((c) => c.strong).map((c) => c.text)).toEqual(['3,0 W/kg', 'VO2max estimée 51', 'mieux que 59 %']);
-    expect(levelPlainText(source.text)).toMatch(/3,0 W\/kg au seuil, VO2max estimée 51 \(approximatif\), mieux que 59 % des Norvégiens de 30 à 39 ans$/);
+    // Edvardsen, hommes de 30 à 39 ans : 46,2 au 50e, 51,9 au 75e.
+    expect(source.points).toBeCloseTo(50 + ((51 - 46.2) / (51.9 - 46.2)) * 25, 6);
+    expect(source.text.filter((c) => c.strong).map((c) => c.text)).toEqual(['3,0 W/kg', 'VO2max estimée 51', 'mieux que 71 %']);
+    expect(levelPlainText(source.text)).toMatch(/3,0 W\/kg au seuil, VO2max estimée 51 \(approximatif\), mieux que 71 % des Norvégiens de 30 à 39 ans$/);
     expect(source.origin).toMatch(/^Sortie vélo du .+, 3,0 W\/kg au seuil/);
   });
 
@@ -129,13 +129,13 @@ describe('formeForAge : sources « course » et « vélo » de la note de niveau
     for (const source of sources) {
       const scale = source.scale!;
       expect(scale).toMatchObject({
-        unit: 'ml/kg/min', lowerIsBetter: false, sex: 'h', fromAge: 20, toAge: 29, people: 'Norvégiens', groupText: 'Norvégiens de 20 à 29 ans', table: 'HUNT 2013',
-        reference: 'adultes norvégiens en bonne santé (HUNT)', position: 'within',
+        unit: 'ml/kg/min', lowerIsBetter: false, sex: 'h', fromAge: 20, toAge: 29, people: 'Norvégiens', groupText: 'Norvégiens de 20 à 29 ans', table: 'Edvardsen 2013',
+        reference: 'adultes norvégiens tirés au sort (Oslo, Edvardsen 2013)', position: 'within',
       });
       expect(scale.betterThan).toBeCloseTo(source.points, 9);
       expect(scale.percentile).toBeCloseTo(source.points, 9);
       expect(rankOnScale(scale.refs, scale.value)?.percentile).toBeCloseTo(scale.percentile, 9);
-      expect(scale.refs).toEqual([5, 25, 50, 75, 95].map((percentile, k) => ({ percentile, value: [40.6, 48.7, 54.4, 60.1, 68.2][k] })));
+      expect(scale.refs).toEqual([5, 25, 50, 75, 95].map((percentile, k) => ({ percentile, value: [32.8, 42.1, 48.6, 55.1, 64.4][k] })));
     }
     expect(sources[1].scale!.value).toBeCloseTo(51, 9);
   });
@@ -147,14 +147,15 @@ describe('formeForAge : sources « course » et « vélo » de la note de niveau
       name: 'Table d\'essai',
       reference: 'essai',
       people: { h: 'Terriens', f: 'Terriennes' },
-      percentiles: VO2MAX_HUNT_2013.percentiles,
-      norms: { h: VO2MAX_HUNT_2013.norms.h.map((b) => ({ ...b, values: b.values.map((v) => v + 5) })), f: VO2MAX_HUNT_2013.norms.f },
+      percentiles: VO2MAX_EDVARDSEN_2013.percentiles,
+      norms: { h: VO2MAX_EDVARDSEN_2013.norms.h.map((b) => ({ ...b, values: b.values.map((v) => v + 5) })), f: VO2MAX_EDVARDSEN_2013.norms.f },
     };
-    const [hunt] = formeForAge([run], man28, NOW);
+    const [usual] = formeForAge([run], man28, NOW);
+    expect(usual.scale).toMatchObject({ table: 'Edvardsen 2013' });
     const [other] = formeForAge([run], man28, NOW, LEVEL_RULES, undefined, undefined, [], higher);
-    expect(other.points).toBeLessThan(hunt.points);
-    expect(other.scale).toMatchObject({ table: 'Table d\'essai', reference: 'essai', groupText: 'Terriens de 20 à 29 ans', value: hunt.scale!.value });
-    expect(other.scale!.refs[2].value).toBeCloseTo(59.4, 9);
+    expect(other.points).toBeLessThan(usual.points);
+    expect(other.scale).toMatchObject({ table: 'Table d\'essai', reference: 'essai', groupText: 'Terriens de 20 à 29 ans', value: usual.scale!.value });
+    expect(other.scale!.refs[2].value).toBeCloseTo(53.6, 9);
   });
 });
 

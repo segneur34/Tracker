@@ -95,7 +95,7 @@ export default function StatsLevelPanel({ family, sessions, vo2Sessions, nowMs, 
               des sorties des 3 derniers mois, fractionné à pied compris, dans ses répétitions d'au moins 3 min (FC max et FC de repos de
               Réglages › Pratiquant, part de la réserve cardiaque) ; sinon le meilleur
               effort ramené au plat (5 km, 10 km, 6, 12 ou 20 min, formule de Daniels et Gilbert). La même qu'au Profil, quelle que soit la période.
-              Comparée aux adultes norvégiens en bonne santé de l'étude HUNT (Loe et al., PLoS One 2013) : VO2max mesurée en laboratoire sur tapis ;
+              Comparée à 904 adultes d'Oslo tirés au sort (Edvardsen et al., Chest 2013) : VO2max mesurée en laboratoire sur tapis ;
               rangs tirés de la moyenne et de l'écart-type de chaque tranche d'âge, en supposant une loi normale ; ici une estimation, à prendre
               comme un ordre de grandeur.
             </div>

@@ -172,7 +172,10 @@ export const LEVEL_RULES: LevelRules = Object.freeze({
   youthFactor: 420 / 150,
   activeDayMin: 20,
   activeDaysTarget: 3,
-  restHrTableOffsetBpm: 0,
+  // Notre mesure est couchée au réveil, NHANES est un pouls assis au cabinet : l'étude UK Fenland (PLoS One 2023,
+  // doi 10.1371/journal.pone.0285272, mêmes personnes : 67 bpm assis, 64 couché, 57 endormi) et l'écart États-Unis /
+  // Europe donnent environ 7 bpm (lot 258e, 03/12).
+  restHrTableOffsetBpm: 7,
   ftpShareOfMax: 0.75,
   acsmCycle: { perWkg: 11, restMlKgMin: 7 },
   pistes: { effortMinPerWeek: 30, activeDaysPerWeek: 1, vo2Gain: 2, restHrDropBpm: 5, firstFormePercentile: 50, minGain: 1 },
@@ -262,9 +265,9 @@ export interface FormeScale {
   groupText: string;
   /** Vrai quand une valeur plus basse vaut mieux (FC de repos). */
   lowerIsBetter: boolean;
-  /** Nom de la table : « HUNT 2013 », « NHANES 1999-2008 ». */
+  /** Nom de la table : « Edvardsen 2013 », « NHANES 1999-2008 ». */
   table: string;
-  /** La population de la table en clair : « adultes norvégiens en bonne santé (HUNT) ». */
+  /** La population de la table en clair : « adultes norvégiens tirés au sort (Oslo, Edvardsen 2013) ». */
   reference: string;
 }
 

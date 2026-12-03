@@ -418,8 +418,8 @@ const run10 = l10?.match(/^Meilleur 10 km : (\d+) min (\d\d) \(\d\d\/\d\d\) · (
 check('10 km : 41 min 00 à 10 s près, 67 %, niveau local', run10 && Math.abs(seconds(run10[1], run10[2]) - 2460) <= 10 && Number(run10[3]) === 67, l10);
 // Lot 263 : la VO2max du Profil ; course au plat sans ceinture, donc le 10 km ramené au plat (le même), et la FC max manquante dite.
 const vo2 = lvo2?.match(/^VO2max estimée : (\d+) ml\/kg\/min · d'après 10 km en \d+ min \d\d ramené au plat le [^;]+ ; .+ · au-dessus de (\d+) % des Norvégiens de 40 à 49 ans$/);
-// Lot 258c : rang dans la table HUNT (47,2 au 50e, 52,4 au 75e ; VO2max 50,3), 65 au lieu de 90 avec FRIEND.
-check('VO2max : 50, d\'après le 10 km ramené au plat, au-dessus de 65 % des Norvégiens de 40 à 49 ans', vo2 && Number(vo2[1]) === 50 && Math.abs(Number(vo2[2]) - 65) <= 1, lvo2);
+// Lot 258e : rang dans la table Edvardsen (49,0 au 75e, 58,0 au 95e ; VO2max 50,3), 78 au lieu de 65 avec HUNT (258c) et 90 avec FRIEND.
+check('VO2max : 50, d\'après le 10 km ramené au plat, au-dessus de 78 % des Norvégiens de 40 à 49 ans', vo2 && Number(vo2[1]) === 50 && Math.abs(Number(vo2[2]) - 78) <= 1, lvo2);
 await shoot('stats-niveau');
 await evaluate(`document.querySelectorAll('.stats-level__text')[1]?.closest('button')?.click()`);
 await settle({ max: 2500 });
