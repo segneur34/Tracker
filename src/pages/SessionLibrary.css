@@ -32,27 +32,7 @@
   margin-top: var(--space-2);
 }
 
-/* Fond de la page : motif de la famille (`PageBackdrop`, encre dans `ui.css`). */
-.ui-page.lib-page {
-  overflow: hidden;
-}
-
-/* Bandeau photo : déborde des marges de la page en haut et sur les côtés ; nom et activités en bas à gauche. */
-.lib-banner {
-  aspect-ratio: 1080 / 430;
-  min-height: 170px;
-  padding: var(--space-2) var(--space-3) var(--space-4) var(--space-4);
-  /* Voile sombre en bas de la photo, sous le nom et les activités. */
-  background-image: linear-gradient(to top, rgb(0 0 0 / 0.5), transparent 65%), var(--banner);
-  text-shadow: 0 1px 6px rgb(0 0 0 / 0.55);
-}
-
-.lib-banner__more {
-  align-self: flex-end;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
+/* Bandeau photo, page et fond : `components/LibraryBanner.css`. Boutons du bandeau propres à la bibliothèque : */
 
 /* Bouton « Corbeille » (lot 268), rond et discret comme le « … » voisin : mène à Réglages › Corbeille. */
 .lib-banner__trash {
@@ -75,45 +55,4 @@
 .lib-banner__more .ui-more__button {
   background: color-mix(in srgb, var(--surface) 85%, transparent);
   color: var(--ink);
-}
-
-.lib-banner__title {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-3);
-}
-
-.lib-banner__title svg {
-  flex-shrink: 0;
-  filter: drop-shadow(0 1px 4px rgb(0 0 0 / 0.5));
-}
-
-.lib-banner h1 {
-  margin: 0;
-  font-family: var(--font-title);
-  font-size: var(--text-title);
-  font-weight: var(--title-weight);
-  letter-spacing: var(--title-spacing);
-  line-height: 1.1;
-  text-transform: uppercase;
-}
-
-.lib-banner__activities,
-.lib-banner__count {
-  margin: 0;
-  font-size: var(--text-s);
-  font-weight: 500;
-}
-
-.lib-banner__count {
-  opacity: 0.9;
-}
-
-/* Téléphone tourné : le bandeau photo réduit de moitié, pour laisser voir les sessions. */
-@media (orientation: landscape) and (max-height: 499.98px) and (pointer: coarse) {
-  .lib-banner {
-    aspect-ratio: auto;
-    min-height: 0;
-    height: clamp(96px, 30vh, 140px);
-  }
 }

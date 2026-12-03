@@ -1,4 +1,5 @@
 import { sessionActivity, type Activity } from '../core/activities';
+import { plural } from '../core/basics';
 import { routeActivity, type WithActivity } from '../planning/routeShown';
 import type { LibrarySession } from './record';
 
@@ -12,8 +13,21 @@ import type { LibrarySession } from './record';
  * planifiés (`shownRoutes`). Pur.
  */
 
-/** Nombre de lignes de la rangée « Dernières activités ». */
+/** Nombre de lignes de la page des activités récentes. */
 export const RECENT_ACTIVITIES_MAX = 10;
+
+/** Nom de la page des activités récentes (lot 285b), de sa carte sur l'accueil et du retour d'une analyse ouverte de là. */
+export const RECENT_ACTIVITIES_TITLE = 'Activités récentes';
+
+/** Sous-titre de la carte des activités récentes : combien de sorties et d'itinéraires, vide s'il n'y en a aucun. */
+export const recentActivitiesCount = (entries: readonly { kind: 'session' | 'route' }[]): string => {
+  const sessions = entries.filter((e) => e.kind === 'session').length;
+  const routes = entries.length - sessions;
+  const parts: string[] = [];
+  if (sessions > 0) parts.push(plural(sessions, 'sortie'));
+  if (routes > 0) parts.push(plural(routes, 'itinéraire'));
+  return parts.join(', ');
+};
 
 type DatedSession = Pick<LibrarySession, 'record'>;
 type DatedRoute = WithActivity & { record: { createdAt: string } };

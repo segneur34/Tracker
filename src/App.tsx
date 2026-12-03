@@ -2,7 +2,7 @@ import { lazy, useEffect } from 'react';
 import { BrowserRouter as Router, Navigate, Routes, Route, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import AppShell from './components/AppShell';
 import { DevThrow } from './components/ErrorBoundary';
-import { HOME_PATH, LEGACY_PROFILE_PATH, PROFILE_PATH, legacyRedirect } from './core/parentPage';
+import { HOME_PATH, LEGACY_PROFILE_PATH, PROFILE_PATH, RECENT_PATH, legacyRedirect } from './core/parentPage';
 import { hasPositions } from './core/sportProfiles';
 import { useComputerLinkLauncher } from './hooks/useComputerLink';
 import { acknowledgeRecordingLanding, useRecorderSelector } from './hooks/useRecorder';
@@ -21,6 +21,7 @@ import ProfilePage from './pages/ProfilePage';
 const loaders = {
   Home: () => import('./pages/Home'),
   SessionLibrary: () => import('./pages/SessionLibrary'),
+  RecentActivitiesPage: () => import('./pages/RecentActivitiesPage'),
   RecordingPage: () => import('./pages/RecordingPage'),
   LandModule: () => import('./pages/LandModule'),
   MuscuModule: () => import('./pages/MuscuModule'),
@@ -42,6 +43,7 @@ const loaders = {
 
 const Home = lazy(loaders.Home);
 const SessionLibrary = lazy(loaders.SessionLibrary);
+const RecentActivitiesPage = lazy(loaders.RecentActivitiesPage);
 const RecordingPage = lazy(loaders.RecordingPage);
 const LandModule = lazy(loaders.LandModule);
 const MuscuModule = lazy(loaders.MuscuModule);
@@ -72,7 +74,7 @@ const PRELOAD_FALLBACK_MS = 1500;
  */
 const preloadPages = (): (() => void) => {
   const order: (keyof typeof loaders)[] = [
-    'Home', 'RecordingPage', 'SessionLibrary', 'LandModule', 'SailingModule', 'SurfModule', 'MuscuModule', 'StatisticsPage',
+    'Home', 'RecordingPage', 'SessionLibrary', 'RecentActivitiesPage', 'LandModule', 'SailingModule', 'SurfModule', 'MuscuModule', 'StatisticsPage',
     'SettingsPage', 'PlanningPage', 'RoutesPage', 'TrainingSessionsPage', 'TrainingSessionEditPage', 'TestsPage',
     'FitnessTestPage', 'RestingHrTestPage', 'NightHrTestPage', 'TutorialPage', 'TutorialsPage',
   ];
@@ -147,6 +149,7 @@ function App() {
           {/* Le Profil est la page de base (lot 238) : Tracker s'y ouvre ; l'accueil (sports, Planifier) est à côté. */}
           <Route path={PROFILE_PATH} element={<ProfilePage />} />
           <Route path={HOME_PATH} element={<Home />} />
+          <Route path={RECENT_PATH} element={<RecentActivitiesPage />} />
           <Route path={LEGACY_PROFILE_PATH} element={<LegacyProfile />} />
           {/* Chaque famille : sa bibliothèque, et son module d'analyse ouvert sur une session (`?session=`). */}
           <Route path="/voile" element={<SessionLibrary key="voile" family="voile" />} />

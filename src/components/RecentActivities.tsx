@@ -1,40 +1,41 @@
-import { useCallback, useMemo, useState } from 'react';
-import { FAMILY_ACCENT } from '../core/activities';
+import { useCallback, useId, useState } from 'react';
+import { FAMILY_ACCENT, type Activity } from '../core/activities';
+import type { AnalysisFrom } from '../core/parentPage';
 import { sportFamily } from '../core/sportProfiles';
-import { useRouteLibrary } from '../hooks/useRouteLibrary';
+import type { SavedRoute } from '../hooks/useRouteLibrary';
 import { useLibraryFields } from '../hooks/useSessionLibrary';
-import { useVisibility } from '../hooks/useSportSettings';
-import { RECENT_ACTIVITIES_MAX, recentActivities } from '../library/recentActivities';
+import type { RecentActivity } from '../library/recentActivities';
+import type { LibrarySession } from '../library/record';
 import RouteRow from './RouteRow';
 import SessionRow from './SessionRow';
 import './RecentActivities.css';
 
 /**
- * Rangée « Dernières activités » de la page Sport (lot 285) : les dernières
- * sessions réalisées et itinéraires planifiés, mêlés, du plus récent au plus
- * ancien (`recentActivities`), chacun dans sa ligne habituelle, la même que
- * dans sa bibliothèque (`SessionRow`) ou la liste des itinéraires (`RouteRow`) :
- * chiffres, vignette, actions, toucher qui ouvre l'analyse ou l'itinéraire.
- * Liseré à la couleur de la famille de chaque ligne. Rien tant qu'il n'y a
- * aucune ligne à montrer.
+ * Lignes des activités récentes (lots 285 et 285b), données par `useRecentActivities` : sessions réalisées et
+ * itinéraires planifiés mêlés, chacun dans sa ligne habituelle, la même que dans sa bibliothèque (`SessionRow`) ou la
+ * liste des itinéraires (`RouteRow`) : chiffres, vignette, actions, toucher qui ouvre l'analyse ou l'itinéraire.
+ * Liseré à la couleur de la famille de chaque ligne. La dernière seule sur la page Sport, sous son petit titre
+ * (`title`) ; toutes sur la page des activités récentes, sans titre (le bandeau le porte). `from` : où ramène le
+ * retour d'une analyse ouverte ici. Rien sans ligne à montrer.
  */
-export default function RecentActivities() {
-  const { sessions, folderLabel } = useLibraryFields('sessions', 'folderLabel');
-  const { routes } = useRouteLibrary();
-  const { activities, isShown } = useVisibility();
-  const recent = useMemo(
-    () => recentActivities(sessions, routes, activities, isShown, RECENT_ACTIVITIES_MAX),
-    [sessions, routes, activities, isShown]
-  );
+export default function RecentActivities({ entries, activities, title, from }: {
+  entries: readonly RecentActivity<LibrarySession, SavedRoute>[];
+  /** Toutes les activités, pour classer une session et nommer un itinéraire. */
+  activities: Activity[];
+  title?: string;
+  from: AnalysisFrom;
+}) {
+  const { folderLabel } = useLibraryFields('folderLabel');
   const [confirmFile, setConfirmFile] = useState<string | null>(null);
   const cancelDelete = useCallback(() => setConfirmFile(null), []);
+  const titleId = useId();
 
-  if (recent.length === 0) return null;
+  if (entries.length === 0) return null;
   return (
-    <section className="recent-activities" aria-labelledby="recent-activities-title">
-      <h2 id="recent-activities-title" className="recent-activities__title">Dernières activités</h2>
+    <section className="recent-activities" aria-labelledby={title ? titleId : undefined}>
+      {title && <h2 id={titleId} className="recent-activities__title">{title}</h2>}
       <ul className="lib-list">
-        {recent.map((entry) => {
+        {entries.map((entry) => {
           if (entry.kind === 'route') {
             return <RouteRow key={`itineraire:${entry.route.base}`} saved={entry.route} activities={activities} preview />;
           }
@@ -46,7 +47,7 @@ export default function RecentActivities() {
               activity={entry.activity}
               activities={activities}
               family={family}
-              fromActivityId={null}
+              from={from}
               folderLabel={folderLabel}
               confirming={confirmFile === entry.session.file}
               onAskDelete={setConfirmFile}

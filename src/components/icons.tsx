@@ -226,6 +226,15 @@ export const IconPlay = ({ size = 24, ...props }: IconProps) => (
 );
 
 /** Flèche qui revient en arrière : « Précédent », annuler la dernière modification. */
+/** Horloge cerclée d'une flèche qui remonte le temps : les activités récentes de la page Sport. */
+export const IconHistory = ({ size = 24, ...props }: IconProps) => (
+  <svg {...strokeProps(size)} {...props}>
+    <path d="M3 4v5h5" />
+    <path d="M3.5 13a8.5 8.5 0 1 0 2.2-7.5L3 9" />
+    <path d="M12 8v4.5l3 2" />
+  </svg>
+);
+
 export const IconUndo = ({ size = 20, ...props }: IconProps) => (
   <svg {...strokeProps(size)} {...props}>
     <path d="M9 14L4 9l5-5" />

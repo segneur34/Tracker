@@ -256,6 +256,7 @@ const OPEN_ALL = `(async () => {
 
 const PAGES = [
   { name: 'accueil', path: '/accueil' },
+  { name: 'activités récentes', path: '/recentes' },
   { name: 'bibliothèque voile', path: '/voile' },
   { name: 'bibliothèque à pied', path: '/course' },
   { name: 'bibliothèque vélo', path: '/velo' },

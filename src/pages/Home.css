@@ -27,6 +27,11 @@
   overflow: hidden;
 }
 
+/* Activités récentes (lot 285b) : toutes familles mêlées, sur le gris des accents hors famille. */
+.home-family--recent {
+  --family-color: var(--neutral-accent);
+}
+
 .home-family__icon {
   flex-shrink: 0;
 }

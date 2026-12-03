@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ACTIVITIES, isActivityShown, type Activity } from '../core/activities';
-import { RECENT_ACTIVITIES_MAX, recentActivities } from './recentActivities';
+import { RECENT_ACTIVITIES_MAX, recentActivities, recentActivitiesCount } from './recentActivities';
 
 const DAY = 86_400_000;
 const T0 = Date.parse('2026-11-01T08:00:00Z');
@@ -58,6 +58,14 @@ describe('recentActivities', () => {
   it('activité de la session : celle de sa fiche, sinon celle de son calcul', () => {
     const [entry] = recentActivities([session('s', 1, 'running', 'activité-supprimée')], [], DEFAULT_ACTIVITIES, all, 10);
     expect(entry.kind === 'session' && entry.activity.base).toBe('running');
+  });
+
+  it('sous-titre de la carte : sorties et itinéraires comptés, rien sans ligne (lot 285b)', () => {
+    expect(recentActivitiesCount([])).toBe('');
+    expect(recentActivitiesCount([{ kind: 'session' }])).toBe('1 sortie');
+    expect(recentActivitiesCount([{ kind: 'route' }])).toBe('1 itinéraire');
+    expect(recentActivitiesCount([{ kind: 'session' }, { kind: 'route' }, { kind: 'session' }, { kind: 'route' }, { kind: 'route' }]))
+      .toBe('2 sorties, 3 itinéraires');
   });
 
   it('une date illisible écarte la ligne', () => {

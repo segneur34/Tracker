@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  HOME_PATH, LEGACY_PROFILE_PATH, PROFILE_PATH, SETTINGS_SENSORS_PATH, analysisPath, legacyRedirect, libraryPath, parentPage, sessionFamily,
-  settingsBlockFromSearch, settingsTrashPath,
+  FROM_RECENT, HOME_PATH, LEGACY_PROFILE_PATH, PROFILE_PATH, RECENT_PATH, SETTINGS_SENSORS_PATH, analysisBackPath, analysisPath, isFromRecent,
+  legacyRedirect, libraryPath, parentPage, sessionFamily, settingsBlockFromSearch, settingsTrashPath,
 } from './parentPage';
 
 describe('Réglages ouverts sur un bloc (lot 232)', () => {
@@ -64,6 +64,24 @@ describe('parentPage', () => {
     expect(analysisPath('course', 'b.gpx', 'a-marche')).toBe('/course/analyse?session=b.gpx&activite=a-marche');
     expect(analysisPath('course', 'b.gpx', null)).toBe('/course/analyse?session=b.gpx');
     expect(analysisPath('course', null, 'a-marche')).toBe('/course/analyse');
+  });
+
+  it('activités récentes : remontent à l\'accueil ; une analyse ouverte de là y revient (lot 285b)', () => {
+    expect(RECENT_PATH).toBe('/recentes');
+    expect(parentPage('/recentes', '')).toBe(HOME_PATH);
+    expect(parentPage('/recentes/', '')).toBe(HOME_PATH);
+    const path = analysisPath('velo', 'b c.gpx', FROM_RECENT);
+    expect(path).toBe('/velo/analyse?session=b%20c.gpx&depuis=recentes');
+    const search = path.slice(path.indexOf('?'));
+    expect(isFromRecent(search)).toBe(true);
+    expect(parentPage('/velo/analyse', search)).toBe(RECENT_PATH);
+    expect(analysisBackPath('velo', search)).toBe(RECENT_PATH);
+    // Sans origine, ou depuis une bibliothèque filtrée : la bibliothèque, comme avant.
+    expect(isFromRecent('?session=a.gpx&activite=a-marche')).toBe(false);
+    expect(analysisBackPath('course', '?session=a.gpx&activite=a-marche')).toBe('/course?activite=a-marche');
+    expect(analysisBackPath('surf', '')).toBe('/surf');
+    // Une activité nommée « recentes » reste un filtre de bibliothèque.
+    expect(analysisPath('course', 'a.gpx', 'recentes')).toBe('/course/analyse?session=a.gpx&activite=recentes');
   });
 
   it("une page de l'Entraînement remonte d'un cran, jusqu'à sa bibliothèque", () => {

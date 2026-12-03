@@ -1,11 +1,12 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import '../pages/analysisMobile.css';
 import { FAMILY_ACCENT } from '../core/activities';
 import type { ShareStat } from '../core/shareImage';
 import { shareableStats } from '../core/shareImage';
 import type { SportFamily } from '../core/sportProfiles';
-import { libraryPath } from '../core/parentPage';
+import { analysisBackPath, isFromRecent } from '../core/parentPage';
+import { RECENT_ACTIVITIES_TITLE } from '../library/recentActivities';
 import { useScrollToTopOnMount } from '../hooks/useRetainedScroll';
 import { useNarrowScreen } from '../hooks/useNarrowScreen';
 import { useThemedShade } from '../hooks/useTheme';
@@ -87,9 +88,11 @@ const mapRow = ({ rowZIndex, ...props }: ShellMap, saveBar: ReactNode) => (
 function AnalysisShell<K extends string>({
   title, family, backLabel, file, share, error, draft, loadError, alerts, empty, reading = false, map, tabs, frameColor,
 }: AnalysisShellProps<K>) {
-  // Le filtre d'activité de la bibliothèque d'où l'on vient (lot 158) est rendu au retour.
-  const [params] = useSearchParams();
-  const back = libraryPath(family, params.get('activite') ?? undefined);
+  // Le filtre d'activité de la bibliothèque d'où l'on vient (lot 158) est rendu au retour ; ouverte depuis les activités
+  // récentes, le retour y ramène (lot 285b).
+  const { search } = useLocation();
+  const back = analysisBackPath(family, search);
+  const backName = isFromRecent(search) ? RECENT_ACTIVITIES_TITLE : backLabel;
   useScrollToTopOnMount();
   // Carte agrandie en plein écran : la barre du brouillon passe dans la carte (une seule barre à l'écran). En
   // disposition large la vue agrandie est masquée : la barre reste alors dans la page.
@@ -109,7 +112,7 @@ function AnalysisShell<K extends string>({
           <PageHeader title={title} subtitle={file ? (
             <SessionNameEditor file={file} discard={{ backTo: back, onGone: () => draft?.cancel() }}
               share={share.stats.length > 0 ? { family, segments: share.segments, stats: shareableStats(share.stats) } : undefined} />
-          ) : undefined} back={{ to: back, label: backLabel }} />
+          ) : undefined} back={{ to: back, label: backName }} />
           {error && <div className="ui-alert ui-alert--warning ui-mt-10">{error}</div>}
         </div>
       </div>
@@ -131,7 +134,7 @@ function AnalysisShell<K extends string>({
 
       {empty && (
         <p className="ui-muted">
-          Aucune session ouverte : choisissez-en une dans <Link to={back}>{backLabel}</Link>.
+          Aucune session ouverte : choisissez-en une dans <Link to={back}>{backName}</Link>.
         </p>
       )}
 

@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { plural } from '../core/basics';
 import { weekdayDayMonthYear } from '../core/calendar';
+import type { AnalysisFrom } from '../core/parentPage';
 import type { Activity } from '../core/activities';
 import { PREVIEW_MAX_POINTS } from '../core/displayConfig';
 import { parseGpx } from '../core/gpxParser';
@@ -38,8 +39,8 @@ import './SessionRow.css';
 /**
  * Ligne d'une session réalisée (`ListRow`, lot 282), avec sa vignette (carte,
  * ou courbe de FC sans trace) et ses actions (classer, renommer, supprimer) :
- * celle de la bibliothèque d'une famille (`SessionLibrary`) et de la rangée
- * « Dernières activités » de la page Sport (`RecentActivities`, lot 285), sortie
+ * celle de la bibliothèque d'une famille (`SessionLibrary`) et de la dernière
+ * activité de la page Sport et de la page des activités récentes (`RecentActivities`, lots 285 et 285b), sortie
  * de la bibliothèque pour être la même aux deux endroits. Les vignettes
  * déjà dessinées sont gardées ici, communes aux deux pages.
  */
@@ -355,15 +356,15 @@ function SessionPreviewMap({ session, activity, family, folderLabel, onOpen }: {
  * bibliothèque ne redessine que les lignes dont la fiche change (E-O1).
  */
 const SessionRow = memo(function SessionRow({
-  session, activity, activities, family, fromActivityId, folderLabel, confirming, onAskDelete, onCancelDelete, accent,
+  session, activity, activities, family, from, folderLabel, confirming, onAskDelete, onCancelDelete, accent,
 }: {
   session: LibrarySession;
   activity: Activity | null;
   /** Toutes les activités, pour classer une session. */
   activities: Activity[];
   family: SportFamily;
-  /** Filtre d'activité de la liste, rendu au retour de l'analyse. */
-  fromActivityId: string | null;
+  /** Filtre d'activité de la liste, ou activités récentes (`FROM_RECENT`), rendu au retour de l'analyse. */
+  from: AnalysisFrom;
   folderLabel: string | null;
   confirming: boolean;
   onAskDelete: (file: string) => void;
@@ -390,7 +391,7 @@ const SessionRow = memo(function SessionRow({
    */
   const open = () => {
     if (unclassified && !session.readOnly) setAsking(true);
-    else openSession(session.file, family, fromActivityId);
+    else openSession(session.file, family, from);
   };
   const classifyAndOpen = (chosen: Activity) => {
     setAsking(false);

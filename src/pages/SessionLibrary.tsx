@@ -11,6 +11,7 @@ import { SESSION_SORTS, SESSION_SORT_DEFAULT, isSessionSort, sortSessions, type 
 import { jsonStore } from '../platform/storage';
 import ActivityFilterTabs from '../components/ActivityFilterTabs';
 import ImportButtons from '../components/ImportButtons';
+import LibraryBanner from '../components/LibraryBanner';
 import { useHelp } from '../components/helpContext';
 import MemoryStatus from '../components/MemoryStatus';
 import RefreshLibraryButton from '../components/RefreshLibraryButton';
@@ -192,7 +193,7 @@ function SessionLibrary({ family }: { family: SportFamily }) {
       activity={activityByFile.get(session.file) ?? null}
       activities={activities}
       family={family}
-      fromActivityId={activeFilter === 'all' ? null : activeFilter}
+      from={activeFilter === 'all' ? null : activeFilter}
       folderLabel={library.folderLabel}
       confirming={confirmFile === session.file}
       onAskDelete={setConfirmFile}
@@ -206,8 +207,7 @@ function SessionLibrary({ family }: { family: SportFamily }) {
       style={{ '--lib-accent': accent, '--help-accent': accent, '--frame-line': accent, '--frame-width': 'var(--frame-width-sport)', ...(family === 'fractionne' ? { '--btn-accent': accent } : {}) } as React.CSSProperties}>
       <PageBackdrop variant={family} />
       {/* Bandeau photo de la famille : son icône, son nom, ses activités et le nombre de sessions ; « Corbeille » et « … » en haut à droite. */}
-      <header className="ui-photo-banner lib-banner" style={{ '--banner': `url(${banner})` } as React.CSSProperties}>
-        <div className="lib-banner__more">
+      <LibraryBanner photo={banner} icon={<FamilyIcon size={44} />} title={title} actions={<>
           {/* Corbeille (lot 268) : mène à sa section de Réglages, ouverte ; le retour ramène ici, filtre compris. */}
           {hasTrash && (
             <Link to={settingsTrashPath(family, filter === 'all' ? null : filter)} className="lib-banner__trash"
@@ -229,16 +229,10 @@ function SessionLibrary({ family }: { family: SportFamily }) {
               À quoi sert « Ajouter les sessions d'un dossier » ?
             </Button>
           </MoreMenu>
-        </div>
-        <div className="lib-banner__title">
-          <FamilyIcon size={44} />
-          <div>
-            <h1>{title}</h1>
-            {bannerActivities && <p className="lib-banner__activities">{bannerActivities}</p>}
-            <p className="lib-banner__count">{plural(familySessions.length, 'session')}</p>
-          </div>
-        </div>
-      </header>
+        </>}>
+        {bannerActivities && <p className="lib-banner__activities">{bannerActivities}</p>}
+        <p className="lib-banner__count">{plural(familySessions.length, 'session')}</p>
+      </LibraryBanner>
 
       <MemoryStatus compact />
       <OutdatedSummaries />

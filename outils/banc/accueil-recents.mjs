@@ -1,12 +1,15 @@
-// Banc de test : rangée « Dernières activités » de la page Sport (lot 285).
+// Banc de test : activités récentes de la page Sport (lots 285 et 285b).
 // Usage : node accueil-recents.mjs <port> [<dossier des captures>]
 // Sur un profil neuf, sans réseau. Le script importe par la page neuf courtes sorties synthétiques (course et vélo, du
 // 1er au 9 novembre 2026, plus une sans type, à classer, le 12), et range trois itinéraires dans la mémoire (le 2,
 // le 10 sans activité et le 11 en course). Il vérifie :
-//  1. la rangée sous les cartes d'alerte, au-dessus des familles : 10 lignes au plus, de la plus récente à la plus
-//     ancienne, sessions et itinéraires mêlés ; la session à classer absente ; vignettes présentes ;
-//  2. Route cachée dans Réglages : ses sessions sortent de la rangée, la suivante remonte ;
-//  3. un toucher sur une session ouvre son analyse, sur un itinéraire la page Itinéraires.
+//  1. sur Sport, la dernière activité (l'itinéraire du 11) en entier sous son titre, au-dessus des familles, et la
+//     carte « Activités récentes » en tête des familles, avant Voile, son nombre en sous-titre ;
+//  2. un toucher sur la carte ouvre /recentes : bandeau, 10 lignes de la plus récente à la plus ancienne, sessions et
+//     itinéraires mêlés, la session à classer absente, vignettes et actions ;
+//  3. Route cachée dans Réglages : ses sessions sortent de la page et du nombre de la carte, la suivante remonte ;
+//  4. depuis /recentes, une session ouvre son analyse, dont le retour (« ← ») ramène à /recentes ; un itinéraire
+//     ouvre la page Itinéraires.
 import { connect } from './lib/cdp.mjs';
 
 const [port, shotDir] = process.argv.slice(2);
@@ -68,43 +71,80 @@ const written = await evaluate(`(async () => {
 })()`);
 check('trois itinéraires rangés', written === 3, String(written));
 
-/** Lignes de la rangée : texte du bouton principal, sur une ligne ; et ce qui précède et suit la rangée. */
-const readRow = () => evaluate(`(() => {
+/** Lignes des activités récentes : texte du bouton principal, sur une ligne ; titre ; place par rapport aux familles. */
+const readRows = () => evaluate(`(() => {
   const section = document.querySelector('.recent-activities');
   if (!section) return null;
   const rows = [...section.querySelectorAll('.lib-row')];
+  const families = document.querySelector('.home-families');
   return {
-    title: section.querySelector('h2')?.textContent,
+    title: section.querySelector('h2')?.textContent ?? null,
     rows: rows.map((r) => r.querySelector('.lib-row__main').innerText.replace(/\\s+/g, ' ').trim()),
     previews: rows.filter((r) => r.querySelector('.lib-row__preview')).length,
     actions: rows.map((r) => [...r.querySelectorAll('.lib-row__actions button')].map((b) => b.textContent.trim()).join('/')),
-    beforeFamilies: Boolean(section.compareDocumentPosition(document.querySelector('.home-families')) & Node.DOCUMENT_POSITION_FOLLOWING),
+    beforeFamilies: families ? Boolean(section.compareDocumentPosition(families) & Node.DOCUMENT_POSITION_FOLLOWING) : null,
   };
 })()`);
+/** Cartes de la liste des familles de l'accueil : nom et sous-titre, dans l'ordre. */
+const readCards = () => evaluate(`[...document.querySelectorAll('.home-families > .home-family')].map((c) => ({
+  name: c.querySelector('.home-family__name')?.textContent ?? '',
+  sub: c.querySelector('.home-family__activities')?.textContent ?? '',
+  recent: c.classList.contains('home-family--recent'),
+  href: c.getAttribute('href'),
+}))`);
 /** Jour de la date d'une ligne (« jeu. 5 nov. 2026 »). */
 const dayOf = (text) => Number(/(\d{1,2}) nov/.exec(text)?.[1] ?? NaN);
 const openHome = async () => {
   await go('/accueil', 4000);
-  await waitFor(`document.querySelectorAll('.recent-activities .lib-row').length > 0`, { timeout: 5000, label: 'rangée' });
-  await settle({ max: 2000, label: 'rangée' });
-  return readRow();
+  await waitFor(`document.querySelectorAll('.recent-activities .lib-row').length > 0`, { timeout: 5000, label: 'dernière activité' });
+  await settle({ max: 2000, label: 'dernière activité' });
+  return { latest: await readRows(), cards: await readCards() };
+};
+/** Ouvre /recentes par la carte de l'accueil (déjà ouvert) et relève ses lignes et son bandeau. */
+const openRecentFromCard = async () => {
+  check('toucher sur la carte', (await evaluate(`(() => { const c = document.querySelector('.home-family--recent'); if (!c) return false; c.click(); return true; })()`)) === true);
+  await waitFor(`location.pathname === '/recentes' && document.querySelectorAll('.recent-activities .lib-row').length > 0`, { timeout: 5000, label: 'activités récentes' });
+  await settle({ max: 2000, label: 'activités récentes' });
+  const banner = await evaluate(`(() => {
+    const b = document.querySelector('.lib-banner');
+    return b ? { title: b.querySelector('h1')?.textContent ?? null, count: b.querySelector('.lib-banner__count')?.textContent ?? null } : null;
+  })()`);
+  return { path: await evaluate('location.pathname'), banner, list: await readRows() };
 };
 
-// --- 1. La rangée ---
-const shown = await openHome();
-console.log('\n--- rangée ---');
-console.log(`titre : ${shown?.title}`);
-for (const [i, row] of (shown?.rows ?? []).entries()) console.log(`${i + 1}. ${row} | ${shown.actions[i]}`);
-const days = (shown?.rows ?? []).map(dayOf);
-check('titre « Dernières activités »', shown?.title === 'Dernières activités', shown?.title);
-check('10 lignes', shown?.rows.length === 10, String(shown?.rows.length));
+// --- 1. Sport : la dernière activité et la carte ---
+const home = await openHome();
+console.log('\n--- Sport ---');
+console.log(`titre : ${home.latest?.title}`);
+for (const row of home.latest?.rows ?? []) console.log(`dernière : ${row} | ${home.latest.actions[0]}`);
+for (const c of home.cards ?? []) console.log(`carte : ${c.name}${c.sub ? ` · ${c.sub}` : ''}`);
+check('titre « Dernière activité »', home.latest?.title === 'Dernière activité', home.latest?.title);
+check('une seule ligne, la plus récente (l\'itinéraire du 11)', home.latest?.rows.length === 1 && dayOf(home.latest.rows[0]) === 11, home.latest?.rows.join(' ; '));
+check('sa vignette et son action « Partir »', home.latest?.previews === 1 && home.latest?.actions[0] === 'Partir', `${home.latest?.previews} ; ${home.latest?.actions.join(' ; ')}`);
+check('au-dessus des cartes de familles', home.latest?.beforeFamilies === true);
+check('carte « Activités récentes » en tête, avant Voile', home.cards?.[0]?.recent === true && home.cards[0].name === 'Activités récentes'
+  && home.cards[1]?.name === 'Voile', (home.cards ?? []).map((c) => c.name).join(', '));
+check('elle mène à /recentes', home.cards?.[0]?.href === '/recentes', home.cards?.[0]?.href);
+check('son sous-titre : « 7 sorties, 3 itinéraires »', home.cards?.[0]?.sub === '7 sorties, 3 itinéraires', home.cards?.[0]?.sub);
+await shoot('accueil-recents');
+
+// --- 2. La page des activités récentes ---
+const page = await openRecentFromCard();
+console.log('\n--- /recentes ---');
+console.log(`bandeau : ${page.banner?.title} · ${page.banner?.count}`);
+for (const [i, row] of (page.list?.rows ?? []).entries()) console.log(`${i + 1}. ${row} | ${page.list.actions[i]}`);
+const days = (page.list?.rows ?? []).map(dayOf);
+check('adresse /recentes', page.path === '/recentes', page.path);
+check('bandeau « Activités récentes », « 7 sorties, 3 itinéraires »', page.banner?.title === 'Activités récentes' && page.banner?.count === '7 sorties, 3 itinéraires',
+  JSON.stringify(page.banner));
+check('pas de petit titre au-dessus des lignes', page.list?.title === null, page.list?.title);
+check('10 lignes', page.list?.rows.length === 10, String(page.list?.rows.length));
 check('de la plus récente à la plus ancienne : 11, 10, 9, 8, 7, 6, 5, 4, 3, 2', days.join(',') === '11,10,9,8,7,6,5,4,3,2', days.join(','));
 check('la session à classer (le 12) absente', !days.includes(12));
 check('itinéraires : « Partir », sessions : « Renommer » et « Supprimer »',
-  shown?.actions[0] === 'Partir' && shown?.actions[2] === 'Renommer/Supprimer', shown?.actions.join(' ; '));
-check('une vignette par ligne', shown?.previews === shown?.rows.length, String(shown?.previews));
-check('au-dessus des cartes de familles', shown?.beforeFamilies === true);
-await shoot('accueil-recents');
+  page.list?.actions[0] === 'Partir' && page.list?.actions[2] === 'Renommer/Supprimer', page.list?.actions.join(' ; '));
+check('une vignette par ligne', page.list?.previews === page.list?.rows.length, String(page.list?.previews));
+await shoot('recentes');
 
 // --- 2. Route cachée ---
 await go('/parametres', 3000);
@@ -125,18 +165,25 @@ const hid = await evaluate(`(() => {
 })()`);
 check('œil « Cacher Route »', hid === true);
 await wait(300);
-const hidden = await openHome();
+const hiddenHome = await openHome();
 console.log('\n--- Route cachée ---');
+console.log(`carte : ${hiddenHome.cards?.[0]?.name} · ${hiddenHome.cards?.[0]?.sub}`);
+check('sous-titre de la carte : « 5 sorties, 3 itinéraires »', hiddenHome.cards?.[0]?.sub === '5 sorties, 3 itinéraires', hiddenHome.cards?.[0]?.sub);
+const hidden = (await openRecentFromCard()).list;
 for (const row of hidden?.rows ?? []) console.log(row);
 const hiddenDays = (hidden?.rows ?? []).map(dayOf);
 check('sans les sorties à vélo (3, 5, 8), le 1 remonte : 11, 10, 9, 7, 6, 4, 2, 1', hiddenDays.join(',') === '11,10,9,7,6,4,2,1', hiddenDays.join(','));
 
-// --- 3. Ouvrir ---
+// --- 4. Ouvrir, et revenir ---
 await evaluate(`[...document.querySelectorAll('.recent-activities .lib-row__main')][2].click()`);
-await wait(500);
+await waitFor(`location.pathname === '/course/analyse' && document.querySelector('.ui-back')`, { timeout: 8000, label: 'analyse' });
 const sessionPath = await evaluate('location.pathname + location.search');
-check('une session ouvre son analyse (/course/analyse?session=…)', /^\/course\/analyse\?session=/.test(sessionPath), sessionPath.replace(/session=.*/, 'session=…'));
-await openHome();
+check('une session ouvre son analyse, marquée « depuis=recentes »', /^\/course\/analyse\?session=[^&]+&depuis=recentes$/.test(sessionPath), sessionPath.replace(/session=[^&]*/, 'session=…'));
+const backLink = await evaluate(`(() => { const a = document.querySelector('.ui-back'); return a ? { text: a.textContent.trim(), href: a.getAttribute('href') } : null; })()`);
+check('son retour « ← Activités récentes » mène à /recentes', backLink?.href === '/recentes' && backLink.text.endsWith('Activités récentes'), JSON.stringify(backLink));
+await evaluate(`document.querySelector('.ui-back').click()`);
+await waitFor(`location.pathname === '/recentes' && document.querySelectorAll('.recent-activities .lib-row').length > 0`, { timeout: 5000, label: 'retour' });
+check('le retour ramène aux activités récentes', (await evaluate('location.pathname')) === '/recentes');
 await evaluate(`[...document.querySelectorAll('.recent-activities .lib-row__main')][0].click()`);
 // La page Itinéraires ouvre l'itinéraire de `?itineraire=`, puis retire le paramètre de l'adresse.
 await waitFor(`location.pathname === '/itineraires' && location.search === ''`, { timeout: 5000, label: 'itinéraire ouvert' });

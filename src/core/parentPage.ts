@@ -12,6 +12,37 @@ export const PROFILE_PATH = '/';
 /** Accueil : les sports, « Planifier » et les itinéraires, deuxième case de la barre du bas (lot 238). */
 export const HOME_PATH = '/accueil';
 
+/**
+ * Activités récentes (lot 285b) : les dernières sessions et itinéraires mêlés, ouverts par leur carte en tête des
+ * familles de l'accueil, qui est leur page au-dessus, comme pour une bibliothèque.
+ */
+export const RECENT_PATH = '/recentes';
+
+/**
+ * Origine d'une analyse ouverte depuis les activités récentes (`analysisPath`) : son retour y ramène au lieu de la
+ * bibliothèque de sa famille. Un objet, pour ne jamais se confondre avec l'identifiant d'une activité.
+ */
+export const FROM_RECENT = { page: 'recentes' } as const;
+
+/**
+ * D'où s'ouvre une analyse, rendu au retour : le filtre d'activité de la bibliothèque (son identifiant, `null` sans
+ * filtre) ou les activités récentes (`FROM_RECENT`).
+ */
+export type AnalysisFrom = string | null | typeof FROM_RECENT;
+
+/** Paramètre d'adresse d'une analyse ouverte depuis les activités récentes (`?depuis=recentes`). */
+const FROM_PARAM = 'depuis';
+
+/** L'analyse de cette adresse a-t-elle été ouverte depuis les activités récentes ? */
+export const isFromRecent = (search: string): boolean => new URLSearchParams(search).get(FROM_PARAM) === FROM_RECENT.page;
+
+/**
+ * Retour d'une analyse (lien « ← » de son en-tête, touche retour d'Android) : les activités récentes si elle a été
+ * ouverte de là, sinon la bibliothèque de sa famille, filtre d'activité compris (lot 158).
+ */
+export const analysisBackPath = (family: SportFamily, search: string): string =>
+  isFromRecent(search) ? RECENT_PATH : libraryPath(family, new URLSearchParams(search).get('activite') ?? undefined);
+
 /** Ancienne adresse du Profil, avant le lot 238 : elle s'ouvre toujours, renvoyée à la racine (`legacyRedirect`). */
 export const LEGACY_PROFILE_PATH = '/profil';
 
@@ -67,9 +98,10 @@ export const settingsBlockFromSearch = (search: string): string | null => new UR
  * (`?bloc=capteurs`) y renvoient, ceux ouverts sur la corbeille par une bibliothèque
  * (`?bloc=corbeille&famille=`) à cette bibliothèque. Depuis le lot 238, le Profil est la base : ce
  * qui s'ouvre depuis l'accueil (bibliothèque d'une famille et toute adresse sous
- * elle sans page au-dessus, Planifier, liste des itinéraires) y renvoie,
+ * elle sans page au-dessus, Planifier, liste des itinéraires, activités récentes) y renvoie,
  * l'accueil lui-même et toute autre page (Statistiques à leur dernier cran,
- * Réglages, Enregistrer) renvoient au Profil. `null` au Profil, ancienne adresse
+ * Réglages, Enregistrer) renvoient au Profil ; une analyse ouverte depuis les activités
+ * récentes y revient (lot 285b). `null` au Profil, ancienne adresse
  * comprise : rien au-dessus.
  */
 export const parentPage = (pathname: string, search: string): string | null => {
@@ -85,9 +117,7 @@ export const parentPage = (pathname: string, search: string): string | null => {
     if (famille !== null && isFamily(famille)) return libraryPath(famille, params.get('activite') ?? undefined);
   }
   const parts = path.split('/').filter(Boolean);
-  if (parts.length === 2 && parts[1] === 'analyse' && isFamily(parts[0])) {
-    return libraryPath(parts[0], new URLSearchParams(search).get('activite') ?? undefined);
-  }
+  if (parts.length === 2 && parts[1] === 'analyse' && isFamily(parts[0])) return analysisBackPath(parts[0], search);
   // Un test : « Fractionné et tests », où sont ses tuiles.
   if (parts[0] === 'fractionne' && parts[1] === 'tests' && parts.length > 2) return '/fractionne/seances';
   // Pages de l'Entraînement (séances du fractionné, Timer) : un cran plus haut, jusqu'à sa bibliothèque.
@@ -106,8 +136,9 @@ export const parentPage = (pathname: string, search: string): string | null => {
     const query = next.toString();
     return query === '' ? '/statistiques' : `/statistiques?${query}`;
   }
-  // Ouvertes depuis l'accueil : une bibliothèque (et ce qui, sous sa famille, n'a pas de page au-dessus), Planifier, les itinéraires.
-  if (isFamily(parts[0]) || parts[0] === 'itineraires') return HOME_PATH;
+  // Ouvertes depuis l'accueil : une bibliothèque (et ce qui, sous sa famille, n'a pas de page au-dessus), Planifier, les
+  // itinéraires, les activités récentes (lot 285b).
+  if (isFamily(parts[0]) || parts[0] === 'itineraires' || path === RECENT_PATH) return HOME_PATH;
   return PROFILE_PATH;
 };
 
@@ -117,13 +148,14 @@ export const libraryPath = (family: SportFamily, activityId?: string): string =>
 
 /**
  * Module d'analyse d'une famille, ouvert sur une session de la mémoire si `file`
- * est donné. `fromActivityId` : le filtre d'activité de la bibliothèque d'où l'on
- * vient (`?activite=`), que le retour rend.
+ * est donné. `from` : le filtre d'activité de la bibliothèque d'où l'on
+ * vient (`?activite=`), ou les activités récentes (`?depuis=recentes`, lot 285b), que le retour rend.
  */
-export const analysisPath = (family: SportFamily, file?: string | null, fromActivityId?: string | null): string => {
+export const analysisPath = (family: SportFamily, file?: string | null, from?: AnalysisFrom): string => {
   if (!file) return `/${family}/analyse`;
-  const from = fromActivityId ? `&activite=${encodeURIComponent(fromActivityId)}` : '';
-  return `/${family}/analyse?session=${encodeURIComponent(file)}${from}`;
+  const origin = from === FROM_RECENT ? `&${FROM_PARAM}=${FROM_RECENT.page}`
+    : typeof from === 'string' && from !== '' ? `&activite=${encodeURIComponent(from)}` : '';
+  return `/${family}/analyse?session=${encodeURIComponent(file)}${origin}`;
 };
 
 /** Famille d'une session : celle de son support, sinon `fallback` pour une session à classer. */
