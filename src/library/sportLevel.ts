@@ -15,6 +15,11 @@
  * l'échelle ; une part à zéro parce que rien n'a été fait reste à zéro. Sans
  * forme mesurée, la note s'arrête sous les paliers qui la demandent.
  *
+ * En deux temps (lot 258b) : les sessions donnent des entrées (`levelInputs`),
+ * les entrées la note (`levelFromInputs`) ; une piste pour progresser est la
+ * note recalculée avec une entrée changée (`levelPistes`). Chaque source de
+ * forme porte de quoi dessiner sa barre « % de la population » (`FormeScale`).
+ *
  * Fenêtres fixes, en jours du calendrier finissant aujourd'hui (règle 2),
  * comptées depuis la première session si elle est plus récente. Tout repère
  * vient de `LEVEL_RULES`, passé en paramètre (règle 3). Neutre : n'importe ni
@@ -27,7 +32,7 @@ import { histogramZoneTimes, type HeartRateHistogram } from '../core/heartRate';
 import type { SportType } from '../core/types';
 import { formatDecimal } from '../core/units';
 import { rootSessionTimeS } from './profile';
-import { restingHrRank, type NormSex, type RestingHrBand } from './restingHrNorms';
+import { RESTING_HR_PERCENTILES, restingHrRank, type NormSex } from './restingHrNorms';
 import type { StatSession } from './stats';
 
 /** Classes d'intensité de l'OMS : légère (moins de 3 MET), modérée (3 à 6), vigoureuse (6 et plus). */
@@ -97,6 +102,23 @@ export interface LevelRules {
   ftpShareOfMax: number;
   /** Équation de l'ACSM pour le pédalage : VO2 = `perWkg` × W/kg + `restMlKgMin` (ml/kg/min). */
   acsmCycle: { perWkg: number; restMlKgMin: number };
+  /** Pistes pour progresser (lot 258b, `levelPistes`) : le changement simulé de chacune, et le plus petit gain montré. */
+  pistes: LevelPisteRules;
+}
+
+export interface LevelPisteRules {
+  /** Minutes équivalentes ajoutées à chaque semaine de la fenêtre des efforts. */
+  effortMinPerWeek: number;
+  /** Jours actifs ajoutés aux tranches de la régularité qui n'ont pas leur compte. */
+  activeDaysPerWeek: number;
+  /** VO2max ajoutée à une source « course » ou « vélo », en ml/kg/min. */
+  vo2Gain: number;
+  /** Battements retirés à la FC de repos. */
+  restHrDropBpm: number;
+  /** Rang simulé d'une première mesure de forme (50 : la médiane de sa tranche). */
+  firstFormePercentile: number;
+  /** Plus petit gain montré, en points de la note. */
+  minGain: number;
 }
 
 /** Règles de la note, fixes (étude du 25/11, plan du 26/11). */
@@ -153,9 +175,10 @@ export const LEVEL_RULES: LevelRules = Object.freeze({
   restHrTableOffsetBpm: 0,
   ftpShareOfMax: 0.75,
   acsmCycle: { perWkg: 11, restMlKgMin: 7 },
+  pistes: { effortMinPerWeek: 30, activeDaysPerWeek: 1, vo2Gain: 2, restHrDropBpm: 5, firstFormePercentile: 50, minGain: 1 },
 } satisfies LevelRules);
 
-/** Unités, pas des repères : points d'une part pleine, secondes par minute. */
+/** Unités, pas des repères : points d'une part pleine (et 100 % de la population), secondes par minute. */
 const FULL_POINTS = 100;
 const SECONDS_PER_MIN = 60;
 
@@ -183,6 +206,64 @@ export const levelPlainText = (chunks: readonly LevelChunk[]): string => chunks.
 export const strongChunk = (text: string): LevelChunk => ({ text, strong: true });
 export const plainChunk = (text: string): LevelChunk => ({ text });
 
+/** Un repère d'une table de population : la valeur à ce percentile. */
+export interface ScaleRef {
+  percentile: number;
+  value: number;
+}
+
+/** Place d'une valeur dans les repères : sous le premier, au-dessus du dernier, ou entre deux. */
+export type ScalePosition = 'below' | 'within' | 'above';
+
+/**
+ * Rang d'une valeur dans des repères rangés par percentile croissant : la part, en %, des gens dont la valeur est
+ * plus basse, interpolée linéairement entre deux repères (le milieu entre deux repères égaux) ; hors des repères,
+ * le premier ou le dernier percentile, rien n'est extrapolé (comme `restingHrRank` et `vo2maxPercentile`).
+ * `null` sans repère.
+ */
+export const rankOnScale = (refs: readonly ScaleRef[], value: number): { position: ScalePosition; percentile: number } | null => {
+  const first = refs[0];
+  const last = refs[refs.length - 1];
+  if (!first || !last) return null;
+  if (value < first.value) return { position: 'below', percentile: first.percentile };
+  if (value > last.value) return { position: 'above', percentile: last.percentile };
+  for (let k = 1; k < refs.length; k++) {
+    const lo = refs[k - 1];
+    const hi = refs[k];
+    if (value > hi.value) continue;
+    const t = hi.value > lo.value ? (value - lo.value) / (hi.value - lo.value) : 1 / 2;
+    return { position: 'within', percentile: lo.percentile + t * (hi.percentile - lo.percentile) };
+  }
+  return { position: 'within', percentile: first.percentile };
+};
+
+/**
+ * De quoi dessiner la barre « % de la population » d'une source de forme (lot 258) sans rien recalculer :
+ * la mesure, son rang, les repères de sa tranche et le sens de lecture.
+ */
+export interface FormeScale {
+  /** La mesure : VO2max en ml/kg/min, FC de repos en bpm. */
+  value: number;
+  unit: string;
+  /** Rang dans la tranche : part des gens dont la valeur est plus basse, en %, borné aux repères. */
+  percentile: number;
+  position: ScalePosition;
+  /** Mieux que cette part des gens de la tranche, en % : les points de la source. */
+  betterThan: number;
+  /** Repères de la tranche, par percentile croissant, déjà dans l'unité de `value` (cases vides des tables sautées). */
+  refs: readonly ScaleRef[];
+  /** La tranche : sexe et âges, bornes comprises (`toAge` infini pour la dernière). */
+  sex: NormSex;
+  fromAge: number;
+  toAge: number;
+  /** « hommes de 30 à 39 ans ». */
+  groupText: string;
+  /** Vrai quand une valeur plus basse vaut mieux (FC de repos). */
+  lowerIsBetter: boolean;
+  /** Nom de la table : « FRIEND 2022 », « NHANES 1999-2008 ». */
+  table: string;
+}
+
 /** Une source de la forme pour l'âge, en points de 0 à 100 (son rang parmi les gens de son âge et de son sexe). */
 export interface FormeSource {
   kind: 'course' | 'velo' | 'coeur';
@@ -193,7 +274,25 @@ export interface FormeSource {
   file: string | null;
   /** Preuve en clair : « 5 km en 20 min 00, VO2max estimée 50, mieux que 65 % des hommes de 20 à 29 ans ». */
   text: LevelText;
+  /** Barre « % de la population » et pistes de la source ; absente, la source n'a ni barre ni piste. */
+  scale?: FormeScale;
 }
+
+const SEX_WORD: Record<NormSex, string> = { h: 'hommes', f: 'femmes' };
+
+/** Tranche d'âge en clair : « de 20 à 39 ans », « de 80 ans et plus ». */
+const ageBandText = (fromAge: number, toAge: number): string =>
+  toAge === Infinity ? `de ${fromAge} ans et plus` : fromAge === toAge ? `de ${plural(fromAge, 'an')}` : `de ${fromAge} à ${toAge} ans`;
+
+/** La barre d'une source, d'après son rang déjà calculé par sa table : `betterThan` et le nom de la tranche s'en déduisent. */
+export const formeScale = (fields: Omit<FormeScale, 'betterThan' | 'groupText'>): FormeScale => ({
+  ...fields,
+  betterThan: fields.lowerIsBetter ? FULL_POINTS - fields.percentile : fields.percentile,
+  groupText: `${SEX_WORD[fields.sex]} ${ageBandText(fields.fromAge, fields.toAge)}`,
+});
+
+/** Vrai quand la source est déjà au bout favorable de sa table : aucune mesure meilleure n'y ferait monter son rang. */
+const scaleAtBest = (scale: FormeScale): boolean => scale.position === (scale.lowerIsBetter ? 'below' : 'above');
 
 /** Session non comptée : test de FC de repos ou de nuit, déjà marqués par l'appelant (`excluded`) ou par leur calcul. */
 export type LevelExclusion = 'fc-repos' | 'fc-nuit';
@@ -343,18 +442,46 @@ const windowText = (days: number, weekDays: number): string =>
 const NO_SESSION_HINT = 'Pas encore de session : enregistre ou importe une sortie.';
 const FORME_HINT = 'Pas encore mesurée. Cours un 5 km ou fais un test de FC de repos.';
 
+/** Efforts de la note : minutes équivalentes modérées par semaine sur la fenêtre, et leur partie vigoureuse. */
+export interface LevelEffortInput {
+  /** Jours de la fenêtre des efforts. */
+  days: number;
+  perWeek: number;
+  vigorousPerWeek: number;
+  /** Multiplicateur des repères : `youthFactor` sous `youthAgeBelow` ans, 1 sinon ou sans âge. */
+  youthFactor: number;
+}
+
+/** Régularité de la note : jours actifs de chaque tranche de `weekDays` jours, la plus récente d'abord. */
+export interface LevelRegularityInput {
+  activeBySlice: readonly number[];
+}
+
 /**
- * La note. `ageYears` : âge du pratiquant (repères des moins de 18 ans), `null`
- * s'il est inconnu (repères des adultes). `forme` : sources déjà prises dans
- * leurs fenêtres (`formeForAge`, `restingHrForme`).
+ * Ce dont la note est faite, tiré des sessions (`levelInputs`) : efforts et régularité, `null` sans session
+ * comptée ; les sources de la forme telles quelles ; les sessions non comptées, pour la ligne qui les nomme.
+ * Changer une entrée et recalculer la note (`levelFromInputs`) donne une piste (`levelPistes`).
  */
-export const sportLevel = (
+export interface LevelInputs {
+  efforts: LevelEffortInput | null;
+  regularite: LevelRegularityInput | null;
+  forme: readonly FormeSource[];
+  uncounted: SportLevel['uncounted'];
+}
+
+/**
+ * Entrées de la note d'après les sessions. `ageYears` : âge du pratiquant
+ * (repères des moins de 18 ans), `null` s'il est inconnu (repères des adultes).
+ * `forme` : sources déjà prises dans leurs fenêtres (`formeForAge`,
+ * `restingHrForme`).
+ */
+export const levelInputs = (
   sessions: readonly LevelSession[],
   ageYears: number | null,
   forme: readonly FormeSource[],
   nowMs: number,
   rules: LevelRules = LEVEL_RULES
-): SportLevel => {
+): LevelInputs => {
   const today = startOfDay(nowMs);
 
   // Sessions passées, comptées ou non ; la première d'entre elles ouvre les fenêtres.
@@ -369,58 +496,81 @@ export const sportLevel = (
     // Seul calcul sans intensité : la FC de nuit.
     else skipped.push({ file: session.file, startMs: session.startMs, reason: session.excluded ?? 'fc-nuit' });
   }
-  const anyCounted = counted.length > 0;
   const regularityDays = windowDays(first, nowMs, rules.regularityWindowDays, rules.regularityMinDays);
   const regularityFromMs = addDays(today, 1 - regularityDays);
   const uncounted = skipped.filter((u) => u.startMs >= regularityFromMs);
+  if (counted.length === 0) return { efforts: null, regularite: null, forme, uncounted };
+
+  // Efforts.
+  const days = windowDays(first, nowMs, rules.effortWindowDays, rules.effortMinDays);
+  const fromMs = addDays(today, 1 - days);
+  let equivalent = 0;
+  let vigorous = 0;
+  for (const { session, effort } of counted) {
+    if (session.startMs < fromMs) continue;
+    equivalent += effort.equivalentMin;
+    vigorous += effort.vigorousMin;
+  }
+  const weeks = days / rules.weekDays;
+  const efforts: LevelEffortInput = {
+    days,
+    perWeek: equivalent / weeks,
+    vigorousPerWeek: vigorous / weeks,
+    youthFactor: ageYears !== null && ageYears < rules.youthAgeBelow ? rules.youthFactor : 1,
+  };
+
+  // Régularité.
+  const slices = Math.ceil(regularityDays / rules.weekDays);
+  const minutesByDay = new Map<number, number>();
+  for (const { session, effort } of counted) {
+    const ago = daysBetween(startOfDay(session.startMs), today);
+    if (ago >= slices * rules.weekDays) continue;
+    minutesByDay.set(ago, (minutesByDay.get(ago) ?? 0) + effort.equivalentMin);
+  }
+  const activeBySlice = new Array<number>(slices).fill(0);
+  for (const [ago, min] of minutesByDay) if (min >= rules.activeDayMin) activeBySlice[Math.floor(ago / rules.weekDays)] += 1;
+
+  return { efforts, regularite: { activeBySlice }, forme, uncounted };
+};
+
+/** Minutes gardées par les efforts : au-delà de `effortVigorousOnlyAboveMin`, seules les vigoureuses font monter. */
+const keptEffortMin = (e: LevelEffortInput, rules: LevelRules): number =>
+  Math.min(e.perWeek, rules.effortVigorousOnlyAboveMin * e.youthFactor + e.vigorousPerWeek);
+
+/** « 1 jour actif », « 2,3 jours actifs ». */
+const activeDaysText = (days: number, decimals: (n: number) => string = String): string =>
+  `${decimals(days)} jour${days >= 2 ? 's' : ''} actif${days >= 2 ? 's' : ''}`;
+
+/** La note d'après ses entrées : parts, poids remis à l'échelle sur les parts présentes, plafond sans forme, arrondi. */
+export const levelFromInputs = (inputs: LevelInputs, rules: LevelRules = LEVEL_RULES): SportLevel => {
+  const { forme, uncounted } = inputs;
 
   // Efforts.
   let efforts: Omit<LevelPart, 'weight'>;
-  if (!anyCounted) {
+  if (!inputs.efforts) {
     efforts = { id: 'efforts', points: null, proof: null, missingHint: NO_SESSION_HINT };
   } else {
-    const days = windowDays(first, nowMs, rules.effortWindowDays, rules.effortMinDays);
-    const fromMs = addDays(today, 1 - days);
-    let equivalent = 0;
-    let vigorous = 0;
-    for (const { session, effort } of counted) {
-      if (session.startMs < fromMs) continue;
-      equivalent += effort.equivalentMin;
-      vigorous += effort.vigorousMin;
-    }
-    const weeks = days / rules.weekDays;
-    const perWeek = equivalent / weeks;
-    const vigorousPerWeek = vigorous / weeks;
-    const youth = ageYears !== null && ageYears < rules.youthAgeBelow ? rules.youthFactor : 1;
-    const kept = Math.min(perWeek, rules.effortVigorousOnlyAboveMin * youth + vigorousPerWeek);
-    const minutes = formatDecimal(perWeek, 0);
+    const e = inputs.efforts;
     const proof: LevelText = [
-      strongChunk(`${minutes} min`),
+      strongChunk(`${formatDecimal(e.perWeek, 0)} min`),
       plainChunk(" d'effort par semaine"),
-      ...(Math.round(vigorousPerWeek) > 0 ? [plainChunk(', dont '), strongChunk(`${formatDecimal(vigorousPerWeek, 0)} vigoureuses`)] : []),
-      plainChunk(`, sur ${windowText(days, rules.weekDays)}`),
+      ...(Math.round(e.vigorousPerWeek) > 0 ? [plainChunk(', dont '), strongChunk(`${formatDecimal(e.vigorousPerWeek, 0)} vigoureuses`)] : []),
+      plainChunk(`, sur ${windowText(e.days, rules.weekDays)}`),
     ];
-    efforts = { id: 'efforts', points: effortPoints(kept, rules.effortRefs, youth), proof, missingHint: null };
+    efforts = { id: 'efforts', points: effortPoints(keptEffortMin(e, rules), rules.effortRefs, e.youthFactor), proof, missingHint: null };
   }
 
   // Régularité.
   let regularite: Omit<LevelPart, 'weight'>;
-  if (!anyCounted) {
+  if (!inputs.regularite) {
     regularite = { id: 'regularite', points: null, proof: null, missingHint: NO_SESSION_HINT };
   } else {
-    const slices = Math.ceil(regularityDays / rules.weekDays);
-    const minutesByDay = new Map<number, number>();
-    for (const { session, effort } of counted) {
-      const ago = daysBetween(startOfDay(session.startMs), today);
-      if (ago >= slices * rules.weekDays) continue;
-      minutesByDay.set(ago, (minutesByDay.get(ago) ?? 0) + effort.equivalentMin);
-    }
-    const activeBySlice = new Array<number>(slices).fill(0);
-    for (const [ago, min] of minutesByDay) if (min >= rules.activeDayMin) activeBySlice[Math.floor(ago / rules.weekDays)] += 1;
+    const { activeBySlice } = inputs.regularite;
+    const slices = activeBySlice.length;
     const filled = activeBySlice.reduce((n, active) => n + Math.min(1, active / rules.activeDaysTarget), 0);
     const activeDays = activeBySlice.reduce((n, active) => n + active, 0) / slices;
     const proof: LevelText = [
-      strongChunk(`${shortDecimal(activeDays)} jour${activeDays >= 2 ? 's' : ''} actif${activeDays >= 2 ? 's' : ''}`),
+      strongChunk(activeDaysText(activeDays, shortDecimal)),
       plainChunk(` par semaine en moyenne, sur ${plural(slices, 'semaine')}`),
     ];
     regularite = { id: 'regularite', points: (filled / slices) * FULL_POINTS, proof, missingHint: null };
@@ -453,17 +603,262 @@ export const sportLevel = (
   return { note, uncapped, palier, capped, parts, uncounted };
 };
 
+/** La note des sessions : leurs entrées (`levelInputs`), puis la note de ces entrées (`levelFromInputs`). */
+export const sportLevel = (
+  sessions: readonly LevelSession[],
+  ageYears: number | null,
+  forme: readonly FormeSource[],
+  nowMs: number,
+  rules: LevelRules = LEVEL_RULES
+): SportLevel => levelFromInputs(levelInputs(sessions, ageYears, forme, nowMs, rules), rules);
+
+/** Ce qu'une piste change. */
+export type LevelPisteKind = 'efforts' | 'jours' | 'vo2' | 'fc-repos' | 'premiere-forme';
+
+/** Une piste pour progresser : la note recalculée avec une entrée changée (lot 258b). */
+export interface LevelPiste {
+  kind: LevelPisteKind;
+  part: LevelPartId;
+  /** Source de forme changée, `null` hors de la forme et pour une première mesure. */
+  source: FormeSource['kind'] | null;
+  /** Points gagnés sur la note affichée (arrondie, plafonnée), au moins `rules.pistes.minGain`. */
+  gain: number;
+  /** La note atteinte. */
+  note: number;
+  /** Semaines pendant lesquelles tenir le changement pour qu'il compte en entier (fenêtre de la part) ; `null` pour une mesure. */
+  holdWeeks: number | null;
+  text: LevelText;
+}
+
+/** Pistes d'une part. */
+export interface LevelPartPistes {
+  /** Part pleine (ou forme dont chaque source est au bout favorable de sa table) : aucune piste, « au maximum ». */
+  atMax: boolean;
+  /** Par gain décroissant. */
+  pistes: LevelPiste[];
+  /** « Au maximum » ; sans forme mesurée, ce qu'une première mesure lèverait quand elle ne ferait pas monter la note ; sinon `null`. */
+  notice: LevelText | null;
+}
+
+/** Ce qui manque pour le palier suivant. */
+export interface LevelNextPalier {
+  palier: LevelPalier;
+  /** Points qui manquent. */
+  missing: number;
+  /** Vrai quand le palier demande une forme mesurée et qu'il n'y en a pas. */
+  needsForme: boolean;
+  /** Plus petit ajout de minutes d'effort par semaine (multiple de `effortMinPerWeek`) qui l'atteint, `null` s'il n'y suffit pas. */
+  effortMinPerWeek: number | null;
+  /** Plus petit ajout de jours actifs par semaine qui l'atteint, `null` s'il n'y suffit pas. */
+  activeDaysPerWeek: number | null;
+  text: LevelText;
+}
+
+export interface LevelPistes {
+  parts: Record<LevelPartId, LevelPartPistes>;
+  /** `null` sans note ou au dernier palier. */
+  nextPalier: LevelNextPalier | null;
+}
+
+const FIRST_FORME_WAYS = 'un 5 km couru ou un test de FC de repos';
+
+/** « +4 points ». */
+const gainChunk = (gain: number): LevelChunk => strongChunk(`+${plural(gain, 'point')}`);
+
+/** « « Très sportif » et « Athlète » ». */
+const palierList = (paliers: readonly LevelPalier[]): string => {
+  const names = paliers.map((p) => `« ${p.label} »`);
+  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} et ${names[names.length - 1]}`;
+};
+
+/** Minutes d'effort ajoutées à chaque semaine ; vigoureuses aussi quand `vigorous`. */
+const withEffort = (inputs: LevelInputs, e: LevelEffortInput, addMin: number, vigorous: boolean): LevelInputs => ({
+  ...inputs,
+  efforts: { ...e, perWeek: e.perWeek + addMin, vigorousPerWeek: e.vigorousPerWeek + (vigorous ? addMin : 0) },
+});
+
+/** Jours actifs ajoutés aux tranches qui n'ont pas leur compte. */
+const withActiveDays = (inputs: LevelInputs, r: LevelRegularityInput, extraDays: number, target: number): LevelInputs => ({
+  ...inputs,
+  regularite: { activeBySlice: r.activeBySlice.map((active) => (active < target ? active + extraDays : active)) },
+});
+
+/**
+ * Pistes pour faire monter la note (lot 258b) : chacune est la note recalculée
+ * avec une seule entrée changée, moins la note affichée ; un gain de moins de
+ * `rules.pistes.minGain` est tu, une part pleine porte « au maximum ».
+ * - Efforts : `effortMinPerWeek` minutes de plus chaque semaine, vigoureuses
+ *   quand seules les vigoureuses font encore monter, tenues sur la fenêtre des
+ *   efforts.
+ * - Régularité : `activeDaysPerWeek` jours actifs de plus dans chaque tranche
+ *   qui n'a pas son compte, tenus sur la fenêtre de la régularité.
+ * - Forme : chaque source qui a sa barre (`scale`), VO2max plus haute de
+ *   `vo2Gain`, FC de repos plus basse de `restHrDropBpm`, rang relu dans les
+ *   repères de sa tranche. Sans forme, une première mesure simulée au rang
+ *   `firstFormePercentile` (la médiane) : piste si elle fait monter la note,
+ *   sinon seulement ce qu'elle lève (le plafond, les paliers qui la demandent).
+ * - Palier suivant : les points qui manquent, et le plus petit ajout d'efforts
+ *   ou de jours actifs qui l'atteint.
+ */
+export const levelPistes = (inputs: LevelInputs, rules: LevelRules = LEVEL_RULES): LevelPistes => {
+  const base = levelFromInputs(inputs, rules);
+  const p = rules.pistes;
+  const parts: Record<LevelPartId, LevelPartPistes> = {
+    efforts: { atMax: false, pistes: [], notice: null },
+    regularite: { atMax: false, pistes: [], notice: null },
+    forme: { atMax: false, pistes: [], notice: null },
+  };
+  if (base.note === null) return { parts, nextPalier: null };
+  const baseNote = base.note;
+  const noteOf = (changed: LevelInputs): number => levelFromInputs(changed, rules).note ?? baseNote;
+  const offer = (piste: Omit<LevelPiste, 'gain' | 'note' | 'text'>, changed: LevelInputs, text: (gain: number) => LevelText) => {
+    const note = noteOf(changed);
+    const gain = note - baseNote;
+    if (gain >= p.minGain) parts[piste.part].pistes.push({ ...piste, gain, note, text: text(gain) });
+  };
+  const pointsOf = (id: LevelPartId) => base.parts.find((part) => part.id === id)?.points ?? null;
+  const effortWeeks = Math.ceil(rules.effortWindowDays / rules.weekDays);
+  const regularityWeeks = Math.ceil(rules.regularityWindowDays / rules.weekDays);
+
+  // Efforts.
+  const e = inputs.efforts;
+  const effortsFull = (pointsOf('efforts') ?? 0) >= FULL_POINTS;
+  const vigorousOnly = e !== null && e.perWeek >= rules.effortVigorousOnlyAboveMin * e.youthFactor + e.vigorousPerWeek;
+  if (e && !effortsFull) {
+    offer({ kind: 'efforts', part: 'efforts', source: null, holdWeeks: effortWeeks }, withEffort(inputs, e, p.effortMinPerWeek, vigorousOnly), (gain) => [
+      strongChunk(`+${formatDecimal(p.effortMinPerWeek, 0)} min`),
+      plainChunk(`${vigorousOnly ? ' vigoureuses' : " d'effort"} par semaine, pendant ${plural(effortWeeks, 'semaine')} : `),
+      gainChunk(gain),
+    ]);
+  }
+
+  // Régularité.
+  const r = inputs.regularite;
+  const regularityFull = (pointsOf('regularite') ?? 0) >= FULL_POINTS;
+  if (r && !regularityFull && r.activeBySlice.some((active) => active < rules.activeDaysTarget)) {
+    const someFull = r.activeBySlice.some((active) => active >= rules.activeDaysTarget);
+    offer({ kind: 'jours', part: 'regularite', source: null, holdWeeks: regularityWeeks }, withActiveDays(inputs, r, p.activeDaysPerWeek, rules.activeDaysTarget), (gain) => [
+      strongChunk(`+${activeDaysText(p.activeDaysPerWeek)}`),
+      plainChunk(` (${formatDecimal(rules.activeDayMin, 0)} min d'effort au moins) par semaine`),
+      ...(someFull ? [plainChunk(` dans les semaines qui en comptent moins de ${formatDecimal(rules.activeDaysTarget, 0)}`)] : []),
+      plainChunk(`, pendant ${plural(regularityWeeks, 'semaine')} : `),
+      gainChunk(gain),
+    ]);
+  }
+
+  // Forme : chaque source qui a sa barre.
+  const forme = inputs.forme;
+  for (const [k, source] of forme.entries()) {
+    const scale = source.scale;
+    if (!scale || scaleAtBest(scale)) continue;
+    const step = source.kind === 'coeur' ? -p.restHrDropBpm : p.vo2Gain;
+    const rank = rankOnScale(scale.refs, scale.value + step);
+    if (!rank) continue;
+    const points = scale.lowerIsBetter ? FULL_POINTS - rank.percentile : rank.percentile;
+    const changed = { ...inputs, forme: forme.map((f, j) => (j === k ? { ...f, points } : f)) };
+    const from = formatDecimal(scale.value, 0);
+    const to = formatDecimal(scale.value + step, 0);
+    offer({ kind: source.kind === 'coeur' ? 'fc-repos' : 'vo2', part: 'forme', source: source.kind, holdWeeks: null }, changed, (gain) => (source.kind === 'coeur'
+      ? [plainChunk('FC de repos '), strongChunk(`−${formatDecimal(p.restHrDropBpm, 0)} bpm`), plainChunk(` (de ${from} à ${to}) : `), gainChunk(gain)]
+      : [
+        plainChunk(source.kind === 'course' ? 'VO2max à pied ' : 'VO2max estimée au vélo '),
+        strongChunk(`+${formatDecimal(p.vo2Gain, 0)}`),
+        plainChunk(` (de ${from} à ${to}) : `),
+        gainChunk(gain),
+      ]));
+  }
+  const formeAtMax = forme.length > 0 && forme.every((f) => f.scale !== undefined && scaleAtBest(f.scale));
+
+  // Sans forme : une première mesure, simulée à la médiane de sa tranche.
+  if (forme.length === 0) {
+    const median: FormeSource = { kind: 'course', points: p.firstFormePercentile, atMs: 0, file: null, text: [] };
+    const changed = { ...inputs, forme: [median] };
+    const note = noteOf(changed);
+    const gain = note - baseNote;
+    const lifted = rules.paliers.filter((palier) => palier.needsForme);
+    if (gain >= p.minGain) {
+      parts.forme.pistes.push({
+        kind: 'premiere-forme', part: 'forme', source: null, gain, note, holdWeeks: null,
+        text: [
+          plainChunk(`Une première mesure de forme (${FIRST_FORME_WAYS}), au niveau moyen de ton âge : `),
+          gainChunk(gain),
+          ...(base.capped ? [plainChunk(', et le plafond de '), strongChunk(formatDecimal(rules.capWithoutForme, 0)), plainChunk(' levé')] : []),
+        ],
+      });
+    } else {
+      parts.forme.notice = [
+        plainChunk(`Une première mesure de forme (${FIRST_FORME_WAYS}) lèverait le plafond de `),
+        strongChunk(formatDecimal(rules.capWithoutForme, 0)),
+        plainChunk(lifted.length > 0 ? ` et ouvrirait ${lifted.length > 1 ? 'les paliers' : 'le palier'} ${palierList(lifted)}` : ''),
+        plainChunk(' ; à un niveau moyen pour ton âge, elle ne ferait pas monter la note.'),
+      ];
+    }
+  }
+
+  const atMax: Record<LevelPartId, boolean> = { efforts: effortsFull, regularite: regularityFull, forme: formeAtMax };
+  for (const id of PART_ORDER) {
+    parts[id].pistes.sort((a, b) => b.gain - a.gain);
+    if (atMax[id]) {
+      parts[id].atMax = true;
+      parts[id].pistes = [];
+      parts[id].notice = [strongChunk('Au maximum')];
+    }
+  }
+
+  return { parts, nextPalier: nextPalierOf(inputs, baseNote, rules) };
+};
+
+/** Ce qui manque pour le palier suivant : les points, puis le plus petit ajout d'efforts ou de jours actifs qui l'atteint. */
+const nextPalierOf = (inputs: LevelInputs, note: number, rules: LevelRules): LevelNextPalier | null => {
+  const palier = rules.paliers.find((candidate) => candidate.min > note);
+  if (!palier) return null;
+  const missing = palier.min - note;
+  const needsForme = palier.needsForme && inputs.forme.length === 0;
+  const reaches = (changed: LevelInputs) => (levelFromInputs(changed, rules).note ?? note) >= palier.min;
+  const p = rules.pistes;
+
+  let effortMin: number | null = null;
+  const e = inputs.efforts;
+  const vigorous = e !== null && e.perWeek >= rules.effortVigorousOnlyAboveMin * e.youthFactor + e.vigorousPerWeek;
+  if (!needsForme && e && p.effortMinPerWeek > 0) {
+    // Au-delà du dernier repère, la part est pleine : rien de plus à chercher.
+    const top = rules.effortRefs[rules.effortRefs.length - 1].minutes * e.youthFactor;
+    const steps = Math.ceil(Math.max(0, top - e.perWeek) / p.effortMinPerWeek) + 1;
+    for (let n = 1; n <= steps && effortMin === null; n++) if (reaches(withEffort(inputs, e, n * p.effortMinPerWeek, vigorous))) effortMin = n * p.effortMinPerWeek;
+  }
+
+  let activeDays: number | null = null;
+  const r = inputs.regularite;
+  if (!needsForme && r && p.activeDaysPerWeek > 0) {
+    const steps = Math.ceil(rules.activeDaysTarget / p.activeDaysPerWeek);
+    for (let n = 1; n <= steps && activeDays === null; n++) if (reaches(withActiveDays(inputs, r, n * p.activeDaysPerWeek, rules.activeDaysTarget))) activeDays = n * p.activeDaysPerWeek;
+  }
+
+  const effortWeeks = Math.ceil(rules.effortWindowDays / rules.weekDays);
+  const regularityWeeks = Math.ceil(rules.regularityWindowDays / rules.weekDays);
+  const levers: LevelText[] = [
+    ...(effortMin !== null ? [[strongChunk(`+${formatDecimal(effortMin, 0)} min`), plainChunk(`${vigorous ? ' vigoureuses' : " d'effort"} par semaine pendant ${plural(effortWeeks, 'semaine')}`)]] : []),
+    ...(activeDays !== null ? [[strongChunk(`+${activeDaysText(activeDays)}`), plainChunk(` par semaine pendant ${plural(regularityWeeks, 'semaine')}`)]] : []),
+  ];
+  const text: LevelText = [
+    plainChunk('Encore '),
+    strongChunk(plural(missing, 'point')),
+    plainChunk(` pour « ${palier.label} »`),
+    ...(needsForme ? [plainChunk(`, et une mesure de forme (${FIRST_FORME_WAYS})`)] : []),
+    ...(levers.length > 0 ? [plainChunk(' : '), ...levers.flatMap((lever, k) => (k === 0 ? lever : [plainChunk(', ou '), ...lever]))] : []),
+    plainChunk('.'),
+  ];
+  return { palier, missing, needsForme, effortMinPerWeek: effortMin, activeDaysPerWeek: activeDays, text };
+};
+
 /** Une FC de repos mesurée par le test (`StoredRestingResult` : `startedAtMs`, `lowestBpm`). */
 export interface RestingHrMeasure {
   atMs: number;
   bpm: number;
 }
 
-const SEX_WORD: Record<NormSex, string> = { h: 'hommes', f: 'femmes' };
-
-/** Tranche d'âge en clair : « de 20 à 39 ans », « de 80 ans et plus ». */
-const bandText = (band: RestingHrBand): string =>
-  band.toAge === Infinity ? `de ${band.fromAge} ans et plus` : band.fromAge === band.toAge ? `de ${plural(band.fromAge, 'an')}` : `de ${band.fromAge} à ${band.toAge} ans`;
+/** Nom de la table de FC de repos (`restingHrNorms.ts`). */
+const RESTING_HR_TABLE = 'NHANES 1999-2008';
 
 /**
  * Source « cœur » de la forme : le dernier test de FC de repos de la fenêtre,
@@ -484,7 +879,24 @@ export const restingHrForme = (
   if (!last) return null;
   const age = new Date(last.atMs).getFullYear() - birthYear;
   const standing = restingHrRank(sex, age, last.bpm, rules.restHrTableOffsetBpm);
-  const who = `des ${SEX_WORD[sex]} ${bandText(standing.band)}`;
+  const { band } = standing;
+  const scale = formeScale({
+    value: last.bpm,
+    unit: 'bpm',
+    percentile: standing.percentile,
+    position: standing.kind,
+    // Repères ramenés à l'échelle de la mesure : la table compare la FC plus l'écart, la barre la FC seule.
+    refs: RESTING_HR_PERCENTILES.flatMap((percentile, k) => {
+      const value = band.values[k];
+      return value === null || value === undefined ? [] : [{ percentile, value: value - rules.restHrTableOffsetBpm }];
+    }),
+    sex,
+    fromAge: band.fromAge,
+    toAge: band.toAge,
+    lowerIsBetter: true,
+    table: RESTING_HR_TABLE,
+  });
+  const who = `des ${scale.groupText}`;
   const place: LevelText = standing.kind === 'below'
     ? [strongChunk(`parmi les ${shortDecimal(standing.percentile)} % les plus basses`), plainChunk(` ${who}`)]
     : standing.kind === 'above'
@@ -496,5 +908,6 @@ export const restingHrForme = (
     atMs: last.atMs,
     file: null,
     text: [strongChunk(`FC de repos ${formatDecimal(last.bpm, 0)}`), plainChunk(` le ${shortDate(last.atMs)}, `), ...place],
+    scale,
   };
 };

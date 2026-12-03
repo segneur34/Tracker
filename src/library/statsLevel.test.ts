@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { statSession } from '../test/record.fixture';
-import { LEVEL_RULES, levelPlainText } from './sportLevel';
+import { LEVEL_RULES, levelPlainText, rankOnScale } from './sportLevel';
+import { VO2MAX_FRIEND_2022, type Vo2maxTable } from '../running/vo2maxNorms';
 import { hillyRun } from '../test/track.fixture';
 import { summarizeSession } from './summary';
 import { bestOf, cyclingLevel, formeForAge, levelProfileOf, runningLevel, vo2TestsOf, vo2maxEstimate } from './statsLevel';
@@ -99,6 +100,38 @@ describe('formeForAge : sources « course » et « vélo » de la note de niveau
     expect(formeForAge([statSession(daysAgo(5), { bests: { t20minFlatM: 2400 } })], man28, NOW)).toHaveLength(1);
     // Le meilleur 5 km tel quel ne compte plus : seul l'effort ramené au plat.
     expect(formeForAge([statSession(daysAgo(10), { bests: { d5kmS: 1100 } })], man28, NOW)).toEqual([]);
+  });
+
+  it('barre « % de la population » (lot 258b) : la VO2max, son rang et les repères de sa décennie, cohérents avec les points', () => {
+    const man28 = levelProfileOf({ sex: 'm', birthYear: 1998, weightKg: 70 })!;
+    const run = statSession(daysAgo(40), { bests: { d5kmFlatS: 1200 } });
+    const ride = statSession(daysAgo(10), { family: 'velo', treatment: 'velo', activityId: 'velo', bests: { p20minW: (3 * 70) / 0.95, powerRiderKg: 70 } });
+    const sources = formeForAge([run, ride], man28, NOW);
+    expect(sources.map((s) => s.kind)).toEqual(['course', 'velo']);
+    for (const source of sources) {
+      const scale = source.scale!;
+      expect(scale).toMatchObject({ unit: 'ml/kg/min', lowerIsBetter: false, sex: 'h', fromAge: 20, toAge: 29, groupText: 'hommes de 20 à 29 ans', table: 'FRIEND 2022', position: 'within' });
+      expect(scale.betterThan).toBeCloseTo(source.points, 9);
+      expect(scale.percentile).toBeCloseTo(source.points, 9);
+      expect(rankOnScale(scale.refs, scale.value)?.percentile).toBeCloseTo(scale.percentile, 9);
+      expect(scale.refs).toEqual([5, 25, 50, 75, 95].map((percentile, k) => ({ percentile, value: [24.8, 37.3, 45.4, 52.6, 62.1][k] })));
+    }
+    expect(sources[1].scale!.value).toBeCloseTo(51, 9);
+  });
+
+  it('la table de VO2max est un paramètre : une table plus exigeante donne un rang plus bas (Q82)', () => {
+    const man28 = levelProfileOf({ sex: 'm', birthYear: 1998, weightKg: 70 })!;
+    const run = statSession(daysAgo(40), { bests: { d5kmFlatS: 1200 } });
+    const higher: Vo2maxTable = {
+      name: 'Table d\'essai',
+      percentiles: VO2MAX_FRIEND_2022.percentiles,
+      norms: { h: VO2MAX_FRIEND_2022.norms.h.map((b) => ({ ...b, values: b.values.map((v) => v + 5) })), f: VO2MAX_FRIEND_2022.norms.f },
+    };
+    const [friend] = formeForAge([run], man28, NOW);
+    const [other] = formeForAge([run], man28, NOW, LEVEL_RULES, undefined, undefined, [], higher);
+    expect(other.points).toBeLessThan(friend.points);
+    expect(other.scale).toMatchObject({ table: 'Table d\'essai', value: friend.scale!.value });
+    expect(other.scale!.refs[2]).toEqual({ percentile: 50, value: 50.4 });
   });
 });
 

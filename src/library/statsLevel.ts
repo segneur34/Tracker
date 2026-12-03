@@ -15,8 +15,8 @@ import { ageGradeClass, ageGradePercent } from '../running/ageGrade';
 import { AGE_GRADE_DISTANCES_M, type AgeGradeSex } from '../running/ageGradeTables';
 import { runnerAge, type RunnerProfile } from './athleteProfile';
 import { vdotFromRace } from '../running/vdot';
-import { vo2maxPercentile, type Vo2maxStanding } from '../running/vo2maxNorms';
-import { LEVEL_RULES, plainChunk, strongChunk, type FormeSource, type LevelRules, type LevelText } from './sportLevel';
+import { VO2MAX_FRIEND_2022, vo2maxPercentile, type Vo2maxStanding, type Vo2maxTable } from '../running/vo2maxNorms';
+import { LEVEL_RULES, formeScale, plainChunk, strongChunk, type FormeScale, type FormeSource, type LevelRules, type LevelText } from './sportLevel';
 import type { StatSession } from './stats';
 import { VO2_RULES, aerobicEstimate, type FlatDistanceField, type FlatDurationField, type Vo2Rules } from './vo2Summary';
 
@@ -148,18 +148,19 @@ const medianOf = (sorted: readonly number[]): number => {
  *    meilleures ;
  * 3. le meilleur effort ramené au plat (voie A) des `rules.flatDays` derniers jours : la plus haute VO2max de
  *    Daniels sur les 5 et 10 km et les 6, 12 et 20 min équivalent plat ; `note` dit pourquoi B n'a pas servi.
- * `null` sans rien de tout cela.
+ * `null` sans rien de tout cela. `table` : la table de population qui situe la VO2max (FRIEND 2022 par défaut, Q82).
  */
 export const vo2maxEstimate = (
   sessions: readonly StatSession[],
   profile: LevelProfile,
   nowMs: number,
   rules: Vo2Rules = VO2_RULES,
-  tests: readonly Vo2Test[] = []
+  tests: readonly Vo2Test[] = [],
+  table: Vo2maxTable = VO2MAX_FRIEND_2022
 ): Vo2Estimate | null => {
   const today = startOfDay(nowMs);
   const since = (days: number) => addDays(today, 1 - days);
-  const standingOf = (vo2: number, session: StatSession) => vo2maxPercentile(profile.sex, ageAt(profile, session.startMs), vo2);
+  const standingOf = (vo2: number, session: StatSession) => vo2maxPercentile(profile.sex, ageAt(profile, session.startMs), vo2, table);
 
   const testFrom = since(rules.testDays);
   const test = tests
@@ -251,13 +252,28 @@ const vo2StandingText = (standing: Vo2maxStanding, sex: AgeGradeSex): LevelText 
   return [strongChunk(`mieux que ${Math.round(standing.percentile)} %`), who];
 };
 
+/** Barre « % de la population » d'une VO2max : sa décennie de la table, repères colonne par colonne. */
+const vo2Scale = (vo2: number, standing: Vo2maxStanding, sex: AgeGradeSex, table: Vo2maxTable): FormeScale => formeScale({
+  value: vo2,
+  unit: 'ml/kg/min',
+  percentile: standing.percentile,
+  position: standing.kind,
+  refs: table.percentiles.map((percentile, k) => ({ percentile, value: standing.band.values[k] })),
+  sex,
+  fromAge: standing.band.fromAge,
+  toAge: standing.band.toAge,
+  lowerIsBetter: false,
+  table: table.name,
+});
+
 /**
  * Sources « course » et « vélo » de la forme pour l'âge (note de niveau, lot 230) : la VO2max à pied
  * (`vo2maxEstimate`, avec ses propres fenêtres depuis le lot 263 ; à pied, fractionné à pied compris, sans les
  * sessions que `isRun` écarte, la marche), puis, sur les `rules.formeWindowDays` derniers jours, celle du vélo d'après la puissance au
  * seuil rapportée au poids
  * (équation de l'ACSM pour le pédalage, seuil pris à `rules.ftpShareOfMax` de la puissance maximale :
- * approximatif), chacune située parmi les tables FRIEND de son âge et de son sexe ; points = ce rang.
+ * approximatif), chacune située parmi la table `table` (FRIEND 2022 par défaut) de son âge et de son sexe ;
+ * points = ce rang. Chaque source porte sa barre « % de la population » (`scale`).
  */
 export const formeForAge = (
   sessions: readonly StatSession[],
@@ -266,13 +282,14 @@ export const formeForAge = (
   rules: LevelRules = LEVEL_RULES,
   isRun: (session: StatSession) => boolean = () => true,
   vo2Rules: Vo2Rules = VO2_RULES,
-  tests: readonly Vo2Test[] = []
+  tests: readonly Vo2Test[] = [],
+  table: Vo2maxTable = VO2MAX_FRIEND_2022
 ): FormeSource[] => {
   const fromMs = addDays(startOfDay(nowMs), 1 - rules.formeWindowDays);
   const recent = sessions.filter((s) => s.startMs >= fromMs && s.startMs <= nowMs);
   const sources: FormeSource[] = [];
 
-  const vo2 = vo2maxEstimate(sessions.filter(isRun), profile, nowMs, vo2Rules, tests);
+  const vo2 = vo2maxEstimate(sessions.filter(isRun), profile, nowMs, vo2Rules, tests, table);
   if (vo2) {
     sources.push({
       kind: 'course',
@@ -284,6 +301,7 @@ export const formeForAge = (
         plainChunk(` ${vo2.text}${vo2.note ? ` ; ${vo2.note}` : ''}, `),
         ...vo2StandingText(vo2.standing, profile.sex),
       ],
+      scale: vo2Scale(vo2.vo2, vo2.standing, profile.sex, table),
     });
   }
 
@@ -291,7 +309,7 @@ export const formeForAge = (
   if (cycling.best && cycling.wkg !== null) {
     const { session } = cycling.best;
     const vo2Bike = rules.acsmCycle.perWkg * (cycling.wkg / rules.ftpShareOfMax) + rules.acsmCycle.restMlKgMin;
-    const standing = vo2maxPercentile(profile.sex, ageAt(profile, session.startMs), vo2Bike);
+    const standing = vo2maxPercentile(profile.sex, ageAt(profile, session.startMs), vo2Bike, table);
     sources.push({
       kind: 'velo',
       points: standing.percentile,
@@ -305,6 +323,7 @@ export const formeForAge = (
         plainChunk(' (approximatif), '),
         ...vo2StandingText(standing, profile.sex),
       ],
+      scale: vo2Scale(vo2Bike, standing, profile.sex, table),
     });
   }
   return sources;

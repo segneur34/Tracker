@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { SportType } from '../core/types';
 import { statSession, surfStatSession } from '../test/record.fixture';
 import {
-  LEVEL_RULES, levelPlainText, levelSessionOf, restingHrForme, sessionEffort, sportIntensityClass, sportLevel, windowDays,
-  type FormeSource, type LevelSession,
+  LEVEL_RULES, levelFromInputs, levelInputs, levelPistes, levelPlainText, levelSessionOf, rankOnScale, restingHrForme, sessionEffort,
+  sportIntensityClass, sportLevel, windowDays,
+  type FormeSource, type LevelInputs, type LevelSession,
 } from './sportLevel';
 
 // Dates à l'heure locale : les fenêtres se comptent en jours du calendrier, sans dépendre du fuseau de la machine.
@@ -341,5 +342,155 @@ describe('levelSessionOf', () => {
     const surf = levelSessionOf(surfStatSession(NOW, { waterTimeS: 3000 }), 'surf', null);
     expect(surf.timeS).toBe(3000);
     expect(levelSessionOf(statSession(NOW, { movingTimeS: null }), 'running', null).speedMs).toBeNull();
+  });
+});
+
+/** Entrées synthétiques : minutes par semaine (sans vigoureuses, sauf `vigorous`), jours actifs des 12 tranches, points des sources de forme. */
+const inputsOf = (perWeek: number | null, activeBySlice: number[] | null, formePoints: number[] = [], vigorous = 0): LevelInputs => ({
+  efforts: perWeek === null ? null : { days: 42, perWeek, vigorousPerWeek: vigorous, youthFactor: 1 },
+  regularite: activeBySlice === null ? null : { activeBySlice },
+  forme: formePoints.map((points) => forme('course', points)),
+  uncounted: [],
+});
+const weeks = (...counts: [number, number][]) => counts.flatMap(([n, active]) => new Array<number>(n).fill(active));
+const pisteOf = (pistes: ReturnType<typeof levelPistes>, kind: string) => Object.values(pistes.parts).flatMap((p) => p.pistes).find((p) => p.kind === kind);
+
+describe('note de niveau : entrées puis note (lot 258b)', () => {
+  it('le coureur : 270 min par semaine toutes vigoureuses sur 42 jours, 3 jours actifs dans chacune des 12 tranches', () => {
+    const inputs = levelInputs(coureur(0), 28, [forme('course', FORME_COUREUR)], NOW);
+    expect(inputs.efforts).toMatchObject({ days: 42, youthFactor: 1 });
+    expect(inputs.efforts!.perWeek).toBeCloseTo(270, 9);
+    expect(inputs.efforts!.vigorousPerWeek).toBeCloseTo(270, 9);
+    expect(inputs.regularite!.activeBySlice).toEqual(new Array(12).fill(3));
+    expect(levelFromInputs(inputs)).toEqual(sportLevel(coureur(0), 28, [forme('course', FORME_COUREUR)], NOW));
+  });
+
+  it('sans session comptée : ni efforts ni régularité ; moins de 18 ans : repères multipliés', () => {
+    expect(levelInputs([], 30, [], NOW)).toMatchObject({ efforts: null, regularite: null, forme: [] });
+    expect(levelInputs([session(3, 60, 'running', 5)], 15, [], NOW).efforts!.youthFactor).toBeCloseTo(420 / 150, 9);
+  });
+});
+
+describe('pistes pour progresser (lot 258b)', () => {
+  it('+30 min d\'effort par semaine : la note recalculée moins la note, tenue 6 semaines, texte en morceaux', () => {
+    // 150 min (50 points), aucun jour actif, forme 50 : 25 + 0 + 10 = 35 ; 180 min : 55 points, 37,5 → 38.
+    const pistes = levelPistes(inputsOf(150, weeks([12, 0]), [50]));
+    const piste = pisteOf(pistes, 'efforts')!;
+    expect(piste).toMatchObject({ part: 'efforts', gain: 3, note: 38, holdWeeks: 6, source: null });
+    expect(levelPlainText(piste.text)).toBe('+30 min d\'effort par semaine, pendant 6 semaines : +3 points');
+    expect(piste.text.filter((c) => c.strong).map((c) => c.text)).toEqual(['+30 min', '+3 points']);
+  });
+
+  it('poids remis à l\'échelle : la même piste pèse plus quand la forme manque', () => {
+    const rules = { ...LEVEL_RULES, pistes: { ...LEVEL_RULES.pistes, effortMinPerWeek: 75 } };
+    // 150 → 225 min : 50 → 62,5 points. Sans forme, poids 0,625 : 31,25 → 39,06, +8 ; avec une forme à 10, poids 0,5 : 27 → 33,25, +6.
+    expect(pisteOf(levelPistes(inputsOf(150, weeks([12, 0])), rules), 'efforts')?.gain).toBe(8);
+    expect(pisteOf(levelPistes(inputsOf(150, weeks([12, 0]), [10]), rules), 'efforts')?.gain).toBe(6);
+  });
+
+  it('un gain de moins d\'1 point est tu, sans dire « au maximum »', () => {
+    // 595 min vigoureuses : 99,6 points ; +30 : 100. 0,5 × 0,4 = 0,2 point de note.
+    const pistes = levelPistes(inputsOf(595, weeks([12, 3]), [50], 595));
+    expect(pisteOf(pistes, 'efforts')).toBeUndefined();
+    expect(pistes.parts.efforts).toMatchObject({ atMax: false, pistes: [], notice: null });
+  });
+
+  it('une part pleine : aucune piste, « au maximum » ; jours actifs absents quand toutes les semaines ont leur compte', () => {
+    const pistes = levelPistes(inputsOf(700, weeks([12, 3]), [50], 700));
+    expect(pistes.parts.efforts.atMax).toBe(true);
+    expect(pistes.parts.regularite).toMatchObject({ atMax: true, pistes: [] });
+    expect(levelPlainText(pistes.parts.regularite.notice!)).toBe('Au maximum');
+    expect(pisteOf(pistes, 'jours')).toBeUndefined();
+    // Semaines au-delà du compte (4 jours) : pleines aussi.
+    expect(pisteOf(levelPistes(inputsOf(150, weeks([6, 4], [6, 3]), [50])), 'jours')).toBeUndefined();
+  });
+
+  it('+1 jour actif, seulement dans les semaines qui n\'ont pas leur compte, tenu 12 semaines', () => {
+    // 6 tranches pleines, 6 à 1 jour : 66,7 → 83,3 ; 0,3 × 16,7 = +5.
+    const piste = pisteOf(levelPistes(inputsOf(150, weeks([6, 3], [6, 1]), [50])), 'jours')!;
+    expect(piste).toMatchObject({ part: 'regularite', gain: 5, note: 60, holdWeeks: 12 });
+    expect(levelPlainText(piste.text)).toBe('+1 jour actif (20 min d\'effort au moins) par semaine dans les semaines qui en comptent moins de 3, pendant 12 semaines : +5 points');
+    // Aucune semaine pleine : la phrase ne le précise pas.
+    expect(levelPlainText(pisteOf(levelPistes(inputsOf(150, weeks([12, 1]), [50])), 'jours')!.text)).toMatch(/^\+1 jour actif \(20 min d'effort au moins\) par semaine, pendant/);
+  });
+
+  it('au-delà de 300 min, seules les vigoureuses font monter : la piste propose des minutes vigoureuses', () => {
+    // 420 min modérées : gardées 300 (75 points) ; +30 vigoureuses : 330, 77,5 points.
+    const piste = pisteOf(levelPistes(inputsOf(420, weeks([12, 3]), [50])), 'efforts')!;
+    expect(levelPlainText(piste.text)).toMatch(/^\+30 min vigoureuses par semaine/);
+    expect(piste.gain).toBe(1);
+  });
+
+  it('plafond : la marcheuse sans forme ne gagne rien à marcher plus, une première mesure lève le plafond', () => {
+    const walks = Array.from({ length: 181 }, (_, d) => session(d, 60, 'running', 5));
+    const inputs = levelInputs(walks, 62, [], NOW);
+    expect(levelFromInputs(inputs)).toMatchObject({ note: 74, capped: true });
+    const pistes = levelPistes(inputs);
+    expect(pisteOf(pistes, 'efforts')).toBeUndefined();
+    expect(pistes.parts.regularite.atMax).toBe(true);
+    // Simulée à la médiane : 0,5 × 75 + 0,3 × 100 + 0,2 × 50 = 77,5.
+    const first = pisteOf(pistes, 'premiere-forme')!;
+    expect(first.note).toBe(levelFromInputs({ ...inputs, forme: [forme('course', 50)] }).note);
+    expect(first.gain).toBe(first.note - 74);
+    expect(first.gain).toBeGreaterThanOrEqual(3);
+    expect(first.holdWeeks).toBeNull();
+    expect(levelPlainText(first.text)).toMatch(/^Une première mesure de forme \(un 5 km couru ou un test de FC de repos\), au niveau moyen de ton âge : \+\d points, et le plafond de 74 levé$/);
+    expect(pistes.parts.forme.notice).toBeNull();
+  });
+
+  it('une première mesure qui ferait baisser la note n\'est pas une piste : seulement ce qu\'elle lève', () => {
+    // 55 et 66,7 sans forme : 59 ; avec 50 : 57,5.
+    const wing = weekly([2, 5], 1, 180).map((d) => session(d, 90, 'wingfoil', 20));
+    const pistes = levelPistes(levelInputs(wing, 45, [], NOW));
+    expect(pisteOf(pistes, 'premiere-forme')).toBeUndefined();
+    expect(levelPlainText(pistes.parts.forme.notice!)).toBe(
+      'Une première mesure de forme (un 5 km couru ou un test de FC de repos) lèverait le plafond de 74 et ouvrirait les paliers « Très sportif » et « Athlète » ; à un niveau moyen pour ton âge, elle ne ferait pas monter la note.'
+    );
+  });
+
+  it('FC de repos −5 bpm : plus basse vaut mieux, rang relu dans les repères de sa tranche', () => {
+    // Homme de 30 ans, 69 bpm : médiane, 50 points. 64 bpm : rang 25 + 3/8 × 25 = 34,4, 65,6 points.
+    const heart = restingHrForme([{ atMs: dayAt(10), bpm: 69 }], 'h', 1996, NOW)!;
+    const inputs: LevelInputs = { ...inputsOf(150, weeks([12, 0])), forme: [heart] };
+    // 25 + 0 + 10 = 35 ; forme 65,6 : 38,1.
+    const piste = pisteOf(levelPistes(inputs), 'fc-repos')!;
+    expect(piste).toMatchObject({ part: 'forme', source: 'coeur', gain: 3, note: 38, holdWeeks: null });
+    expect(levelPlainText(piste.text)).toBe('FC de repos −5 bpm (de 69 à 64) : +3 points');
+    // Déjà sous la plus basse valeur publiée : au bout de la table, la forme est au maximum.
+    const best = restingHrForme([{ atMs: dayAt(10), bpm: 40 }], 'h', 1996, NOW)!;
+    const top = levelPistes({ ...inputs, forme: [best] });
+    expect(pisteOf(top, 'fc-repos')).toBeUndefined();
+    expect(top.parts.forme.atMax).toBe(true);
+  });
+
+  it('barre de la FC de repos : repères de la tranche, rang et « mieux que » cohérents avec les points', () => {
+    const heart = restingHrForme([{ atMs: dayAt(10), bpm: 65 }], 'h', 1996, NOW)!;
+    const scale = heart.scale!;
+    expect(scale).toMatchObject({ value: 65, unit: 'bpm', position: 'within', lowerIsBetter: true, sex: 'h', fromAge: 20, toAge: 39, groupText: 'hommes de 20 à 39 ans', table: 'NHANES 1999-2008' });
+    expect(scale.percentile).toBeCloseTo(37.5, 9);
+    expect(scale.betterThan).toBeCloseTo(heart.points, 9);
+    expect(rankOnScale(scale.refs, scale.value)?.percentile).toBeCloseTo(scale.percentile, 9);
+    expect(scale.refs[0]).toEqual({ percentile: 1, value: 47 });
+    expect(scale.refs.every((r, k) => k === 0 || r.percentile > scale.refs[k - 1].percentile)).toBe(true);
+    // L'écart de la table déplace les repères, pas la mesure.
+    const shifted = restingHrForme([{ atMs: dayAt(10), bpm: 61 }], 'h', 1996, NOW, { ...LEVEL_RULES, restHrTableOffsetBpm: 8 })!.scale!;
+    expect(shifted.value).toBe(61);
+    expect(rankOnScale(shifted.refs, shifted.value)?.percentile).toBeCloseTo(shifted.percentile, 9);
+    expect(shifted.percentile).toBeCloseTo(50, 9);
+  });
+
+  it('palier suivant : les points qui manquent et le plus petit ajout qui l\'atteint ; un palier qui demande la forme le dit', () => {
+    // 150 min, 2 jours sur 3, forme 50 : 25 + 20 + 10 = 55, « Sportif » à 60.
+    const next = levelPistes(inputsOf(150, weeks([12, 2]), [50])).nextPalier!;
+    expect(next).toMatchObject({ missing: 5, needsForme: false, effortMinPerWeek: 60, activeDaysPerWeek: 1 });
+    expect(next.palier.label).toBe('Sportif');
+    expect(levelPlainText(next.text)).toBe('Encore 5 points pour « Sportif » : +60 min d\'effort par semaine pendant 6 semaines, ou +1 jour actif par semaine pendant 12 semaines.');
+    const walks = Array.from({ length: 181 }, (_, d) => session(d, 60, 'running', 5));
+    const capped = levelPistes(levelInputs(walks, 62, [], NOW)).nextPalier!;
+    expect(capped).toMatchObject({ missing: 1, needsForme: true, effortMinPerWeek: null, activeDaysPerWeek: null });
+    expect(levelPlainText(capped.text)).toBe('Encore 1 point pour « Très sportif », et une mesure de forme (un 5 km couru ou un test de FC de repos).');
+    // Au dernier palier, ou sans note : rien.
+    expect(levelPistes(inputsOf(700, weeks([12, 3]), [95], 700)).nextPalier).toBeNull();
+    expect(levelPistes(inputsOf(null, null)).nextPalier).toBeNull();
   });
 });

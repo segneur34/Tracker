@@ -40,9 +40,23 @@ export const VO2MAX_NORMS: Record<AgeGradeSex, readonly Vo2maxBand[]> = {
   ],
 };
 
+/**
+ * Une table de VO2max : son nom, ses colonnes de percentiles et ses décennies par sexe. Passée en paramètre
+ * (`vo2maxPercentile`, `formeForAge`) pour pouvoir en changer (question Q82 : FRIEND aujourd'hui, une table
+ * européenne peut-être demain).
+ */
+export interface Vo2maxTable {
+  name: string;
+  percentiles: readonly number[];
+  norms: Record<AgeGradeSex, readonly Vo2maxBand[]>;
+}
+
+/** La table FRIEND 2022, celle de l'application. */
+export const VO2MAX_FRIEND_2022: Vo2maxTable = Object.freeze({ name: 'FRIEND 2022', percentiles: VO2MAX_PERCENTILES, norms: VO2MAX_NORMS });
+
 /** Décennie d'un âge : avant 20 ans, la première ; après 89, la dernière. */
-export const vo2maxBand = (sex: AgeGradeSex, age: number): Vo2maxBand => {
-  const bands = VO2MAX_NORMS[sex];
+export const vo2maxBand = (sex: AgeGradeSex, age: number, table: Vo2maxTable = VO2MAX_FRIEND_2022): Vo2maxBand => {
+  const bands = table.norms[sex];
   return bands.find((b) => age >= b.fromAge && age <= b.toAge) ?? (age < bands[0].fromAge ? bands[0] : bands[bands.length - 1]);
 };
 
@@ -56,18 +70,19 @@ export type Vo2maxStanding =
   | { kind: 'above'; percentile: number; band: Vo2maxBand }
   | { kind: 'within'; percentile: number; band: Vo2maxBand };
 
-export const vo2maxPercentile = (sex: AgeGradeSex, age: number, vo2: number): Vo2maxStanding => {
-  const band = vo2maxBand(sex, age);
+export const vo2maxPercentile = (sex: AgeGradeSex, age: number, vo2: number, table: Vo2maxTable = VO2MAX_FRIEND_2022): Vo2maxStanding => {
+  const band = vo2maxBand(sex, age, table);
   const v = band.values;
-  const first = VO2MAX_PERCENTILES[0];
-  const last = VO2MAX_PERCENTILES[VO2MAX_PERCENTILES.length - 1];
+  const columns = table.percentiles;
+  const first = columns[0];
+  const last = columns[columns.length - 1];
   if (vo2 < v[0]) return { kind: 'below', percentile: first, band };
   if (vo2 > v[v.length - 1]) return { kind: 'above', percentile: last, band };
   for (let k = 1; k < v.length; k++) {
     if (vo2 <= v[k]) {
       const span = v[k] - v[k - 1];
       const t = span > 0 ? (vo2 - v[k - 1]) / span : 1;
-      const percentile = VO2MAX_PERCENTILES[k - 1] + t * (VO2MAX_PERCENTILES[k] - VO2MAX_PERCENTILES[k - 1]);
+      const percentile = columns[k - 1] + t * (columns[k] - columns[k - 1]);
       return { kind: 'within', percentile, band };
     }
   }
