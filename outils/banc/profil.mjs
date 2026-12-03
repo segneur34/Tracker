@@ -114,9 +114,10 @@ await settle({ max: 2000, label: 'import' });
 // 1. Accueil.
 await go('/accueil');
 check('accueil : plus de graphe d\'activités', (await evaluate(`!!document.querySelector('.actchart')`)) === false);
-const backdrop = () => evaluate(`document.querySelector('.page-backdrop')?.getAttribute('class')`);
+// Fond de la page : motif tuilé (`.page-backdrop`) ou image d'une famille qui en a une (`.page-field`, voile et course à pied, lot 261).
+const backdrop = () => evaluate(`document.querySelector('.page-backdrop, .page-field')?.getAttribute('class')`);
 // Fond des pages hors sport (lot 3 du 23/10) : le motif de la famille du sport préféré de toutes les sessions, la course.
-check('accueil : fond de la famille du sport préféré', (await backdrop()) === 'page-backdrop page-backdrop--course', await backdrop());
+check('accueil : fond de la famille du sport préféré', (await backdrop()) === 'page-field page-field--course', await backdrop());
 check('accueil : plus de ligne « Profil » (demande du 19/10)', !(await evaluate(`[...document.querySelectorAll('.home-link')].some((el) => el.textContent.trim() === 'Profil')`)));
 const opened = await evaluate(`(() => {
   const a = document.querySelector('.shell-brand');
@@ -146,8 +147,8 @@ const gainM = parseFr(gain);
 check('D+ de l\'année : la côte', gain?.endsWith('m') && gainM > 150 && gainM < 230, gain);
 check('nombre de sessions (graphe)', (await chartCount()) === '4 sessions', await chartCount());
 const ordre = await evaluate(`[...document.querySelectorAll('.profile > *')].map((el) => (el.getAttribute('class') ?? '').split(' ')[0] || el.tagName).join(' > ')`);
-check('ordre : fond, en-tête, niveau, période, chiffres, répartition, graphe', /^page-backdrop > ui-photo-banner > profile-level > ui-segmented.*profile-figures.*profile-split.*actchart/.test(ordre ?? ''), ordre);
-check('Profil : fond de la famille du sport préféré', (await backdrop()) === 'page-backdrop page-backdrop--course', await backdrop());
+check('ordre : fond, en-tête, niveau, période, chiffres, répartition, graphe', /^page-field > ui-photo-banner > profile-level > ui-segmented.*profile-figures.*profile-split.*actchart/.test(ordre ?? ''), ordre);
+check('Profil : fond de la famille du sport préféré', (await backdrop()) === 'page-field page-field--course', await backdrop());
 check('détail par activité replié au départ', (await evaluate(`document.querySelector('.profile-fold')?.getAttribute('aria-expanded')`)) === 'false'
   && (await legend()).length === 0);
 await evaluate(`document.querySelector('.profile-fold').click()`);

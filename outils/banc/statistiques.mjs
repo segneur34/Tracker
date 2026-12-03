@@ -168,9 +168,10 @@ await settle({ max: 800 });
 
 // 2. Vue d'ensemble.
 check('12 sessions', (await stat('Sessions')) === '12', await stat('Sessions'));
-const backdrop = () => evaluate(`document.querySelector('.page-backdrop')?.getAttribute('class')`);
+// Motif tuilé (`.page-backdrop`) ou image d'une famille qui en a une (`.page-field`, voile et course à pied, lot 261).
+const backdrop = () => evaluate(`document.querySelector('.page-backdrop, .page-field')?.getAttribute('class')`);
 // Fond (lot 3 du 23/10) : dans « Tout », le motif du sport préféré ; dans une famille, celui de la famille choisie.
-check('« Tout » : fond d’une famille, celle du sport préféré', /^page-backdrop page-backdrop--(voile|course|velo|surf|fractionne)$/.test((await backdrop()) ?? ''), await backdrop());
+check('« Tout » : fond d’une famille, celle du sport préféré', /^(page-backdrop page-backdrop--(velo|surf|fractionne)|page-field page-field--(voile|course))$/.test((await backdrop()) ?? ''), await backdrop());
 check('onglets de la vue d\'ensemble', (await tabs()) === 'général, graphique, régularité', await tabs());
 check('graphique de la vue d\'ensemble : la durée seule, sans pastilles', (await chips('Donnée')) === '' && (await points()) === 12 && (await yLabel()) === 'min',
   `${await chips('Donnée')} ; ${await points()} ; ${await yLabel()}`);
@@ -185,7 +186,7 @@ await click('.ui-segmented[aria-label="Famille"] [role=radio]', 'À pied');
 await settle({ max: 800 });
 check('famille dans l\'adresse', (await search()) === '/statistiques?famille=course', await search());
 check('Course : 5 sessions', (await stat('Sessions')) === '5', await stat('Sessions'));
-check('À pied : fond de la famille', (await backdrop()) === 'page-backdrop page-backdrop--course', await backdrop());
+check('À pied : fond de la famille', (await backdrop()) === 'page-field page-field--course', await backdrop());
 // Lot 146 : « niveau » après « records », à pied et à vélo.
 check('onglets d\'une famille', (await tabs()) === 'général, graphique, régularité, records, niveau', await tabs());
 check('vitesse max et D+', (await stat('Vitesse max')) !== null && (await stat('Vitesse moyenne en action')) !== null, `${await stat('Vitesse max')} ; ${await stat('Vitesse moyenne en action')}`);

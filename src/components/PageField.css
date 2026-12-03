@@ -1,5 +1,5 @@
-/* Champ de traînées (lot 243, repris de Gtracker), derrière la bibliothèque et l'analyse de voile seulement
-   (`PageField.tsx`). Une image fixe plein écran, au plan -1 du contexte d'empilement de `.shell` (`AppShell.css`,
+/* Fonds en image (`PageField.tsx`) : champ de traînées de la voile (lot 243, repris de Gtracker), courbes de niveau
+   en tirets de la course à pied (lot 261). Une image fixe plein écran, au plan -1 du contexte d'empilement de `.shell` (`AppShell.css`,
    `isolation: isolate`) : devant le fond de la page, derrière tout le reste. Pas de `background-attachment: fixed`,
    capricieux dans la WebView. Les images sont cuites sur `--bg` (`outils/champ/rendre.mjs`) : un `--bg` changé
    demande de les refaire. Seule l'image affichée est chargée. */
@@ -8,23 +8,43 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background: url('../assets/champ/champ-clair.webp') center / cover no-repeat;
+  background: center / cover no-repeat;
   opacity: var(--field-opacity);
 }
 
-:root[data-theme='dark'] .page-field {
+.page-field--voile {
+  background-image: url('../assets/champ/champ-clair.webp');
+}
+
+:root[data-theme='dark'] .page-field--voile {
   background-image: url('../assets/champ/champ-sombre.webp');
+}
+
+.page-field--course {
+  background-image: url('../assets/champ/apied-clair.webp');
+}
+
+:root[data-theme='dark'] .page-field--course {
+  background-image: url('../assets/champ/apied-sombre.webp');
 }
 
 /* Écran plus étroit que 3/4 (téléphone droit) : la bande centrale que `cover` y montre, même cadrage
    (`SCREEN_BREAKPOINTS.fieldPortrait`). */
 @media (max-aspect-ratio: 3/4) {
-  .page-field {
+  .page-field--voile {
     background-image: url('../assets/champ/champ-clair-portrait.webp');
   }
 
-  :root[data-theme='dark'] .page-field {
+  :root[data-theme='dark'] .page-field--voile {
     background-image: url('../assets/champ/champ-sombre-portrait.webp');
+  }
+
+  .page-field--course {
+    background-image: url('../assets/champ/apied-clair-portrait.webp');
+  }
+
+  :root[data-theme='dark'] .page-field--course {
+    background-image: url('../assets/champ/apied-sombre-portrait.webp');
   }
 }
 

@@ -1,8 +1,11 @@
-// Fond de page : refait les quatre images WebP du champ de traînées (`src/assets/champ/`) depuis les deux SVG de ce
-// dossier, pris tels quels : même dessin, mêmes couleurs, même transparence, même cadrage, aucune retouche. Le
-// générateur d'origine des SVG n'est pas dans le dépôt : ces deux fichiers sont la source des images.
+// Fonds de page : refait les images WebP de chaque fond (`src/assets/champ/`) depuis ses deux SVG de ce dossier, pris
+// tels quels : même dessin, mêmes couleurs, même transparence, même cadrage, aucune retouche. Fonds (`FONDS`) :
+// - `champ`, le champ de traînées de la voile ; son générateur d'origine n'est pas dans le dépôt, ses deux SVG sont
+//   la source des images ;
+// - `apied`, les courbes de niveau en tirets de la course à pied (lot 261), SVG faits par `apied/dessiner.mjs`.
 //
-//   node outils/champ/rendre.mjs                refait les quatre images
+//   node outils/champ/rendre.mjs                refait les images de tous les fonds
+//   node outils/champ/rendre.mjs --fond apied   ceux d'un seul fond
 //   node outils/champ/rendre.mjs --qualite 80   même chose à une autre qualité WebP (1 à 100 ; 100 : sans perte)
 //   node outils/champ/rendre.mjs --sortie <dossier>   écrit les images ailleurs (essai, planche de comparaison)
 //   node outils/champ/rendre.mjs --mesure       n'écrit rien : pour chaque qualité essayée, le poids des images et leur
@@ -15,8 +18,8 @@
 // et l'opacité du champ (`--field-opacity`), toujours posée par le CSS, donne alors le même mélange qu'avec un fond
 // transparent ; la transparence quintuplait le poids (canal alpha sans perte, chaque bord de trait adouci). Un `--bg`
 // changé dans `tokens.css` demande de refaire les images (`rendre.test.mjs` compare les deux). Deux cadrages :
-// - `champ-<thème>.webp`, l'image entière, pour l'ordinateur et le téléphone tourné ;
-// - `champ-<thème>-portrait.webp`, la bande centrale de rapport 3/4, la seule que `background-size: cover` montre sur
+// - `<fond>-<thème>.webp`, l'image entière, pour l'ordinateur et le téléphone tourné ;
+// - `<fond>-<thème>-portrait.webp`, la bande centrale de rapport 3/4, la seule que `background-size: cover` montre sur
 //   un écran plus étroit que 3/4 ; `PageField.css` la prend sous cette même requête (`max-aspect-ratio: 3/4`), le
 //   cadrage ne change pas.
 // Écart : par pixel, le plus grand écart des trois couleurs (sur 255) entre le SVG et l'image, posés sur le fond de la
@@ -32,6 +35,8 @@ import { connect } from '../banc/lib/cdp.mjs';
 const ICI = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const option = (nom) => { const i = args.indexOf(nom); return i >= 0 ? args[i + 1] : undefined; };
+/** Fonds, du nom de leurs fichiers (`<fond>-<thème>.svg` ici, `<fond>-<thème>[-portrait].webp` en sortie). */
+const FONDS = ['champ', 'apied'];
 const SORTIE = resolve(option('--sortie') ?? join(ICI, '..', '..', 'src', 'assets', 'champ'));
 /** Qualité WebP retenue (sur 100), la plus basse dont l'écart au SVG reste invisible (relevé de `--mesure`). */
 const QUALITE = 80;
@@ -57,6 +62,8 @@ const CHROME = [process.env.CHROME, 'C:/Program Files/Google/Chrome/Application/
 const mesure = args.includes('--mesure');
 const qualite = Number(option('--qualite') ?? QUALITE);
 if (!(qualite >= 1 && qualite <= 100)) { console.error('qualité attendue entre 1 et 100'); process.exit(2); }
+const fonds = option('--fond') ? [option('--fond')] : FONDS;
+if (!fonds.every((f) => FONDS.includes(f))) { console.error(`fond attendu parmi : ${FONDS.join(', ')}`); process.exit(2); }
 if (!CHROME) { console.error('Chrome introuvable : CHROME=<chemin du programme>'); process.exit(2); }
 
 // Script de la page : SVG chargés en image, cadrages encodés, écart mesuré.
@@ -120,20 +127,20 @@ try {
   if (!(await pret(`http://127.0.0.1:${PORT}/json/version`))) throw new Error('Chrome sans fenêtre absent');
   const page = await connect({ port: PORT });
   if ((await page.evaluate(PAGE)) !== 'ok') throw new Error('script de la page refusé');
-  for (const [theme, couleurs] of Object.entries(THEMES)) {
-    const source = join(ICI, `champ-${theme}.svg`);
+  for (const fond of fonds) for (const [theme, couleurs] of Object.entries(THEMES)) {
+    const source = join(ICI, `${fond}-${theme}.svg`);
     const texte = readFileSync(source, 'utf8');
     const dims = { w: Number(/<svg[^>]*\bwidth="([\d.]+)"/.exec(texte)?.[1]), h: Number(/<svg[^>]*\bheight="([\d.]+)"/.exec(texte)?.[1]) };
     if (!(dims.w > 0 && dims.h > 0)) throw new Error(`${source} : largeur et hauteur du SVG introuvables`);
     if ((await page.evaluate(`window.__champ.poser(${JSON.stringify(theme)}, ${JSON.stringify(texte)})`)) !== 'ok') throw new Error(`${source} illisible`);
     const bandePortrait = dims.h * RAPPORT_PORTRAIT;
     const cadrages = {
-      entier: { fichier: `champ-${theme}.webp`, x0: 0, bande: dims.w, echelle: ECHELLES.entier },
-      portrait: { fichier: `champ-${theme}-portrait.webp`, x0: (dims.w - bandePortrait) / 2, bande: bandePortrait, echelle: ECHELLES.portrait },
+      entier: { fichier: `${fond}-${theme}.webp`, x0: 0, bande: dims.w, echelle: ECHELLES.entier },
+      portrait: { fichier: `${fond}-${theme}-portrait.webp`, x0: (dims.w - bandePortrait) / 2, bande: bandePortrait, echelle: ECHELLES.portrait },
     };
     const encoder = (c, q) => page.evaluate(`window.__champ.encoder(${JSON.stringify(theme)}, ${JSON.stringify(dims)}, ${c.x0}, ${c.bande}, ${c.echelle}, ${q}, ${JSON.stringify(couleurs.fond)})`);
     const brut = statSync(source).size;
-    console.log(`${theme} : SVG ${ko(brut)} Ko, ${ko(gzipSync(readFileSync(source), { level: 9 }).length)} Ko compressé (gzip)`);
+    console.log(`${fond}-${theme} : SVG ${ko(brut)} Ko, ${ko(gzipSync(readFileSync(source), { level: 9 }).length)} Ko compressé (gzip)`);
     if (!mesure) {
       mkdirSync(SORTIE, { recursive: true });
       for (const c of Object.values(cadrages)) {

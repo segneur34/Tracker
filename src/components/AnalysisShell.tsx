@@ -17,6 +17,7 @@ import SessionNameEditor from './SessionNameEditor';
 import SessionSaveBar from './SessionSaveBar';
 import type { TrackSegment } from './TrackSegmentsLayer';
 import MotionLeftNotice from './MotionLeftNotice';
+import { hasField } from './fieldFamilies';
 import PageField from './PageField';
 import RecordingInterruptedNotice from './RecordingInterruptedNotice';
 import PageHeader from './ui/PageHeader';
@@ -95,13 +96,14 @@ function AnalysisShell<K extends string>({
   const narrow = useNarrowScreen();
   const saveBarInMap = map?.expanded === true && narrow;
   // Cadres de la page au trait de 2 px, à la couleur de l'activité vue du thème (lot 243) ; carte, barre d'onglets et
-  // en-tête gardent le leur. Champ de traînées derrière la voile seule (le surf garde son motif).
+  // en-tête gardent le leur. Fond en image derrière la voile et la course à pied (lots 243 et 261) ; vélo, surf et fractionné
+  // n'en ont pas.
   const themed = useThemedShade();
-  const field = family === 'voile';
+  const field = hasField(family);
   return (
     <div className={field ? 'an-page ui-p-20 has-field' : 'an-page ui-p-20'}
       style={{ '--frame-line': frameColor ? themed(frameColor) : FAMILY_ACCENT[family], '--frame-width': 'var(--frame-width-sport)' } as CSSProperties}>
-      {field && <PageField />}
+      {field && <PageField family={family} />}
       <div className="an-sheet">
         <div className="an-sheet__head">
           <PageHeader title={title} subtitle={file ? (

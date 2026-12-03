@@ -4,6 +4,7 @@ import { settingsTrashPath } from '../core/parentPage';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import PageBackdrop from '../components/PageBackdrop';
+import { hasField } from '../components/fieldFamilies';
 import { FAMILY_ICON } from '../components/familyIcons';
 import { IconChevronDown, IconChevronUp, IconHelp, IconTrash } from '../components/icons';
 import SegmentedControl from '../components/ui/SegmentedControl';
@@ -637,9 +638,9 @@ function SessionLibrary({ family }: { family: SportFamily }) {
   );
 
   return (
-    // Cadres au trait de 2 px à la couleur de la famille (lot 243) ; la voile pose son champ de traînées à la place du
-    // motif tuilé, les autres familles gardent le leur.
-    <div className={family === 'voile' ? 'ui-page ui-page--backdrop lib-page has-field' : 'ui-page ui-page--backdrop lib-page'}
+    // Cadres au trait de 2 px à la couleur de la famille (lot 243) ; la voile et la course à pied posent leur fond en
+    // image à la place du motif tuilé (lots 243 et 261), les autres familles gardent le leur.
+    <div className={hasField(family) ? 'ui-page ui-page--backdrop lib-page has-field' : 'ui-page ui-page--backdrop lib-page'}
       style={{ '--lib-accent': accent, '--help-accent': accent, '--frame-line': accent, '--frame-width': 'var(--frame-width-sport)', ...(family === 'fractionne' ? { '--btn-accent': accent } : {}) } as React.CSSProperties}>
       <PageBackdrop variant={family} />
       {/* Bandeau photo de la famille : son icône, son nom, ses activités et le nombre de sessions ; « Corbeille » et « … » en haut à droite. */}
