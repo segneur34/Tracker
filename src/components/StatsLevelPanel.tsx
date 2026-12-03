@@ -95,9 +95,10 @@ export default function StatsLevelPanel({ family, sessions, vo2Sessions, nowMs, 
               des sorties des 3 derniers mois, fractionné à pied compris, dans ses répétitions d'au moins 3 min (FC max et FC de repos de
               Réglages › Pratiquant, part de la réserve cardiaque) ; sinon le meilleur
               effort ramené au plat (5 km, 10 km, 6, 12 ou 20 min, formule de Daniels et Gilbert). La même qu'au Profil, quelle que soit la période.
-              Comparée à 904 adultes d'Oslo tirés au sort (Edvardsen et al., Chest 2013) : VO2max mesurée en laboratoire sur tapis ;
-              rangs tirés de la moyenne et de l'écart-type de chaque tranche d'âge, en supposant une loi normale ; ici une estimation, à prendre
-              comme un ordre de grandeur.
+              Comparée à une référence européenne, mélange à parts égales de deux études mesurées en laboratoire : 904 adultes d'Oslo tirés
+              au sort (Edvardsen, Chest 2013, sur tapis) et 10 090 salariés allemands en bilan de prévention (Rapp, BMJ Open 2018, sur vélo,
+              ramenés à la course) ; avant 30 ans et après 70 ans, la seule étude d'Oslo, l'allemande y comptant trop peu de monde ; ici une
+              estimation, à prendre comme un ordre de grandeur.
             </div>
           </>
         ) : (

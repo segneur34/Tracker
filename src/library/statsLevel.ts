@@ -148,7 +148,7 @@ const medianOf = (sorted: readonly number[]): number => {
  *    meilleures ;
  * 3. le meilleur effort ramené au plat (voie A) des `rules.flatDays` derniers jours : la plus haute VO2max de
  *    Daniels sur les 5 et 10 km et les 6, 12 et 20 min équivalent plat ; `note` dit pourquoi B n'a pas servi.
- * `null` sans rien de tout cela. `table` : la table de population qui situe la VO2max (Edvardsen 2013 par défaut depuis
+ * `null` sans rien de tout cela. `table` : la table de population qui situe la VO2max (table européenne par défaut depuis le lot 258f, Edvardsen 2013 + Rapp 2018 ; avant, Edvardsen 2013 depuis
  * le lot 258e, Q82).
  */
 export const vo2maxEstimate = (
@@ -276,7 +276,7 @@ const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.s
  * sessions que `isRun` écarte, la marche), puis, sur les `rules.formeWindowDays` derniers jours, celle du vélo d'après la puissance au
  * seuil rapportée au poids
  * (équation de l'ACSM pour le pédalage, seuil pris à `rules.ftpShareOfMax` de la puissance maximale :
- * approximatif), chacune située parmi la table `table` (Edvardsen 2013 par défaut, Q82) de son âge et de son sexe ;
+ * approximatif), chacune située parmi la table `table` (européenne par défaut, Q82) de son âge et de son sexe ;
  * points = ce rang. Chaque source porte sa barre « % de la population » (`scale`) et d'où vient sa mesure (`origin`).
  */
 export const formeForAge = (

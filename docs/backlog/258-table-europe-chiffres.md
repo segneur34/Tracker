@@ -55,5 +55,26 @@ Note de codage : le résumé donne en plus, pour 20-29 ans, les mêmes 40,3 (±7
 
 ## Résumé de ce qui manque
 
-- Rapp : aucune table de centiles lisible. Reste à lire l'application web ou le supplément à la main.
+- Rapp : aucune table de centiles lisible dans l'article ; lue depuis le supplément le 03/12 (section suivante).
 - Edvardsen : table complète trouvée, mais en reprise secondaire (fiche d'un hôpital, citant l'article avec permission) ; vérifiable dans l'article lui-même (Chest 2013, tableau des valeurs de référence) si l'utilisateur y a accès.
+
+## Rapp 2018, Supplementary Table 2 (lue le 03/12 dans le supplément fourni par l'utilisateur)
+
+Rapp D, Scharhag J, Wagenpfeil S, Scholl J, BMJ Open 2018;8:e018697, doi 10.1136/bmjopen-2017-018697. « Quantiles of relative VO2peak by gender and age group », ml/kg/min, 10 090 salariés allemands en bilan de prévention, ergocycle, gaz mesurés. Effectifs par classe (figure 1) : hommes 35, 705, 3 878, 1 572, 272 ; femmes 22, 206, 2 402, 856, 142 (classes [21,30), [30,40), [40,50), [50,60), [60,83]).
+
+| Quantile | 0,05 | 0,1 | 0,2 | 0,25 | 0,3 | 0,4 | 0,5 | 0,6 | 0,7 | 0,75 | 0,8 | 0,9 | 0,95 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **Hommes** | | | | | | | | | | | | | |
+| [21,30) | 29.1 | 29.9 | 33.1 | 33.6 | 34.1 | 36.7 | 37.7 | 39.6 | 40.4 | 41.3 | 42.9 | 46.3 | 50.0 |
+| [30,40) | 26.2 | 29.0 | 31.8 | 33.1 | 34.1 | 36.2 | 38.5 | 40.3 | 42.6 | 43.4 | 44.8 | 47.9 | 51.0 |
+| [40,50) | 25.2 | 27.3 | 30.4 | 31.5 | 32.6 | 34.4 | 36.2 | 38.2 | 40.0 | 41.2 | 42.6 | 45.8 | 48.6 |
+| [50,60) | 21.3 | 23.7 | 26.5 | 27.5 | 28.5 | 30.3 | 32.1 | 33.9 | 36.0 | 37.0 | 38.5 | 41.9 | 45.3 |
+| [60,83] | 18.5 | 21.4 | 23.3 | 24.3 | 25.2 | 26.9 | 28.2 | 29.6 | 31.3 | 31.9 | 33.0 | 36.8 | 39.8 |
+| **Femmes** | | | | | | | | | | | | | |
+| [21,30) | 22.9 | 23.3 | 24.8 | 26.3 | 26.9 | 28.5 | 33.5 | 34.6 | 36.8 | 38.2 | 39.0 | 40.7 | 41.3 |
+| [30,40) | 22.7 | 24.9 | 26.6 | 27.1 | 28.5 | 30.1 | 31.9 | 33.7 | 34.9 | 36.2 | 37.8 | 40.5 | 44.4 |
+| [40,50) | 19.9 | 22.1 | 24.5 | 25.5 | 26.5 | 28.2 | 29.7 | 31.4 | 33.1 | 34.0 | 35.1 | 38.0 | 40.3 |
+| [50,60) | 17.0 | 19.0 | 21.4 | 22.3 | 23.1 | 24.7 | 26.3 | 27.7 | 29.4 | 30.3 | 31.4 | 34.0 | 36.5 |
+| [60,83] | 14.9 | 16.9 | 19.0 | 19.6 | 19.8 | 21.1 | 22.7 | 24.0 | 25.1 | 26.1 | 26.9 | 29.3 | 31.8 |
+
+Reprise dans le code : `RAPP_2018` (`src/running/vo2maxNorms.ts`). Note : le 50e des femmes de 20 à 29 ans (33,5) saute de 5 ml/kg/min depuis le 40e (28,5), signe d'un petit effectif (22) : classe écartée du mélange (seuil de 100 personnes).
