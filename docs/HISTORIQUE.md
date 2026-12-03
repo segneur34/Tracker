@@ -1726,3 +1726,43 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Décision** : si le téléphone ne répond pas par le Wi-Fi (liaison coupée, délai dépassé), la fenêtre commence par « Allumez l'écran du téléphone sur Tracker. » en gras rouge ; jamais par le câble, ni pour le pare-feu ou une erreur de l'ordinateur. Le téléphone relit le marqueur toutes les 2 s pendant un échange, 20 s après (25 s avant).
     - **Pourquoi** : la mise à jour prenait plus de 30 s après l'échange (essai du 29/11, point 347).
     - **Piège** : le délai dépassé se reconnaît à la phrase de `bureau/sansFil.ts` ; la relecture a trouvé la phrase posée quand la cause était l'ordinateur. À l'essai 219, la synchronisation passe même téléphone verrouillé, dans les deux sens, et vite : le message d'échec n'a donc pas paru, il reste non vu en conditions réelles.
+
+358. Profil › graphe « Activités » : détail plus compact et dépliable (lot 283 ; version 1.0.70 ; validé le 03/12 sur lecture).
+    - **Décision** : « Par activité » est repliée au départ et se déplie d'un toucher, le choix étant gardé sur l'appareil ; lignes des deux listes de 40 à 28 px, texte de 13 à 12 px. Barres, aide et ouvertures inchangées.
+    - **Pourquoi** : le tableau sous le graphe prenait plus de place que le graphe (demande du 02/12).
+
+359. Plus de « Bateau » en double dans Réglages › Voile (lot 280 ; version 1.0.70 ; validé le 03/12 sur lecture ; Q67 de l'utilisateur).
+    - **Décision** : liste d'activités en version 11, appliquée une seule fois : l'activité nommée « Bateau » qui ne calcule pas en bateau, alors qu'un vrai bateau existe, prend le nom de son calcul (« Wing » en wingfoil, sinon le libellé du calcul). Identifiant, couleur, sessions et réglages inchangés.
+    - **Pourquoi** : l'ancienne « Voile » renommée « Bateau » au lot 205 (calcul wing) faisait deux « Bateau » à côté du vrai.
+    - **Piège** : la mise à jour ne doit toucher que le cas décrit : sans vrai bateau elle ne fait rien, et une activité que l'utilisateur renomme « Bateau » plus tard n'est plus retouchée (version déjà passée).
+
+360. Barre du haut du programme Windows : « Synchroniser », demi-écran, `data-shell` (lots 257, 267 et 273 ; versions 1.0.51, 1.0.58 et 1.0.62 ; validé le 03/12, essais 212, 216 et 220).
+    - **Décision** : dans le programme, « Synchroniser » prend la place d'« Enregistrer » dans la barre (l'utilisateur ne se sert plus que du programme sur l'ordinateur) ; une seule fenêtre de synchronisation, posée par le cadre et partagée avec Réglages › Mémoire ; un clic pendant une synchronisation la rouvre sans rien relancer ; point vert tant qu'un téléphone est relié par le Wi-Fi. Sous 1000 px, Sport, Statistiques et Réglages passent en icône (nom en bulle), sous 860 px Itinéraires aussi ; sous 660 px « Synchroniser » devient « Synchro ». Dans le programme, la barre du haut reste à toute largeur : `main.tsx` pose `data-shell` (navigateur, telephone, ordinateur) sur la racine avant le premier rendu, la barre du bas n'est plus dessinée. Navigateur et téléphone inchangés.
+    - **Pourquoi** : en demi-écran la barre débordait à droite (rien n'y pouvait rétrécir : 905 px demandés), puis, une fois resserrée, la fenêtre passait sous 768 px avec la mise à l'échelle de Windows et prenait la disposition du téléphone.
+    - **Piège** : le seuil du téléphone se lit en pixels CSS, donc une fenêtre de 955 px physiques à 125 % tombe sous 768 ; l'aiguillage par `data-shell` remplace les exceptions éparses. Les règles de resserrement sous 1200 px étaient écrasées par les règles de base placées après elles. Cas laissé : programme sur écran tactile, fenêtre de moins de 500 px de haut.
+
+361. Couleur des traces au-delà du rouge, et graphes en thème sombre (lots 259 et 274 ; versions 1.0.56 et 1.0.63 ; validé le 03/12, essais 215 et 221).
+    - **Décision** : après le rouge, le dégradé continue par le violet (#9c00ff) puis le noir, en vitesse comme en pente, sur la carte, les vignettes, les légendes et les graphes ; le rouge reste à la borne haute réglée, le violet est à un quart de la plage au-dessus, le noir à la moitié (`ABOVE_RANGE_SHARE` de `core/speedGradient.ts`), sans toucher aux bornes réglées ni aux pré-réglages. Q78 : la nuit, sur les graphes seulement, un blanc cassé à la place du noir ; elle est renversée au point 363. En thème sombre, les graphes posent sur un cadre gris par une variable de thème, `--chart-surface` (transparente de jour), sur le conteneur de tous les graphes ; cartes et image de partage inchangées.
+    - **Pourquoi** : le haut de l'échelle (montées raides, vitesses de pointe) se fondait dans un seul rouge ; la courbe d'altitude colorée par la pente se lisait mal sur le fond presque noir du thème sombre (essai 215).
+    - **Piège** : le violet sert déjà à la surbrillance d'une zone de pente (DECISIONS §2) ; le violet de l'échelle est nettement distinct.
+
+362. Légendes de couleur des traces en un seul cadre (lot 275 ; version 1.0.64 ; validé le 03/12, essai 222).
+    - **Décision** : un seul cadre continu du bleu au rouge puis au violet et au noir, positions proportionnelles aux valeurs (borne haute aux deux tiers, `GRADIENT_HIGH_SHARE`), la valeur du noir au bout à la place de « N et plus » ; le gris sous la borne basse reste à part. Pièce partagée `GradientScale` ; sous le graphe d'altitude comme sur la carte (pente et vitesse).
+    - **Pourquoi** : deux cadres côte à côte (bleu à rouge, puis rouge à violet) ne laissaient pas lire d'un coup d'œil la valeur du rouge.
+
+363. Retours des essais 220 à 222 (lot 276 ; version 1.0.65 ; validé le 03/12, essais 223 et 224).
+    - **Décision** : programme Windows sous 660 px : les familles sortent de la barre, « Sport » reste seul. Graphes en thème sombre : gris plus clair (#454e59), quadrillage et graduations éclaircis, et les mêmes couleurs que de jour (violet puis noir) : le blanc cassé de la nuit est retiré, Q78 renversée à la demande de l'utilisateur. Légendes : un trait à la borne haute, sa valeur centrée dessous, légende de carte élargie, posée sur le gris en sombre.
+    - **Pourquoi** : le blanc cassé la nuit faisait deux échelles différentes pour une même trace ; sur le gris plus clair le noir se lit.
+
+364. Bande de bienvenue en tête du Profil, interrupteur de la leçon du jour (lots 277 et 278 ; version 1.0.66 ; validé le 03/12, essai 225).
+    - **Décision** : l'image d'en-tête (logo, version) quitte la page Sport pour le haut du Profil, fondue avec la photo ronde (toujours touchable) et le pseudo : « Bienvenue <pseudo> » devient le titre de la page (choix du 01/12) ; la page Sport n'a plus ni bandeau ni titre. Réglages › Tutoriels : interrupteur « Leçon du jour sur la page Sport », allumé d'office, et lien « Ne plus proposer » sur la carte (champ `cardOff` de l'état des tutoriels) ; rallumé, la carte revient au prochain jour d'ouverture, pas le jour même.
+    - **Pourquoi** : le Profil est la page où Tracker s'ouvre depuis le lot 238 ; la carte du jour ne se fermait que pour la journée.
+    - **Piège** : la fleur de la racine se perd dans l'image (essai 225), reprise au lot 279.
+
+365. Vignettes dans la liste des itinéraires (lot 270 ; version 1.0.67 ; validé le 03/12, essai 226).
+    - **Décision** : une vignette du tracé par ligne d'Itinéraires et des vues « Planifiées » : bleu de la planification sur le plan d'OSM du cache des tuiles, balises reliées en voile et en surf ; dessinée à l'approche de l'écran seulement, forme et image gardées en mémoire. Pièce commune `TrackPreviewFrame`, sortie de la bibliothèque, avec les vignettes des sessions. « Partir » et « … » passent sous le texte (confirmé à l'essai : à droite, le nom n'aurait eu que 70 px sur un téléphone). « Mes itinéraires » de Planifier reste sans vignette.
+    - **Pourquoi** : reconnaître un itinéraire d'un coup d'œil ; les vignettes lentes à l'ouverture du téléphone restent à tenir légères (n° 272 du reste à faire).
+
+366. Atelier plus sûr (lot 244 ; sans version ; validé le 03/12 sur lecture ; outillage seulement, d'après l'audit de Gtracker).
+    - **Décision** : la chaîne ne défait plus le travail d'une autre session (ni `git clean`, ni stash ou checkout d'un dossier entier, commits par liste explicite de fichiers) ; `/clore` n'envoie sur GitHub qu'avec « avec envoi » ; la garde de l'agent `lot` juge aussi les gestes git qui défont, l'édition par script, `rm` récursif et l'écriture dans `docs/` hors backlog, `.claude/` ou `package.json` ; `verif` signale les fichiers de test de plus de 8 s (`--lents`).
+    - **Pourquoi** : deux sessions ouvertes en même temps pouvaient s'écraser.
