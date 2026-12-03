@@ -126,5 +126,3 @@ APK 1.0.73 construite le 03/12 (tag v1.0.73, lots 284 et 258a), envoyée à l'ut
 
 ## Questions
 
-
-- Q82 · lot 258 · pour situer la VO2 max (Profil › Niveau, et Statistiques pour rester d'accord), garder la table américaine (FRIEND), passer à la norvégienne (HUNT, plus exigeante), ou montrer les deux sur la barre ? · par défaut : HUNT partout, puisque FRIEND paraît flatteuse à l'utilisateur · posée le 03/12
