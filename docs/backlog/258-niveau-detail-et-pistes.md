@@ -29,3 +29,12 @@ Une note seule ne dit pas comment progresser ; l'utilisateur veut un objectif li
 - Les pistes sont des calculs (gain de points d'un changement), jamais des conseils de santé ou d'entraînement ; un mot de prudence comme celui du test de FC max si une piste propose un effort.
 - La question Q75 (« des efforts que tu fais exprès ») porte sur le même calcul : la trancher avant.
 - Dépend du lot 230 (note elle-même), encore à valider.
+
+## Étude et choix de l'utilisateur (03/12)
+
+Étude en lecture seule du 03/12 : note dans `library/sportLevel.ts` (efforts 50 %, régularité 30 %, forme pour l'âge 20 %), forme située sur FRIEND 2022 (`running/vo2maxNorms.ts`) et NHANES (`library/restingHrNorms.ts`). Découpage : 258a mise en gras (morceaux « forts » dans la preuve de chaque part, petit, Sonnet/medium) ; 258b calcul (séparer « sessions → entrées » et « entrées → note » ; une piste = la note recalculée avec une entrée changée, gains de moins d'1 point tus, « au maximum » pour une part pleine ; Opus/high) ; 258c écran (planche d'abord, Opus/high).
+
+Choix du 03/12 :
+- se situer : une barre de 0 à 100, lue en « % de la population » (« mieux que 72 % des hommes de 30 à 39 ans »), pas de courbe en cloche ;
+- une part touchée s'ouvre dans une fenêtre posée par-dessus (plus claire), pas sur place ;
+- tables : l'utilisateur trouve FRIEND (américaine) flatteuse pour lui, très sportif, et penche pour une table européenne ; HUNT (Norvège, Loe 2013, VO2 max mesurée sur tapis) a des valeurs plus hautes, donc un rang plus bas ; choix de la table en question (Q82) ; chiffres à relire sur les articles avant tout code.
