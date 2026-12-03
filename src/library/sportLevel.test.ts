@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SportType } from '../core/types';
 import { statSession, surfStatSession } from '../test/record.fixture';
+import { RESTING_HR_NHANES, type RestingHrTable } from './restingHrNorms';
 import {
   LEVEL_RULES, levelFromInputs, levelInputs, levelPistes, levelPlainText, levelSessionOf, rankOnScale, restingHrForme, sessionEffort,
   sportIntensityClass, sportLevel, windowDays,
@@ -332,6 +333,21 @@ describe('source « cœur » de la forme : dernier test de FC de repos des 180 j
     expect(restingHrForme(tests, 'h', 1996, NOW)!.points).toBeCloseTo(75, 6);
     expect(restingHrForme(tests, 'h', 1996, NOW, { ...LEVEL_RULES, restHrTableOffsetBpm: 8 })!.points).toBeCloseTo(50, 6);
   });
+
+  it('la table est un paramètre (NHANES par défaut) ; la barre dit sa référence, la source d\'où vient la mesure (lot 258c)', () => {
+    const tests = [{ atMs: dayAt(1), bpm: 61 }];
+    const source = restingHrForme(tests, 'h', 1996, NOW)!;
+    expect(source.scale).toMatchObject({ table: 'NHANES 1999-2008', reference: 'adultes américains en bonne santé (NHANES 1999-2008)' });
+    expect(source.origin).toMatch(/^Test du /);
+    // Une table d'essai plus basse de 8 bpm : 61 y est la médiane des hommes de 20 à 39 ans, 50 points au lieu de 75.
+    const lower: RestingHrTable = {
+      ...RESTING_HR_NHANES, name: 'Essai', reference: 'essai',
+      norms: { h: RESTING_HR_NHANES.norms.h.map((b) => ({ ...b, values: b.values.map((v) => (v === null ? null : v - 8)) })), f: RESTING_HR_NHANES.norms.f },
+    };
+    const other = restingHrForme(tests, 'h', 1996, NOW, LEVEL_RULES, lower)!;
+    expect(other.points).toBeCloseTo(50, 6);
+    expect(other.scale).toMatchObject({ table: 'Essai', reference: 'essai' });
+  });
 });
 
 describe('levelSessionOf', () => {
@@ -347,7 +363,7 @@ describe('levelSessionOf', () => {
 
 /** Entrées synthétiques : minutes par semaine (sans vigoureuses, sauf `vigorous`), jours actifs des 12 tranches, points des sources de forme. */
 const inputsOf = (perWeek: number | null, activeBySlice: number[] | null, formePoints: number[] = [], vigorous = 0): LevelInputs => ({
-  efforts: perWeek === null ? null : { days: 42, perWeek, vigorousPerWeek: vigorous, youthFactor: 1 },
+  efforts: perWeek === null ? null : { days: 42, perWeek, vigorousPerWeek: vigorous, youthFactor: 1, byWeek: [] },
   regularite: activeBySlice === null ? null : { activeBySlice },
   forme: formePoints.map((points) => forme('course', points)),
   uncounted: [],
@@ -363,6 +379,26 @@ describe('note de niveau : entrées puis note (lot 258b)', () => {
     expect(inputs.efforts!.vigorousPerWeek).toBeCloseTo(270, 9);
     expect(inputs.regularite!.activeBySlice).toEqual(new Array(12).fill(3));
     expect(levelFromInputs(inputs)).toEqual(sportLevel(coureur(0), 28, [forme('course', FORME_COUREUR)], NOW));
+  });
+
+  it('minutes de chaque semaine de la fenêtre (lot 258c) : 6 tranches de 7 jours finissant aujourd\'hui, la plus récente d\'abord', () => {
+    const inputs = levelInputs(coureur(0), 28, [], NOW);
+    const byWeek = inputs.efforts!.byWeek;
+    expect(byWeek).toHaveLength(6);
+    expect(byWeek.map((w) => w.days)).toEqual(new Array(6).fill(7));
+    expect(byWeek[0].fromMs).toBe(new Date(2026, 10, 20).getTime());
+    expect(byWeek[5].fromMs).toBe(new Date(2026, 9, 16).getTime());
+    // 3 courses de 45 min vigoureuses (× 2) par tranche : 270 min ; leur somme fait la moyenne.
+    for (const w of byWeek) {
+      expect(w.equivalentMin).toBeCloseTo(270, 9);
+      expect(w.vigorousMin).toBeCloseTo(270, 9);
+    }
+    // Nouvel utilisateur, première session il y a 19 jours : fenêtre de 20 jours, la plus ancienne tranche de 6 jours.
+    const fresh = levelInputs([session(19, 60, 'running', 12), session(2, 30, 'running', 12)], 28, [], NOW).efforts!;
+    expect(fresh.days).toBe(20);
+    expect(fresh.byWeek.map((w) => w.days)).toEqual([7, 7, 6]);
+    expect(fresh.byWeek[2].fromMs).toBe(new Date(2026, 10, 7).getTime());
+    expect(fresh.byWeek.map((w) => Math.round(w.equivalentMin))).toEqual([60, 0, 120]);
   });
 
   it('sans session comptée : ni efforts ni régularité ; moins de 18 ans : repères multipliés', () => {

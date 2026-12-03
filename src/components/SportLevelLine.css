@@ -124,24 +124,82 @@
 .profile-level__parts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-5);
+  gap: var(--space-3);
 }
 
+/* Une part : une carte touchable (lot 258c), tout entière le bouton de son détail. En trois colonnes, « Détail › » en
+   bas à droite (le nom garde sa ligne) ; empilées au téléphone, à droite de la note. */
 .profile-level__part {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto 1fr auto;
+  grid-template-areas:
+    'name points'
+    'bar bar'
+    'weight weight'
+    'proof proof'
+    'go go';
+  align-items: center;
+  column-gap: var(--space-2);
+  row-gap: var(--space-1);
   min-width: 0;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-m);
+  background: color-mix(in srgb, var(--surface-sunken) 45%, var(--surface));
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.profile-level__part-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
+.profile-level__part:active {
+  background: var(--surface-hover);
+  border-color: var(--line-strong);
+}
+
+@media (hover: hover) {
+  .profile-level__part:hover {
+    background: var(--surface-hover);
+    border-color: var(--line-strong);
+  }
+}
+
+.profile-level__go {
+  grid-area: go;
+  justify-self: end;
+  align-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--space-1) / 2);
+  padding: calc(var(--space-1) / 2) var(--space-1) calc(var(--space-1) / 2) var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+/* Palier suivant : ce qui manque, sur fond vert pâle (choix 2 du 03/12). */
+.profile-level__next {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-m);
+  background: var(--success-soft);
+  font-size: var(--text-s);
+  line-height: 1.4;
+  color: var(--ink-2);
+}
+
+.profile-level__next strong {
+  color: var(--ink);
 }
 
 .profile-level__part-name {
+  grid-area: name;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: var(--text-s);
   font-weight: 600;
   text-transform: uppercase;
@@ -150,31 +208,30 @@
 }
 
 .profile-level__part-points {
+  grid-area: points;
   font-size: var(--text-l);
   font-weight: 700;
   color: var(--ink);
 }
 
+/* Barre de la note : ses couleurs dans `SportLevelDetail.css` (`.level-bar__*`). */
 .profile-level__bar {
+  grid-area: bar;
   display: block;
   width: 100%;
   height: var(--space-2);
 }
 
-.profile-level__bar-track {
-  fill: var(--surface-sunken);
-}
-
-.profile-level__bar-fill {
-  fill: var(--success);
-}
-
 .profile-level__weight {
+  grid-area: weight;
   font-size: var(--text-xs);
   color: var(--muted);
 }
 
 .profile-level__proof {
+  grid-area: proof;
+  align-self: start;
+  display: block;
   margin: 0;
   font-size: var(--text-s);
   line-height: 1.4;
@@ -194,7 +251,21 @@
 @media (max-width: 599px) {
   .profile-level__parts {
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-4);
+    gap: var(--space-2);
+  }
+
+  .profile-level__part {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-rows: none;
+    grid-template-areas:
+      'name points go'
+      'bar bar bar'
+      'weight weight weight'
+      'proof proof proof';
+  }
+
+  .profile-level__go {
+    align-self: center;
   }
 
   .profile-level__toggle {
@@ -202,8 +273,12 @@
   }
 
   .profile-level__body {
-    padding-left: var(--space-4);
-    padding-right: var(--space-4);
+    padding-left: var(--space-3);
+    padding-right: var(--space-3);
+  }
+
+  .profile-level__body > .ui-hint {
+    padding: 0 var(--space-1);
   }
 
   .profile-level > .help-note {

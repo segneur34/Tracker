@@ -32,7 +32,7 @@ import { histogramZoneTimes, type HeartRateHistogram } from '../core/heartRate';
 import type { SportType } from '../core/types';
 import { formatDecimal } from '../core/units';
 import { rootSessionTimeS } from './profile';
-import { RESTING_HR_PERCENTILES, restingHrRank, type NormSex } from './restingHrNorms';
+import { RESTING_HR_NHANES, restingHrRank, type NormSex, type RestingHrTable } from './restingHrNorms';
 import type { StatSession } from './stats';
 
 /** Classes d'intensité de l'OMS : légère (moins de 3 MET), modérée (3 à 6), vigoureuse (6 et plus). */
@@ -260,8 +260,10 @@ export interface FormeScale {
   groupText: string;
   /** Vrai quand une valeur plus basse vaut mieux (FC de repos). */
   lowerIsBetter: boolean;
-  /** Nom de la table : « FRIEND 2022 », « NHANES 1999-2008 ». */
+  /** Nom de la table : « HUNT 2013 », « NHANES 1999-2008 ». */
   table: string;
+  /** La population de la table en clair : « adultes norvégiens en bonne santé (HUNT) ». */
+  reference: string;
 }
 
 /** Une source de la forme pour l'âge, en points de 0 à 100 (son rang parmi les gens de son âge et de son sexe). */
@@ -276,6 +278,8 @@ export interface FormeSource {
   text: LevelText;
   /** Barre « % de la population » et pistes de la source ; absente, la source n'a ni barre ni piste. */
   scale?: FormeScale;
+  /** D'où vient la mesure, en une phrase sans le rang (fenêtre du détail, lot 258c) : « Test du 28/11 ». */
+  origin?: string;
 }
 
 const SEX_WORD: Record<NormSex, string> = { h: 'hommes', f: 'femmes' };
@@ -442,6 +446,16 @@ const windowText = (days: number, weekDays: number): string =>
 const NO_SESSION_HINT = 'Pas encore de session : enregistre ou importe une sortie.';
 const FORME_HINT = 'Pas encore mesurée. Cours un 5 km ou fais un test de FC de repos.';
 
+/** Minutes d'une tranche de la fenêtre des efforts (graphe du détail, lot 258c). */
+export interface LevelEffortWeek {
+  /** Premier jour de la tranche, minuit local. */
+  fromMs: number;
+  /** Jours de la tranche : `weekDays`, moins pour la plus ancienne d'une fenêtre qui n'est pas un compte de semaines. */
+  days: number;
+  equivalentMin: number;
+  vigorousMin: number;
+}
+
 /** Efforts de la note : minutes équivalentes modérées par semaine sur la fenêtre, et leur partie vigoureuse. */
 export interface LevelEffortInput {
   /** Jours de la fenêtre des efforts. */
@@ -450,6 +464,8 @@ export interface LevelEffortInput {
   vigorousPerWeek: number;
   /** Multiplicateur des repères : `youthFactor` sous `youthAgeBelow` ans, 1 sinon ou sans âge. */
   youthFactor: number;
+  /** Minutes de chaque tranche de `weekDays` jours finissant aujourd'hui, la plus récente d'abord ; pour l'affichage seulement. */
+  byWeek: readonly LevelEffortWeek[];
 }
 
 /** Régularité de la note : jours actifs de chaque tranche de `weekDays` jours, la plus récente d'abord. */
@@ -506,10 +522,20 @@ export const levelInputs = (
   const fromMs = addDays(today, 1 - days);
   let equivalent = 0;
   let vigorous = 0;
+  // Tranches de `weekDays` jours finissant aujourd'hui, la plus récente d'abord ; la plus ancienne bornée à la fenêtre.
+  const byWeek: LevelEffortWeek[] = Array.from({ length: Math.ceil(days / rules.weekDays) }, (_, k) => {
+    const sliceDays = Math.min(rules.weekDays, days - k * rules.weekDays);
+    return { fromMs: addDays(today, 1 - k * rules.weekDays - sliceDays), days: sliceDays, equivalentMin: 0, vigorousMin: 0 };
+  });
   for (const { session, effort } of counted) {
     if (session.startMs < fromMs) continue;
     equivalent += effort.equivalentMin;
     vigorous += effort.vigorousMin;
+    const week = byWeek[Math.floor(Math.max(0, daysBetween(startOfDay(session.startMs), today)) / rules.weekDays)];
+    if (week) {
+      week.equivalentMin += effort.equivalentMin;
+      week.vigorousMin += effort.vigorousMin;
+    }
   }
   const weeks = days / rules.weekDays;
   const efforts: LevelEffortInput = {
@@ -517,6 +543,7 @@ export const levelInputs = (
     perWeek: equivalent / weeks,
     vigorousPerWeek: vigorous / weeks,
     youthFactor: ageYears !== null && ageYears < rules.youthAgeBelow ? rules.youthFactor : 1,
+    byWeek,
   };
 
   // Régularité.
@@ -857,20 +884,19 @@ export interface RestingHrMeasure {
   bpm: number;
 }
 
-/** Nom de la table de FC de repos (`restingHrNorms.ts`). */
-const RESTING_HR_TABLE = 'NHANES 1999-2008';
-
 /**
  * Source « cœur » de la forme : le dernier test de FC de repos de la fenêtre,
- * points = 100 moins son rang dans les tables NHANES (une FC basse est bonne).
- * Âge du pratiquant l'année du test ; `null` sans test dans la fenêtre.
+ * points = 100 moins son rang dans la table `table` (NHANES par défaut ; une FC
+ * basse est bonne). Âge du pratiquant l'année du test ; `null` sans test dans
+ * la fenêtre.
  */
 export const restingHrForme = (
   tests: readonly RestingHrMeasure[],
   sex: NormSex,
   birthYear: number,
   nowMs: number,
-  rules: LevelRules = LEVEL_RULES
+  rules: LevelRules = LEVEL_RULES,
+  table: RestingHrTable = RESTING_HR_NHANES
 ): FormeSource | null => {
   const fromMs = addDays(startOfDay(nowMs), 1 - rules.restHrWindowDays);
   const last = tests
@@ -878,7 +904,7 @@ export const restingHrForme = (
     .reduce<RestingHrMeasure | null>((best, t) => (best === null || t.atMs > best.atMs ? t : best), null);
   if (!last) return null;
   const age = new Date(last.atMs).getFullYear() - birthYear;
-  const standing = restingHrRank(sex, age, last.bpm, rules.restHrTableOffsetBpm);
+  const standing = restingHrRank(sex, age, last.bpm, rules.restHrTableOffsetBpm, table);
   const { band } = standing;
   const scale = formeScale({
     value: last.bpm,
@@ -886,7 +912,7 @@ export const restingHrForme = (
     percentile: standing.percentile,
     position: standing.kind,
     // Repères ramenés à l'échelle de la mesure : la table compare la FC plus l'écart, la barre la FC seule.
-    refs: RESTING_HR_PERCENTILES.flatMap((percentile, k) => {
+    refs: table.percentiles.flatMap((percentile, k) => {
       const value = band.values[k];
       return value === null || value === undefined ? [] : [{ percentile, value: value - rules.restHrTableOffsetBpm }];
     }),
@@ -894,7 +920,8 @@ export const restingHrForme = (
     fromAge: band.fromAge,
     toAge: band.toAge,
     lowerIsBetter: true,
-    table: RESTING_HR_TABLE,
+    table: table.name,
+    reference: table.reference,
   });
   const who = `des ${scale.groupText}`;
   const place: LevelText = standing.kind === 'below'
@@ -909,5 +936,6 @@ export const restingHrForme = (
     file: null,
     text: [strongChunk(`FC de repos ${formatDecimal(last.bpm, 0)}`), plainChunk(` le ${shortDate(last.atMs)}, `), ...place],
     scale,
+    origin: `Test du ${shortDate(last.atMs)}`,
   };
 };

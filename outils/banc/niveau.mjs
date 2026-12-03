@@ -3,18 +3,25 @@
 // Sur un profil neuf, sans réseau, environ 3 min. Deux sportifs synthétiques de l'étude (`docs/backlog/230-etude.md`, §6),
 // chacun dans un contexte de navigation neuf, importés par la page Course, l'heure de la page fixée à un jeudi midi :
 //  - le coureur de 28 ans : 3 courses de 45 min à 15 km/h par semaine depuis 12 semaines, au plat et sans ceinture ;
-//    sa forme vient de son meilleur 10 km ramené au plat (le même au plat, 40 min 02, VO2max 52, rang 73 ; lot 263 :
-//    sans FC max ni FC de repos, la preuve le dit) : note 80, « Très sportif » ; puis le même sans année de naissance : l'invite vers Réglages › Pratiquant ;
+//    sa forme vient de son meilleur 10 km ramené au plat (le même au plat, 40 min 02, VO2max 52, rang 39 parmi la
+//    table HUNT depuis le lot 258c, 73 avec FRIEND ; lot 263 : sans FC max ni FC de repos, la preuve le dit) : note 73,
+//    « Sportif » (80, « Très sportif » avec FRIEND) ; puis le même sans année de naissance : l'invite vers Réglages › Pratiquant ;
 //  - la marcheuse de 62 ans : 1 h de marche à 4,8 km/h chaque jour depuis 6 semaines, 3 par semaine avant, sans
 //    forme mesurée : note 74 au plafond, « Sportif ».
 // Pour chacun, à 390×844, 844×390 et 1400×1000 : le chiffre et le palier de la ligne repliée, sa hauteur, la longueur de
-// la racine (`data-longueur`) repliée puis dépliée (elle ne doit pas changer), les parts dépliées, aucun débordement.
+// la racine (`data-longueur`) repliée puis dépliée (elle ne doit pas changer), les parts dépliées (des cartes
+// touchables), l'encadré du palier suivant, aucun débordement. À 390×844 et 1400×1000 (lot 258c), chaque part ouverte
+// dans sa fenêtre : titre, note et barre, graphe (semaines ou barre de la population), place, pistes ou « Au maximum »,
+// aucune phrase de prudence, fenêtre dans l'écran, refermée par ×.
 // À 390×844, dépliée puis Profil → Sport → retour au Profil par la barre : la ligne est repliée (lot 263, jamais retenue).
-// Avec un dossier, une capture par taille, repliée et dépliée.
+// Avec un dossier, une capture par taille, repliée et dépliée, et une par fenêtre.
 import { writeFileSync } from 'node:fs';
 import { connect } from './lib/cdp.mjs';
 
 const [port, shotDir] = process.argv.slice(2);
+/** `NIVEAU_THEME=sombre` ou `econome` : le même passage dans ce thème (captures à comparer ; relevé inchangé). */
+const THEME = ['sombre', 'econome'].includes(process.env.NIVEAU_THEME) ? process.env.NIVEAU_THEME : null;
+const SHOT_SUFFIX = THEME ? `-${THEME}` : '';
 if (!port) {
   console.error('Usage : node niveau.mjs <port> [<dossier des captures>]');
   process.exit(1);
@@ -95,16 +102,80 @@ const MEASURE = `(() => {
       p.querySelector('.profile-level__weight')?.textContent, p.querySelector('.profile-level__proof')?.textContent,
     ].join(' | ')),
     corps: [...(line?.querySelectorAll('.profile-level__body > .ui-hint') ?? [])].map((p) => p.textContent),
+    suivant: line?.querySelector('.profile-level__next')?.textContent ?? null,
+    cartes: [...(line?.querySelectorAll('button.profile-level__part') ?? [])].length,
     debordement: document.documentElement.scrollWidth > window.innerWidth,
     colonnes: line?.querySelector('.profile-level__parts') ? getComputedStyle(line.querySelector('.profile-level__parts')).gridTemplateColumns.split(' ').length : 0,
   };
 })()`;
 
+/** Relevé de la fenêtre du détail d'une part (lot 258c). */
+const DIALOG = `(() => {
+  const d = document.querySelector('.ui-dialog.level-detail');
+  if (!d) return null;
+  const r = d.getBoundingClientRect();
+  return {
+    titre: d.getAttribute('aria-label'),
+    note: d.querySelector('.level-detail__score-num')?.textContent ?? null,
+    poids: d.querySelector('.level-detail__weight')?.textContent ?? null,
+    barre: Boolean(d.querySelector('svg.level-detail__bar')),
+    preuve: d.querySelector('.level-detail__proof')?.textContent ?? null,
+    titres: [...d.querySelectorAll('.level-detail__section > .ui-eyebrow, .level-detail__source-head > .ui-eyebrow')].map((e) => e.textContent),
+    graphes: [...d.querySelectorAll('.level-chart svg')].map((s) => s.getAttribute('aria-label')),
+    populations: d.querySelectorAll('.level-pop__you').length,
+    barresSemaine: d.querySelectorAll('.level-week__label').length,
+    phrases: [...d.querySelectorAll('.level-detail__phrase')].map((e) => e.textContent),
+    references: [...d.querySelectorAll('.level-detail__ref')].map((e) => e.textContent),
+    pistes: [...d.querySelectorAll('.level-detail__pistes > li')].map((e) => e.textContent),
+    avis: d.querySelector('.level-detail__notice')?.textContent ?? null,
+    dedans: r.left >= 0 && r.right <= window.innerWidth + 0.5 && r.top >= 0 && r.bottom <= window.innerHeight + 0.5,
+    debordement: d.scrollWidth > d.clientWidth + 1,
+  };
+})()`;
+
+/** Ouvre chaque part dans sa fenêtre, la relève, la referme par ×. */
+const openParts = async (b, size, expected) => {
+  const names = await b.evaluate(`[...document.querySelectorAll('button.profile-level__part .profile-level__part-name')].map((e) => e.textContent)`);
+  for (const [k, name] of names.entries()) {
+    const clicked = await b.click(`document.querySelectorAll('button.profile-level__part')[${k}]`);
+    await b.waitFor(`Boolean(document.querySelector('.ui-dialog.level-detail'))`, { timeout: 3000, label: 'fenêtre du détail' });
+    await b.settle({ max: 1500, label: 'détail' });
+    const d = await b.evaluate(DIALOG);
+    if (!d) {
+      check(`${size.name} : ${name} s'ouvre dans une fenêtre`, false, String(clicked));
+      continue;
+    }
+    console.log(`  fenêtre « ${d.titre} » : ${d.note} | ${d.poids} | dans l'écran ${d.dedans} | débordement ${d.debordement}`);
+    console.log(`    preuve : ${d.preuve}`);
+    for (const t of d.titres) console.log(`    titre : ${t}`);
+    for (const g of d.graphes) console.log(`    graphe : ${g}`);
+    for (const p of d.phrases) console.log(`    place : ${p}`);
+    for (const r of d.references) console.log(`    référence : ${r}`);
+    for (const p of d.pistes) console.log(`    piste : ${p}`);
+    if (d.avis) console.log(`    avis : ${d.avis}`);
+    const want = expected.details?.[k] ?? {};
+    check(`${size.name} : ${name}, fenêtre titrée, note et barre`, d.titre?.toLowerCase() === name.toLowerCase() && d.barre && d.note !== null, `${d.titre} · ${d.note}`);
+    check(`${size.name} : ${name}, fenêtre dans l'écran, sans débordement`, d.dedans && !d.debordement);
+    if (want.graphes !== undefined) check(`${size.name} : ${name}, ${want.graphes} graphe(s)`, d.graphes.length === want.graphes, String(d.graphes.length));
+    if (want.barresSemaine !== undefined) check(`${size.name} : ${name}, ${want.barresSemaine} semaines`, d.barresSemaine === want.barresSemaine, String(d.barresSemaine));
+    if (want.populations !== undefined) check(`${size.name} : ${name}, ${want.populations} barre(s) de la population`, d.populations === want.populations, String(d.populations));
+    if (want.pistes !== undefined) check(`${size.name} : ${name}, pistes`, d.pistes.length === want.pistes.length && want.pistes.every((re, j) => re.test(d.pistes[j])), d.pistes.join(' / ') || 'aucune');
+    if (want.avis !== undefined) check(`${size.name} : ${name}, avis`, want.avis.test(d.avis ?? ''), d.avis ?? 'aucun');
+    if (want.place !== undefined) check(`${size.name} : ${name}, place dans la population`, d.phrases.some((p) => want.place.test(p)), d.phrases.join(' / ') || 'aucune');
+    check(`${size.name} : ${name}, aucune phrase de prudence`, !/conseil|médecin/i.test(d.preuve + d.references.join(' ') + (d.avis ?? '')));
+    if (shotDir) await capture(b, `niveau-${expected.id}-${size.name}-detail-${k + 1}`, size, true);
+    await b.click('.ui-dialog.level-detail .ui-dialog__close');
+    await b.waitFor(`!document.querySelector('.ui-dialog.level-detail')`, { timeout: 3000, label: 'fenêtre fermée' });
+    check(`${size.name} : ${name}, × referme la fenêtre`, !(await b.evaluate(`Boolean(document.querySelector('.ui-dialog.level-detail'))`)));
+  }
+};
+
 /** Capture de toute la page en JPEG. */
-const capture = async (b, name, size) => {
-  const page = await b.evaluate(`document.querySelector('canvas.profile-root')?.parentElement?.offsetHeight ?? ${size.h}`);
-  const shot = await b.send('Page.captureScreenshot', { format: 'jpeg', quality: 80, captureBeyondViewport: true, clip: { x: 0, y: 0, width: size.w, height: page, scale: 1 } });
-  writeFileSync(`${shotDir}/${name}.jpg`, Buffer.from(shot.result.data, 'base64'));
+const capture = async (b, name, size, viewportOnly = false) => {
+  // Une fenêtre posée par-dessus se voit à l'écran seul : la page entière la laisserait en haut, la barre au milieu.
+  const page = viewportOnly ? size.h : await b.evaluate(`document.querySelector('canvas.profile-root')?.parentElement?.offsetHeight ?? ${size.h}`);
+  const shot = await b.send('Page.captureScreenshot', { format: 'jpeg', quality: 80, captureBeyondViewport: !viewportOnly, clip: { x: 0, y: 0, width: size.w, height: page, scale: 1 } });
+  writeFileSync(`${shotDir}/${name}${SHOT_SUFFIX}.jpg`, Buffer.from(shot.result.data, 'base64'));
 };
 
 /** Un sportif : contexte neuf, import, profil du pratiquant, puis les trois tailles. Rend la hauteur repliée à 390 px. */
@@ -131,6 +202,7 @@ const scenario = async (label, files, profile, expected) => {
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: clockSource(NOW) });
   const setProfile = (p) => b.evaluate(`(() => {
     localStorage.setItem('tracker.runnerProfile', JSON.stringify({ me: ${JSON.stringify(p)} }));
+    ${THEME ? `localStorage.setItem('tracker.theme', ${JSON.stringify(JSON.stringify({ choice: 'sombre', eco: THEME === 'econome' }))});` : ''}
     return 'ok';
   })()`);
   await setProfile(profile);
@@ -157,12 +229,17 @@ const scenario = async (label, files, profile, expected) => {
     console.log(`${size.name} dépliée : hauteur ${open.hauteur} px | longueur ${open.longueur} px | ${open.colonnes} colonne(s) | débordement ${open.debordement}`);
     for (const p of open.parts) console.log(`  ${p}`);
     for (const p of open.corps) console.log(`  « ${p} »`);
+    if (open.suivant) console.log(`  palier suivant : « ${open.suivant} »`);
     check(`${size.name} : dépliée`, open.ouvert === 'true' && open.parts.length === expected.parts);
+    check(`${size.name} : chaque part est une carte touchable`, open.cartes === expected.parts, String(open.cartes));
+    if (expected.next) check(`${size.name} : encadré du palier suivant`, expected.next.test(open.suivant ?? ''), open.suivant ?? 'absent');
     if (expected.proof) check(`${size.name} : preuve de la forme`, open.parts.some((p) => expected.proof.test(p)), open.parts.find((p) => p.includes('VO2max')) ?? 'absente');
     check(`${size.name} : longueur de la racine identique repliée et dépliée`, shut.longueur > 0 && open.longueur === shut.longueur, `${shut.longueur} / ${open.longueur}`);
     check(`${size.name} : rien ne déborde`, !shut.debordement && !open.debordement);
     if (expected.parts > 0) check(`${size.name} : parts ${size.w >= 600 ? 'en trois colonnes' : 'empilées'}`, open.colonnes === (size.w >= 600 ? 3 : 1), String(open.colonnes));
     if (shotDir) await capture(b, `niveau-${expected.id}-${size.name}-depliee`, size);
+    // Lot 258c : chaque part s'ouvre dans sa fenêtre, au téléphone et sur ordinateur.
+    if (size.name !== '844x390') await openParts(b, size, expected);
     if (size.name === '390x844') {
       // Dépliée, puis Sport et retour au Profil par la barre du bas, sans recharger : la ligne revient repliée.
       const toSport = await b.click('a[href="/accueil"]');
@@ -178,9 +255,16 @@ const scenario = async (label, files, profile, expected) => {
 };
 
 const runner = await scenario('coureur de 28 ans', runnerFiles(12), { birthYear: 1998, sex: 'm', weightKg: 70 },
-  { id: 'coureur', note: '80', palier: 'Très sportif', parts: 3,
+  { id: 'coureur', note: '73', palier: 'Sportif', parts: 3,
     // Lot 263 : au plat, le 10 km ramené au plat est le 10 km tel quel (VO2max 52) ; sans FC au profil, la preuve le dit.
-    proof: /VO2max estimée 52 d'après 10 km en 40 min 02 ramené au plat le .+ ; FC max et FC de repos à renseigner dans Réglages › Pratiquant/ });
+    // Lot 258c : rang HUNT (48,7 au 25e, 54,4 au 50e), 39 au lieu de 73 avec FRIEND.
+    proof: /VO2max estimée 52 d'après 10 km en 40 min 02 ramené au plat le .+ ; FC max et FC de repos à renseigner dans Réglages › Pratiquant pour la lire d'après la FC, mieux que 39 % des hommes de 20 à 29 ans/,
+    next: /^Encore 2 points pour « Très sportif » : \+30 min d'effort par semaine pendant 6 semaines\.$/,
+    details: [
+      { graphes: 1, barresSemaine: 6, pistes: [/^\+30 min d'effort par semaine, pendant 6 semaines : \+2 points$/] },
+      { graphes: 1, barresSemaine: 12, pistes: [], avis: /^Au maximum$/ },
+      { graphes: 1, populations: 1, place: /^Mieux que 39 % des hommes de 20 à 29 ans$/, pistes: [/^VO2max à pied \+2 \(de 52 à 54\) : \+2 points$/] },
+    ] });
 // Le même sans année de naissance : l'invite, à la même hauteur repliée.
 await runner.b.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
 await runner.b.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
@@ -199,7 +283,14 @@ const runnerLogs = runner.b.logs;
 await runner.b.close();
 
 const walker = await scenario('marcheuse de 62 ans', walkerFiles(), { birthYear: 1964, sex: 'f', weightKg: 60 },
-  { id: 'marcheuse', note: '74', palier: 'Sportif', parts: 3 });
+  { id: 'marcheuse', note: '74', palier: 'Sportif', parts: 3,
+    next: /^Encore 1 point pour « Très sportif », et une mesure de forme \(un 5 km couru ou un test de FC de repos\)\.$/,
+    details: [
+      // Note au plafond : 30 min de plus ne la feraient pas monter, aucune piste.
+      { graphes: 1, barresSemaine: 6, pistes: [] },
+      { graphes: 1, barresSemaine: 12, pistes: [] },
+      { graphes: 0, populations: 0, pistes: [/^Une première mesure de forme \(un 5 km couru ou un test de FC de repos\), au niveau moyen de ton âge : \+2 points, et le plafond de 74 levé$/] },
+    ] });
 check('hauteur repliée identique pour les deux sportifs (390 px)', walker.collapsed390 === runner.collapsed390, `${walker.collapsed390} / ${runner.collapsed390}`);
 const walkerLogs = walker.b.logs;
 await walker.b.close();

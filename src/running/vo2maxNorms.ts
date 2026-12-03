@@ -1,9 +1,10 @@
 import type { AgeGradeSex } from './ageGradeTables';
 
 /**
- * Normes de VO2max de la population générale (lot 146).
+ * Normes de VO2max de la population générale (lot 146) : deux tables, HUNT 2013 par défaut depuis le lot 258c
+ * (`VO2MAX_HUNT_2013`, plus bas), FRIEND 2022 gardée (`VO2MAX_FRIEND_2022`).
  *
- * Source : registre FRIEND, standards de 2022 sur tapis (Kaminsky et al., Mayo Clinic Proceedings 2022,
+ * FRIEND : registre FRIEND, standards de 2022 sur tapis (Kaminsky et al., Mayo Clinic Proceedings 2022,
  * 97(2):285-293, doi 10.1016/j.mayocp.2021.08.020) : adultes américains en bonne santé apparente, de 20 à 89 ans,
  * tests d'effort en laboratoire (RER ≥ 1,10) ; valeurs reprises de fitnessnorms.com, qui les reproduit.
  * Percentiles en ml/kg/min, par décennie et par sexe (`h` hommes, `f` femmes).
@@ -41,21 +42,88 @@ export const VO2MAX_NORMS: Record<AgeGradeSex, readonly Vo2maxBand[]> = {
 };
 
 /**
- * Une table de VO2max : son nom, ses colonnes de percentiles et ses décennies par sexe. Passée en paramètre
- * (`vo2maxPercentile`, `formeForAge`) pour pouvoir en changer (question Q82 : FRIEND aujourd'hui, une table
- * européenne peut-être demain).
+ * Une table de VO2max : son nom, la population qu'elle décrit (dite à l'écran), ses colonnes de percentiles et ses
+ * tranches d'âge par sexe. Passée en paramètre (`vo2maxPercentile`, `formeForAge`) pour pouvoir en changer
+ * (question Q82, tranchée le 03/12 : HUNT par défaut, FRIEND gardée).
  */
 export interface Vo2maxTable {
   name: string;
+  /** « adultes norvégiens en bonne santé (HUNT) » : la référence en clair. */
+  reference: string;
   percentiles: readonly number[];
   norms: Record<AgeGradeSex, readonly Vo2maxBand[]>;
 }
 
-/** La table FRIEND 2022, celle de l'application. */
-export const VO2MAX_FRIEND_2022: Vo2maxTable = Object.freeze({ name: 'FRIEND 2022', percentiles: VO2MAX_PERCENTILES, norms: VO2MAX_NORMS });
+/** La table FRIEND 2022 (américaine), celle de l'application jusqu'au lot 258c, gardée comme table possible. */
+export const VO2MAX_FRIEND_2022: Vo2maxTable = Object.freeze({
+  name: 'FRIEND 2022',
+  reference: 'adultes américains en bonne santé apparente (FRIEND)',
+  percentiles: VO2MAX_PERCENTILES,
+  norms: VO2MAX_NORMS,
+});
 
-/** Décennie d'un âge : avant 20 ans, la première ; après 89, la dernière. */
-export const vo2maxBand = (sex: AgeGradeSex, age: number, table: Vo2maxTable = VO2MAX_FRIEND_2022): Vo2maxBand => {
+/**
+ * Valeurs de la loi normale centrée réduite aux percentiles de `VO2MAX_PERCENTILES` (5, 25, 50, 75, 95), arrondies
+ * au millième comme dans les tables usuelles.
+ */
+const NORMAL_Z = [-1.645, -0.674, 0, 0.674, 1.645] as const;
+
+/** Une tranche publiée en moyenne et écart-type. */
+interface MeanSdBand {
+  fromAge: number;
+  toAge: number;
+  mean: number;
+  sd: number;
+}
+
+/** Centiles d'une tranche, moyenne + z × écart-type, arrondis au dixième (comme la table publiée en `docs/backlog/258-normes-vo2max-recherche.md`, §7). */
+const normalBand = ({ fromAge, toAge, mean, sd }: MeanSdBand): Vo2maxBand => ({
+  fromAge,
+  toAge,
+  values: NORMAL_Z.map((z) => Math.round((mean + z * sd) * 10) / 10),
+});
+
+/**
+ * HUNT3 (Norvège, Nord-Trøndelag, tests de 2006 à 2008) : Loe H, Rognmo Ø, Saltin B, Wisløff U, « Aerobic capacity
+ * reference data in 3816 healthy men and women 20-90 years », PLoS One 2013;8(5):e64319, Tableau 2 : VO2max mesurée
+ * sur tapis (analyseur de gaz, critère d'épuisement ou plateau), volontaires sans cancer, maladie cardiovasculaire ou
+ * pulmonaire obstructive ni traitement de la tension ; moyenne ± écart-type en ml/kg/min par sexe et par décennie.
+ * L'article ne donne aucun centile : ils sont tirés de la moyenne et de l'écart-type en supposant la loi normale
+ * (`normalBand`), une approximation, moins sûre aux extrêmes (5 et 95). Dernière tranche publiée « 70 ans et plus »,
+ * prise de 70 à 89 ans ; rien sous 20 ans (la première tranche sert, `vo2maxBand`).
+ */
+const HUNT_2013_MEAN_SD: Record<AgeGradeSex, readonly MeanSdBand[]> = {
+  h: [
+    { fromAge: 20, toAge: 29, mean: 54.4, sd: 8.4 },
+    { fromAge: 30, toAge: 39, mean: 49.1, sd: 7.5 },
+    { fromAge: 40, toAge: 49, mean: 47.2, sd: 7.7 },
+    { fromAge: 50, toAge: 59, mean: 42.6, sd: 7.4 },
+    { fromAge: 60, toAge: 69, mean: 39.2, sd: 6.7 },
+    { fromAge: 70, toAge: 89, mean: 35.3, sd: 6.5 },
+  ],
+  f: [
+    { fromAge: 20, toAge: 29, mean: 43.0, sd: 7.7 },
+    { fromAge: 30, toAge: 39, mean: 40.0, sd: 6.8 },
+    { fromAge: 40, toAge: 49, mean: 38.4, sd: 6.9 },
+    { fromAge: 50, toAge: 59, mean: 34.4, sd: 5.7 },
+    { fromAge: 60, toAge: 69, mean: 31.1, sd: 5.1 },
+    { fromAge: 70, toAge: 89, mean: 28.3, sd: 5.2 },
+  ],
+};
+
+/** La table HUNT 2013 (européenne), celle de l'application depuis le lot 258c (Q82). */
+export const VO2MAX_HUNT_2013: Vo2maxTable = Object.freeze({
+  name: 'HUNT 2013',
+  reference: 'adultes norvégiens en bonne santé (HUNT)',
+  percentiles: VO2MAX_PERCENTILES,
+  norms: { h: HUNT_2013_MEAN_SD.h.map(normalBand), f: HUNT_2013_MEAN_SD.f.map(normalBand) },
+});
+
+/** La table par défaut, partout (Profil et Statistiques). */
+export const VO2MAX_DEFAULT_TABLE: Vo2maxTable = VO2MAX_HUNT_2013;
+
+/** Tranche d'un âge : avant la première, la première ; après la dernière, la dernière. */
+export const vo2maxBand = (sex: AgeGradeSex, age: number, table: Vo2maxTable = VO2MAX_DEFAULT_TABLE): Vo2maxBand => {
   const bands = table.norms[sex];
   return bands.find((b) => age >= b.fromAge && age <= b.toAge) ?? (age < bands[0].fromAge ? bands[0] : bands[bands.length - 1]);
 };
@@ -70,7 +138,7 @@ export type Vo2maxStanding =
   | { kind: 'above'; percentile: number; band: Vo2maxBand }
   | { kind: 'within'; percentile: number; band: Vo2maxBand };
 
-export const vo2maxPercentile = (sex: AgeGradeSex, age: number, vo2: number, table: Vo2maxTable = VO2MAX_FRIEND_2022): Vo2maxStanding => {
+export const vo2maxPercentile = (sex: AgeGradeSex, age: number, vo2: number, table: Vo2maxTable = VO2MAX_DEFAULT_TABLE): Vo2maxStanding => {
   const band = vo2maxBand(sex, age, table);
   const v = band.values;
   const columns = table.percentiles;

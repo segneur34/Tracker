@@ -58,9 +58,30 @@ export const RESTING_HR_NORMS: Record<NormSex, readonly RestingHrBand[]> = {
   ],
 };
 
+/**
+ * Une table de FC de repos : son nom, la population qu'elle décrit (dite à l'écran), ses colonnes de percentiles et
+ * ses tranches par sexe. Passée en paramètre (`restingHrRank`, `restingHrForme`) pour pouvoir en changer (lot 258c :
+ * une table européenne est à l'étude).
+ */
+export interface RestingHrTable {
+  name: string;
+  /** « adultes américains en bonne santé (NHANES 1999-2008) » : la référence en clair. */
+  reference: string;
+  percentiles: readonly number[];
+  norms: Record<NormSex, readonly RestingHrBand[]>;
+}
+
+/** NHANES 1999-2008, la table de l'application. */
+export const RESTING_HR_NHANES: RestingHrTable = Object.freeze({
+  name: 'NHANES 1999-2008',
+  reference: 'adultes américains en bonne santé (NHANES 1999-2008)',
+  percentiles: RESTING_HR_PERCENTILES,
+  norms: RESTING_HR_NORMS,
+});
+
 /** Tranche d'un âge : sous la première, la première ; au-delà de la dernière, la dernière. */
-export const restingHrBand = (sex: NormSex, age: number): RestingHrBand => {
-  const bands = RESTING_HR_NORMS[sex];
+export const restingHrBand = (sex: NormSex, age: number, table: RestingHrTable = RESTING_HR_NHANES): RestingHrBand => {
+  const bands = table.norms[sex];
   return bands.find((b) => age >= b.fromAge && age <= b.toAge) ?? (age < bands[0].fromAge ? bands[0] : bands[bands.length - 1]);
 };
 
@@ -79,9 +100,9 @@ export type RestingHrStanding =
   | { kind: 'above'; percentile: number; band: RestingHrBand }
   | { kind: 'within'; percentile: number; band: RestingHrBand };
 
-export const restingHrRank = (sex: NormSex, age: number, bpm: number, offsetBpm = 0): RestingHrStanding => {
-  const band = restingHrBand(sex, age);
-  const columns = RESTING_HR_PERCENTILES.flatMap((percentile, k) => {
+export const restingHrRank = (sex: NormSex, age: number, bpm: number, offsetBpm = 0, table: RestingHrTable = RESTING_HR_NHANES): RestingHrStanding => {
+  const band = restingHrBand(sex, age, table);
+  const columns = table.percentiles.flatMap((percentile, k) => {
     const value = band.values[k];
     return value === null || value === undefined ? [] : [{ percentile, value }];
   });

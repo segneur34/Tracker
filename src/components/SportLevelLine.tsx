@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { HelpText, HelpToggle } from './Help';
+import SportLevelDetail, { LevelTextView, PartBar } from './SportLevelDetail';
 import { IconChevronRight } from './icons';
-import { formatDecimal } from '../core/units';
-import { LEVEL_PART_LABEL, LEVEL_RULES, type LevelPart, type SportLevel } from '../library/sportLevel';
+import type { SportLevelView } from '../hooks/useSportLevel';
+import { weightText } from '../library/levelDetail';
+import { LEVEL_PART_LABEL, LEVEL_RULES, type LevelPart, type LevelPartId } from '../library/sportLevel';
 import './SportLevelLine.css';
 
 /**
@@ -11,45 +13,40 @@ import './SportLevelLine.css';
  * cadre de la page, entre l'en-tête et la période, que la racine entoure.
  * Repliée, une ligne de hauteur constante (dans tous les états : lecture de la
  * mémoire, profil incomplet, note) : le chiffre, le palier et l'échelle des six
- * paliers. Dépliée, une part par bloc (sa note en barre, son poids effectif, sa
- * preuve ou ce qui la donnerait), la phrase du plafond. Repliée à chaque visite
- * du Profil (lot 263), jamais retenue.
+ * paliers. Dépliée, une carte touchable par part (sa note en barre, son poids
+ * effectif, sa preuve ou ce qui la donnerait, « Détail › »), qui ouvre son
+ * détail dans une fenêtre (`SportLevelDetail`, lot 258c), puis l'encadré du
+ * palier suivant et la phrase du plafond. Repliée à chaque visite du Profil
+ * (lot 263), jamais retenue.
  */
 
 const HELP_KEY = 'profil:niveau';
 const BODY_ID = 'profile-level-body';
 
-/** Pourcentage court : « 50 % », « 62,5 % ». */
-const percent = (share: number): string => `${formatDecimal(share * 100, 1).replace(/,0$/, '')} %`;
-
-/** Une part dépliée : nom et note, barre, poids, preuve ou invite. */
-function LevelPartBlock({ part }: { part: LevelPart }) {
+/** Une part dépliée, toute la carte est le bouton de son détail : nom, note et « Détail › », barre, poids, preuve ou invite. */
+function LevelPartCard({ part, onOpen }: { part: LevelPart; onOpen: (id: LevelPartId) => void }) {
   const present = part.points !== null;
   return (
-    <div className={`profile-level__part${present ? '' : ' profile-level__part--absent'}`}>
-      <div className="profile-level__part-head">
-        <span className="profile-level__part-name">{LEVEL_PART_LABEL[part.id]}</span>
-        <span className="profile-level__part-points num">{present ? Math.round(part.points!) : '—'}</span>
-      </div>
-      <svg className="profile-level__bar" aria-hidden="true">
-        <rect className="profile-level__bar-track" width="100%" height="100%" rx="4" />
-        {present && <rect className="profile-level__bar-fill" width={`${Math.max(0, Math.min(100, part.points!))}%`} height="100%" rx="4" />}
-      </svg>
-      <span className="profile-level__weight">{present ? `compte pour ${percent(part.weight)}` : 'pas comptée'}</span>
-      <p className="profile-level__proof">{present && part.proof
-        ? part.proof.map((chunk, k) => (chunk.strong ? <strong key={k}>{chunk.text}</strong> : <span key={k}>{chunk.text}</span>))
-        : part.missingHint}</p>
-    </div>
+    <button type="button" className={`profile-level__part${present ? '' : ' profile-level__part--absent'}`} aria-haspopup="dialog" onClick={() => onOpen(part.id)}>
+      <span className="profile-level__part-name">{LEVEL_PART_LABEL[part.id]}</span>
+      <span className="profile-level__part-points num">{present ? Math.round(part.points!) : '—'}</span>
+      <span className="profile-level__go" aria-hidden="true">Détail<IconChevronRight size={14} /></span>
+      <PartBar points={part.points} className="profile-level__bar" />
+      <span className="profile-level__weight">{present ? `compte pour ${weightText(part.weight)}` : 'pas comptée'}</span>
+      <span className="profile-level__proof">{present && part.proof ? <LevelTextView text={part.proof} /> : part.missingHint}</span>
+    </button>
   );
 }
 
 export default function SportLevelLine({ level, loading }: {
   /** La note, `null` sans année de naissance ou sans sexe. */
-  level: SportLevel | null;
+  level: SportLevelView | null;
   /** Mémoire en cours de lecture : ni note ni invite. */
   loading: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [detail, setDetail] = useState<LevelPartId | null>(null);
+  const next = level?.pistes.nextPalier ?? null;
   const note = !loading && level ? level.note : null;
   const caption = loading
     ? 'Lecture de la mémoire…'
@@ -99,10 +96,14 @@ export default function SportLevelLine({ level, loading }: {
             </p>
           ) : (
             <>
-              <p className="ui-hint">Face aux repères de ton âge, sur des fenêtres fixes, quelle que soit la période choisie plus bas.</p>
+              <p className="ui-hint">
+                Face aux repères de ton âge, sur des fenêtres fixes, quelle que soit la période choisie plus bas.
+                {' '}<strong>Touche une part</strong> pour son détail et des pistes.
+              </p>
               <div className="profile-level__parts">
-                {level.parts.map((part) => <LevelPartBlock key={part.id} part={part} />)}
+                {level.parts.map((part) => <LevelPartCard key={part.id} part={part} onOpen={setDetail} />)}
               </div>
+              {next && <p className="profile-level__next"><LevelTextView text={next.text} /></p>}
               {forme?.points === null && (
                 <p className="ui-hint">Sans forme mesurée, la note s'arrête à {LEVEL_RULES.capWithoutForme}.</p>
               )}
@@ -116,6 +117,7 @@ export default function SportLevelLine({ level, loading }: {
           )}
         </div>
       )}
+      {detail && level && <SportLevelDetail level={level} partId={detail} onClose={() => setDetail(null)} />}
     </section>
   );
 }
