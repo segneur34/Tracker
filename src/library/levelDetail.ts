@@ -40,7 +40,7 @@ export const barMarks = (scale: FormeScale, marks: readonly number[] = LEVEL_BAR
     .sort((a, b) => a.betterThan - b.betterThan);
 
 /**
- * Place d'une mesure en une phrase : « Mieux que 55 % des hommes de 30 à 39 ans » ; aux bouts de la table,
+ * Place d'une mesure en une phrase : « Mieux que 55 % des Norvégiens de 30 à 39 ans » ; aux bouts de la table,
  * « Parmi les 5 % les meilleurs » ou « les moins bons » (rien n'est extrapolé hors des tables).
  */
 export const standingPhrase = (scale: FormeScale): LevelText => {

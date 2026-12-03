@@ -417,9 +417,9 @@ check('5 km : 20 min 30 à 10 s près, 66 %, niveau local', run5 && Math.abs(sec
 const run10 = l10?.match(/^Meilleur 10 km : (\d+) min (\d\d) \(\d\d\/\d\d\) · (\d+) % de la référence de votre âge : niveau local$/);
 check('10 km : 41 min 00 à 10 s près, 67 %, niveau local', run10 && Math.abs(seconds(run10[1], run10[2]) - 2460) <= 10 && Number(run10[3]) === 67, l10);
 // Lot 263 : la VO2max du Profil ; course au plat sans ceinture, donc le 10 km ramené au plat (le même), et la FC max manquante dite.
-const vo2 = lvo2?.match(/^VO2max estimée : (\d+) ml\/kg\/min · d'après 10 km en \d+ min \d\d ramené au plat le [^;]+ ; .+ · au-dessus de (\d+) % des hommes de 40 à 49 ans$/);
+const vo2 = lvo2?.match(/^VO2max estimée : (\d+) ml\/kg\/min · d'après 10 km en \d+ min \d\d ramené au plat le [^;]+ ; .+ · au-dessus de (\d+) % des Norvégiens de 40 à 49 ans$/);
 // Lot 258c : rang dans la table HUNT (47,2 au 50e, 52,4 au 75e ; VO2max 50,3), 65 au lieu de 90 avec FRIEND.
-check('VO2max : 50, d\'après le 10 km ramené au plat, au-dessus de 65 % des hommes de 40 à 49 ans', vo2 && Number(vo2[1]) === 50 && Math.abs(Number(vo2[2]) - 65) <= 1, lvo2);
+check('VO2max : 50, d\'après le 10 km ramené au plat, au-dessus de 65 % des Norvégiens de 40 à 49 ans', vo2 && Number(vo2[1]) === 50 && Math.abs(Number(vo2[2]) - 65) <= 1, lvo2);
 await shoot('stats-niveau');
 await evaluate(`document.querySelectorAll('.stats-level__text')[1]?.closest('button')?.click()`);
 await settle({ max: 2500 });

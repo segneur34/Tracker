@@ -258,12 +258,12 @@ const runner = await scenario('coureur de 28 ans', runnerFiles(12), { birthYear:
   { id: 'coureur', note: '73', palier: 'Sportif', parts: 3,
     // Lot 263 : au plat, le 10 km ramené au plat est le 10 km tel quel (VO2max 52) ; sans FC au profil, la preuve le dit.
     // Lot 258c : rang HUNT (48,7 au 25e, 54,4 au 50e), 39 au lieu de 73 avec FRIEND.
-    proof: /VO2max estimée 52 d'après 10 km en 40 min 02 ramené au plat le .+ ; FC max et FC de repos à renseigner dans Réglages › Pratiquant pour la lire d'après la FC, mieux que 39 % des hommes de 20 à 29 ans/,
+    proof: /VO2max estimée 52 d'après 10 km en 40 min 02 ramené au plat le .+ ; FC max et FC de repos à renseigner dans Réglages › Pratiquant pour la lire d'après la FC, mieux que 39 % des Norvégiens de 20 à 29 ans/,
     next: /^Encore 2 points pour « Très sportif » : \+30 min d'effort par semaine pendant 6 semaines\.$/,
     details: [
       { graphes: 1, barresSemaine: 6, pistes: [/^\+30 min d'effort par semaine, pendant 6 semaines : \+2 points$/] },
       { graphes: 1, barresSemaine: 12, pistes: [], avis: /^Au maximum$/ },
-      { graphes: 1, populations: 1, place: /^Mieux que 39 % des hommes de 20 à 29 ans$/, pistes: [/^VO2max à pied \+2 \(de 52 à 54\) : \+2 points$/] },
+      { graphes: 1, populations: 1, place: /^Mieux que 39 % des Norvégiens de 20 à 29 ans$/, pistes: [/^VO2max à pied \+2 \(de 52 à 54\) : \+2 points$/] },
     ] });
 // Le même sans année de naissance : l'invite, à la même hauteur repliée.
 await runner.b.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });

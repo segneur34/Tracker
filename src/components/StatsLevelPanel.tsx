@@ -6,7 +6,7 @@ import { IconChevronRight } from './icons';
 import { formatDecimal, formatShortDuration } from '../core/units';
 import { THRESHOLD_FROM_20MIN } from '../cycling/powerLevels';
 import { AGE_GRADE_BELOW_LABEL, AGE_GRADE_CLASSES } from '../running/ageGradeTables';
-import { VO2MAX_PERCENTILES, type Vo2maxStanding } from '../running/vo2maxNorms';
+import { VO2MAX_DEFAULT_TABLE, VO2MAX_PERCENTILES, type Vo2maxStanding } from '../running/vo2maxNorms';
 import type { RunnerProfile } from '../library/athleteProfile';
 import type { StatSession } from '../library/stats';
 import { cyclingLevel, levelProfileOf, runningLevel, vo2TestsOf, vo2maxEstimate, type LevelProfile, type RaceLevel } from '../library/statsLevel';
@@ -21,11 +21,9 @@ import { cyclingLevel, levelProfileOf, runningLevel, vo2TestsOf, vo2maxEstimate,
 /** Jour et mois d'une session, « 12/10 ». */
 const dayMonth = (ms: number): string => new Date(ms).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
 
-const SEX_WORD: Record<LevelProfile['sex'], string> = { h: 'hommes', f: 'femmes' };
-
-/** Place d'une VO2max en clair : « au-dessus de 62 % des hommes de 40 à 49 ans ». */
+/** Place d'une VO2max en clair, la population étant celle de la table : « au-dessus de 62 % des Norvégiens de 40 à 49 ans ». */
 const standingText = (standing: Vo2maxStanding, sex: LevelProfile['sex']): string => {
-  const who = `des ${SEX_WORD[sex]} de ${standing.band.fromAge} à ${standing.band.toAge} ans`;
+  const who = `des ${VO2MAX_DEFAULT_TABLE.people[sex]} de ${standing.band.fromAge} à ${standing.band.toAge} ans`;
   const edge = VO2MAX_PERCENTILES[0];
   if (standing.kind === 'below') return `parmi les ${edge} % les plus bas ${who}`;
   if (standing.kind === 'above') return `parmi les ${100 - VO2MAX_PERCENTILES[VO2MAX_PERCENTILES.length - 1]} % les plus hauts ${who}`;

@@ -196,7 +196,9 @@ describe('note de niveau : parts absentes, plafond, âge', () => {
   it('wing avec un test de FC de repos à 58 bpm : forme 82, note 64', () => {
     const heart = restingHrForme([{ atMs: dayAt(10), bpm: 58 }], 'h', 1981, NOW)!;
     expect(heart.points).toBeCloseTo(82.5, 6);
-    expect(levelPlainText(heart.text)).toMatch(/^FC de repos 58 le .+, plus basse que celle de 83 % des hommes de 40 à 59 ans$/);
+    expect(levelPlainText(heart.text)).toMatch(/^FC de repos 58 le .+, plus basse que celle de 83 % des Américains de 40 à 59 ans$/);
+    const woman = restingHrForme([{ atMs: dayAt(10), bpm: 58 }], 'f', 1981, NOW)!;
+    expect(levelPlainText(woman.text)).toMatch(/ des Américaines de 40 à 59 ans$/);
     expect(sportLevel(wing, 45, [heart], NOW).note).toBe(64);
   });
 
@@ -321,11 +323,11 @@ describe('source « cœur » de la forme : dernier test de FC de repos des 180 j
   it('sous la plus petite valeur publiée : 99 points, dit « parmi les 1 % les plus basses »', () => {
     const source = restingHrForme([{ atMs: dayAt(1), bpm: 40 }], 'h', 1996, NOW)!;
     expect(source.points).toBe(99);
-    expect(levelPlainText(source.text)).toMatch(/parmi les 1 % les plus basses des hommes de 20 à 39 ans$/);
+    expect(levelPlainText(source.text)).toMatch(/parmi les 1 % les plus basses des Américains de 20 à 39 ans$/);
     // 80 ans et plus, premier percentile non publié : la plus basse publiée est le 2,5e.
     const old = restingHrForme([{ atMs: dayAt(1), bpm: 40 }], 'f', 1940, NOW)!;
     expect(old.points).toBe(97.5);
-    expect(levelPlainText(old.text)).toMatch(/parmi les 2,5 % les plus basses des femmes de 80 ans et plus$/);
+    expect(levelPlainText(old.text)).toMatch(/parmi les 2,5 % les plus basses des Américaines de 80 ans et plus$/);
   });
 
   it('l\'écart de la table est ajouté à la mesure (0 par défaut)', () => {
@@ -341,12 +343,12 @@ describe('source « cœur » de la forme : dernier test de FC de repos des 180 j
     expect(source.origin).toMatch(/^Test du /);
     // Une table d'essai plus basse de 8 bpm : 61 y est la médiane des hommes de 20 à 39 ans, 50 points au lieu de 75.
     const lower: RestingHrTable = {
-      ...RESTING_HR_NHANES, name: 'Essai', reference: 'essai',
+      ...RESTING_HR_NHANES, name: 'Essai', reference: 'essai', people: { h: 'Terriens', f: 'Terriennes' },
       norms: { h: RESTING_HR_NHANES.norms.h.map((b) => ({ ...b, values: b.values.map((v) => (v === null ? null : v - 8)) })), f: RESTING_HR_NHANES.norms.f },
     };
     const other = restingHrForme(tests, 'h', 1996, NOW, LEVEL_RULES, lower)!;
     expect(other.points).toBeCloseTo(50, 6);
-    expect(other.scale).toMatchObject({ table: 'Essai', reference: 'essai' });
+    expect(other.scale).toMatchObject({ table: 'Essai', reference: 'essai', groupText: 'Terriens de 20 à 39 ans' });
   });
 });
 
@@ -502,7 +504,7 @@ describe('pistes pour progresser (lot 258b)', () => {
   it('barre de la FC de repos : repères de la tranche, rang et « mieux que » cohérents avec les points', () => {
     const heart = restingHrForme([{ atMs: dayAt(10), bpm: 65 }], 'h', 1996, NOW)!;
     const scale = heart.scale!;
-    expect(scale).toMatchObject({ value: 65, unit: 'bpm', position: 'within', lowerIsBetter: true, sex: 'h', fromAge: 20, toAge: 39, groupText: 'hommes de 20 à 39 ans', table: 'NHANES 1999-2008' });
+    expect(scale).toMatchObject({ value: 65, unit: 'bpm', position: 'within', lowerIsBetter: true, sex: 'h', fromAge: 20, toAge: 39, people: 'Américains', groupText: 'Américains de 20 à 39 ans', table: 'NHANES 1999-2008' });
     expect(scale.percentile).toBeCloseTo(37.5, 9);
     expect(scale.betterThan).toBeCloseTo(heart.points, 9);
     expect(rankOnScale(scale.refs, scale.value)?.percentile).toBeCloseTo(scale.percentile, 9);

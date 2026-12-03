@@ -256,7 +256,9 @@ export interface FormeScale {
   sex: NormSex;
   fromAge: number;
   toAge: number;
-  /** « hommes de 30 à 39 ans ». */
+  /** Les gens de la population de la table, au sexe de la tranche : « Norvégiens », « Américaines ». */
+  people: string;
+  /** « Norvégiens de 30 à 39 ans ». */
   groupText: string;
   /** Vrai quand une valeur plus basse vaut mieux (FC de repos). */
   lowerIsBetter: boolean;
@@ -274,15 +276,13 @@ export interface FormeSource {
   atMs: number;
   /** Session d'où elle vient, `null` pour un test hors session (FC de repos). */
   file: string | null;
-  /** Preuve en clair : « 5 km en 20 min 00, VO2max estimée 50, mieux que 65 % des hommes de 20 à 29 ans ». */
+  /** Preuve en clair : « 5 km en 20 min 00, VO2max estimée 50, mieux que 65 % des Norvégiens de 20 à 29 ans ». */
   text: LevelText;
   /** Barre « % de la population » et pistes de la source ; absente, la source n'a ni barre ni piste. */
   scale?: FormeScale;
   /** D'où vient la mesure, en une phrase sans le rang (fenêtre du détail, lot 258c) : « Test du 28/11 ». */
   origin?: string;
 }
-
-const SEX_WORD: Record<NormSex, string> = { h: 'hommes', f: 'femmes' };
 
 /** Tranche d'âge en clair : « de 20 à 39 ans », « de 80 ans et plus ». */
 const ageBandText = (fromAge: number, toAge: number): string =>
@@ -292,7 +292,7 @@ const ageBandText = (fromAge: number, toAge: number): string =>
 export const formeScale = (fields: Omit<FormeScale, 'betterThan' | 'groupText'>): FormeScale => ({
   ...fields,
   betterThan: fields.lowerIsBetter ? FULL_POINTS - fields.percentile : fields.percentile,
-  groupText: `${SEX_WORD[fields.sex]} ${ageBandText(fields.fromAge, fields.toAge)}`,
+  groupText: `${fields.people} ${ageBandText(fields.fromAge, fields.toAge)}`,
 });
 
 /** Vrai quand la source est déjà au bout favorable de sa table : aucune mesure meilleure n'y ferait monter son rang. */
@@ -920,6 +920,7 @@ export const restingHrForme = (
     fromAge: band.fromAge,
     toAge: band.toAge,
     lowerIsBetter: true,
+    people: table.people[sex],
     table: table.name,
     reference: table.reference,
   });

@@ -67,6 +67,8 @@ export interface RestingHrTable {
   name: string;
   /** « adultes américains en bonne santé (NHANES 1999-2008) » : la référence en clair. */
   reference: string;
+  /** Les gens de la population, par sexe, pour les phrases de rang : « Américains » / « Américaines » (« plus basse que celle de 83 % des Américains de 40 à 59 ans »). */
+  people: Record<NormSex, string>;
   percentiles: readonly number[];
   norms: Record<NormSex, readonly RestingHrBand[]>;
 }
@@ -75,6 +77,7 @@ export interface RestingHrTable {
 export const RESTING_HR_NHANES: RestingHrTable = Object.freeze({
   name: 'NHANES 1999-2008',
   reference: 'adultes américains en bonne santé (NHANES 1999-2008)',
+  people: { h: 'Américains', f: 'Américaines' },
   percentiles: RESTING_HR_PERCENTILES,
   norms: RESTING_HR_NORMS,
 });

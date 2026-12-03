@@ -50,6 +50,8 @@ export interface Vo2maxTable {
   name: string;
   /** « adultes norvégiens en bonne santé (HUNT) » : la référence en clair. */
   reference: string;
+  /** Les gens de la population, par sexe, pour les phrases de rang : « Norvégiens » / « Norvégiennes » (« mieux que 65 % des Norvégiens de 30 à 39 ans »). */
+  people: Record<AgeGradeSex, string>;
   percentiles: readonly number[];
   norms: Record<AgeGradeSex, readonly Vo2maxBand[]>;
 }
@@ -58,6 +60,7 @@ export interface Vo2maxTable {
 export const VO2MAX_FRIEND_2022: Vo2maxTable = Object.freeze({
   name: 'FRIEND 2022',
   reference: 'adultes américains en bonne santé apparente (FRIEND)',
+  people: { h: 'Américains', f: 'Américaines' },
   percentiles: VO2MAX_PERCENTILES,
   norms: VO2MAX_NORMS,
 });
@@ -115,6 +118,7 @@ const HUNT_2013_MEAN_SD: Record<AgeGradeSex, readonly MeanSdBand[]> = {
 export const VO2MAX_HUNT_2013: Vo2maxTable = Object.freeze({
   name: 'HUNT 2013',
   reference: 'adultes norvégiens en bonne santé (HUNT)',
+  people: { h: 'Norvégiens', f: 'Norvégiennes' },
   percentiles: VO2MAX_PERCENTILES,
   norms: { h: HUNT_2013_MEAN_SD.h.map(normalBand), f: HUNT_2013_MEAN_SD.f.map(normalBand) },
 });

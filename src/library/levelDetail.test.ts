@@ -3,21 +3,23 @@ import {
   barMarks, effortBars, effortRefLines, effortRefsText, fullWeeks, fullWeeksText, intensityText, regularityRefText, standingPhrase, weightText,
 } from './levelDetail';
 import { LEVEL_RULES, formeScale, levelPlainText, restingHrForme, type FormeScale } from './sportLevel';
+import { VO2MAX_HUNT_2013 } from '../running/vo2maxNorms';
 
 const NOW = new Date(2026, 10, 26, 12).getTime();
 const dayAt = (daysAgo: number) => new Date(2026, 10, 26 - daysAgo, 8).getTime();
 
 /** VO2max de 50 chez un homme de 35 ans, repères HUNT des 30 à 39 ans. */
-const vo2Scale = (value: number, percentile: number, position: FormeScale['position'] = 'within'): FormeScale => formeScale({
+const vo2Scale = (value: number, percentile: number, position: FormeScale['position'] = 'within', sex: FormeScale['sex'] = 'h'): FormeScale => formeScale({
   value,
   unit: 'ml/kg/min',
   percentile,
   position,
   refs: [36.8, 44.0, 49.1, 54.2, 61.4].map((v, k) => ({ percentile: [5, 25, 50, 75, 95][k], value: v })),
-  sex: 'h',
+  sex,
   fromAge: 30,
   toAge: 39,
   lowerIsBetter: false,
+  people: VO2MAX_HUNT_2013.people[sex],
   table: 'HUNT 2013',
   reference: 'adultes norvégiens en bonne santé (HUNT)',
 });
@@ -42,20 +44,21 @@ describe('détail d\'une part de la note (lot 258c)', () => {
       { betterThan: 75, value: 61 }, { betterThan: 95, value: 52 },
     ]);
     expect(heart.scale!.betterThan).toBeCloseTo(95, 9);
-    expect(levelPlainText(standingPhrase(heart.scale!))).toBe('Mieux que 95 % des hommes de 20 à 39 ans');
+    expect(levelPlainText(standingPhrase(heart.scale!))).toBe('Mieux que 95 % des Américains de 20 à 39 ans');
   });
 
   it('place en une phrase ; aux bouts de la table, « plus de » ou « moins de » (rien n\'est extrapolé)', () => {
     const phrase = standingPhrase(vo2Scale(50, 54.4));
-    expect(levelPlainText(phrase)).toBe('Mieux que 54 % des hommes de 30 à 39 ans');
+    expect(levelPlainText(phrase)).toBe('Mieux que 54 % des Norvégiens de 30 à 39 ans');
+    expect(levelPlainText(standingPhrase(vo2Scale(50, 54.4, 'within', 'f')))).toBe('Mieux que 54 % des Norvégiennes de 30 à 39 ans');
     expect(phrase.filter((c) => c.strong).map((c) => c.text)).toEqual(['54 %']);
-    expect(levelPlainText(standingPhrase(vo2Scale(65, 95, 'above')))).toBe('Parmi les 5 % les meilleurs des hommes de 30 à 39 ans');
-    expect(levelPlainText(standingPhrase(vo2Scale(30, 5, 'below')))).toBe('Parmi les 5 % les moins bons des hommes de 30 à 39 ans');
+    expect(levelPlainText(standingPhrase(vo2Scale(65, 95, 'above')))).toBe('Parmi les 5 % les meilleurs des Norvégiens de 30 à 39 ans');
+    expect(levelPlainText(standingPhrase(vo2Scale(30, 5, 'below')))).toBe('Parmi les 5 % les moins bons des Norvégiens de 30 à 39 ans');
     // FC de repos sous la plus basse publiée : le bout favorable.
     const best = restingHrForme([{ atMs: dayAt(1), bpm: 40 }], 'h', 1996, NOW)!;
-    expect(levelPlainText(standingPhrase(best.scale!))).toBe('Parmi les 1 % les meilleurs des hommes de 20 à 39 ans');
+    expect(levelPlainText(standingPhrase(best.scale!))).toBe('Parmi les 1 % les meilleurs des Américains de 20 à 39 ans');
     const worst = restingHrForme([{ atMs: dayAt(1), bpm: 120 }], 'h', 1996, NOW)!;
-    expect(levelPlainText(standingPhrase(worst.scale!))).toBe('Parmi les 1 % les moins bons des hommes de 20 à 39 ans');
+    expect(levelPlainText(standingPhrase(worst.scale!))).toBe('Parmi les 1 % les moins bons des Américains de 20 à 39 ans');
   });
 
   it('efforts : intensités, lignes du graphe et barème en clair, tirés des règles', () => {

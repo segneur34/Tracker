@@ -243,11 +243,9 @@ export const cyclingLevel = (sessions: readonly StatSession[], profile: LevelPro
   return { best, wkg, levelLabel: wkg === null ? null : powerLevel(profile.sex, wkg) };
 };
 
-const SEX_WORD: Record<AgeGradeSex, string> = { h: 'hommes', f: 'femmes' };
-
-/** Place d'une VO2max en clair : « mieux que 65 % des hommes de 20 à 29 ans ». */
-const vo2StandingText = (standing: Vo2maxStanding, sex: AgeGradeSex): LevelText => {
-  const who = plainChunk(` des ${SEX_WORD[sex]} de ${standing.band.fromAge} à ${standing.band.toAge} ans`);
+/** Place d'une VO2max en clair, la population étant celle de la table : « mieux que 65 % des Norvégiens de 20 à 29 ans ». */
+const vo2StandingText = (standing: Vo2maxStanding, sex: AgeGradeSex, table: Vo2maxTable): LevelText => {
+  const who = plainChunk(` des ${table.people[sex]} de ${standing.band.fromAge} à ${standing.band.toAge} ans`);
   if (standing.kind === 'below') return [strongChunk(`parmi les ${standing.percentile} % les plus basses`), who];
   if (standing.kind === 'above') return [strongChunk(`parmi les ${100 - standing.percentile} % les plus hautes`), who];
   return [strongChunk(`mieux que ${Math.round(standing.percentile)} %`), who];
@@ -264,6 +262,7 @@ const vo2Scale = (vo2: number, standing: Vo2maxStanding, sex: AgeGradeSex, table
   fromAge: standing.band.fromAge,
   toAge: standing.band.toAge,
   lowerIsBetter: false,
+  people: table.people[sex],
   table: table.name,
   reference: table.reference,
 });
@@ -304,7 +303,7 @@ export const formeForAge = (
       text: [
         strongChunk(`VO2max estimée ${formatDecimal(vo2.vo2, 0)}`),
         plainChunk(` ${vo2.text}${vo2.note ? ` ; ${vo2.note}` : ''}, `),
-        ...vo2StandingText(vo2.standing, profile.sex),
+        ...vo2StandingText(vo2.standing, profile.sex, table),
       ],
       scale: vo2Scale(vo2.vo2, vo2.standing, profile.sex, table),
       origin: `${sentence(vo2.text)}${vo2.note ? ` ; ${vo2.note}` : ''}`,
@@ -327,7 +326,7 @@ export const formeForAge = (
         plainChunk(' au seuil, '),
         strongChunk(`VO2max estimée ${formatDecimal(vo2Bike, 0)}`),
         plainChunk(' (approximatif), '),
-        ...vo2StandingText(standing, profile.sex),
+        ...vo2StandingText(standing, profile.sex, table),
       ],
       scale: vo2Scale(vo2Bike, standing, profile.sex, table),
       origin: `Sortie vélo du ${shortDate(session.startMs)}, ${formatDecimal(cycling.wkg, 1)} W/kg au seuil, VO2max estimée par l'équation de l'ACSM (approximatif)`,
