@@ -168,6 +168,21 @@ export const LEVEL_PART_LABEL: Record<LevelPartId, string> = {
 
 const PART_ORDER: readonly LevelPartId[] = ['efforts', 'regularite', 'forme'];
 
+/** Morceau d'une phrase de preuve ; `strong` : le chiffre à mettre en gras. */
+export interface LevelChunk {
+  text: string;
+  strong?: boolean;
+}
+
+/** Phrase de preuve en morceaux. */
+export type LevelText = LevelChunk[];
+
+/** La phrase recollée, en texte plat. */
+export const levelPlainText = (chunks: readonly LevelChunk[]): string => chunks.map((c) => c.text).join('');
+
+export const strongChunk = (text: string): LevelChunk => ({ text, strong: true });
+export const plainChunk = (text: string): LevelChunk => ({ text });
+
 /** Une source de la forme pour l'âge, en points de 0 à 100 (son rang parmi les gens de son âge et de son sexe). */
 export interface FormeSource {
   kind: 'course' | 'velo' | 'coeur';
@@ -177,7 +192,7 @@ export interface FormeSource {
   /** Session d'où elle vient, `null` pour un test hors session (FC de repos). */
   file: string | null;
   /** Preuve en clair : « 5 km en 20 min 00, VO2max estimée 50, mieux que 65 % des hommes de 20 à 29 ans ». */
-  text: string;
+  text: LevelText;
 }
 
 /** Session non comptée : test de FC de repos ou de nuit, déjà marqués par l'appelant (`excluded`) ou par leur calcul. */
@@ -227,7 +242,7 @@ export interface LevelPart {
   /** Poids effectif, remis à l'échelle sur les parts présentes ; 0 pour une part absente. */
   weight: number;
   /** Phrase de preuve, `null` pour une part absente. */
-  proof: string | null;
+  proof: LevelText | null;
   /** Ce qui donnerait une part absente, `null` pour une part présente. */
   missingHint: string | null;
 }
@@ -379,7 +394,12 @@ export const sportLevel = (
     const youth = ageYears !== null && ageYears < rules.youthAgeBelow ? rules.youthFactor : 1;
     const kept = Math.min(perWeek, rules.effortVigorousOnlyAboveMin * youth + vigorousPerWeek);
     const minutes = formatDecimal(perWeek, 0);
-    const proof = `${minutes} min d'effort par semaine${Math.round(vigorousPerWeek) > 0 ? `, dont ${formatDecimal(vigorousPerWeek, 0)} vigoureuses` : ''}, sur ${windowText(days, rules.weekDays)}`;
+    const proof: LevelText = [
+      strongChunk(`${minutes} min`),
+      plainChunk(" d'effort par semaine"),
+      ...(Math.round(vigorousPerWeek) > 0 ? [plainChunk(', dont '), strongChunk(`${formatDecimal(vigorousPerWeek, 0)} vigoureuses`)] : []),
+      plainChunk(`, sur ${windowText(days, rules.weekDays)}`),
+    ];
     efforts = { id: 'efforts', points: effortPoints(kept, rules.effortRefs, youth), proof, missingHint: null };
   }
 
@@ -399,7 +419,10 @@ export const sportLevel = (
     for (const [ago, min] of minutesByDay) if (min >= rules.activeDayMin) activeBySlice[Math.floor(ago / rules.weekDays)] += 1;
     const filled = activeBySlice.reduce((n, active) => n + Math.min(1, active / rules.activeDaysTarget), 0);
     const activeDays = activeBySlice.reduce((n, active) => n + active, 0) / slices;
-    const proof = `${shortDecimal(activeDays)} jour${activeDays >= 2 ? 's' : ''} actif${activeDays >= 2 ? 's' : ''} par semaine en moyenne, sur ${plural(slices, 'semaine')}`;
+    const proof: LevelText = [
+      strongChunk(`${shortDecimal(activeDays)} jour${activeDays >= 2 ? 's' : ''} actif${activeDays >= 2 ? 's' : ''}`),
+      plainChunk(` par semaine en moyenne, sur ${plural(slices, 'semaine')}`),
+    ];
     regularite = { id: 'regularite', points: (filled / slices) * FULL_POINTS, proof, missingHint: null };
   }
 
@@ -409,7 +432,7 @@ export const sportLevel = (
     : {
       id: 'forme',
       points: forme.reduce((n, f) => n + f.points, 0) / forme.length,
-      proof: forme.map((f) => f.text).join(' · '),
+      proof: forme.flatMap((f, k) => (k === 0 ? f.text : [plainChunk(' · '), ...f.text])),
       missingHint: null,
     };
 
@@ -462,16 +485,16 @@ export const restingHrForme = (
   const age = new Date(last.atMs).getFullYear() - birthYear;
   const standing = restingHrRank(sex, age, last.bpm, rules.restHrTableOffsetBpm);
   const who = `des ${SEX_WORD[sex]} ${bandText(standing.band)}`;
-  const place = standing.kind === 'below'
-    ? `parmi les ${shortDecimal(standing.percentile)} % les plus basses ${who}`
+  const place: LevelText = standing.kind === 'below'
+    ? [strongChunk(`parmi les ${shortDecimal(standing.percentile)} % les plus basses`), plainChunk(` ${who}`)]
     : standing.kind === 'above'
-      ? `parmi les ${shortDecimal(FULL_POINTS - standing.percentile)} % les plus hautes ${who}`
-      : `plus basse que celle de ${formatDecimal(FULL_POINTS - standing.percentile, 0)} % ${who}`;
+      ? [strongChunk(`parmi les ${shortDecimal(FULL_POINTS - standing.percentile)} % les plus hautes`), plainChunk(` ${who}`)]
+      : [strongChunk(`plus basse que celle de ${formatDecimal(FULL_POINTS - standing.percentile, 0)} %`), plainChunk(` ${who}`)];
   return {
     kind: 'coeur',
     points: FULL_POINTS - standing.percentile,
     atMs: last.atMs,
     file: null,
-    text: `FC de repos ${formatDecimal(last.bpm, 0)} le ${shortDate(last.atMs)}, ${place}`,
+    text: [strongChunk(`FC de repos ${formatDecimal(last.bpm, 0)}`), plainChunk(` le ${shortDate(last.atMs)}, `), ...place],
   };
 };

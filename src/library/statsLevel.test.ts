@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { statSession } from '../test/record.fixture';
-import { LEVEL_RULES } from './sportLevel';
+import { LEVEL_RULES, levelPlainText } from './sportLevel';
 import { hillyRun } from '../test/track.fixture';
 import { summarizeSession } from './summary';
 import { bestOf, cyclingLevel, formeForAge, levelProfileOf, runningLevel, vo2TestsOf, vo2maxEstimate } from './statsLevel';
@@ -69,7 +69,8 @@ describe('formeForAge : sources « course » et « vélo » de la note de niveau
     expect(rest).toEqual([]);
     expect(source).toMatchObject({ kind: 'course', atMs: run.startMs, file: run.file });
     expect(source.points).toBeCloseTo(65, 0);
-    expect(source.text).toMatch(/^VO2max estimée 50 d'après 5 km en 20 min 00 ramené au plat le .+ ; FC max et FC de repos à renseigner dans Réglages › Pratiquant pour la lire d'après la FC, mieux que 65 % des hommes de 20 à 29 ans$/);
+    expect(source.text.filter((c) => c.strong).map((c) => c.text)).toEqual(['VO2max estimée 50', 'mieux que 65 %']);
+    expect(levelPlainText(source.text)).toMatch(/^VO2max estimée 50 d'après 5 km en 20 min 00 ramené au plat le .+ ; FC max et FC de repos à renseigner dans Réglages › Pratiquant pour la lire d'après la FC, mieux que 65 % des hommes de 20 à 29 ans$/);
   });
 
   it('vélo, homme de 35 ans, 3,0 W/kg au seuil : VO2max 11 × 3 / 0,75 + 7 = 51, rang 83', () => {
@@ -78,7 +79,8 @@ describe('formeForAge : sources « course » et « vélo » de la note de niveau
     const [source] = formeForAge([ride], man35, NOW);
     expect(source.kind).toBe('velo');
     expect(source.points).toBeCloseTo(75 + ((51 - 46.5) / (57.9 - 46.5)) * 20, 6);
-    expect(source.text).toMatch(/3,0 W\/kg au seuil, VO2max estimée 51 \(approximatif\), mieux que 83 % des hommes de 30 à 39 ans$/);
+    expect(source.text.filter((c) => c.strong).map((c) => c.text)).toEqual(['3,0 W/kg', 'VO2max estimée 51', 'mieux que 83 %']);
+    expect(levelPlainText(source.text)).toMatch(/3,0 W\/kg au seuil, VO2max estimée 51 \(approximatif\), mieux que 83 % des hommes de 30 à 39 ans$/);
   });
 
   it("fenêtre de 365 jours ; marche et fractionné à vélo écartés ; sans poids, pas de vélo", () => {
@@ -136,7 +138,7 @@ describe('vo2maxEstimate : test, puis FC et vitesse, puis effort ramené au plat
     const hilly = statSession(daysAgo(5), { family: 'fractionne', vo2Test: { ...half, name: 'Cooper', distanceM: 2400, effortS: 720, hilly: true } });
     expect(vo2maxEstimate([hilly], runner, NOW, undefined, vo2TestsOf([hilly]))!.text)
       .toBe(`d'après le test Cooper du ${shortDate(hilly.startMs)}, 2400 m en 12 min (terrain vallonné, résultat moins sûr)`);
-    expect(formeForAge([run, test], runner, NOW, undefined, undefined, undefined, vo2TestsOf([run, test]))[0].text).toMatch(/^VO2max estimée 53 d'après le test demi-Cooper/);
+    expect(formeForAge([run, test], runner, NOW, undefined, undefined, undefined, vo2TestsOf([run, test]))[0].text.map((c) => c.text).join('')).toMatch(/^VO2max estimée 53 d'après le test demi-Cooper/);
   });
 
   it('FC et vitesse : la médiane des 3 meilleures sorties des 90 derniers jours, la séance du milieu', () => {

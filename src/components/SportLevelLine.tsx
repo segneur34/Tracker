@@ -36,7 +36,9 @@ function LevelPartBlock({ part }: { part: LevelPart }) {
         {present && <rect className="profile-level__bar-fill" width={`${Math.max(0, Math.min(100, part.points!))}%`} height="100%" rx="4" />}
       </svg>
       <span className="profile-level__weight">{present ? `compte pour ${percent(part.weight)}` : 'pas comptée'}</span>
-      <p className="profile-level__proof">{present ? part.proof : part.missingHint}</p>
+      <p className="profile-level__proof">{present && part.proof
+        ? part.proof.map((chunk, k) => (chunk.strong ? <strong key={k}>{chunk.text}</strong> : <span key={k}>{chunk.text}</span>))
+        : part.missingHint}</p>
     </div>
   );
 }

@@ -182,6 +182,11 @@
   overflow-wrap: anywhere;
 }
 
+.profile-level__proof strong {
+  font-weight: 700;
+  color: var(--ink);
+}
+
 .profile-level__part--absent .profile-level__proof {
   color: var(--muted);
 }

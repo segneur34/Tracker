@@ -16,7 +16,7 @@ import { AGE_GRADE_DISTANCES_M, type AgeGradeSex } from '../running/ageGradeTabl
 import { runnerAge, type RunnerProfile } from './athleteProfile';
 import { vdotFromRace } from '../running/vdot';
 import { vo2maxPercentile, type Vo2maxStanding } from '../running/vo2maxNorms';
-import { LEVEL_RULES, type FormeSource, type LevelRules } from './sportLevel';
+import { LEVEL_RULES, plainChunk, strongChunk, type FormeSource, type LevelRules, type LevelText } from './sportLevel';
 import type { StatSession } from './stats';
 import { VO2_RULES, aerobicEstimate, type FlatDistanceField, type FlatDurationField, type Vo2Rules } from './vo2Summary';
 
@@ -244,11 +244,11 @@ export const cyclingLevel = (sessions: readonly StatSession[], profile: LevelPro
 const SEX_WORD: Record<AgeGradeSex, string> = { h: 'hommes', f: 'femmes' };
 
 /** Place d'une VO2max en clair : « mieux que 65 % des hommes de 20 à 29 ans ». */
-const vo2StandingText = (standing: Vo2maxStanding, sex: AgeGradeSex): string => {
-  const who = `des ${SEX_WORD[sex]} de ${standing.band.fromAge} à ${standing.band.toAge} ans`;
-  if (standing.kind === 'below') return `parmi les ${standing.percentile} % les plus basses ${who}`;
-  if (standing.kind === 'above') return `parmi les ${100 - standing.percentile} % les plus hautes ${who}`;
-  return `mieux que ${Math.round(standing.percentile)} % ${who}`;
+const vo2StandingText = (standing: Vo2maxStanding, sex: AgeGradeSex): LevelText => {
+  const who = plainChunk(` des ${SEX_WORD[sex]} de ${standing.band.fromAge} à ${standing.band.toAge} ans`);
+  if (standing.kind === 'below') return [strongChunk(`parmi les ${standing.percentile} % les plus basses`), who];
+  if (standing.kind === 'above') return [strongChunk(`parmi les ${100 - standing.percentile} % les plus hautes`), who];
+  return [strongChunk(`mieux que ${Math.round(standing.percentile)} %`), who];
 };
 
 /**
@@ -279,7 +279,11 @@ export const formeForAge = (
       points: vo2.standing.percentile,
       atMs: vo2.session.startMs,
       file: vo2.session.file,
-      text: `VO2max estimée ${formatDecimal(vo2.vo2, 0)} ${vo2.text}${vo2.note ? ` ; ${vo2.note}` : ''}, ${vo2StandingText(vo2.standing, profile.sex)}`,
+      text: [
+        strongChunk(`VO2max estimée ${formatDecimal(vo2.vo2, 0)}`),
+        plainChunk(` ${vo2.text}${vo2.note ? ` ; ${vo2.note}` : ''}, `),
+        ...vo2StandingText(vo2.standing, profile.sex),
+      ],
     });
   }
 
@@ -293,7 +297,14 @@ export const formeForAge = (
       points: standing.percentile,
       atMs: session.startMs,
       file: session.file,
-      text: `Sortie vélo du ${shortDate(session.startMs)}, ${formatDecimal(cycling.wkg, 1)} W/kg au seuil, VO2max estimée ${formatDecimal(vo2Bike, 0)} (approximatif), ${vo2StandingText(standing, profile.sex)}`,
+      text: [
+        plainChunk(`Sortie vélo du ${shortDate(session.startMs)}, `),
+        strongChunk(`${formatDecimal(cycling.wkg, 1)} W/kg`),
+        plainChunk(' au seuil, '),
+        strongChunk(`VO2max estimée ${formatDecimal(vo2Bike, 0)}`),
+        plainChunk(' (approximatif), '),
+        ...vo2StandingText(standing, profile.sex),
+      ],
     });
   }
   return sources;

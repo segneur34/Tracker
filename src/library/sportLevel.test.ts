@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SportType } from '../core/types';
 import { statSession, surfStatSession } from '../test/record.fixture';
 import {
-  LEVEL_RULES, levelSessionOf, restingHrForme, sessionEffort, sportIntensityClass, sportLevel, windowDays,
+  LEVEL_RULES, levelPlainText, levelSessionOf, restingHrForme, sessionEffort, sportIntensityClass, sportLevel, windowDays,
   type FormeSource, type LevelSession,
 } from './sportLevel';
 
@@ -37,9 +37,13 @@ const FORME_COUREUR = 50 + ((49.8 - 45.4) / (52.6 - 45.4)) * 25;
 /** Vélo : 3,0 W/kg au seuil, VO2max 11 × 3 / 0,75 + 7 = 51, homme de 30 à 39 ans : 82,9. */
 const FORME_VELO = 75 + ((51 - 46.5) / (57.9 - 46.5)) * 20;
 
-const forme = (kind: FormeSource['kind'], points: number): FormeSource => ({ kind, points, atMs: dayAt(40), file: null, text: `${kind} ${points}` });
+const forme = (kind: FormeSource['kind'], points: number): FormeSource => ({ kind, points, atMs: dayAt(40), file: null, text: [{ text: `${kind} ${points}` }] });
 
 const part = (level: ReturnType<typeof sportLevel>, id: 'efforts' | 'regularite' | 'forme') => level.parts.find((p) => p.id === id)!;
+/** Phrase de preuve recollée en texte plat. */
+const proofOf = (level: ReturnType<typeof sportLevel>, id: 'efforts' | 'regularite' | 'forme') => levelPlainText(part(level, id).proof!);
+/** Morceaux en gras de la preuve. */
+const strongOf = (level: ReturnType<typeof sportLevel>, id: 'efforts' | 'regularite' | 'forme') => part(level, id).proof!.filter((c) => c.strong).map((c) => c.text);
 
 /** Coureur du profil 1 : 3 courses de 45 min par semaine à 12 km/h pendant 6 mois, arrêté depuis `stop` jours. */
 const coureur = (stop: number) => weekly([1, 3, 5], stop + 1, stop + 180, stop).map((d) => session(d, 45, 'running', 12));
@@ -49,9 +53,11 @@ describe('note de niveau : les six sportifs de l\'étude (§6, poids J1)', () =>
     const level = sportLevel(coureur(0), 28, [forme('course', FORME_COUREUR)], NOW);
     // 18 courses dans les 42 jours, 45 min vigoureuses (× 2) : 270 min par semaine, entre 150 (50) et 300 (75).
     expect(part(level, 'efforts').points).toBeCloseTo(70, 6);
-    expect(part(level, 'efforts').proof).toBe('270 min d\'effort par semaine, dont 270 vigoureuses, sur 6 semaines');
+    expect(proofOf(level, 'efforts')).toBe('270 min d\'effort par semaine, dont 270 vigoureuses, sur 6 semaines');
+    expect(strongOf(level, 'efforts')).toEqual(['270 min', '270 vigoureuses']);
+    expect(strongOf(level, 'regularite')).toEqual(['3 jours actifs']);
     expect(part(level, 'regularite').points).toBeCloseTo(100, 6);
-    expect(part(level, 'regularite').proof).toBe('3 jours actifs par semaine en moyenne, sur 12 semaines');
+    expect(proofOf(level, 'regularite')).toBe('3 jours actifs par semaine en moyenne, sur 12 semaines');
     expect(part(level, 'forme').points).toBeCloseTo(65.28, 2);
     expect(level.note).toBe(78);
     expect(level.palier?.label).toBe('Très sportif');
@@ -81,9 +87,9 @@ describe('note de niveau : les six sportifs de l\'étude (§6, poids J1)', () =>
     const level = sportLevel(sessions, 62, [], NOW);
     // 420 min modérées par semaine, aucune vigoureuse : Ec = min(420, 300 + 0) = 300, 75 points.
     expect(part(level, 'efforts').points).toBeCloseTo(75, 6);
-    expect(part(level, 'efforts').proof).toBe('420 min d\'effort par semaine, sur 6 semaines');
+    expect(proofOf(level, 'efforts')).toBe('420 min d\'effort par semaine, sur 6 semaines');
     expect(part(level, 'regularite').points).toBeCloseTo(100, 6);
-    expect(part(level, 'regularite').proof).toBe('7 jours actifs par semaine en moyenne, sur 12 semaines');
+    expect(proofOf(level, 'regularite')).toBe('7 jours actifs par semaine en moyenne, sur 12 semaines');
     expect(level.uncapped).toBe(84);
     expect(level.note).toBe(74);
     expect(level.capped).toBe(true);
@@ -106,7 +112,7 @@ describe('note de niveau : les six sportifs de l\'étude (§6, poids J1)', () =>
     const level = sportLevel(sessions, 30, [], NOW);
     // Fenêtre des efforts ramenée aux 21 jours depuis la première session : 270 min modérées en 3 semaines, 90 par semaine.
     expect(part(level, 'efforts').points).toBeCloseTo(30, 6);
-    expect(part(level, 'efforts').proof).toBe('90 min d\'effort par semaine, sur 3 semaines');
+    expect(proofOf(level, 'efforts')).toBe('90 min d\'effort par semaine, sur 3 semaines');
     // Régularité au moins sur 6 semaines : 3 tranches pleines, 3 vides.
     expect(part(level, 'regularite').points).toBeCloseTo(50, 6);
     expect(level.note).toBe(38);
@@ -188,7 +194,7 @@ describe('note de niveau : parts absentes, plafond, âge', () => {
   it('wing avec un test de FC de repos à 58 bpm : forme 82, note 64', () => {
     const heart = restingHrForme([{ atMs: dayAt(10), bpm: 58 }], 'h', 1981, NOW)!;
     expect(heart.points).toBeCloseTo(82.5, 6);
-    expect(heart.text).toMatch(/^FC de repos 58 le .+, plus basse que celle de 83 % des hommes de 40 à 59 ans$/);
+    expect(levelPlainText(heart.text)).toMatch(/^FC de repos 58 le .+, plus basse que celle de 83 % des hommes de 40 à 59 ans$/);
     expect(sportLevel(wing, 45, [heart], NOW).note).toBe(64);
   });
 
@@ -277,9 +283,9 @@ describe('note de niveau : fenêtres', () => {
     const level = sportLevel([session(3, 60, 'running', 5)], 30, [], NOW);
     // 60 min sur 14 jours : 30 par semaine, 10 points ; une tranche sur 6 à 1 jour actif sur 3.
     expect(part(level, 'efforts').points).toBeCloseTo(10, 6);
-    expect(part(level, 'efforts').proof).toBe('30 min d\'effort par semaine, sur 2 semaines');
+    expect(proofOf(level, 'efforts')).toBe('30 min d\'effort par semaine, sur 2 semaines');
     expect(part(level, 'regularite').points).toBeCloseTo((1 / 3 / 6) * 100, 6);
-    expect(part(level, 'regularite').proof).toBe('0,2 jour actif par semaine en moyenne, sur 6 semaines');
+    expect(proofOf(level, 'regularite')).toBe('0,2 jour actif par semaine en moyenne, sur 6 semaines');
   });
 
   it('jour actif dès 20 min équivalentes, plusieurs sessions du même jour additionnées', () => {
@@ -313,11 +319,11 @@ describe('source « cœur » de la forme : dernier test de FC de repos des 180 j
   it('sous la plus petite valeur publiée : 99 points, dit « parmi les 1 % les plus basses »', () => {
     const source = restingHrForme([{ atMs: dayAt(1), bpm: 40 }], 'h', 1996, NOW)!;
     expect(source.points).toBe(99);
-    expect(source.text).toMatch(/parmi les 1 % les plus basses des hommes de 20 à 39 ans$/);
+    expect(levelPlainText(source.text)).toMatch(/parmi les 1 % les plus basses des hommes de 20 à 39 ans$/);
     // 80 ans et plus, premier percentile non publié : la plus basse publiée est le 2,5e.
     const old = restingHrForme([{ atMs: dayAt(1), bpm: 40 }], 'f', 1940, NOW)!;
     expect(old.points).toBe(97.5);
-    expect(old.text).toMatch(/parmi les 2,5 % les plus basses des femmes de 80 ans et plus$/);
+    expect(levelPlainText(old.text)).toMatch(/parmi les 2,5 % les plus basses des femmes de 80 ans et plus$/);
   });
 
   it('l\'écart de la table est ajouté à la mesure (0 par défaut)', () => {
