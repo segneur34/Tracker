@@ -216,15 +216,15 @@
   list-style: none;
 }
 
+/* Le bip à gauche, son explication toujours à sa droite, sans retour à la ligne entre les deux. */
 .fit-beeps li {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  column-gap: var(--space-2);
   align-items: baseline;
 }
 
 .fit-beeps__sound {
-  min-width: 11rem;
   font-weight: 700;
 }
 
@@ -237,10 +237,6 @@
 
 .train-page--test .fit-steps {
   gap: var(--space-1);
-}
-
-.train-page--test .fit-beeps__sound {
-  min-width: 8rem;
 }
 
 .train-page--test .rest-belt {

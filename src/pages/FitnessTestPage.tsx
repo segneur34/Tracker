@@ -2,10 +2,11 @@ import { roundTo } from '../core/basics';
 import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import FitnessTestPlanChart from '../components/FitnessTestPlanChart';
-import { HelpText, HelpToggle, SafetyNote } from '../components/Help';
+import { HelpText, SafetyNote } from '../components/Help';
+import FoldCard from '../components/ui/FoldCard';
+import { useOpenSections } from '../hooks/useOpenSections';
 import { zonesOriginText } from '../components/heartRateOrigin';
 import Button from '../components/ui/Button';
-import Card from '../components/ui/Card';
 import PageHeader from '../components/ui/PageHeader';
 import { IconPlay } from '../components/icons';
 import { FAMILY_ACCENT, activitiesOfFamily } from '../core/activities';
@@ -22,6 +23,9 @@ import { WORKOUT_LISTS, recordPath } from '../recording/workoutLists';
 import './TrainingPages.css';
 
 const PROTOCOL = FITNESS_TESTS['fc-max'];
+/** Cartes repliables de chaque page, toutes ouvertes par défaut (état gardé sur l'appareil). */
+const FC_MAX_SECTIONS = { deroule: true, bips: true, image: true, reglages: true };
+const VO2MAX_SECTIONS = { deroule: true, bips: true, reglages: true };
 /** Rampe d'exemple du graphique, dite telle dans sa légende. */
 const EXAMPLE_V0_MS = kmhToMs(8);
 const EXAMPLE_STEPS = 10;
@@ -128,6 +132,7 @@ const LaunchRow = ({ disabled, onLaunch }: { disabled: boolean; onLaunch: () => 
 function Vo2maxTestPage() {
   const protocol = FITNESS_TESTS.vo2max;
   const { profile, activity, params, launch } = useTestPage('vo2max');
+  const { open, toggle } = useOpenSections('tests.vo2max', VO2MAX_SECTIONS);
   const effortS = params.effortS ?? protocol.effortChoicesS[0];
   const effortMin = Math.round(effortS / 60);
   const { from, to } = protocol.warmupZones;
@@ -142,7 +147,7 @@ function Vo2maxTestPage() {
 
       <div className="ui-alert ui-alert--warning">Piste ou route plate, sans arrêt. Ceinture cardio facultative.</div>
 
-      <Card heading={<>Déroulé<HelpToggle helpKey="test:deroule" label="Déroulé" size="s" /></>}>
+      <FoldCard title="Déroulé" open={open.deroule} onToggle={() => toggle('deroule')} helpKey="test:deroule">
         <HelpText helpKey="test:deroule" note>
           Avec la ceinture, l'échauffement est guidé par les bips sur la FC (zones {from} à {to} du cardio, plafond {params.warmupCeilingBpm} bpm)
           et la FC de l'effort est mesurée. « Partir maintenant » avance le départ de l'effort ; une pause arrête son chrono ; un effort
@@ -156,9 +161,9 @@ function Vo2maxTestPage() {
           <li><strong>Effort, {choices}</strong> : la plus grande distance, à allure régulière.</li>
           <li><strong>Fin</strong> : marchez, puis arrêtez l'enregistrement.</li>
         </ol>
-      </Card>
+      </FoldCard>
 
-      <Card heading="Les bips">
+      <FoldCard title="Les bips" open={open.bips} onToggle={() => toggle('bips')}>
         <ul className="fit-beeps">
           <li><span className="fit-beeps__sound">1 court</span>début de l'échauffement</li>
           <li><span className="fit-beeps__sound">1, 2 ou 3 courts</span>échauffement, avec la ceinture : bien, trop vite, accélère</li>
@@ -166,9 +171,9 @@ function Vo2maxTestPage() {
           <li><span className="fit-beeps__sound">1 court</span>chaque minute d'effort</li>
           <li><span className="fit-beeps__sound">court, long, long double</span>fin de l'effort, fin du test</li>
         </ul>
-      </Card>
+      </FoldCard>
 
-      <Card heading={<>Réglages<HelpToggle helpKey="test:reglages" label="Réglages" size="s" /></>}>
+      <FoldCard title="Réglages" open={open.reglages} onToggle={() => toggle('reglages')} helpKey="test:reglages">
         <HelpText helpKey="test:reglages" note>
           Effort de {effortMin} min, choisi aussi sur la carte du test dans Enregistrer. Échauffement en zones {from} à {to}, sans passer le
           plafond : {params.warmupLowBpm} à {params.warmupHighBpm} bpm. <ZonesSource params={params} runner={profile} />
@@ -183,7 +188,7 @@ function Vo2maxTestPage() {
           </label>
           <WarmupSettings testId="vo2max" params={params} />
         </div>
-      </Card>
+      </FoldCard>
 
       <HealthWarning />
       <LaunchRow disabled={!activity} onLaunch={launch} />
@@ -199,6 +204,7 @@ function Vo2maxTestPage() {
  */
 function FcMaxTestPage() {
   const { profile, activity, params, launch } = useTestPage('fc-max');
+  const { open, toggle } = useOpenSections('tests.fc-max', FC_MAX_SECTIONS);
   const warmupMin = Math.round(params.warmupS / 60);
   const { from, to } = PROTOCOL.warmupZones;
 
@@ -211,7 +217,7 @@ function FcMaxTestPage() {
 
       <div className="ui-alert ui-alert--warning">Ceinture cardio connectée avant de commencer : sans elle, pas de FC max.</div>
 
-      <Card heading={<>Déroulé<HelpToggle helpKey="test:deroule" label="Déroulé" size="s" /></>}>
+      <FoldCard title="Déroulé" open={open.deroule} onToggle={() => toggle('deroule')} helpKey="test:deroule">
         <HelpText helpKey="test:deroule" note>
           Échauffement en zones {from} à {to} du cardio (plafond {params.warmupCeilingBpm} bpm), en trottinant ou en marchant vite.
           La rampe part à la vitesse moyenne de la dernière minute d'échauffement, arrondie au {kmh(PROTOCOL.startRoundMs)} km/h, puis la
@@ -225,9 +231,9 @@ function FcMaxTestPage() {
           <li><strong>Fin</strong> : quand la vitesse s'effondre, ou « Finir la rampe ».</li>
           <li><strong>Récupération, {Math.round(PROTOCOL.recoveryS / 60)} min</strong>, en marchant.</li>
         </ol>
-      </Card>
+      </FoldCard>
 
-      <Card heading={<>Les bips<HelpToggle helpKey="test:bips" label="Les bips" size="s" /></>}>
+      <FoldCard title="Les bips" open={open.bips} onToggle={() => toggle('bips')} helpKey="test:bips">
         <HelpText helpKey="test:bips" note>
           Un bip court au départ. Les corrections viennent au plus toutes les 10 s, et toutes les 30 s quand la même revient trois fois de suite ; « bien » au plus toutes les 30 s ; rien dans les 10 s qui suivent un palier.
           Pendant l'échauffement, les bips suivent la FC ; comme elle suit l'allure avec retard, ils ne demandent pas de ralentir
@@ -244,13 +250,13 @@ function FcMaxTestPage() {
           <li><span className="fit-beeps__sound">court, long, long double</span>fin de la rampe</li>
           <li><span className="fit-beeps__sound">1 long</span>fin du test, après la récupération</li>
         </ul>
-      </Card>
+      </FoldCard>
 
-      <Card heading="En image">
+      <FoldCard title="En image" open={open.image} onToggle={() => toggle('image')}>
         <FitnessTestPlanChart params={params} v0Ms={EXAMPLE_V0_MS} steps={EXAMPLE_STEPS} />
-      </Card>
+      </FoldCard>
 
-      <Card heading={<>Réglages<HelpToggle helpKey="test:reglages" label="Réglages" size="s" /></>}>
+      <FoldCard title="Réglages" open={open.reglages} onToggle={() => toggle('reglages')} helpKey="test:reglages">
         <HelpText helpKey="test:reglages" note>
           Échauffement en zones {from} à {to}, sans passer le plafond : {params.warmupLowBpm} à {params.warmupHighBpm} bpm.
           {' '}<ZonesSource params={params} runner={profile} />
@@ -258,7 +264,7 @@ function FcMaxTestPage() {
         <div className="fit-settings">
           <WarmupSettings testId="fc-max" params={params} />
         </div>
-      </Card>
+      </FoldCard>
 
       <HealthWarning />
       <LaunchRow disabled={!activity} onLaunch={launch} />

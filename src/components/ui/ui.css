@@ -172,12 +172,49 @@
 }
 
 .ui-card__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   margin: 0 0 var(--space-3);
   font-family: var(--font-title);
   font-size: var(--text-l);
   font-weight: var(--title-weight);
   letter-spacing: var(--title-spacing);
   text-transform: uppercase;
+}
+
+/* Le « ? » de 32 px n'agrandit pas la ligne du titre. */
+.ui-card__title .ui-help--s {
+  margin-block: -6px;
+}
+
+/* Carte repliable (`FoldCard`) : le titre est un bouton, replié il ne laisse pas de vide dessous. */
+.ui-card__title--closed {
+  margin-bottom: 0;
+}
+
+.ui-card__fold {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ui-card__chevron {
+  flex: 0 0 auto;
+  transition: transform 0.15s;
+}
+
+.ui-card__chevron--open {
+  transform: rotate(90deg);
 }
 
 /* Intertitre dans un panneau ou une carte (« Tops distance », « Conditions ») : le style des titres, en plus petit. */

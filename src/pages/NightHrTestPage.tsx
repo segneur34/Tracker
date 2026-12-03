@@ -1,9 +1,10 @@
 import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { HelpText, HelpToggle } from '../components/Help';
+import { HelpText } from '../components/Help';
 import NightHrChart, { type NightPoint } from '../components/NightHrChart';
 import Button from '../components/ui/Button';
-import Card from '../components/ui/Card';
+import FoldCard from '../components/ui/FoldCard';
+import { useOpenSections } from '../hooks/useOpenSections';
 import PageHeader from '../components/ui/PageHeader';
 import { IconPlay } from '../components/icons';
 import { baseActivity } from '../core/activities';
@@ -16,6 +17,8 @@ import { WORKOUT_LISTS, recordPath } from '../recording/workoutLists';
 import './TrainingPages.css';
 
 const PROTOCOL = NIGHT_HR_TEST;
+/** Cartes repliables, toutes ouvertes par défaut (état gardé sur l'appareil). */
+const SECTIONS = { miseEnPlace: true, mesures: true, nuits: true };
 /** Calcul des nuits : leur session prend son activité de base (`baseActivity`), jamais une activité de la liste. */
 const NIGHT_SPORT = 'night-hr' as const;
 /** Nuits montrées dans la courbe, et dans la liste sous elle. */
@@ -52,6 +55,7 @@ const storedNights = (sessions: readonly LibrarySession[]): StoredNight[] =>
  */
 function NightHrTestPage() {
   const navigate = useNavigate();
+  const { open, toggle } = useOpenSections('tests.fc-nuit', SECTIONS);
   const openSession = useOpenSession();
   const { sessions } = useLibraryFields('sessions');
   const nights = useMemo(() => storedNights(sessions), [sessions]);
@@ -66,7 +70,7 @@ function NightHrTestPage() {
 
       <div className="ui-alert ui-alert--warning">Ceinture cardio connectée avant de vous coucher : sans elle, rien n'est mesuré.</div>
 
-      <Card heading={<>Mise en place<HelpToggle helpKey="nuit:mise-en-place" label="Mise en place" size="s" /></>}>
+      <FoldCard title="Mise en place" open={open.miseEnPlace} onToggle={() => toggle('miseEnPlace')} helpKey="nuit:mise-en-place">
         <HelpText helpKey="nuit:mise-en-place" note>
           Humidifiez les plots de la ceinture, serrez-la sans gêner, posez le téléphone en charge à moins de 3 mètres, Bluetooth allumé.
           La nuit est silencieuse : ni son ni vibration. Au réveil, « Arrêter » (bouton tenu) range la session ; son analyse montre l'onglet « test ».
@@ -78,9 +82,9 @@ function NightHrTestPage() {
           <li><strong>« Lancer »</strong>, puis le bouton rond au coucher.</li>
           <li><strong>Au réveil</strong> : « Arrêter » (bouton tenu).</li>
         </ol>
-      </Card>
+      </FoldCard>
 
-      <Card heading={<>Ce qui est mesuré<HelpToggle helpKey="nuit:mesures" label="Ce qui est mesuré" size="s" /></>}>
+      <FoldCard title="Ce qui est mesuré" open={open.mesures} onToggle={() => toggle('mesures')} helpKey="nuit:mesures">
         <HelpText helpKey="nuit:mesures" note>
           La FC la plus basse est la moyenne la plus basse sur {lowMin} minutes de suite, avec son heure, sa place dans la nuit et son écart à votre
           FC repos, si elle est saisie dans Pratiquant. Les sursauts, moments où le cœur accélère nettement, sont rangés par leur durée en réveils,
@@ -95,7 +99,7 @@ function NightHrTestPage() {
           <li><strong>Nuit calme</strong> et <strong>régularité</strong>, stabilisation.</li>
           <li><strong>Courbe</strong> de la nuit, tableau heure par heure, qualité de la mesure.</li>
         </ul>
-      </Card>
+      </FoldCard>
 
       <div className="train-actions">
         <Button variant="primary" onClick={launch}>
@@ -105,7 +109,7 @@ function NightHrTestPage() {
         <span className="ui-hint">Ouvre Enregistrer, prêt ; le bouton rond démarre.</span>
       </div>
 
-      <Card heading={<>Vos nuits<HelpToggle helpKey="nuit:historique" label="Vos nuits" size="s" /></>}>
+      <FoldCard title="Vos nuits" open={open.nuits} onToggle={() => toggle('nuits')} helpKey="nuit:historique">
         <HelpText helpKey="nuit:historique" note>
           Une nuit seule ne dit presque rien. Une FC de nuit plus haute de quelques battements sur plusieurs nuits va souvent avec fatigue,
           chaleur, alcool ou un repas tardif. En cas de doute, parlez-en à un médecin. Lues dans les sessions de la mémoire.
@@ -133,7 +137,7 @@ function NightHrTestPage() {
             </ul>
           </>
         )}
-      </Card>
+      </FoldCard>
     </div>
   );
 }

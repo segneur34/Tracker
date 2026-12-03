@@ -1,7 +1,9 @@
 import { dayMonthTime } from '../core/calendar';
 import { useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { HelpText, HelpToggle } from '../components/Help';
+import { HelpText } from '../components/Help';
+import FoldCard from '../components/ui/FoldCard';
+import { useOpenSections } from '../hooks/useOpenSections';
 import RestingHrChart from '../components/RestingHrChart';
 import { BluetoothSettingsButton } from '../components/BeltStatus';
 import Button from '../components/ui/Button';
@@ -21,6 +23,8 @@ import { WORKOUT_LISTS } from '../recording/workoutLists';
 import './TrainingPages.css';
 
 const PROTOCOL = RESTING_HR_TEST;
+/** Cartes repliables, toutes ouvertes par défaut (état gardé sur l'appareil). */
+const SECTIONS = { deroule: true, mesure: true, resultat: true, tests: true };
 /** Plage de la FC repos de Pratiquant (`useRunnerProfile`), pour proposer de la retenir. */
 const RETAINABLE_BPM = [25, 120] as const;
 
@@ -67,6 +71,7 @@ function StoredResultRow({ result, onRemove }: { result: StoredRestingResult; on
  */
 function RestingHrTestPage() {
   const { search } = useLocation();
+  const { open, toggle } = useOpenSections('tests.fc-repos', SECTIONS);
   const { results, add, remove } = useRestingHrResults();
   const { profile, retainHr } = useRunnerProfile();
   const { run, belt, beltChosen, native, error, start, cancel } = useRestingHrTest(
@@ -104,7 +109,7 @@ function RestingHrTestPage() {
 
       {phase === null && (
         <>
-          <Card heading={<>Déroulé<HelpToggle helpKey="repos:deroule" label="Déroulé" size="s" /></>}>
+          <FoldCard title="Déroulé" open={open.deroule} onToggle={() => toggle('deroule')} helpKey="repos:deroule">
             <HelpText helpKey="repos:deroule" note>
               Allongé ou assis, au calme depuis quelques minutes (le matin au réveil est idéal), la ceinture posée et connectée.
               Respirez calmement. Le téléphone reste allumé pendant le test ; aucun GPS ni enregistrement, rien ne peut le couper.
@@ -117,8 +122,8 @@ function RestingHrTestPage() {
               <li><strong>{PROTOCOL.durationS / 60} min</strong> sans bouger ni parler. Un bip long à la fin.</li>
               <li><strong>Résultat</strong> : la FC la plus basse, avec la courbe.</li>
             </ol>
-          </Card>
-          <Card heading="Mesure">
+          </FoldCard>
+          <FoldCard title="Mesure" open={open.mesure} onToggle={() => toggle('mesure')}>
             {native ? (
               <p className="rest-belt">
                 Ceinture : {beltChosen ? <>{beltChosen.name}, {BELT_STATE_LABEL[belt.state]}</> : 'aucune'}
@@ -143,7 +148,7 @@ function RestingHrTestPage() {
               )}
               {native && !beltReady && <span className="ui-hint">« Démarrer » attend la FC de la ceinture.</span>}
             </div>
-          </Card>
+          </FoldCard>
         </>
       )}
 
@@ -168,7 +173,8 @@ function RestingHrTestPage() {
       )}
 
       {phase === 'fini' && run && result && (
-        <Card heading={<>Résultat{result.fromS !== null && result.toS !== null && <HelpToggle helpKey="repos:resultat" label="Résultat" size="s" />}</>}>
+        <FoldCard title="Résultat" open={open.resultat} onToggle={() => toggle('resultat')}
+          helpKey={result.fromS !== null && result.toS !== null ? 'repos:resultat' : undefined}>
           {result.fromS !== null && result.toS !== null && (
             <HelpText helpKey="repos:resultat" note>
               Moyenne de {PROTOCOL.windowS} s la plus basse, de {formatMinSec(result.fromS)} à {formatMinSec(result.toS)}.
@@ -201,16 +207,16 @@ function RestingHrTestPage() {
             <Button onClick={cancel}>Refaire</Button>
           </div>
           {canRetain && !retained && profile.hrRest !== null && <p className="ui-hint">Votre FC repos actuelle : {profile.hrRest} bpm (Pratiquant, dans <Link to="/parametres">Réglages</Link>).</p>}
-        </Card>
+        </FoldCard>
       )}
 
       {results.length > 0 && phase === null && (
-        <Card heading={<>Vos tests<HelpToggle helpKey="repos:historique" label="Vos tests" size="s" /></>}>
+        <FoldCard title="Vos tests" open={open.tests} onToggle={() => toggle('tests')} helpKey="repos:historique">
           <HelpText helpKey="repos:historique" note>Gardés sur cet appareil (les 60 derniers).</HelpText>
           <ul className="train-list rest-history">
             {results.map((r) => <StoredResultRow key={r.startedAtMs} result={r} onRemove={() => remove(r.startedAtMs)} />)}
           </ul>
-        </Card>
+        </FoldCard>
       )}
     </div>
   );
