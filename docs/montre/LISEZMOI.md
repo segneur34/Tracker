@@ -47,15 +47,17 @@ Sources (hors dépôt, lecture seule, ne jamais y écrire depuis Tracker) : `D:\
 ## Questions encore ouvertes
 
 1. **La liste des activités sur la montre** (question 3 reformulée) : dans Tracker, l'utilisateur crée ses propres activités (« Wing », « Trail »…). La montre doit connaître cette liste pour l'afficher dans son menu. Défaut : tant que le lien n'existe pas, la montre montre une liste fixe (les activités de départ de Tracker) ; dès que le lien marche, le téléphone lui envoie la liste de l'utilisateur, et la montre montre exactement ses activités.
-2. **Une sortie enregistrée à la fois par le téléphone et par la montre** : défaut, une seule session dans Tracker, celle du téléphone, qui reçoit de la montre ce qui lui manque (FC, et la trace et la vitesse de la montre affichables à côté pour comparer) ; jamais comptée deux fois dans les statistiques. Autre choix : deux sessions séparées.
-3. **Le travail non commité de Gtracker** (`montre/`, depuis le 27/11 : l'heure de la montre sur l'écran « Général », demandée le 27/11, dans le simulateur seulement) : défaut, il part avec le déménagement et se vérifie dans Tracker.
+Répondu le 04/12 :
+
+- **Une sortie enregistrée à la fois par le téléphone et par la montre** : une seule session dans Tracker (« oui évidemment »), celle du téléphone, qui reçoit de la montre ce qui lui manque (FC), jamais comptée deux fois ; **et la comparaison des deux enregistrements est voulue** (trace, vitesse), utile surtout sur le PC (« sur PC la mémoire est moins un problème et plus simple de travailler dessus ») : la comparaison se pense d'abord pour l'ordinateur, le téléphone ne montrant au plus qu'un résumé.
+- **Le travail non commité de Gtracker** (`montre/`, depuis le 27/11 : l'heure de la montre sur l'écran « Général », dans le simulateur seulement) : il part avec le déménagement et se vérifie dans Tracker.
 
 ## Feuille de route proposée (le plus petit pas utile d'abord)
 
 Chaque étape est un lot ; aucune ne dépend de la suivante.
 
 1. **Lire entièrement le FIT de la montre dans Tracker** (TypeScript pur, tests synthétiques) : champs développeur (activité, vent, vagues) vers la fiche, sous-sport, message 160 (vitesse sans position) ; correspondance code de la montre → activité ; sport natif de Garmin (course, vélo…) bien rangé. C'est l'élément 247. Utile tout de suite, par le câble ou « Ouvrir avec », pour notre application comme pour les profils natifs.
-2. **Une sortie enregistrée par les deux** : le fichier de la montre se rattache à la session du téléphone qui la chevauche (FC complétée, trace et vitesse de la montre à côté), selon la réponse à la question ouverte 2 ; élargit l'élément 538 de Gtracker.
+2. **Une sortie enregistrée par les deux** : le fichier de la montre se rattache à la session du téléphone qui la chevauche, une seule session, FC complétée ; la trace de la montre est gardée à côté pour la comparaison (trace, vitesse, écarts), pensée d'abord pour l'ordinateur ; élargit l'élément 538 de Gtracker. À trancher en le codant : où se range la trace de la montre (un second GPX joint à la fiche, sans entrer dans les totaux).
 3. **Programme Windows : import automatique de la montre branchée** (MTP, sans lettre de lecteur) : tout nouveau fichier de `GARMIN\Activity`, notre application comme profils natifs, rangé sans geste. Déjà prouvé à la main par `montre-mtp.ps1`.
 4. **Déménager le dossier `montre/` de Gtracker dans Tracker** (élément 254) : outil, polices, logos, essais, nouvel identifiant d'application, noms `GTRACKER_*` renommés, les deux familles d'écran de deux couleurs et les produits abandonnés retirés. Aucun changement à l'écran de l'Instinct 3 AMOLED : mêmes captures au pixel.
 5. **Réorganiser en familles sans rien ajouter** : menu des familles, table des activités à deux niveaux, code rangé `source/commun`, `source/voile`, `source/surf` ; la voile et le surf identiques au pixel. Voir APPLICATION.md.
