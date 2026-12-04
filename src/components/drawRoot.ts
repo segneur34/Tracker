@@ -625,8 +625,25 @@ const drawStem = (ctx: CanvasRenderingContext2D, at: (t: number) => { x: number;
 };
 
 /**
+ * Deux ronds dans l'eau autour de la tige, à la surface, en deux moitiés : celle de derrière (`back`, le haut de
+ * l'ellipse) se peint avant la tige, celle de devant après, pour que la tige passe au milieu (demande du 04/12).
+ */
+const drawRipples = (ctx: CanvasRenderingContext2D, x: number, y: number, k: number, colors: RootColors, back: boolean) => {
+  const from = back ? 1.15 : 0.15;
+  ctx.globalAlpha = 0.75;
+  ctx.lineWidth = 1;
+  for (const [rx, ry, toward] of [[7, 2.2, 0], [12, 3.4, 0.25]]) {
+    ctx.strokeStyle = mix(colors.ripple, colors.water, toward);
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx * k, ry * k, 0, from * Math.PI, (from + 0.7) * Math.PI);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+};
+
+/**
  * Pied de la tige dans l'eau peinte : un voile d'eau de plus en plus marqué vers le bas (elle sort de l'eau sans
- * coupure nette), puis deux ronds autour d'elle, à la surface. (`x`, `y`) : la tige à la surface de l'eau.
+ * coupure nette), puis la moitié de devant des ronds (`drawRipples`). (`x`, `y`) : la tige à la surface de l'eau.
  */
 const drawWater = (ctx: CanvasRenderingContext2D, x: number, y: number, k: number, colors: RootColors) => {
   const rng = seededRandom(77);
@@ -647,17 +664,8 @@ const drawWater = (ctx: CanvasRenderingContext2D, x: number, y: number, k: numbe
     ctx.quadraticCurveTo(sx, sy + 0.6, sx + len / 2, sy);
     ctx.stroke();
   }
-  ctx.globalAlpha = 0.75;
-  ctx.lineWidth = 1;
-  for (const [rx, ry, toward] of [[7, 2.2, 0], [12, 3.4, 0.25]]) {
-    ctx.strokeStyle = mix(colors.ripple, colors.water, toward);
-    for (const from of [0.15, 1.15]) {
-      ctx.beginPath();
-      ctx.ellipse(x, y, rx * k, ry * k, 0, from * Math.PI, (from + 0.7) * Math.PI);
-      ctx.stroke();
-    }
-  }
   ctx.globalAlpha = 1;
+  drawRipples(ctx, x, y, k, colors, false);
 };
 
 /**
@@ -731,10 +739,12 @@ const drawSprout = (ctx: CanvasRenderingContext2D, model: RootModel, frame: Root
   // La tige prolonge la racine : même vert, même liseré, du départ de la racine jusqu'au haut, effilée.
   // Jamais plus courte que l'eau n'est profonde : même la première pousse sort de la surface.
   const { top, at } = stemCurve(seed, Math.max(stemHeight(grown, k), (WATER_ABOVE_SEED + 6) * k), k);
-  drawStem(ctx, at, style.thickness * 1.9 * rootMaturity(frame.level, frame.growthSteps), colors);
-  // Elle sort de l'eau : le voile et les ronds sont posés sur elle là où elle passe la surface.
+  // Elle sort de l'eau : la moitié de derrière des ronds sous elle, le voile et la moitié de devant sur elle, là où
+  // elle passe la surface.
   let surface = at(0);
   for (let i = 1; i <= 16 && surface.y > water; i++) surface = at(i / 16);
+  drawRipples(ctx, surface.x, water, k, colors, true);
+  drawStem(ctx, at, style.thickness * 1.9 * rootMaturity(frame.level, frame.growthSteps), colors);
   drawWater(ctx, surface.x, water, k, colors);
   fallenLeaves();
 
