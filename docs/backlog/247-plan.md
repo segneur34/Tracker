@@ -35,3 +35,6 @@ Importer un vrai `.fit` de la sortie wing du 27/11 : rangé en Voile, vent saisi
 
 ## À revérifier par le lot
 Références de `liveSegment.ts`/`liveLegs.ts` aux tableaux de reprise ; les 270 lignes de la partie B de Gtracker ; aucun appel de `fitToGpx` dans le worker ou `bureau/` ; `readAnalysis` et ses champs.
+
+## Réponse de l'utilisateur (04/12)
+« Normalement elle doit se synchroniser avec le tel, donc les activités auront le même nom ? Ou sinon une fenêtre à l'importation qui permet de choisir l'activité. » Aujourd'hui la montre ne connaît pas les activités du téléphone, seulement ses huit codes fixes ; lui envoyer la liste des activités relève de la liaison (lot 254, à y noter). Dans ce lot : à l'import d'un fichier de la montre, une fenêtre de l'application propose de choisir l'activité, parmi celles de la famille du code, présélectionnée sur l'activité de départ du calcul (« Voile » pour un wing) ; un import de plusieurs fichiers garde la présélection sans fenêtre (à trancher par le lot si la fenêtre gêne).

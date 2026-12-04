@@ -38,3 +38,7 @@ Remise à zéro dans Réglages › Mémoire, d'après Gtracker (lot 343) : « R�
 
 ## Essai au téléphone
 Après une synchronisation : « Tout supprimer » au téléphone, relancer → liste vide, activités de départ, `Documents/Tracker` désigné ; puis « Synchroniser » au PC → tout revient, rien retiré du PC.
+
+## Réponses de l'utilisateur (04/12)
+- « Tout supprimer » n'efface que cet appareil, tout revient de l'autre à la synchronisation suivante : oui, rien ne se perd.
+- « Réglages d'usine » efface aussi activités créées, matériel et séances gardées, sessions gardées : oui, comme Gtracker, la confirmation le dit.

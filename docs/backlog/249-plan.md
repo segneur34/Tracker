@@ -30,3 +30,6 @@ Programme Windows : repartir de l'outillage de Tracker, pièces de Gtracker une 
 
 ## Essai sur le PC
 Tracker fermé, double-clic sur l'installeur, Tracker par le raccourci : sessions et dossier là ; téléphone branché, « Installer par le câble » ; une synchronisation sans fil.
+
+## Réponse de l'utilisateur (04/12)
+Installeur : oui, sans signature (revient sur « ni installeur ni signature » du §8 de DECISIONS, à réécrire par la passe `doc`). Mineures par défaut.
