@@ -7,6 +7,7 @@ import {
 import { fetchPlaceSearch, type PlaceSearchResult } from '../planning/placeQuery';
 import type { Waypoint } from '../planning/route';
 import { saveRoutePlace, type SavedRoute } from './routeFiles';
+import { isPlaceSearchOn } from './usePlaceSearch';
 import { readLibraryState } from './useSessionLibrary';
 import { readStoredActivities } from './useSportSettings';
 
@@ -25,7 +26,8 @@ import { readStoredActivities } from './useSportSettings';
  * - Le lieu n'est rangé que si la fiche n'a pas été rangée de nouveau entre-temps et n'a toujours pas de nom
  *   saisi (`saveRoutePlace`).
  *
- * Aucun réglage ne coupe la recherche des lieux : celle des sessions part d'elle-même, celle-ci de même.
+ * La case « Chercher le lieu des sessions » (Réglages › Mémoire, `usePlaceSearch`, lot 246) coupe aussi celle-ci :
+ * aucune requête, seul un lieu repris tout près est rangé.
  */
 
 /** Recherche sur le réseau, remplaçable dans les tests (celle des sessions, `fetchPlaceSearch`). */
@@ -33,6 +35,8 @@ export type RoutePlaceFetcher = (start: Waypoint, end: Waypoint | null, water: b
 
 /** Ce dont la recherche a besoin, remplaçable dans les tests. */
 export interface RoutePlaceDeps {
+  /** Vrai si la recherche en ligne est permise (Réglages › Mémoire). */
+  enabled: () => boolean;
   search: RoutePlaceFetcher;
   /** Calcul de l'activité de l'itinéraire, `null` sans activité connue. */
   sportOf: (activityId: string | null) => SportType | null;
@@ -67,6 +71,7 @@ export const createRoutePlaceFinder = (deps: RoutePlaceDeps) => {
     const holder: PlaceHolder = { sport, summary: end ? { start: point, end } : { start: point } };
     const local = sport ? localPlace(holder, deps.sessions(), deps.params, deps.now()) : null;
     if (local) return local;
+    if (!deps.enabled()) return null;
     const pause = lastRequestAt + deps.pauseMs - Date.now();
     if (pause > 0) await wait(pause);
     lastRequestAt = Date.now();
@@ -121,6 +126,7 @@ const ROUTE_PLACE_PAUSE_MS = 1000;
  * jour, `null` si rien n'est rangé. Un échec d'écriture est tu : la recherche sera refaite plus tard.
  */
 export const findRoutePlace = createRoutePlaceFinder({
+  enabled: isPlaceSearchOn,
   search: fetchPlaceSearch,
   sportOf: (activityId) => findActivity(readStoredActivities(), activityId)?.base ?? null,
   sessions: () => readLibraryState().sessions.map((s) => s.record),

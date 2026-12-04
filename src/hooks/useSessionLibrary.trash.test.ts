@@ -263,7 +263,7 @@ describe('corbeille du programme Windows', () => {
     const toTrash = deletesToTrash(folderKind, memoryReadOnly);
     expect(toTrash).toBe(false);
     expect(trashDeleteButton(toTrash, 'Confirmer')).toBe('Confirmer');
-    expect(trashDeleteButton(toTrash, 'Jeter définitivement')).toBe('Jeter définitivement');
+    expect(trashDeleteButton(toTrash, 'Supprimer définitivement')).toBe('Supprimer définitivement');
     expect(sessionDiscardText(toTrash, 'phrase de toujours')).toBe('phrase de toujours');
     log.length = 0;
     await library.removeSession(FIRST);

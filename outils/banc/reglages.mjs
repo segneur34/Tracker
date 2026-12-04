@@ -29,6 +29,8 @@
 //     Lien « Aucune ceinture choisie » d'Enregistrer (`/parametres?bloc=capteurs`, lot 232) : « Connexion », refermé
 //     avant, s'ouvre et ses ceintures viennent en haut de l'écran, visibles (« Ajouter » n'existe qu'au téléphone) ;
 //     `?bloc=relier` ouvre « Connexion » ; ouverts sans paramètre, les blocs gardent leur état.
+// 12. case « Chercher le lieu des sessions » (lot 246) dans la carte Mémoire : cochée d'office, décochée rangée sur
+//     l'appareil (`tracker.rechercheLieu`) et gardée au rechargement, recochée.
 import { connect } from './lib/cdp.mjs';
 import { ONGLETS } from './lib/onglets.mjs';
 
@@ -353,6 +355,28 @@ await wait(300);
 await go('/parametres?bloc=relier', 3000);
 await waitFor(`Boolean(${connBody})`, { timeout: 2000, label: 'bloc Connexion (relier)' });
 check('?bloc=relier : bloc « Connexion » ouvert', (await connOpen()) === true);
+
+step('12. Case « Chercher le lieu des sessions » de Réglages › Mémoire (lot 246)');
+await go('/parametres', 3000);
+console.log('carte Mémoire :', await openMemory());
+await wait(300);
+/** La case, ou `null`. */
+const placeBox = `([...document.querySelectorAll('label')].find((l) => l.textContent.trim() === 'Chercher le lieu des sessions')?.querySelector('input[type=checkbox]') ?? null)`;
+const placeState = () => evaluate(`(() => { const i = ${placeBox}; return i ? (i.checked ? 'cochée' : 'décochée') : 'absente'; })()`);
+const storedPlaceSearch = () => evaluate(`localStorage.getItem('tracker.rechercheLieu') ?? 'rien'`);
+console.log('case :', await placeState(), '| rangé :', await storedPlaceSearch());
+console.log('phrase :', await pageLines('/arrondis à une centaine/'));
+check('case présente, cochée d\'office', (await placeState()) === 'cochée');
+await evaluate(`${placeBox}.click(); 'ok'`);
+await wait(200);
+check('décochée : rangée sur l\'appareil', (await placeState()) === 'décochée' && (await storedPlaceSearch()) === 'false', await storedPlaceSearch());
+await go('/parametres', 3000);
+await openMemory();
+await wait(300);
+check('décochée après rechargement', (await placeState()) === 'décochée');
+await evaluate(`${placeBox}.click(); 'ok'`);
+await wait(200);
+check('recochée', (await placeState()) === 'cochée' && (await storedPlaceSearch()) === 'true', await storedPlaceSearch());
 
 await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
 await go('/parametres', 3000);

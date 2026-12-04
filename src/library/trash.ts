@@ -457,7 +457,7 @@ export const trashDeleteButton = (toTrash: boolean, otherwise: string): string =
   toTrash ? `Mettre à la corbeille (${TRASH_KEEP_DAYS} jours)` : otherwise;
 
 /**
- * Phrase de la fenêtre « Jeter cette session ? » de l'analyse : définitive (`otherwise`), ou la corbeille quand le
+ * Phrase de la fenêtre « Supprimer cette session ? » de l'analyse : définitive (`otherwise`), ou la corbeille quand le
  * dossier ouvert en a une.
  */
 export const sessionDiscardText = (toTrash: boolean, otherwise: string): string =>

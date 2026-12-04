@@ -26,10 +26,13 @@ const saved = (waypoints: Waypoint[], over: { name?: string; activityId?: string
 const SPORTS: Record<string, SportType> = { course: 'running', wing: 'wingfoil' };
 
 /** Recherche simulée : rend la réponse donnée pour chaque point demandé, et note les requêtes. */
-const setup = (answer: (start: Waypoint, end: Waypoint | null, water: boolean) => PlaceSearchResult | Error, sessions: PlaceHolder[] = []) => {
+const setup = (
+  answer: (start: Waypoint, end: Waypoint | null, water: boolean) => PlaceSearchResult | Error, sessions: PlaceHolder[] = [], enabled = true
+) => {
   const requests: { start: Waypoint; end: Waypoint | null; water: boolean }[] = [];
   const saves: { base: string; place: RoutePlace; expected: string }[] = [];
   const deps: RoutePlaceDeps = {
+    enabled: () => enabled,
     search: async (start, end, water) => {
       requests.push({ start, end, water });
       const result = answer(start, end, water);
@@ -125,6 +128,19 @@ describe('lieu d\'un itinéraire, cherché en fond (lot 236)', () => {
     expect(nameWith(route, saves[0].place)).toBe('Boucle à Le Lez le 20/11');
   });
 
+  it('recherche coupée dans Réglages (lot 246) : aucune requête, un lieu repris tout près est rangé quand même', async () => {
+    const corrected: SessionPlace = { name: 'Le Lez', kind: 'commune', search: 'commune', source: 'user', version: PLACE_VERSION, fetchedAt: AT };
+    const session: PlaceHolder = { sport: 'running', summary: { start: north(100), end: north(100) }, place: corrected };
+    const off = setup(() => result(), [], false);
+    expect(await off.find(saved(LOOP))).toBeNull();
+    expect(off.requests).toHaveLength(0);
+    expect(off.saves).toHaveLength(0);
+    const near = setup(() => result(), [session], false);
+    await near.find(saved(LOOP));
+    expect(near.requests).toHaveLength(0);
+    expect(near.saves).toHaveLength(1);
+  });
+
   it('sans activité : la commune, sans reprise de lieu', async () => {
     const { find, requests } = setup(() => result());
     await find(saved(LOOP, { activityId: null }));
@@ -136,6 +152,7 @@ describe('lieu d\'un itinéraire, cherché en fond (lot 236)', () => {
     let most = 0;
     const { find } = setup(() => result());
     const slow = createRoutePlaceFinder({
+      enabled: () => true,
       search: async () => {
         active += 1;
         most = Math.max(most, active);

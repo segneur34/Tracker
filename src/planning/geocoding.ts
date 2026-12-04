@@ -23,13 +23,14 @@ export interface Place extends Waypoint {
 
 /**
  * Adresse de la recherche. `near` : le centre de la carte, pour que les
- * lieux proches passent devant leurs homonymes lointains.
+ * lieux proches passent devant leurs homonymes lointains ; arrondi à 2
+ * décimales (un kilomètre environ, lot 246), qui suffisent à ce tri.
  */
 export const photonUrl = (query: string, near?: Waypoint, limit = 6): string => {
   const params = new URLSearchParams({ q: query, limit: String(limit), lang: 'fr' });
   if (near) {
-    params.set('lat', near.lat.toFixed(4));
-    params.set('lon', near.lon.toFixed(4));
+    params.set('lat', near.lat.toFixed(2));
+    params.set('lon', near.lon.toFixed(2));
   }
   return `${PHOTON_URL}?${params.toString()}`;
 };

@@ -1319,7 +1319,7 @@ describe('rangement dès l’arrêt (lot 212)', () => {
     expect(journal.text).toBeNull();
   });
 
-  it('« Jeter la session » après un rangement refusé : journal et capture effacés, page au repos, départ de nouveau possible', async () => {
+  it('« Supprimer la session » après un rangement refusé : journal et capture effacés, page au repos, départ de nouveau possible', async () => {
     sensors.read = async () => null;
     // Sans échec, rien à jeter.
     await stopped();

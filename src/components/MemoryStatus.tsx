@@ -8,6 +8,7 @@ import {
   switchToBrowserMemory,
   useLibraryFields,
 } from '../hooks/useSessionLibrary';
+import { usePlaceSearch } from '../hooks/usePlaceSearch';
 import { READ_ONLY_MEMORY_MESSAGE, browserMemoryIsGuaranteed, desktopMemoryPlace } from '../platform/memoryFolder';
 import { isDesktopApp, isNativeApp } from '../platform/runtime';
 import ImportButtons from './ImportButtons';
@@ -45,7 +46,8 @@ import { MAX_LISTED_FILE_BYTES } from '../library/reconcile';
  * introuvable (« Réessayer »), dans OneDrive ; jamais la mémoire du navigateur. Dans Réglages, il y ajoute
  * « Synchroniser avec le téléphone » (`PhoneSyncButton`), qui met l'ordinateur et le téléphone branché par câble à
  * jour l'un de l'autre en un clic, dans sa fenêtre (une question seulement si une perte est possible), et le dossier
- * des copies de sécurité (`SafetyCopyFolderSetting`, lot 242-3). La corbeille a sa section à elle, juste après
+ * des copies de sécurité (`SafetyCopyFolderSetting`, lot 242-3). Partout dans Réglages, la case « Chercher le lieu
+ * des sessions » (`PlaceSearchSetting`, lot 246). La corbeille a sa section à elle, juste après
  * (`TrashZone`, lot 268).
  */
 
@@ -356,6 +358,7 @@ function MemoryStatus({
           </p>
         )}
 
+        {detailed && <PlaceSearchSetting />}
         {detailed && desktop && <SafetyCopyFolderSetting />}
         <SettingsOfferBanner />
         {detailed && status === 'ready' && <SettingsFiles />}
@@ -363,6 +366,26 @@ function MemoryStatus({
         {alert}
       </div>
     </Card>
+  );
+}
+
+/**
+ * Recherche du lieu des sessions, propre à cet appareil (`usePlaceSearch`, lot 246) : la case, et une phrase
+ * à découvert qui dit ce qui part en ligne.
+ */
+function PlaceSearchSetting() {
+  const [on, setOn] = usePlaceSearch();
+  return (
+    <div className="ui-stack-2">
+      <label className="ui-row-s2 ui-center">
+        <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} />
+        <span>Chercher le lieu des sessions</span>
+      </label>
+      <p style={mutedStyle}>
+        Le lieu qui nomme une session est demandé en ligne d'après son départ et son arrivée, arrondis à une centaine de
+        mètres. Case décochée, rien n'est envoyé : seuls les lieux que vous avez corrigés servent.
+      </p>
+    </div>
   );
 }
 

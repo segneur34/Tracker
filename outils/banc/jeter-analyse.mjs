@@ -1,14 +1,14 @@
-// Banc de test : « Jeter la session » du menu « … » des analyses (lot 212, 11/11).
+// Banc de test : « Supprimer la session » du menu « … » des analyses (lot 212, 11/11 ; « Jeter » jusqu'au lot 246).
 // Usage : node jeter-analyse.mjs <port> [<dossier des captures>]
 // Sur un profil neuf, sans réseau. Dure environ 1 min 30. Le script importe une session par famille (voile, course,
 // vélo, surf, fractionné ; la musculation n'a pas de GPX à importer, elle passe par la même pièce commune) et, pour
 // chacune, ouvre son analyse puis vérifie :
-//  1. « Jeter la session » est la dernière entrée du menu « … », après un séparateur, en bouton de danger ;
-//  2. un appui court ne supprime rien : le menu reste ouvert, le bouton rappelle « Maintenir 1 s pour jeter », aucune
+//  1. « Supprimer la session » est la dernière entrée du menu « … », après un séparateur, en bouton de danger ;
+//  2. un appui court ne supprime rien : le menu reste ouvert, le bouton rappelle « Maintenir 1 s pour supprimer », aucune
 //     fenêtre, la fiche est toujours là ;
-//  3. un appui long d'une seconde ouvre la confirmation (« Jeter cette session ? », « sans retour possible ») ;
+//  3. un appui long d'une seconde ouvre la confirmation (« Supprimer cette session ? », « sans retour possible ») ;
 //  4. « Garder » ferme la fenêtre : même adresse, même fiche ;
-//  5. un nouvel appui long puis « Jeter définitivement » ramène à la bibliothèque de la famille, la fiche a disparu,
+//  5. un nouvel appui long puis « Supprimer définitivement » ramène à la bibliothèque de la famille, la fiche a disparu,
 //     aucune alerte de brouillon (`window.confirm` jamais appelé), l'entrée d'historique est remplacée
 //     (`history.length` inchangé) ;
 //  6. pour la course, avec un brouillon non enregistré (conditions saisies dans « matos et conditions ») : même
@@ -77,8 +77,9 @@ const openMenu = async () => {
   await evaluate(`document.querySelector('${MENU}__button')?.click()`);
   await wait(200);
 };
-const jeterButton = `[...document.querySelectorAll('${MENU}__panel button')].find((x) => x.textContent.includes('Jeter la session') || x.textContent.includes('pour jeter'))`;
-/** Appui de `ms` sur « Jeter la session », relâché puis cliqué comme le fait le navigateur. */
+// L'ancien libellé (« Jeter ») est encore reconnu, pour que la version d'avant le lot 246 se déroule jusqu'au bout au banc.
+const jeterButton = `[...document.querySelectorAll('${MENU}__panel button')].find((x) => /(Supprimer|Jeter) la session|pour (supprimer|jeter)/.test(x.textContent))`;
+/** Appui de `ms` sur « Supprimer la session », relâché puis cliqué comme le fait le navigateur. */
 const press = async (ms) => {
   const down = await evaluate(`(() => { const b = ${jeterButton}; if (!b) return 'absent'; window.__jeter = b; b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse', pointerId: 7 })); return 'ok'; })()`);
   if (down !== 'ok') return down;
@@ -121,7 +122,7 @@ for (const s of SESSIONS) {
   await openMenu();
   const items = await menuItems();
   console.log('menu :', items.join(' | '));
-  check(`${f} : « Jeter la session » est la dernière entrée du menu`, items.at(-1) === 'Jeter la session', items.at(-1));
+  check(`${f} : « Supprimer la session » est la dernière entrée du menu`, items.at(-1) === 'Supprimer la session', items.at(-1));
   check(`${f} : séparateur juste avant`, await evaluate(`(() => { const b = ${jeterButton}; const sep = b?.closest('.ui-more__keep')?.previousElementSibling; return sep?.classList.contains('ui-more__sep') === true; })()`));
   check(`${f} : bouton de danger`, await evaluate(`${jeterButton}?.classList.contains('ui-btn--danger') === true`));
   await shoot(`jeter-${f}-menu`);
@@ -131,14 +132,14 @@ for (const s of SESSIONS) {
   await wait(300);
   check(`${f} : appui court, aucune fenêtre`, (await dialog()) === null, await dialog());
   check(`${f} : appui court, le menu reste ouvert`, await menuOpen());
-  check(`${f} : appui court, rappel du geste`, (await menuItems()).some((t) => t.includes('Maintenir 1 s pour jeter')), (await menuItems()).at(-1));
+  check(`${f} : appui court, rappel du geste`, (await menuItems()).some((t) => t.includes('Maintenir 1 s pour supprimer')), (await menuItems()).at(-1));
   check(`${f} : appui court, la fiche est toujours là`, Boolean(await findRecord(s.start)));
 
   // 3. Appui long d'une seconde : la confirmation.
   await wait(3200); // le rappel s'efface
   console.log('appui long :', await press(1300));
   const asked = await waitFor(() => dialog(), { timeout: 3000, label: 'confirmation' });
-  check(`${f} : appui long, la confirmation s'ouvre`, Boolean(asked) && asked.includes('Jeter cette session ?'), asked);
+  check(`${f} : appui long, la confirmation s'ouvre`, Boolean(asked) && asked.includes('Supprimer cette session ?'), asked);
   check(`${f} : texte de la confirmation`, Boolean(asked) && asked.includes('Son fichier, sa fiche et ses mesures de capteurs seront supprimés de la mémoire, sans retour possible.'), asked);
   await shoot(`jeter-${f}-confirmation`);
 
@@ -148,12 +149,15 @@ for (const s of SESSIONS) {
   check(`${f} : « Garder » ferme la fenêtre`, (await dialog()) === null);
   check(`${f} : « Garder » laisse la page et la fiche`, (await where()) === s.analyse && Boolean(await findRecord(s.start)), await where());
 
-  // 5. « Jeter définitivement ».
+  // 5. « Supprimer définitivement ».
   await openMenu();
   const historyBefore = await evaluate(`history.length`);
   console.log('appui long :', await press(1300));
   await waitFor(() => dialog(), { timeout: 3000, label: 'confirmation 2' });
-  console.log('Jeter définitivement :', await clickText('Jeter définitivement', '[role=dialog] button'));
+  // `innerText` rend les boutons en capitales (`--action-*`).
+  const definitif = /jeter définitivement/i.test((await dialog()) ?? '') ? 'Jeter définitivement' : 'Supprimer définitivement';
+  check(`${f} : bouton « Supprimer définitivement »`, definitif === 'Supprimer définitivement', definitif);
+  console.log(`${definitif} :`, await clickText(definitif, '[role=dialog] button'));
   const arrived = await waitFor(async () => (await where()) === `/${f}`, { timeout: 8000, label: 'retour à la bibliothèque' });
   check(`${f} : retour à la bibliothèque de la famille`, Boolean(arrived), await where());
   await wait(800);

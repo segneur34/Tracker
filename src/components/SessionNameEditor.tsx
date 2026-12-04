@@ -26,7 +26,7 @@ export interface SessionShare {
   stats: ReadonlyArray<ShareStat>;
 }
 
-/** Où repartir, et que défaire avant, quand « Jeter la session » a réussi (`SessionDiscardEntry`). */
+/** Où repartir, et que défaire avant, quand « Supprimer la session » a réussi (`SessionDiscardEntry`). */
 export interface SessionDiscard {
   /** Bibliothèque où revenir. */
   backTo: string;
@@ -61,7 +61,9 @@ function SessionNameEditor({ file, share, discard }: { file: string | null; shar
   if (!session || file === null) return null;
 
   const { record } = session;
-  const activityName = sessionActivity(readStoredActivities(), record.activityId, record.sport)?.name ?? null;
+  // Activité sous laquelle la session est rangée (celle de départ de son calcul si la sienne a été supprimée).
+  const namedActivity = sessionActivity(readStoredActivities(), record.activityId, record.sport);
+  const activityName = namedActivity?.name ?? null;
   // Nom saisi, sinon « Activité · Lieu », sinon l'activité (lot 215).
   const name = sessionDisplayName({ name: typedName, place }, activityName);
   const fileLabel = sessionFileLabel({ name: typedName, place });
@@ -138,7 +140,7 @@ function SessionNameEditor({ file, share, discard }: { file: string | null; shar
           <ShareDialog
             family={share.family}
             file={file}
-            activityId={record.activityId ?? record.sport ?? share.family}
+            activityId={namedActivity?.id ?? share.family}
             title={labels.title}
             subtitle={labels.subtitle}
             fileName={safeFileName(labels.baseName)}

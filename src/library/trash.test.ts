@@ -177,7 +177,7 @@ describe('confirmations', () => {
     // Navigateur, dossier choisi : les textes d'aujourd'hui, mot pour mot.
     for (const kind of ['browser', 'picked'] as const) {
       const toTrash = deletesToTrash(kind, false);
-      for (const text of ['Confirmer', 'Supprimer', 'Supprimer définitivement', 'Jeter définitivement']) {
+      for (const text of ['Confirmer', 'Supprimer', 'Supprimer définitivement']) {
         expect(trashDeleteButton(toTrash, text)).toBe(text);
       }
       const today = 'Son fichier, sa fiche et ses mesures de capteurs seront supprimés de la mémoire, sans retour possible.';

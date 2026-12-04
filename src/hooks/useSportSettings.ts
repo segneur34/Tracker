@@ -497,8 +497,8 @@ export const useAllSportSettings = () => {
   );
 
   /**
-   * Supprime une activité et ses réglages. Ses sessions restent, sous le nom
-   * de leur calcul (`sessionActivity`).
+   * Supprime une activité et ses réglages. Ses sessions restent, rangées sous
+   * l'activité de départ de leur calcul, sinon sous le nom du calcul (`sessionActivity`).
    */
   const removeActivity = useCallback(
     (id: string) =>

@@ -1,10 +1,11 @@
 import { applyRecordPatch, type LibrarySession } from '../../library/record';
 import {
-  PLACE_DEFAULTS, choosePlace, learnedPlace, learnedPlaceTargets, localPlace, needsArrival, needsPlaceSearch, placeSearchOf,
-  type SessionPlace,
+  PLACE_DEFAULTS, choosePlace, learnedPlace, learnedPlaceTargets, localPlace, needsArrival, needsPlaceSearch, placeRenames, placeSearchOf,
+  renamedPlace, type SessionPlace,
 } from '../../library/sessionPlace';
 import { fetchPlaceSearch, isPlaceNetworkError, type PlaceSearchResult } from '../../planning/placeQuery';
 import type { Waypoint } from '../../planning/route';
+import { isPlaceSearchOn, subscribePlaceSearch } from '../usePlaceSearch';
 import { findSession, lastEdit, lib, publish, replaceSession, writableFolder } from './memory';
 import { noteRecordEdits, scheduleRecordWrite } from './recordWrites';
 
@@ -23,6 +24,10 @@ import { noteRecordEdits, scheduleRecordWrite } from './recordWrites';
  * réponse n'a pas pu être lue n'est pas retentée avant le lancement suivant.
  * Rien pour une fiche en lecture seule, ni une session sans départ (muscu,
  * tests sans positions, nuit).
+ *
+ * Recherche coupée dans Réglages › Mémoire (`usePlaceSearch`, lot 246) : aucune
+ * requête ; les lieux corrigés ou déjà trouvés tout près sont repris quand même,
+ * les autres sessions attendent ; la rallumer relance la file.
  */
 
 /** Recherche sur le réseau, remplaçable par les tests. */
@@ -33,6 +38,9 @@ export const PLACE_PAUSE_MS = 1000;
 
 /** Recherche donnée par `startPlaceSearch` ; aucune tant qu'elle n'est pas lancée. */
 let fetcher: PlaceFetcher | null = null;
+
+/** Fin de l'écoute du choix de Réglages, posée par `startPlaceSearch`. */
+let stopWatching: (() => void) | null = null;
 
 /** Instant de la dernière requête. */
 let lastRequestAt = -Infinity;
@@ -64,30 +72,48 @@ export const writeSessionPlace = (file: string, place: SessionPlace, quiet = fal
 };
 
 /**
- * Lieu corrigé d'une session (`user`), repris par les sessions parties à moins de
- * `learnRadiusM`, sauf celles corrigées à la main (`learnedPlaceTargets`).
+ * Lieu corrigé d'une session (`user`), qui avait `before` : repris par les sessions parties à moins de
+ * `learnRadiusM`, sauf celles corrigées à la main (`learnedPlaceTargets`) ; puis, lot 246, les autres sessions
+ * dont le départ ou l'arrivée portait exactement l'ancien nom, à moins de `renameRadiusM`, prennent le nouveau
+ * (`renamedPlace`), hors lecture seule. Leur nom saisi n'est pas touché, seul leur lieu l'est.
  */
-export const spreadLearnedPlace = (file: string): void => {
+export const spreadLearnedPlace = (file: string, before: SessionPlace | undefined): void => {
   const source = findSession(file);
   const place = source?.record.place;
-  const start = source?.record.summary.start;
-  if (!source || !place || place.source !== 'user' || !start) return;
+  if (!source || !place || place.source !== 'user') return;
+  const { summary } = source.record;
   const fetchedAt = new Date().toISOString();
   let changed = false;
   const sessions = lib.all.map((s) => ({ file: s.file, readOnly: s.readOnly, sport: s.record.sport, summary: s.record.summary, place: s.record.place }));
-  for (const target of learnedPlaceTargets(start, sessions, PLACE_DEFAULTS)) {
-    const search = placeSearchOf(target.sport);
-    if (target.file === file || target.readOnly || search === null) continue;
-    changed = writeSessionPlace(target.file, learnedPlace(place, search, fetchedAt), true) || changed;
+  const learned = new Set<string>();
+  if (summary.start) {
+    for (const target of learnedPlaceTargets(summary.start, sessions, PLACE_DEFAULTS)) {
+      const search = placeSearchOf(target.sport);
+      if (target.file === file || target.readOnly || search === null) continue;
+      learned.add(target.file);
+      changed = writeSessionPlace(target.file, learnedPlace(place, search, fetchedAt), true) || changed;
+    }
+  }
+  const renames = placeRenames(before, place, summary);
+  if (renames.length > 0) {
+    for (const other of sessions) {
+      if (other.file === file || other.readOnly || !other.place || learned.has(other.file)) continue;
+      const renamed = renamedPlace(other.place, renames, other.summary, PLACE_DEFAULTS);
+      if (renamed !== other.place) changed = writeSessionPlace(other.file, { ...renamed, fetchedAt }, true) || changed;
+    }
   }
   if (changed) publish();
 };
 
-/** Prochaine session dont le lieu est à chercher : la plus récente, hors lecture seule et hors échecs du lancement. */
-const nextSession = (): LibrarySession | null => {
+/**
+ * Prochaine session dont le lieu est à chercher : la plus récente, hors lecture seule, hors échecs du lancement et
+ * hors `skipped`.
+ */
+const nextSession = (skipped: ReadonlySet<number>): LibrarySession | null => {
   let best: LibrarySession | null = null;
   for (const s of lib.all) {
-    if (s.readOnly || failed.has(s.record.summary.startMs) || !needsPlaceSearch(s.record)) continue;
+    const { startMs } = s.record.summary;
+    if (s.readOnly || failed.has(startMs) || skipped.has(startMs) || !needsPlaceSearch(s.record, PLACE_DEFAULTS)) continue;
     if (!best || s.record.summary.startMs > best.record.summary.startMs) best = s;
   }
   return best;
@@ -97,10 +123,12 @@ const nextSession = (): LibrarySession | null => {
 const runPass = async (search: PlaceFetcher): Promise<void> => {
   const gen = lib.generation;
   let unpublished = false;
+  /** Recherche coupée : sessions sans lieu repris tout près, laissées pour ce passage. */
+  const skipped = new Set<number>();
   try {
     for (;;) {
       if (gen !== lib.generation || !writableFolder()) return;
-      const session = nextSession();
+      const session = nextSession(skipped);
       if (!session) return;
       const { record } = session;
       const placeSearch = placeSearchOf(record.sport);
@@ -114,6 +142,11 @@ const runPass = async (search: PlaceFetcher): Promise<void> => {
         else failed.add(record.summary.startMs);
         continue;
       }
+      // Recherche coupée (Réglages › Mémoire) : rien ne part sur le réseau.
+      if (!isPlaceSearchOn()) {
+        skipped.add(record.summary.startMs);
+        continue;
+      }
       if (unpublished) {
         publish();
         unpublished = false;
@@ -121,6 +154,11 @@ const runPass = async (search: PlaceFetcher): Promise<void> => {
       const pause = lastRequestAt + PLACE_PAUSE_MS - Date.now();
       if (pause > 0) await wait(pause);
       if (gen !== lib.generation) return;
+      // Coupée pendant la pause : la session attend, comme plus haut.
+      if (!isPlaceSearchOn()) {
+        skipped.add(record.summary.startMs);
+        continue;
+      }
       lastRequestAt = Date.now();
       const end = needsArrival(record, PLACE_DEFAULTS) ? record.summary.end ?? null : null;
       let found: PlaceSearchResult;
@@ -135,8 +173,9 @@ const runPass = async (search: PlaceFetcher): Promise<void> => {
       if (gen !== lib.generation) return;
       // La session a pu changer pendant la requête (activité, lieu corrigé) : rangé seulement s'il est toujours à chercher.
       const now = findSession(session.file);
-      if (!now || now.readOnly || !needsPlaceSearch(now.record) || placeSearchOf(now.record.sport) !== placeSearch) continue;
-      if (!writeSessionPlace(session.file, choosePlace(found, placeSearch, start, new Date().toISOString()))) failed.add(record.summary.startMs);
+      if (!now || now.readOnly || !needsPlaceSearch(now.record, PLACE_DEFAULTS) || placeSearchOf(now.record.sport) !== placeSearch) continue;
+      const chosen = choosePlace(found, placeSearch, start, new Date().toISOString(), end);
+      if (!writeSessionPlace(session.file, chosen)) failed.add(record.summary.startMs);
     }
   } finally {
     if (unpublished && gen === lib.generation) publish();
@@ -173,6 +212,10 @@ export const queuePlaces = (): void => {
  */
 export const startPlaceSearch = (search: PlaceFetcher = fetchPlaceSearch): void => {
   fetcher = search;
+  // Recherche rallumée dans Réglages : les sessions laissées en attente sont cherchées tout de suite.
+  stopWatching ??= subscribePlaceSearch(() => {
+    if (isPlaceSearchOn()) queuePlaces();
+  });
   queuePlaces();
 };
 
@@ -182,6 +225,8 @@ export const placePass = (): Promise<void> | null => running;
 /** Arrête la recherche et oublie l'état du lancement (tests). */
 export const resetPlaceSearch = (): void => {
   fetcher = null;
+  stopWatching?.();
+  stopWatching = null;
   lastRequestAt = -Infinity;
   again = false;
   failed.clear();

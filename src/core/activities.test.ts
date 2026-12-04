@@ -262,8 +262,35 @@ describe('sessionActivity', () => {
     expect(sessionActivity(activities, 'a-moth', 'wingfoil')).toBe(moth);
   });
 
-  it("une activité supprimée laisse la session sous le nom de son calcul", () => {
-    expect(sessionActivity(activities, 'a-supprimee', 'wingfoil')).toEqual(baseActivity('wingfoil'));
+  it("une activité supprimée rattache la session à l'activité de départ de son calcul, si elle existe (04/12)", () => {
+    expect(sessionActivity(activities, 'a-supprimee', 'wingfoil')).toBe(voile);
+    expect(sessionActivity([moth, trail], 'a-supprimee', 'running')).toEqual(baseActivity('running'));
+  });
+
+  it("une activité supprimée sans activité de départ laisse la session sous le nom de son calcul", () => {
+    expect(sessionActivity([moth, trail], 'a-supprimee', 'wingfoil')).toEqual(baseActivity('wingfoil'));
+    expect(sessionActivity(activities, 'a-supprimee', 'kite')).toEqual(baseActivity('kite'));
+  });
+
+  it("l'activité de départ supprimée puis recréée sous le même identifiant reprend les sessions, nom et couleur compris", () => {
+    // Voile de départ supprimée : ses sessions et celles d'une activité disparue tombent sous le nom du calcul.
+    expect(sessionActivity([moth, trail], 'wingfoil', 'wingfoil')).toEqual(baseActivity('wingfoil'));
+    // Recréée (identifiant du calcul), renommée et recolorée : elle reprend les deux.
+    const wing: Activity = { id: 'wingfoil', name: 'Wing', base: 'wingfoil', color: '#6236c9' };
+    expect(sessionActivity([moth, wing], 'wingfoil', 'wingfoil')).toBe(wing);
+    expect(sessionActivity([moth, wing], 'a-supprimee', 'wingfoil')).toBe(wing);
+    // Une « Voile » créée à neuf porte un autre identifiant : ce n'est pas l'activité de départ.
+    const neuve: Activity = { id: 'a-voile', name: 'Voile', base: 'wingfoil', color: '#6236c9' };
+    expect(sessionActivity([neuve, trail], 'a-supprimee', 'wingfoil')).toEqual(baseActivity('wingfoil'));
+  });
+
+  it("bateau : l'activité de départ est « Bateau » (a-bateau), pas l'identifiant du calcul", () => {
+    const catamaran: Activity = { id: 'a-catamaran', name: 'Catamaran', base: 'bateau', color: '#123456' };
+    expect(sessionActivity([voile, BATEAU_ACTIVITY], 'a-catamaran', 'bateau')).toBe(BATEAU_ACTIVITY);
+    expect(sessionActivity([voile, BATEAU_ACTIVITY, catamaran], 'a-catamaran', 'bateau')).toBe(catamaran);
+    expect(sessionActivity([voile], 'a-catamaran', 'bateau')).toEqual(baseActivity('bateau'));
+    // Une activité de départ d'un autre calcul ne reprend pas la session.
+    expect(sessionActivity([{ ...BATEAU_ACTIVITY, base: 'wingfoil' }], 'a-catamaran', 'bateau')).toEqual(baseActivity('bateau'));
   });
 
   it("une fiche sans activité va à l'activité de même identifiant que son calcul, sinon à la première de ce calcul", () => {
@@ -277,7 +304,8 @@ describe('sessionActivity', () => {
   });
 
   it("n'accepte pas une activité d'un autre calcul", () => {
-    expect(sessionActivity(activities, 'a-trail', 'wingfoil')).toEqual(baseActivity('wingfoil'));
+    expect(sessionActivity(activities, 'a-trail', 'wingfoil')).toBe(voile);
+    expect(sessionActivity([moth, trail], 'a-trail', 'wingfoil')).toEqual(baseActivity('wingfoil'));
   });
 });
 

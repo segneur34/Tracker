@@ -1,11 +1,11 @@
 import { plainError } from '../platform/errorText';
 import { useEffect, useRef, useState } from 'react';
-import { FAMILY_LABEL, type Activity } from '../core/activities';
+import { FAMILY_LABEL, sessionActivity, type Activity } from '../core/activities';
 import { shareableStats } from '../core/shareImage';
 import { getSportProfile, hasActiveThreshold, hasPositions, sportFamily, sportTreatment } from '../core/sportProfiles';
 import { coloredSegments } from '../core/trackColor';
 import { librarySession, summarizeGpxText } from '../hooks/useSessionLibrary';
-import { activitySpeedRanges, effectiveDistanceUnit, effectiveFoil, effectiveSpeedUnit } from '../hooks/useSportSettings';
+import { activitySpeedRanges, effectiveDistanceUnit, effectiveFoil, effectiveSpeedUnit, readStoredActivities } from '../hooks/useSportSettings';
 import { sessionFileLabel } from '../library/sessionName';
 import { shareLabels, summaryShareStats } from '../library/shareStats';
 import { sessionFoil } from '../library/summaryOptions';
@@ -80,7 +80,8 @@ function SavedSessionShare({ gpx, activity, fileName, libraryFile }: SavedSessio
         props: {
           family,
           file: record && libraryFile !== null ? libraryFile : undefined,
-          activityId: record?.activityId ?? activity.id,
+          // Choix de partage gardés par activité : celle où la fiche est rangée (`sessionActivity`).
+          activityId: (record ? sessionActivity(readStoredActivities(), record.activityId, record.sport)?.id : null) ?? activity.id,
           title: labels.title,
           subtitle: labels.subtitle,
           fileName: safeFileName(labels.baseName),

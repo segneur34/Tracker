@@ -328,6 +328,7 @@ Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue e
 - `useTutorials.ts` : état des tutoriels sur l'appareil (`tracker.tutoriels`) et leçon du jour, lus par l'accueil, la liste et Réglages (lot 147, point 277). Le dépliage d'« avancé » n'est plus retenu (point 276).
 - `useMapBase.ts` : fond de carte de chaque famille, retenu sur l'appareil (`tracker.fondCarte`), `readMapBase` hors des composants (point 134) ; dans une analyse, lit et écrit le champ `mapBase` de la fiche de la session (contexte posé par `AnalysisBaseLayers`, `resolveMapBase` : fiche, sinon famille ; point 311).
 - `useMapOrientation.ts` : carte du direct orientée ou nord en haut, choix retenu sur l'appareil (`tracker.carteOrientee`).
+- `usePlaceSearch.ts` : case « Chercher le lieu des sessions » de Réglages › Mémoire, retenue sur l'appareil (`tracker.rechercheLieu`) ; décochée, aucune recherche de lieu en ligne, les lieux appris servent seuls (lot 246).
 - `useProfileRoot.ts` : croissance de la racine du Profil, sur toutes les sessions et les réglages de Pratiquant (point 138) ; temps compté par session : en surf le temps à l'eau (`waterTimeS`), sinon le temps en mouvement, sinon la durée (point 329).
 - `useSportLevel.ts` : assemble la note de niveau du Profil (sessions visibles, zones par activité, forme de la course et du vélo, dernier test de FC de repos) ; `null` sans âge ou sans sexe.
 - `useMapHighlight.ts` : la surbrillance unique de la carte d'une analyse, rattachée à son onglet, effacée quand il se ferme (§10, point 94).

@@ -103,8 +103,8 @@ export const updateSessionRecord = (file: string, patch: RecordPatch): void => {
   replaceSession({ ...session, record });
   scheduleRecordWrite(file);
   if (stale) void resummarize(file);
-  // Lieu corrigé (lot 215) : il vaut pour les sessions parties du même endroit.
-  if (patch.place?.source === 'user') spreadLearnedPlace(file);
+  // Lieu corrigé (lot 215) : il vaut pour les sessions parties du même endroit, et renomme celles du même nom tout près (lot 246).
+  if (patch.place?.source === 'user') spreadLearnedPlace(file, session.record.place);
 };
 
 /**

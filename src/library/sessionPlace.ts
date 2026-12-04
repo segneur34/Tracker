@@ -2,7 +2,7 @@ import { isFiniteNumber, isObject, roundTo } from '../core/basics';
 import { haversineDistance } from '../core/geo';
 import { hasPositions, sportFamily } from '../core/sportProfiles';
 import type { SportType } from '../core/types';
-import { WATER_KINDS, type PlaceSearchResult } from '../planning/placeQuery';
+import { WATER_KINDS, type FoundWater, type PlaceSearchResult } from '../planning/placeQuery';
 
 /**
  * Lieu d'une session (lot 215) : le plan d'eau de la mise à l'eau en voile et
@@ -48,8 +48,16 @@ export const PLACE_VERSION = 1;
 export interface SessionPlace {
   /** Nom du lieu ; `null` : cherché, rien trouvé. */
   name: string | null;
-  /** À pied et à vélo : commune de l'arrivée, si elle est loin du départ et n'est pas celle du départ. */
+  /**
+   * Lieu de l'arrivée, si elle est loin du départ et n'a pas le même nom : sa commune à pied et à vélo, son plan
+   * d'eau (sinon sa commune) en voile et en surf.
+   */
   to?: string;
+  /**
+   * Plan d'eau : vrai si l'arrivée a été cherchée (lot 246), même sans `to` trouvé. Un lieu d'avant, sans elle,
+   * est cherché de nouveau quand l'arrivée est loin (`needsPlaceSearch`), sans changer `PLACE_VERSION`.
+   */
+  endSearched?: boolean;
   kind: PlaceKind;
   /** Recherche qui l'a donné (celle de la famille de la session à ce moment) : une autre famille le fait chercher de nouveau. */
   search: PlaceSearch;
@@ -86,14 +94,19 @@ export const readSessionPlace = (raw: unknown): SessionPlace | null => {
 /**
  * Seuils du lieu, en mètres (règle 3) : rayon où chercher un plan d'eau autour
  * de la mise à l'eau ; distance départ-arrivée au-delà de laquelle la commune de
- * l'arrivée est cherchée (« Montpellier → Sète ») ; rayon où un lieu corrigé
- * vaut pour une autre session ; rayon où un lieu déjà trouvé est repris sans requête.
+ * l'arrivée est cherchée (« Montpellier → Sète »), et celle, plus courte, au-delà
+ * de laquelle le plan d'eau de l'arrivée l'est en voile et en surf (une descente
+ * au vent, « Carnon-Plage → Palavas ») ; rayon où un lieu corrigé vaut pour une
+ * autre session ; rayon où un lieu déjà trouvé est repris sans requête ; rayon où
+ * un nom de lieu corrigé renomme les lieux du même nom (lot 246).
  */
 export const PLACE_DEFAULTS = {
   waterRadiusM: 1500,
   arrivalMinM: 5000,
+  waterArrivalMinM: 2000,
   learnRadiusM: 500,
   reuseRadiusM: 200,
+  renameRadiusM: 3000,
 } as const;
 
 export type PlaceParams = { readonly [K in keyof typeof PLACE_DEFAULTS]: number };
@@ -114,26 +127,34 @@ export interface PlaceHolder {
   place?: SessionPlace;
 }
 
-/** Vrai si l'arrivée est à chercher : à pied et à vélo, plus loin du départ que `arrivalMinM`. */
+/**
+ * Vrai si l'arrivée est à chercher : plus loin du départ que `arrivalMinM` à pied et à vélo, que
+ * `waterArrivalMinM` en voile et en surf.
+ */
 export const needsArrival = (session: PlaceHolder, params: PlaceParams): boolean => {
   const { start, end } = session.summary;
-  return placeSearchOf(session.sport) === 'commune' && start !== undefined && end !== undefined && distanceM(start, end) > params.arrivalMinM;
+  const search = placeSearchOf(session.sport);
+  if (search === null || start === undefined || end === undefined) return false;
+  return distanceM(start, end) > (search === 'eau' ? params.waterArrivalMinM : params.arrivalMinM);
 };
 
 /**
  * Vrai si le lieu de la session est à chercher : elle a un départ et une
  * recherche, et pas de lieu, ou un lieu d'OpenStreetMap d'une version
- * antérieure ou d'une autre recherche (famille changée). Un lieu corrigé ou
- * appris n'est jamais cherché de nouveau.
+ * antérieure ou d'une autre recherche (famille changée), ou un plan d'eau
+ * trouvé avant que l'arrivée ne soit cherchée sur l'eau (lot 246), si elle
+ * est loin. Un lieu corrigé ou appris n'est jamais cherché de nouveau.
  */
-export const needsPlaceSearch = (session: PlaceHolder): boolean => {
+export const needsPlaceSearch = (session: PlaceHolder, params: PlaceParams): boolean => {
   const search = placeSearchOf(session.sport);
   const start = session.summary.start;
   // 0, 0 : la position vide de certaines applications (salle, tapis), pas un lieu.
   if (search === null || start === undefined || (start.lat === 0 && start.lon === 0)) return false;
   const { place } = session;
   if (!place) return true;
-  return place.source === 'osm' && (place.version < PLACE_VERSION || place.search !== search);
+  if (place.source !== 'osm') return false;
+  if (place.version < PLACE_VERSION || place.search !== search) return true;
+  return search === 'eau' && place.to === undefined && place.endSearched !== true && needsArrival(session, params);
 };
 
 /** La plus proche des sessions de `others` qui répondent à `keep`, à moins de `radiusM` de `start`. */
@@ -182,25 +203,45 @@ export const localPlace = (
 };
 
 /**
+ * Plan d'eau nommé autour de `at` : la première sorte présente dans l'ordre de `WATER_KINDS`, et dans cette sorte
+ * le plus proche ; `null` s'il n'y en a pas.
+ */
+const waterAt = (water: readonly FoundWater[], at: SummaryPoint): string | null => {
+  for (const kind of WATER_KINDS) {
+    const candidates = water
+      .filter((w) => w.kind === kind)
+      .map((w) => ({ name: w.name, d: w.lat === null || w.lon === null ? Infinity : distanceM(at, { lat: w.lat, lon: w.lon }) }))
+      .sort((a, b) => a.d - b.d);
+    if (candidates.length > 0) return candidates[0].name;
+  }
+  return null;
+};
+
+/**
  * Lieu choisi dans la réponse du serveur. Recherche du plan d'eau : la
  * première sorte présente dans l'ordre plage, port, baie, plan d'eau, et dans
  * cette sorte le plus proche du départ ; à défaut la commune du départ.
+ * Plan d'eau avec une arrivée cherchée (`end`, lot 246) : celui de l'arrivée
+ * choisi de même autour d'elle (`waterEnd`), à défaut sa commune, devient `to`
+ * s'il n'a pas le nom du départ ; `endSearched` le retient.
  * Recherche de la commune : celle du départ, et celle de l'arrivée si elle en
  * diffère (`to`). Rien : `name` à `null`.
  */
 export const choosePlace = (
-  found: PlaceSearchResult, search: PlaceSearch, start: SummaryPoint, fetchedAt: string
+  found: PlaceSearchResult, search: PlaceSearch, start: SummaryPoint, fetchedAt: string, end: SummaryPoint | null = null
 ): SessionPlace => {
   const base = { search, source: 'osm' as const, version: PLACE_VERSION, fetchedAt };
   if (search === 'eau') {
-    for (const kind of WATER_KINDS) {
-      const candidates = found.water
-        .filter((w) => w.kind === kind)
-        .map((w) => ({ name: w.name, d: w.lat === null || w.lon === null ? Infinity : distanceM(start, { lat: w.lat, lon: w.lon }) }))
-        .sort((a, b) => a.d - b.d);
-      if (candidates.length > 0) return { name: candidates[0].name, kind: 'eau', ...base };
-    }
-    return { name: found.startCommune, kind: 'commune', ...base };
+    const departure = waterAt(found.water, start);
+    const name = departure ?? found.startCommune;
+    const kind: PlaceKind = departure !== null ? 'eau' : 'commune';
+    if (end === null) return { name, kind, ...base };
+    const arrivalWater = waterAt(found.waterEnd ?? [], end);
+    const arrival = arrivalWater ?? found.endCommune;
+    // Rien au départ (en mer, hors de toute commune) : l'arrivée seule nomme la session.
+    if (name === null) return { name: arrival, kind: arrivalWater !== null ? 'eau' : 'commune', ...base, endSearched: true };
+    const to = arrival !== null && arrival.toLocaleLowerCase('fr') !== name.toLocaleLowerCase('fr') ? arrival : null;
+    return { name, ...(to ? { to } : {}), kind, ...base, endSearched: true };
   }
   const name = found.startCommune ?? found.endCommune;
   const to = found.startCommune !== null && found.endCommune !== null && found.endCommune !== found.startCommune ? found.endCommune : null;
@@ -216,3 +257,68 @@ export const learnedPlaceTargets = <T extends PlaceHolder>(start: SummaryPoint, 
     const at = s.summary.start;
     return at !== undefined && placeSearchOf(s.sport) !== null && s.place?.source !== 'user' && distanceM(start, at) <= params.learnRadiusM;
   });
+
+/** Un nom de lieu changé par une correction (lot 246) : `from` devient `to`, au départ ou à l'arrivée (`at`) de la session corrigée. */
+export interface PlaceRename {
+  from: string;
+  to: string;
+  at: SummaryPoint;
+}
+
+/**
+ * Noms changés par une correction : le départ (au point de départ) et l'arrivée (au point d'arrivée) dont un nom
+ * devient un autre. Un lieu sans nom avant, ou une arrivée retirée, ne renomme rien.
+ */
+export const placeRenames = (
+  before: SessionPlace | undefined, after: SessionPlace, summary: PlaceHolder['summary']
+): PlaceRename[] => {
+  const renames: PlaceRename[] = [];
+  const add = (from: string | null | undefined, to: string | null | undefined, at: SummaryPoint | undefined): void => {
+    if (from && to && from !== to && at) renames.push({ from, to, at });
+  };
+  add(before?.name, after.name, summary.start);
+  add(before?.to, after.to, summary.end);
+  return renames;
+};
+
+/**
+ * Nouveau nom d'un lieu nommé `name` en `at` : celui du changement dont l'ancien nom s'écrit exactement pareil
+ * (accents et casse comptent) et dont le point est à moins de `renameRadiusM`, le plus proche ; départs et
+ * arrivées se répondent dans les deux sens. `null` sinon.
+ */
+const renameFor = (
+  name: string | null | undefined, at: SummaryPoint | undefined, renames: readonly PlaceRename[], params: PlaceParams
+): string | null => {
+  if (!name || !at) return null;
+  let best: string | null = null;
+  let bestM = Infinity;
+  for (const r of renames) {
+    if (r.from !== name) continue;
+    const d = distanceM(at, r.at);
+    if (d <= params.renameRadiusM && d < bestM) {
+      best = r.to;
+      bestM = d;
+    }
+  }
+  return best;
+};
+
+/**
+ * Lieu d'une autre session après une correction (lot 246) : son nom (lu à son départ) et son arrivée (lue à son
+ * arrivée) prennent le nouveau nom s'ils portaient exactement l'ancien, à moins de `renameRadiusM` du point
+ * corrigé ; un autre nom, même tout près, ne bouge pas. Un lieu corrigé à la main le reste, les autres deviennent
+ * appris. Rend `place` lui-même si rien ne change.
+ */
+export const renamedPlace = (
+  place: SessionPlace, renames: readonly PlaceRename[], summary: PlaceHolder['summary'], params: PlaceParams
+): SessionPlace => {
+  const name = renameFor(place.name, summary.start, renames, params);
+  const to = renameFor(place.to, summary.end, renames, params);
+  if (name === null && to === null) return place;
+  return {
+    ...place,
+    ...(name !== null ? { name } : {}),
+    ...(to !== null ? { to } : {}),
+    source: place.source === 'user' ? 'user' : 'appris',
+  };
+};

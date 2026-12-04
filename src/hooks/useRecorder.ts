@@ -1056,7 +1056,7 @@ export const savePendingSession = (): Promise<SavedSession | null> => {
 };
 
 /**
- * « Jeter la session » de la carte « Rangement impossible », seul « Jeter » de l'écran de fin : une écriture qui
+ * « Supprimer la session » de la carte « Rangement impossible », seule suppression de l'écran de fin : une écriture qui
  * échoue toujours bloquerait sinon tout nouvel enregistrement. Efface le journal et la capture, et rend la page au
  * repos. Sans effet hors d'un échec de rangement, pendant un rangement ou une commande. Rend faux si le journal
  * n'a pas pu être effacé : la session reste alors, et l'alerte le dit.
@@ -1067,7 +1067,7 @@ export const discardFailedSession = async (): Promise<boolean> => {
   try {
     await recordingJournal.remove();
   } catch (err) {
-    setState({ error: `Session non jetée : ${errorMessage(err, 'erreur inconnue')}. Elle reste sur l'appareil.` });
+    setState({ error: `Session non supprimée : ${errorMessage(err, 'erreur inconnue')}. Elle reste sur l'appareil.` });
     return false;
   }
   await clearLoggedFixes();

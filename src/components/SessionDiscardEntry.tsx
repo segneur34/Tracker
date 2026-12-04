@@ -13,12 +13,12 @@ import HoldButton from './ui/HoldButton';
 const getHoldMs = () => DISCARD_HOLD_MS;
 
 /**
- * « Jeter la session », dernière entrée du menu « … » d'une analyse (lot 212) : un appui long d'une seconde
+ * « Supprimer la session » (« Jeter » jusqu'au lot 246), dernière entrée du menu « … » d'une analyse (lot 212) : un appui long d'une seconde
  * (`HoldButton`, l'anneau sous le doigt, rappel du geste sur un appui court), puis une confirmation. La
  * suppression est celle de la bibliothèque (`removeSession` : GPX, fiche, capteurs, dossier mémoire compris).
  * Elle réussit : `onGone` abandonne le brouillon de la session (sans quoi l'alerte « modifications non
  * enregistrées » se lèverait), et l'on repart en `backTo` en remplaçant l'entrée d'historique, pour que le
- * retour d'Android ne rouvre pas l'analyse jetée. Elle échoue : la fenêtre le dit et la session reste. Dans le
+ * retour d'Android ne rouvre pas l'analyse supprimée. Elle échoue : la fenêtre le dit et la session reste. Dans le
  * programme Windows, la session part à la corbeille de l'ordinateur pour 30 jours, et la fenêtre le dit.
  */
 function SessionDiscardEntry({ file, backTo, onGone }: { file: string; backTo: string; onGone: () => void }) {
@@ -58,17 +58,17 @@ function SessionDiscardEntry({ file, backTo, onGone }: { file: string; backTo: s
       <span className="ui-more__sep" role="separator" />
       {/* Le menu reste ouvert pendant l'appui : un clic de bouton le fermerait et couperait l'appui long. */}
       <span className="ui-more__keep" data-keep-open>
-        <HoldButton onHold={() => setAsking(true)} getHoldMs={getHoldMs} label="Jeter la session" hintAction="jeter"
-          lead={<IconTrash size={18} />} dialTitle="Jeter la session" color="var(--danger)" icon={<IconTrash size={48} />} />
+        <HoldButton onHold={() => setAsking(true)} getHoldMs={getHoldMs} label="Supprimer la session" hintAction="supprimer"
+          lead={<IconTrash size={18} />} dialTitle="Supprimer la session" color="var(--danger)" icon={<IconTrash size={48} />} />
       </span>
       {asking && (
-        <Dialog title="Jeter cette session ?" onClose={close}>
+        <Dialog title="Supprimer cette session ?" onClose={close}>
           <p className="ui-hint">
             {sessionDiscardText(toTrash, 'Son fichier, sa fiche et ses mesures de capteurs seront supprimés de la mémoire, sans retour possible.')}
           </p>
           {failure && <div role="alert" className="ui-alert ui-alert--danger">{failure}</div>}
           <div className="ui-dialog__actions">
-            <Button variant="danger" disabled={busy} onClick={() => void discard()}>{trashDeleteButton(toTrash, 'Jeter définitivement')}</Button>
+            <Button variant="danger" disabled={busy} onClick={() => void discard()}>{trashDeleteButton(toTrash, 'Supprimer définitivement')}</Button>
             <Button variant="ghost" disabled={busy} onClick={close}>Garder</Button>
           </div>
         </Dialog>

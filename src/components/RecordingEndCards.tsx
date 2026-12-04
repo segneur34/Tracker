@@ -24,8 +24,8 @@ import SegmentedControl from './ui/SegmentedControl';
  * Cartes de fin d'enregistrement de la page Enregistrer (lot 212). La session est rangée dès « Finir » : la carte
  * « Session terminée » (`SavedSessionCard`) en donne la question du fractionné et « Ouvrir l'analyse », et s'efface
  * d'elle-même au profit de l'analyse quand il n'y a rien à demander (le matériel se choisit dans l'analyse, lot 220). Une session hors de la mémoire
- * (`PendingSessionCard`) n'a que deux raisons d'être : son rangement a échoué (« Réessayer », ou « Jeter la session »,
- * seul « Jeter » de l'écran de fin), ou c'est une session interrompue qu'on peut encore continuer (« Continuer
+ * (`PendingSessionCard`) n'a que deux raisons d'être : son rangement a échoué (« Réessayer », ou « Supprimer la session »,
+ * seule suppression de l'écran de fin), ou c'est une session interrompue qu'on peut encore continuer (« Continuer
  * l'enregistrement » ou « Finir »).
  */
 
@@ -39,7 +39,7 @@ const MOTION_LEFT_TEXT = "Les mesures des capteurs n'ont pas pu être lues : la 
 const getDiscardHoldMs = () => DISCARD_HOLD_MS;
 
 /**
- * « Jeter la session » de la carte « Rangement impossible » (lot 212) : une écriture qui échoue toujours bloquerait
+ * « Supprimer la session » de la carte « Rangement impossible » (lot 212) : une écriture qui échoue toujours bloquerait
  * sinon tout nouvel enregistrement. Appui long d'une seconde (`HoldButton`, comme dans l'analyse), puis une
  * confirmation ; journal et capture effacés, la page revient au repos (`discardFailedSession`).
  */
@@ -55,13 +55,13 @@ function FailedSessionDiscard({ disabled }: { disabled: boolean }) {
   };
   return (
     <>
-      <HoldButton onHold={() => setAsking(true)} getHoldMs={getDiscardHoldMs} label="Jeter la session" hintAction="jeter" disabled={disabled}
-        lead={<IconTrash size={18} />} dialTitle="Jeter la session" color="var(--danger)" icon={<IconTrash size={48} />} />
+      <HoldButton onHold={() => setAsking(true)} getHoldMs={getDiscardHoldMs} label="Supprimer la session" hintAction="supprimer" disabled={disabled}
+        lead={<IconTrash size={18} />} dialTitle="Supprimer la session" color="var(--danger)" icon={<IconTrash size={48} />} />
       {asking && (
-        <Dialog title="Jeter cette session ?" onClose={() => { if (!busy) setAsking(false); }}>
+        <Dialog title="Supprimer cette session ?" onClose={() => { if (!busy) setAsking(false); }}>
           <p className="ui-hint">Son journal et ses mesures de capteurs seront effacés de l'appareil, sans retour possible.</p>
           <div className="ui-dialog__actions">
-            <Button variant="danger" disabled={busy} onClick={() => void discard()}>Jeter définitivement</Button>
+            <Button variant="danger" disabled={busy} onClick={() => void discard()}>Supprimer définitivement</Button>
             <Button variant="ghost" disabled={busy} onClick={() => setAsking(false)}>Garder</Button>
           </div>
         </Dialog>
@@ -90,7 +90,7 @@ export function PendingSessionCard({ pending, analyzing, rangeFailed }: { pendin
   const title = rangeFailed ? 'Rangement impossible' : pending.recovered ? 'Session interrompue récupérée' : 'Session terminée';
   const what = `${pending.activity?.name ?? 'À classer'}, ${keptText(pending.sport, pending.pointCount)}.`;
   const explanation = rangeFailed
-    ? "Elle n'a pas pu être rangée dans la mémoire. Rien n'est perdu, son journal reste sur l'appareil ; aucun nouvel enregistrement avant qu'elle soit rangée ou jetée."
+    ? "Elle n'a pas pu être rangée dans la mémoire. Rien n'est perdu, son journal reste sur l'appareil ; aucun nouvel enregistrement avant qu'elle soit rangée ou supprimée."
     : pending.canContinue
       ? "Coupée il y a peu : « Continuer l'enregistrement » la reprend, « Finir » la range dans la mémoire."
       : 'Rangement dans la mémoire…';

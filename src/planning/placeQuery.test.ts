@@ -30,13 +30,43 @@ const RESPONSE = {
 describe('lieu d\'une session demandé à Overpass (lot 215)', () => {
   it('demande la commune du départ, celle de l\'arrivée, puis les plans d\'eau nommés autour du départ', () => {
     expect(placeQuery(START, null, false, 1500)).toBe(
-      '[out:json][timeout:25];/*tracker-lieu*/is_in(43.548000,3.980000)->.a;area.a[boundary=administrative][admin_level=8];out tags;out count;'
+      '[out:json][timeout:25];/*tracker-lieu*/is_in(43.548,3.980)->.a;area.a[boundary=administrative][admin_level=8];out tags;out count;'
     );
-    const full = placeQuery(START, END, true, 1500.4);
-    expect(full).toContain('is_in(43.610800,3.876700)->.b;area.b[boundary=administrative][admin_level=8];out tags;out count;');
-    expect(full).toContain('nwr(around:1500,43.548000,3.980000)[name][natural~"^(beach|bay|water)$"];');
-    expect(full).toContain('nwr(around:1500,43.548000,3.980000)[name][leisure=marina];');
+    const commune = placeQuery(START, END, false, 1500);
+    expect(commune).toContain('is_in(43.611,3.877)->.b;area.b[boundary=administrative][admin_level=8];out tags;out count;');
+    expect(commune).not.toContain('nwr');
+    const water = placeQuery(START, null, true, 1500.4);
+    expect(water).toContain('nwr(around:1500,43.548,3.980)[name][natural~"^(beach|bay|water)$"];');
+    expect(water).toContain('nwr(around:1500,43.548,3.980)[name][leisure=marina];');
+    expect(water.endsWith(');out tags center;')).toBe(true);
+  });
+
+  it('position envoyée arrondie à 3 décimales, une centaine de mètres (lot 246)', () => {
+    const query = placeQuery({ lat: 43.5481234, lon: 3.9806789 }, { lat: -12.3456789, lon: -0.0004 }, true, 1500);
+    expect(query).toContain('is_in(43.548,3.981)');
+    expect(query).toContain('is_in(-12.346,-0.000)');
+    expect(query).not.toMatch(/\d\.\d{4}/);
+  });
+
+  it('plan d\'eau avec une arrivée (lot 246) : un compte, puis les plans d\'eau autour de l\'arrivée', () => {
+    const full = placeQuery(START, END, true, 1500);
+    expect(full).toContain('nwr(around:1500,43.548,3.980)[name][natural~"^(beach|bay|water)$"];');
+    expect(full).toContain(');out tags center;out count;(nwr(around:1500,43.611,3.877)[name][natural~"^(beach|bay|water)$"];');
     expect(full.endsWith(');out tags center;')).toBe(true);
+    const found = parsePlaceSearch({ elements: [
+      { type: 'area', id: 1, tags: { name: 'Mauguio' } },
+      { type: 'count', id: 0, tags: { total: '1' } },
+      { type: 'area', id: 2, tags: { name: 'Palavas-les-Flots' } },
+      { type: 'count', id: 0, tags: { total: '1' } },
+      { type: 'way', id: 3, center: { lat: 43.547, lon: 3.99 }, tags: { name: 'Carnon-Plage', natural: 'beach' } },
+      { type: 'count', id: 0, tags: { total: '1' } },
+      { type: 'node', id: 4, lat: 43.611, lon: 3.877, tags: { name: 'Port de Palavas', leisure: 'marina' } },
+    ] }, true);
+    expect(found.water.map((w) => w.name)).toEqual(['Carnon-Plage']);
+    expect(found.waterEnd?.map((w) => w.name)).toEqual(['Port de Palavas']);
+    expect(found.endCommune).toBe('Palavas-les-Flots');
+    // Sans arrivée : tout plan d'eau est celui du départ.
+    expect(parsePlaceSearch(RESPONSE, false).waterEnd).toBeUndefined();
   });
 
   it('range plages, ports, baies et plans d\'eau ; un port posé sur l\'eau reste un port', () => {

@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { M_PER_DEG_LAT } from '../test/geo.fixture';
 import type { PlaceSearchResult } from '../planning/placeQuery';
 import {
-  PLACE_DEFAULTS, PLACE_VERSION, choosePlace, learnedPlaceTargets, localPlace, needsArrival, needsPlaceSearch, placeSearchOf,
-  readSessionPlace, readSummaryPoint, summaryPoint, type PlaceHolder, type SessionPlace,
+  PLACE_DEFAULTS, PLACE_VERSION, choosePlace, learnedPlaceTargets, localPlace, needsArrival, needsPlaceSearch, placeRenames,
+  placeSearchOf, readSessionPlace, renamedPlace, readSummaryPoint, summaryPoint, type PlaceHolder, type SessionPlace,
 } from './sessionPlace';
 
 const AT = '2026-11-21T10:00:00.000Z';
@@ -53,24 +53,66 @@ describe('lieu d\'une session (lot 215)', () => {
   });
 
   it('à chercher : sans lieu, ou lieu d\'OpenStreetMap ancien ou d\'une autre famille ; jamais un lieu corrigé', () => {
-    expect(needsPlaceSearch(holder())).toBe(true);
-    expect(needsPlaceSearch(holder({ place: osm('Carnon-Plage') }))).toBe(false);
-    expect(needsPlaceSearch(holder({ place: osm(null) }))).toBe(false);
-    expect(needsPlaceSearch(holder({ place: osm('X', { version: PLACE_VERSION - 1 }) }))).toBe(true);
+    const needs = (session: PlaceHolder) => needsPlaceSearch(session, PLACE_DEFAULTS);
+    expect(needs(holder())).toBe(true);
+    expect(needs(holder({ place: osm('Carnon-Plage') }))).toBe(false);
+    expect(needs(holder({ place: osm(null) }))).toBe(false);
+    expect(needs(holder({ place: osm('X', { version: PLACE_VERSION - 1 }) }))).toBe(true);
     // Session passée de la course au wing : la commune trouvée pour la course ne suffit plus.
-    expect(needsPlaceSearch(holder({ place: osm('Mauguio', { kind: 'commune', search: 'commune' }) }))).toBe(true);
-    expect(needsPlaceSearch(holder({ place: osm('X', { source: 'user', search: 'commune', version: 0 }) }))).toBe(false);
-    expect(needsPlaceSearch(holder({ place: osm('X', { source: 'appris', search: 'commune' }) }))).toBe(false);
+    expect(needs(holder({ place: osm('Mauguio', { kind: 'commune', search: 'commune' }) }))).toBe(true);
+    expect(needs(holder({ place: osm('X', { source: 'user', search: 'commune', version: 0 }) }))).toBe(false);
+    expect(needs(holder({ place: osm('X', { source: 'appris', search: 'commune' }) }))).toBe(false);
     // Sans départ, sans positions, à la position vide.
-    expect(needsPlaceSearch({ sport: 'wingfoil', summary: {} })).toBe(false);
-    expect(needsPlaceSearch(holder({ sport: 'muscu' }))).toBe(false);
-    expect(needsPlaceSearch(holder({}, { lat: 0, lon: 0 }))).toBe(false);
+    expect(needs({ sport: 'wingfoil', summary: {} })).toBe(false);
+    expect(needs(holder({ sport: 'muscu' }))).toBe(false);
+    expect(needs(holder({}, { lat: 0, lon: 0 }))).toBe(false);
   });
 
-  it('arrivée cherchée à pied et à vélo au-delà de 5 km, pas en voile', () => {
+  it('plan d\'eau trouvé avant le lot 246 : cherché de nouveau une fois si l\'arrivée est loin, sans changer de version', () => {
+    const needs = (session: PlaceHolder) => needsPlaceSearch(session, PLACE_DEFAULTS);
+    const far = (place: SessionPlace) => holder({ place }, START, north(3000));
+    expect(needs(far(osm('Carnon-Plage')))).toBe(true);
+    expect(needs(far(osm(null)))).toBe(true);
+    // Arrivée déjà cherchée, ou trouvée ; arrivée tout près ; lieu appris ou corrigé : rien.
+    expect(needs(far(osm('Carnon-Plage', { endSearched: true })))).toBe(false);
+    expect(needs(far(osm('Carnon-Plage', { to: 'Palavas' })))).toBe(false);
+    expect(needs(holder({ place: osm('Carnon-Plage') }, START, north(1900)))).toBe(false);
+    expect(needs(far(osm('Carnon-Plage', { source: 'appris' })))).toBe(false);
+    expect(needs(far(osm('Carnon-Plage', { source: 'user' })))).toBe(false);
+    // À pied, une commune sans arrivée trouvée n'est pas cherchée de nouveau.
+    expect(needs(holder({ sport: 'running', place: osm('Montpellier', { kind: 'commune', search: 'commune' }) }, START, north(8000)))).toBe(false);
+  });
+
+  it('arrivée cherchée à pied et à vélo au-delà de 5 km, en voile et en surf au-delà de 2 km (lot 246)', () => {
     expect(needsArrival(holder({ sport: 'running' }, START, north(5100)), PLACE_DEFAULTS)).toBe(true);
     expect(needsArrival(holder({ sport: 'running' }, START, north(4900)), PLACE_DEFAULTS)).toBe(false);
-    expect(needsArrival(holder({ sport: 'wingfoil' }, START, north(20_000)), PLACE_DEFAULTS)).toBe(false);
+    expect(needsArrival(holder({ sport: 'wingfoil' }, START, north(2100)), PLACE_DEFAULTS)).toBe(true);
+    expect(needsArrival(holder({ sport: 'surf' }, START, north(2100)), PLACE_DEFAULTS)).toBe(true);
+    expect(needsArrival(holder({ sport: 'wingfoil' }, START, north(1900)), PLACE_DEFAULTS)).toBe(false);
+    expect(needsArrival(holder({ sport: 'muscu' }, START, north(20_000)), PLACE_DEFAULTS)).toBe(false);
+    // Seuil réglable (règle 3).
+    expect(needsArrival(holder({ sport: 'wingfoil' }, START, north(2100)), { ...PLACE_DEFAULTS, waterArrivalMinM: 3000 })).toBe(false);
+  });
+
+  it('plan d\'eau avec arrivée (lot 246) : « Départ → Arrivée », la commune à défaut, rien si c\'est le même nom', () => {
+    const end = north(3000);
+    const beach = { name: 'Carnon-Plage', kind: 'plage' as const, ...north(100) };
+    const port = { name: 'Port de Palavas', kind: 'port' as const, ...north(3100) };
+    const lagoon = { name: 'Étang du Prévost', kind: 'eau' as const, ...north(2900) };
+    expect(choosePlace(found({ water: [beach], waterEnd: [lagoon, port] }), 'eau', START, AT, end))
+      .toEqual(osm('Carnon-Plage', { to: 'Port de Palavas', endSearched: true }));
+    // Rien sur l'eau à l'arrivée : sa commune.
+    expect(choosePlace(found({ water: [beach], endCommune: 'Palavas-les-Flots' }), 'eau', START, AT, end))
+      .toEqual(osm('Carnon-Plage', { to: 'Palavas-les-Flots', endSearched: true }));
+    // Même nom (casse comprise) ou rien : pas d'arrivée, mais elle a été cherchée.
+    expect(choosePlace(found({ water: [beach], waterEnd: [{ ...beach, name: 'carnon-plage' }] }), 'eau', START, AT, end))
+      .toEqual(osm('Carnon-Plage', { endSearched: true }));
+    expect(choosePlace(found({ water: [beach] }), 'eau', START, AT, end)).toEqual(osm('Carnon-Plage', { endSearched: true }));
+    // Départ en mer, hors de toute commune : l'arrivée nomme la session.
+    expect(choosePlace(found({ startCommune: null, waterEnd: [port] }), 'eau', START, AT, end))
+      .toEqual(osm('Port de Palavas', { endSearched: true }));
+    // Sans arrivée demandée : comme avant.
+    expect(choosePlace(found({ water: [beach], waterEnd: [port] }), 'eau', START, AT)).toEqual(osm('Carnon-Plage'));
   });
 
   it('plan d\'eau : plage, puis port, baie et plan d\'eau ; dans une sorte, le plus proche ; sinon la commune', () => {
@@ -137,5 +179,49 @@ describe('lieu d\'une session (lot 215)', () => {
       { id: 'muscu', ...holder({ sport: 'muscu' }) },
     ];
     expect(learnedPlaceTargets(START, sessions, PLACE_DEFAULTS).map((s) => s.id)).toEqual(['proche', 'apprise']);
+  });
+});
+
+describe('renommage d\'un lieu propagé (lot 246)', () => {
+  const summary = { start: START, end: north(8000) };
+  const before = osm('Les Vailhes', { to: 'Celles' });
+  const after = osm('Les Vailhés', { to: 'Celles', source: 'user' });
+  const renames = placeRenames(before, after, summary);
+
+  it('noms changés : le départ à son point, l\'arrivée au sien ; rien sans nom avant ni pour un nom inchangé', () => {
+    expect(renames).toEqual([{ from: 'Les Vailhes', to: 'Les Vailhés', at: START }]);
+    expect(placeRenames(before, osm('Lac', { to: 'Salagou', source: 'user' }), summary)).toEqual([
+      { from: 'Les Vailhes', to: 'Lac', at: START }, { from: 'Celles', to: 'Salagou', at: north(8000) },
+    ]);
+    expect(placeRenames(undefined, after, summary)).toEqual([]);
+    expect(placeRenames(osm(null), after, summary)).toEqual([]);
+    // Arrivée retirée : rien pour elle.
+    expect(placeRenames(before, osm('Les Vailhes', { source: 'user' }), summary)).toEqual([]);
+  });
+
+  it('nom exact à moins de 3 km renommé et appris ; au-delà, ou un autre nom tout près, inchangé', () => {
+    const at = (northM: number) => ({ start: north(northM), end: north(northM) });
+    expect(renamedPlace(osm('Les Vailhes'), renames, at(2900), PLACE_DEFAULTS)).toEqual(osm('Les Vailhés', { source: 'appris' }));
+    const far = osm('Les Vailhes');
+    expect(renamedPlace(far, renames, at(3100), PLACE_DEFAULTS)).toBe(far);
+    // Accents et casse comptent : un autre nom, même à 1 km, ne bouge pas.
+    for (const name of ['les vailhes', 'Les Vailhès', 'Salagou']) {
+      const place = osm(name);
+      expect(renamedPlace(place, renames, at(1000), PLACE_DEFAULTS)).toBe(place);
+    }
+    // Seuil réglable (règle 3).
+    expect(renamedPlace(far, renames, at(3100), { ...PLACE_DEFAULTS, renameRadiusM: 4000 }).name).toBe('Les Vailhés');
+  });
+
+  it('un lieu corrigé à la main le reste ; l\'arrivée suit, lue au point d\'arrivée, dans les deux sens', () => {
+    expect(renamedPlace(osm('Les Vailhes', { source: 'user' }), renames, { start: north(500) }, PLACE_DEFAULTS))
+      .toEqual(osm('Les Vailhés', { source: 'user' }));
+    // Une course de Lodève aux Vailhes : son arrivée, près du départ corrigé, est renommée.
+    const arriving = osm('Lodève', { kind: 'commune', search: 'commune', to: 'Les Vailhes' });
+    expect(renamedPlace(arriving, renames, { start: north(-20_000), end: north(800) }, PLACE_DEFAULTS))
+      .toEqual({ ...arriving, to: 'Les Vailhés', source: 'appris' });
+    // Départ loin, arrivée renommée par une correction de l'arrivée.
+    const fromArrival = placeRenames(before, osm('Les Vailhes', { to: 'Celles-sur-Lac', source: 'user' }), summary);
+    expect(renamedPlace(osm('Celles'), fromArrival, { start: north(8500) }, PLACE_DEFAULTS).name).toBe('Celles-sur-Lac');
   });
 });

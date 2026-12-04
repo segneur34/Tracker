@@ -7,8 +7,9 @@ import type { Waypoint } from './route';
  * Lieu d'une session (lot 215), demandé au serveur public Overpass, en une
  * requête : la commune du départ (et celle de l'arrivée si on la demande),
  * puis, en voile et en surf, les plages, ports, baies et plans d'eau nommés
- * autour du départ. Le choix entre eux se fait ailleurs (`library/sessionPlace.ts`).
- * Seule la position du départ (et de l'arrivée) part sur le réseau.
+ * autour du départ (et de l'arrivée, si on la demande). Le choix entre eux se fait ailleurs
+ * (`library/sessionPlace.ts`). Seule la position du départ (et de l'arrivée) part sur le réseau,
+ * arrondie à une centaine de mètres.
  *
  * Seul `fetchPlaceSearch` touche au réseau ; le reste est pur.
  */
@@ -34,6 +35,8 @@ export interface PlaceSearchResult {
   endCommune: string | null;
   /** Plans d'eau nommés à moins du rayon demandé du départ ; vide s'ils n'ont pas été demandés. */
   water: FoundWater[];
+  /** Plans d'eau nommés autour de l'arrivée (lot 246), quand plans d'eau et arrivée sont demandés ensemble. */
+  waterEnd?: FoundWater[];
 }
 
 /** Temps accordé au serveur, en secondes. */
@@ -68,7 +71,11 @@ export const isPlaceNetworkError = (err: unknown): boolean =>
  */
 export const PLACE_QUERY_MARK = '/*tracker-lieu*/';
 
-const coord = (p: Waypoint): string => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;
+/**
+ * Position envoyée, arrondie à 3 décimales (une centaine de mètres, lot 246) : assez pour une commune ou un plan
+ * d'eau, pas assez pour dire la maison d'un départ de chez soi.
+ */
+const coord = (p: Waypoint): string => `${p.lat.toFixed(3)},${p.lon.toFixed(3)}`;
 
 /** Commune d'un point : l'aire administrative de niveau 8 qui le contient, suivie d'un compte qui sépare les blocs. */
 const communeOf = (p: Waypoint, set: string): string =>
@@ -77,18 +84,24 @@ const communeOf = (p: Waypoint, set: string): string =>
 /** Étiquettes d'un plan d'eau nommé : plage, port de plaisance ou de commerce, baie, étendue d'eau. */
 const WATER_FILTERS = ['[natural~"^(beach|bay|water)$"]', '[leisure=marina]', '[harbour]', '[landuse=harbour]'];
 
+/** Plans d'eau nommés à moins de `radiusM` de `p`. */
+const waterAround = (p: Waypoint, radiusM: number): string => {
+  const around = `(around:${Math.round(radiusM)},${coord(p)})`;
+  return `(${WATER_FILTERS.map((f) => `nwr${around}[name]${f};`).join('')});out tags center;`;
+};
+
 /**
  * Requête : commune du départ, commune de l'arrivée (`end`, sinon rien), puis
- * plans d'eau nommés à moins de `waterRadiusM` du départ si `water`. Chaque
+ * plans d'eau nommés à moins de `waterRadiusM` du départ si `water`, et, avec
+ * une arrivée, un compte puis ceux autour de l'arrivée (lot 246). Chaque
  * commune est suivie d'un élément de compte, qui sépare les blocs de la réponse.
  */
-export const placeQuery = (start: Waypoint, end: Waypoint | null, water: boolean, waterRadiusM: number): string => {
-  const around = `(around:${Math.round(waterRadiusM)},${coord(start)})`;
-  return `[out:json][timeout:${PLACE_SERVER_TIMEOUT_S}];${PLACE_QUERY_MARK}`
+export const placeQuery = (start: Waypoint, end: Waypoint | null, water: boolean, waterRadiusM: number): string =>
+  `[out:json][timeout:${PLACE_SERVER_TIMEOUT_S}];${PLACE_QUERY_MARK}`
     + communeOf(start, 'a')
     + (end ? communeOf(end, 'b') : '')
-    + (water ? `(${WATER_FILTERS.map((f) => `nwr${around}[name]${f};`).join('')});out tags center;` : '');
-};
+    + (water ? waterAround(start, waterRadiusM) : '')
+    + (water && end ? `out count;${waterAround(end, waterRadiusM)}` : '');
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() !== '' ? value.trim() : null);
 
@@ -103,7 +116,8 @@ export const waterKindOf = (tags: Record<string, unknown>): WaterKind | null => 
 
 /**
  * Lieu de la réponse : la première commune de chaque bloc (le départ, puis
- * l'arrivée si `withEnd`), et les plans d'eau nommés. Lève une erreur si la
+ * l'arrivée si `withEnd`), et les plans d'eau nommés, ceux d'après le bloc du
+ * départ dans `waterEnd` (absent s'il n'y en a pas). Lève une erreur si la
  * réponse n'a pas cette forme, ou si le serveur dit s'être interrompu.
  */
 export const parsePlaceSearch = (json: unknown, withEnd: boolean): PlaceSearchResult => {
@@ -113,6 +127,7 @@ export const parsePlaceSearch = (json: unknown, withEnd: boolean): PlaceSearchRe
   }
   const communes: (string | null)[] = [null, null];
   const water: FoundWater[] = [];
+  const waterEnd: FoundWater[] = [];
   let block = 0;
   for (const element of json.elements) {
     if (!isObject(element)) continue;
@@ -131,13 +146,14 @@ export const parsePlaceSearch = (json: unknown, withEnd: boolean): PlaceSearchRe
     const kind = waterKindOf(tags);
     if (!kind) continue;
     const at: Record<string, unknown> = element.type === 'node' ? element : isObject(element.center) ? element.center : {};
-    water.push({
+    // Avec une arrivée, les plans d'eau du départ sont au bloc 2 ; ceux d'après le compte qui le suit, autour de l'arrivée.
+    (withEnd && block > 2 ? waterEnd : water).push({
       name, kind,
       lat: isFiniteNumber(at.lat) ? at.lat : null,
       lon: isFiniteNumber(at.lon) ? at.lon : null,
     });
   }
-  return { startCommune: communes[0], endCommune: withEnd ? communes[1] : null, water };
+  return { startCommune: communes[0], endCommune: withEnd ? communes[1] : null, water, ...(waterEnd.length > 0 ? { waterEnd } : {}) };
 };
 
 /**
