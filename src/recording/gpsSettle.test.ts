@@ -9,9 +9,9 @@ import { computeLiveStats } from './liveStats';
 const T0 = Date.UTC(2026, 10, 25, 9, 0, 0);
 const LAT0 = 43.5;
 const SPEED_MS = 2.7;
-/** Seuils du profil d'enregistrement : 10 m, 10 s. */
+/** Seuils du profil d'enregistrement : 10 m, 5 s au moins, 10 s au plus. */
 const SETTINGS: GpsSettleSettings = DEFAULT_RECORDING;
-const { settleAccuracyM: ACCURACY_M, settleMaxWaitS: MAX_WAIT_S } = SETTINGS;
+const { settleAccuracyM: ACCURACY_M, settleMinWaitS: MIN_WAIT_S, settleMaxWaitS: MAX_WAIT_S } = SETTINGS;
 
 /** Valeur interpolée entre les secondes 0 à 4, la dernière tenue ensuite. */
 const atSecond = (values: number[], t: number): number => {
@@ -61,10 +61,20 @@ const fix = (s: number, accuracyM?: number): LocationFix => ({ timeMs: T0 + Math
 
 describe('judgeSettle', () => {
   it('juge calée une position d’incertitude au plus le seuil du profil, ou sans incertitude (rejeu d’un fichier)', () => {
-    expect(judgeSettle(null, fix(0, ACCURACY_M), SETTINGS)).toEqual({ settled: true, firstSeenMs: T0 });
-    expect(judgeSettle(null, fix(0, ACCURACY_M + 0.1), SETTINGS).settled).toBe(false);
+    expect(judgeSettle(T0, fix(MIN_WAIT_S, ACCURACY_M), SETTINGS)).toEqual({ settled: true, firstSeenMs: T0 });
+    expect(judgeSettle(T0, fix(MIN_WAIT_S, ACCURACY_M + 0.1), SETTINGS).settled).toBe(false);
     expect(judgeSettle(null, fix(0), SETTINGS).settled).toBe(true);
     expect(judgeSettle(T0, fix(3), SETTINGS).settled).toBe(true);
+  });
+
+  it('attend le minimum même sur une position déjà précise (lot 286)', () => {
+    expect(MIN_WAIT_S).toBeGreaterThan(0);
+    expect(MIN_WAIT_S).toBeLessThan(MAX_WAIT_S);
+    expect(judgeSettle(null, fix(0, 3), SETTINGS)).toEqual({ settled: false, firstSeenMs: T0 });
+    expect(judgeSettle(T0, fix(MIN_WAIT_S - 0.2, 3), SETTINGS).settled).toBe(false);
+    expect(judgeSettle(T0, fix(MIN_WAIT_S, 3), SETTINGS).settled).toBe(true);
+    // Minimum à 0 : la première position précise suffit, comme avant le lot 286.
+    expect(judgeSettle(null, fix(0, 3), { ...SETTINGS, settleMinWaitS: 0 }).settled).toBe(true);
   });
 
   it('garde l’heure de la première position vue, et démarre quand même au bout du délai', () => {
@@ -74,9 +84,9 @@ describe('judgeSettle', () => {
   });
 
   it('seuils passés en paramètres : d’autres valeurs, et un délai nul qui coupe le calage', () => {
-    expect(judgeSettle(T0, fix(5, 30), { settleAccuracyM: ACCURACY_M, settleMaxWaitS: 5 }).settled).toBe(true);
-    expect(judgeSettle(null, fix(0, 30), { settleAccuracyM: 40, settleMaxWaitS: MAX_WAIT_S }).settled).toBe(true);
-    expect(judgeSettle(null, fix(0, 300), { settleAccuracyM: ACCURACY_M, settleMaxWaitS: 0 }).settled).toBe(true);
+    expect(judgeSettle(T0, fix(5, 30), { ...SETTINGS, settleMaxWaitS: 5 }).settled).toBe(true);
+    expect(judgeSettle(null, fix(0, 30), { ...SETTINGS, settleAccuracyM: 40, settleMinWaitS: 0 }).settled).toBe(true);
+    expect(judgeSettle(null, fix(0, 300), { ...SETTINGS, settleMaxWaitS: 0 }).settled).toBe(true);
   });
 });
 
@@ -88,10 +98,12 @@ describe('fromSettledStart', () => {
     }
   });
 
-  it('démarre au même instant à 1 Hz et à 5 Hz : à la première position assez précise', () => {
+  it('démarre au même instant à 1 Hz et à 5 Hz : à la première position assez précise, le minimum passé', () => {
     for (const hz of [1, 5]) {
-      const fixes = Array.from({ length: 10 * hz + 1 }, (_, k) => fix(k / hz, k / hz < 3 ? 25 : 5));
-      expect(fromSettledStart(fixes, SETTINGS)[0].timeMs, `${hz} Hz`).toBe(T0 + 3000);
+      const late = Array.from({ length: 10 * hz + 1 }, (_, k) => fix(k / hz, k / hz < 7 ? 25 : 5));
+      expect(fromSettledStart(late, SETTINGS)[0].timeMs, `${hz} Hz`).toBe(T0 + 7000);
+      const early = Array.from({ length: 10 * hz + 1 }, (_, k) => fix(k / hz, k / hz < 3 ? 25 : 5));
+      expect(fromSettledStart(early, SETTINGS)[0].timeMs, `${hz} Hz`).toBe(T0 + MIN_WAIT_S * 1000);
     }
   });
 
@@ -108,7 +120,7 @@ describe('fromSettledStart', () => {
   });
 
   it('ne joue plus après la première position calée : une incertitude large ensuite est gardée', () => {
-    const fixes = [fix(0, 40), fix(1, 8), fix(2, 50), fix(3, 60)];
+    const fixes = [fix(0, 40), fix(MIN_WAIT_S, 8), fix(MIN_WAIT_S + 1, 50), fix(MIN_WAIT_S + 2, 60)];
     expect(fromSettledStart(fixes, SETTINGS)).toEqual(fixes.slice(1));
   });
 
@@ -156,10 +168,15 @@ describe('départ décalé de 22 m, trace synthétique', () => {
   });
 
   it('départ à la première position annoncée à 10 m près, à la cadence près', () => {
-    const start = (stepS: number) => fromSettledStart(badStart(stepS, false), SETTINGS)[0].timeMs - T0;
+    const start = (stepS: number, settings = SETTINGS) => fromSettledStart(badStart(stepS, false), settings)[0].timeMs - T0;
     // 12 m à 2 s, 6 m à 3 s : 10 m est franchi à 2 s 1/3 ; la première position à 10 m près est à 3 s à 1 Hz, 2,4 s à 5 Hz.
-    expect(start(1)).toBe(3000);
-    expect(start(0.2)).toBe(2400);
-    expect(start(4)).toBe(4000);
+    const noMin = { ...SETTINGS, settleMinWaitS: 0 };
+    expect(start(1, noMin)).toBe(3000);
+    expect(start(0.2, noMin)).toBe(2400);
+    expect(start(4, noMin)).toBe(4000);
+    // Avec l'attente minimale (lot 286) : pas avant 5 s, à la cadence près (8 s pour une position toutes les 4 s).
+    expect(start(1)).toBe(MIN_WAIT_S * 1000);
+    expect(start(0.2)).toBe(MIN_WAIT_S * 1000);
+    expect(start(4)).toBe(8000);
   });
 });

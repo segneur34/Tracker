@@ -1204,12 +1204,12 @@ interface CaughtUpJournal {
 
 /** Réglages du rattrapage : pause automatique et calage du GPS de l'activité, trou de trace de son calcul. */
 const catchUpSettingsOf = (activity: Activity): CatchUpSettings => {
-  const { autoPauseSpeedMs, autoPauseDelayS, settleAccuracyM, settleMaxWaitS } = effectiveRecordingProfile(activity);
-  return { autoPauseSpeedMs, autoPauseDelayS, settleAccuracyM, settleMaxWaitS, maxGapS: getSportProfile(activity.base).maxGapS };
+  const { autoPauseSpeedMs, autoPauseDelayS, settleAccuracyM, settleMinWaitS, settleMaxWaitS } = effectiveRecordingProfile(activity);
+  return { autoPauseSpeedMs, autoPauseDelayS, settleAccuracyM, settleMinWaitS, settleMaxWaitS, maxGapS: getSportProfile(activity.base).maxGapS };
 };
 
 /** Sans activité à positions, rien n'est rattrapé : ces réglages ne sont alors lus par personne. */
-const NO_CATCH_UP: CatchUpSettings = { autoPauseSpeedMs: 0, autoPauseDelayS: 0, settleAccuracyM: 0, settleMaxWaitS: 0, maxGapS: 0 };
+const NO_CATCH_UP: CatchUpSettings = { autoPauseSpeedMs: 0, autoPauseDelayS: 0, settleAccuracyM: 0, settleMinWaitS: 0, settleMaxWaitS: 0, maxGapS: 0 };
 
 const lastFixMsOf = (list: ReadonlyArray<LocationFix>): number | null => (list.length > 0 ? list[list.length - 1].timeMs : null);
 

@@ -34,6 +34,18 @@ const journal = vi.hoisted(() => {
   };
   return file;
 });
+/**
+ * Sans attente minimale du calage (lot 286, essayée dans `recording/gpsSettle.test.ts`) : les traces de ces essais
+ * sont précises dès leur première position et leurs chiffres partent de là.
+ */
+vi.mock('./useSportSettings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./useSportSettings')>();
+  return {
+    ...actual,
+    effectiveRecordingProfile: (...args: Parameters<typeof actual.effectiveRecordingProfile>) =>
+      ({ ...actual.effectiveRecordingProfile(...args), settleMinWaitS: 0 }),
+  };
+});
 vi.mock('../platform/files', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../platform/files')>()),
   recordingJournal: journal,

@@ -135,7 +135,7 @@ export type CatchUpJournal = Pick<ParsedJournal, 'header' | 'fixes' | 'breaks' |
  * Réglages du rattrapage : pause automatique et calage du GPS de l'activité en cours (`RecordingProfile`, celui que la
  * réception en direct lit, `effectiveRecordingProfile`), et trou de la trace de son calcul (`SportProfile.maxGapS`).
  */
-export type CatchUpSettings = Pick<RecordingProfile, 'autoPauseSpeedMs' | 'autoPauseDelayS' | 'settleAccuracyM' | 'settleMaxWaitS'>
+export type CatchUpSettings = Pick<RecordingProfile, 'autoPauseSpeedMs' | 'autoPauseDelayS' | 'settleAccuracyM' | 'settleMinWaitS' | 'settleMaxWaitS'>
   & Pick<SportProfile, 'maxGapS'>;
 
 /** Où en est l'enregistrement après le rattrapage : ce que la page aurait en mémoire si elle avait tout reçu en direct. */

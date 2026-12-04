@@ -142,6 +142,12 @@ export interface RecordingProfile {
    */
   settleAccuracyM: number;
   /**
+   * Attente minimale, en secondes depuis la première position reçue, avant que la trace commence, même sur une
+   * position déjà sous `settleAccuracyM` : un GPS juste allumé ou déjà calé flotte encore quelques secondes (lot 286,
+   * l'utilisateur : « au moins 3 s, 5 mieux »). La flèche de la carte suit la position pendant ce temps.
+   */
+  settleMinWaitS: number;
+  /**
    * Délai, en secondes depuis la première position reçue, au bout duquel la trace commence quand même : un GPS qui
    * ne descend jamais sous `settleAccuracyM` ne bloque pas l'enregistrement. 0 : aucun calage.
    */
@@ -189,6 +195,7 @@ export const DEFAULT_RECORDING: RecordingProfile = {
   silent: false,
   notificationMinUpdateS: 5,
   settleAccuracyM: 10,
+  settleMinWaitS: 5,
   settleMaxWaitS: 10,
   guardStillRadiusM: 200,
   guardStillDelayS: 3600,

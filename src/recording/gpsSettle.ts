@@ -12,7 +12,7 @@ import type { LocationFix } from '../platform/location';
  */
 
 /** Seuils du calage, dans le profil d'enregistrement (`RecordingProfile`). */
-export type GpsSettleSettings = Pick<RecordingProfile, 'settleAccuracyM' | 'settleMaxWaitS'>;
+export type GpsSettleSettings = Pick<RecordingProfile, 'settleAccuracyM' | 'settleMinWaitS' | 'settleMaxWaitS'>;
 
 /** Verdict sur une position reçue pendant le calage : calée ou non, et l'heure de la première position vue, à garder. */
 export interface SettleVerdict {
@@ -23,9 +23,11 @@ export interface SettleVerdict {
 
 /**
  * Juge une position reçue tant qu'aucune n'est gardée. `firstSeenMs` : l'heure de la première position vue pendant ce
- * calage, `null` pour la première. Calée si son incertitude est d'au plus `settleAccuracyM`, si elle n'en porte aucune
- * (rejeu d'un fichier : rien ne permet d'en juger, elle est gardée comme avant), ou si `settleMaxWaitS` secondes se
- * sont écoulées depuis la première, à l'heure des positions (`settleMaxWaitS` à 0 : aucun calage).
+ * calage, `null` pour la première. Calée si son incertitude est d'au plus `settleAccuracyM` et que `settleMinWaitS`
+ * secondes au moins se sont écoulées depuis la première (un GPS déjà précis flotte encore quelques secondes : choix
+ * de l'utilisateur du 04/12, lot 286), si elle ne porte aucune incertitude (rejeu d'un fichier : rien ne permet d'en
+ * juger, elle est gardée comme avant), ou si `settleMaxWaitS` secondes se sont écoulées depuis la première, à l'heure
+ * des positions (`settleMaxWaitS` à 0 : aucun calage).
  */
 export const judgeSettle = (
   firstSeenMs: number | null,
@@ -33,9 +35,10 @@ export const judgeSettle = (
   settings: GpsSettleSettings
 ): SettleVerdict => {
   const first = firstSeenMs ?? fix.timeMs;
+  const elapsedMs = fix.timeMs - first;
   const settled = fix.accuracyM === undefined
-    || fix.accuracyM <= settings.settleAccuracyM
-    || fix.timeMs - first >= settings.settleMaxWaitS * 1000;
+    || (fix.accuracyM <= settings.settleAccuracyM && elapsedMs >= settings.settleMinWaitS * 1000)
+    || elapsedMs >= settings.settleMaxWaitS * 1000;
   return { settled, firstSeenMs: first };
 };
 

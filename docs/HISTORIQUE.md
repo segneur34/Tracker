@@ -1811,3 +1811,8 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Décision** : textes courants réduits sur les pages des tests et la carte d'Enregistrer, règles en quelques lignes, détails dans les « ? », consignes de sécurité derrière un « ! » rouge (`SafetyNote`) sur les seuls tests d'effort maximal ; aucune logique changée.
     - **Pourquoi** : « ils sont trop grands dans tous les tests » ; la carte doit se lire d'un coup d'œil pendant l'effort.
     - **Piège** : la mise en page restait lâche (« ? » seul sur sa ligne, bips qui passaient à la ligne) : corrigée à part au lot 284 avant de valider celui-ci ; le banc `test-fcmax` garde ses 3 échecs anciens.
+
+376. « Arrêter de chercher » pour une ceinture muette (lot 271 ; version 1.0.60 ; validé le 04/12, essai 218).
+    - **Décision** : une ceinture connectée qui n'a encore donné aucune mesure lisible (posée sans être portée, électrodes sèches) propose « Arrêter de chercher » sous la tuile BPM, comme une ceinture jamais jointe ; muscu et FC de nuit inchangées.
+    - **Pourquoi** : à l'essai 184, rien ne s'affichait ceinture éteinte ou muette, enregistrement démarré.
+    - **Piège** : une ceinture « connectée » n'est pas une ceinture qui mesure ; la reprise après coupure faisait clignoter les boutons, corrigé à la relecture.

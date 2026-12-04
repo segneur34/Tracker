@@ -16,9 +16,13 @@ import { evaluateAutoPause, isNewerFix, recordingDurationMs, roundFix, splitInto
 const SESSION = Date.UTC(2026, 10, 15, 9, 0, 0);
 const T0 = SESSION + 2000;
 const at = (s: number): number => T0 + Math.round(s * 1000);
-/** Pause automatique sous 0,3 m/s pendant 10 s : assez courte pour une trace d'essai. */
+/**
+ * Pause automatique sous 0,3 m/s pendant 10 s : assez courte pour une trace d'essai. Sans attente minimale du calage
+ * (lot 286, essayée dans `gpsSettle.test.ts`) : une position précise dès la première démarre la trace.
+ */
 const SETTINGS: CatchUpSettings = {
-  ...SPORT_PROFILES.wingfoil.recording, autoPauseSpeedMs: 0.3, autoPauseDelayS: 10, maxGapS: SPORT_PROFILES.wingfoil.maxGapS,
+  ...SPORT_PROFILES.wingfoil.recording, autoPauseSpeedMs: 0.3, autoPauseDelayS: 10, settleMinWaitS: 0,
+  maxGapS: SPORT_PROFILES.wingfoil.maxGapS,
 };
 const SAILING = 5;
 const STILL = 0.05;

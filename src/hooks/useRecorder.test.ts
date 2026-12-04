@@ -43,6 +43,18 @@ const journal = vi.hoisted(() => {
 });
 /** Greffon Filesystem simulé, pour la vraie lecture du dossier privé ; `null` : celui de la plateforme. */
 const privateFs = vi.hoisted(() => ({ fake: null as object | null }));
+/**
+ * Sans attente minimale du calage (lot 286, essayée dans `recording/gpsSettle.test.ts`) : les traces de ces essais
+ * sont précises dès leur première position et leurs chiffres partent de là.
+ */
+vi.mock('./useSportSettings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./useSportSettings')>();
+  return {
+    ...actual,
+    effectiveRecordingProfile: (...args: Parameters<typeof actual.effectiveRecordingProfile>) =>
+      ({ ...actual.effectiveRecordingProfile(...args), settleMinWaitS: 0 }),
+  };
+});
 vi.mock('../platform/files', async (importOriginal) => {
   const original = await importOriginal<typeof import('../platform/files')>();
   return {
