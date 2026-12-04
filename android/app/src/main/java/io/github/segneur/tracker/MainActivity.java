@@ -31,7 +31,7 @@ public class MainActivity extends BridgeActivity {
 
     private final Handler main = new Handler(Looper.getMainLooper());
 
-    /** La page n'est pas revenue : le son « GPS perdu » prévient, puis l'activité repart, service GPS arrêté avec elle. */
+    /** La page n'est pas revenue : le son « GPS perdu » prévient, puis l'activité repart. Le service de position ne lui appartient pas : il continue, la page reprise relit son état. */
     private final Runnable pageLoadMissed = () -> {
         Log.e(TAG, "Page non rechargée après une chute du moteur de rendu : activité relancée");
         if (pageLostTone == null) pageLostTone = new TonePlayer(getApplicationContext());
@@ -86,11 +86,10 @@ public class MainActivity extends BridgeActivity {
     }
 
     /**
-     * Recharge la page, sur la même WebView : une activité recréée arrêterait le service GPS
-     * (`BackgroundGeolocation.handleOnDestroy`). La sonde du 04/11 a montré qu'elle repart, écran
-     * éteint compris, et que le service et ses positions survivent. Au-delà de la garde, ou sans
-     * pont : faux, Android tue le processus, et la réouverture propose de continuer. Compté ici
-     * seulement, une seule fois par chute.
+     * Recharge la page, sur la même WebView, sans recréer l'activité : la page repart, écran éteint
+     * compris, et le service de position (RecordingService, qui ne dépend pas de l'activité) et ses
+     * positions continuent. Au-delà de la garde, ou sans pont : faux, Android tue le processus, et la
+     * réouverture propose de continuer. Compté ici seulement, une seule fois par chute.
      */
     private boolean reloadAfterRendererGone(RenderProcessGoneDetail detail) {
         Log.e(TAG, "Moteur de rendu tombé : " + describe(detail));

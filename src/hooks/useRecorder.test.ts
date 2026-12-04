@@ -74,6 +74,8 @@ const belt = vi.hoisted(() => {
   return {
     listeners,
     keepAlive: 0,
+    /** Garde de la fermeture donnée au dernier démarrage du service de la ceinture seule (lot 248). */
+    lastGuard: null as { maxClosedS: number; stoppedTitle: string; stoppedText: string } | null,
     stopKeepAlive: 0,
     /** Ceintures prises, puis rendues, par l'enregistreur. */
     holds: 0,
@@ -106,8 +108,9 @@ vi.mock('../platform/heartRate', async (importOriginal) => ({
     belt.listeners.add(listener);
     return () => belt.listeners.delete(listener);
   },
-  keepBeltAlive: async () => {
+  keepBeltAlive: async (_title: string, _text: string, guard: { maxClosedS: number; stoppedTitle: string; stoppedText: string }) => {
     belt.keepAlive += 1;
+    belt.lastGuard = guard;
   },
   stopBeltKeepAlive: async () => {
     belt.stopKeepAlive += 1;
@@ -633,6 +636,8 @@ describe('enregistreur sans position (muscu, lot I du 25/10)', () => {
     expect(started.error).toBeNull();
     // Le service au premier plan tient la séance écran éteint, ceinture ou non.
     expect(belt.keepAlive).toBe(before.start + 1);
+    // Une séance oubliée, application balayée, s'arrête seule : 12 h du profil, notification de la garde (lot 248).
+    expect(belt.lastGuard).toEqual({ maxClosedS: 12 * 3600, stoppedTitle: 'Enregistrement arrêté', stoppedText: 'Touchez pour le ranger' });
     expect(started.stats.pointCount).toBe(1);
     expect(parseJournal(journal.text!).header?.withoutBelt).toBe(true);
     vi.advanceTimersByTime(5800);

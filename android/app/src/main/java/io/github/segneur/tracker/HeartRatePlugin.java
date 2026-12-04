@@ -397,17 +397,22 @@ public class HeartRatePlugin extends Plugin {
 
     @PermissionCallback
     private void connectAfterPermission(PluginCall call) {
+        // Lignes de diagnostic par adb (lot 248) : jamais l'adresse ni le nom de la ceinture.
+        Log.d(TAG, "connexion demandée par la page");
         if (!permitted()) {
+            Log.d(TAG, "connexion refusée : permission Bluetooth refusée");
             call.reject("permission Bluetooth refusée");
             return;
         }
         String target = call.getString("address");
         BluetoothAdapter adapter = adapter();
         if (target == null || !BluetoothAdapter.checkBluetoothAddress(target)) {
+            Log.d(TAG, "connexion refusée : adresse de ceinture " + (target == null ? "absente" : "invalide"));
             call.reject("adresse de ceinture invalide");
             return;
         }
         if (adapter == null || !adapter.isEnabled()) {
+            Log.d(TAG, "connexion refusée : Bluetooth éteint");
             call.reject("Bluetooth éteint");
             return;
         }
@@ -436,6 +441,7 @@ public class HeartRatePlugin extends Plugin {
     /** Coupe la connexion et n'essaie plus de la relancer. */
     @PluginMethod
     public void disconnect(PluginCall call) {
+        Log.d(TAG, "coupure demandée par la page");
         main.post(() -> {
             wanted = false;
             disarm();
@@ -519,6 +525,10 @@ public class HeartRatePlugin extends Plugin {
      * l'application écran éteint pendant une session sans GPS, avec la
      * notification de l'enregistrement (`title`, `text`). Refusé sans la
      * permission Bluetooth, qu'Android 14 exige pour ce type de service.
+     *
+     * Garde de la fermeture (lot 248) : `maxClosedS`, en secondes (profil, `guardMaxClosedS`), est le temps au bout
+     * duquel le service balayé s'arrête seul ; `stoppedTitle` et `stoppedText`, la notification qu'il laisse alors.
+     * Chaque appel de la page, qui est donc là, repart de zéro.
      */
     @PluginMethod
     public void keepAlive(PluginCall call) {
@@ -526,9 +536,13 @@ public class HeartRatePlugin extends Plugin {
             call.reject("permission Bluetooth refusée");
             return;
         }
+        Double maxClosedS = call.getDouble("maxClosedS");
         Intent intent = new Intent(getContext(), HeartRateService.class)
             .putExtra(HeartRateService.EXTRA_TITLE, call.getString("title", "Tracker enregistre"))
-            .putExtra(HeartRateService.EXTRA_TEXT, call.getString("text", ""));
+            .putExtra(HeartRateService.EXTRA_TEXT, call.getString("text", ""))
+            .putExtra(HeartRateService.EXTRA_MAX_CLOSED_S, maxClosedS != null ? maxClosedS.longValue() : 0L)
+            .putExtra(HeartRateService.EXTRA_STOPPED_TITLE, call.getString("stoppedTitle", ""))
+            .putExtra(HeartRateService.EXTRA_STOPPED_TEXT, call.getString("stoppedText", ""));
         try {
             ContextCompat.startForegroundService(getContext(), intent);
             call.resolve();
@@ -576,6 +590,7 @@ public class HeartRatePlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        Log.d(TAG, "activité détruite : ceinture lâchée");
         if (receiving) {
             receiving = false;
             try {

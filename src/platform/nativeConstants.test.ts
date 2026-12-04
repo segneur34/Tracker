@@ -58,6 +58,7 @@ const RECORDING_SERVICE = appJava('RecordingService.java');
 const RECORDING_PLUGIN = appJava('RecordingPlugin.java');
 const GNSS_PLUGIN = appJava('GnssPlugin.java');
 const HEART_RATE_SERVICE = appJava('HeartRateService.java');
+const HEART_RATE_PORT = fs.readFileSync(new URL('./heartRate.ts', import.meta.url), 'utf8');
 const FIX_LOG = appJava('FixLog.java');
 const FIX_LOG_TEST = fs.readFileSync(new URL('../../android/app/src/test/java/io/github/segneur/tracker/FixLogTest.java', import.meta.url), 'utf8');
 
@@ -96,6 +97,29 @@ describe("notification de l'enregistrement : un seul propriétaire, notre servic
 
   it("la notification laissée par la garde a son propre numéro : elle survit à l'arrêt du service", () => {
     expect(captured(RECORDING_SERVICE, /\bSTOPPED_NOTIFICATION_ID = (\d+);/)).not.toBe(captured(RECORDING_SERVICE, /\bNOTIFICATION_ID = (\d+);/));
+  });
+
+  it("compteur d'intervalles, application fermée (lot 248) : sa notification se lit écran verrouillé dès que le service a repris celle de l'enregistrement", () => {
+    // Le compteur se cache de l'écran verrouillé tant que `isShown` : cet état doit tomber page partie…
+    expect(appJava('IntervalTimerService.java')).toContain('RecordingNotificationPlugin.isShown() ? NotificationCompat.VISIBILITY_SECRET');
+    expect(between(RECORDING_NOTIFICATION, 'static boolean isShown()', 'private static void setShown(')).toContain('!RecordingService.closedNoticeShown()');
+    // … et le compteur reposer sa notification quand le service la prend ou la rend.
+    expect(between(RECORDING_SERVICE, 'private void setClosedShown(', '/** Propres au fil')).toContain('IntervalTimerService.recordingNotificationChanged();');
+    // Aucune écriture de `closedShown` ne contourne ce passage obligé.
+    expect(RECORDING_SERVICE.match(/\bclosedShown = /g), 'déclaration et setClosedShown seulement').toHaveLength(2);
+  });
+
+  it("la ceinture seule (muscu, nuit) balayée s'arrête seule au bout du temps que la page donne, avec la notification de la garde (lot 248)", () => {
+    expect(HEART_RATE_SERVICE).toContain('public void onTaskRemoved(Intent rootIntent)');
+    for (const key of ['maxClosedS', 'stoppedTitle', 'stoppedText']) {
+      expect(HEART_RATE_SERVICE, key).toContain(`"${key}"`);
+      expect(appJava('HeartRatePlugin.java'), key).toContain(`HeartRateService.EXTRA_${key.replace(/[A-Z]/g, (c) => `_${c}`).toUpperCase()}`);
+      expect(HEART_RATE_PORT, key).toContain(key);
+    }
+    // L'échéance se compte sur l'horloge qui avance téléphone endormi, pas sur le seul délai du `Handler`.
+    expect(between(HEART_RATE_SERVICE, 'private void checkClosedStop()', 'private Notification notification(')).toContain('SystemClock.elapsedRealtime()');
+    // Chaque démarrage, la page étant là, remet la garde à zéro.
+    expect(between(HEART_RATE_SERVICE, 'public int onStartCommand(', 'public void onTaskRemoved(')).toContain('cancelClosedStop();');
   });
 
   it('le nom du canal est une ressource du téléphone, déclarée', () => {

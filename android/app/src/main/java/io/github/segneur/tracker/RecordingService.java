@@ -307,7 +307,7 @@ public class RecordingService extends Service {
             if (service != null && next != null && service.active && service.closedShown) {
                 Settings current = service.settings;
                 if (current != null) service.post(NOTIFICATION_ID, service.ongoing(current.title, current.text));
-                service.closedShown = false;
+                service.setClosedShown(false);
             }
         }
         if (service != null) service.worker.post(service::syncPage);
@@ -360,8 +360,24 @@ public class RecordingService extends Service {
     private volatile boolean paused = false;
     private volatile Settings settings;
     private volatile FixLog log;
-    /** La notification porte le texte « page absente » du service ; gardé par STATE. */
-    private boolean closedShown = false;
+    /** La notification porte le texte « page absente » du service ; écrit sous STATE, lu aussi par le compteur d'intervalles. */
+    private volatile boolean closedShown = false;
+
+    /**
+     * Vrai tant que la notification de l'enregistrement est celle du service (« Application fermée », sans la phase du
+     * compteur d'intervalles) : celle du compteur se montre alors écran verrouillé (RecordingNotificationPlugin.isShown).
+     */
+    static boolean closedNoticeShown() {
+        RecordingService service = live;
+        return service != null && service.closedShown;
+    }
+
+    /** Pose `closedShown` et prévient le compteur d'intervalles si la visibilité de sa notification change. Sous STATE. */
+    private void setClosedShown(boolean next) {
+        if (closedShown == next) return;
+        closedShown = next;
+        IntervalTimerService.recordingNotificationChanged();
+    }
 
     /** Propres au fil de l'enregistrement. */
     private LocationManager manager;
@@ -454,7 +470,7 @@ public class RecordingService extends Service {
             int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION : 0;
             synchronized (STATE) {
                 ServiceCompat.startForeground(this, NOTIFICATION_ID, ongoing(next.title, next.text), type);
-                closedShown = false;
+                setClosedShown(false);
             }
         } catch (RuntimeException e) {
             Log.e(TAG, "Passage au premier plan refusé", e);
@@ -660,7 +676,7 @@ public class RecordingService extends Service {
         synchronized (STATE) {
             if (!active || page != null) return;
             post(NOTIFICATION_ID, ongoing(lost ? current.gpsLostTitle : current.title, current.closedText.isEmpty() ? current.text : current.closedText));
-            closedShown = true;
+            setClosedShown(true);
         }
     }
 
@@ -805,8 +821,12 @@ public class RecordingService extends Service {
     }
 
     private PendingIntent openApp() {
-        Intent open = new Intent(this, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        return PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        return openApp(this);
+    }
+
+    private static PendingIntent openApp(Context context) {
+        Intent open = new Intent(context, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        return PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
     /** Notification permanente de l'enregistrement, lisible écran verrouillé, sans bouton : « Arrêter » se tient dans l'application. */
@@ -829,13 +849,28 @@ public class RecordingService extends Service {
 
     /** Notification simple laissée par la garde : la toucher ouvre l'application, qui range la session. */
     private Notification stopped(String title, String text) {
-        return new NotificationCompat.Builder(this, CHANNEL_ID)
+        return stoppedNotification(this, title, text);
+    }
+
+    private static Notification stoppedNotification(Context context, String title, String text) {
+        return new NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
             .setContentText(text)
-            .setContentIntent(openApp())
+            .setContentIntent(openApp(context))
             .setAutoCancel(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .build();
+    }
+
+    /** Même notification laissée par la garde d'un autre service de l'enregistrement (HeartRateService, muscu, lot 248). */
+    static void postStoppedNotification(Context context, String title, String text) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager == null) return;
+        try {
+            manager.notify(STOPPED_NOTIFICATION_ID, stoppedNotification(context, title, text));
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Notification refusée", e);
+        }
     }
 }

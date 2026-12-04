@@ -178,6 +178,24 @@ describe('manifeste Android : fichiers reçus d\'une autre application (lot 35)'
   });
 });
 
+describe('fournisseur de fichiers : seul le dossier de partage est exposé (lot 248)', () => {
+  const PATHS = withoutComments(repoFile('android/app/src/main/res/xml/file_paths.xml'));
+  const SHARE = repoFile('android/app/src/main/java/io/github/segneur/tracker/ShareFilePlugin.java');
+
+  it("un seul dossier : `partage/` du cache, celui où ShareFilePlugin pose le fichier, ni la mémoire externe ni le reste du cache", () => {
+    const entries = [...PATHS.matchAll(/<([\w-]+)\s[^>]*path="([^"]*)"/g)].map((m) => [m[1], m[2]]);
+    expect(entries).toEqual([['cache-path', 'partage/']]);
+    expect(SHARE).toContain('SHARE_DIR = "partage"');
+    expect(SHARE).toContain('getCacheDir()');
+  });
+
+  it("aucun autre greffon ne demande d'adresse au fournisseur", () => {
+    for (const name of ['DownloadsPlugin', 'IncomingFilePlugin', 'MemoryFolderPlugin', 'RecordingService']) {
+      expect(repoFile(`android/app/src/main/java/io/github/segneur/tracker/${name}.java`), name).not.toContain('getUriForFile');
+    }
+  });
+});
+
 describe('manifeste Android : liaison sans fil avec le programme Windows (lot 250-3)', () => {
   const PLUGIN = repoFile('android/app/src/main/java/io/github/segneur/tracker/ComputerLinkPlugin.java');
   /** Cible de l'application (`targetSdkVersion`), lue où Gradle la prend. */

@@ -17,7 +17,7 @@ import {
 import {
   RECORDING_BELT_HOLDER, adoptBelt, beltState, holdBelt, keepBeltAlive, latestHeartRate, releaseOrphanedBelt, retryBelt, savedBelt, stopBeltKeepAlive,
   subscribeBeltState, subscribeHeartRate,
-  type BeltState, type HeartRateBelt, type HeartRateSample,
+  type BeltState, type HeartRateBelt, type HeartRateSample, type KeepAliveGuard,
 } from '../platform/heartRate';
 import {
   attachDeviceLocation, clearLoggedFixes, deviceLocationSource, deviceLocationState, readLoggedFixes, refreshGpsAssistance, stopOrphanedDeviceLocation,
@@ -1078,6 +1078,19 @@ export const discardFailedSession = async (): Promise<boolean> => {
  * n'y tourne que si la page veille aussi (`watchesGps`). La vraie vitesse de la garde est celle du calcul de
  * l'activité (`guardMovingSpeedMs`), sans mise à l'échelle par l'allure : rien ne la connaît encore au départ.
  */
+const GUARD_STOPPED_TITLE = 'Enregistrement arrêté';
+const GUARD_STOPPED_TEXT = 'Touchez pour le ranger';
+
+/**
+ * Garde du service de la ceinture seule (muscu, lot 248) : application balayée et jamais rouverte, il s'arrête de lui-même
+ * au bout de `guardMaxClosedS`, comme celui de la position, avec la même notification.
+ */
+const beltServiceGuard = (recording: RecordingProfile): KeepAliveGuard => ({
+  maxClosedS: recording.guardMaxClosedS,
+  stoppedTitle: GUARD_STOPPED_TITLE,
+  stoppedText: GUARD_STOPPED_TEXT,
+});
+
 const sourceOptions = (activity: Activity, recording: RecordingProfile): LocationWatchOptions => ({
   intervalMs: recording.intervalMs,
   distanceFilterM: recording.distanceFilterM,
@@ -1087,8 +1100,8 @@ const sourceOptions = (activity: Activity, recording: RecordingProfile): Locatio
     session: startedAtMs,
     closedText: "Application fermée : l'enregistrement continue",
     gpsLostTitle: 'GPS perdu',
-    stoppedTitle: 'Enregistrement arrêté',
-    stoppedText: 'Touchez pour le ranger',
+    stoppedTitle: GUARD_STOPPED_TITLE,
+    stoppedText: GUARD_STOPPED_TEXT,
     gpsLostDelayS: watchesGps(recording, true) ? recording.gpsLostDelayS : 0,
     gpsLostRearmS: recording.gpsLostRearmS,
     guardStillRadiusM: recording.guardStillRadiusM,
@@ -1896,7 +1909,7 @@ const startHeartRateRecording = async (activity: Activity, belt: HeartRateBelt |
   setState({ status: 'recording' });
   if (withoutBelt) startClock();
   try {
-    await keepBeltAlive('Tracker enregistre', `Session ${activity.name} en cours`);
+    await keepBeltAlive('Tracker enregistre', `Session ${activity.name} en cours`, beltServiceGuard(effectiveRecordingProfile(activity)));
   } catch (err) {
     setState({ error: `Service de l'enregistrement impossible : ${errorMessage(err, 'erreur inconnue')}. Gardez l'écran allumé.` });
   }
@@ -2097,7 +2110,7 @@ export const continuePendingSession = exclusive(async (source: LocationSource | 
         if (belt === null) throw new Error('ceinture introuvable');
         await takeBelt(belt, heartRate.maxAgeS);
       }
-      await keepBeltAlive('Tracker enregistre', `Session ${activity.name} en cours`).catch((err: unknown) => {
+      await keepBeltAlive('Tracker enregistre', `Session ${activity.name} en cours`, beltServiceGuard(effectiveRecordingProfile(activity))).catch((err: unknown) => {
         setState({ error: `Service de l'enregistrement impossible : ${errorMessage(err, 'erreur inconnue')}. Gardez l'écran allumé.` });
       });
     }

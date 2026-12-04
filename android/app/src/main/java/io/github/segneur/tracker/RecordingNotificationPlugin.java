@@ -27,12 +27,15 @@ import org.json.JSONException;
  * numéro et ce canal : Android garde son lien avec le service au premier
  * plan. Hors pause manuelle, il ne la pose que si celle du
  * service est affichée, pour ne jamais laisser de notification orpheline
- * après l'arrêt du service. En pause manuelle (service arrêté), il la pose
- * seul ; la reprise rend la main au service, l'arrêt l'efface.
+ * après l'arrêt du service. En pause manuelle (le service tourne encore, mais
+ * seul ce greffon pose alors la notification, `standalone`), il la pose seul ;
+ * la reprise rend la main au service, l'arrêt l'efface.
  *
- * Tant qu'elle est affichée, la notification du compteur du fractionné
- * (IntervalTimerService) se cache de l'écran verrouillé : celle-ci porte déjà
- * la phase et son décompte.
+ * Tant qu'elle est affichée et que la page l'écrit, la notification du compteur
+ * du fractionné (IntervalTimerService) se cache de l'écran verrouillé : celle-ci
+ * porte déjà la phase et son décompte. Page partie, le service la récrit avec
+ * « Application fermée », sans la phase : celle du compteur redevient lisible
+ * (`isShown`, RecordingService.closedNoticeShown).
  */
 @CapacitorPlugin(name = "RecordingNotification")
 public class RecordingNotificationPlugin extends Plugin {
@@ -46,9 +49,12 @@ public class RecordingNotificationPlugin extends Plugin {
 
     private static volatile boolean shown = false;
 
-    /** Vrai tant que la notification de l'enregistrement, récrite ici, est affichée. */
+    /**
+     * Vrai tant que la notification de l'enregistrement, récrite ici avec la phase du compteur, est affichée. Faux dès
+     * que le service l'a reprise page partie (« Application fermée », sans la phase) : celle du compteur doit alors se lire.
+     */
     static boolean isShown() {
-        return shown;
+        return shown && !RecordingService.closedNoticeShown();
     }
 
     private static void setShown(boolean next) {

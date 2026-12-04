@@ -89,7 +89,7 @@ interface HeartRatePlugin {
   connect(options: { address: string; name: string; random?: boolean }): Promise<void>;
   disconnect(): Promise<void>;
   openBluetoothSettings(): Promise<void>;
-  keepAlive(options: { title: string; text: string }): Promise<void>;
+  keepAlive(options: { title: string; text: string; maxClosedS: number; stoppedTitle: string; stoppedText: string }): Promise<void>;
   stopKeepAlive(): Promise<void>;
   connection(): Promise<{ wanted: boolean; state: BeltState; address?: string }>;
   retryNow(): Promise<{ seen: boolean }>;
@@ -377,14 +377,25 @@ export const releaseBelt = (holder: string): void => {
 };
 
 /**
+ * Garde de la fermeture du service de la ceinture (lot 248) : application balayée, il s'arrête seul au bout de
+ * `maxClosedS` secondes (profil d'enregistrement, `guardMaxClosedS`) et laisse la notification `stoppedTitle` /
+ * `stoppedText` ; chaque appel de la page, qui est donc là, repart de zéro.
+ */
+export interface KeepAliveGuard {
+  maxClosedS: number;
+  stoppedTitle: string;
+  stoppedText: string;
+}
+
+/**
  * Garde l'application en vie écran éteint pendant une session sans GPS
  * (muscu) : service au premier plan qui pose la notification de
  * l'enregistrement (`title`, `text`), récrite ensuite par
  * `platform/notification.ts`, et tient le processeur éveillé. Dans le
  * navigateur, rien.
  */
-export const keepBeltAlive = async (title: string, text: string): Promise<void> => {
-  if (isNativeApp()) await plugin.keepAlive({ title, text });
+export const keepBeltAlive = async (title: string, text: string, guard: KeepAliveGuard): Promise<void> => {
+  if (isNativeApp()) await plugin.keepAlive({ title, text, ...guard });
 };
 
 /** Arrête le service de `keepBeltAlive`, et sa notification ; sans effet s'il ne tourne pas. */
