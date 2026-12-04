@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CHART_PACE_MIN_SPEED_MS, commaDecimal, formatDecimal, formatDuration, formatShortDuration, parseDecimal, INTERVAL_PACE_MIN_SPEED_MS, PACE_MIN_SPEED_MS, formatDistanceAuto, formatMeters, minutesSeconds, msToPace, pad2, signedPercent, speedSourceText,
+  CHART_PACE_MIN_SPEED_MS, MISSING, commaDecimal, formatPace, formatDecimal, formatDuration, formatShortDuration, parseDecimal, INTERVAL_PACE_MIN_SPEED_MS, PACE_MIN_SPEED_MS, formatDistanceAuto, formatMeters, minutesSeconds, msToPace, pad2, signedPercent, speedSourceText,
   editSpeedUnit, formatClock, formatTimeOfDay, formatClockMinutes, formatDistance, formatMinSec, formatMinSecHours, formatSessionDate, formatKnots, formatShortDistance, formatSpeed, formatLandSpeed, formatSpeedValue, fromDisplaySpeed, knotsToChartValue, knotsToDisplay, kmhToMs, speedFromText, speedUnitLabel, toDisplayDistance, toDisplaySpeed, SPEED_UNIT_LABEL, type SpeedUnit,
 } from './units';
 
@@ -13,14 +13,14 @@ describe('distances', () => {
   it('formate avec le symbole et le nombre de décimales demandé', () => {
     expect(formatDistance(29_720, 'km')).toBe('29,72 km');
     expect(formatDistance(3704, 'nm', 1)).toBe('2,0 NM');
-    expect(formatDistance(NaN, 'km')).toBe('-');
+    expect(formatDistance(NaN, 'km')).toBe(MISSING);
   });
 
   it('donne une distance d\'approche en mètres sous 1 000 m', () => {
     expect(formatShortDistance(143.4, 'km')).toBe('143 m');
     expect(formatShortDistance(143.4, 'nm')).toBe('143 m');
     expect(formatShortDistance(3704, 'nm')).toBe('2,00 NM');
-    expect(formatShortDistance(NaN, 'km')).toBe('-');
+    expect(formatShortDistance(NaN, 'km')).toBe(MISSING);
   });
 });
 
@@ -44,7 +44,7 @@ describe('formatKnots', () => {
   });
 
   it('rend tel quel ce qui n\'est pas un nombre', () => {
-    expect(formatKnots('-', 'kmh')).toBe('-');
+    expect(formatKnots(MISSING, 'kmh')).toBe(MISSING);
   });
 });
 
@@ -160,17 +160,17 @@ describe('minutesSeconds et pad2', () => {
     expect(formatSpeed(1000 / (5 * 60), 'minkm')).toBe('5:00 /km');
     expect(formatSpeed(1000 / (5 * 60 - 0.4), 'minkm')).toBe('5:00 /km');
     expect(formatSpeed(1852 / (6 * 60), 'minkm', 'nm')).toBe('6:00 /NM');
-    expect(formatSpeed(0.05, 'minkm')).toBe('- /km');
+    expect(formatSpeed(0.05, 'minkm')).toBe(`${MISSING} /km`);
     for (const ms of [0, 0.1, 2.5, 7.77, 15.123, -1]) {
       for (const unit of ['kn', 'kmh', 'ms'] as const) expect(formatSpeed(ms, unit)).toBe(oldFormatSpeed(ms, unit).replace('.', ','));
     }
-    expect(formatSpeed(null, 'kn')).toBe('-');
-    expect(formatSpeed(NaN, 'kmh')).toBe('-');
+    expect(formatSpeed(null, 'kn')).toBe(MISSING);
+    expect(formatSpeed(NaN, 'kmh')).toBe(MISSING);
   });
 
   it("formatSpeedValue écrit une allure en m:ss comme avant", () => {
     for (const v of [4.5, 5.9999, 6, 0, 10.25]) expect(formatSpeedValue(v, 'minkm')).toBe(oldPaceText(v));
-    expect(formatSpeedValue(NaN, 'minkm')).toBe('-');
+    expect(formatSpeedValue(NaN, 'minkm')).toBe(MISSING);
   });
 });
 
@@ -250,7 +250,7 @@ describe('formats d\'affichage uniques', () => {
   it('commaDecimal et parseDecimal : texte arrondi mis à la virgule, et relu', () => {
     expect(commaDecimal('12.4')).toBe('12,4');
     expect(commaDecimal(0.5)).toBe('0,5');
-    expect(commaDecimal('-')).toBe('-');
+    expect(commaDecimal(MISSING)).toBe(MISSING);
     expect(commaDecimal('5:30')).toBe('5:30');
     expect(parseDecimal('12,4')).toBe(12.4);
     expect(parseDecimal('12.4')).toBe(12.4);
@@ -277,15 +277,15 @@ describe('formatLandSpeed', () => {
 describe('gardes des formateurs de durée et de nombre (lot 149, C2-6)', () => {
   it('« - » pour NaN et l’infini, partout ; pour le négatif dans les durées seulement', () => {
     for (const v of [NaN, Infinity, -Infinity]) {
-      expect(formatDuration(v)).toBe('-');
-      expect(formatShortDuration(v)).toBe('-');
-      expect(formatClock(v)).toBe('-');
-      expect(formatMinSec(v)).toBe('-');
-      expect(formatDecimal(v)).toBe('-');
+      expect(formatDuration(v)).toBe(MISSING);
+      expect(formatShortDuration(v)).toBe(MISSING);
+      expect(formatClock(v)).toBe(MISSING);
+      expect(formatMinSec(v)).toBe(MISSING);
+      expect(formatDecimal(v)).toBe(MISSING);
       expect(formatMeters(v)).toBe('—');
     }
-    expect(formatDuration(-90_000)).toBe('-');
-    expect(formatClockMinutes(NaN)).toBe('-');
+    expect(formatDuration(-90_000)).toBe(MISSING);
+    expect(formatClockMinutes(NaN)).toBe(MISSING);
   });
 
   it('formatShortDuration, le chronomètre et le décompte gardent leur plancher à 0 pour un reste négatif, et les écritures ordinaires ne bougent pas', () => {
@@ -332,19 +332,51 @@ describe('speedFromText (lot 157)', () => {
 
 describe('formateurs sans valeur (lot 160)', () => {
   it('rendent « - » pour NaN, l infini et le négatif sans sens', () => {
-    expect(minutesSeconds(NaN)).toBe('-');
+    expect(minutesSeconds(NaN)).toBe(MISSING);
     expect(minutesSeconds(-1)).toBe('-1:00');
     expect(minutesSeconds(5.999)).toBe('6:00');
-    expect(formatMinSecHours(NaN)).toBe('-');
-    expect(formatMinSecHours(Infinity)).toBe('-');
-    expect(formatMinSecHours(-5)).toBe('-');
+    expect(formatMinSecHours(NaN)).toBe(MISSING);
+    expect(formatMinSecHours(Infinity)).toBe(MISSING);
+    expect(formatMinSecHours(-5)).toBe(MISSING);
     expect(formatMinSecHours(3725)).toBe('1:02:05');
-    expect(formatTimeOfDay(NaN)).toBe('-');
-    expect(formatSessionDate(NaN)).toBe('-');
+    expect(formatTimeOfDay(NaN)).toBe(MISSING);
+    expect(formatSessionDate(NaN)).toBe(MISSING);
   });
   it('gardent une valeur négative légitime', () => {
     expect(formatDecimal(-2.5, 1)).toBe('-2,5');
     expect(formatMeters(-12)).toBe('-12 m');
     expect(formatSpeed(-1, 'ms')).toBe('-1,00 m/s');
+  });
+});
+
+// Lus sur le disque (voir `hooks/mediaQueries.test.ts`) : le peu de Node qui sert est décrit à la main.
+interface Fs {
+  readdirSync(dir: URL, options: { withFileTypes: true }): { name: string; isDirectory(): boolean }[];
+  readFileSync(file: URL, encoding: 'utf8'): string;
+}
+const fs = (await import(/* @vite-ignore */ 'node:fs' as string)) as Fs;
+
+const sourceFiles = (dir: URL): URL[] =>
+  fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory()
+      ? sourceFiles(new URL(`${e.name}/`, dir))
+      : /\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) ? [new URL(e.name, dir)] : []);
+
+describe('valeur absente (lot 245)', () => {
+  it('un tiret long, le même partout', () => {
+    expect(MISSING).toBe('—');
+    expect(formatSpeed(null, 'kmh')).toBe(MISSING);
+    expect(formatDistance(Infinity, 'nm')).toBe(MISSING);
+    expect(formatMeters(null)).toBe(MISSING);
+    expect(formatPace(0)).toBe(MISSING);
+  });
+
+  it('aucun « - » écrit à la main pour une valeur absente dans les écrans', () => {
+    const screens = ['../components/', '../pages/'].flatMap((dir) => sourceFiles(new URL(dir, import.meta.url)));
+    expect(screens.length).toBeGreaterThan(50);
+    const found = screens.flatMap((url) =>
+      fs.readFileSync(url, 'utf8').split('\n').flatMap((line, i) =>
+        /(\?\?|:|\?)\s*'-'/.test(line) ? [`${url.pathname.replace(/.*\/src\//, '')}:${i + 1}`] : []));
+    expect(found).toEqual([]);
   });
 });

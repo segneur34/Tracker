@@ -24,7 +24,8 @@ import { previewStore } from '../library/previewStore';
 import { previewFingerprint, previewKey, roundPreviewPoints, type PreviewTrack } from '../library/previewTracks';
 import type { LibrarySession } from '../library/record';
 import { readRenameDraft, sessionDisplayName } from '../library/sessionName';
-import { sessionColorTrack, sessionSpeedRange, type SessionColorTrack } from '../library/sessionTrack';
+import { sessionSpeedRange, type SessionColorTrack } from '../library/sessionTrack';
+import { runInWorker } from '../library/trackWorkerClient';
 import { trashDeleteButton } from '../library/trash';
 import ActivitySelect, { ActivitySheet } from './ActivitySelect';
 import { TRACK_PREVIEW, thinForPreview } from './drawTrackPreview';
@@ -261,7 +262,8 @@ function SessionPreviewMap({ session, activity, family, folderLabel, onOpen }: {
     const gpx = await readSessionGpx(file);
     if (gpx === null) return null;
     try {
-      const track = sessionColorTrack(gpx, sport, referenceOverrideMs, family);
+      // Hors du fil de l'affichage, sur la file du fond (lot 245) : une longue trace ne fige plus le défilement.
+      const track = await runInWorker('colorTrack', gpx, { sport, referenceOverrideMs, family });
       if (!track) return null;
       rememberMeta(cacheKey, { bounds: track.bounds, suggested: track.suggested });
       // Points entiers, réduits au premier dessin.

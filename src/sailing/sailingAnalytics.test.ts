@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PointData } from './pointData';
+import { MISSING } from '../core/units';
 import type { ManeuverLocation, ManeuverStats, WindReference } from './maneuvers';
 import {
   calculateVmgStats, calculateWindStats, vmgBridgedHoles, vmgChartRows, vmgManeuverSpans, vmgSeries, windInputWarning, withWindAt, withoutWindAt,
@@ -134,7 +135,7 @@ const legacyVmgStats = (trackData: PointData[], wind: WindReference, minSpeedKn:
         selected.push({ start: w.start, end: w.end });
       }
     }
-    while (tops.length < 3) tops.push({ val: '-', path: [] });
+    while (tops.length < 3) tops.push({ val: MISSING, path: [] });
     return tops;
   };
   return {
@@ -410,7 +411,7 @@ const frozenVmgStats = (trackData: PointData[], wind: WindReference, minSpeedKn:
         selected.push({ start: w.start, end: w.end });
       }
     }
-    while (tops.length < 3) tops.push({ val: '-', path: [] });
+    while (tops.length < 3) tops.push({ val: MISSING, path: [] });
     return tops;
   };
   return {

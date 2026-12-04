@@ -1,7 +1,7 @@
 import { computeElevationStats, type ElevationStats } from './elevation';
 import { ELEVATION_PRESETS, getActiveThresholds, hasActiveThreshold, type ElevationProfile, type SportProfile } from './sportProfiles';
 import type { BaseSessionStats, CumulativeTrack, TrackPoint } from './types';
-import { formatDuration, fromDisplaySpeed } from './units';
+import { MISSING, formatDuration, fromDisplaySpeed } from './units';
 
 /**
  * Distance parcourue sur le segment qui mène au point `i`, en mètres.
@@ -380,10 +380,10 @@ export const buildBaseSessionStats = (
     avgSpeedMs: totalTimeMs > 0 ? totalDistanceM / (totalTimeMs / 1000) : null,
     activeAvgSpeedMs: activeTimeMs > 0 ? activeDistanceM / (activeTimeMs / 1000) : null,
     speedSource: track[0]?.speedSource ?? 'derived',
-    elevationGain: hasElevation ? Math.round(elevation.gainM).toString() : '-',
-    elevationLoss: hasElevation ? Math.round(elevation.lossM).toString() : '-',
-    elevationMin: hasElevation ? Math.round(elevation.minEleM).toString() : '-',
-    elevationMax: hasElevation ? Math.round(elevation.maxEleM).toString() : '-',
+    elevationGain: hasElevation ? Math.round(elevation.gainM).toString() : MISSING,
+    elevationLoss: hasElevation ? Math.round(elevation.lossM).toString() : MISSING,
+    elevationMin: hasElevation ? Math.round(elevation.minEleM).toString() : MISSING,
+    elevationMax: hasElevation ? Math.round(elevation.maxEleM).toString() : MISSING,
     hasElevation,
   };
 };

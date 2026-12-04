@@ -5,6 +5,7 @@ import type { MotionCapture } from '../platform/motion';
 import { recordingDurationMs } from '../recording/session';
 import { journalFixLine, parseJournal } from '../recording/journal';
 import { beltRetryOffer } from '../recording/recordingRetry';
+import { TRACK_JOB_TIMEOUT, TRACK_JOB_TIMEOUT_MESSAGE } from '../library/trackWorkerClient';
 
 /**
  * Journal en mémoire ; chaque écriture complète (l'en-tête) est relevée. `unreadable` : présent mais
@@ -185,7 +186,7 @@ vi.mock('../platform/motion', async (importOriginal) => {
  * échoue ensuite, comme une écriture refusée.
  */
 const library = vi.hoisted(() => ({
-  motions: [] as (Uint8Array | null)[], journals: [] as (string | null)[], gate: null as Promise<void> | null, fails: false,
+  motions: [] as (Uint8Array | null)[], journals: [] as (string | null)[], gate: null as Promise<void> | null, fails: false as boolean | Error,
 }));
 vi.mock('./useSessionLibrary', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./useSessionLibrary')>()),
@@ -193,6 +194,7 @@ vi.mock('./useSessionLibrary', async (importOriginal) => ({
     library.motions.push(motion);
     library.journals.push(journal.text);
     if (library.gate) await library.gate;
+    if (library.fails instanceof Error) throw library.fails;
     if (library.fails) throw new Error('écriture refusée');
     return { file: 'rangee.gpx', location: 'ici' };
   },
@@ -1297,6 +1299,23 @@ describe('rangement dès l’arrêt (lot 212)', () => {
     expect(state.saved?.rangedBy).toBe('finish');
     expect(library.motions).toEqual([bytes, bytes]);
     expect(sensors.removed).toEqual([capture.path]);
+    expect(journal.text).toBeNull();
+  });
+
+  it('résumé arrêté au délai du calcul de fond (lot 245) : dit trop long, jamais « fichier refusé », journal gardé, « Réessayer » la range', async () => {
+    sensors.read = async () => null;
+    library.fails = Object.assign(new Error(TRACK_JOB_TIMEOUT_MESSAGE), { name: TRACK_JOB_TIMEOUT });
+    await stopped();
+    let state = recorder.getRecorderState();
+    expect(state.rangeFailed).toBe(true);
+    expect(state.error).toMatch(/Rangement de la session trop long : réessayez, ou il sera repris à la prochaine ouverture/);
+    expect(state.error).not.toMatch(/fichier refusé/);
+    expect(journal.text).not.toBeNull();
+    library.fails = false;
+    expect((await recorder.savePendingSession())?.libraryFile).toBe('rangee.gpx');
+    state = recorder.getRecorderState();
+    expect(state.rangeFailed).toBe(false);
+    expect(state.error).toBeNull();
     expect(journal.text).toBeNull();
   });
 

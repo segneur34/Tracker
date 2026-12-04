@@ -5,7 +5,7 @@
  * par le module : rendues telles quelles quand l'onglet se ferme puis se rouvre, et lues par la carte.
  */
 import type { Dispatch, SetStateAction } from 'react';
-import { formatDecimal, formatTimeOfDay } from '../../core/units';
+import { MISSING, formatDecimal, formatTimeOfDay } from '../../core/units';
 import { MANEUVER_LOST_FLIGHT_S } from '../../sailing/sailingConfig';
 import { MANEUVER_METRICS, TACK_LABELS, formatMetric, type ManeuverSummary, type windInputWarning } from '../../sailing/sailingAnalytics';
 import type { ManeuverLocation, ManeuverStats } from '../../sailing/maneuvers';
@@ -111,8 +111,8 @@ export default function ManeuversPanel({
               <td style={{ fontWeight: 700 }} title={hint}>{label}</td>
               <td style={{ textAlign: 'center', color: 'var(--success)', fontWeight: 700, fontSize: 'var(--text-m)' }}>{summary?.success ?? 0}</td>
               <td style={{ textAlign: 'center', color: 'var(--danger)', fontSize: 'var(--text-m)' }}>{summary?.fail ?? 0}</td>
-              <td style={{ textAlign: 'center' }}>{summary ? showKn(summary.vminAvg) : '-'}</td>
-              <td style={{ textAlign: 'center', fontWeight: 700 }}>{summary ? showKn(summary.vminMax) : '-'}</td>
+              <td style={{ textAlign: 'center' }}>{summary ? showKn(summary.vminAvg) : MISSING}</td>
+              <td style={{ textAlign: 'center', fontWeight: 700 }}>{summary ? showKn(summary.vminMax) : MISSING}</td>
               <td style={{ padding: '4px 10px', textAlign: 'center' }}>
                 <MapToggle shown={shown} color="var(--voile)" title={`Afficher les ${hint ? 'manœuvres de sens incertain' : label.toLowerCase()} sur la carte`} onClick={toggle}
                   style={{ padding: '3px 10px', border: 'none' }} />
@@ -154,10 +154,10 @@ export default function ManeuversPanel({
                   <tr key={tack} className="ui-table__row">
                     <td style={{ fontWeight: 700 }}>{TACK_LABELS[tack]}</td>
                     <td style={{ textAlign: 'center' }}>
-                      {onTack ? <><span style={{ color: 'var(--success)', fontWeight: 700 }}>{onTack.success}</span>{` / ${onTack.count}`}</> : '-'}
+                      {onTack ? <><span style={{ color: 'var(--success)', fontWeight: 700 }}>{onTack.success}</span>{` / ${onTack.count}`}</> : MISSING}
                     </td>
-                    <td style={{ textAlign: 'center' }}>{onTack ? showKn(onTack.vminMedian) : '-'}</td>
-                    <td style={{ textAlign: 'center' }}>{onTack ? formatMetric('conservation', onTack.conservationMedian) : '-'}</td>
+                    <td style={{ textAlign: 'center' }}>{onTack ? showKn(onTack.vminMedian) : MISSING}</td>
+                    <td style={{ textAlign: 'center' }}>{onTack ? formatMetric('conservation', onTack.conservationMedian) : MISSING}</td>
                   </tr>
                 );
               })}
@@ -297,7 +297,7 @@ export default function ManeuversPanel({
                         </td>
                         {[0, 1, 2].map((rank) => (
                           <td key={rank} title={tops[rank] ? formatTimeOfDay(tops[rank].timeMs) : undefined} style={{ padding: '4px', textAlign: 'center' }}>
-                            {ranked ? tops[rank]?.label ?? '-' : '—'}
+                            {ranked ? tops[rank]?.label ?? MISSING : MISSING}
                           </td>
                         ))}
                         <td style={{ padding: '2px 4px', textAlign: 'right' }}>

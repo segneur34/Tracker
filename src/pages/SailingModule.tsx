@@ -13,7 +13,7 @@ import { jumpTiles, pumpingTiles, shareExtraStats } from '../library/shareStats'
 import { effectiveHrOffset, useSportSettings } from '../hooks/useSportSettings';
 import { useShownJumps } from '../hooks/useSessionJumps';
 import { useFlightPumping, useSessionPumping } from '../hooks/useSessionPumping';
-import { useSessionMarks } from '../hooks/useSessionMarks';
+import { shownMarkOf, useSessionMarks } from '../hooks/useSessionMarks';
 import { useAnalysisHeart, useHeartRateZoneHighlight } from '../hooks/useAnalysisHeart';
 import { useOpenSections } from '../hooks/useOpenSections';
 import { useZoomOnMap } from '../hooks/useZoomOnMap';
@@ -29,7 +29,7 @@ import { effectiveSpeedRange } from '../core/trackColor';
 import type { TopSegment } from '../core/types';
 import {
   SPEED_UNIT_LABEL, SPEED_UNIT_SYMBOL, formatDistance, formatKnots, formatSpeed, formatSpeedValue, formatTimeOfDay,
-  knotsToChartValue, knotsToMs, toDisplaySpeed, formatDecimal, formatDuration, commaDecimal
+  knotsToChartValue, knotsToMs, toDisplaySpeed, formatDecimal, formatDuration, commaDecimal, MISSING
 } from '../core/units';
 import { polarExcludedPoints, speedPolar, type PolarBin } from '../sailing/wind';
 import { MANEUVER_LABELS, TACK_LABELS, oppositeTack, windInputWarning, type ManeuverMetric, type ManeuverTop } from '../sailing/sailingAnalytics';
@@ -284,8 +284,7 @@ function SailingModule() {
   const hrZone = useHeartRateZoneHighlight(highlight, open.cardio, heart, hrZones, track, profile.heartRate.gapS);
   // Repères du bouton « Note » : fanions, liste de « Général », traits des graphes.
   const marks = useSessionMarks(draft, track, cumulative.cumDist);
-  const shownMarkKey = highlight.shownIn('general');
-  const shownMark = shownMarkKey === null ? null : Number(shownMarkKey);
+  const shownMark = shownMarkOf(highlight);
 
   /** Bornes du dégradé de couleur de la trace, en m/s : celles de la session, sinon de Réglages, sinon la suggestion. */
   const colorRange = effectiveSpeedRange({
@@ -374,7 +373,7 @@ function SailingModule() {
     const total = (summary?.success ?? 0) + (summary?.fail ?? 0);
     return total > 0 ? `${summary!.success} / ${total} (${Math.round((summary!.success / total) * 100)} %)` : '0';
   };
-  const topValue = (top: TopSegment | undefined): string => (top && top.val !== '-' ? `${showKn(top.val)} ${speedSymbol}` : '—');
+  const topValue = (top: TopSegment | undefined): string => (top && top.val !== MISSING ? `${showKn(top.val)} ${speedSymbol}` : MISSING);
   /**
    * Sauts et pumping dans « général » (lot 234, repris de Gtracker), si l'activité montre leur onglet et que la session
    * porte la donnée : sauts calculés, pumping coché et mesuré sur au moins un vol. Décocher l'onglet retire ses tuiles.

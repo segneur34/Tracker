@@ -19,11 +19,18 @@ export const msToKmh = (ms: number): number => ms * MS_TO_KMH;
 export const kmhToMs = (kmh: number): number => kmh / MS_TO_KMH;
 
 /**
+ * Valeur absente à l'affichage (lot 245) : un tiret long, partout, rendu par les formateurs de ce fichier et
+ * écrit par lui seul ailleurs (jamais « - » à la main, `units.test.ts` y veille). Affichage seulement :
+ * aucun fichier, aucune fiche ni aucun nom de fichier ne l'écrit.
+ */
+export const MISSING = '—';
+
+/**
  * Nombre décimal à l'affichage : virgule française, `decimals` chiffres fixes
  * (« 12,40 »). Le seul formateur des décimales d'écran : les valeurs passées aux
  * bibliothèques, aux fichiers et aux fiches restent des nombres à point.
  */
-export const formatDecimal = (value: number, decimals = 1): string => (isFinite(value) ? value.toFixed(decimals).replace('.', ',') : '-');
+export const formatDecimal = (value: number, decimals = 1): string => (isFinite(value) ? value.toFixed(decimals).replace('.', ',') : MISSING);
 
 /** Texte décimal déjà arrondi (« 12.4 ») mis à la virgule pour l'affichage ; tout autre texte est rendu tel quel. */
 export const commaDecimal = (text: string | number): string => String(text).replace(/^(-?\d+)\.(\d+)$/, '$1,$2');
@@ -34,9 +41,9 @@ export const parseDecimal = (text: string): number => parseFloat(text.replace(',
 /** Entier sur deux chiffres, « 05 ». */
 export const pad2 = (n: number): string => String(n).padStart(2, '0');
 
-/** Minutes décimales en `m:ss`, avec le report de 60 s (5,999 donne « 6:00 ») ; « - » si `NaN` ou infinie (un écart négatif s'écrit « -2:30 »). */
+/** Minutes décimales en `m:ss`, avec le report de 60 s (5,999 donne « 6:00 ») ; « — » si `NaN` ou infinie (un écart négatif s'écrit « -2:30 »). */
 export const minutesSeconds = (totalMinutes: number): string => {
-  if (!isFinite(totalMinutes)) return '-';
+  if (!isFinite(totalMinutes)) return MISSING;
   const min = Math.floor(totalMinutes);
   const sec = Math.round((totalMinutes - min) * 60);
   return sec === 60 ? `${min + 1}:00` : `${min}:${pad2(sec)}`;
@@ -69,10 +76,10 @@ export const msToPace = (ms: number, distanceUnit: DistanceUnit = 'km', minSpeed
   return METERS_PER_DISTANCE_UNIT[distanceUnit] / ms / 60;
 };
 
-/** Formate une allure en `m:ss`, ou `-` si la vitesse est trop faible. */
+/** Formate une allure en `m:ss`, ou « — » si la vitesse est trop faible. */
 export const formatPace = (ms: number, distanceUnit: DistanceUnit = 'km'): string => {
   const pace = msToPace(ms, distanceUnit);
-  if (pace === null || !isFinite(pace)) return '-';
+  if (pace === null || !isFinite(pace)) return MISSING;
   return minutesSeconds(pace);
 };
 
@@ -164,7 +171,7 @@ export const editSpeedUnit = (unit: SpeedUnit): SpeedUnit => (isInverseUnit(unit
 
 /** Formate une vitesse en m/s dans l'unité choisie, avec son symbole. */
 export function formatSpeed(ms: number | null, unit: SpeedUnit, distanceUnit: DistanceUnit = 'km'): string {
-  if (ms === null || !isFinite(ms)) return '-';
+  if (ms === null || !isFinite(ms)) return MISSING;
   switch (unit) {
     case 'kn':
       return `${formatDecimal(msToKnots(ms), 1)} ${SPEED_UNIT_SYMBOL.kn}`;
@@ -188,7 +195,7 @@ export const formatLandSpeed = (ms: number | null, unit: SpeedUnit, distanceUnit
 
 /** Formate une valeur déjà exprimée dans l'unité, pour les axes de graphe. */
 export const formatSpeedValue = (value: number, unit: SpeedUnit): string => {
-  if (!isFinite(value)) return '-';
+  if (!isFinite(value)) return MISSING;
   if (unit === 'minkm') return minutesSeconds(value);
   return formatDecimal(value, unit === 'ms' ? 2 : 1);
 };
@@ -201,7 +208,7 @@ export const knotsToDisplay = (kn: number, unit: SpeedUnit): number => toDisplay
 
 /**
  * Valeur en nœuds, nombre ou texte déjà arrondi (tops, VMG), formatée dans
- * l'unité, sans symbole. Un texte qui n'est pas un nombre (« - ») est rendu
+ * l'unité, sans symbole. Un texte qui n'est pas un nombre (`MISSING`) est rendu
  * tel quel. En nœuds, le texte reçu est rendu inchangé.
  */
 export const formatKnots = (kn: number | string, unit: SpeedUnit): string => {
@@ -248,13 +255,13 @@ export const toDisplayDistance = (m: number, unit: DistanceUnit): number => m / 
 
 /** Formate une distance en mètres dans l'unité choisie, avec son symbole. */
 export const formatDistance = (m: number, unit: DistanceUnit, decimals = 2): string =>
-  isFinite(m) ? `${formatDecimal(toDisplayDistance(m, unit), decimals)} ${DISTANCE_UNIT_SYMBOL[unit]}` : '-';
+  isFinite(m) ? `${formatDecimal(toDisplayDistance(m, unit), decimals)} ${DISTANCE_UNIT_SYMBOL[unit]}` : MISSING;
 
 /** Distance dans l'unité, deux décimales sous 10 unités et une au-delà (bibliothèque, statistiques). */
 export const formatDistanceAuto = (m: number, unit: DistanceUnit): string => formatDistance(m, unit, toDisplayDistance(m, unit) < 10 ? 2 : 1);
 
 /** Mètres entiers, « 120 m » ; « — » sans valeur ou sans valeur finie. */
-export const formatMeters = (m: number | null): string => (m === null || !isFinite(m) ? '—' : `${Math.round(m)} m`);
+export const formatMeters = (m: number | null): string => (m === null || !isFinite(m) ? MISSING : `${Math.round(m)} m`);
 
 /** Distance d'approche (une balise) : en mètres sous 1 000 m, quelle que soit l'unité ; au-delà, dans l'unité. */
 export const formatShortDistance = (m: number, unit: DistanceUnit): string =>
@@ -262,12 +269,12 @@ export const formatShortDistance = (m: number, unit: DistanceUnit): string =>
 
 /**
  * Formate une durée en millisecondes, par exemple `1 h 24` ou `37 min` : la
- * seule écriture des durées. « - » pour une durée négative, `NaN` ou infinie
+ * seule écriture des durées. « — » pour une durée négative, `NaN` ou infinie
  * (C2-6) : aucune durée de l'application n'est négative, et une telle valeur
  * ne s'écrit pas comme un chiffre.
  */
 export const formatDuration = (ms: number): string => {
-  if (!isFinite(ms) || ms < 0) return '-';
+  if (!isFinite(ms) || ms < 0) return MISSING;
   const totalMin = Math.floor(ms / 60000);
   const h = Math.floor(totalMin / 60);
   const m = totalMin % 60;
@@ -276,11 +283,11 @@ export const formatDuration = (ms: number): string => {
 
 /**
  * Durée courte, en secondes : « 45 s », « 1 min 05 », puis comme `formatDuration`
- * au-delà d'une heure ; « - » si `NaN` ou infinie. Une durée négative garde son
+ * au-delà d'une heure ; « — » si `NaN` ou infinie. Une durée négative garde son
  * plancher à 0 : un reste de soustraction (temps pompé) s'écrit « 0 s ».
  */
 export const formatShortDuration = (s: number): string => {
-  if (!isFinite(s)) return '-';
+  if (!isFinite(s)) return MISSING;
   const total = Math.max(0, Math.round(s));
   if (total < 60) return `${total} s`;
   if (total >= 3600) return formatDuration(total * 1000);
@@ -288,12 +295,12 @@ export const formatShortDuration = (s: number): string => {
 };
 
 /**
- * Durée en `h:mm:ss`, pour un chronomètre ; « - » si `NaN` ou infinie. Une
+ * Durée en `h:mm:ss`, pour un chronomètre ; « — » si `NaN` ou infinie. Une
  * durée négative garde son plancher à 0 : le chrono du direct ne doit jamais
- * montrer « - » sur un reste de soustraction (pause, reprise).
+ * montrer un signe moins sur un reste de soustraction (pause, reprise).
  */
 export const formatClock = (ms: number): string => {
-  if (!isFinite(ms)) return '-';
+  if (!isFinite(ms)) return MISSING;
   const total = Math.max(0, Math.round(ms / 1000));
   return `${Math.floor(total / 3600)}:${pad2(Math.floor((total % 3600) / 60))}:${pad2(total % 60)}`;
 };
@@ -306,7 +313,7 @@ export const formatClockMinutes = (minutes: number): string => formatClock(minut
  * s'accroche aux secondes (les dixièmes d'un chronomètre).
  */
 export const formatMinSecHours = (totalSeconds: number, secondSuffix = ''): string => {
-  if (!isFinite(totalSeconds) || totalSeconds < 0) return '-';
+  if (!isFinite(totalSeconds) || totalSeconds < 0) return MISSING;
   const h = Math.floor(totalSeconds / 3600);
   const m = Math.floor(totalSeconds / 60) % 60;
   const s = `${pad2(totalSeconds % 60)}${secondSuffix}`;
@@ -316,9 +323,9 @@ export const formatMinSecHours = (totalSeconds: number, secondSuffix = ''): stri
 /** Joules par kilocalorie. */
 export const J_PER_KCAL = 4184;
 
-/** Durée en secondes au format `m:ss` (de 0 à 59 min), pour un décompte ; « - » si `NaN` ou infinie, plancher à 0 pour un reste négatif. */
+/** Durée en secondes au format `m:ss` (de 0 à 59 min), pour un décompte ; « — » si `NaN` ou infinie, plancher à 0 pour un reste négatif. */
 export const formatMinSec = (s: number): string => {
-  if (!isFinite(s)) return '-';
+  if (!isFinite(s)) return MISSING;
   const total = Math.max(0, Math.round(s));
   return `${Math.floor(total / 60)}:${pad2(total % 60)}`;
 };
@@ -326,7 +333,7 @@ export const formatMinSec = (s: number): string => {
 /** Heure locale `hh:mm:ss` d'un instant, pour désigner un moment de la session. */
 export const formatTimeOfDay = (ms: number): string => {
   const date = new Date(ms);
-  if (isNaN(date.getTime())) return '-';
+  if (isNaN(date.getTime())) return MISSING;
   return `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
 };
 
@@ -335,6 +342,6 @@ const WEEKDAYS_FR = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
 /** Date et heure de départ d'une session, en heure locale : « mer. 14/10/2026 · 10:02 ». */
 export const formatSessionDate = (ms: number): string => {
   const date = new Date(ms);
-  if (isNaN(date.getTime())) return '-';
+  if (isNaN(date.getTime())) return MISSING;
   return `${WEEKDAYS_FR[date.getDay()]} ${pad2(date.getDate())}/${pad2(date.getMonth() + 1)}/${date.getFullYear()} · ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
 };

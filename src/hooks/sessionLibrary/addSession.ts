@@ -17,7 +17,7 @@ import {
 import { surfRides } from '../../library/summary';
 import { summarizeGpxOptions } from '../../library/summarizeGpx';
 import { summaryOptions, withSummary, type AnalyzedGpx } from '../../library/summaryOptions';
-import { runInWorker } from '../../library/trackWorkerClient';
+import { isTrackJobTimeout, runInWorker } from '../../library/trackWorkerClient';
 import { pendingFolder } from '../../platform/memoryFolder';
 import { sessionFileName } from '../../recording/session';
 import { effectivePumping } from '../useSportSettings';
@@ -74,6 +74,8 @@ export interface AddResult {
   recordReadOnly?: boolean;
   /** Import refusé (`invalid`) : son GPX dépasse `MAX_LISTED_FILE_BYTES`, `message` le dit (lot 239). */
   tooLarge?: boolean;
+  /** Import refusé (`invalid`) : son résumé a passé le délai du calcul de fond, `message` le dit (lot 245). */
+  timedOut?: boolean;
 }
 
 /** Ce qu'une session apporte en entrant dans la mémoire : sa fiche (`NewRecordOptions`), et comment la ranger. */
@@ -154,6 +156,12 @@ export const addGpx = async (text: string, source: SessionSource, options: AddOp
     // avant l'envoi ; le GPX seul part, jamais les capteurs ; mêmes chiffres et mêmes erreurs qu'en ligne (`runTrackJob`).
     analyzed = await runInWorker('summarize', text, summarizeGpxOptions({ ...fields, sport }, sessionSummarySettings(from, options.activityId ?? from?.activityId)));
   } catch (err) {
+    // Résumé arrêté au bout du délai du calcul de fond (lot 245) : un import est refusé, mais un enregistrement n'est
+    // jamais dit illisible pour cela. L'erreur remonte, le journal ou la session en attente sont gardés et retentés.
+    if (isTrackJobTimeout(err)) {
+      if (source === 'enregistrement') throw err;
+      return { status: 'invalid', file: null, timedOut: true, message: errorMessage(err, 'GPX illisible.') };
+    }
     return { status: 'invalid', file: null, message: errorMessage(err, 'GPX illisible.') };
   }
   if (!analyzed) return { status: 'invalid', file: null, message: 'Pas assez de points horodatés.' };

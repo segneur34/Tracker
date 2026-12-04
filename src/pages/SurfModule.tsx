@@ -59,7 +59,7 @@ import { carriedSettings } from '../library/record';
 import { carriedThresholdNote, sessionActivitySettings } from '../library/summaryOptions';
 import { useAnalysisTabs } from '../hooks/useAnalysisTabs';
 import { useZoomOnMap } from '../hooks/useZoomOnMap';
-import { useSessionMarks } from '../hooks/useSessionMarks';
+import { shownMarkOf, useSessionMarks } from '../hooks/useSessionMarks';
 import { useNarrowScreen } from '../hooks/useNarrowScreen';
 import { useOpenSections } from '../hooks/useOpenSections';
 import { useFlightPumping, useSessionPumping, type PumpingStatus } from '../hooks/useSessionPumping';
@@ -235,8 +235,7 @@ function SurfModule() {
   const { track, cumulative } = gpx;
   // Repères du bouton « Note » : fanions, liste de « Général », traits du graphe.
   const marks = useSessionMarks(draft, track, cumulative.cumDist);
-  const shownMarkKey = highlight.shownIn('general');
-  const shownMark = shownMarkKey === null ? null : Number(shownMarkKey);
+  const shownMark = shownMarkOf(highlight);
   /** Zone cardiaque montrée sur la carte (onglet « cardio »). */
   const hrZone = useHeartRateZoneHighlight(highlight, open.cardio, heart, hrZones, track, profile.heartRate.gapS);
   const result = useMemo(

@@ -202,6 +202,71 @@ describe('createJsonStore, lecture mise en cache (E-O3)', () => {
   });
 });
 
+describe('createJsonStore, écriture à texte identique', () => {
+  /** Stockage en mémoire qui relève chaque `setItem`. */
+  const countingBackend = (initial: Record<string, string> = {}) => {
+    const backend = memoryBackend(initial);
+    const writes: string[] = [];
+    return { backend, writes, store: createJsonStore(() => ({ ...backend, setItem: (key, value) => { writes.push(key); backend.setItem(key, value); } })) };
+  };
+
+  it("n'écrit pas un texte déjà rangé, mais prévient les abonnés", () => {
+    const { writes, store } = countingBackend({ 'tracker.libraryCache': '{"a":1}' });
+    const heard: string[] = [];
+    store.subscribe((key) => heard.push(key));
+    store.write('tracker.libraryCache', { a: 1 });
+    expect(writes).toEqual([]);
+    expect(heard).toEqual(['tracker.libraryCache']);
+  });
+
+  it('écrit dès que le texte change, et une clé absente', () => {
+    const { backend, writes, store } = countingBackend({ 'tracker.libraryCache': '{"a":1}' });
+    store.write('tracker.libraryCache', { a: 2 });
+    store.write('tracker.autre', { a: 1 });
+    store.write('tracker.libraryCache', { a: 2 });
+    expect(writes).toEqual(['tracker.libraryCache', 'tracker.autre']);
+    expect(backend.data.get('tracker.libraryCache')).toBe('{"a":2}');
+  });
+
+  it('relit la valeur rangée à chaque écriture : changée par un autre écrivain, elle est réécrite', () => {
+    const { backend, writes, store } = countingBackend({ 'tracker.libraryCache': '{"a":1}' });
+    backend.data.set('tracker.libraryCache', '{"a":9}');
+    store.write('tracker.libraryCache', { a: 1 });
+    expect(writes).toEqual(['tracker.libraryCache']);
+    expect(backend.data.get('tracker.libraryCache')).toBe('{"a":1}');
+  });
+
+  it('retente une valeur refusée, même identique à celle rangée entre-temps', () => {
+    const backend = memoryBackend();
+    const writes: string[] = [];
+    let refuse = true;
+    const store = createJsonStore(() => ({
+      getItem: backend.getItem,
+      setItem: (key, value) => {
+        if (refuse) throw new Error('quota dépassé');
+        writes.push(key);
+        backend.setItem(key, value);
+      },
+    }));
+    store.write('tracker.panelSizes', { a: 1 });
+    // Un autre écrivain range le même texte : la valeur gardée en mémoire est quand même réécrite, puis oubliée.
+    backend.data.set('tracker.panelSizes', '{"a":1}');
+    refuse = false;
+    store.write('tracker.panelSizes', { a: 1 });
+    store.write('tracker.panelSizes', { a: 1 });
+    expect(writes).toEqual(['tracker.panelSizes']);
+  });
+
+  it('retente une valeur dont le refus est signalé plus tard (Preferences natives), une fois', () => {
+    const { writes, store } = countingBackend();
+    store.write('tracker.x', { b: 1 });
+    store.reportFailure('tracker.x');
+    store.write('tracker.x', { b: 1 });
+    store.write('tracker.x', { b: 1 });
+    expect(writes).toEqual(['tracker.x', 'tracker.x']);
+  });
+});
+
 describe('createMirroredBackend', () => {
   it('lit depuis la mémoire amorcée et recopie chaque écriture', () => {
     const persisted: [string, string][] = [];

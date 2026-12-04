@@ -18,6 +18,7 @@ import SessionNameEditor from './SessionNameEditor';
 import SessionSaveBar from './SessionSaveBar';
 import type { TrackSegment } from './TrackSegmentsLayer';
 import MotionLeftNotice from './MotionLeftNotice';
+import { usePanelPacking } from './panelPacking';
 import { hasField } from './fieldFamilies';
 import PageField from './PageField';
 import RecordingInterruptedNotice from './RecordingInterruptedNotice';
@@ -94,6 +95,8 @@ function AnalysisShell<K extends string>({
   const back = analysisBackPath(family, search);
   const backName = isFromRecent(search) ? RECENT_ACTIVITIES_TITLE : backLabel;
   useScrollToTopOnMount();
+  // Panneaux tassés par colonne sur ordinateur (lot 245) : un panneau court ne laisse plus de vide sous lui.
+  const panelsRef = usePanelPacking();
   // Carte agrandie en plein écran : la barre du brouillon passe dans la carte (une seule barre à l'écran). En
   // disposition large la vue agrandie est masquée : la barre reste alors dans la page.
   const narrow = useNarrowScreen();
@@ -150,7 +153,7 @@ function AnalysisShell<K extends string>({
         <div className="an-carte-col" style={map ? undefined : { marginTop: '10px' }}>
           <CollapsibleSectionTabs sections={tabs.sections} open={tabs.open} onToggle={tabs.onToggle} onCloseAll={tabs.onCloseAll} onOpenAll={tabs.onOpenAll}
             advancedOpen={tabs.advanced.open} onToggleAdvanced={tabs.advanced.toggle} accent={tabs.accent} />
-          <div className="an-carte-panels">
+          <div ref={panelsRef} className="an-carte-panels">
             {tabs.panels}
           </div>
         </div>

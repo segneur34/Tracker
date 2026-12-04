@@ -22,8 +22,9 @@ export const CARD_STYLE = {
 /**
  * Place d'un panneau d'onglet dans une page d'analyse, sur ordinateur : deux
  * par ligne (`.an-carte-panels`, 20 px entre deux), un seul quand la moitié
- * de la ligne n'atteint plus 420 px. Sur téléphone, `ResizablePanel` le met
- * en pleine largeur.
+ * de la ligne n'atteint plus 420 px ; dans une analyse, chaque colonne est
+ * ensuite tassée (`usePanelPacking`, `panelPacking.ts`), sans vide sous un
+ * panneau court. Sur téléphone, `ResizablePanel` le met en pleine largeur.
  */
 export const HALF_PANEL_STYLE = {
   flex: '1 1 calc(50% - 10px)',

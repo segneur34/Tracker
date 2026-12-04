@@ -55,9 +55,9 @@ export const useAnalysisTabs = <K extends string, T extends HighlightKeys<K> = R
   /** « tout fermer » : chaque onglet fermé, « général » compris ; « avancé » reste comme il est. */
   const closeAll = useCallback(() => change((s) => ({ ...s, open: closeAllTabs(s.open) })), [change]);
 
-  /** « tout ouvrir » : « avancé » déplié et tous les onglets montrés ouverts, « général » compris, d'un coup. */
+  /** « tout ouvrir » : tous les onglets montrés ouverts, « général » compris, d'un coup, et « avancé » déplié s'il en porte un. */
   const openAll = useCallback(
-    () => change((s) => openAllTabs(s, shownTabs(tabs, tabChoices).map((tab) => tab.key))),
+    () => change((s) => openAllTabs(s, tabs, shownTabs(tabs, tabChoices).map((tab) => tab.key))),
     [change, tabs, tabChoices]
   );
 
@@ -105,8 +105,8 @@ export const useAnalysisTabs = <K extends string, T extends HighlightKeys<K> = R
   }, [change, tabs, open]);
   useEffect(() => {
     if (scrollTarget === null) return undefined;
-    // Deux images plus tard : le panneau est monté, et les panneaux d'ordinateur ont été remis à leur place ;
-    // un défilement plus tôt viserait l'ancienne position.
+    // Deux images plus tard : le panneau est monté, et les panneaux d'ordinateur ont été remontés à leur place
+    // (`usePanelPacking`, après un `ResizeObserver`) ; un défilement plus tôt viserait l'ancienne position.
     let second = 0;
     const first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => scrollToTabPanel(scrollTarget.key));

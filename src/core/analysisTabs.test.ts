@@ -388,18 +388,34 @@ describe('« tout ouvrir » / « tout fermer » (lot 227)', () => {
     expect([2, 3, 9].map(tabsBulkAction)).toEqual(['close', 'close', 'close']);
   });
 
+  type Cle = 'general' | 'fractionne' | 'tops' | 'cardio' | 'cache';
+  const TABS: { key: Cle; label: string; primary?: true }[] = [
+    { key: 'general', label: 'général', primary: true },
+    { key: 'fractionne', label: 'fractionné', primary: true },
+    { key: 'tops', label: 'tops' },
+    { key: 'cardio', label: 'cardio' },
+    { key: 'cache', label: 'caché' },
+  ];
+
   it('ouvre tout en une fois, « général » compris, « avancé » déplié', () => {
-    const state = { key: 'a', open: { general: true, tops: false, cardio: false, cache: false }, advanced: false };
-    const next = openAllTabs(state, ['general', 'tops', 'cardio']);
-    expect(next.open).toEqual({ general: true, tops: true, cardio: true, cache: false });
+    const state = { key: 'a', open: { general: true, fractionne: false, tops: false, cardio: false, cache: false }, advanced: false };
+    const next = openAllTabs(state, TABS, ['general', 'tops', 'cardio']);
+    expect(next.open).toEqual({ general: true, fractionne: false, tops: true, cardio: true, cache: false });
     expect(next.advanced).toBe(true);
   });
 
   it('« avancé » déjà déplié et onglets déjà ouverts : rien ne se referme', () => {
-    const state = { key: 'a', open: { general: false, tops: true, cardio: false }, advanced: true };
-    const next = openAllTabs(state, ['general', 'tops', 'cardio']);
-    expect(next.open).toEqual({ general: true, tops: true, cardio: true });
+    const state = { key: 'a', open: { general: false, fractionne: false, tops: true, cardio: false, cache: false }, advanced: true };
+    const next = openAllTabs(state, TABS, ['general', 'tops', 'cardio']);
+    expect(next.open).toEqual({ general: true, fractionne: false, tops: true, cardio: true, cache: false });
     expect(next.advanced).toBe(true);
+  });
+
+  it('aucun onglet avancé montré : « avancé » reste replié', () => {
+    const state = { key: 'a', open: { general: false, fractionne: false, tops: false, cardio: false, cache: false }, advanced: false };
+    const next = openAllTabs(state, TABS, ['general', 'fractionne']);
+    expect(next.open).toEqual({ general: true, fractionne: true, tops: false, cardio: false, cache: false });
+    expect(next.advanced).toBe(false);
   });
 });
 

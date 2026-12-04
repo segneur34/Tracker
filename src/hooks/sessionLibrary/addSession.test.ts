@@ -430,3 +430,44 @@ describe('plafond de taille d’une session à l’import (repris de Gtracker, l
     expect(report.added).toHaveLength(1);
   });
 });
+
+describe('résumé au-delà du délai du calcul de fond (lot 245)', () => {
+  /** Tout résumé refusé à l'échéance de la file du fond, par l'erreur que le client lève alors. */
+  const summariesTimeOut = (): void => {
+    vi.doMock('../../library/trackWorkerClient', async (importOriginal) => {
+      const original = await importOriginal<typeof import('../../library/trackWorkerClient')>();
+      const timedOut = (): Error => Object.assign(new Error(original.TRACK_JOB_TIMEOUT_MESSAGE), { name: original.TRACK_JOB_TIMEOUT });
+      const runInWorker = ((kind, gpxText, options) =>
+        kind === 'summarize' ? Promise.reject(timedOut()) : original.runInWorker(kind, gpxText, options)) as typeof original.runInWorker;
+      return { ...original, runInWorker };
+    });
+  };
+  afterEach(() => {
+    vi.doUnmock('../../library/trackWorkerClient');
+  });
+
+  it('un enregistrement n’est jamais refusé pour cela : l’erreur remonte, sans « refused », rien n’est écrit', async () => {
+    summariesTimeOut();
+    const { library, addGpx } = await openFresh();
+    await expect(addGpx(run(1), 'enregistrement', { sport: 'running' })).rejects.toThrow('lecture trop longue : fichier refusé');
+    const err = await library.saveRecordedSession(run(1), 'running', null).then(() => null, (e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    // Pas `refused` : le journal mis de côté est retenté, jamais copié comme illisible (`setAsideJournals.ts`).
+    expect((err as { refused?: unknown }).refused).toBeUndefined();
+    expect(sessionFiles()).toEqual([]);
+  });
+
+  it('un import est refusé avec sa raison, sans nouvel essai', async () => {
+    summariesTimeOut();
+    const { library, addGpx } = await openFresh();
+    expect(await addGpx(run(1), 'import', {})).toStrictEqual({
+      status: 'invalid', file: null, timedOut: true, message: 'lecture trop longue : fichier refusé',
+    });
+    const entry = { name: 'long.gpx', key: 'long', readText: async () => run(1), readBytes: async () => null };
+    const report = await library.importEntries([entry]);
+    expect(report.failed).toEqual(['long.gpx : lecture trop longue : fichier refusé']);
+    expect(report.invalid).toEqual([]);
+    expect(report.retryable).toEqual([]);
+    expect(sessionFiles()).toEqual([]);
+  });
+});

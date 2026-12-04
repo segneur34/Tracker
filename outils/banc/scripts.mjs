@@ -134,6 +134,8 @@ export const SCRIPTS = [
   { nom: 'surf', args: ['{port}', '{captures?}'], pages: ['surf', 'accueil', 'reglages', 'bibliotheque'] },
   { nom: 'surface', args: ['{port}', '{travail}', '{captures?}'], pages: ['planification', 'course'], reseau: true },
   { nom: 'survol', args: ['{port}', '{travail}', '{captures?}'], pages: ['course', 'voile'], masques: [ms] },
+  // Panneaux des analyses tassés par colonne sur ordinateur (lot 245) : 1 280 et 1 920 px, tuile, poignée, rien à 390 px.
+  { nom: 'tassement', args: ['{port}', '{captures?}'], pages: ['course', 'voile'] },
   { nom: 'tailles', args: ['{port}', '{travail}', '{captures?}'],
     pages: ['voile', 'course', 'velo', 'surf', 'fractionne', 'enregistrer', 'bibliotheque', 'planification', 'statistiques', 'profil', 'reglages', 'accueil'],
     sansCache: true, releve: ['rapport.md'], delaiMin: 20 },

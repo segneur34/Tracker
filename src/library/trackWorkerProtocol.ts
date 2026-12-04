@@ -1,5 +1,8 @@
 import { prepareTrack, type PreparedTrack, type PrepareTrackOptions } from '../core/prepareTrack';
+import type { SportFamily } from '../core/sportProfiles';
+import type { SportType } from '../core/types';
 import { createAnalysisStore, type AnalyzeSailingOptions, type SailingAnalysisReply } from './analysisStore';
+import { sessionColorTrack, type SessionColorTrack } from './sessionTrack';
 import { summarizeGpx, type SummarizeGpxOptions } from './summarizeGpx';
 import type { AnalyzedGpx } from './summaryOptions';
 import {
@@ -8,9 +11,10 @@ import {
 
 /**
  * Messages entre l'application et le worker des traces (lot 126 B) : lire un GPX et préparer sa trace pour
- * l'analyse (`prepare`), ou le résumer pour sa fiche (`summarize`) ; depuis le lot 235, analyser la session à voile
- * ouverte (`analyzeSailing`) et oublier sa mémoire quand la page la quitte (`release`). Le worker et le calcul en
- * ligne passent par le même aiguillage (`runTrackJob`) : mêmes chiffres par construction.
+ * l'analyse (`prepare`), le résumer pour sa fiche (`summarize`), ou tirer sa trace colorée pour une vignette ou une
+ * image partagée (`colorTrack`, lot 245) ; depuis le lot 235, analyser la session à voile ouverte (`analyzeSailing`)
+ * et oublier sa mémoire quand la page la quitte (`release`). Le worker et le calcul en ligne passent par le même
+ * aiguillage (`runTrackJob`) : mêmes chiffres par construction.
  */
 
 /**
@@ -35,10 +39,21 @@ export interface ReleaseOptions {
   key: string;
 }
 
+/**
+ * Ce que prend la trace colorée d'une session (`sessionColorTrack`) : son calcul, son allure imposée, sa famille (qui
+ * décide du lissage de la couleur quand le calcul manque).
+ */
+export interface ColorTrackOptions {
+  sport: SportType | null;
+  referenceOverrideMs: number | null;
+  family: SportFamily;
+}
+
 /** Ce que prend et rend chaque calcul. */
 export interface TrackJobs {
   prepare: { options: PrepareJobOptions; result: PreparedTrack };
   summarize: { options: SummarizeGpxOptions; result: AnalyzedGpx | null };
+  colorTrack: { options: ColorTrackOptions; result: SessionColorTrack | null };
   analyzeSailing: { options: AnalyzeSailingOptions; result: SailingAnalysisReply };
   /** Le texte du GPX n'y sert pas : une chaîne vide. */
   release: { options: ReleaseOptions; result: null };
@@ -77,6 +92,10 @@ export const runTrackJob = <K extends TrackJobKind>(kind: K, gpxText: string, op
   if (kind === 'release') {
     analysisMemory.release((options as ReleaseOptions).key);
     return null as TrackJobs[K]['result'];
+  }
+  if (kind === 'colorTrack') {
+    const { sport, referenceOverrideMs, family } = options as ColorTrackOptions;
+    return sessionColorTrack(gpxText, sport, referenceOverrideMs, family) as TrackJobs[K]['result'];
   }
   return summarizeGpx(gpxText, options as SummarizeGpxOptions) as TrackJobs[K]['result'];
 };

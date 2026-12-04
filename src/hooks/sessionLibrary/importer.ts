@@ -110,8 +110,8 @@ const confirmWatchFolder = async (entries: ImportEntry[]): Promise<boolean> => {
 
 /** Porte au compte rendu ce que `addGpx` a fait d'un fichier. */
 const noteAddResult = (report: ImportReport, result: AddResult, name: string): void => {
-  // GPX trop gros (lot 239) : refusé avec sa raison, sans nouvel essai.
-  if (result.status === 'invalid' && result.tooLarge && result.message) {
+  // GPX trop gros (lot 239) ou trop long à lire (lot 245) : refusé avec sa raison, sans nouvel essai.
+  if (result.status === 'invalid' && (result.tooLarge || result.timedOut) && result.message) {
     report.failed.push(`${name} : ${result.message}`);
     return;
   }

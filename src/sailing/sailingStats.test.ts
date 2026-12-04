@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computeKinematics } from '../core/kinematics';
-import { knotsToMs } from '../core/units';
+import { MISSING, knotsToMs } from '../core/units';
 import { buildCumulativeTrack } from '../core/sessionStats';
 import { phasesTrack } from '../test/track.fixture';
 import { buildSailingSessionStats, sailingActivityMask, sailingFlights, sailingRatioMask } from './sailingStats';
@@ -63,7 +63,7 @@ describe('buildSailingSessionStats', () => {
     const climbing = computeKinematics(phasesTrack([[600, knotsToMs(10)]], 1, { startMs: START_MS, climbPerS: 0.1 }));
     const stats = buildSailingSessionStats(climbing, { sport: 'wingfoil', activeThresholdKn: 3 })!;
     expect(stats.hasElevation).toBe(false);
-    expect(stats.elevationGain).toBe('-');
+    expect(stats.elevationGain).toBe(MISSING);
   });
 });
 

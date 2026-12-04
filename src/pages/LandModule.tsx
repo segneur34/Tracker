@@ -82,7 +82,7 @@ import { useAnalysisHeart, useHeartRateZoneHighlight } from '../hooks/useAnalysi
 import { updateSessionRecord, useLibrarySession } from '../hooks/useSessionLibrary';
 import { shareExtraStats } from '../library/shareStats';
 import { useShownJumps } from '../hooks/useSessionJumps';
-import { useSessionMarks } from '../hooks/useSessionMarks';
+import { shownMarkOf, useSessionMarks } from '../hooks/useSessionMarks';
 import { useSessionSurfaces } from '../hooks/useSessionSurfaces';
 import { useTerrainElevation, type TerrainElevationStatus } from '../hooks/useTerrainElevation';
 import { useSportSettings } from '../hooks/useSportSettings';
@@ -321,8 +321,7 @@ function LandModule({ family }: { family: LandFamily }) {
   const { cumulative } = gpx;
   // Repères du bouton « Note » : fanions, liste de « Général », traits des graphes.
   const marks = useSessionMarks(draft, gpx.track, cumulative.cumDist);
-  const shownMarkKey = highlight.shownIn('general');
-  const shownMark = shownMarkKey === null ? null : Number(shownMarkKey);
+  const shownMark = shownMarkOf(highlight);
 
   /**
    * Altitude du terrain (IGN), demandée à l'ouverture et gardée dans la fiche,

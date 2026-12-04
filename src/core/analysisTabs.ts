@@ -437,11 +437,17 @@ export const TABS_BULK_THRESHOLD = 2;
 export const tabsBulkAction = (openCount: number): 'open' | 'close' => (openCount >= TABS_BULK_THRESHOLD ? 'close' : 'open');
 
 /**
- * « tout ouvrir » : d'un coup, « avancé » déplié et tous les onglets montrés ouverts,
- * « général » compris (déplier « avancé » seul le fermerait). Les autres clés restent.
+ * « tout ouvrir » : d'un coup, tous les onglets montrés ouverts, « général » compris (déplier « avancé »
+ * seul le fermerait), et « avancé » déplié si un onglet montré en fait partie (un onglet non `primary`).
+ * Les autres clés restent ; « avancé » déjà déplié le reste.
  */
-export const openAllTabs = <K extends string>(state: AnalysisTabsState<K>, shownKeys: readonly K[]): AnalysisTabsState<K> => {
+export const openAllTabs = <K extends string>(
+  state: AnalysisTabsState<K>,
+  tabs: readonly AnalysisTab<K>[],
+  shownKeys: readonly K[]
+): AnalysisTabsState<K> => {
   const open = { ...state.open };
   for (const key of shownKeys) open[key] = true;
-  return { ...state, open, advanced: true };
+  const hasAdvanced = tabs.some((tab) => tab.primary !== true && shownKeys.includes(tab.key));
+  return { ...state, open, advanced: state.advanced || hasAdvanced };
 };

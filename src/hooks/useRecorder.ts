@@ -66,6 +66,7 @@ import {
   type RecordingStats,
 } from '../recording/session';
 import { JOURNALS_DIR } from '../library/folderLayout';
+import { isTrackJobTimeout } from '../library/trackWorkerClient';
 import { saveRecordedSession } from './useSessionLibrary';
 import { createListeners } from './createStore';
 import { resetStopwatch } from './useStopwatch';
@@ -971,7 +972,11 @@ const rangePendingSession = async (
     setState({ pending: null, rangeFailed: false, saved, error: state.rangeFailed ? null : state.error });
     return saved;
   } catch (err) {
-    const failure = `Rangement de la session impossible : ${errorMessage(err, 'erreur inconnue')}. Rien n'est perdu, son journal reste sur l'appareil.`;
+    // Résumé arrêté au délai du calcul de fond (lot 245) : rien d'illisible, le journal gardé est rangé par « Réessayer »
+    // ou repris à la prochaine ouverture (`recoverOnce`).
+    const failure = isTrackJobTimeout(err)
+      ? "Rangement de la session trop long : réessayez, ou il sera repris à la prochaine ouverture de l'application. Rien n'est perdu, son journal reste sur l'appareil."
+      : `Rangement de la session impossible : ${errorMessage(err, 'erreur inconnue')}. Rien n'est perdu, son journal reste sur l'appareil.`;
     setState({ rangeFailed: true, error: state.rangeFailed ? failure : joinMessages(state.error, failure) });
     return null;
   }
