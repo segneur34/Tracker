@@ -1,7 +1,7 @@
 import { plainError } from '../platform/errorText';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { FAMILY_ACCENT } from '../core/activities';
-import { pickShareStats, SHARE_IMAGE, type ShareStat } from '../core/shareImage';
+import { pickShareStats, SHARE_IMAGE, type ShareLegend, type ShareStat } from '../core/shareImage';
 import type { SportFamily } from '../core/sportProfiles';
 import type { RouteShareContent, SurfaceBandPart } from '../planning/routeShareImage';
 import { useMapBase } from '../hooks/useMapBase';
@@ -47,6 +47,8 @@ interface ShareDialogProps {
   /** Nom du fichier partagé, sans extension. */
   fileName: string;
   segments: ReadonlyArray<TrackSegment>;
+  /** Légende de la couleur de la trace (lot 288) ; absente ou `null` : pas de légende. */
+  legend?: ShareLegend | null;
   /** Chiffres de la synthèse de la session, parmi lesquels l'utilisateur choisit. */
   stats: ReadonlyArray<ShareStat>;
   onClose: () => void;
@@ -71,7 +73,7 @@ interface ShareDialogProps {
  * et, à pied et à vélo, la bande du revêtement se choisissent.
  */
 function ShareDialog({
-  family, file, activityId, title, subtitle, fileName, segments, stats, onClose, fixedStats, course, surfaceBand, description,
+  family, file, activityId, title, subtitle, fileName, segments, legend, stats, onClose, fixedStats, course, surfaceBand, description,
   what = 'la session',
 }: ShareDialogProps) {
   const [choice, setChoice] = useState<ShareChoice>(() => readChoice(activityId));
@@ -90,7 +92,7 @@ function ShareDialog({
   /** Bande du revêtement montrée : seulement si l'itinéraire en a une et que la case est cochée. */
   const withBand = Boolean(surfaceBand) && choice.surface === true;
   /** Ce que l'image montre, en texte : un rendu de l'analyse (survol d'un graphe) ne la redessine pas. */
-  const drawKey = JSON.stringify(withBand ? [chosen, withMap, base, true] : [chosen, withMap, base]);
+  const drawKey = JSON.stringify([chosen, withMap, base, withBand, legend ?? null]);
   const drawing = image?.key !== drawKey && failure?.key !== drawKey;
 
   const update = (next: ShareChoice) => {
@@ -107,9 +109,9 @@ function ShareDialog({
     let cancelled = false;
     // Couleur de la famille dans la palette claire : l'image reste claire en thème sombre.
     const accent = lightToken(`--${family}`, '#1976d2');
-    const [shown, map, , banded] = JSON.parse(drawKey) as [ShareStat[], boolean, unknown, boolean?];
+    const [shown, map, , banded, shownLegend] = JSON.parse(drawKey) as [ShareStat[], boolean, unknown, boolean, ShareLegend | null];
     const route = course ? { course, ...(banded && surfaceBand ? { band: surfaceBand } : {}) } : {};
-    drawShareImage({ title, subtitle, accent, segments, stats: shown, withMap: map, base, author, ...route }, tileImage)
+    drawShareImage({ title, subtitle, accent, segments, stats: shown, withMap: map, base, author, legend: shownLegend, ...route }, tileImage)
       .then((blob) => {
         if (cancelled) return;
         setImage((previous) => {

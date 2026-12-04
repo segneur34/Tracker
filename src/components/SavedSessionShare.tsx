@@ -1,7 +1,7 @@
 import { plainError } from '../platform/errorText';
 import { useEffect, useRef, useState } from 'react';
 import { FAMILY_LABEL, sessionActivity, type Activity } from '../core/activities';
-import { shareableStats } from '../core/shareImage';
+import { shareableStats, speedShareLegend } from '../core/shareImage';
 import { getSportProfile, hasActiveThreshold, hasPositions, sportFamily, sportTreatment } from '../core/sportProfiles';
 import { coloredSegments } from '../core/trackColor';
 import { librarySession, summarizeGpxText } from '../hooks/useSessionLibrary';
@@ -78,6 +78,7 @@ function SavedSessionShare({ gpx, activity, fileName, libraryFile }: SavedSessio
       setPrepared({
         segments: track && range ? coloredSegments(track.points, range) : [],
         props: {
+          legend: track && range ? speedShareLegend(range, units.speed, units.distance) : null,
           family,
           file: record && libraryFile !== null ? libraryFile : undefined,
           // Choix de partage gardés par activité : celle où la fiche est rangée (`sessionActivity`).

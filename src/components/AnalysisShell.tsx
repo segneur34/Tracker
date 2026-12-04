@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import '../pages/analysisMobile.css';
 import { FAMILY_ACCENT } from '../core/activities';
-import type { ShareStat } from '../core/shareImage';
+import type { ShareLegend, ShareStat } from '../core/shareImage';
 import { shareableStats } from '../core/shareImage';
 import type { SportFamily } from '../core/sportProfiles';
 import { analysisBackPath, isFromRecent } from '../core/parentPage';
@@ -51,7 +51,7 @@ interface AnalysisShellProps<K extends string> {
   /** Fichier de la session, nommé sous le titre ; `null` sans session. */
   file: string | null;
   /** Image de partage : trace colorée et chiffres de « général » ; sans chiffres, pas de partage. */
-  share: { segments: ReadonlyArray<TrackSegment>; stats: readonly ShareStat[] };
+  share: { segments: ReadonlyArray<TrackSegment>; legend?: ShareLegend | null; stats: readonly ShareStat[] };
   /** Erreur de la session (introuvable, illisible), sous le titre. */
   error: string | null;
   /** Brouillon de la session : sa barre ; `null` pour ne pas la poser. */
@@ -114,7 +114,7 @@ function AnalysisShell<K extends string>({
         <div className="an-sheet__head">
           <PageHeader title={title} subtitle={file ? (
             <SessionNameEditor file={file} discard={{ backTo: back, onGone: () => draft?.cancel() }}
-              share={share.stats.length > 0 ? { family, segments: share.segments, stats: shareableStats(share.stats) } : undefined} />
+              share={share.stats.length > 0 ? { family, segments: share.segments, legend: share.legend ?? null, stats: shareableStats(share.stats) } : undefined} />
           ) : undefined} back={{ to: back, label: backName }} />
           {error && <div className="ui-alert ui-alert--warning ui-mt-10">{error}</div>}
         </div>

@@ -1,4 +1,5 @@
-import { cardHeight, cardTop, fitView, fullView, mapHeight, projectPoint, SHARE_IMAGE, statColumns, viewTiles, type ShareStat } from '../core/shareImage';
+import { cardHeight, cardTop, fitView, fullView, LEGEND_ROOM_PX, legendTop, mapHeight, projectPoint, SHARE_IMAGE, statColumns, viewTiles, type ShareLegend, type ShareStat } from '../core/shareImage';
+import { GRADIENT_END, GRADIENT_HIGH_SHARE, SLOW_COLOR, gradientColor } from '../core/speedGradient';
 import { MAP_BASES, type MapBase } from '../core/mapBase';
 import { tileKey, type TileCoord } from '../core/tiles';
 import { lightToken } from '../theme/lightToken';
@@ -41,6 +42,8 @@ export interface ShareImageContent {
   course?: RouteShareContent;
   /** Bande du revêtement d'un itinéraire, au-dessus du cartouche ; absente : rien. */
   band?: ReadonlyArray<SurfaceBandPart>;
+  /** Légende de la couleur de la trace, au-dessus du cartouche ; absente (trace de couleur unie) : rien. */
+  legend?: ShareLegend | null;
 }
 
 /** Tuile du fond prête à dessiner, `null` si elle manque. */
@@ -111,7 +114,8 @@ const drawFitted = (
 
 /** Trace cadrée entre le titre et le cartouche, la carte s'étendant à toute l'image. */
 const drawTrack = (ctx: CanvasRenderingContext2D, content: ShareImageContent, count: number) => {
-  const fitted = fitView(content.segments.flatMap((s) => s.positions), SHARE_IMAGE.widthPx, mapHeight(count));
+  // Place gardée à la légende, sous la trace.
+  const fitted = fitView(content.segments.flatMap((s) => s.positions), SHARE_IMAGE.widthPx, mapHeight(count, content.legend ? LEGEND_ROOM_PX : 0));
   const view = fitted && fullView(fitted, SHARE_IMAGE.frameTopPx, SHARE_IMAGE.heightPx);
   return { view, draw: () => {
     if (!view || content.segments.length === 0) return;
@@ -140,6 +144,52 @@ const drawTrack = (ctx: CanvasRenderingContext2D, content: ShareImageContent, co
 const roundedRect = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
   if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, w, h, r);
   else ctx.rect(x, y, w, h);
+};
+
+/**
+ * Légende de la couleur de la trace (lot 288), en un seul cadre blanc posé au-dessus du cartouche : la pastille grise
+ * (sous la borne basse), la barre du bleu au noir par le rouge et le violet, son trait à la borne haute, dessous les
+ * trois valeurs, puis l'unité ; la même échelle que celle de l'analyse (`GradientScale`).
+ */
+const drawLegend = (ctx: CanvasRenderingContext2D, legend: ShareLegend, top: number, ink: string, muted: string, family: string) => {
+  const { cardMarginXPx } = SHARE_IMAGE;
+  const pad = 22;
+  const dotW = 24;
+  const barW = 440;
+  const barH = 22;
+  const boxH = 100;
+  ctx.font = `600 28px ${family}`;
+  const unitW = ctx.measureText(legend.unit).width;
+  const boxW = pad + dotW + 14 + barW + 16 + unitW + pad;
+  const x = cardMarginXPx;
+  const y = top + (LEGEND_ROOM_PX - boxH - 16);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.beginPath();
+  roundedRect(ctx, x, y, boxW, boxH, 18);
+  ctx.fill();
+  const barX = x + pad + dotW + 14;
+  const barY = y + pad;
+  ctx.fillStyle = SLOW_COLOR;
+  ctx.fillRect(x + pad, barY + 3, dotW, barH - 6);
+  const gradient = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+  for (let i = 0; i <= 24; i++) gradient.addColorStop(i / 24, gradientColor((i / 24) * GRADIENT_END));
+  ctx.fillStyle = gradient;
+  ctx.fillRect(barX, barY, barW, barH);
+  // Trait à la borne haute, qui dépasse sous la barre vers sa valeur.
+  const highX = barX + GRADIENT_HIGH_SHARE * barW;
+  ctx.fillStyle = ink;
+  ctx.fillRect(highX - 2, barY, 4, barH + 8);
+  const baseline = barY + barH + 36;
+  ctx.fillStyle = ink;
+  ctx.textAlign = 'left';
+  ctx.fillText(legend.low, barX, baseline);
+  ctx.textAlign = 'center';
+  ctx.fillText(legend.high, highX, baseline);
+  ctx.textAlign = 'right';
+  ctx.fillText(legend.end, barX + barW, baseline);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = muted;
+  ctx.fillText(legend.unit, barX + barW + 16, barY + barH - 2);
 };
 
 /** L'image, en PNG. */
@@ -220,6 +270,7 @@ export const drawShareImage = async (content: ShareImageContent, tileImage: Tile
   const cardH = cardHeight(count);
   const cardY = cardTop(count);
   if (band) drawSurfaceBand(ctx, band, cardY, routeStyle);
+  if (content.legend && !course && content.segments.length > 0) drawLegend(ctx, content.legend, legendTop(count), ink, muted, family);
   const cardW = widthPx - 2 * cardMarginXPx;
   if (count > 0) {
     ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';

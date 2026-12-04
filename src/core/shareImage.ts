@@ -1,5 +1,7 @@
 import { toRad } from './angles';
+import { gradientBlackAt, type SpeedRangeMs } from './speedGradient';
 import type { TileCoord } from './tiles';
+import { formatSpeedValue, speedUnitLabel, toDisplaySpeed, type DistanceUnit, type SpeedUnit } from './units';
 
 /**
  * Image de partage d'une session : calculs purs (cadrage de la trace en
@@ -85,8 +87,39 @@ export const cardTop = (count: number): number => SHARE_IMAGE.heightPx - SHARE_I
  * `frameTopPx`, sous le titre, jusqu'au haut du cartouche, ou, sans chiffre,
  * jusqu'au voile du pied. La carte, elle, remplit toute l'image (`fullView`).
  */
-export const mapHeight = (count: number): number =>
-  (cardHeight(count) === 0 ? SHARE_IMAGE.heightPx - SHARE_IMAGE.footerVeilPx : cardTop(count)) - SHARE_IMAGE.frameTopPx;
+export const mapHeight = (count: number, reservedPx = 0): number =>
+  (cardHeight(count) === 0 ? SHARE_IMAGE.heightPx - SHARE_IMAGE.footerVeilPx : cardTop(count)) - SHARE_IMAGE.frameTopPx - reservedPx;
+
+/**
+ * Légende de couleur de la trace sur l'image (lot 288), les mêmes bornes que
+ * l'analyse : textes de la borne basse, de la borne haute (sous le rouge), de la
+ * vitesse du noir au bout, et unité. Le gris sous la borne basse est dessiné par
+ * `SLOW_COLOR`.
+ */
+export interface ShareLegend {
+  low: string;
+  high: string;
+  end: string;
+  unit: string;
+}
+
+/** Hauteur de la légende et espace qu'elle prend au-dessus du cartouche : la trace se cadre au-dessus. */
+export const LEGEND_ROOM_PX = 130;
+
+/** Légende de couleur de la trace par la vitesse, dans l'unité de l'activité (« 12,4 », allure en « m:ss »). */
+export const speedShareLegend = (range: SpeedRangeMs, unit: SpeedUnit, distanceUnit: DistanceUnit = 'km'): ShareLegend => {
+  const text = (ms: number) => formatSpeedValue(toDisplaySpeed(ms, unit, distanceUnit), unit);
+  return {
+    low: text(range.minMs),
+    high: text(range.maxMs),
+    end: text(gradientBlackAt(range.minMs, range.maxMs)),
+    unit: speedUnitLabel(unit, distanceUnit),
+  };
+};
+
+/** Haut de la légende : juste au-dessus du cartouche, ou du voile du pied sans chiffre. */
+export const legendTop = (count: number): number =>
+  (cardHeight(count) === 0 ? SHARE_IMAGE.heightPx - SHARE_IMAGE.footerVeilPx : cardTop(count)) - LEGEND_ROOM_PX;
 
 /** Point du monde en pixels de tuile au zoom `zoom` (Mercator sphérique, comme les tuiles d'OSM). */
 export const worldPx = (lat: number, lon: number, zoom: number): { x: number; y: number } => {

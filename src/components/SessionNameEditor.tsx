@@ -1,7 +1,7 @@
 import { plainError } from '../platform/errorText';
 import { useState } from 'react';
 import { FAMILY_LABEL, sessionActivity } from '../core/activities';
-import type { ShareStat } from '../core/shareImage';
+import type { ShareLegend, ShareStat } from '../core/shareImage';
 import type { SportFamily } from '../core/sportProfiles';
 import { findLibrarySession, librarySession, updateSessionRecord, useLibrarySelector, useSessionName } from '../hooks/useSessionLibrary';
 import { readStoredActivities } from '../hooks/useSportSettings';
@@ -23,6 +23,8 @@ import MoreMenu from './ui/MoreMenu';
 export interface SessionShare {
   family: SportFamily;
   segments: ReadonlyArray<TrackSegment>;
+  /** Légende de la couleur de la trace, celle de la carte ; `null` : pas de légende. */
+  legend: ShareLegend | null;
   stats: ReadonlyArray<ShareStat>;
 }
 
@@ -145,6 +147,7 @@ function SessionNameEditor({ file, share, discard }: { file: string | null; shar
             subtitle={labels.subtitle}
             fileName={safeFileName(labels.baseName)}
             segments={share.segments}
+            legend={share.legend}
             stats={share.stats}
             onClose={() => setSharing(false)} />
         );

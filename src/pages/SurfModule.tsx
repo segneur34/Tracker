@@ -19,7 +19,7 @@ import PanelTitle, { PanelHeading, SessionDate } from '../components/PanelTitle'
 import ResizablePanel from '../components/ResizablePanel';
 import { gearFieldsFor } from '../components/gearFields';
 import GeneralStats, { type TileLink } from '../components/GeneralStats';
-import type { ShareStat } from '../core/shareImage';
+import { speedShareLegend, type ShareStat } from '../core/shareImage';
 import SpeedGradientLegend from '../components/SpeedGradientLegend';
 import SessionThresholdField from '../components/SessionThresholdField';
 import { SessionColorRangeField } from '../components/SpeedRangeEditor';
@@ -572,7 +572,7 @@ function SurfModule() {
 
   return (
     <AnalysisShell title="Analyse Surf" family="surf" backLabel="Surf" file={gpx.fileName} frameColor={activity.color}
-      share={{ segments: mapSegments, stats: generalStats }} error={sessionError} draft={draft} loadError={gpx.error}
+      share={{ segments: mapSegments, legend: track.length > 0 ? speedShareLegend(range, speedUnit) : null, stats: generalStats }} error={sessionError} draft={draft} loadError={gpx.error}
       reading={reading}
       empty={!summary && !gpx.error && requestedFile === null}
       map={{

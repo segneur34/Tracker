@@ -54,7 +54,7 @@ import { PanelHeading, SessionDate } from '../components/PanelTitle';
 import GeneralStats, { type TileLink } from '../components/GeneralStats';
 import WindCompass from '../components/WindCompass';
 import WindAdjustOverlay from '../components/WindAdjustOverlay';
-import type { ShareStat } from '../core/shareImage';
+import { speedShareLegend, type ShareStat } from '../core/shareImage';
 import { SessionMarksList } from '../components/SessionMarks';
 import { markReferenceLines } from '../components/markReferenceLines';
 import SpeedGradientLegend from '../components/SpeedGradientLegend';
@@ -564,7 +564,7 @@ function SailingModule() {
 
   return (
     <AnalysisShell title="Analyse voile" family="voile" backLabel="Sessions voile" file={requestedFile} frameColor={activity.color}
-      share={{ segments: mapSegments, stats: generalStats }} error={sessionError}
+      share={{ segments: mapSegments, legend: trackData.length > 0 ? speedShareLegend(colorRange, speedUnit) : null, stats: generalStats }} error={sessionError}
       // Barre visible pendant un brouillon seulement : rien ne s'affiche quand tout est enregistré.
       draft={loadedFromMemory ? draft : null}
       // Erreur de lecture sans largeur bornée, puis le vent non fiable.

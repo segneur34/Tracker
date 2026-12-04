@@ -34,7 +34,7 @@ import { HEART_RATE_COLOR } from '../components/heartRateColors';
 import { CADENCE_COLOR } from '../components/cadenceColors';
 import GeneralStats, { type TileLink } from '../components/GeneralStats';
 import ElevationProfileMini, { type ElevationProfileRow } from '../components/ElevationProfileMini';
-import type { ShareStat } from '../core/shareImage';
+import { speedShareLegend, type ShareStat } from '../core/shareImage';
 import SessionWeightField from '../components/SessionWeightField';
 import { SessionMarksList } from '../components/SessionMarks';
 import { markReferenceLines } from '../components/markReferenceLines';
@@ -1113,7 +1113,7 @@ function LandModule({ family }: { family: LandFamily }) {
 
   return (
     <AnalysisShell title={isTestSport(profile.id) ? 'Analyse test' : page.title} family={family} backLabel={page.backLabel} file={gpx.fileName} frameColor={activity.color}
-      share={{ segments: mapSegments, stats: generalStats }} error={sessionError} draft={draft} loadError={gpx.error}
+      share={{ segments: mapSegments, legend: gpx.track.length > 0 ? speedShareLegend(range, speedUnit, distanceUnit) : null, stats: generalStats }} error={sessionError} draft={draft} loadError={gpx.error}
       empty={!stats && !gpx.error && requestedFile === null}
       reading={reading}
       map={{

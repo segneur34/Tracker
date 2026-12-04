@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardHeight, cardTop, fitBoundsView, fitView, fullView, mapHeight,pickShareStats, projectPoint, SHARE_IMAGE, shareableStats, statColumns, statRows, viewTiles, worldPx, type ShareStat } from './shareImage';
+import { cardHeight, cardTop, fitBoundsView, fitView, fullView, LEGEND_ROOM_PX, legendTop, mapHeight, pickShareStats, speedShareLegend, projectPoint, SHARE_IMAGE, shareableStats, statColumns, statRows, viewTiles, worldPx, type ShareStat } from './shareImage';
 
 /** Une boucle d'environ 2 km au large de Marseille. */
 const loop: Array<[number, number]> = Array.from({ length: 60 }, (_, i) => {
@@ -175,6 +175,23 @@ describe('chiffres de l\'image', () => {
     expect(mapHeight(3)).toBeGreaterThan(mapHeight(6));
     expect(mapHeight(9)).toBe(mapHeight(6));
     expect(mapHeight(6)).toBeGreaterThan(SHARE_IMAGE.heightPx / 2);
+  });
+
+  it('réserve la place de la légende sous la trace, juste au-dessus du cartouche', () => {
+    expect(mapHeight(3, LEGEND_ROOM_PX)).toBe(mapHeight(3) - LEGEND_ROOM_PX);
+    expect(legendTop(3)).toBe(cardTop(3) - LEGEND_ROOM_PX);
+    expect(legendTop(0)).toBe(SHARE_IMAGE.heightPx - SHARE_IMAGE.footerVeilPx - LEGEND_ROOM_PX);
+  });
+
+  it('écrit la légende de couleur dans l\'unité de l\'activité, au noir à mi-chemin au-delà du rouge', () => {
+    // Noir à la borne haute + la moitié de la plage : 1 → 3 m/s donne le noir à 4 m/s.
+    expect(speedShareLegend({ minMs: 1, maxMs: 3 }, 'kmh')).toEqual({ low: '3,6', high: '10,8', end: '14,4', unit: 'km/h' });
+    expect(speedShareLegend({ minMs: 1, maxMs: 3 }, 'ms')).toEqual({ low: '1,00', high: '3,00', end: '4,00', unit: 'm/s' });
+    expect(speedShareLegend({ minMs: 1, maxMs: 3 }, 'kn').unit).toBe('nœuds');
+    // Allure : le plus lent à gauche, l'unité suit celle de distance.
+    const pace = speedShareLegend({ minMs: 2, maxMs: 4 }, 'minkm');
+    expect(pace).toEqual({ low: '8:20', high: '4:10', end: '3:20', unit: 'min/km' });
+    expect(speedShareLegend({ minMs: 2, maxMs: 4 }, 'minkm', 'nm').unit).toBe('min/NM');
   });
 
   it('tient la trace entre le titre et le cartouche quel que soit le nombre de chiffres', () => {
