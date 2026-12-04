@@ -6,7 +6,6 @@ import {
 } from 'recharts';
 import MemoryStatus from '../components/MemoryStatus';
 import PageBackdrop from '../components/PageBackdrop';
-import ChartFold from '../components/ChartFold';
 import { HelpText, HelpToggle } from '../components/Help';
 import { useHelp } from '../components/helpContext';
 import PanelTitle, { PanelHeading } from '../components/PanelTitle';
@@ -19,7 +18,6 @@ import StatsLevelPanel from '../components/StatsLevelPanel';
 import { HEART_RATE_COLOR, HEART_ZONE_COLORS, zoneLabel } from '../components/heartRateColors';
 import { ANALYSIS_PANEL_STYLE, CARD_STYLE, HALF_PANEL_STYLE } from '../components/styles';
 import PageHeader from '../components/ui/PageHeader';
-import SegmentedControl from '../components/ui/SegmentedControl';
 import { FAMILY_ACCENT, FAMILY_LABEL, activitiesOfFamily, activityFamily, type Activity } from '../core/activities';
 import { REFERENCE_HEART_RATE, SPORT_FAMILIES, type SportFamily } from '../core/sportProfiles';
 import {
@@ -42,11 +40,12 @@ import { useVisibleStatSessions, visibleStatSessions } from '../hooks/useVisible
 import { effectiveDistanceUnit, effectiveEnergyModel, effectiveHrOffset, effectiveSpeedUnit, useGearGroups, useVisibility } from '../hooks/useSportSettings';
 import {
   STATS_PERIODS, TREND_SESSIONS, averageMovingSpeedMs, cardioLoadBars, cardioTotals, dateTicks, defaultMetricKey, heartRatePoints, formatDateTick,
-  gearFilterItems, gearFilterRows, gearItemName, gearParamOf, gearPickLabel, groupTotals, inBounds, isStatsMetricKey, matchesGearSelection, isStatsPeriod, readGearParam, withGearPick, metricSeries, metricsOf, recordKindsOf, regularity, statsMetric,
-  statsPeriodBounds, statsTotals, topSessions, weeklyDurations, type MetricPoint, type StatSession, type StatsMetricKey, type StatsPeriod, type StatsRecordKind,
+  gearFilterItems, gearParamOf, gearPickLabel, groupTotals, inBounds, isStatsMetricKey, matchesGearSelection, isStatsPeriod, readGearParam, metricSeries, metricsOf, recordKindsOf, regularity, statsMetric,
+  statsChoiceChange, statsPeriodBounds, statsTotals, topSessions, weeklyDurations, type MetricPoint, type StatSession, type StatsChoice, type StatsMetricKey, type StatsPeriod, type StatsRecordKind,
   type StatsTotals, type ZoneBoundsOf,
   groupByActivity,
 } from '../library/stats';
+import StatsSelectionDialog from './StatisticsSelection';
 import './analysisMobile.css';
 import './StatisticsPage.css';
 import { plural } from '../core/basics';
@@ -220,10 +219,6 @@ const WeekLineShape = () => (
   </svg>
 );
 
-const PART_FOLD_STYLE = { maxWidth: '100%', minWidth: 0 } as const;
-
-const CHOICE_DEFAULT = { choix: false, activite: true, materiel: false };
-
 /**
  * Aide de la charge, sous les chiffres du cardio : seul ce petit composant lit l'état des aides, pour qu'un « ? »
  * ouvert ou fermé ailleurs ne redessine pas toute la page et ses graphes.
@@ -243,8 +238,8 @@ function StatisticsPage() {
   const nowMs = useNow();
   const [picked, setPicked] = useState<string | null>(null);
   const { open, toggle } = useOpenSections<StatsSection>(STORAGE_ID, STATS_SECTION_DEFAULTS);
-  /** Boutons glissants de famille, d'activité et de période : repliés sous « Sélection » au départ, état retenu. */
-  const choice = useOpenSections(`${STORAGE_ID}.choix`, CHOICE_DEFAULT);
+  /** Fenêtre « Sélection » ouverte (lot 251) : famille, activité, période et matériel, rendus d'un coup par « Valider ». */
+  const [selecting, setSelecting] = useState(false);
   const { value: view, update: rememberView } = useStoredRecord<StatsView>(VIEW_NAMESPACE, VIEW_KEY, VIEW_DEFAULTS);
 
   // À l'ouverture sans paramètre (barre, accueil), reprendre le dernier affichage, si sa famille est visible.
@@ -335,16 +330,20 @@ function StatisticsPage() {
     setParams(p, { replace });
   };
 
+  /** Le choix en cours, comme l'adresse le porte : point de départ du brouillon de la fenêtre « Sélection ». */
+  const currentChoice: StatsChoice = { family, activityId: activity?.id ?? null, period, gear: gearParamOf(gearSelection) };
+  /** « Valider » de la fenêtre : un seul changement d'adresse, empilé, remplacé (la période seule) ou aucun. */
+  const applyChoice = (next: StatsChoice) => {
+    const change = statsChoiceChange(currentChoice, next);
+    if (change !== 'aucun') go({ famille: next.family, activite: next.activityId, materiel: next.gear, periode: next.period }, change === 'periode');
+    setSelecting(false);
+  };
+
   const scoped = useMemo(
     () => (gearSelection.length === 0 ? ofActivity : ofActivity.filter((s) => matchesGearSelection(s, gearSelection, gearCatalog))),
     [ofActivity, gearSelection, gearCatalog]
   );
   const bounds = useMemo(() => statsPeriodBounds(period, nowMs), [period, nowMs]);
-  // Lignes du matériel : les groupes dont une session de l'activité sur la période porte une pièce.
-  const gearRows = useMemo(
-    () => (activity === null ? [] : gearFilterRows(gearItems, ofActivity.filter((s) => inBounds(s.startMs, bounds)), gearSelection, gearCatalog)),
-    [activity, gearItems, ofActivity, bounds, gearSelection, gearCatalog]
-  );
   const inPeriod = useMemo(() => scoped.filter((s) => inBounds(s.startMs, bounds)), [scoped, bounds]);
   const totals = useMemo(() => statsTotals(inPeriod), [inPeriod]);
   const activityOrder = useMemo(() => activities.map((a) => a.id), [activities]);
@@ -355,23 +354,8 @@ function StatisticsPage() {
   const unitActivity = activity ?? (family ? unitActivityOf(family) : null);
   const speedUnit: SpeedUnit = unitActivity ? effectiveSpeedUnit(unitActivity) : 'kmh';
   const distanceUnit: DistanceUnit = unitActivity ? effectiveDistanceUnit(unitActivity) : 'km';
-  const accent = family ? FAMILY_ACCENT[family] : 'var(--ink-2)';
   /** Fond des onglets et pastilles allumés, sous du texte blanc : sans famille, le gris neutre du thème. */
   const tabAccent = family ? FAMILY_ACCENT[family] : 'var(--neutral-accent)';
-
-  // Boutons glissants : les familles visibles (et celle ouverte par l'adresse), puis toutes les activités visibles de la
-  // famille, avec ou sans session, et celles de base qui en ont.
-  const familyItems: { key: SportFamily | 'tout'; label: string }[] = [
-    { key: 'tout', label: 'Tout' },
-    ...SPORT_FAMILIES.filter((f) => families.includes(f) || f === family).map((f) => ({ key: f, label: FAMILY_LABEL[f] })),
-  ];
-  const activityItems = useMemo(() => {
-    if (family === null) return [];
-    const withSessions = new Set(all.filter((s) => s.family === family).map((s) => s.activityId));
-    const listed = activitiesOfFamily(activities, family).filter((a) => isShown(a) || familyHidden || withSessions.has(a.id) || a.id === activity?.id);
-    const extra = [...withSessions].filter((id) => !listed.some((a) => a.id === id)).map((id) => activityById.get(id)!);
-    return [...listed, ...extra].map((a) => ({ key: a.id, label: a.name }));
-  }, [all, family, activities, isShown, familyHidden, activity, activityById]);
 
   // Cardio : la FC du résumé, zones et charge recalculées avec le profil du moment.
   const { profile: runner } = useRunnerProfile();
@@ -527,9 +511,7 @@ function StatisticsPage() {
 
   const title = activity ? activity.name : family ? FAMILY_LABEL[family] : 'Toutes les activités';
   const periodLabel = STATS_PERIODS.find((p) => p.id === period)!.label;
-  /** Le choix en cours, dans le bouton « Sélection » : lisible bloc replié. */
-  /** Matériel déplié : jamais quand il est grisé, quoi que l'état retenu dise. */
-  const gearOpen = choice.open.materiel && gearGroups !== null;
+  /** Le choix en cours, dans le bouton « Sélection ». */
   const choiceSummary = [family ? FAMILY_LABEL[family] : 'Toutes les familles', ...(activity ? [activity.name] : []), ...gearSelection.map(gearPickLabel), periodLabel === 'Tout' ? 'depuis le début' : periodLabel].join(' · ');
   const empty = inPeriod.length === 0;
   const lastText = regular.weeksSinceLast === null ? '—'
@@ -544,46 +526,16 @@ function StatisticsPage() {
       <PageHeader title="Statistiques" subtitle={`${title} · ${periodLabel === 'Tout' ? 'depuis le début' : periodLabel}`} />
 
       <div className="stats-choice">
-        <ChartFold open={choice.open.choix} onToggle={() => choice.toggle('choix')}
-          title={choice.open.choix ? 'Replier la sélection' : 'Choisir la famille, l’activité et la période'}
-          style={{ padding: 'var(--space-2) var(--space-3)', minHeight: 'var(--touch-target)', fontSize: 'var(--text-m)' }}
-          label={<>
-            <strong>Sélection</strong>
-            <span className="stats-choice__summary">{choiceSummary}</span>
-          </>} />
-        {choice.open.choix && (<>
-        <SegmentedControl fit label="Famille" items={familyItems} value={family ?? 'tout'} accent={accent}
-          onChange={(key) => go({ famille: key === 'tout' ? null : key, activite: null })} />
-        {family !== null && activityItems.length > 0 && (<>
-          <div className="stats-choice__part">
-            <ChartFold open={choice.open.activite} onToggle={() => choice.toggle('activite')}
-              title={choice.open.activite ? 'Replier le choix de l’activité' : 'Choisir l’activité'}
-              style={PART_FOLD_STYLE}
-              label={<><strong>Activité</strong><span className="stats-choice__summary">{activity ? activity.name : 'Toutes'}</span></>} />
-            {choice.open.activite && (
-              <SegmentedControl label="Activité" items={[{ key: '', label: 'Toutes' }, ...activityItems]} value={activity?.id ?? ''} accent={accent}
-                onChange={(key) => go({ activite: key === '' ? null : key })} />
-            )}
-          </div>
-          <div className="stats-choice__part">
-            <ChartFold open={gearOpen} disabled={gearGroups === null} onToggle={() => choice.toggle('materiel')}
-              title={gearGroups === null ? 'Aucune liste de matériel pour cette activité (Réglages : « Créer liste matériel »)' : gearOpen ? 'Replier le choix du matériel' : 'Choisir le matériel'}
-              style={PART_FOLD_STYLE}
-              label={<><strong>Matériel</strong>{gearSelection.length > 0 && <span className="stats-choice__summary">{gearSelection.map(gearPickLabel).join(' · ')}</span>}</>} />
-            {gearOpen && gearRows.length === 0 && <p className="ui-hint">Aucun matériel sur les sessions de cette période.</p>}
-            {gearOpen && activity !== null && gearRows.map((row) => (
-              <div key={row.groupId} className="stats-gear">
-                <span className="stats-gear__label">{row.groupName}</span>
-                <SegmentedControl label={`Matériel : ${row.groupName}`} items={[{ key: '', label: 'Tous' }, ...row.items.map((it) => ({ key: it.key, label: gearItemName(it) }))]}
-                  value={gearSelection.find((it) => it.groupId === row.groupId)?.key ?? ''} accent={accent}
-                  onChange={(key) => go({ materiel: gearParamOf(withGearPick(gearSelection, row.groupId, row.items.find((it) => it.key === key) ?? null, gearItems)) })} />
-              </div>
-            ))}
-          </div>
-        </>)}
-        <SegmentedControl fit label="Période" items={STATS_PERIODS.map((p) => ({ key: p.id, label: p.label }))} value={period}
-          onChange={(key) => go({ periode: key }, true)} />
-        </>)}
+        <button type="button" className="stats-choice__open" aria-haspopup="dialog" onClick={() => setSelecting(true)}
+          title="Choisir la famille, l’activité, la période et le matériel">
+          <strong>Sélection</strong>
+          <span className="stats-choice__summary">{choiceSummary}</span>
+          <IconChevronRight size={14} aria-hidden />
+        </button>
+        {selecting && (
+          <StatsSelectionDialog initial={currentChoice} all={all} activityById={activityById} nowMs={nowMs}
+            onApply={applyChoice} onClose={() => setSelecting(false)} />
+        )}
         {familyHidden && <p style={noteStyle}>Cette famille est cachée dans Réglages : elle n'apparaît ici que par son adresse.</p>}
       </div>
 

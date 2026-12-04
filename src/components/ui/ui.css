@@ -1159,6 +1159,7 @@
 /* Champs */
 .ui-field-row {
   display: flex;
+  flex-wrap: wrap; /* écran étroit et texte agrandi : la case passe sous son libellé au lieu de déborder */
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;

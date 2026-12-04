@@ -182,6 +182,12 @@
   width: auto;
 }
 
+/* Une liste déroulante ne dépasse pas sa ligne : sur écran étroit et gros texte, elle rétrécit (texte coupé). */
+.settings-row > .ui-field,
+.settings-sports__pair > .ui-field {
+  max-width: 100%;
+}
+
 /* Sous-option d'un réglage coché (sauts) : en retrait sous lui. */
 .settings-row--sub {
   padding-left: var(--space-4);
@@ -224,6 +230,18 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: var(--title-spacing);
+}
+
+/* Intertitres de Pratiquant (Identité, Corps et cœur, Racine du Profil) : un peu d'air avant leurs champs ; le
+   premier, en tête du bloc, sans trait au-dessus. */
+.settings-block__body > .settings-part__subtitle {
+  margin-bottom: var(--space-2);
+}
+
+.settings-block__body > .settings-part__subtitle:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
 }
 
 .settings-sports__pair {
@@ -450,6 +468,21 @@
   text-align: right;
 }
 
+/* Ligne d'un champ numérique (`NumberField`) : libellé, case et unité ; sur écran étroit et texte agrandi, l'unité
+   (« bpm · test du 24/10 ») passe à la ligne au lieu de sortir de l'écran (G7, repris de Gtracker). */
+.set-number-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: 0;
+  font-size: var(--text-s);
+}
+
+.set-number-field--labelled {
+  margin-bottom: var(--space-2);
+}
+
 .set-name-input {
   width: 120px;
   font-weight: 600;
@@ -462,9 +495,6 @@
   box-sizing: border-box;
 }
 
-.set-subhead {
-  margin: 16px 0 8px;
-}
 
 .set-w-110 {
   width: 110px;

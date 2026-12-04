@@ -592,3 +592,11 @@ export const IconNote = ({ size = 24, ...props }: IconProps) => (
     <path d="M18.5 3.5a2.1 2.1 0 0 1 3 3L13 15l-4 1 1-4z" />
   </svg>
 );
+
+/** Épingle de carte : le spot préféré du Profil. */
+export const IconPin = ({ size = 20, ...props }: IconProps) => (
+  <svg {...strokeProps(size)} {...props}>
+    <path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z" />
+    <circle cx="12" cy="10" r="2.3" />
+  </svg>
+);

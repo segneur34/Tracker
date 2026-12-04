@@ -1,5 +1,5 @@
-// Banc de test : le bouton glissant qu'on fait glisser (demande du 22/10), sur le Profil (période) et les
-// Statistiques (famille).
+// Banc de test : le bouton glissant qu'on fait glisser (demande du 22/10), sur le Profil (période) ; les
+// Statistiques choisissent leur famille dans une fenêtre depuis le lot 251 (point 5).
 // Usage : node glisser.mjs <port> [<dossier des captures>]
 // Sur un profil neuf, sans réseau, sans session. À 390×844 en écran tactile, puis sur ordinateur. Le script vérifie :
 //  1. à la souris, la case tenue sur le choix en cours et glissée de deux crans : elle suit le pointeur, le choix sous
@@ -7,7 +7,8 @@
 //  2. au doigt, la même chose dans l'autre sens, sans que la page défile de côté ;
 //  3. un toucher sur un autre choix le prend toujours (clic) ; un appui qui bouge à peine ne change rien ;
 //  4. un glisser parti d'un choix qui n'est pas le choix en cours ne déplace pas la case ;
-//  5. Statistiques : la famille glissée ne change l'adresse qu'au lâcher ; la vue choisie est retenue au rechargement.
+//  5. Statistiques : la famille choisie dans la fenêtre ne change l'adresse qu'à « Valider » ; la vue choisie est
+//     retenue au rechargement.
 import { connect } from './lib/cdp.mjs';
 
 const [port, shotDir] = process.argv.slice(2);
@@ -109,12 +110,16 @@ const runOn = async (screen) => {
     const during = await dragWith('doigt', row.items[other], row.items[i], () => readRow('Période'));
     check(`${screen} : un glisser parti d'un autre choix ne prend pas la case`, !during.dragging);
   }
-  // 5. Statistiques : la famille.
+  // 5. Statistiques : la famille, choisie dans la fenêtre « Sélection » depuis le lot 251 (gros boutons, plus de
+  // bouton glissant) : rien dans l'adresse avant « Valider ».
   await go('/statistiques');
-  // Les rangées sont repliées sous « Sélection » (17/10) : déplier d'abord.
-  await evaluate(`document.querySelector('.stats-choice > button[data-chart-fold][aria-expanded=false]')?.click()`);
+  await evaluate(`document.querySelector('.stats-choice__open')?.click()`);
+  await waitFor(`!!document.querySelector('.stats-selection')`, { timeout: 3000, label: 'fenêtre Sélection' });
+  await evaluate(`[...document.querySelectorAll('.stats-choices[aria-label="Famille"] [role=radio]')].find((b) => b.getAttribute('aria-checked') !== 'true')?.click()`);
+  await wait(200);
+  check(`${screen}, Statistiques : rien dans l'adresse avant « Valider »`, (await evaluate('location.search')) === '', await evaluate('location.search'));
+  await evaluate(`[...document.querySelectorAll('.stats-selection__foot .ui-btn')].find((b) => b.textContent.trim() === 'Valider')?.click()`);
   await wait(300);
-  await dragTwo('Famille', screen === 'téléphone' ? 'doigt' : 'souris', `${screen}, Statistiques, `);
   const search = await evaluate('location.search');
   check(`${screen}, Statistiques : famille dans l'adresse`, /famille=/.test(search), search);
   await go('/statistiques');

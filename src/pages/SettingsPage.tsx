@@ -251,7 +251,7 @@ function NumberField({
   };
 
   const field = (
-    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: label ? '8px' : 0, fontSize: 'var(--text-s)' }}>
+    <label className={label ? 'set-number-field set-number-field--labelled' : 'set-number-field'}>
       {label && <span className="ui-field-row__label">{label}{helpKey && <HelpToggle helpKey={helpKey} label={label} />}</span>}
       <input
         type="number"
@@ -988,12 +988,14 @@ function SettingsPage() {
           help="Pour l'énergie des analyses à pied et à vélo, les zones cardiaques de toutes les activités, et la racine du Profil. Tout est facultatif." />
         {open.coureur && (
           <div className="settings-block__body">
+            <h4 className="settings-part__subtitle">Identité</h4>
             <label className="ui-field-row">
               <span className="ui-field-row__label">Nom ou pseudo<HelpToggle helpKey="pratiquant:nom" label="Nom ou pseudo" /></span>
               <input type="text" value={profile.name ?? ''} maxLength={RUNNER_NAME_MAX} placeholder="ex. Tom" autoComplete="nickname"
                 onChange={(e) => setName(e.target.value)} className="ui-field ui-field--s set-wide-input" />
             </label>
             <HelpText helpKey="pratiquant:nom">En titre de la page Profil et au pied des images partagées.</HelpText>
+            <h4 className="settings-part__subtitle">Corps et cœur</h4>
             <NumberField label="Poids" unit="kg" step={0.5} min={20} max={300} value={profile.weightKg} onCommit={profileField('weightKg')} placeholder="ex. 72"
               helpKey="pratiquant:poids" help="Pour l'énergie, et la puissance à vélo." />
             <NumberField label="Taille" unit="cm" min={100} max={250} value={profile.heightCm} onCommit={profileField('heightCm')} placeholder="ex. 178"
@@ -1016,7 +1018,7 @@ function SettingsPage() {
             <HeartRateThresholdsField profile={profile} onChange={setThresholds} />
             <NumberField label="Économie de course" unit="ml O₂/kg/km" min={120} max={320} value={profile.economyMlKgKm} onCommit={profileField('economyMlKgKm')} placeholder="200"
               helpKey="pratiquant:economie" help="Oxygène pour courir 1 km sur le plat, donné par un test en laboratoire. Sans valeur, 200 : environ 1 kcal par kilo et par kilomètre." />
-            <p className="ui-eyebrow set-subhead">Racine du Profil</p>
+            <h4 className="settings-part__subtitle">Racine du Profil</h4>
             <NumberField label="Objectif par semaine" unit="min" min={ROOT_GOAL.min} max={ROOT_GOAL.max} value={profile.rootWeeklyGoalMin} onCommit={profileField('rootWeeklyGoalMin')}
               placeholder={String(ROOT_GOAL.defaultMin)} helpKey="pratiquant:racine-objectif"
               help={`Temps d'activité, toutes activités confondues, à faire du lundi au dimanche (de ${ROOT_GOAL.min} min à ${ROOT_GOAL.max / 60} h) : la semaine tenue, la racine gagne une étape, et fait le tour du Profil en 26 semaines. Semaines manquées d'affilée : −3 étapes, puis −6, puis retour à la graine.`} />

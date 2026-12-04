@@ -6,9 +6,10 @@
 // les importe par la page Course, et vérifie :
 //  1. l'accès : « Statistiques » dans la barre du haut, qui ouvre la page ; plus de lien sur l'accueil ;
 //  2. la vue d'ensemble : 12 sessions, une ligne par famille, pas de records, le graphique de la durée seule ;
-//  1 bis. les boutons glissants (demande du 20/10), repliés sous « Sélection » (23/10) : replié au départ, le choix
-//     en cours affiché, ouvert et retenu après rechargement ; pas de rangée d'activités sur « Tout » ; la flèche
-//     droite du clavier passe à la famille suivante ;
+//  1 bis. la fenêtre « Sélection » (lot 251) : le bouton montre le choix en cours et l'ouvre ; gros boutons de
+//     44 px, « Tout » en gris neutre, pas de rangée d'activités sur « Tout » ; la flèche droite du clavier passe
+//     à la famille suivante dans le brouillon, sans toucher à l'adresse ; « Annuler » et Échap ne changent rien ;
+//     « Valider » une période seule remplace l'entrée d'historique ;
 //  3. la descente : Course (5 sessions, graphique et records), 30 jours (2 sessions), le retour arrière
 //     qui remonte à la vue d'ensemble ; Fractionné puis « Fractionné vélo » (1 session) ; les boutons
 //     d'activité de chaque famille (Vélo : ses trois activités ; Voile : « Kite », de base, avec sa session) ;
@@ -25,7 +26,7 @@
 //     profil d'un homme de 40 ans, 70 kg, une course de 50 min (10 km en 41 min) et une sortie à vélo de 30 min
 //     à 9 m/s importées : 5 km, 10 km et VO2max (celle du Profil, lot 263) situés, la ligne du 10 km ouvre sa session ; les meilleurs 20 min
 //     à vélo (puissance du modèle, vélo Route de 12 kg) et leur niveau ; une sortie résumée sans poids, refaite ;
-//  6. à 390×844 : rien ne déborde ; la case « Statistiques » de la barre du bas ouvre la page, allumée.
+//  6. à 390×844 : rien ne déborde, la fenêtre « Sélection » tient sans défiler (et à 320 px) ; la case « Statistiques » de la barre du bas ouvre la page, allumée.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -86,20 +87,49 @@ const click = (selector, text) => evaluate(`(() => {
   b.click();
   return true;
 })()`);
+/** Fenêtre « Sélection » (lot 251) : l'ouvre si elle est fermée. */
+const selOpen = async () => {
+  if (await evaluate(`!!document.querySelector('.stats-selection')`)) return true;
+  await evaluate(`document.querySelector('.stats-choice__open')?.click()`);
+  return waitFor(`!!document.querySelector('.stats-selection')`, { timeout: 3000, every: 50, label: 'fenêtre Sélection' });
+};
+const selShown = () => evaluate(`!!document.querySelector('.stats-selection')`);
+/** Ferme la fenêtre par un de ses boutons du bas (« Annuler » ou « Valider »). */
+const selFoot = async (text) => {
+  const ok = await click('.stats-selection__foot .ui-btn', text);
+  await waitFor(`!document.querySelector('.stats-selection')`, { timeout: 3000, every: 50, label: 'fenêtre fermée' });
+  return ok;
+};
+/** Un choix de la fenêtre, rendu par « Valider » : un seul changement d'adresse. */
+const choose = async (row, text) => {
+  await selOpen();
+  const ok = await click(`.stats-choices[aria-label=${JSON.stringify(row)}] [role=radio]`, text);
+  await selFoot('Valider');
+  return ok;
+};
 /** Valeur d'un chiffre du panneau Général (`an-sheet__stat`) par son libellé. */
 const stat = (label) => evaluate(`(() => {
   const s = [...document.querySelectorAll('.an-sheet__stat')].find((el) => el.querySelector('.an-sheet__stat-label')?.textContent === ${JSON.stringify(label)});
   return s?.querySelector('.an-sheet__stat-value')?.textContent ?? null;
 })()`);
 const tabs = () => evaluate(`[...document.querySelectorAll('.stats-col > .ui-tabs .ui-tab')].map((b) => b.textContent).join(', ')`);
-/** Choix d'une rangée : pastilles de la donnée du graphique, boutons glissants de la sélection. */
+/** Choix d'une rangée : pastilles de la donnée du graphique, gros boutons de la fenêtre « Sélection ». */
 const rowButtons = (label) => label === 'Donnée'
   ? `.stats-chips[aria-label=${JSON.stringify(label)}] .ui-tab`
-  : `.ui-segmented[aria-label=${JSON.stringify(label)}] [role=radio]`;
-const chips = (label) => evaluate(`[...document.querySelectorAll(${JSON.stringify(rowButtons(label))})].map((b) => b.textContent).join(', ')`);
+  : `.stats-choices[aria-label=${JSON.stringify(label)}] [role=radio]`;
+/** Lit une rangée ; celles de la sélection dans la fenêtre, ouverte pour l'occasion puis refermée sans rien changer. */
+const readRow = async (label, expr) => {
+  if (label === 'Donnée') return evaluate(expr);
+  const was = await selShown();
+  await selOpen();
+  const value = await evaluate(expr);
+  if (!was) await selFoot('Annuler');
+  return value;
+};
+const chips = (label) => readRow(label, `[...document.querySelectorAll(${JSON.stringify(rowButtons(label))})].map((b) => b.textContent).join(', ')`);
 const search = () => evaluate('location.pathname + location.search');
 const points = () => evaluate(`document.querySelectorAll('.recharts-scatter-symbol').length`);
-const pressed = (label) => evaluate(`[...document.querySelectorAll(${JSON.stringify(rowButtons(label))})].find((b) => b.getAttribute('aria-pressed') === 'true' || b.getAttribute('aria-checked') === 'true')?.textContent ?? null`);
+const pressed = (label) => readRow(label, `[...document.querySelectorAll(${JSON.stringify(rowButtons(label))})].find((b) => b.getAttribute('aria-pressed') === 'true' || b.getAttribute('aria-checked') === 'true')?.textContent ?? null`);
 // Seul l'axe vertical a une étiquette ; Recharts la pose dans une couche à part, hors du groupe de l'axe.
 const yLabel = () => evaluate(`document.querySelector('.recharts-label')?.textContent ?? null`);
 const overflow = () => evaluate('document.documentElement.scrollWidth > window.innerWidth');
@@ -135,35 +165,43 @@ check('lien de la barre du haut', await click('.shell-toplinks a', 'Statistiques
 await settle({ max: 1500 });
 check('le lien ouvre la page', (await search()) === '/statistiques', await search());
 
-// 1 bis. Boutons glissants, sous « Sélection ».
-const selection = `document.querySelector('.stats-choice button[data-chart-fold]')`;
-check('« Sélection » replié au départ, le choix en cours affiché', (await evaluate(`${selection}?.getAttribute('aria-expanded')`)) === 'false'
-  && (await evaluate(`${selection}?.textContent`))?.includes('Toutes les familles · depuis le début')
-  && (await chips('Famille')) === '', await evaluate(`${selection}?.textContent`));
-await evaluate(`${selection}.click()`);
-await wait(400);
-await waitFor(`${selection}?.getAttribute('aria-expanded') === 'true'`, { timeout: 3000, every: 50, label: 'sélection ouverte' });
-await go('/statistiques');
-// Le choix retenu est relu de la mémoire après le premier rendu : l'attendre, sous charge il peut suivre `go`.
-await waitFor(`${selection}?.getAttribute('aria-expanded') === 'true'`, { timeout: 3000, every: 50, label: 'sélection relue' });
-check('« Sélection » ouvert, retenu après rechargement', (await evaluate(`${selection}?.getAttribute('aria-expanded')`)) === 'true');
+// 1 bis. La fenêtre « Sélection » (lot 251) : le bouton montre le choix en cours et ouvre la fenêtre, qui travaille
+// sur un brouillon (rien ne change avant « Valider ») ; la période seule remplace l'entrée d'historique.
+const selection = `document.querySelector('.stats-choice__open')`;
+check('« Sélection » : le choix en cours affiché, pas de fenêtre au départ', !(await selShown())
+  && (await evaluate(`${selection}?.textContent`))?.includes('Toutes les familles · depuis le début'), await evaluate(`${selection}?.textContent`));
+await selOpen();
+check('le bouton ouvre la fenêtre', await selShown());
 check('rangée des familles', (await chips('Famille')) === 'Tout, À pied, Vélo, Voile, Entraînement, Surf' || (await chips('Famille'))?.startsWith('Tout, '), await chips('Famille'));
 check('« Tout » choisi, pas de rangée d\'activités', (await pressed('Famille')) === 'Tout' && (await chips('Activité')) === '', `${await pressed('Famille')} ; ${await chips('Activité')}`);
 check('rangée des périodes, « Tout » choisi', (await chips('Période')) === 'Semaine, 30 jours, 6 mois, Année, Tout' && (await pressed('Période')) === 'Tout', await chips('Période'));
-check('case blanche sous le choix', await evaluate(`(() => {
-  const row = document.querySelector('.ui-segmented[aria-label="Famille"]');
-  const thumb = row?.querySelector('.ui-segmented__thumb')?.getBoundingClientRect();
-  const on = row?.querySelector('[aria-checked=true]')?.getBoundingClientRect();
-  return !!thumb && !!on && Math.abs(thumb.left - on.left) < 1 && Math.abs(thumb.width - on.width) < 1;
+check('gros boutons de 44 px, « Tout » en gris neutre', await evaluate(`(() => {
+  const on = document.querySelector('.stats-choices[aria-label="Famille"] [aria-checked=true]');
+  const all = [...document.querySelectorAll('.stats-choices [role=radio]')];
+  return !!on && all.every((b) => b.getBoundingClientRect().height >= 43.5) && getComputedStyle(on).backgroundColor === 'rgb(61, 68, 77)';
 })()`));
-await evaluate(`document.querySelector('.ui-segmented[aria-label="Famille"] [aria-checked=true]').focus()`);
+await evaluate(`document.querySelector('.stats-choices[aria-label="Famille"] [aria-checked=true]').focus()`);
 await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
 await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
 await settle({ max: 800 });
 const keyed = await pressed('Famille');
-check('flèche droite : famille suivante, rangée d\'activités', keyed !== 'Tout' && (await chips('Activité'))?.startsWith('Toutes, ')
-  && (await evaluate(`document.activeElement?.getAttribute('aria-checked')`)) === 'true', `${keyed} ; ${await chips('Activité')}`);
-await evaluate('history.back()');
+check('flèche droite : famille suivante, rangée d\'activités, adresse inchangée', keyed !== 'Tout' && (await chips('Activité'))?.startsWith('Toutes, ')
+  && (await evaluate(`document.activeElement?.getAttribute('aria-checked')`)) === 'true' && (await search()) === '/statistiques', `${keyed} ; ${await chips('Activité')} ; ${await search()}`);
+await selFoot('Annuler');
+check('« Annuler » : rien de changé', !(await selShown()) && (await search()) === '/statistiques' && (await evaluate(`${selection}?.textContent`))?.includes('Toutes les familles'),
+  `${await search()} ; ${await evaluate(`${selection}?.textContent`)}`);
+await selOpen();
+await click('.stats-choices[aria-label="Famille"] [role=radio]', 'Vélo');
+await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+await waitFor(`!document.querySelector('.stats-selection')`, { timeout: 3000, every: 50, label: 'Échap' });
+check('Échap ferme sans rien changer', !(await selShown()) && (await search()) === '/statistiques', await search());
+const depth = await evaluate('history.length');
+await choose('Période', '30 jours');
+await settle({ max: 800 });
+check('« Valider » : la période seule remplace l\'entrée d\'historique', (await search()) === '/statistiques?periode=trente' && (await evaluate('history.length')) === depth,
+  `${await search()} ; ${depth} → ${await evaluate('history.length')}`);
+await choose('Période', 'Tout');
 await settle({ max: 800 });
 
 // 2. Vue d'ensemble.
@@ -182,7 +220,7 @@ check('régularité', (await stat('Semaines actives')) !== null && (await evalua
 await shoot('stats-ensemble');
 
 // 3. Descente.
-await click('.ui-segmented[aria-label="Famille"] [role=radio]', 'À pied');
+await choose('Famille','À pied');
 await settle({ max: 800 });
 check('famille dans l\'adresse', (await search()) === '/statistiques?famille=course', await search());
 check('Course : 5 sessions', (await stat('Sessions')) === '5', await stat('Sessions'));
@@ -198,7 +236,7 @@ check('records de la course', records === 'Vitesse max, Distance, Durée', recor
 check('trois par record', (await evaluate(`document.querySelector('.stats-records ol')?.children.length`)) === 3);
 await shoot('stats-course');
 
-await click('.ui-segmented[aria-label="Période"] [role=radio]', '30 jours');
+await choose('Période', '30 jours');
 await settle({ max: 800 });
 check('30 jours : 2 sessions', (await stat('Sessions')) === '2', await stat('Sessions'));
 check('période dans l\'adresse', (await search()) === '/statistiques?famille=course&periode=trente', await search());
@@ -208,22 +246,22 @@ await evaluate('history.back()');
 await settle({ max: 1000 });
 check('retour arrière : vue d\'ensemble', (await search()) === '/statistiques' && (await stat('Sessions')) === '12', `${await search()} ; ${await stat('Sessions')}`);
 
-await click('.ui-segmented[aria-label="Famille"] [role=radio]', 'Entraînement');
+await choose('Famille','Entraînement');
 await settle({ max: 800 });
 check('Fractionné : fond de la famille', (await backdrop()) === 'page-backdrop page-backdrop--fractionne', await backdrop());
 check('activités du fractionné', (await chips('Activité')) === 'Toutes, Fractionné à pied, Fractionné vélo, Tests, Muscu', await chips('Activité'));
-await click('.ui-segmented[aria-label="Activité"] [role=radio]', 'Fractionné vélo');
+await choose('Activité','Fractionné vélo');
 await settle({ max: 800 });
 check('Fractionné vélo : 1 session', (await stat('Sessions')) === '1' && (await search())?.includes('activite='), `${await stat('Sessions')} ; ${await search()}`);
 
-await click('.ui-segmented[aria-label="Famille"] [role=radio]', 'Vélo');
+await choose('Famille','Vélo');
 await settle({ max: 800 });
 check('activités du vélo, sessions ou non', (await chips('Activité')) === 'Toutes, Route, Gravel, VTT', await chips('Activité'));
-await click('.ui-segmented[aria-label="Famille"] [role=radio]', 'Voile');
+await choose('Famille','Voile');
 await settle({ max: 800 });
 const voile = await chips('Activité');
 check('activité de base de la voile', voile?.startsWith('Toutes, Voile') && voile.includes('Kite'), voile);
-await click('.ui-segmented[aria-label="Activité"] [role=radio]', 'Kite');
+await choose('Activité','Kite');
 await settle({ max: 800 });
 check('Kite : 1 session', (await stat('Sessions')) === '1', await stat('Sessions'));
 
@@ -253,7 +291,7 @@ check('fiches en version 5 ou plus, distance en action', fiches.length === 12 &&
   fiches.map((r) => `${r.summary.calcVersion}/${r.summary.movingDistanceM}`).join(' '));
 // Par la pastille de la famille, pour que l'affichage soit retenu (la dernière vue retenue est Kite).
 await go('/statistiques');
-await click('.ui-segmented[aria-label="Famille"] [role=radio]', 'À pied');
+await choose('Famille','À pied');
 await settle({ max: 800 });
 await openTab('graphique');
 const courseChips = await chips('Donnée');
@@ -267,21 +305,21 @@ for (const [chip, label] of [['Moyenne en action', 'km/h'], ['Durée', 'min'], [
 await go('/statistiques', 3000);
 check('choix retenu après rechargement', (await search()) === '/statistiques?famille=course' && (await pressed('Donnée')) === 'Dénivelé positif',
   `${await search()} ; ${await pressed('Donnée')}`);
-await click('.ui-segmented[aria-label="Famille"] [role=radio]', 'Voile');
+await choose('Famille','Voile');
 await settle({ max: 800 });
 check('voile : pas de D+, la vitesse max à sa place', (await pressed('Donnée')) === 'Vitesse max', await pressed('Donnée'));
 const voileChips = await chips('Donnée');
 check('données de la voile', voileChips === 'Vitesse max, Moyenne en action, Durée, Distance, % de vol', voileChips);
-await click('.ui-segmented[aria-label="Famille"] [role=radio]', 'À pied');
+await choose('Famille','À pied');
 await settle({ max: 800 });
 check('retour en course : le choix retrouvé', (await pressed('Donnée')) === 'Dénivelé positif', await pressed('Donnée'));
-await click('.ui-segmented[aria-label="Famille"] [role=radio]', 'Voile');
+await choose('Famille','Voile');
 await settle({ max: 800 });
 await click('.stats-chips[aria-label="Donnée"] .ui-tab', '% de vol');
 await wait(500);
 check('% de vol : le wingfoil seul (kite sans foil), axe en %', (await points()) === 1 && (await yLabel()) === '%', `${await points()} ; ${await yLabel()}`);
 await shoot('stats-graphique');
-await click('.ui-segmented[aria-label="Famille"] [role=radio]', 'Surf');
+await choose('Famille','Surf');
 await settle({ max: 800 });
 const surfChips = await chips('Donnée');
 check('données du surf (sans foil)', surfChips === 'Vitesse max, Moyenne en action, Durée, Distance, Vagues, Plus longue vague', surfChips);
@@ -443,17 +481,28 @@ check('390 px : rien ne déborde (famille)', !(await overflow()));
 await shoot('stats-telephone');
 await go('/statistiques');
 check('390 px : rien ne déborde (ensemble)', !(await overflow()));
-// 320 px : la rangée des familles défile en elle-même si elle ne tient pas, sans élargir la page.
+/** Fenêtre « Sélection » : tient dans l'écran, sans défiler ni déborder, le choix allumé en vue. */
+const selFit = () => evaluate(`(() => {
+  const d = document.querySelector('.stats-selection');
+  const r = d?.getBoundingClientRect();
+  const on = [...document.querySelectorAll('.stats-choices [aria-checked=true]')].map((b) => b.getBoundingClientRect());
+  return { defile: d ? d.scrollHeight > d.clientHeight + 1 : null, deborde: d ? d.scrollWidth > d.clientWidth + 1 : null,
+    dedans: !!r && r.left >= 0 && r.right <= window.innerWidth && on.every((b) => b.left >= r.left && b.right <= r.right) };
+})()`);
+await go('/statistiques?famille=voile&periode=annee');
+await selOpen();
+const fit390 = await selFit();
+check('390 × 844 : la fenêtre tient sans défiler', fit390?.defile === false && fit390?.deborde === false && fit390?.dedans, JSON.stringify(fit390));
+await shoot('stats-selection');
+await selFoot('Annuler');
+// 320 px : les gros boutons passent à la ligne, rien ne déborde.
 await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, deviceScaleFactor: 2, mobile: true });
 await go('/statistiques?famille=surf');
-const fit = await evaluate(`(() => {
-  const row = document.querySelector('.ui-segmented[aria-label="Famille"]');
-  const on = row?.querySelector('[aria-checked=true]')?.getBoundingClientRect();
-  const box = row?.getBoundingClientRect();
-  return { scroll: row ? row.scrollWidth - row.clientWidth : null, visible: !!on && !!box && on.left >= box.left - 1 && on.right <= box.right + 1 };
-})()`);
-check('320 px : rien ne déborde, le choix en vue', !(await overflow()) && fit?.visible, JSON.stringify(fit));
+await selOpen();
+const fit = await selFit();
+check('320 px : rien ne déborde, le choix en vue', !(await overflow()) && fit?.deborde === false && fit?.dedans, JSON.stringify(fit));
 await shoot('stats-320');
+await selFoot('Annuler');
 
 await go('/accueil');
 const tab = (label) => `[...document.querySelectorAll('.shell-tabbar .shell-tab')].find((t) => t.textContent.trim() === ${JSON.stringify(label)})`;

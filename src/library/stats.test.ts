@@ -6,6 +6,7 @@ import {
   inBounds, sessionLoad, statSessionOf, statsMetric, statsPeriodBounds, statsTotals, topSessions, weeklyDurations, type StatSession,
   gearFilterItems, matchesGear, groupByActivity, readGearParam, gearParamOf, withGearPick, matchesGearSelection, gearFilterRows, gearPickLabel, gearItemName,
 } from './stats';
+import { normalizeStatsChoice, statsChoiceChange, type StatsChoice } from './stats';
 import type { GearGroup } from './notes';
 import { sailStatSession, statSession, surfStatSession } from '../test/record.fixture';
 
@@ -642,5 +643,31 @@ describe('groupByActivity', () => {
   it("reprend l'ancien regroupement, liste vide comprise", () => {
     expect(groupByActivity(rows)).toEqual(frozen(rows));
     expect(groupByActivity([])).toEqual(frozen([]));
+  });
+});
+
+describe('choix de la fenêtre « Sélection » (lot 251)', () => {
+  const base: StatsChoice = { family: 'voile', activityId: 'wing', period: 'annee', gear: 'g:p' };
+
+  it('rien de changé : aucun pas dans l’historique', () => {
+    expect(statsChoiceChange(base, { ...base })).toBe('aucun');
+  });
+  it('la période seule remplace l’adresse', () => {
+    expect(statsChoiceChange(base, { ...base, period: 'tout' })).toBe('periode');
+  });
+  it('famille, activité ou matériel s’empilent, période changée ou non', () => {
+    expect(statsChoiceChange(base, { ...base, family: 'surf', activityId: null, gear: null })).toBe('niveau');
+    expect(statsChoiceChange(base, { ...base, activityId: 'kite', gear: null })).toBe('niveau');
+    expect(statsChoiceChange(base, { ...base, gear: null })).toBe('niveau');
+    expect(statsChoiceChange(base, { ...base, gear: 'g:q', period: 'tout' })).toBe('niveau');
+  });
+  it('ce que l’adresse ne garde pas ne compte pas : activité sans famille, matériel sans activité, vide', () => {
+    expect(normalizeStatsChoice({ family: null, activityId: 'wing', period: 'tout', gear: 'g:p' }))
+      .toEqual({ family: null, activityId: null, period: 'tout', gear: null });
+    expect(normalizeStatsChoice({ family: 'voile', activityId: null, period: 'semaine', gear: 'g:p' }))
+      .toEqual({ family: 'voile', activityId: null, period: 'semaine', gear: null });
+    expect(statsChoiceChange({ family: null, activityId: null, period: 'tout', gear: null }, { family: null, activityId: 'wing', period: 'tout', gear: 'g:p' })).toBe('aucun');
+    expect(statsChoiceChange({ ...base, activityId: null, gear: null }, { ...base, activityId: '', gear: 'g:p' })).toBe('aucun');
+    expect(statsChoiceChange({ ...base, gear: null }, { ...base, gear: '' })).toBe('aucun');
   });
 });

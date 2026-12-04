@@ -48,6 +48,43 @@ export const favoriteFamily = (sessions: readonly StatSession[], activityOrder: 
   return id === null ? null : sessions.find((s) => s.activityId === id)?.family ?? null;
 };
 
+/** Spot préféré de la période : le nom du lieu de départ, ses sessions, et la famille qui y a la dernière session. */
+export interface FavoriteSpot {
+  name: string;
+  sessions: number;
+  /** Famille de la session la plus récente au lieu : la couleur du liseré du médaillon. */
+  family: SportFamily;
+}
+
+/**
+ * Spot préféré (repris de Gtracker) : le lieu de départ qui revient le plus parmi les sessions, compté par son nom
+ * exact (accents et casse comptent, comme le renommage d'un lieu) ; à égalité, celui de la session la plus récente.
+ * Une session sans lieu, ou au nom vide, ne compte pas ; `null` quand aucune n'a de lieu.
+ */
+export const favoriteSpot = (sessions: readonly StatSession[]): FavoriteSpot | null => {
+  const spots = new Map<string, { sessions: number; lastStartMs: number; family: SportFamily }>();
+  for (const s of sessions) {
+    const name = s.placeName;
+    if (!name || !name.trim()) continue;
+    const spot = spots.get(name);
+    if (!spot) spots.set(name, { sessions: 1, lastStartMs: s.startMs, family: s.family });
+    else {
+      spot.sessions += 1;
+      if (s.startMs > spot.lastStartMs) {
+        spot.lastStartMs = s.startMs;
+        spot.family = s.family;
+      }
+    }
+  }
+  let best: (FavoriteSpot & { lastStartMs: number }) | null = null;
+  for (const [name, spot] of spots) {
+    if (!best || spot.sessions > best.sessions || (spot.sessions === best.sessions && spot.lastStartMs > best.lastStartMs)) {
+      best = { name, ...spot };
+    }
+  }
+  return best ? { name: best.name, sessions: best.sessions, family: best.family } : null;
+};
+
 /**
  * Temps compté d'une session, pour la racine et la note de niveau : son temps
  * en mouvement, sinon sa durée ; en surf, tout son temps à l'eau, pauses

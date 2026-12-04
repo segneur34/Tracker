@@ -104,7 +104,7 @@ function RoutesPage() {
         back={{ to: HOME_PATH, label: 'Sport' }}
         subtitle={loaded ? plural(routes.length, 'itinéraire') : undefined} />
 
-      <MemoryStatus />
+      <MemoryStatus compact />
       {error && <div className="ui-alert ui-alert--danger">{error}</div>}
 
       <div className="ui-flex-between ui-wrap">
@@ -125,7 +125,7 @@ function RoutesPage() {
               <input type="file" accept={isNativeApp() ? undefined : '.gpx'} hidden onChange={(e) => void importFile(e)} />
             </label>
           )}
-          <Link to="/itineraires" className="ui-btn ui-btn--secondary ui-btn--s">
+          <Link to="/itineraires" className="ui-btn ui-btn--primary ui-btn--s">
             <IconRoute size={18} /> Planifier
           </Link>
         </span>

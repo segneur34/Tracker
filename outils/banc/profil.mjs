@@ -18,7 +18,9 @@
 //     déplie ses trois activités, en retrait, dont une ouvre sa bibliothèque ; la ligne « Autres » les replie ;
 //  7. la photo (22/10) : au départ le dessin du sport préféré ; toucher la photo ouvre le choix des seize dessins ;
 //     un dessin choisi, puis une image importée (réduite à 256 px, en JPEG), tous deux retenus au rechargement ;
-//     « Retirer » rend le dessin du sport préféré.
+//     « Retirer » rend le dessin du sport préféré ;
+//  8. le spot préféré (lot 251) : aucun médaillon sans lieu ; un lieu corrigé par « Renommer » le fait paraître, en
+//     losange au croisement des quatre cases, sur ordinateur, à 390 et à 320 px.
 import { connect } from './lib/cdp.mjs';
 import { ONGLETS } from './lib/onglets.mjs';
 
@@ -327,6 +329,70 @@ await wait(300);
 await evaluate(`[...document.querySelectorAll('.avatar-picker button')].find((b) => b.textContent.trim() === 'Retirer').click()`);
 await wait(300);
 check('« Retirer » rend le dessin du sport préféré', (await avatarState()) === before, await avatarState());
+
+// 8. Spot préféré (lot 251) : sans lieu jusqu'ici (requêtes de lieu coupées), aucun médaillon ; « Renommer » la course
+// d'il y a deux jours en « Course · Les Aresquiers » donne un lieu corrigé, repris par les sessions parties du même
+// endroit ; le Profil montre alors le médaillon en losange au croisement des quatre cases, la colonne de droite alignée
+// à droite, aucun texte de case sous le losange, sur ordinateur (bande en deux sur deux), à 390 et à 320 px.
+console.log('\n== 8. Spot préféré');
+await go('/');
+check('sans lieu : pas de médaillon', !(await evaluate(`!!document.querySelector('.profile-spot')`)));
+const spotFile = (await records()).find((r) => r.summary?.startMs === day(2))?.gpx;
+await go(`/course/analyse?session=${encodeURIComponent(spotFile ?? '')}`, 4000);
+await waitFor(`Boolean(document.querySelector('.an-name-line'))`, { timeout: 4000, label: 'en-tête' });
+console.log('Renommer :', await evaluate(`(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Renommer'); if (!b) return 'absent'; b.click(); return 'ok'; })()`));
+await wait(200);
+await evaluate(`(() => { const i = document.querySelector('.an-name-input'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'Course · Les Aresquiers'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+await wait(150);
+await evaluate(`document.querySelector('.an-name-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+await waitFor(async () => (await records()).some((r) => r.place?.source === 'user'), { timeout: 3000, label: 'lieu corrigé' });
+await settle({ max: 2000, label: 'lieux appris' });
+console.log('lieux :', (await records()).map((r) => r.place ? `${r.place.name} (${r.place.source})` : 'aucun').sort().join(' | '));
+await go('/');
+await evaluate(`[...document.querySelectorAll('.profile-periods button')].find((b) => b.textContent.trim() === 'Année')?.click()`);
+await settle({ max: 1000 });
+/** Médaillon : texte, couleur du liseré, centre au croisement des cases, colonne de droite à droite, rien dessous. */
+const spotState = () => evaluate(`(() => {
+  const spot = document.querySelector('.profile-figures .profile-spot');
+  if (!spot) return null;
+  const f = [...document.querySelectorAll('.profile-figure')].map((el) => el.getBoundingClientRect());
+  const s = spot.getBoundingClientRect();
+  const cx = s.left + s.width / 2, cy = s.top + s.height / 2;
+  const before = getComputedStyle(spot, '::before');
+  // Demi-diagonale du losange : côté du carré tourné (boîte moins deux retraits) × √2 / 2.
+  const half = (s.width - 2 * parseFloat(before.left)) * Math.SQRT2 / 2;
+  const under = [];
+  for (const el of document.querySelectorAll('.profile-figure > *')) {
+    const range = document.createRange(); range.selectNodeContents(el);
+    for (const r of range.getClientRects()) {
+      const corners = [[r.left, r.top], [r.right, r.top], [r.left, r.bottom], [r.right, r.bottom]];
+      if (corners.some(([x, y]) => Math.abs(x - cx) + Math.abs(y - cy) < half)) under.push(el.textContent.trim());
+    }
+  }
+  return {
+    text: spot.textContent,
+    pin: Boolean(spot.querySelector('svg.profile-spot__pin')),
+    border: before.borderTopColor,
+    crossing: f.length === 4 && Math.abs(cy - f[2].top) < 1.5 && Math.abs(cx - f[1].left) < 1.5,
+    twoByTwo: f.length === 4 && Math.abs(f[1].top - f[0].top) < 1 && f[2].top > f[0].top && f.every((r) => r.left >= 0 && r.right <= window.innerWidth),
+    right: [1, 3].every((i) => getComputedStyle(document.querySelectorAll('.profile-figure')[i]).textAlign === 'right'),
+    under,
+  };
+})()`);
+const courseColor = await evaluate(`(() => { const d = document.createElement('div'); d.style.color = 'var(--course)'; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; })()`);
+for (const [label, width, height, scale, mobile] of [['ordinateur', 1400, 1000, 1, false], ['390 px', 390, 844, 2, true], ['320 px', 320, 640, 2, true]]) {
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile });
+  await go('/');
+  const st = await spotState();
+  console.log(`${label} :`, JSON.stringify(st));
+  check(`${label} : médaillon « Les Aresquiers », épingle et nombre de sessions`, /^Les Aresquiers\d+ sessions?$/.test(st?.text ?? '') && st?.pin === true, st?.text);
+  check(`${label} : liseré à la couleur de la famille (course)`, st?.border === courseColor, `${st?.border} / ${courseColor}`);
+  check(`${label} : au croisement des quatre cases, bande en deux sur deux`, st?.crossing === true && st?.twoByTwo === true);
+  check(`${label} : colonne de droite alignée à droite`, st?.right === true);
+  check(`${label} : aucun texte de case sous le losange`, st?.under?.length === 0, JSON.stringify(st?.under));
+  check(`${label} : rien ne déborde`, !(await overflow()));
+  await shoot(`profil-spot-${width}`);
+}
 
 // Ce script ne relève que les erreurs de console, pas les avertissements.
 const errors = logs.filter((l) => !l.startsWith('warning:'));

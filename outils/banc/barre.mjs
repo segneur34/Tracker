@@ -126,16 +126,19 @@ await wait(300);
 await desktop();
 
 // --- 3. Régularité ---
-// Pastilles repliées sous « Sélection » depuis le 17/10 : déplier d'abord.
-const chip = (group, label) => evaluate(`(() => {
-  const fold = document.querySelector('.stats-choice > button[data-chart-fold][aria-expanded=false]');
-  if (fold) fold.click();
-  return new Promise((r) => setTimeout(r, 300));
-})()`).then(() => evaluate(`(() => {
-  const g = document.querySelector('[role=group][aria-label=${JSON.stringify(group)}], [role=radiogroup][aria-label=${JSON.stringify(group)}]');
+// Choix dans la fenêtre « Sélection » depuis le lot 251 : l'ouvrir, choisir, « Valider ».
+const chip = (group, label) => evaluate(`(async () => {
+  if (!document.querySelector('.stats-selection')) {
+    document.querySelector('.stats-choice__open')?.click();
+    for (let i = 0; i < 60 && !document.querySelector('.stats-selection'); i++) await new Promise((r) => setTimeout(r, 50));
+  }
+  const g = document.querySelector('.stats-selection [role=radiogroup][aria-label=${JSON.stringify(group)}]');
   const b = g && [...g.querySelectorAll('button')].find((x) => x.textContent.trim() === ${JSON.stringify(label)});
-  if (!b) return 'absent'; b.click(); return 'ok';
-})()`));
+  if (b) b.click();
+  await new Promise((r) => setTimeout(r, 50));
+  [...document.querySelectorAll('.stats-selection__foot .ui-btn')].find((x) => x.textContent.trim() === 'Valider')?.click();
+  return b ? 'ok' : 'absent';
+})()`);
 const stat =(label) => evaluate(`(() => {
   const s = [...document.querySelectorAll('.an-sheet__stat')].find((x) => x.querySelector('.an-sheet__stat-label')?.textContent.trim() === ${JSON.stringify(label)});
   return s?.querySelector('.an-sheet__stat-value')?.textContent.trim() ?? '(absent)';

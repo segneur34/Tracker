@@ -54,3 +54,11 @@ Banc : `statistiques.mjs` (« 1 bis » à réécrire), `materiel.mjs` (l.202-210
 - G13 « dernières sessions sur le Profil » : ne pas le faire (doublon de Sport).
 - Spot préféré : « un cadre au croisement des 4 cadres », c'est-à-dire un médaillon posé au centre de la grille deux sur deux des chiffres du Profil, à cheval sur les quatre ; maquette à montrer avant le code (téléphone droit, ordinateur, jour et nuit, sans lieu : caché).
 - Fenêtre de sélection des Statistiques : maquette à montrer avec celle du spot.
+
+## Choix sur maquette (04/12)
+
+Planches : `C:\Users\segne\AppData\Local\Temp\claude\2e5bf20ae2152444\e08def0f-63c2-4706-b0a5-5bcdd3f66867\scratchpad\maquette-251\` (`planche-profil.png`, `planche-statistiques.png`, captures dans `captures\`, styles réutilisables `outils\spot.css` et `outils\selection.css`).
+- Médaillon : **B, le losange** (au croisement des quatre cadres, épingle, nom, « N sessions », liseré à la couleur de la famille) ; la colonne de droite s'aligne à droite, en miroir de la gauche, rangées écartées de 8 px du trait du milieu ; sans lieu, bande inchangée.
+- Ordinateur : la bande passe en deux sur deux quand un spot existe (« je verrai ce que ça donne »).
+- Fenêtre « Sélection » des Statistiques : validée telle quelle (famille, activité avec pastilles, période, matériel par groupe ; gros boutons `.ui-tab` de 44 px qui passent à la ligne ; choix à la couleur de la famille, gris neutre pour « Tout » ; Annuler et Valider ; ne défile pas à 390 × 844).
+- Icône d'épingle à ajouter à `components/icons.tsx`.

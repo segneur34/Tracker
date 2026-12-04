@@ -193,25 +193,47 @@ await equipped('2026-10-06T08:00:00Z', 'Trail', '10 L');
 await equipped('2026-10-07T08:00:00Z', 'Route', '5 L');
 
 const statSessions = () => evaluate(`[...document.querySelectorAll('.an-sheet__stat')].find((el) => el.querySelector('.an-sheet__stat-label')?.textContent === 'Sessions')?.querySelector('.an-sheet__stat-value')?.textContent ?? null`);
-/** Lignes du filtre « Matériel » : « Groupe : Tous, pièce… », le choix entre crochets. */
-const gearRows = () => evaluate(`[...document.querySelectorAll('.stats-gear')].map((r) => r.querySelector('.stats-gear__label')?.textContent + ' : ' + [...r.querySelectorAll('[role=radio]')].map((b) => (b.getAttribute('aria-checked') === 'true' ? '[' + b.textContent + ']' : b.textContent)).join(', ')).join(' | ')`);
-const pickGear = (group, item) => evaluate(`(() => {
-  const b = [...document.querySelectorAll(${JSON.stringify(`.ui-segmented[aria-label="Matériel : ${group}"] [role=radio]`)})].find((x) => x.textContent.trim() === ${JSON.stringify(item)});
+// Fenêtre « Sélection » (lot 251) : le matériel s'y choisit, rien ne change avant « Valider ».
+const selShown = () => evaluate(`!!document.querySelector('.stats-selection')`);
+const selOpen = async () => {
+  if (await selShown()) return true;
+  await evaluate(`document.querySelector('.stats-choice__open')?.click()`);
+  return waitFor(`!!document.querySelector('.stats-selection')`, { timeout: 3000, every: 50, label: 'fenêtre Sélection' });
+};
+/** Ferme la fenêtre par « Annuler » ou « Valider ». */
+const selFoot = async (text) => {
+  const r = await clickText(text, '.stats-selection__foot .ui-btn');
+  await waitFor(`!document.querySelector('.stats-selection')`, { timeout: 3000, every: 50, label: 'fenêtre fermée' });
+  return r;
+};
+/** Lit dans la fenêtre, ouverte pour l'occasion puis refermée sans rien changer. */
+const inSel = async (expr) => {
+  const was = await selShown();
+  await selOpen();
+  const value = await evaluate(expr);
+  if (!was) await selFoot('Annuler');
+  return value;
+};
+/** Lignes du filtre « Matériel » de la fenêtre : « Groupe : Tous, pièce… », le choix entre crochets. */
+const GEAR_ROWS = `[...document.querySelectorAll('.stats-selection .stats-gear')].map((r) => r.querySelector('.stats-gear__label')?.textContent + ' : ' + [...r.querySelectorAll('[role=radio]')].map((b) => (b.getAttribute('aria-checked') === 'true' ? '[' + b.textContent + ']' : b.textContent)).join(', ')).join(' | ')`;
+const gearRows = () => inSel(GEAR_ROWS);
+/** Partie « Matériel » de la fenêtre montrée. */
+const GEAR_PART = `[...document.querySelectorAll('.stats-selection .ui-eyebrow')].some((e) => e.textContent === 'Matériel')`;
+const clickIn = (selector, text) => evaluate(`(() => {
+  const b = [...document.querySelectorAll(${JSON.stringify(selector)})].find((x) => x.textContent.trim() === ${JSON.stringify(text)});
   if (!b) return 'absent'; b.click(); return 'ok';
 })()`);
-const choiceText = () => evaluate(`document.querySelector('.stats-choice button[data-chart-fold]')?.textContent ?? ''`);
+/** Choisit une pièce dans la fenêtre, puis « Valider ». */
+const pickGear = async (group, item) => {
+  await selOpen();
+  const r = await clickIn(`.stats-choices[aria-label="Matériel : ${group}"] [role=radio]`, item);
+  await selFoot('Valider');
+  return r;
+};
+const choiceText = () => evaluate(`document.querySelector('.stats-choice__open')?.textContent ?? ''`);
 const address = () => evaluate('location.pathname + location.search');
 await go('/statistiques?famille=course&activite=running', 4000);
-if ((await evaluate(`document.querySelector('.stats-choice button[data-chart-fold]')?.getAttribute('aria-expanded')`)) !== 'true') {
-  await evaluate(`document.querySelector('.stats-choice button[data-chart-fold]')?.click()`);
-  await settle({ max: 800, label: 'sélection' });
-}
-// Lot 178 : « Matériel » est un bouton de « Sélection », replié au départ, grisé sans liste de matériel.
-const partFold = (name) => `[...document.querySelectorAll('.stats-choice__part button[data-chart-fold]')].find((b) => b.textContent.trim().startsWith(${JSON.stringify(name)}))`;
-check('Matériel replié au départ, bouton actif, aucune rangée', (await evaluate(`${partFold('Matériel')}?.getAttribute('aria-expanded')`)) === 'false'
-  && (await evaluate(`${partFold('Matériel')}?.disabled`)) === false && (await gearRows()) === '', await gearRows());
-await evaluate(`${partFold('Matériel')}?.click()`);
-await settle({ max: 800, label: 'matériel déplié' });
+check('pas de fenêtre au départ, la partie Matériel dedans', !(await selShown()) && (await inSel(GEAR_PART)) === true);
 console.log('\nlignes du matériel :', await gearRows());
 check('Course : 4 sessions, une ligne par groupe porté (pas « Montre »)', (await statSessions()) === '4'
   && (await gearRows()) === 'Chaussures : [Tous], Trail, Route | Sac : [Tous], 5 L, 10 L', `${await statSessions()} ; ${await gearRows()}`);
@@ -234,41 +256,34 @@ await go('/statistiques?famille=course&activite=running&materiel=s-10', 4000);
 check('ancienne adresse à une pièce : 10 L, rangée dans Sac', (await statSessions()) === '1' && (await gearRows()) === 'Chaussures : [Tous], Trail, Route | Sac : Tous, 5 L, [10 L]',
   `${await statSessions()} ; ${await gearRows()}`);
 
-// Lot 178 : sans liste de matériel (Voile), « Matériel » reste grisé, non cliquable et replié ; avec « Toutes », de même.
-const mat = (expr) => evaluate(`${partFold('Matériel')}${expr}`);
+// Sans liste de matériel (Voile) ou sur « Toutes » les activités : pas de partie « Matériel » dans la fenêtre.
 await go('/statistiques?famille=voile&activite=wingfoil', 4000);
-check('Voile : Matériel grisé et replié', (await mat('?.disabled')) === true && (await mat("?.getAttribute('aria-expanded')")) === 'false');
-await mat('?.click()');
-await wait(300);
-check('Voile : un clic sur Matériel ne déplie rien', (await mat("?.getAttribute('aria-expanded')")) === 'false' && (await gearRows()) === '');
+check('Voile, sans liste : pas de partie Matériel', (await inSel(GEAR_PART)) === false);
 await go('/statistiques?famille=course', 4000);
-check('« Toutes » les activités : Matériel grisé', (await mat('?.disabled')) === true);
-// Activité : repliée puis rouverte.
-const act = (expr) => evaluate(`${partFold('Activité')}${expr}`);
-await go('/statistiques?famille=course&activite=running', 4000);
-check('Activité ouverte au départ, libellé du choix en cours', (await act("?.getAttribute('aria-expanded')")) === 'true' && (await act('?.textContent')).includes('Course'));
-await act('?.click()');
-await wait(300);
-check('Activité repliée : rangée partie, choix gardé dans le bouton', (await act("?.getAttribute('aria-expanded')")) === 'false'
-  && (await evaluate(`document.querySelector('.ui-segmented[aria-label="Activité"]')`)) === null && (await act('?.textContent')).includes('Course'));
-await go('/statistiques?famille=course&activite=running', 4000);
-check('Activité repliée retenue après rechargement', (await act("?.getAttribute('aria-expanded')")) === 'false');
-await act('?.click()');
-await wait(300);
-check('Activité rouverte', (await act("?.getAttribute('aria-expanded')")) === 'true' && (await evaluate(`!!document.querySelector('.ui-segmented[aria-label="Activité"]')`)));
-// Matériel : un filtre posé reste dit une fois replié ; état retenu ; rien ne déborde à 320 px.
+check('« Toutes » les activités : pas de partie Matériel', (await inSel(GEAR_PART)) === false);
+// Brouillon : changer d'activité remet le matériel à « Tous » ; « Annuler » ne change rien, le filtre reste dit dans le bouton.
 await go('/statistiques?famille=course&activite=running&materiel=g-ch%3Ac-trail', 4000);
-if ((await mat("?.getAttribute('aria-expanded')")) !== 'true') { await mat('?.click()'); await wait(300); }
-await mat('?.click()');
-await wait(300);
-check('Matériel replié : le choix reste dit dans le bouton', (await mat("?.getAttribute('aria-expanded')")) === 'false' && (await mat('?.textContent')).includes('Trail'), await mat('?.textContent'));
-await go('/statistiques?famille=course&activite=running&materiel=g-ch%3Ac-trail', 4000);
-check('Matériel replié retenu après rechargement', (await mat("?.getAttribute('aria-expanded')")) === 'false');
+check('filtre posé : dit dans le bouton', (await choiceText()).includes('Chaussures Trail'), await choiceText());
+await selOpen();
+await clickIn('.stats-choices[aria-label="Activité"] [role=radio]', 'Toutes');
+await wait(200);
+const withoutAct = await evaluate(GEAR_PART);
+await clickIn('.stats-choices[aria-label="Activité"] [role=radio]', 'Course');
+await wait(200);
+check('brouillon : une autre activité remet le matériel à « Tous », adresse inchangée', withoutAct === false
+  && (await evaluate(GEAR_ROWS)).startsWith('Chaussures : [Tous]')
+  && (await address()) === '/statistiques?famille=course&activite=running&materiel=g-ch%3Ac-trail', `${await evaluate(GEAR_ROWS)} ; ${await address()}`);
+await selFoot('Annuler');
+check('« Annuler » : le filtre gardé', (await statSessions()) === '2' && (await choiceText()).includes('Chaussures Trail'), `${await statSessions()} ; ${await choiceText()}`);
 await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, deviceScaleFactor: 2, mobile: true });
 await go('/statistiques?famille=course&activite=running&materiel=g-ch%3Ac-trail', 4000);
-await mat('?.click()');
-await wait(300);
-check('320 px : rien ne déborde, chevrons visibles', await evaluate(`document.documentElement.scrollWidth <= window.innerWidth && [...document.querySelectorAll('.stats-choice button[data-chart-fold]')].every((b) => { const c = b.querySelector('svg')?.getBoundingClientRect(); return !!c && c.right <= window.innerWidth + 1; })`));
+await selOpen();
+check('320 px : rien ne déborde, fenêtre comprise', await evaluate(`(() => {
+  const d = document.querySelector('.stats-selection');
+  return document.documentElement.scrollWidth <= window.innerWidth && !!d && d.scrollWidth <= d.clientWidth + 1 && d.getBoundingClientRect().right <= window.innerWidth;
+})()`));
+await shoot('materiel-selection-320');
+await selFoot('Annuler');
 await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 1000, deviceScaleFactor: 1, mobile: false });
 
 // --- 6. Liste refaite (lot 240, d'après Gtracker) : matériel rapproché par son nom ---
@@ -329,11 +344,6 @@ await openNotes(proto.path);
 check('pièce disparue : montrée sous son nom, sur la ligne « Foil »', (await pickerLines()) === 'Chaussures : aucun | Sac : aucun | Montre : aucun | Foil : Prototype', await pickerLines());
 // Statistiques : la session de l'ancienne liste comptée par son nom, la pièce disparue « (hors liste) ».
 await go('/statistiques?famille=course&activite=running', 4000);
-if ((await evaluate(`document.querySelector('.stats-choice button[data-chart-fold]')?.getAttribute('aria-expanded')`)) !== 'true') {
-  await evaluate(`document.querySelector('.stats-choice button[data-chart-fold]')?.click()`);
-  await settle({ max: 800, label: 'sélection' });
-}
-if ((await mat("?.getAttribute('aria-expanded')")) !== 'true') { await mat('?.click()'); await settle({ max: 800, label: 'matériel déplié' }); }
 console.log('lignes du matériel :', await gearRows());
 check('Statistiques : ligne « Foil » avec la pièce hors liste', (await gearRows()).includes('Foil : [Tous], Foil 700, Foil 900, Prototype (hors liste)'), await gearRows());
 console.log('Foil 700 :', await pickGear('Foil', 'Foil 700'));
@@ -346,8 +356,8 @@ check('Prototype (hors liste) : 1 session, clé du nom dans l\'adresse, résumé
   && (await address()) === '/statistiques?famille=course&activite=running&materiel=g-foil%3Anom%253Aprototype'
   && (await choiceText()).includes('Foil Prototype (hors liste)'), `${await statSessions()} ; ${await address()} ; ${await choiceText()}`);
 await go(await address(), 4000);
-check('adresse « (hors liste) » relue après rechargement', (await statSessions()) === '1' && (await mat('?.textContent')).includes('Prototype (hors liste)'),
-  `${await statSessions()} ; ${await mat('?.textContent')}`);
+check('adresse « (hors liste) » relue après rechargement', (await statSessions()) === '1' && (await choiceText()).includes('Prototype (hors liste)'),
+  `${await statSessions()} ; ${await choiceText()}`);
 // Un choix sur la ligne remplace celui de l'ancienne liste : un seul choix pour « Foil » dans la fiche.
 await openNotes(foil700.path);
 await evaluate(`document.querySelector('[data-testid="gear-picker-g-foil"]')?.click()`);

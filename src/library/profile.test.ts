@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { activityShares, favoriteActivity, favoriteFamily, rootSessionTimeS } from './profile';
-import { statSession, surfStatSession } from '../test/record.fixture';
+import type { Activity } from '../core/activities';
+import { activityShares, favoriteActivity, favoriteFamily, favoriteSpot, rootSessionTimeS } from './profile';
+import { statSessionOf } from './stats';
+import { sessionRecord, statSession, surfStatSession } from '../test/record.fixture';
 
 // Dates construites à l'heure locale : les tests ne dépendent pas du fuseau de la machine.
 const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime();
@@ -65,6 +67,71 @@ describe('favoriteFamily', () => {
 
   it('sans session, aucune', () => {
     expect(favoriteFamily([], ['course'])).toBeNull();
+  });
+});
+
+describe('favoriteSpot', () => {
+  it('prend le lieu qui revient le plus, avec son nombre de sessions', () => {
+    expect(favoriteSpot([
+      session(at(2026, 3, 1), { placeName: 'Carnon' }),
+      session(at(2026, 3, 2), { placeName: 'Palavas' }),
+      session(at(2026, 3, 3), { placeName: 'Carnon' }),
+      session(at(2026, 3, 4), { placeName: 'Palavas-les-Flots' }),
+    ])).toEqual({ name: 'Carnon', sessions: 2, family: 'course' });
+  });
+
+  it('compte par nom exact : accents et casse séparent deux lieux', () => {
+    expect(favoriteSpot([
+      session(at(2026, 3, 1), { placeName: 'Étang de Thau' }),
+      session(at(2026, 3, 2), { placeName: 'Etang de Thau' }),
+      session(at(2026, 3, 3), { placeName: 'étang de Thau' }),
+      session(at(2026, 3, 4), { placeName: 'Etang de Thau' }),
+    ])?.name).toBe('Etang de Thau');
+  });
+
+  it('à égalité, prend le lieu de la session la plus récente, dans quelque ordre que viennent les sessions', () => {
+    const list = [
+      session(at(2026, 3, 5), { placeName: 'Carnon' }),
+      session(at(2026, 3, 1), { placeName: 'Palavas' }),
+      session(at(2026, 3, 9), { placeName: 'Palavas' }),
+      session(at(2026, 3, 2), { placeName: 'Carnon' }),
+    ];
+    expect(favoriteSpot(list)).toEqual({ name: 'Palavas', sessions: 2, family: 'course' });
+    expect(favoriteSpot([...list].reverse())).toEqual({ name: 'Palavas', sessions: 2, family: 'course' });
+  });
+
+  it('prend la famille de la session la plus récente au lieu, dans quelque ordre que ce soit', () => {
+    const list = [
+      session(at(2026, 3, 1), { placeName: 'Carnon', activityId: 'voile', family: 'voile' }),
+      session(at(2026, 3, 8), { placeName: 'Carnon', activityId: 'route', family: 'velo' }),
+      session(at(2026, 3, 4), { placeName: 'Carnon' }),
+    ];
+    expect(favoriteSpot(list)?.family).toBe('velo');
+    expect(favoriteSpot([...list].reverse())?.family).toBe('velo');
+  });
+
+  it('ignore les sessions sans lieu ou au nom vide', () => {
+    expect(favoriteSpot([
+      session(at(2026, 3, 1)),
+      session(at(2026, 3, 2)),
+      session(at(2026, 3, 3), { placeName: '  ' }),
+      session(at(2026, 3, 4), { placeName: 'Carnon' }),
+    ])).toEqual({ name: 'Carnon', sessions: 1, family: 'course' });
+  });
+
+  it('est nul quand aucune session n’a de lieu, ou sans session', () => {
+    expect(favoriteSpot([session(at(2026, 3, 1)), session(at(2026, 3, 2), { placeName: '' })])).toBeNull();
+    expect(favoriteSpot([])).toBeNull();
+  });
+});
+
+describe('statSessionOf et le lieu', () => {
+  it('porte le nom du lieu de départ, pas celui de l’arrivée ; nul sans lieu ou lieu non trouvé', () => {
+    const place = { name: 'Carnon', to: 'Palavas', kind: 'eau', search: 'eau', source: 'osm', version: 1, fetchedAt: '2026-09-23T12:00:00Z' } as const;
+    const activity: Activity = { id: 'voile', name: 'Voile', base: 'wingfoil', color: '#004aad' };
+    expect(statSessionOf('a.json', sessionRecord({ place }), activity).placeName).toBe('Carnon');
+    expect(statSessionOf('a.json', sessionRecord({ place: { ...place, name: null } }), activity).placeName).toBeNull();
+    expect(statSessionOf('a.json', sessionRecord(), activity).placeName).toBeNull();
   });
 });
 

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ActivityChart from '../components/ActivityChart';
 import ActivityArt from '../components/activityArt';
@@ -9,7 +9,7 @@ import { AvatarPicker, ProfileAvatar } from '../components/ProfileAvatar';
 import ProfileRoot, { RootSlot } from '../components/ProfileRoot';
 import SportLevelLine from '../components/SportLevelLine';
 import WelcomeBanner from '../components/WelcomeBanner';
-import { IconChevronRight } from '../components/icons';
+import { IconChevronRight, IconPin } from '../components/icons';
 import SegmentedControl from '../components/ui/SegmentedControl';
 import { activityFamily, type Activity } from '../core/activities';
 import { plural } from '../core/basics';
@@ -29,7 +29,7 @@ import { useNow } from '../hooks/useNow';
 import { effectiveDistanceUnit, useVisibility } from '../hooks/useSportSettings';
 import { useVisibleStatSessions } from '../hooks/useVisibleStatSessions';
 import { CHART_PERIODS, type ChartRange } from '../library/activityChart';
-import { activityShares, favoriteActivity } from '../library/profile';
+import { activityShares, favoriteActivity, favoriteSpot } from '../library/profile';
 import { inBounds, isStatsPeriod, statsPeriodBounds, statsTotals } from '../library/stats';
 import { OTHERS_COLOR } from '../components/chartStyle';
 import './ProfilePage.css';
@@ -165,6 +165,8 @@ function ProfilePage() {
   }, [inPeriod, activityOrder, activityById, shown]);
   const favoriteId = useMemo(() => favoriteActivity(inPeriod, activityOrder), [inPeriod, activityOrder]);
   const favorite = favoriteId ? activityById.get(favoriteId) ?? null : null;
+  // Spot préféré de la période (lot 251) : médaillon au croisement des quatre cases ; aucun sans lieu.
+  const spot = useMemo(() => favoriteSpot(inPeriod), [inPeriod]);
   // Photo par défaut : le sport préféré de toutes les sessions, qui ne change pas avec la période.
   const overallFavoriteId = useMemo(() => favoriteActivity(all, activityOrder), [all, activityOrder]);
   const overallFavorite = overallFavoriteId ? activityById.get(overallFavoriteId) ?? null : null;
@@ -225,7 +227,8 @@ function ProfilePage() {
         <>
           {scanning && <p className="ui-hint">Fiches en cours de calcul ({scanning.done} / {scanning.total}) : chiffres provisoires.</p>}
 
-          <section className={`profile-figures${hasElevation ? '' : ' profile-figures--three'}`} aria-label="Totaux de la période">
+          <section className={`profile-figures${hasElevation ? '' : ' profile-figures--three'}${spot ? ' profile-figures--spot' : ''}`}
+            aria-label="Totaux de la période">
             <div className="profile-figure">
               <span className="ui-eyebrow">Activités</span>
               <span className="profile-figure__value num">{totals.sessions.toLocaleString('fr-FR')}</span>
@@ -263,6 +266,14 @@ function ProfilePage() {
                 <span className="ui-eyebrow">Sport préféré</span>
                 <span className="profile-figure__value">—</span>
                 <span className="profile-figure__caption">aucune session</span>
+              </div>
+            )}
+            {spot && (
+              <div className="profile-spot" style={{ '--spot-color': `var(--${spot.family})` } as CSSProperties}
+                role="group" aria-label={`Spot préféré : ${spot.name}, ${plural(spot.sessions, 'session')}`} title="Spot préféré">
+                <IconPin size={16} className="profile-spot__pin" />
+                <span className="profile-spot__name">{spot.name}</span>
+                <span className="profile-spot__count num">{plural(spot.sessions, 'session')}</span>
               </div>
             )}
           </section>
