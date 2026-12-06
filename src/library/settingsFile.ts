@@ -36,6 +36,17 @@ export interface SettingsDevice {
   name: string;
 }
 
+/**
+ * Réglages pris d'un autre appareil (« Prendre ceux de … », lot 294) : son identifiant, et l'empreinte
+ * (`rawSettingsFingerprint`) des réglages du fichier tels qu'écrits juste après. Tant que l'empreinte du fichier est
+ * encore celle-là, ses réglages sont ceux de cet autre appareil, sans changement depuis : ils ne lui sont jamais
+ * proposés en retour, même s'il a changé les siens depuis (`settingsToOffer`).
+ */
+export interface SettingsSource {
+  device: string;
+  fingerprint: string;
+}
+
 export interface SettingsFile {
   format: typeof SETTINGS_FORMAT;
   version: number;
@@ -43,6 +54,8 @@ export interface SettingsFile {
   savedAt: number;
   /** Appareil qui l'a écrit ; `null` pour un fichier de la version 1. */
   device: SettingsDevice | null;
+  /** Appareil dont ces réglages ont été pris, s'il y en a un (lot 294) ; absent des fichiers d'avant. */
+  source?: SettingsSource;
   /** Valeur de chaque clé, telle que `jsonStore` la garde. */
   values: Record<string, unknown>;
 }
@@ -53,13 +66,22 @@ const readDevice = (raw: unknown): SettingsDevice | null => {
   return raw.id !== '' && name !== '' ? { id: raw.id, name } : null;
 };
 
+const readSource = (raw: unknown): SettingsSource | null =>
+  isObject(raw) && typeof raw.device === 'string' && raw.device !== '' && typeof raw.fingerprint === 'string'
+    ? { device: raw.device, fingerprint: raw.fingerprint }
+    : null;
+
 export const parseSettingsFile = (text: string | null): SettingsFile | null => {
   if (text === null) return null;
   const raw = parseJson(text);
   if (!isObject(raw) || raw.format !== SETTINGS_FORMAT) return null;
   if (typeof raw.version !== 'number' || typeof raw.savedAt !== 'number' || !isFinite(raw.savedAt)) return null;
   if (!isObject(raw.values)) return null;
-  return { format: SETTINGS_FORMAT, version: raw.version, savedAt: raw.savedAt, device: readDevice(raw.device), values: raw.values };
+  const source = readSource(raw.source);
+  return {
+    format: SETTINGS_FORMAT, version: raw.version, savedAt: raw.savedAt, device: readDevice(raw.device), ...(source ? { source } : {}),
+    values: raw.values,
+  };
 };
 
 /**
@@ -72,20 +94,23 @@ export const isWritableSettingsFile = (file: Pick<SettingsFile, 'version'>): boo
 /**
  * Fichier à écrire, toujours à la version de cette application. Les clés qu'elle ne connaît pas, prises de
  * `previous`, sont gardées plutôt que perdues. L'appelant ne passe jamais un `previous` d'une version plus
- * récente (`isWritableSettingsFile`) : il ne l'écrit pas du tout.
+ * récente (`isWritableSettingsFile`) : il ne l'écrit pas du tout. `takenFrom` : identifiant de l'appareil dont les
+ * réglages viennent d'être pris (`SettingsSource`, empreinte des valeurs écrites), `null` pour n'en dire aucun ;
+ * absent, celui de `previous` reste.
  */
 export const buildSettingsFile = (
   values: Record<string, unknown>,
   savedAt: number,
   previous: SettingsFile | null = null,
-  device: SettingsDevice | null = null
-): SettingsFile => ({
-  format: SETTINGS_FORMAT,
-  version: SETTINGS_VERSION,
-  savedAt,
-  device,
-  values: { ...previous?.values, ...values },
-});
+  device: SettingsDevice | null = null,
+  takenFrom?: string | null
+): SettingsFile => {
+  const merged = { ...previous?.values, ...values };
+  const source = takenFrom === undefined
+    ? previous?.source
+    : takenFrom === null ? undefined : { device: takenFrom, fingerprint: rawSettingsFingerprint(merged) };
+  return { format: SETTINGS_FORMAT, version: SETTINGS_VERSION, savedAt, device, ...(source ? { source } : {}), values: merged };
+};
 
 /** Texte du fichier, indenté, tableaux de nombres sur une ligne (`stringifyJson`). */
 export const serializeSettingsFile = (file: SettingsFile): string => `${stringifyJson(file)}\n`;
@@ -178,10 +203,20 @@ export const settingsEntryKey = (entry: SettingsEntry): string =>
 
 /**
  * Réponse retenue pour chaque fichier d'un autre appareil (« Garder les miens »
- * ou « Prendre ceux de … ») : son empreinte (`settingsFingerprint`) au moment
- * de la réponse, rangée sous sa clé `settingsEntryKey`.
+ * ou « Prendre ceux de … »), rangée sous sa clé `settingsEntryKey` : les
+ * empreintes de ses réglages au moment de la réponse (`settingsFingerprint`),
+ * séparées par une espace ; une seule, d'avant le lot 294 (`legacyFingerprint`).
  */
 export type AnsweredSettings = Readonly<Record<string, string>>;
+
+/**
+ * Remise d'une valeur de `tracker.sportSettings` à la version de cette application, comme le démarrage la ferait
+ * (liste d'activités et pré-réglages d'une version d'avant ; `upgradedStoredSettings`, passée par l'appelant, qui lit
+ * `settings/`). Sans elle, les réglages se comparent tels quels.
+ */
+export type SportSettingsUpgrade = (sport: Record<string, unknown>) => Record<string, unknown>;
+
+const asIs: SportSettingsUpgrade = (sport) => sport;
 
 /** Texte JSON dont l'ordre des clés ne compte pas : deux appareils rangent les mêmes réglages dans un ordre différent. */
 const canonicalJson = (value: unknown): string => {
@@ -194,19 +229,59 @@ const canonicalJson = (value: unknown): string => {
 };
 
 /**
- * Ce que « Prendre ceux de … » reprendrait d'un fichier : ses réglages qui
- * voyagent, contrôlés comme à la reprise (`checkedValues`), sans les choix
- * retenus, qui restent ceux de l'appareil (`adoptedValues`).
+ * `canonicalJson` où ce qui vaut le défaut ne compte pas (lot 294) : une valeur `null` ou absente, un objet vide
+ * (une table de réglages dont la dernière surcharge a été effacée) ; `undefined` si rien ne reste. Un champ neuf rangé
+ * à `null` par une version (`favoriteActivityId`) et absent chez l'autre ne fait donc pas de différence. Les tableaux
+ * restent tels quels, vides compris : une liste vide de matériel n'est pas une liste absente.
  */
-const comparableSettings = (values: Record<string, unknown>): Record<string, unknown> => {
+const normalizedJson = (value: unknown): string | undefined => {
+  if (value === null || value === undefined) return undefined;
+  if (Array.isArray(value)) return `[${value.map((item) => normalizedJson(item) ?? 'null').join(',')}]`;
+  if (isObject(value)) {
+    const parts: string[] = [];
+    for (const key of Object.keys(value).sort()) {
+      const text = normalizedJson(value[key]);
+      if (text !== undefined) parts.push(`${JSON.stringify(key)}:${text}`);
+    }
+    return parts.length > 0 ? `{${parts.join(',')}}` : undefined;
+  }
+  return JSON.stringify(value);
+};
+
+/**
+ * Tenue des réglages, qui n'en est pas un : versions de la liste d'activités et des pré-réglages (posées par toute
+ * écriture, ou par la mise à jour d'une version), ancienne allure imposée par support, abandonnée.
+ */
+const BOOKKEEPING = ['activitiesVersion', 'presetsVersion', 'referenceSpeeds'];
+
+/** `tracker.sportSettings` sans les choix retenus ni la tenue. */
+const settingsProper = (sport: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(sport).filter(([k]) => !REMEMBERED_CHOICES.includes(k) && !BOOKKEEPING.includes(k)));
+
+/**
+ * Ce que « Prendre ceux de … » donnerait sur cet appareil : les réglages qui voyagent, contrôlés comme à la reprise
+ * (`checkedValues`), remis à la version de cette application (`upgrade` : ce que son démarrage ferait), sans les
+ * choix retenus, qui restent ceux de l'appareil (`adoptedValues`), ni la tenue ; la liste des activités relue
+ * (`readActivities` : absente, celle du premier lancement). Une remise qui lève (réglages d'une forme inattendue)
+ * laisse les réglages tels quels.
+ */
+const comparableSettings = (values: Record<string, unknown>, upgrade: SportSettingsUpgrade): Record<string, unknown> => {
   const checked = checkedValues(values);
   const picked: Record<string, unknown> = {};
   for (const key of TRAVELLING_KEYS) {
     if (!(key in checked)) continue;
     const value = checked[key];
-    picked[key] = key === 'tracker.sportSettings' && isObject(value)
-      ? Object.fromEntries(Object.entries(value).filter(([k]) => !REMEMBERED_CHOICES.includes(k)))
-      : value;
+    if (key !== 'tracker.sportSettings' || !isObject(value)) {
+      picked[key] = value;
+      continue;
+    }
+    let sport = value;
+    try {
+      sport = upgrade(value);
+    } catch {
+      // Tels quels.
+    }
+    picked[key] = { ...settingsProper(sport), activities: readActivities(sport.activities) };
   }
   return picked;
 };
@@ -214,23 +289,20 @@ const comparableSettings = (values: Record<string, unknown>): Record<string, unk
 /**
  * Les réglages d'un autre appareil (`theirs`, valeurs de son fichier)
  * changeraient ceux de cet appareil (`mine`) s'ils étaient pris : une clé qui
- * voyage, présente dans son fichier, a une autre valeur ici. Les choix retenus
- * et l'ordre des clés ne comptent pas.
+ * voyage, présente dans son fichier, a une autre valeur ici, une fois les deux
+ * remis à la version de cette application (`upgrade`). Ni les choix retenus, ni
+ * la tenue (versions), ni l'ordre des clés, ni une valeur par défaut présente
+ * d'un côté et absente de l'autre (`normalizedJson`) ne comptent.
  */
-export const settingsDiffer = (theirs: Record<string, unknown>, mine: Record<string, unknown>): boolean => {
-  const a = comparableSettings(theirs);
-  const b = comparableSettings(mine);
-  return Object.keys(a).some((key) => canonicalJson(a[key]) !== canonicalJson(b[key]));
+export const settingsDiffer = (theirs: Record<string, unknown>, mine: Record<string, unknown>, upgrade: SportSettingsUpgrade = asIs): boolean => {
+  const a = comparableSettings(theirs, upgrade);
+  // Une clé jamais écrite ici vaut ses défauts, comme à la lecture (`readStoredSettings`, `readStoredRecord`).
+  const b = comparableSettings({ ...Object.fromEntries(TRAVELLING_KEYS.map((key) => [key, {}])), ...mine }, upgrade);
+  return Object.keys(a).some((key) => normalizedJson(a[key]) !== normalizedJson(b[key]));
 };
 
-/**
- * Empreinte courte des réglages d'un fichier, telle que la réponse la retient :
- * elle change quand l'autre appareil change un réglage, pas quand il ouvre une
- * session ou choisit l'activité d'un enregistrement (FNV-1a sur 32 bits, deux
- * passes de graines différentes).
- */
-export const settingsFingerprint = (values: Record<string, unknown>): string => {
-  const text = canonicalJson(comparableSettings(values));
+/** Empreinte courte d'un texte (FNV-1a sur 32 bits, deux passes de graines différentes, et sa longueur). */
+const hashText = (text: string): string => {
   let h1 = 0x811c9dc5;
   let h2 = 0x01000193 ^ text.length;
   for (let i = 0; i < text.length; i++) {
@@ -242,6 +314,60 @@ export const settingsFingerprint = (values: Record<string, unknown>): string => 
 };
 
 /**
+ * Empreinte des réglages d'un fichier tels qu'écrits, sans les choix retenus ni la tenue, valeurs par défaut écartées
+ * (`normalizedJson`) : elle ne dépend pas de la version de l'application qui la calcule, et ne change que si
+ * l'appareil qui a écrit le fichier y range autre chose. Préfixée « b: » ; son calcul ne doit pas changer (elle est
+ * écrite dans les fichiers, `SettingsSource`).
+ */
+export const rawSettingsFingerprint = (values: Record<string, unknown>): string => {
+  const picked: Record<string, unknown> = {};
+  for (const key of TRAVELLING_KEYS) {
+    if (!(key in values)) continue;
+    const value = values[key];
+    picked[key] = key === 'tracker.sportSettings' && isObject(value) ? settingsProper(value) : value;
+  }
+  return `b:${hashText(normalizedJson(picked) ?? '')}`;
+};
+
+/**
+ * Empreintes que la réponse retient, séparées d'une espace : celle des réglages tels qu'écrits
+ * (`rawSettingsFingerprint`), qui tient quand cette application change de version, et celle de ce qu'ils donneraient
+ * ici (`comparableSettings`, préfixée « s: »), qui tient quand l'autre appareil ne fait que récrire les mêmes réglages
+ * autrement (sa mise à jour, une table vidée). Le fichier est tenu pour répondu tant que l'une des deux reste la même :
+ * un vrai changement de réglage là-bas change les deux.
+ */
+export const settingsFingerprint = (values: Record<string, unknown>, upgrade: SportSettingsUpgrade = asIs): string =>
+  `${rawSettingsFingerprint(values)} s:${hashText(normalizedJson(comparableSettings(values, upgrade)) ?? '')}`;
+
+/** Empreinte d'avant le lot 294, encore reconnue : un fichier répondu avant la mise à jour reste répondu. */
+const legacyFingerprint = (values: Record<string, unknown>): string => {
+  const checked = checkedValues(values);
+  const picked: Record<string, unknown> = {};
+  for (const key of TRAVELLING_KEYS) {
+    if (!(key in checked)) continue;
+    const value = checked[key];
+    picked[key] = key === 'tracker.sportSettings' && isObject(value)
+      ? Object.fromEntries(Object.entries(value).filter(([k]) => !REMEMBERED_CHOICES.includes(k)))
+      : value;
+  }
+  return hashText(canonicalJson(picked));
+};
+
+/** Le fichier n'a pas changé depuis la réponse `answer` (`AnsweredSettings`) : l'une de ses empreintes y est encore. */
+const stillAnswered = (answer: string | undefined, values: Record<string, unknown>, upgrade: SportSettingsUpgrade): boolean => {
+  if (answer === undefined) return false;
+  const kept = new Set(answer.split(' '));
+  return settingsFingerprint(values, upgrade).split(' ').some((fp) => kept.has(fp)) || kept.has(legacyFingerprint(values));
+};
+
+/**
+ * Le fichier porte des réglages pris de l'appareil `deviceId`, sans changement depuis (`SettingsSource`) : ce sont
+ * les siens, d'avant peut-être, jamais à lui proposer.
+ */
+export const takenFromDevice = (file: SettingsFile, deviceId: string): boolean =>
+  file.source?.device === deviceId && file.source.fingerprint === rawSettingsFingerprint(file.values);
+
+/**
  * Réponses retenues, complétées par l'ancienne liste des fichiers vus
  * (`seen`, clés `settingsEntryKey`, d'avant les deux réponses) : un fichier
  * déjà vu, encore là, est tenu pour répondu tel qu'il est ; il ne revient que
@@ -250,41 +376,66 @@ export const settingsFingerprint = (values: Record<string, unknown>): string => 
 export const answeredWithSeen = (
   answered: AnsweredSettings | null,
   seen: ReadonlySet<string> | null,
-  entries: readonly SettingsEntry[]
+  entries: readonly SettingsEntry[],
+  upgrade: SportSettingsUpgrade = asIs
 ): Record<string, string> => {
   const merged: Record<string, string> = { ...answered };
   if (seen === null) return merged;
   for (const e of entries) {
     const key = settingsEntryKey(e);
-    if (seen.has(key) && !(key in merged)) merged[key] = settingsFingerprint(e.file.values);
+    if (seen.has(key) && !(key in merged)) merged[key] = settingsFingerprint(e.file.values, upgrade);
   }
   return merged;
 };
 
 /** Réponses retenues avec celle donnée à l'instant pour chacun de `entries`, tels qu'ils sont. */
-export const withAnsweredSettings = (answered: AnsweredSettings, entries: readonly SettingsEntry[]): Record<string, string> => ({
+export const withAnsweredSettings = (
+  answered: AnsweredSettings,
+  entries: readonly SettingsEntry[],
+  upgrade: SportSettingsUpgrade = asIs
+): Record<string, string> => ({
   ...answered,
-  ...Object.fromEntries(entries.map((e) => [settingsEntryKey(e), settingsFingerprint(e.file.values)])),
+  ...Object.fromEntries(entries.map((e) => [settingsEntryKey(e), settingsFingerprint(e.file.values, upgrade)])),
 });
 
 /**
  * Fichiers d'autres appareils à proposer (bandeau « Garder les miens » ou
  * « Prendre ceux de … »), le plus récent en tête : ceux dont les réglages
- * diffèrent de ceux de l'appareil (`mine`), et ont changé depuis la dernière
- * réponse (`answered`). Des réglages identiques ne sont jamais proposés ; un
- * fichier répondu ne revient que si l'autre appareil a changé les siens.
+ * diffèrent de ceux de l'appareil (`mine`, `settingsDiffer`), et ont changé
+ * depuis la dernière réponse (`answered`). Des réglages identiques ne sont
+ * jamais proposés ; un fichier répondu ne revient que si l'autre appareil a
+ * changé les siens ; des réglages pris de cet appareil, inchangés depuis
+ * (`takenFromDevice`), jamais.
  */
 export const settingsToOffer = (
   entries: readonly SettingsEntry[],
   deviceId: string,
   mine: Record<string, unknown>,
-  answered: AnsweredSettings
+  answered: AnsweredSettings,
+  upgrade: SportSettingsUpgrade = asIs
 ): SettingsEntry[] =>
   entries
     .filter((e) => e.file.device?.id !== deviceId
-      && settingsDiffer(e.file.values, mine)
-      && answered[settingsEntryKey(e)] !== settingsFingerprint(e.file.values))
+      && !takenFromDevice(e.file, deviceId)
+      && settingsDiffer(e.file.values, mine, upgrade)
+      && !stillAnswered(answered[settingsEntryKey(e)], e.file.values, upgrade))
     .sort((a, b) => b.file.savedAt - a.file.savedAt);
+
+/**
+ * Fichiers d'autres appareils aux réglages identiques à ceux-ci (`settingsDiffer`), pas encore retenus tels qu'ils
+ * sont : à tenir pour répondus (lot 294). Un réglage changé ensuite ici ne les fait pas proposer (ce serait proposer
+ * de revenir en arrière) ; ils ne reviennent que si l'autre appareil change les siens.
+ */
+export const alikeSettingsToRemember = (
+  entries: readonly SettingsEntry[],
+  deviceId: string,
+  mine: Record<string, unknown>,
+  answered: AnsweredSettings,
+  upgrade: SportSettingsUpgrade = asIs
+): SettingsEntry[] =>
+  entries.filter((e) => e.file.device?.id !== deviceId
+    && !settingsDiffer(e.file.values, mine, upgrade)
+    && !stillAnswered(answered[settingsEntryKey(e)], e.file.values, upgrade));
 
 /**
  * Nom sous lequel ranger dans `reglages/` un fichier choisi à la main

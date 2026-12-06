@@ -5,6 +5,7 @@ import {
   SETTINGS_FORMAT,
   SETTINGS_VERSION,
   adoptedValues,
+  alikeSettingsToRemember,
   answeredWithSeen,
   buildSettingsFile,
   checkedValues,
@@ -23,6 +24,7 @@ import {
   settingsDiffer,
   settingsEntryName,
   settingsFileInfo,
+  rawSettingsFingerprint,
   settingsFingerprint,
   settingsSignature,
   settingsToOffer,
@@ -272,6 +274,128 @@ describe('appareils et noms de fichier', () => {
       expect(answeredWithSeen({ [settingsEntryKey(theirs)]: 'x' }, new Set([settingsEntryKey(theirs)]), [theirs])).toEqual({ [settingsEntryKey(theirs)]: 'x' });
       // Sans ancienne liste, un fichier jamais répondu et différent est proposé.
       expect(settingsToOffer([pc, theirs], 'pc', mine, answeredWithSeen(null, null, [pc, theirs]))).toEqual([theirs]);
+    });
+
+    describe('ce qui ne compte pas comme une différence (lot 294)', () => {
+      const sport = (s: Record<string, unknown>) => ({ 'tracker.sportSettings': s });
+
+      it('une valeur par défaut présente d’un côté, absente de l’autre : null, table vide', () => {
+        expect(settingsDiffer(sport({ thresholds: { wingfoil: 9 }, speedRanges: {} }), sport({ thresholds: { wingfoil: 9 } }))).toBe(false);
+        expect(settingsDiffer(sport({ thresholds: {} }), sport({}))).toBe(false);
+        expect(settingsDiffer(sport({ bikeWeights: { cycling: null } }), sport({}))).toBe(false);
+        // Champ neuf du profil, rangé à null par une version, absent chez l'autre.
+        const profile = (extra: Record<string, unknown>) => ({ 'tracker.runnerProfile': { me: { name: 'Léa', weightKg: 60, ...extra } } });
+        expect(settingsDiffer(profile({ favoriteActivityId: null }), profile({}))).toBe(false);
+        expect(rawSettingsFingerprint(profile({ favoriteActivityId: null, nouveau: null }))).toBe(rawSettingsFingerprint(profile({})));
+      });
+
+      it('la tenue : versions de la liste d’activités et des pré-réglages, ancienne allure par support', () => {
+        const bare = sport({ thresholds: { wingfoil: 9 } });
+        const kept = sport({ thresholds: { wingfoil: 9 }, presetsVersion: 5, activitiesVersion: 11, referenceSpeeds: { wingfoil: 7 } });
+        expect(settingsDiffer(kept, bare)).toBe(false);
+        expect(settingsDiffer(bare, kept)).toBe(false);
+        expect(settingsFingerprint(kept)).toBe(settingsFingerprint(bare));
+      });
+
+      it('une liste d’activités absente vaut celle du premier lancement', () => {
+        expect(settingsDiffer(sport({ activities: DEFAULT_ACTIVITIES }), sport({}))).toBe(false);
+        expect(settingsDiffer(sport({ activities: DEFAULT_ACTIVITIES.slice(1) }), sport({}))).toBe(true);
+        // Ici, des réglages jamais écrits valent leurs défauts.
+        expect(settingsDiffer(sport({ presetsVersion: 5, moduleActivity: { voile: 'kite' } }), {})).toBe(false);
+        expect(settingsDiffer({ 'tracker.runnerProfile': { me: {} } }, {})).toBe(false);
+        expect(settingsDiffer(sport({ thresholds: { wingfoil: 9 } }), {})).toBe(true);
+      });
+
+      it('un vrai réglage compte toujours, une liste vide aussi (matériel coché, rien de créé)', () => {
+        expect(settingsDiffer(sport({ thresholds: { wingfoil: 9 } }), sport({ thresholds: { wingfoil: 8 } }))).toBe(true);
+        expect(settingsDiffer(sport({ gearGroups: { wingfoil: [] } }), sport({}))).toBe(true);
+        expect(settingsDiffer(sport({ cadence: { running: false } }), sport({}))).toBe(true);
+      });
+
+      it('les deux côtés remis à la version de l’application avant de se comparer', () => {
+        // Remise simulée : une ancienne version de liste devient la nouvelle.
+        const upgrade = (s: Record<string, unknown>) => (s.activitiesVersion === 1 ? { ...s, activitiesVersion: 2, thresholds: { wingfoil: 9 } } : s);
+        const old = sport({ activitiesVersion: 1 });
+        const current = sport({ activitiesVersion: 2, thresholds: { wingfoil: 9 } });
+        expect(settingsDiffer(old, current)).toBe(true);
+        expect(settingsDiffer(old, current, upgrade)).toBe(false);
+        expect(settingsDiffer(current, old, upgrade)).toBe(false);
+        // Une remise qui lève laisse les réglages tels quels.
+        expect(settingsDiffer(old, current, () => { throw new Error('forme inattendue'); })).toBe(true);
+      });
+    });
+
+    describe('réponse retenue (lot 294)', () => {
+      const other = (sportSettings: Record<string, unknown>, extra: Partial<SettingsEntry['file']> = {}): SettingsEntry => ({
+        fileName: 'telephone.json',
+        file: { ...buildSettingsFile({ 'tracker.sportSettings': sportSettings }, 5000, null, { id: 'tel', name: 'Téléphone' }), ...extra },
+      });
+      const mine = { 'tracker.sportSettings': { thresholds: { wingfoil: 9 } } };
+
+      it('une réponse d’avant le lot 294 (une seule empreinte) reste reconnue', () => {
+        const theirs = other({ thresholds: { wingfoil: 12 } });
+        // Empreinte de ces réglages telle que la version d'avant la retenait.
+        const answered = { [settingsEntryKey(theirs)]: 's9i45k-cmvqq2-1k' };
+        expect(settingsToOffer([theirs], 'pc', mine, answered)).toEqual([]);
+        expect(settingsToOffer([other({ thresholds: { wingfoil: 14 } })], 'pc', mine, answered)).toHaveLength(1);
+      });
+
+      it('tient quand l’autre appareil récrit les mêmes réglages autrement (sa mise à jour, une table vidée, la tenue)', () => {
+        const upgrade = (s: Record<string, unknown>) => (s.activitiesVersion === 1 ? { ...s, activitiesVersion: 2, thresholds: { ...(s.thresholds as object), surf: 3 } } : s);
+        const before = other({ thresholds: { wingfoil: 12 }, activitiesVersion: 1 });
+        const answered = withAnsweredSettings({}, [before], upgrade);
+        const rewritten = other({ thresholds: { wingfoil: 12, surf: 3 }, activitiesVersion: 2, speedRanges: {}, presetsVersion: 5 });
+        expect(settingsToOffer([rewritten], 'pc', mine, answered, upgrade)).toEqual([]);
+        // Un vrai changement là-bas change les deux empreintes.
+        const changed = other({ thresholds: { wingfoil: 13, surf: 3 }, activitiesVersion: 2 });
+        expect(settingsToOffer([changed], 'pc', mine, answered, upgrade)).toEqual([changed]);
+      });
+
+      it('tient quand cette application change de version (empreinte des réglages tels qu’écrits)', () => {
+        const theirs = other({ thresholds: { wingfoil: 12 } });
+        const answered = withAnsweredSettings({}, [theirs]);
+        // La version suivante lit autrement les mêmes réglages (remise qui ajoute un réglage) : la réponse tient.
+        const nextVersion = (s: Record<string, unknown>) => ({ ...s, longPressMs: 2500 });
+        expect(settingsToOffer([theirs], 'pc', mine, answered, nextVersion)).toEqual([]);
+      });
+    });
+
+    it('retient tels quels les réglages identiques pas encore répondus (lot 294)', () => {
+      const mine = { 'tracker.sportSettings': { thresholds: { wingfoil: 9 } } };
+      const same: SettingsEntry = { fileName: 'telephone.json', file: buildSettingsFile({ 'tracker.sportSettings': { thresholds: { wingfoil: 9 }, presetsVersion: 5 } }, 5000, null, { id: 'tel', name: 'Téléphone' }) };
+      const other: SettingsEntry = { fileName: 'tablette.json', file: buildSettingsFile({ 'tracker.sportSettings': { thresholds: { wingfoil: 4 } } }, 5000, null, { id: 'tab', name: 'Tablette' }) };
+      const own: SettingsEntry = { fileName: 'pc.json', file: buildSettingsFile(mine, 5000, null, { id: 'pc', name: 'PC' }) };
+      expect(alikeSettingsToRemember([own, same, other], 'pc', mine, {})).toEqual([same]);
+      const answered = withAnsweredSettings({}, [same]);
+      expect(alikeSettingsToRemember([own, same, other], 'pc', mine, answered)).toEqual([]);
+      // Ensuite, un réglage changé ici ne le fait pas proposer.
+      expect(settingsToOffer([same], 'pc', { 'tracker.sportSettings': { thresholds: { wingfoil: 6 } } }, answered)).toEqual([]);
+    });
+
+    describe('réglages pris d’un autre appareil (lot 294)', () => {
+      const phoneSettings = { 'tracker.sportSettings': { thresholds: { wingfoil: 9 } } };
+
+      it('le fichier dit de qui ils viennent, et le garde aux écritures suivantes', () => {
+        const taken = buildSettingsFile(phoneSettings, 6000, null, { id: 'pc', name: 'PC' }, 'tel');
+        expect(taken.source).toEqual({ device: 'tel', fingerprint: rawSettingsFingerprint(phoneSettings) });
+        expect(parseSettingsFile(serializeSettingsFile(taken))?.source).toEqual(taken.source);
+        expect(buildSettingsFile(phoneSettings, 7000, taken, { id: 'pc', name: 'PC' }).source).toEqual(taken.source);
+        expect(buildSettingsFile(phoneSettings, 7000, taken, { id: 'pc', name: 'PC' }, null).source).toBeUndefined();
+        expect(buildSettingsFile(phoneSettings, 7000).source).toBeUndefined();
+        expect(parseSettingsFile(serializeSettingsFile(buildSettingsFile(phoneSettings, 7000)))).not.toHaveProperty('source');
+      });
+
+      it('jamais proposés à l’appareil d’où ils viennent tant qu’ils n’ont pas changé, même s’il a changé les siens depuis', () => {
+        const pcFile: SettingsEntry = { fileName: 'pc.json', file: buildSettingsFile(phoneSettings, 6000, null, { id: 'pc', name: 'PC' }, 'tel') };
+        const phoneNow = { 'tracker.sportSettings': { thresholds: { wingfoil: 11 } } };
+        expect(settingsToOffer([pcFile], 'tel', phoneNow, {})).toEqual([]);
+        // Un autre appareil, lui, se les voit proposer.
+        expect(settingsToOffer([pcFile], 'tablette', phoneNow, {})).toEqual([pcFile]);
+        // L'ordinateur change un réglage ensuite : proposé au téléphone.
+        const changed = { 'tracker.sportSettings': { thresholds: { wingfoil: 14 } } };
+        const pcChanged: SettingsEntry = { fileName: 'pc.json', file: buildSettingsFile(changed, 8000, pcFile.file, { id: 'pc', name: 'PC' }) };
+        expect(settingsToOffer([pcChanged], 'tel', phoneNow, {})).toEqual([pcChanged]);
+      });
     });
   });
 

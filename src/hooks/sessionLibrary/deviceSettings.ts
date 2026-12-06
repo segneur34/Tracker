@@ -1,14 +1,15 @@
 import { SETTINGS_DIR, SETTINGS_FILE, settingsPath } from '../../library/folderLayout';
 import {
-  TRAVELLING_KEYS, adoptedValues, answeredWithSeen, buildSettingsFile, checkedValues, chooseSettings, cleanDeviceName,
+  TRAVELLING_KEYS, adoptedValues, alikeSettingsToRemember, answeredWithSeen, buildSettingsFile, checkedValues, chooseSettings, cleanDeviceName,
   deviceFileName, freeDeviceName, importedSettingsFileName, isWritableSettingsFile, newestSettingsEntry, ownSettingsEntry,
   parseSettingsFile, serializeSettingsFile, settingsEntryName, settingsFileInfo, settingsSignature, settingsToOffer,
-  sortedSettingsFiles, withAnsweredSettings, type SettingsEntry, type SettingsFileInfo,
+  sortedSettingsFiles, withAnsweredSettings, type SettingsEntry, type SettingsFileInfo, type SportSettingsUpgrade,
 } from '../../library/settingsFile';
 import { readPickedFile } from '../../platform/files';
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import { isNativeApp } from '../../platform/runtime';
-import { jsonStore, storageStartupFailure } from '../../platform/storage';
+import { jsonStore, settleStoredWrites, storageStartupFailure } from '../../platform/storage';
+import { upgradedStoredSettings, type StoredSettings } from '../../settings/activitySettings';
 import { subscribeStoredSettings } from '../useSportSettings';
 import { syncRestingHrFile } from '../restingHrFile';
 import { errorMessage, finiteOr, isObject, newId } from '../../core/basics';
@@ -79,6 +80,13 @@ const localTravellingValues = (): Record<string, unknown> => {
   }
   return values;
 };
+
+/**
+ * Réglages d'un fichier remis à cette version avant d'être comparés à ceux de l'appareil (lot 294) : ce que le
+ * démarrage en ferait s'ils étaient pris. Un appareil mis à jour avant l'autre n'en fait plus proposer les réglages.
+ */
+const upgradeForComparison: SportSettingsUpgrade = (sport) =>
+  upgradedStoredSettings(sport as StoredSettings) as Record<string, unknown>;
 
 /** Empreinte au dernier rapprochement ou au dernier vrai changement. */
 let lastSignature: string | null = null;
@@ -153,9 +161,10 @@ const ownFileIsNewer = (id: string): boolean =>
  * Écrit le fichier de l'appareil, sous son nom, sauf s'il vient d'une version plus récente. Le fichier d'un autre
  * appareil qui porte déjà ce nom n'est jamais écrasé, ni un fichier qui ne se
  * lit pas, fût-il le sien : l'appareil prend un nom libre (« Téléphone 2 »)
- * et l'annonce. Son fichier précédent, sous un autre nom, est retiré.
+ * et l'annonce. Son fichier précédent, sous un autre nom, est retiré. `takenFrom` : appareil dont les réglages
+ * viennent d'être pris (`buildSettingsFile`) ; absent, le fichier garde ce qu'il en disait.
  */
-const writeOwnSettings = async (f: MemoryFolder, savedAt: number): Promise<void> => {
+const writeOwnSettings = async (f: MemoryFolder, savedAt: number, takenFrom?: string | null): Promise<void> => {
   // Stockage illisible au démarrage : les réglages en mémoire ne sont pas ceux de l'appareil, son fichier reste tel quel.
   // Mémoire en lecture seule : rien n'y est écrit.
   if (storageStartupFailure() || f.readOnly || ownFileIsNewer(deviceId())) {
@@ -178,7 +187,7 @@ const writeOwnSettings = async (f: MemoryFolder, savedAt: number): Promise<void>
     });
   }
   const fileName = deviceFileName(name);
-  const file = buildSettingsFile(localTravellingValues(), savedAt, own?.file ?? null, { id, name });
+  const file = buildSettingsFile(localTravellingValues(), savedAt, own?.file ?? null, { id, name }, takenFrom);
   await f.writeText(settingsPath(fileName), serializeSettingsFile(file));
   if (own && own.fileName !== fileName) await f.remove(settingsPath(own.fileName));
   settingsEntries = [...settingsEntries.filter((e) => e !== own && e.fileName !== fileName), { fileName, file }];
@@ -203,12 +212,15 @@ const flushSettings = async (): Promise<void> => {
  * Après la mise à jour des activités au démarrage (`upgradeStoredActivities`),
  * qui n'est pas un changement de l'utilisateur : le fichier de l'appareil est
  * récrit à la même date, et l'empreinte recalée, pour que le premier choix
- * retenu écrit ensuite ne date pas les réglages.
+ * retenu écrit ensuite ne date pas les réglages. Le bandeau est revu sur les
+ * réglages mis à jour : celui proposé à l'ouverture, d'avant la mise à jour,
+ * peut ne plus valoir (lot 294).
  */
 export const settingsUpgraded = async (): Promise<void> => {
   await lib.opening;
   lastSignature = settingsSignature(localTravellingValues());
   await flushSettings();
+  if (lib.folder) offerNewSettings(false);
   // Pré-réglages changés par la mise à jour : un geste comme un autre, pris en compte après l'ouverture.
   void queueOutdatedRefresh();
 };
@@ -229,7 +241,7 @@ const readAnsweredSettings = (): Record<string, string> => {
   const answered = isObject(raw)
     ? Object.fromEntries(Object.entries(raw).filter((pair): pair is [string, string] => typeof pair[1] === 'string'))
     : null;
-  const merged = answeredWithSeen(answered, readSeenSettings(), settingsEntries);
+  const merged = answeredWithSeen(answered, readSeenSettings(), settingsEntries, upgradeForComparison);
   // `answeredWithSeen` ne fait qu'ajouter : une clé de plus est un fichier vu qui passe aux réponses.
   if (Object.keys(merged).length !== Object.keys(answered ?? {}).length) jsonStore.write(ANSWERED_SETTINGS_KEY, merged);
   return merged;
@@ -237,7 +249,7 @@ const readAnsweredSettings = (): Record<string, string> => {
 
 /** Retient la réponse donnée pour chacun de `entries`, tels qu'ils sont : ils ne reviennent que s'ils changent. */
 const markSettingsAnswered = (entries: readonly SettingsEntry[]): void => {
-  jsonStore.write(ANSWERED_SETTINGS_KEY, withAnsweredSettings(readAnsweredSettings(), entries));
+  jsonStore.write(ANSWERED_SETTINGS_KEY, withAnsweredSettings(readAnsweredSettings(), entries, upgradeForComparison));
 };
 
 /**
@@ -249,7 +261,14 @@ const markSettingsAnswered = (entries: readonly SettingsEntry[]): void => {
 const offerNewSettings = (autoAdopted: boolean): void => {
   const id = deviceId();
   if (autoAdopted) markSettingsAnswered(settingsEntries.filter((e) => e.file.device?.id !== id));
-  const offers = settingsToOffer(settingsEntries, id, localTravellingValues(), readAnsweredSettings());
+  // Réglages identiques à ceux-ci, vus : retenus tels qu'ils sont, ils ne seront pas proposés si l'on change les siens
+  // ici (lot 294). Pas sur un stockage illisible au démarrage : les réglages en mémoire ne sont pas ceux de l'appareil.
+  const local = localTravellingValues();
+  if (storageStartupFailure() === null) {
+    const alike = alikeSettingsToRemember(settingsEntries, id, local, readAnsweredSettings(), upgradeForComparison);
+    if (alike.length > 0) markSettingsAnswered(alike);
+  }
+  const offers = settingsToOffer(settingsEntries, id, local, readAnsweredSettings(), upgradeForComparison);
   const previous = libraryState().settingsOffer;
   const offer = (previous ? offers.find((e) => e.fileName === previous.fileName) : undefined) ?? offers[0];
   setState({ settingsOffer: offer ? settingsFileInfo(offer, id) : null });
@@ -373,7 +392,8 @@ export const adoptSettingsFile = async (fileName: string): Promise<void> => {
     // Réponse retenue : ses réglages ne sont plus proposés tant que l'autre appareil ne les change pas.
     markSettingsAnswered([{ fileName, file }]);
     await readSettingsEntries(f);
-    await writeOwnSettings(f, now);
+    // Le fichier dit de qui viennent ses réglages : cet appareil-là ne se les voit pas proposer en retour (lot 294).
+    await writeOwnSettings(f, now, file.device?.id ?? null);
     setState({ message: `Réglages repris de « ${settingsEntryName({ fileName, file })} ».`, settingsOffer: null });
     await applySettingsChange(true);
   } catch (err) {
@@ -468,8 +488,10 @@ export const libraryUiStarted = (): boolean => uiStarted;
 export const applySettingsChange = async (changed: boolean): Promise<void> => {
   if (!changed || !uiStarted) return;
   if (canReload()) {
-    // Fiches et réglages en attente d'écriture d'abord : le rechargement les perdrait (E-B7).
+    // Fiches et réglages en attente d'écriture d'abord : le rechargement les perdrait (E-B7). De même, sur le
+    // téléphone, le stockage natif, qui écrit en arrière-plan : réglages pris et réponse retenue (lot 294).
     await flushWrites();
+    await settleStoredWrites();
     window.location.reload();
   } else {
     setState({ message: 'Réglages repris du dossier : ils s\'appliqueront au prochain lancement.' });

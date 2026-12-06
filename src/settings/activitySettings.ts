@@ -1,6 +1,6 @@
 import {
   ACTIVITIES_VERSION, FAMILY_BASE, MARCHE_ACTIVITY, SURF_FOIL_ACTIVITY, VTT_ACTIVITY, activitiesOfFamily, activityFamily, activityTreatment, baseActivity, findActivity,
-  readActivities, visibleFamilies, type Activity,
+  readActivities, upgradeActivities, visibleFamilies, type Activity,
 } from '../core/activities';
 import { PRESET_BASES, presetOf } from './activityPresets';
 import {
@@ -457,6 +457,26 @@ export const resetStoredPresets = (stored: StoredSettings): StoredSettings => {
   }
   return from < HIDDEN_JUMPS_TAB_VERSION ? withJumpsTabHidden(next, activities) : next;
 };
+
+/**
+ * Liste d'activités d'une version d'avant mise à jour (`upgradeActivities`), avec son numéro. Rend `stored` lui-même
+ * sans liste rangée (celle du premier lancement est à jour) ou avec une liste déjà à jour.
+ */
+export const withUpgradedActivities = (stored: StoredSettings): StoredSettings =>
+  stored.activities === undefined || (stored.activitiesVersion ?? 1) >= ACTIVITIES_VERSION
+    ? stored
+    : {
+      ...stored,
+      activities: upgradeActivities(readActivities(stored.activities), stored.activitiesVersion ?? 1),
+      activitiesVersion: ACTIVITIES_VERSION,
+    };
+
+/**
+ * Réglages tels que le démarrage de cette version les laisse : liste d'activités puis pré-réglages mis à jour
+ * (`withUpgradedActivities`, `resetStoredPresets`). Sert à comparer à ceux de l'appareil les réglages d'un autre,
+ * écrits par une autre version (lot 294) ; sans effet sur des réglages déjà à jour.
+ */
+export const upgradedStoredSettings = (stored: StoredSettings): StoredSettings => resetStoredPresets(withUpgradedActivities(stored));
 
 /** Type de vélo d'une activité sans réglage : celui de son pré-réglage (Gravel, VTT), route sinon. */
 export const defaultBikeType = (activity: Activity): BikeType => presetOf(activity).bikeType ?? 'route';

@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   ACTIVITIES_VERSION, activitiesOfFamily, activityFamily, findActivity, isActivityShown, newActivityId, insertActivity,
-  readActivities, upgradeActivities, visibleActivities, visibleFamilies, withHidden, type Activity,
+  readActivities, visibleActivities, visibleFamilies, withHidden, type Activity,
 } from '../core/activities';
 import type { ActivityIconId } from '../core/activityIcons';
 import { DEFAULT_INTERVAL_PRESETS } from '../settings/activityPresets';
@@ -35,8 +35,8 @@ import {
   moduleActivity, readHiddenFamilies, resetOverrides, resetStoredPresets, resolveActivityPace, resolveBikeKg, resolveBikeType, resolveCadence,
   resolveDistanceUnit, resolveEnergyModel, resolveFoil, resolveGradeRange, resolveHeartRate, resolveHrOffset, resolveJumps, resolveLiveFields,
   resolveLoopReturnRatio, resolveMarkGuide, resolveNotificationFields, resolvePumping, resolveRecordingProfile, resolveTurns, resolveSpeedRange, resolveSpeedUnit,
-  resolveTabChoices, resolveTerrainStepM, resolveThresholdOverride, resolveWayTypes, settingsView, withSetting, withVisibility, withoutOverrides,
-  type SettingField, type SportSettingsView, type StoredSettings,
+  resolveTabChoices, resolveTerrainStepM, resolveThresholdOverride, resolveWayTypes, settingsView, withSetting, withUpgradedActivities, withVisibility,
+  withoutOverrides, type SettingField, type SportSettingsView, type StoredSettings,
 } from '../settings/activitySettings';
 
 /**
@@ -169,13 +169,10 @@ export const updateStoredSettings = (change: (stored: StoredSettings) => StoredS
  */
 export const upgradeStoredActivities = (): boolean => {
   const stored = readStoredSettings();
-  if (stored.activities === undefined || (stored.activitiesVersion ?? 1) >= ACTIVITIES_VERSION) return false;
+  const next = withUpgradedActivities(stored);
+  if (next === stored) return false;
   // Version des pré-réglages laissée telle quelle : `upgradeStoredPresets`, qui suit, a encore à effacer.
-  jsonStore.write(STORAGE_KEY, {
-    ...stored,
-    activities: upgradeActivities(readActivities(stored.activities), stored.activitiesVersion ?? 1),
-    activitiesVersion: ACTIVITIES_VERSION,
-  });
+  jsonStore.write(STORAGE_KEY, next);
   return true;
 };
 
