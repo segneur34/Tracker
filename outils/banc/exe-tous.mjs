@@ -79,9 +79,14 @@ export const SCRIPTS_EXE = [
   },
   {
     nom: 'fermeture', fichier: 'exe-fermeture.mjs', port: 9680, duree: 45,
-    quand: ['bureau/main.ts (question de fermeture)', 'src/main.tsx',
+    quand: ['bureau/main.ts (question de fermeture, page rechargée après sa chute)', 'bureau/rechargement.ts', 'src/main.tsx',
       'src/hooks/sessionLibrary/lifecycle.ts (écritures vidées)', 'src/hooks/useSessionDraft.ts', 'src/hooks/sessionDraftStore.ts',
       'src/library/sessionEdits.ts'],
+  },
+  {
+    nom: 'application', fichier: 'exe-application.mjs', port: 9690, duree: 40,
+    quand: ['bureau/applicationTelephone.ts', 'bureau/telephone.ts (installation d\'essai, file des commandes)',
+      'src/components/PhoneAppCard.tsx', 'src/platform/phoneApp.ts', 'src/components/ConnectionSettings.tsx'],
   },
 ];
 

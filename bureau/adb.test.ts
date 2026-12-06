@@ -20,7 +20,9 @@ import {
   echecDuShell,
   etatDesAppareils,
   lieuxDistants,
+  liaisonPerdue,
   lireAppareils,
+  lireInstallation,
   lireListage,
   lireModes,
   lireReponseVersion,
@@ -1073,6 +1075,133 @@ describe('corbeille du téléphone', () => {
   })
 })
 
+// ---------- installation de l'application (lot 249) ----------
+
+describe('lecture d’une installation', () => {
+  it('lit une réussite, avec ou sans retours chariot', () => {
+    expect(lireInstallation('Performing Streamed Install\nSuccess\n')).toEqual({ etat: 'installee' })
+    expect(lireInstallation('Performing Streamed Install\r\nSuccess\r\n\n')).toEqual({ etat: 'installee' })
+  })
+
+  it('range les refus du téléphone sous leur raison, le message d’Android en détail', () => {
+    const cas: [string, string][] = [
+      [
+        'Performing Streamed Install\nadb: failed to install C:\\a\\Tracker-1.0.92.apk: Failure [INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected: Update version code 140 is older than current 141]\n',
+        'versionPlusRecente',
+      ],
+      [
+        'adb: failed to install x.apk: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Package io.github.segneur.tracker signatures do not match previously installed version; ignoring!]\n',
+        'signature',
+      ],
+      ['Failure [INSTALL_PARSE_FAILED_INCONSISTENT_CERTIFICATES]\n', 'signature'],
+      ['adb: failed to install x.apk: Failure [INSTALL_FAILED_USER_RESTRICTED: Install canceled by user]\n', 'usbCoupee'],
+      ['adb: failed to install x.apk: Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]\n', 'memoirePleine'],
+      ["adb: error: failed to copy 'x.apk' to '/data/local/tmp/x.apk': remote No space left on device\n", 'memoirePleine'],
+      ['adb: failed to install x.apk: Failure [INSTALL_FAILED_ABORTED: User rejected permissions]\n', 'autre'],
+    ]
+    for (const [sortie, raison] of cas) expect(lireInstallation(sortie), sortie).toMatchObject({ etat: 'refusee', raison })
+    expect(lireInstallation(cas[0][0])).toEqual({
+      etat: 'refusee',
+      raison: 'versionPlusRecente',
+      detail: 'INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected: Update version code 140 is older than current 141',
+    })
+    expect(lireInstallation('Success\nFailure [INSTALL_FAILED_INSUFFICIENT_STORAGE]')).toMatchObject({ etat: 'refusee' })
+  })
+
+  it('refuse sans « Success », le détail étant la première ligne, borné', () => {
+    expect(lireInstallation('\n  adb: failed to install x.apk: \n')).toEqual({ etat: 'refusee', raison: 'autre', detail: 'adb: failed to install x.apk:' })
+    expect(lireInstallation('')).toEqual({ etat: 'refusee', raison: 'autre', detail: '' })
+    expect((lireInstallation(`Failure [INSTALL_FAILED_X ${'y'.repeat(500)}]`) as { detail: string }).detail).toHaveLength(300)
+  })
+
+  it('reconnaît un téléphone perdu en route', () => {
+    expect(liaisonPerdue("adb: device 'SERIE1' not found\n")).toBe(true)
+    expect(liaisonPerdue('error: device offline\n')).toBe(true)
+    expect(liaisonPerdue('adb: error: no devices/emulators found\n')).toBe(true)
+    expect(liaisonPerdue('adb: failed to install x.apk: Failure [INSTALL_FAILED_ABORTED]\n')).toBe(false)
+    expect(liaisonPerdue("adb: error: failed to copy 'x.apk' to '/data/local/tmp/x.apk': remote No space left on device\n")).toBe(false)
+    expect(liaisonPerdue('adb: error: cannot open file\n')).toBe(false)
+  })
+})
+
+describe('installation par adb', () => {
+  const APK = 'C:\\Programmes\\Tracker\\resources\\Tracker-1.0.92.apk'
+
+  it('installe sur l’appareil prêt, application libre relue juste avant, en mise à jour, sans retour en arrière, par le serveur sondé', async () => {
+    const f = faux({ ...PRET_A_ECRIRE, install: { stdout: 'Performing Streamed Install\r\nSuccess\r\n' } }, NOTRE_SERVEUR)
+    expect(await f.t.installer!(APK)).toEqual({ etat: 'installee', nom: 'Redmi Note' })
+    expect(f.appels.map((a) => a.args)).toEqual([['version'], ['devices', '-l'], ['-s', 'SERIE1', 'shell', COMMANDE_SERVICES], ['-s', 'SERIE1', 'install', '-r', APK]])
+    expect(f.appels.at(-1)!.delai).toBe(DELAIS.installation)
+    expect(DELAIS.installation).toBe(120_000)
+    expect(f.suite).toEqual(['version', 'sonde', 'devices', 'sonde', `shell:${COMMANDE_SERVICES}`, 'sonde', 'install'])
+    expect(f.appels.flatMap((a) => a.args)).not.toContain('-d')
+  })
+
+  it('n’envoie rien pendant un enregistrement (ou ceinture, compteur), ni quand l’activité est illisible', async () => {
+    // Remplacer l'application l'arrêterait : l'enregistrement serait coupé.
+    const occupe = faux({ ...ADB_OK, [`shell:${COMMANDE_SERVICES}`]: { stdout: SERVICES_ENREGISTREMENT }, install: { stdout: 'Success\n' } }, NOTRE_SERVEUR)
+    expect(await occupe.t.installer!(APK)).toEqual({ etat: 'enregistrement' })
+    expect(occupe.verbes()).not.toContain('install')
+    expect(occupe.verbes().at(-1)).toBe('shell')
+    const muet = faux({ ...ADB_OK, [`shell:${COMMANDE_SERVICES}`]: { stdout: '' }, install: { stdout: 'Success\n' } }, NOTRE_SERVEUR)
+    await expect(muet.t.installer!(APK)).rejects.toMatchObject({ code: 'UNKNOWN', message: expect.stringContaining("rien n'est installé") })
+    expect(muet.verbes()).not.toContain('install')
+    // Relue à chaque installation, même juste après une lecture « libre » (pas de délai de confiance comme l'écriture).
+    let services = SERVICES_LIBRE
+    const tour = faux({ ...ADB_OK, [`shell:${COMMANDE_SERVICES}`]: () => ({ stdout: services }), install: { stdout: 'Success\n' } }, NOTRE_SERVEUR)
+    expect(await tour.t.installer!(APK)).toEqual({ etat: 'installee', nom: 'Redmi Note' })
+    services = SERVICES_ENREGISTREMENT
+    expect(await tour.t.installer!(APK)).toEqual({ etat: 'enregistrement' })
+    expect(tour.verbes().filter((v) => v === 'install')).toHaveLength(1)
+  })
+
+  it('rend l’état sans rien envoyer quand le téléphone n’est pas prêt, l’outil absent, ou plusieurs appareils', async () => {
+    const plusieurs = 'X1 device usb:1 model:A\nX2 device usb:2 model:B'
+    for (const [ligne, etat] of [['X unauthorized usb:1', { etat: 'autorisation' }], ['X offline usb:1', { etat: 'horsLigne' }], ['', { etat: 'absent' }], [plusieurs, { etat: 'plusieurs', nombre: 2 }]] as const) {
+      const f = faux({ ...ADB_OK, devices: { stdout: `List of devices attached\n${ligne}\n` } }, NOTRE_SERVEUR)
+      expect(await f.t.installer!(APK)).toEqual(etat)
+      expect(f.verbes()).not.toContain('install')
+    }
+    const sans = dossierAdb({ env: {}, profil: PROFIL, programme: 'C:\\programme', lanceur: async () => ({ code: 0, stdout: '', stderr: '', delaiDepasse: false }), existe: () => false })
+    expect(await sans.installer!(APK)).toEqual({ etat: 'adbIntrouvable', dossier: 'C:\\profil' })
+  })
+
+  it('ne touche pas au serveur d’un autre programme, même s’il le prend juste avant l’envoi', async () => {
+    const autre = faux(ADB_OK, { etat: 'version', version: 39 })
+    expect(await autre.t.installer!(APK)).toEqual({ etat: 'occupe' })
+    expect(autre.verbes()).toEqual(['version'])
+    const pris = faux(PRET_A_ECRIRE, (numero) => (numero === 1 ? NOTRE_SERVEUR : { etat: 'etranger' }))
+    expect(await pris.t.installer!(APK)).toEqual({ etat: 'occupe' })
+    expect(pris.verbes()).toEqual(['version', 'devices'])
+    const prisAvantEnvoi = faux(PRET_A_ECRIRE, (numero) => (numero <= 2 ? NOTRE_SERVEUR : { etat: 'etranger' }))
+    expect(await prisAvantEnvoi.t.installer!(APK)).toEqual({ etat: 'occupe' })
+    expect(prisAvantEnvoi.verbes()).toEqual(['version', 'devices', 'shell'])
+  })
+
+  it('rend le refus du téléphone, un téléphone perdu en route, et lève sur un délai dépassé', async () => {
+    const refus = faux({ ...PRET_A_ECRIRE, install: { code: 1, stderr: 'adb: failed to install x.apk: Failure [INSTALL_FAILED_USER_RESTRICTED: Install canceled by user]\n' } }, NOTRE_SERVEUR)
+    expect(await refus.t.installer!(APK)).toEqual({ etat: 'refusee', raison: 'usbCoupee', detail: 'INSTALL_FAILED_USER_RESTRICTED: Install canceled by user' })
+    const ancien = faux({ ...PRET_A_ECRIRE, install: { code: 0, stdout: 'Failure [INSTALL_FAILED_VERSION_DOWNGRADE]\n' } }, NOTRE_SERVEUR)
+    expect(await ancien.t.installer!(APK)).toMatchObject({ etat: 'refusee', raison: 'versionPlusRecente' })
+    const perdu = faux({ ...PRET_A_ECRIRE, install: { code: 1, stderr: "adb: device 'SERIE1' not found\n" } }, NOTRE_SERVEUR)
+    expect(await perdu.t.installer!(APK)).toEqual({ etat: 'horsLigne' })
+    const plein = faux({ ...PRET_A_ECRIRE, install: { code: 1, stderr: "adb: error: failed to copy 'x.apk' to '/data/local/tmp/x.apk': remote No space left on device\n" } }, NOTRE_SERVEUR)
+    expect(await plein.t.installer!(APK)).toEqual({
+      etat: 'refusee',
+      raison: 'memoirePleine',
+      detail: "adb: error: failed to copy 'x.apk' to '/data/local/tmp/x.apk': remote No space left on device",
+    })
+    const autreErreur = faux({ ...PRET_A_ECRIRE, install: { code: 1, stderr: "adb: error: cannot open 'x.apk': Permission denied\n" } }, NOTRE_SERVEUR)
+    expect(await autreErreur.t.installer!(APK)).toEqual({ etat: 'refusee', raison: 'autre', detail: "adb: error: cannot open 'x.apk': Permission denied" })
+    const horsLigne = faux({ ...PRET_A_ECRIRE, install: { code: 1, stderr: 'adb: error: device offline\n' } }, NOTRE_SERVEUR)
+    expect(await horsLigne.t.installer!(APK)).toEqual({ etat: 'horsLigne' })
+    const aucun = faux({ ...PRET_A_ECRIRE, install: { code: 1, stderr: 'adb: error: no devices/emulators found\n' } }, NOTRE_SERVEUR)
+    expect(await aucun.t.installer!(APK)).toEqual({ etat: 'horsLigne' })
+    const long = faux({ ...PRET_A_ECRIRE, install: { code: -1, delaiDepasse: true } }, NOTRE_SERVEUR)
+    await expect(long.t.installer!(APK)).rejects.toThrow('délai dépassé')
+  })
+})
+
 /** Le code d'un fichier, commentaires retirés : ce qu'il peut vraiment lancer. */
 function codeSeul(fichier: string): string {
   // Ligne à ligne : un `/*` dans un texte (motif `racine/*` du listage) n'ouvre pas de commentaire.
@@ -1117,6 +1246,7 @@ describe('liste fermée des commandes et liaison respectée', () => {
     await pret.t.ecrire('tracker.json', LOCAL, 2)
     await pret.t.ecrire('fc-repos.json', LOCAL, 2).catch(() => undefined)
     await pret.t.listerCorbeille()
+    await pret.t.installer!('C:\\Programmes\\Tracker\\resources\\Tracker-1.0.92.apk')
     noter(pret)
     const retrait = faux(
       {
@@ -1138,7 +1268,7 @@ describe('liste fermée des commandes et liaison respectée', () => {
       await f.t.etat()
       noter(f)
     }
-    const permis = new Set(['version', 'start-server', 'devices', 'shell', 'pull', 'push'])
+    const permis = new Set(['version', 'start-server', 'devices', 'shell', 'pull', 'push', 'install'])
     const textesFixes = new Set([COMMANDE_LISTAGE, COMMANDE_RACINE, COMMANDE_LISTAGE_REPLI, COMMANDE_SERVICES])
     const formes = [
       /^stat -c '%f %s %Y' '[^']+'$/,
@@ -1155,6 +1285,8 @@ describe('liste fermée des commandes et liaison respectée', () => {
       if (verbe === 'shell') expect(textesFixes.has(args[3]) || formes.some((f) => f.test(args[3])), args[3]).toBe(true)
       if (verbe === 'pull') expect(args.slice(3, 4)).toEqual(['-a'])
       if (verbe === 'push') expect(args[4]).toMatch(/^\/sdcard\/Documents\/Tracker\/[^/]+(\/[^/]+)?\.tracker-new$/)
+      // L'installation : en mise à jour (« -r »), une APK seule, jamais « -d » (retour à une version plus ancienne).
+      if (verbe === 'install') expect(args.slice(3)).toEqual(['-r', expect.stringMatching(/\.apk$/)])
       expect(args.join(' ')).not.toMatch(/kill-server/)
       // Un `.tracker-tmp` du téléphone ne se nomme que pour être mis de côté (`mv`) ou relu (`stat`), jamais écrit.
       if (verbe === 'push' || /^(mv -f|rm)\b/.test(args[3] ?? '')) expect(args.join(' ')).not.toMatch(/\/sdcard\/[^ ']*\.tracker-tmp/)
@@ -1177,14 +1309,19 @@ describe('liste fermée des commandes et liaison respectée', () => {
     expect(adb).toMatch(/lancer\(adb, \['version'\], DELAIS\.court\)/)
     expect(adb).toMatch(/lancer\(o\.adb, \['start-server'\], DELAIS\.demarrage\)/)
     expect(adb).toMatch(/return lancer\(o\.adb, args, delaiMs\)/)
-    // Les seuls appels à `parLeServeur` : appareils (état, et avant une écriture), shell, lecture, envoi.
+    // Les seuls appels à `parLeServeur` : appareils (état, et avant une écriture), shell, lecture, envoi, et
+    // l'installation de l'application (lot 249).
     expect([...adb.matchAll(/parLeServeur\(o, (\[[^\]]*\]|args)/g)].map((m) => m[1])).toEqual([
       "['devices', '-l']",
       "['-s', s, 'shell', texte]",
       "['devices', '-l']",
       "['-s', s, 'pull', '-a', distant, fichierLocal]",
       "['-s', s, 'push', fichierLocal, provisoire]",
+      "['-s', s, 'install', '-r', apk]",
     ])
+    // Une seule installation, en mise à jour, jamais « -d » ni une autre variante ; rien d'autre ne l'appelle.
+    expect([...adb.matchAll(/['"`]install['"`\s]/g)]).toHaveLength(1)
+    expect(adb).not.toMatch(/['"`](-d|install-multiple|uninstall)['"`\s]/)
     // Le texte du shell ne vient que de `texteShell`, et chaque commande à écrire y est écrite une fois.
     expect([...adb.matchAll(/'shell', /g)]).toHaveLength(1)
     expect(adb).toContain('const texte = texteShell(commande, lieux)')
@@ -1195,7 +1332,7 @@ describe('liste fermée des commandes et liaison respectée', () => {
     expect([...adb.matchAll(/`mv -f /g)]).toHaveLength(1)
     expect([...adb.matchAll(/`mv \$\{/g)]).toHaveLength(1)
     expect(adb).not.toMatch(/`mkdir\b/)
-    expect(adb).not.toMatch(/['"`](cp|touch|chmod|chown|dd|tee|install|uninstall|reboot|root|remount|sideload|tcpip|forward|reverse)['"`\s]/)
+    expect(adb).not.toMatch(/['"`](cp|touch|chmod|chown|dd|tee|uninstall|reboot|root|remount|sideload|tcpip|forward|reverse)['"`\s]/)
     // Le téléphone : aucun lancement de programme, et le seul effacement est celui du provisoire du téléphone d'essai
     // (`unlink(provisoire)`) ou d'un fichier du dossier temporaire du PC (`effacer`).
     const telephone = codeSeul('telephone.ts')

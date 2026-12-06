@@ -1,0 +1,14 @@
+/* Application du téléphone (`PhoneAppCard.tsx`), dans Réglages › Connexion du programme Windows (lot 249). Encre sur
+   fond clair, jamais de vert vif en texte (charte). */
+
+/* Partie du bloc entre le téléphone et les ceintures : un trait la sépare de ce qui la suit (comme `.wireless-card`). */
+.phone-app {
+  padding-bottom: var(--space-4);
+  margin-bottom: var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+
+/* Le chemin d'une APK enregistrée peut être long : il passe à la ligne n'importe où. */
+.phone-app__outcome {
+  overflow-wrap: anywhere;
+}

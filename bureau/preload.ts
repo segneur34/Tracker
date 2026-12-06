@@ -94,6 +94,17 @@ const sansFil = Object.freeze({
 })
 
 /**
+ * L'application du téléphone embarquée (noms gardés égaux à ceux d'`applicationTelephone.ts` par un test, lot 249) :
+ * `etat()` rend `{ version, disponible }`, `enregistrer({ titre })` ouvre la fenêtre « Enregistrer sous » de Windows et
+ * y copie l'APK (rend le chemin écrit, `null` si l'utilisateur renonce), `installer()` l'installe par le câble.
+ */
+const application = Object.freeze({
+  etat: sans('application:etat'),
+  enregistrer: avec('application:enregistrer'),
+  installer: sans('application:installer'),
+})
+
+/**
  * Avant de fermer la fenêtre, la coquille demande à la page de vider ses écritures en attente (`coquille:fermeture`,
  * lot 232) : chaque rappel inscrit par `surFermeture` est attendu, la promesse qu'il rend comprise, puis la réponse
  * part (`coquille:fermeturePrete`), même si un rappel a échoué. Sans rappel inscrit (page d'une version plus
@@ -111,6 +122,7 @@ contextBridge.exposeInMainWorld(
     memoire,
     telephone,
     sansFil,
+    application,
     /** Écrit une étape de la page dans le journal daté du programme : `{ texte }`, borné à 300 caractères. */
     noter: avec('coquille:noter'),
     /** Inscrit un rappel attendu avant la fermeture de la fenêtre ; rend la fonction de désabonnement. */

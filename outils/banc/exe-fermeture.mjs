@@ -15,6 +15,7 @@
 // montrée, transparente (`TRACKER_BANC_MONTRER=transparente`) : après un rechargement, Chromium ajoute au processus une
 // seconde fenêtre cachée, et la demande de `taskkill` partirait vers elle si celle de l'application était cachée aussi.
 // La vraie boîte de dialogue (boutons « Quitter » et « Rester ») ne se voit qu'à la main : le mode d'essai répond seul.
+// H (lot 249) : la page plantée par le protocole de débogage est rechargée trois fois, pas la quatrième.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -241,10 +242,65 @@ async function ecrituresVidees() {
   }
 }
 
+/** Une commande du protocole de débogage à la page, par une liaison à part ; `attendre` faux : sans attendre de réponse. */
+async function commandePage(methode, params = {}, attendre = true) {
+  const page = (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).find((x) => x.type === 'page');
+  if (!page) return undefined;
+  const socket = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((ok, ko) => { socket.onopen = ok; socket.onerror = () => ko(new Error('liaison de débogage refusée')); });
+  const reponse = new Promise((ok) => { socket.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id === 1) ok(d.result); }; });
+  socket.send(JSON.stringify({ id: 1, method: methode, params }));
+  const valeur = attendre ? await Promise.race([reponse, pause(5000).then(() => undefined)]) : undefined;
+  if (!attendre) await pause(200);
+  try { socket.close(); } catch { /* page tombée */ }
+  return valeur;
+}
+/** Texte de la page, par une liaison neuve ; '' si elle ne répond pas. */
+const textePage = async () => {
+  try { return String((await commandePage('Runtime.evaluate', { expression: 'document.body ? document.body.innerText : ""', returnByValue: true }))?.result?.value ?? ''); } catch { return ''; }
+};
+/** Attend `condition` (au plus `ms`), interrogée toutes les 200 ms. */
+const attendre = async (condition, ms) => { for (let t = 0; t < ms; t += 200) { if (await condition()) return true; await pause(200); } return Boolean(await condition()); };
+const compter = (p, motif) => p.journal.filter((l) => motif.test(l)).length;
+
+/**
+ * H. Plus de fenêtre blanche (lot 249) : la page plantée par le protocole de débogage (`Page.crash`) est rechargée par
+ * la coquille, trois fois ; à la quatrième chute en dix minutes, plus de rechargement (le mode d'essai ne pose pas la
+ * question « Relancer / Fermer », le journal la dit proposée) et le programme reste ouvert. F5 et Ctrl+R ne s'essaient
+ * pas ici : une touche envoyée par le protocole de débogage va droit à la page, sans passer par la coquille
+ * (`before-input-event`), et la fenêtre du mode d'essai est cachée ; ils s'essaient à la main.
+ */
+async function chutes() {
+  console.log('\n== H. Page plantée : rechargée trois fois, la quatrième non (relance proposée)');
+  const p = await lancerProgramme('non', false);
+  try {
+    check('page ouverte', await attendre(async () => (await textePage()).length > 20, 15000));
+    for (let n = 1; n <= 4; n++) {
+      const avant = compter(p, /page rechargée après sa chute/);
+      await commandePage('Page.crash', {}, false);
+      check(`chute ${n} : la coquille l'a vue`, await attendre(() => compter(p, /page arrêtée/) >= n, 10000), p.journal.slice(-3).join(' | '));
+      if (n <= 3) {
+        check(`chute ${n} : page rechargée par la coquille`, await attendre(() => compter(p, /page rechargée après sa chute/) === avant + 1, 10000), p.journal.slice(-3).join(' | '));
+        check(`chute ${n} : l'application s'affiche de nouveau`, await attendre(async () => (await textePage()).length > 20, 20000));
+      } else {
+        check('chute 4 : relance proposée, plus de rechargement', await attendre(() => compter(p, /chutes trop rapprochées : relance proposée/) === 1, 10000), p.journal.slice(-3).join(' | '));
+        await pause(2000);
+        check('chute 4 : la page n\'a pas été rechargée', compter(p, /page rechargée après sa chute/) === 3);
+        check('chute 4 : le programme reste ouvert (pas de fermeture d\'elle-même)', vivant(p.child.pid));
+      }
+    }
+  } catch (e) {
+    check(`essai interrompu : ${e.message}`, false);
+  } finally {
+    await nettoyer(p);
+  }
+}
+
 await ecrituresVidees();
 await sansBrouillon('D. Page rechargée, sans brouillon : fermeture demandée à la fenêtre', true);
 await rester('E. Page rechargée, brouillon, réponse « Rester »', true);
 await quitter('F. Page rechargée, brouillon, réponse « Quitter »', true);
+await chutes();
 
 console.log(echecs === 0 ? '\nTout passe.' : `\n${echecs} échec(s).`);
 process.exit(echecs === 0 ? 0 : 1);

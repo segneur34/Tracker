@@ -6,8 +6,8 @@
 // sont refusés et journalisés), autorisations et fermetures journalisées sur la sortie, question de fermeture
 // répondue seule (`TRACKER_BANC_QUITTER=non` pour rester sur la page). Hors de ce mode, un port de débogage fait quitter.
 // Le mode d'essai et toutes les variables ci-dessous ne sont lus qu'hors emballage ou dans un programme qui porte le
-// marqueur `trackerEssai` de son package.json (`modeEssai.ts`, posé par `outils/bureau.mjs`) : le futur installeur
-// (lot 249) livrera un programme sans marqueur, qui les ignorera toutes.
+// marqueur `trackerEssai` de son package.json (`modeEssai.ts`, posé par `outils/bureau.mjs` pour l'essai et `--exe`) :
+// l'installeur (lot 249, `--installeur`) livre un programme sans marqueur, qui les ignore toutes.
 //
 // Fenêtre cachée et demande de fermeture de Windows : après un rechargement de la page, Chromium ajoute au processus
 // une seconde fenêtre cachée sans titre, et la demande de fermeture (`taskkill` sans `/F`) part vers elle et non vers
@@ -28,10 +28,20 @@
 //   TRACKER_BANC_SANSFIL_ACTIF, _PORT, _SONDE, _FENETRE_MS, _PROFIL, _PAREFEU, _AUTORISATION : en mode d'essai
 //                          seulement, voir `sansFil.ts` ; le serveur sans fil d'essai n'écoute que sur 127.0.0.1, et
 //                          son pare-feu est factice (jamais Windows PowerShell)
+//   TRACKER_APK, TRACKER_BANC_APK_DESTINATION, TRACKER_BANC_APPLICATION_REFUS : en mode d'essai seulement, voir
+//                          `applicationTelephone.ts` ; le mode d'essai n'ouvre jamais la fenêtre « Enregistrer sous »
+//
+// L'application du téléphone embarquée (`resources\Tracker-<version>.apk`, posée par l'installeur) s'enregistre sur le
+// disque ou s'installe par le câble par les canaux `application:*` (`applicationTelephone.ts`), l'installation passant
+// dans la même file que les autres commandes au téléphone (lot 249).
+//
+// Plus de fenêtre blanche (lot 249) : une page tombée est rechargée, au plus trois fois en dix minutes
+// (`rechargement.ts`), puis l'utilisateur choisit de relancer Tracker ou de le fermer ; F5 et Ctrl+R rechargent la page
+// après avoir vidé ses écritures.
 //
 // Hors du mode d'essai, le pare-feu de Windows est lu et l'autorisation demandée pour l'exécutable en cours
 // (`process.execPath`), par `pareFeu.ts`. Relancé élevé avec `--tracker-pare-feu=poser` (par cette autorisation) ou
-// `=retirer` (par le futur désinstalleur, lot 249), le programme pose ou retire les règles de son propre chemin, puis
+// `=retirer` (par le désinstalleur, `inclusNsis` d'`outils/bureau.mjs`), le programme pose ou retire les règles de son propre chemin, puis
 // quitte, avant le verrou d'instance unique et sans rien ouvrir, sur un profil jetable.
 //
 // Le journal daté (`journal.ts`) : `journal.txt` dans le profil, toujours écrit, mode d'essai ou non ; il reçoit tout ce
@@ -47,22 +57,25 @@
 // dans le profil (`sansfil/`), jamais dans la mémoire.
 
 import { BrowserWindow, Menu, app, dialog, ipcMain, net, protocol, safeStorage, screen, session, shell } from 'electron'
-import type { OpenDialogOptions, Rectangle, WebContents } from 'electron'
+import type { OpenDialogOptions, Rectangle, SaveDialogOptions, WebContents } from 'electron'
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { dossierAdb, dossierAdbConseille } from './adb'
+import type { EssaiApplication, OptionsApplication } from './applicationTelephone'
+import { cheminApk, essaiApplicationDepuisEnvironnement, gestionnairesApplication } from './applicationTelephone'
 import { creerMemoire, gestionnairesMemoire, optionsDepuisEnvironnement } from './memoire'
 import { ADRESSE_ACCUEIL, HOTE, estDeLApplication } from './origine'
 import { brancherCanaux, echec, expediteurAdmis, reussite, uneALaFois } from './pont'
 import { CSP, reponseA } from './protocole'
+import { gardeRechargements } from './rechargement'
 import { STATUT_REFUS, entetesSortants, estUnRefus } from './sortant'
 import type { DossierDistant } from './telephone'
 import type { Journal, Journaliser } from './journal'
 import { creerJournal, journaliseur, lireNote, suivreEtats } from './journal'
 import { DOSSIER_COPIES, choixCopiesDepuisEnvironnement, gestionnairesCopies, reglageCopies } from './copieSecurite'
 import { ErreurDisque } from './disque'
-import { DOSSIER_LECTURES, dossierLocal, gestionnairesTelephone, telephoneDepuisEnvironnement, viderLectures } from './telephone'
+import { DOSSIER_LECTURES, dossierLocal, enSerie, gestionnairesTelephone, telephoneDepuisEnvironnement, viderLectures } from './telephone'
 import type { PaquetDeLaCoquille } from './modeEssai'
 import { environnementDeLaCoquille, essaiPermis } from './modeEssai'
 import type { ContexteEcoute } from './pareFeu'
@@ -284,12 +297,14 @@ function gererAutorisations(): void {
 }
 
 // ---------- raccourcis ----------
-// Le menu de Windows est retiré ; on garde le plein écran (F11) et le zoom au clavier, que le menu portait.
+// Le menu de Windows est retiré ; on garde le plein écran (F11), le zoom et le rechargement (F5, Ctrl+R) au clavier,
+// que le menu portait.
 function raccourcis(fenetre: BrowserWindow): void {
   fenetre.webContents.on('before-input-event', (evenement, entree) => {
     if (entree.type !== 'keyDown') return
     const contenu = fenetre.webContents
     if (entree.key === 'F11') fenetre.setFullScreen(!fenetre.isFullScreen())
+    else if (entree.key === 'F5' || (entree.control && !entree.alt && entree.key.toLowerCase() === 'r')) rechargerLaPage(fenetre)
     else if (entree.control && (entree.key === '+' || entree.key === '=')) contenu.setZoomLevel(Math.min(contenu.getZoomLevel() + 0.5, 4))
     else if (entree.control && entree.key === '-') contenu.setZoomLevel(Math.max(contenu.getZoomLevel() - 0.5, -3))
     else if (entree.control && entree.key === '0') contenu.setZoomLevel(0)
@@ -329,11 +344,11 @@ function questionDeFermeture(fenetre: BrowserWindow): void {
   })
 }
 
-// ---------- écritures vidées avant de fermer la fenêtre ----------
+// ---------- écritures vidées avant de quitter la page ----------
 // La page diffère ses écritures (fiche d'une session, réglages, cache) de quelques centaines de millisecondes : avant
-// de fermer la fenêtre, la coquille lui demande de les vider (`coquille:fermeture`) et attend sa réponse
-// (`coquille:fermeturePrete`), jamais plus de `DELAI_VIDAGE_MS` : une page figée ne retient pas la fermeture (lot 232).
-// La question du brouillon (`questionDeFermeture`) vient ensuite, comme avant.
+// de fermer la fenêtre ou de recharger la page (F5, Ctrl+R, lot 249), la coquille lui demande de les vider
+// (`coquille:fermeture`) et attend sa réponse (`coquille:fermeturePrete`), jamais plus de `DELAI_VIDAGE_MS` : une page
+// figée ne retient pas la fermeture (lot 232). La question du brouillon (`questionDeFermeture`) vient ensuite.
 
 /** Attente la plus longue de la réponse de la page, en millisecondes. */
 const DELAI_VIDAGE_MS = 5000
@@ -343,6 +358,9 @@ let vidageFait = false
 
 /** Vrai d'une fermeture retenue jusqu'à la fin du vidage : une seconde demande pendant ce temps est sans effet. */
 let fermetureDemandee = false
+
+/** Attente de la page en cours (fermeture ou rechargement), `null` sinon. */
+let vidageCourant: Promise<void> | null = null
 
 /** Réponse attendue de la page, `null` quand rien n'est demandé. */
 let vidageAttendu: (() => void) | null = null
@@ -355,10 +373,11 @@ function pageVivante(fenetre: BrowserWindow): boolean {
 /** Demande à la page de vider ses écritures ; rend quand elle a répondu, au plus tard après `DELAI_VIDAGE_MS`. */
 function viderLesEcritures(fenetre: BrowserWindow): Promise<void> {
   journal('vidage des écritures demandé à la page')
-  return new Promise((fin) => {
+  vidageCourant = new Promise((fin) => {
     const finir = (ligne: string) => {
       clearTimeout(plafond)
       vidageAttendu = null
+      vidageCourant = null
       journal(ligne)
       fin()
     }
@@ -366,11 +385,13 @@ function viderLesEcritures(fenetre: BrowserWindow): Promise<void> {
     vidageAttendu = () => finir('écritures vidées')
     fenetre.webContents.send('coquille:fermeture')
   })
+  return vidageCourant
 }
 
 /**
- * Retient la première demande de fermeture le temps de vider les écritures de la page, puis ferme ; la réponse n'est
- * prise que de la page de cette fenêtre (`expediteurAdmis`). Une page tombée ferme sans attendre.
+ * Retient la première demande de fermeture le temps de vider les écritures de la page (ou d'attendre le vidage déjà
+ * demandé par un rechargement), puis ferme ; la réponse n'est prise que de la page de cette fenêtre
+ * (`expediteurAdmis`). Une page tombée ferme sans attendre.
  */
 function viderAvantFermeture(fenetre: BrowserWindow): void {
   fenetre.webContents.ipc.on('coquille:fermeturePrete', (evenement) => {
@@ -382,14 +403,82 @@ function viderAvantFermeture(fenetre: BrowserWindow): void {
       evenement.preventDefault()
       return
     }
-    if (!pageVivante(fenetre)) return
+    if (!vidageCourant && !pageVivante(fenetre)) return
     evenement.preventDefault()
     fermetureDemandee = true
-    void viderLesEcritures(fenetre).then(() => {
+    void (vidageCourant ?? viderLesEcritures(fenetre)).then(() => {
       fermetureDemandee = false
       vidageFait = true
       if (!fenetre.isDestroyed()) fenetre.close()
     })
+  })
+}
+
+/**
+ * Rechargement demandé au clavier (F5, Ctrl+R) : les écritures sont vidées d'abord, la question du brouillon joue
+ * ensuite (`will-prevent-unload`) ; une fermeture demandée pendant le vidage l'emporte, et rien n'est rechargé pendant
+ * une fermeture ni pendant un vidage déjà en cours. Une page tombée est rechargée sans attendre.
+ */
+function rechargerLaPage(fenetre: BrowserWindow): void {
+  if (vidageCourant || fermetureDemandee || vidageFait) return
+  journal('rechargement demandé au clavier')
+  if (!pageVivante(fenetre)) {
+    fenetre.webContents.reload()
+    return
+  }
+  void viderLesEcritures(fenetre).then(() => {
+    if (!fermetureDemandee && !fenetre.isDestroyed()) fenetre.webContents.reload()
+  })
+}
+
+// ---------- chute de la page ----------
+// Si le processus de la page tombe (mémoire épuisée, pilote graphique, plantage de Chromium), la fenêtre resterait
+// blanche : la page est rechargée sur l'accueil, au plus `RECHARGES_MAX` fois sur `FENETRE_RECHARGES_MS`
+// (`rechargement.ts`) ; au-delà, l'utilisateur choisit de relancer le programme ou de le fermer (en mode d'essai, rien
+// n'est demandé : la fenêtre reste telle quelle, le journal le dit). Rien n'est rechargé pendant une fermeture, ni
+// pendant un vidage (un rechargement au clavier suit déjà). Lot 249, repris de Gtracker.
+const TEXTES_CHUTE = {
+  question: "Tracker s'est arrêté plusieurs fois",
+  detail: 'La page a dû être rechargée trois fois en peu de temps. Relancer Tracker ? Les sessions enregistrées sont gardées.',
+  relancer: 'Relancer',
+  fermer: 'Fermer',
+}
+
+const rechargements = gardeRechargements()
+
+function relancerApresChute(fenetre: BrowserWindow): void {
+  fenetre.webContents.on('render-process-gone', (_e, details) => {
+    journal(`page arrêtée : ${details.reason}`)
+    if (details.reason === 'clean-exit' || vidageCourant || fermetureDemandee || vidageFait || fenetre.isDestroyed()) return
+    if (rechargements.autoriser(performance.now())) {
+      journal('page rechargée après sa chute')
+      fenetre.loadURL(ADRESSE_ACCUEIL).catch(() => journal('rechargement de la page impossible'))
+      return
+    }
+    journal('chutes trop rapprochées : relance proposée')
+    if (BANC) return
+    void dialog
+      .showMessageBox(fenetre, {
+        type: 'error',
+        buttons: [TEXTES_CHUTE.relancer, TEXTES_CHUTE.fermer],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+        title: 'Tracker',
+        message: TEXTES_CHUTE.question,
+        detail: TEXTES_CHUTE.detail,
+      })
+      .then(({ response }) => {
+        journal(`relance après les chutes : ${response === 0 ? 'relancer' : 'fermer'}`)
+        if (fenetre.isDestroyed()) return
+        if (response !== 0) {
+          fenetre.close()
+          return
+        }
+        retenirFenetre(fenetre)
+        app.relaunch()
+        app.exit(0)
+      })
   })
 }
 
@@ -477,14 +566,44 @@ function creerSansFil(profil: string): ServeurSansFil {
  * Le téléphone : par le Wi-Fi s'il y est relié (`dossierSansFilPuisCable`), sinon par le câble. Le câble, en mode
  * d'essai : le dossier local des variables d'essai, ou le vrai téléphone sur une racine d'essai seulement
  * (`telephoneDepuisEnvironnement`) ; sinon le débogage USB, par l'adb trouvé sur le poste, sur `Documents/Tracker`.
+ * L'installation de l'application passe par le câble seul (lot 249) : le dossier local d'essai la copie, le débogage
+ * USB l'installe hors du mode d'essai ; le mode d'essai n'installe jamais sur le vrai téléphone (`null`).
  */
-function creerTelephone(profil: string, sansFil: ServeurSansFil): DossierDistant {
+function creerTelephone(
+  profil: string,
+  sansFil: ServeurSansFil,
+  essaiApplication: EssaiApplication | null,
+): { telephone: DossierDistant; installer: OptionsApplication['installer'] } {
   const choix = telephoneDepuisEnvironnement(ENV, dossierAdbConseille(profil), journal)
   const cable = choix.canal === 'local'
-    ? dossierLocal(choix.stockage, choix)
+    ? dossierLocal(choix.stockage, { ...choix, refusInstallation: essaiApplication?.refus ?? null })
     : dossierAdb({ env: ENV, profil, programme: path.dirname(process.execPath), nomRacine: choix.nomRacine, journal })
+  const installe = cable.installer
+  const installer = installe && (choix.canal === 'local' || !BANC) ? (apk: string) => installe(apk) : null
   // Chaque changement de l'état lu par la page va au journal daté (pas à la sortie d'essai, que le banc relève).
-  return suivreEtats(dossierSansFilPuisCable(sansFil.dossierSansFil(), cable), journalSeul.noter)
+  return { telephone: suivreEtats(dossierSansFilPuisCable(sansFil.dossierSansFil(), cable), journalSeul.noter), installer }
+}
+
+/** Dossier proposé par la fenêtre « Enregistrer sous » : Téléchargements, sinon Documents. */
+function dossierTelechargements(): string {
+  try {
+    return app.getPath('downloads')
+  } catch {
+    return dossierWindows('documents')
+  }
+}
+
+/** Fenêtre « Enregistrer sous » de Windows pour l'APK, ouverte par le processus principal : la page ne voit que la réponse. */
+async function choisirDestinationApk({ titre, nom }: { titre: string; nom: string }): Promise<string | null> {
+  const options: SaveDialogOptions = {
+    title: titre,
+    defaultPath: path.join(dossierTelechargements(), nom),
+    filters: [{ name: 'APK', extensions: ['apk'] }],
+    properties: ['showOverwriteConfirmation', 'dontAddToRecent'],
+  }
+  const fenetre = fenetrePrincipale
+  const { canceled, filePath } = fenetre ? await dialog.showSaveDialog(fenetre, options) : await dialog.showSaveDialog(options)
+  return canceled || !filePath ? null : filePath
 }
 
 function brancherPont(): void {
@@ -503,16 +622,35 @@ function brancherPont(): void {
   // le profil, sinon sous Documents (celui d'essai en mode d'essai).
   const copies = reglageCopies({ profil, defaut: path.join(optionsMemoire.documents, DOSSIER_COPIES), memoire: memoireRetenue })
   const sansFil = creerSansFil(profil)
+  const essaiApplication = essaiApplicationDepuisEnvironnement(ENV, journal)
+  const { telephone, installer } = creerTelephone(profil, sansFil, essaiApplication)
+  // Une seule file pour tout ce qui parle au téléphone : listages, lectures, écritures et installation de l'application.
+  const serie = enSerie()
+  const apk = cheminApk({
+    version: VERSION,
+    emballe: app.isPackaged,
+    ressources: process.resourcesPath,
+    depot: path.join(__dirname, '..', '..'),
+    essai: essaiApplication?.apk ?? null,
+  })
   brancherCanaux(
     ipcMain,
     (evenement) => expediteurAdmis(evenement, fenetrePrincipale?.webContents ?? null),
     {
       ...gestionnairesMemoire(memoire),
-      ...gestionnairesTelephone(creerTelephone(profil, sansFil), lectures, { memoire: memoireRetenue, copies: copies.dossier }),
+      ...gestionnairesTelephone(telephone, lectures, { memoire: memoireRetenue, copies: copies.dossier, serie }),
       ...gestionnairesCopies({
         reglage: copies,
         choisirDossier: choixCopiesDepuisEnvironnement(ENV, choisirParFenetre, journal),
         ouvrirDossier,
+      }),
+      ...gestionnairesApplication({
+        version: VERSION,
+        apk,
+        choisirDestination: essaiApplication?.choisirDestination ?? choisirDestinationApk,
+        installer,
+        serie,
+        journal,
       }),
       ...gestionnairesSansFil(sansFil),
       // Une étape de la page (attente, départ, issue d'une synchronisation), au journal daté seulement.
@@ -572,7 +710,7 @@ function ouvrirFenetre(): void {
       fenetre.showInactive()
     })
   }
-  fenetre.webContents.on('render-process-gone', (_e, details) => journal(`page arrêtée : ${details.reason}`))
+  relancerApresChute(fenetre)
   fenetre.on('close', () => journal('fermeture demandée'))
   fenetre.on('closed', () => {
     journal('fenêtre fermée')

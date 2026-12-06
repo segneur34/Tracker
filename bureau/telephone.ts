@@ -87,6 +87,28 @@ export const ETATS_TELEPHONE = ['pret', 'absent', 'autorisation', 'horsLigne', '
 /** Un fichier du téléphone : chemin relatif à `Documents/Tracker`, taille en octets, date de modification à la seconde. */
 export type FichierTelephone = { chemin: string; taille: number; dateMs: number }
 
+/**
+ * Raison d'un refus d'installation par le téléphone (lot 249) : une version plus récente y est déjà, l'application
+ * installée n'a pas la même signature, l'installation par USB est coupée dans les options pour les développeurs,
+ * mémoire pleine, ou autre chose (le code d'Android est alors dans le détail).
+ */
+export type RaisonRefus = 'versionPlusRecente' | 'signature' | 'usbCoupee' | 'memoirePleine' | 'autre'
+
+/** Valeurs de `RaisonRefus`, dans l'ordre du type. */
+export const RAISONS_REFUS = ['versionPlusRecente', 'signature', 'usbCoupee', 'memoirePleine', 'autre'] as const satisfies readonly RaisonRefus[]
+
+/**
+ * Issue d'une installation de l'application par le câble : installée sur le téléphone `nom` (son modèle) ; refusée
+ * par le téléphone, `detail` portant le message d'Android ; rien d'envoyé parce que l'application du téléphone tient
+ * un service de premier plan (`enregistrement` : enregistrement, ceinture, compteur, qu'Android couperait en la
+ * remplaçant) ; ou rien d'envoyé, le téléphone n'étant pas prêt (son état, comme `EtatTelephone`).
+ */
+export type ResultatInstallation =
+  | { etat: 'installee'; nom: string }
+  | { etat: 'refusee'; raison: RaisonRefus; detail: string }
+  | { etat: 'enregistrement' }
+  | Exclude<EtatTelephone, { etat: 'pret' }>
+
 /** Le dossier `Documents/Tracker` d'un téléphone. */
 export interface DossierDistant {
   /** État du téléphone ; lève seulement sur une panne imprévue de l'outil. */
@@ -132,6 +154,12 @@ export interface DossierDistant {
   listerTout(): Promise<FichierBrut[]>
   /** Copie vers `fichierLocal` un fichier du dernier `listerTout` seulement, de la même taille. */
   lireBrut(fichier: FichierTelephone, fichierLocal: string): Promise<void>
+  /**
+   * Installe l'APK `apk` (chemin absolu sur le PC) sur le téléphone prêt, en mise à jour, jamais en retour à une
+   * version plus ancienne (lot 249). Lève seulement sur une panne imprévue. Absent d'un canal qui ne sait pas installer
+   * (le Wi-Fi) : l'application ne s'installe que par le câble.
+   */
+  installer?(apk: string): Promise<ResultatInstallation>
 }
 
 /** Un élément du dossier entier : chemin réel relatif à la racine, taille, date, et s'il est un fichier ordinaire. */
@@ -399,6 +427,9 @@ export function pasListe(): ErreurDisque {
 /** Nom du téléphone d'essai. */
 export const NOM_TELEPHONE_ESSAI = "Téléphone d'essai"
 
+/** Dossier du téléphone d'essai (sous son stockage, hors de `Documents`) où une APK « installée » est copiée. */
+export const DOSSIER_INSTALLATIONS_ESSAI = 'applications-installees'
+
 export type OptionsDossierLocal = {
   /** État imposé, à la place de celui que donne le dossier. */
   etatImpose?: EtatTelephone | null
@@ -415,6 +446,8 @@ export type OptionsDossierLocal = {
   enregistrement?: boolean
   /** Vrai : après la première écriture réussie, le listage suivant, une seule fois, est partiel. */
   panneListage?: boolean
+  /** Refus imposé à toute installation, au lieu de la copie de l'APK. */
+  refusInstallation?: RaisonRefus | null
 }
 
 /** Date d'un fichier à la seconde près, comme la donne `stat -c %Y` du téléphone. */
@@ -436,7 +469,9 @@ async function sorteDe(absolu: string): Promise<'fichier' | 'dossier' | 'autre' 
  * `stockage/Documents/Tracker`, sa corbeille `stockage/Documents/Tracker/corbeille`. Il liste comme le câble
  * (provisoires vus comme le téléphone les voit), écrit comme lui (`.tracker-new`, taille relue, renommage, jamais
  * par-dessus une fiche de dépôt) et dépose comme lui (fichier relu, dépôt ouvert, place libre, déplacement) ; il
- * n'efface jamais un fichier du téléphone. Stockage absent : téléphone absent.
+ * n'efface jamais un fichier du téléphone. Stockage absent : téléphone absent. Une installation copie l'APK sous
+ * `stockage/applications-installees/`, ou rend le refus imposé (`refusInstallation`) ; pendant un enregistrement
+ * (`enregistrement`), rien n'est copié.
  */
 export function dossierLocal(stockage: string | null, options: OptionsDossierLocal = {}): DossierDistant {
   const nomRacine = options.nomRacine ?? NOM_RACINE
@@ -667,6 +702,22 @@ export function dossierLocal(stockage: string | null, options: OptionsDossierLoc
         throw e
       }
     },
+
+    // Comme le câble : l'état d'abord, rien d'envoyé s'il n'est pas prêt ; puis le refus imposé, ou une copie de l'APK
+    // sous `stockage/applications-installees/`, hors de la mémoire du téléphone d'essai.
+    async installer(apk) {
+      const e = await etat()
+      if (e.etat !== 'pret') return e
+      if (stockage === null) return { etat: 'absent' }
+      // Comme le vrai : rien n'est envoyé pendant un enregistrement (`TRACKER_BANC_TELEPHONE_ENREGISTREMENT`).
+      if (options.enregistrement) return { etat: 'enregistrement' }
+      const refus = options.refusInstallation ?? null
+      if (refus !== null) return { etat: 'refusee', raison: refus, detail: `Refus d'essai : ${refus}` }
+      const dossier = path.join(path.resolve(stockage), DOSSIER_INSTALLATIONS_ESSAI)
+      await mkdir(dossier, { recursive: true })
+      await copyFile(apk, path.join(dossier, path.basename(apk)))
+      return { etat: 'installee', nom: e.nom }
+    },
   }
 }
 
@@ -721,6 +772,11 @@ export type OptionsGestionnaires = {
   memoire?: () => Promise<string | null>
   /** Dossier des copies de sécurité (`<Documents>Tracker-copies`) ; absent, `telephone:copieSecurite` refuse. */
   copies?: () => Promise<string>
+  /**
+   * File des commandes au téléphone, partagée avec les autres canaux qui lui parlent (l'installation de l'application,
+   * lot 249) ; absente, une file propre à ces gestionnaires.
+   */
+  serie?: FileTelephone
 }
 
 /** File qui fait passer les actions une à une, dans l'ordre des appels. */
@@ -762,7 +818,7 @@ function champs(argument: unknown): Record<string, unknown> {
  * Un chemin hors des listes fermées est refusé (`PERMISSION`) avant toute commande au téléphone.
  */
 export function gestionnairesTelephone(dossier: DossierDistant, dossierTemp: string, options: OptionsGestionnaires = {}): Record<string, Gestionnaire> {
-  const serie = enSerie()
+  const serie = options.serie ?? enSerie()
   /** Fichiers du dernier listage réussi, par chemin, suivis des écritures et retraits ; vide après un listage en échec. */
   let dernier = new Map<string, FichierTelephone>()
   /** Vrai après un listage réussi : le téléphone est connu. */

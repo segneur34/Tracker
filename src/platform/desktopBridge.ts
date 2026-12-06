@@ -265,6 +265,38 @@ export interface DesktopWirelessBridge {
   surDepart?(rappel: (avis: unknown) => void): () => void;
 }
 
+/** L'application du téléphone que le programme emporte : sa version et la présence de l'APK (lot 249). */
+export interface DesktopAppState {
+  version: string;
+  disponible: boolean;
+}
+
+/** Pourquoi le téléphone a refusé l'installation ; `autre` porte le message d'Android dans `detail`. */
+export type DesktopAppRefusal = 'versionPlusRecente' | 'signature' | 'usbCoupee' | 'memoirePleine' | 'autre';
+
+/**
+ * Issue d'une installation par le câble : installée sur le téléphone `nom` (son modèle), refusée par le téléphone
+ * (`detail` : le message d'Android), rien d'envoyé pendant un enregistrement sur le téléphone (`enregistrement`), ou
+ * rien d'envoyé, le téléphone n'étant pas prêt (son état).
+ */
+export type DesktopAppInstall =
+  | { etat: 'installee'; nom: string }
+  | { etat: 'refusee'; raison: DesktopAppRefusal; detail: string }
+  | { etat: 'enregistrement' }
+  | Exclude<DesktopPhoneState, { etat: 'pret' }>;
+
+/** L'APK de la même version que le programme, rangée dans ses ressources par l'installeur (lot 249). */
+export interface DesktopAppBridge {
+  etat(): Promise<BridgeAnswer<DesktopAppState>>;
+  /**
+   * Fenêtre « Enregistrer sous » (titre facultatif), puis copie de l'APK ; rend le chemin absolu écrit, `null` si
+   * l'utilisateur renonce ; `NOT_FOUND` si le programme n'a pas l'APK.
+   */
+  enregistrer(argument?: { titre?: string }): Promise<BridgeAnswer<string | null>>;
+  /** Installation par le câble ; `NOT_FOUND` sans APK, `UNKNOWN` pour un délai dépassé ou une panne. */
+  installer(): Promise<BridgeAnswer<DesktopAppInstall>>;
+}
+
 export interface DesktopBridge {
   version: string;
   memoire: DesktopMemoryBridge;
@@ -272,6 +304,8 @@ export interface DesktopBridge {
   telephone?: DesktopPhoneBridge;
   /** Le sans-fil du PC (lot 250-2) ; absent d'une coquille plus ancienne. */
   sansFil?: DesktopWirelessBridge;
+  /** L'application du téléphone emportée (lot 249) ; absent d'une coquille plus ancienne. */
+  application?: DesktopAppBridge;
   /**
    * Pose la tâche que la coquille attend avant de fermer sa fenêtre (écritures en attente), échec compris ; elle ferme
    * de toute façon après son propre plafond. Absent d'une coquille plus ancienne.

@@ -12,7 +12,9 @@
 //   la corbeille de la racine (`corbeille/<dossier>/`, qui tient déjà `depose.json`), le listage des sous-dossiers de
 //   cette corbeille, le listage entier de la racine pour la copie de sécurité (`listageTout`, lecture seule, lu par
 //   `pull` fichier par fichier), et `rm -f` d'un seul `nom.tracker-new` sous la racine, le provisoire d'un envoi raté,
-//   jamais un fichier de l'utilisateur. Rien n'est écrit hors de la racine.
+//   jamais un fichier de l'utilisateur. Rien n'est écrit hors de la racine ;
+// - `install -r` de l'APK de l'application (lot 249), chemin passé en argument (adb l'envoie lui-même, sans shell), en
+//   mise à jour qui garde les données, sans `-d` : le téléphone refuse une version plus ancienne que la sienne.
 // Les sorties d'`adb shell` sont lues en UTF-8 (`lanceurReel`), comme le téléphone les écrit : un nom accentué se
 // relit tel quel.
 // Le shell du téléphone recolle la commande : chaque nom y passe entre apostrophes (`citerShell`). Jamais
@@ -44,7 +46,8 @@ import { statSync } from 'node:fs'
 import { connect } from 'node:net'
 import path from 'node:path'
 import { ErreurDisque, SUFFIXE_NEUF, SUFFIXE_REMPLACEMENT, segmentAdmis } from './disque'
-import type { DossierDistant, EtatTelephone, FichierBrut, FichierTelephone, FichierVu } from './telephone'
+import type { Journaliser } from './journal'
+import type { DossierDistant, EtatTelephone, FichierBrut, FichierTelephone, FichierVu, RaisonRefus, ResultatInstallation } from './telephone'
 import {
   DEPOT_TELEPHONE,
   FICHIER_DEPOT,
@@ -119,6 +122,8 @@ export const DELAIS = Object.freeze({
    * relit toujours. Un enregistrement commencé pendant ce temps n'écrit rien dans la mémoire avant son arrêt.
    */
   activite: 3_000,
+  /** L'installation de l'application (`install -r`) : l'envoi de l'APK, puis son installation par Android. */
+  installation: 120_000,
 })
 
 /** Taille maximale de ce qu'une commande peut écrire sur sa sortie (un listage de quelques milliers de fichiers). */
@@ -487,6 +492,50 @@ function erreurAdb(texte: string): string | null {
   return /^(adb: )?error: .*$/m.exec(texte)?.[0] ?? null
 }
 
+// ---------- installation de l'application (lot 249, d'après Gtracker) ----------
+
+/** Ce que dit la sortie d'une installation : réussie, ou refusée par le téléphone, avec sa raison et le message d'Android. */
+export type LectureInstallation = { etat: 'installee' } | { etat: 'refusee'; raison: RaisonRefus; detail: string }
+
+/** Codes d'échec d'Android rangés sous leur raison ; un code qui n'y est pas donne « autre ». */
+const CODES_REFUS: readonly (readonly [RegExp, RaisonRefus])[] = [
+  [/INSTALL_FAILED_VERSION_DOWNGRADE/, 'versionPlusRecente'],
+  [/INSTALL_FAILED_UPDATE_INCOMPATIBLE|INSTALL_PARSE_FAILED_INCONSISTENT_CERTIFICATES|INSTALL_FAILED_SHARED_USER_INCOMPATIBLE/, 'signature'],
+  [/INSTALL_FAILED_USER_RESTRICTED/, 'usbCoupee'],
+  [/INSTALL_FAILED_INSUFFICIENT_STORAGE|No space left on device/i, 'memoirePleine'],
+]
+
+/** Longueur maximale du détail d'un refus. */
+const DETAIL_MAX = 300
+
+/** Le code d'échec d'Android d'une sortie d'installation (« INSTALL_FAILED_… : message »), `null` s'il n'y en a pas. */
+function codeAndroid(texte: string): string | null {
+  return /Failure \[([^\]\n]+)\]/.exec(texte)?.[1] ?? /\b(INSTALL_(?:PARSE_)?FAILED_[A-Z_]+[^\n]*)/.exec(texte)?.[1] ?? null
+}
+
+/**
+ * Issue d'une installation lue dans la sortie d'adb (sortie et erreurs mises bout à bout) : « Success » seul sur sa
+ * ligne et aucun code d'échec, installée ; sinon refusée, la raison d'après le code d'Android, le détail étant ce
+ * code et son message, ou à défaut la première ligne non vide. Un téléphone ancien rend toujours 0 : le code de sortie
+ * n'est pas lu.
+ */
+export function lireInstallation(sortie: string): LectureInstallation {
+  const texte = sortie.replace(/\r/g, '')
+  const code = codeAndroid(texte)
+  if (code === null && /^Success$/m.test(texte)) return { etat: 'installee' }
+  const detail = (code ?? texte.split('\n').find((l) => l.trim() !== '') ?? '').trim().slice(0, DETAIL_MAX)
+  const raison = CODES_REFUS.find(([motif]) => motif.test(texte))?.[1] ?? 'autre'
+  return { etat: 'refusee', raison, detail }
+}
+
+/**
+ * Vrai si la sortie dit que le téléphone a disparu ou ne répond plus en cours de commande ; une autre erreur d'adb
+ * (copie de l'APK impossible, mémoire pleine) n'en est pas une.
+ */
+export function liaisonPerdue(texte: string): boolean {
+  return /\bdevice (?:'[^'\n]*' )?(?:not found|offline)\b|no devices\/emulators found/i.test(texte)
+}
+
 // ---------- recherche de l'outil ----------
 
 /**
@@ -645,7 +694,8 @@ export type OptionsAdb = {
   horloge?: () => number
   sonde?: (cible: CibleServeur) => Promise<Sonde>
   existe?: (fichier: string) => boolean
-  journal?: (message: string) => void
+  /** Le journal : le message au journal daté, le second texte (avec ses détails) à la sortie du mode d'essai (`Journaliser`). */
+  journal?: Journaliser
 }
 
 /** Délai d'une lecture d'après la taille du fichier. */
@@ -1059,6 +1109,46 @@ export function dossierAdb(options: OptionsAdb): DossierDistant {
       const repli = await shell(o, s, { sorte: 'repliCorbeille' })
       if (!repliComplet(repli)) throw listageIncomplet(`${repli.stderr}\n${repli.stdout}`)
       return lireCorbeille(repli.stdout).sort()
+    },
+
+    // L'appareil prêt à l'instant reçoit l'APK, le chemin passant en argument (adb l'envoie lui-même, sans shell) ;
+    // « -r » remplace l'application en gardant ses données, et l'absence de « -d » laisse le téléphone refuser une
+    // version plus ancienne que la sienne. Plusieurs appareils : refusé par l'état, rien n'est envoyé. Remplacer
+    // l'application l'arrête : comme une écriture, rien n'est envoyé tant qu'elle tient un service de premier plan
+    // (enregistrement, ceinture, compteur), relu juste avant ; une activité illisible refuse aussi.
+    async installer(apk): Promise<ResultatInstallation> {
+      const e = await etat()
+      const o = outil
+      const s = serie
+      if (e.etat !== 'pret') return e
+      if (o === null || s === null) return { etat: 'absent' }
+      // Par le seul passage vers le shell (`lireActivite`) : un serveur pris à cet instant se rend en état, comme à
+      // l'envoi ; un téléphone perdu lève, avec sa phrase, comme pour une écriture.
+      let activite: ActiviteApplication
+      try {
+        activite = await lireActivite(o, s)
+      } catch (err) {
+        if (err instanceof ErreurDisque && err.message === pasPret('occupe').message) return { etat: 'occupe' }
+        throw err
+      }
+      if (activite.etat === 'occupee') {
+        journal(`téléphone occupé (${activite.services.join(', ')}) : rien n'est installé`)
+        return { etat: 'enregistrement' }
+      }
+      if (activite.etat === 'illisible') throw new ErreurDisque('UNKNOWN', "On ne sait pas si le téléphone enregistre une session : rien n'est installé.")
+      const sortie = await parLeServeur(o, ['-s', s, 'install', '-r', apk], DELAIS.installation)
+      if (sortie === null) return { etat: 'occupe' }
+      if (sortie.delaiDepasse) throw new ErreurDisque('UNKNOWN', "L'installation ne s'est pas terminée à temps (délai dépassé).")
+      const texte = `${sortie.stdout}\n${sortie.stderr}`
+      const lu = lireInstallation(texte)
+      if (lu.etat === 'installee') {
+        journal('application installée', `application installée sur ${e.nom}`)
+        return { etat: 'installee', nom: e.nom }
+      }
+      // Téléphone perdu en route : seulement si rien d'autre n'explique l'échec (ni code d'Android, ni raison connue).
+      if (lu.raison === 'autre' && codeAndroid(texte.replace(/\r/g, '')) === null && liaisonPerdue(texte)) return { etat: 'horsLigne' }
+      journal(`installation refusée : ${lu.raison}`, `installation refusée : ${lu.detail}`)
+      return lu
     },
   }
 }

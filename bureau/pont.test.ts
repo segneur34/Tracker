@@ -8,7 +8,8 @@ import { ORIGINE } from './origine'
 import type { EvenementPont, Gestionnaire } from './pont'
 import { brancherCanaux, enReponse, expediteurAdmis, reussite, uneALaFois } from './pont'
 import { ErreurDisque } from './disque'
-import { CANAUX_TELEPHONE, dossierLocal, gestionnairesTelephone } from './telephone'
+import { CANAUX_TELEPHONE, dossierLocal, enSerie, gestionnairesTelephone } from './telephone'
+import { CANAUX_APPLICATION, gestionnairesApplication } from './applicationTelephone'
 import { CANAUX_COPIES, TITRE_CHOIX_COPIES, gestionnairesCopies, reglageCopies } from './copieSecurite'
 import { AVIS_ARRIVEE, AVIS_DEPART, CANAUX_SANS_FIL, ServeurSansFil, gestionnairesSansFil } from './sansFil'
 
@@ -174,6 +175,21 @@ describe('preload', () => {
     // Le vrai pare-feu n'est donné au serveur que sans réglages d'essai (qui portent alors le pare-feu factice).
     expect(main).toMatch(/const pareFeuWindows = essai\s*\?\s*\{\}\s*:/)
     expect(main.indexOf('...pareFeuWindows,')).toBeLessThan(main.indexOf('...reglagesEssai,'))
+  })
+
+  it('nomme les canaux de l’application du téléphone comme ses gestionnaires, servis par main.ts dans la file du téléphone (lot 249)', () => {
+    const servis = Object.keys(gestionnairesApplication({ version: '1', apk: 'x.apk', choisirDestination: async () => null, installer: null, serie: enSerie() }))
+    expect(servis).toEqual(CANAUX_APPLICATION.map((nom) => `application:${nom}`))
+    const source = readFileSync(path.join(__dirname, 'preload.ts'), 'utf8')
+    expect([...source.matchAll(/'application:([A-Za-z]+)'/g)].map((m) => m[1])).toEqual([...CANAUX_APPLICATION])
+    for (const nom of CANAUX_APPLICATION) expect(source).toMatch(new RegExp(`\\b${nom}: (sans|avec)\\('application:${nom}'\\)`))
+    expect(source).toMatch(/^\s+application,$/m)
+    const main = readFileSync(path.join(__dirname, 'main.ts'), 'utf8')
+    expect(main).toContain('...gestionnairesApplication({')
+    // Une seule file pour le téléphone : celle des canaux `telephone:*` est passée à l'application.
+    expect(main).toMatch(/gestionnairesTelephone\(telephone, lectures, \{[^}]*\bserie \}\)/)
+    // Le mode d'essai n'installe jamais sur le vrai téléphone : seulement le dossier local d'essai.
+    expect(main).toContain("(choix.canal === 'local' || !BANC)")
   })
 })
 
