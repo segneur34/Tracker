@@ -28,6 +28,7 @@ dist-ssr
 
 # Programme Windows : dossier fabriqué et profil d'essai (bureau/dist et bureau/node_modules sont déjà couverts)
 bureau/sortie/
+livraison/
 
 # Copies de travail des lots menés en parallèle (/chaine)
 .claude/worktrees/

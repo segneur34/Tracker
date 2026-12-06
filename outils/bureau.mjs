@@ -4,7 +4,8 @@
 //   node outils/bureau.mjs --exe     compile, puis fabrique le programme d'essai, celui du banc, jamais diffusé :
 //                                    bureau/sortie/Tracker-win32-x64/
 //   node outils/bureau.mjs --installeur   compile, emballe avec l'APK de la même version, puis fabrique l'installeur :
-//                                    bureau/sortie/Tracker-Setup-<version>.exe (lot 249)
+//                                    bureau/sortie/Tracker-Setup-<version>.exe (lot 249), recopié avec l'APK dans
+//                                    livraison/, le seul dossier où l'utilisateur prend les deux (demande du 06/12)
 //
 // Options :
 //   --sans-vite      ne refait pas `dist/` (déjà construit)
@@ -46,7 +47,7 @@
 // du projet ; l'outil d'emballage veut trois nombres sans zéro en tête.
 
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { basename, join, resolve, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -55,6 +56,8 @@ const RACINE = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const BUREAU = join(RACINE, 'bureau')
 const COMPILE = join(BUREAU, 'dist')
 const SORTIE = join(BUREAU, 'sortie')
+/** Dossier de livraison : l'installeur et l'APK de la même version, seuls, côte à côte (hors dépôt). */
+const LIVRAISON = join(RACINE, 'livraison')
 /** Atelier de l'installeur : coquille compilée, dossier emballé et fichiers d'electron-builder. */
 const ATELIER_INSTALLEUR = join(SORTIE, 'installeur')
 const DIST = join(RACINE, 'dist')
@@ -667,7 +670,22 @@ async function construireInstalleur({ vite, avecApk, essai = false }) {
   rmSync(range, { force: true })
   renameSync(fabrique, range)
   console.log(`· installeur : ${range} (${poids(range)}, ${Math.round((Date.now() - debut) / 1000)} s)`)
+  if (!essai && apk) livrer([range, apk])
   return range
+}
+
+/**
+ * Range l'installeur et l'APK de la même version dans `livraison/`, seuls : les fichiers d'une autre version
+ * (`Tracker-…apk`, `Tracker-Setup-…exe`) en sont retirés, le reste du dossier n'est pas touché.
+ */
+function livrer(fichiers) {
+  mkdirSync(LIVRAISON, { recursive: true })
+  const gardes = new Set(fichiers.map((f) => basename(f)))
+  for (const nom of readdirSync(LIVRAISON)) {
+    if (/^Tracker-.*\.(apk|exe)$/i.test(nom) && !gardes.has(nom)) rmSync(join(LIVRAISON, nom), { force: true })
+  }
+  for (const f of fichiers) copyFileSync(f, join(LIVRAISON, basename(f)))
+  console.log(`· livraison : ${LIVRAISON} (${[...gardes].join(', ')})`)
 }
 
 function essayer(argv) {
