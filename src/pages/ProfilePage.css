@@ -19,6 +19,11 @@
   outline-offset: 2px;
 }
 
+/* Cadres du Profil (lot 291) : même trait fin, à la couleur du sport préféré (`--profile-frame`, posée sur la page). */
+.profile .ui-card-col {
+  border-color: var(--profile-frame, var(--line));
+}
+
 /* Les chiffres de la période dans une seule bande blanche, cases séparées d'un trait : quatre de front,
    deux sur deux au téléphone ; rien ne dépasse de la page. */
 .profile-figures {
@@ -27,7 +32,7 @@
   grid-template-rows: repeat(3, auto);
   border-radius: var(--radius-l);
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 1px solid var(--profile-frame, var(--line));
   overflow: hidden;
 }
 

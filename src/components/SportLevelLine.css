@@ -7,7 +7,7 @@
   flex-direction: column;
   border-radius: var(--radius-l);
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 1px solid var(--profile-frame, var(--line));
 }
 
 .profile-level__row {

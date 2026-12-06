@@ -171,6 +171,11 @@ function ProfilePage() {
   // Photo par défaut : le sport préféré de toutes les sessions, qui ne change pas avec la période.
   const overallFavoriteId = useMemo(() => preferredActivity(choice, all, activityOrder), [choice, all, activityOrder]);
   const overallFavorite = overallFavoriteId ? activityById.get(overallFavoriteId) ?? null : null;
+  // Trait des cadres (lot 291) : la couleur du sport préféré montré dans la case, éclaircie la nuit (`shown`) ; gris sans sport.
+  const frameStyle = useMemo(
+    () => (favorite ? ({ '--profile-frame': shown(favorite.color) } as CSSProperties) : undefined),
+    [favorite, shown],
+  );
   const openLibrary = (a: Activity) => navigate(libraryPath(activityFamily(a), a.id));
 
   /** Toucher une part l'éclaire ; « Autres » ouvre aussi le détail et y déplie ses activités. */
@@ -199,7 +204,7 @@ function ProfilePage() {
   });
 
   return (
-    <div className="ui-page ui-page--backdrop profile">
+    <div className="ui-page ui-page--backdrop profile" style={frameStyle}>
       <PageBackdrop variant={backdrop} />
       <WelcomeBanner name={name}
         before={(
