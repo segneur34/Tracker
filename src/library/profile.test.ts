@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Activity } from '../core/activities';
-import { activityShares, favoriteActivity, favoriteFamily, favoriteSpot, rootSessionTimeS } from './profile';
+import { activityShares, favoriteActivity, favoriteFamily, favoriteSpot, preferredActivity, preferredFamily, rootSessionTimeS } from './profile';
 import { statSessionOf } from './stats';
 import { sessionRecord, statSession, surfStatSession } from '../test/record.fixture';
 
@@ -67,6 +67,32 @@ describe('favoriteFamily', () => {
 
   it('sans session, aucune', () => {
     expect(favoriteFamily([], ['course'])).toBeNull();
+  });
+});
+
+describe('preferredActivity et preferredFamily', () => {
+  const sessions = [
+    session(at(2026, 3, 1), { endMs: at(2026, 3, 1) + 3 * 3_600_000 }),
+    session(at(2026, 3, 2), { activityId: 'voile', family: 'voile' }),
+  ];
+  const order = ['course', 'voile', 'velo'];
+  const familyOf = (id: string) => (id === 'velo' ? 'velo' : id === 'voile' ? 'voile' : 'course') as 'velo' | 'voile' | 'course';
+
+  it('automatique : le calcul d’aujourd’hui', () => {
+    expect(preferredActivity(null, sessions, order)).toBe(favoriteActivity(sessions, order));
+    expect(preferredFamily(null, sessions, order, familyOf)).toBe(favoriteFamily(sessions, order));
+  });
+
+  it('activité choisie : elle, même sans session', () => {
+    expect(preferredActivity('velo', sessions, order)).toBe('velo');
+    expect(preferredFamily('velo', sessions, order, familyOf)).toBe('velo');
+    expect(preferredActivity('voile', [], order)).toBe('voile');
+  });
+
+  it('activité inconnue ou cachée : retour à l’automatique', () => {
+    expect(preferredActivity('surf', sessions, order)).toBe('course');
+    expect(preferredFamily('surf', sessions, order, familyOf)).toBe('course');
+    expect(preferredActivity('surf', [], order)).toBeNull();
   });
 });
 

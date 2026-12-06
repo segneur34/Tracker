@@ -72,8 +72,14 @@ describe('sanitizeRunnerProfile (fichier de réglages repris, lot 143)', () => {
     expect(p).toEqual({
       name: 'Léa', avatar: null, weightKg: 62, heightCm: null, birthYear: null, sex: 'f',
       hrMax: 188, hrMaxSource: { kind: 'test', atMs: 5 }, hrRest: null, hrRestSource: null,
-      hrThresholds: null, hrZones: [100, 120, 140, 160, 180], economyMlKgKm: 200, rootWeeklyGoalMin: null,
+      hrThresholds: null, hrZones: [100, 120, 140, 160, 180], economyMlKgKm: 200, rootWeeklyGoalMin: null, favoriteActivityId: null,
     });
+  });
+
+  it('relit le sport préféré choisi : une chaîne non vide, sinon automatique', () => {
+    expect(sanitizeRunnerProfile({ favoriteActivityId: 'velo' }, GOAL).favoriteActivityId).toBe('velo');
+    expect(sanitizeRunnerProfile({ favoriteActivityId: '' }, GOAL).favoriteActivityId).toBeNull();
+    expect(sanitizeRunnerProfile({ favoriteActivityId: 3 }, GOAL).favoriteActivityId).toBeNull();
   });
 
   it('rend un profil vide pour ce qui n’est pas un objet', () => {

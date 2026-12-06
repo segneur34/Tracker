@@ -18,6 +18,7 @@ import {
 import { useFavoriteBackdrop } from '../hooks/useFavoriteBackdrop';
 import { useOpenSections } from '../hooks/useOpenSections';
 import { useTutorials } from '../hooks/useTutorials';
+import ActivitySelect from '../components/ActivitySelect';
 import { Link, useLocation } from 'react-router-dom';
 import { SETTINGS_PAIRING_BLOCK, SETTINGS_TRASH_BLOCK, settingsBlockFromSearch } from '../core/parentPage';
 import { useTileCache } from '../hooks/useTileCache';
@@ -38,7 +39,7 @@ import { DEFAULT_GEAR_LABELS, MAX_GEAR_LABEL_LENGTH, sanitizeGearLabels } from '
 import {
   HR_OFFSET_RANGE, TREATMENT_UNITS, defaultAutoPauseOf, defaultBikeKg, defaultEnergyModelOf, defaultLiveFieldsFor, defaultMarkGuideOf, defaultNotificationFieldsFor, defaultTabsOf, isActivityOverridden, isValidAutoPause, nextBoundPair, nextSpeedRange, defaultSpeedRangeOf, defaultFoil, defaultGradeRange, defaultHrOffsetOf, defaultTerrainStepOf, planningFamily, rangeFollowsPace, tabsAfterJumpsChange, thresholdFollowsPace, type SportSettingsView,
 } from '../settings/activitySettings';
-import { useAllSportSettings } from '../hooks/useSportSettings';
+import { useAllSportSettings, useVisibility } from '../hooks/useSportSettings';
 import { sameJson } from '../hooks/createStore';
 import type { GearGroup } from '../library/notes';
 import GearGroupsEditor from '../components/GearGroupsEditor';
@@ -777,7 +778,10 @@ function SettingsPage() {
     activities, view, setFor, resetActivity, addActivity, updateActivity, removeActivity, longPressMs, setLongPressMs,
     stopHoldMs, setStopHoldMs, beepSound, setBeepSound, hiddenFamilies, setActivityHidden, setFamilyHidden,
   } = useAllSportSettings();
-  const { profile, setName, setNumber, setSex, setThresholds, age } = useRunnerProfile();
+  const { profile, setName, setNumber, setSex, setThresholds, setFavoriteActivity, age } = useRunnerProfile();
+  /** Activités visibles : celles que propose « Sport préféré » ; une activité cachée ou supprimée vaut « Automatique ». */
+  const { activities: shownActivities } = useVisibility();
+  const favoriteChoice = shownActivities.some((a) => a.id === profile.favoriteActivityId) ? profile.favoriteActivityId : null;
   const shown = useThemedShade();
   const { open, toggle, set: setBlocks, closeAll: closeBlocks } = useOpenSections<SettingsBlock>('settings', SETTINGS_BLOCK_DEFAULTS);
   /**
@@ -995,6 +999,15 @@ function SettingsPage() {
                 onChange={(e) => setName(e.target.value)} className="ui-field ui-field--s set-wide-input" />
             </label>
             <HelpText helpKey="pratiquant:nom">En titre de la page Profil et au pied des images partagées.</HelpText>
+            <div className="ui-field-row">
+              <span className="ui-field-row__label">Sport préféré<HelpToggle helpKey="pratiquant:sport-prefere" label="Sport préféré" /></span>
+              <ActivitySelect activities={shownActivities} value={favoriteChoice} label="Sport préféré" placeholder="Automatique"
+                reset={{ label: 'Automatique', onChoose: () => setFavoriteActivity(null) }}
+                onChange={(a) => setFavoriteActivity(a.id)} />
+            </div>
+            <HelpText helpKey="pratiquant:sport-prefere">
+              Automatique : l'activité où vous passez le plus de temps. Sinon l'activité choisie fait votre sport préféré sur le Profil, dans la photo par défaut et dans le fond des pages.
+            </HelpText>
             <h4 className="settings-part__subtitle">Corps et cœur</h4>
             <NumberField label="Poids" unit="kg" step={0.5} min={20} max={300} value={profile.weightKg} onCommit={profileField('weightKg')} placeholder="ex. 72"
               helpKey="pratiquant:poids" help="Pour l'énergie, et la puissance à vélo." />

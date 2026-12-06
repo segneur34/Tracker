@@ -88,5 +88,8 @@ export const useRunnerProfile = () => {
     [update]
   );
 
-  return { profile: value, setName, setAvatar, setNumber, retainHr, setSex, setThresholds, age: runnerAge(value) };
+  /** Sport préféré choisi, `null` pour « Automatique ». */
+  const setFavoriteActivity = useCallback((favoriteActivityId: string | null) => update({ favoriteActivityId }), [update]);
+
+  return { profile: value, setName, setAvatar, setFavoriteActivity, setNumber, retainHr, setSex, setThresholds, age: runnerAge(value) };
 };

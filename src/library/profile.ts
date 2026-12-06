@@ -48,6 +48,27 @@ export const favoriteFamily = (sessions: readonly StatSession[], activityOrder: 
   return id === null ? null : sessions.find((s) => s.activityId === id)?.family ?? null;
 };
 
+/**
+ * Sport préféré avec le choix de Réglages : l'activité choisie si elle est encore parmi les activités visibles
+ * (`activityOrder`), même sans session ; sinon (`null` : « Automatique », activité supprimée ou cachée) le calcul
+ * de `favoriteActivity`.
+ */
+export const preferredActivity = (
+  choice: string | null, sessions: readonly StatSession[], activityOrder: readonly string[],
+): string | null => (choice !== null && activityOrder.includes(choice) ? choice : favoriteActivity(sessions, activityOrder));
+
+/**
+ * Famille du sport préféré avec le choix de Réglages, qui choisit le fond des pages ; `familyOf` donne la famille d'une
+ * activité visible (celle d'un choix sans session). `null` sans sport préféré.
+ */
+export const preferredFamily = (
+  choice: string | null, sessions: readonly StatSession[], activityOrder: readonly string[],
+  familyOf: (activityId: string) => SportFamily | null,
+): SportFamily | null => {
+  if (choice !== null && activityOrder.includes(choice)) return familyOf(choice);
+  return favoriteFamily(sessions, activityOrder);
+};
+
 /** Spot préféré de la période : le nom du lieu de départ, ses sessions, et la famille qui y a la dernière session. */
 export interface FavoriteSpot {
   name: string;

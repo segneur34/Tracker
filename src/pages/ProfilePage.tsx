@@ -29,7 +29,7 @@ import { useNow } from '../hooks/useNow';
 import { effectiveDistanceUnit, useVisibility } from '../hooks/useSportSettings';
 import { useVisibleStatSessions } from '../hooks/useVisibleStatSessions';
 import { CHART_PERIODS, type ChartRange } from '../library/activityChart';
-import { activityShares, favoriteActivity, favoriteSpot } from '../library/profile';
+import { activityShares, favoriteSpot, preferredActivity } from '../library/profile';
 import { inBounds, isStatsPeriod, statsPeriodBounds, statsTotals } from '../library/stats';
 import { OTHERS_COLOR } from '../components/chartStyle';
 import './ProfilePage.css';
@@ -163,12 +163,13 @@ function ProfilePage() {
       others: rest.map(ofShare),
     };
   }, [inPeriod, activityOrder, activityById, shown]);
-  const favoriteId = useMemo(() => favoriteActivity(inPeriod, activityOrder), [inPeriod, activityOrder]);
+  const choice = profile.favoriteActivityId;
+  const favoriteId = useMemo(() => preferredActivity(choice, inPeriod, activityOrder), [choice, inPeriod, activityOrder]);
   const favorite = favoriteId ? activityById.get(favoriteId) ?? null : null;
   // Spot préféré de la période (lot 251) : médaillon au croisement des quatre cases ; aucun sans lieu.
   const spot = useMemo(() => favoriteSpot(inPeriod), [inPeriod]);
   // Photo par défaut : le sport préféré de toutes les sessions, qui ne change pas avec la période.
-  const overallFavoriteId = useMemo(() => favoriteActivity(all, activityOrder), [all, activityOrder]);
+  const overallFavoriteId = useMemo(() => preferredActivity(choice, all, activityOrder), [choice, all, activityOrder]);
   const overallFavorite = overallFavoriteId ? activityById.get(overallFavoriteId) ?? null : null;
   const openLibrary = (a: Activity) => navigate(libraryPath(activityFamily(a), a.id));
 

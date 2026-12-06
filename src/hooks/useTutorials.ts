@@ -1,12 +1,14 @@
 import { useCallback, useMemo } from 'react';
+import { activityFamily } from '../core/activities';
 import { libraryPath } from '../core/parentPage';
 import { SPORT_FAMILIES, type SportFamily } from '../core/sportProfiles';
-import { favoriteFamily } from '../library/profile';
+import { preferredFamily } from '../library/profile';
 import type { Lesson } from '../tutorials/lessons';
 import {
   EMPTY_TUTORIAL_STATE, dayKey, dismissToday, markOpened, markRead, readTutorialState, setCardOff, shownLessons, type TutorialState,
 } from '../tutorials/tutorials';
 import { readStoredRecord, useStoredRecord } from './useStoredRecord';
+import { useRunnerProfile } from './useRunnerProfile';
 import { useVisibility } from './useSportSettings';
 import { useVisibleStatSessions } from './useVisibleStatSessions';
 
@@ -44,10 +46,15 @@ export function useTutorials() {
 export function useLessonPath(lesson: Lesson | null): string | null {
   const { all } = useVisibleStatSessions();
   const { activities, families } = useVisibility();
+  const choice = useRunnerProfile().profile.favoriteActivityId;
   return useMemo(() => {
     if (!lesson) return null;
     if (lesson.target !== 'bibliotheque') return lesson.target;
-    const family = favoriteFamily(all, activities.map((a) => a.id)) ?? families[0] ?? 'course';
+    const familyOf = (id: string) => {
+      const a = activities.find((x) => x.id === id);
+      return a ? activityFamily(a) : null;
+    };
+    const family = preferredFamily(choice, all, activities.map((a) => a.id), familyOf) ?? families[0] ?? 'course';
     return libraryPath(family);
-  }, [lesson, all, activities, families]);
+  }, [lesson, all, activities, families, choice]);
 }

@@ -62,6 +62,8 @@ export interface RunnerProfile {
   economyMlKgKm: number | null;
   /** Racine du Profil (`library/rootGrowth.ts`) : objectif par semaine, en minutes ; `null` : `ROOT_GOAL.defaultMin`. */
   rootWeeklyGoalMin: number | null;
+  /** Sport préféré choisi dans Réglages (identifiant d'activité) ; `null` : « Automatique », le plus de temps (`library/profile.ts`). */
+  favoriteActivityId: string | null;
 }
 
 export const EMPTY_RUNNER_PROFILE: RunnerProfile = {
@@ -79,10 +81,11 @@ export const EMPTY_RUNNER_PROFILE: RunnerProfile = {
   hrZones: null,
   economyMlKgKm: null,
   rootWeeklyGoalMin: null,
+  favoriteActivityId: null,
 };
 
 /** Plages plausibles de chaque champ numérique. */
-export type RunnerNumberField = Exclude<keyof RunnerProfile, 'name' | 'avatar' | 'sex' | 'hrZones' | 'hrThresholds' | 'hrMaxSource' | 'hrRestSource'>;
+export type RunnerNumberField = Exclude<keyof RunnerProfile, 'name' | 'avatar' | 'sex' | 'hrZones' | 'hrThresholds' | 'hrMaxSource' | 'hrRestSource' | 'favoriteActivityId'>;
 
 /** Longueur maximale du nom ou pseudo. */
 export const RUNNER_NAME_MAX = 40;
@@ -192,6 +195,7 @@ export const sanitizeRunnerProfile = (raw: unknown, rootGoal: { min: number; max
     hrZones: isValidZoneBounds(zones) ? zones : null,
     economyMlKgKm: bounded('economyMlKgKm'),
     rootWeeklyGoalMin: inRange(p.rootWeeklyGoalMin, rootGoal.min, rootGoal.max) ? p.rootWeeklyGoalMin : null,
+    favoriteActivityId: typeof p.favoriteActivityId === 'string' && p.favoriteActivityId !== '' && p.favoriteActivityId.length <= 80 ? p.favoriteActivityId : null,
   };
 };
 
