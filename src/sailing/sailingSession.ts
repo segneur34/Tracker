@@ -28,12 +28,7 @@ import {
   type WindStats,
   type WindStatsData,
 } from './sailingAnalytics';
-import {
-  resolveSailingThresholds,
-  sessionManeuverThresholds,
-  suggestSpeedRangeMs,
-  type SailingThresholds,
-} from './sailingConfig';
+import { sessionManeuverThresholds, suggestSpeedRangeMs } from './sailingConfig';
 import { buildSailingSessionStats, computeSailingTops, sailingActivityMask, sailingFlights, sailingRatioMask } from './sailingStats';
 import type { SessionStats } from './types';
 import { buildWindTimeline, polarExcludedPoints, prepareWindPolar, speedPolar, type PolarBin, type PolarManeuver, type WindEstimate, type WindPolarStage } from './wind';
@@ -56,14 +51,13 @@ import { buildWindTimeline, polarExcludedPoints, prepareWindPolar, speedPolar, t
  *    `sailingPolarGraph`, la polaire, qui ne dépend que du vent retenu : le
  *    seuil qui bouge ne la refait pas.
  *
- * `analyzeSailingSession` enchaîne les trois, après avoir résolu les seuils
- * (`resolveSailingThresholds`). La lecture de la fiche (seuil de l'activité
- * qu'elle porte, `library/`) reste au hook, qui passe un seuil déjà résolu.
- *
  * Depuis le lot 235, le calcul en arrière-plan les enchaîne par
  * `runSailingAnalysis` (`library/analysisStore.ts`), chaque étape gardée à
- * part ; il rend à la page `sailingAnalysisResult`, qu'elle relit par
- * `sailingAnalysisShown`.
+ * part, au seuil déjà résolu (`resolveSailingThresholds`) ; la lecture de la
+ * fiche (seuil de l'activité qu'elle porte, `library/`) reste au hook. Il rend
+ * à la page `sailingAnalysisResult`, qu'elle relit par `sailingAnalysisShown`.
+ * Les tests enchaînent les mêmes étapes, seuils résolus compris, par
+ * `analyzeSailingSession` (`test/sailing.fixture.ts`, lot 253).
  */
 
 /** Ce dont dépend la préparation d'une trace : son calcul et son allure. */
@@ -117,6 +111,7 @@ export const prepareSailingTrack = (track: TrackPoint[], input: SailingTrackInpu
   const { minEntrySpeedKn, polarMinSpeedKn } = maneuverThresholds;
   /** Plancher d'arrêt du support : un cap lu plus lentement n'est que du bruit. */
   const stillSpeedKn = profile.stillThreshold;
+  const detection = trackData.length > 0 ? prepareManeuverDetection(trackData, { minEntrySpeedKn, stillSpeedKn }) : null;
   return {
     track,
     cumulative,
@@ -125,11 +120,12 @@ export const prepareSailingTrack = (track: TrackPoint[], input: SailingTrackInpu
     referenceSpeedKn,
     trackData,
     tops: computeSailingTops(track, cumulative),
-    ratioMask: sailingRatioMask(track, sport),
+    ratioMask: sailingRatioMask(track, profile),
     suggestedSpeedRangeMs: suggestSpeedRangeMs(sport, referenceSpeedKn, track, cumulative),
     maneuverThresholds,
-    detection: trackData.length > 0 ? prepareManeuverDetection(trackData, { minEntrySpeedKn, stillSpeedKn }) : null,
-    polarStage: trackData.length > 0 ? prepareWindPolar(trackData, polarMinSpeedKn, minEntrySpeedKn) : null,
+    detection,
+    // Les virages qui orientent le vent, aux réglages de la détection (lot 253) : vus des deux côtés ou d'aucun.
+    polarStage: detection ? prepareWindPolar(trackData, polarMinSpeedKn, detection.settings) : null,
   };
 };
 
@@ -156,10 +152,10 @@ export interface SailingThresholdAnalysis {
 export const analyzeSailingAtThreshold = (prepared: PreparedSailingTrack, computeThresholdKn: number): SailingThresholdAnalysis => {
   const { track, cumulative, sport, profile, tops, ratioMask, trackData, detection, polarStage, maneuverThresholds } = prepared;
   const flightThresholdKn = hasActiveThreshold(profile) ? computeThresholdKn : undefined;
-  const activityMask = sailingActivityMask(track, sport, computeThresholdKn);
+  const activityMask = sailingActivityMask(track, profile, computeThresholdKn);
   const stats = buildSailingSessionStats(track, { sport, activeThresholdKn: computeThresholdKn, cumulative, tops, activityMask, ratioMask });
   const minFlightS = profile.pump?.minFlightS ?? null;
-  const flights = minFlightS === null ? [] : sailingFlights(track, cumulative, sport, activityMask, minFlightS);
+  const flights = minFlightS === null ? [] : sailingFlights(track, cumulative, profile, activityMask, minFlightS);
   const windEstimate =
     detection && polarStage
       ? estimateWind(trackData, {
@@ -234,12 +230,13 @@ export const analyzeSailingWind = (
   }
 
   // Variations du vent, mesurées aux manœuvres : la source retenue, la plus juste pour les angles.
-  const windStats = calculateWindStats(trackData, maneuverStats, currentWindValue);
+  const windStats = calculateWindStats(maneuverStats, currentWindValue);
   // Vent de référence de la VMG : le vent local interpolé entre manœuvres quand il existe, le vent global sinon.
   const windAt =
     currentWindValue === null ? null : windStats ? (timeMs: number) => windStats.windAt(timeMs) ?? currentWindValue : currentWindValue;
   // Les manœuvres, tous types confondus, sont écartées des chiffres et de la courbe de la VMG.
   const maneuvers = vmgManeuverSpans(maneuverStats?.locations ?? []);
+  const vmgOptions = { minSpeedKn: computeThresholdKn, maneuvers };
 
   return {
     autoWind: windEstimate?.direction ?? null,
@@ -248,8 +245,8 @@ export const analyzeSailingWind = (
     maneuverStats,
     maneuverSummary: summarizeManeuvers(maneuverStats),
     windStats,
-    vmgStats: calculateVmgStats(trackData, windAt, computeThresholdKn, undefined, undefined, maneuvers),
-    vmgSeries: vmgSeries(trackData, windAt, computeThresholdKn, maneuvers),
+    vmgStats: calculateVmgStats(trackData, windAt, vmgOptions),
+    vmgSeries: vmgSeries(trackData, windAt, vmgOptions),
   };
 };
 
@@ -269,47 +266,6 @@ export const sailingPolarGraph = (
     ? speedPolar(prepared.trackData, currentWindValue, prepared.maneuverThresholds.polarMinSpeedKn, polarExcludedPoints(prepared.trackData, maneuvers, currentWindValue))
     : [];
 
-/** Réglages d'une analyse de session à voile, seuils déjà lus (fiche, appareil) par l'appelant. */
-export interface SailingSessionSettings extends SailingTrackInput {
-  /** Seuil de l'activité (porté par la fiche, sinon réglé sur l'appareil), en nœuds ; `null` : la suggestion. */
-  activityThresholdKn: number | null;
-  /** Seuil propre de la session, en nœuds ; `null` : celui de l'activité. */
-  sessionThresholdKn: number | null;
-  /** Vent saisi, en degrés ; `null` : vent estimé. */
-  windDeg: number | null;
-  /**
-   * Seuil des calculs, en nœuds, quand il diffère du seuil effectif : celui du
-   * champ, différé dans le hook (HISTORIQUE, point 220). Par défaut, `thresholds.activeKn`.
-   */
-  computeThresholdKn?: number;
-}
-
-export type SailingSessionAnalysis = PreparedSailingTrack &
-  SailingThresholdAnalysis &
-  SailingWindAnalysis & {
-    polarGraphData: PolarBin[];
-    /** Seuils de la session (`resolveSailingThresholds`) : session, puis activité, puis suggestion ; fixe en bateau. */
-    thresholds: SailingThresholds;
-  };
-
-/** Seuils d'une session de voile, à partir de ses réglages et de son allure. */
-export const sailingSessionThresholds = (settings: SailingSessionSettings): SailingThresholds =>
-  resolveSailingThresholds(
-    settings.profile ?? getSportProfile(settings.sport),
-    settings.activityThresholdKn,
-    settings.sessionThresholdKn,
-    msToKnots(settings.referenceSpeedMs)
-  );
-
-/** Analyse complète d'une session à voile : les trois étapes et la polaire enchaînées, au seuil résolu. */
-export const analyzeSailingSession = (track: TrackPoint[], settings: SailingSessionSettings): SailingSessionAnalysis => {
-  const thresholds = sailingSessionThresholds(settings);
-  const prepared = prepareSailingTrack(track, settings);
-  const atThreshold = analyzeSailingAtThreshold(prepared, settings.computeThresholdKn ?? thresholds.activeKn);
-  const wind = analyzeSailingWind(prepared, atThreshold, settings.windDeg);
-  return { ...prepared, ...atThreshold, ...wind, polarGraphData: sailingPolarGraph(prepared, wind.currentWindValue, wind.maneuverStats?.locations), thresholds };
-};
-
 /** Les étapes d'une analyse de session à voile, dans l'ordre où elles s'enchaînent. */
 export interface SailingAnalysisStages {
   prepared: PreparedSailingTrack;
@@ -320,8 +276,8 @@ export interface SailingAnalysisStages {
 }
 
 /**
- * Analyse d'une session à voile, étapes enchaînées comme `analyzeSailingSession`
- * et le hook avant le lot 235 : mêmes fonctions, mêmes arguments, au seuil des
+ * Analyse d'une session à voile, étapes enchaînées comme le hook avant le
+ * lot 235 : mêmes fonctions, mêmes arguments, au seuil des
  * calculs déjà résolu (règle 4 : la mise à l'échelle du seuil reste à
  * l'appelant). Une étape donnée dans `reuse` est reprise telle quelle : c'est à
  * l'appelant de ne la donner que si ses entrées n'ont pas changé, avec les

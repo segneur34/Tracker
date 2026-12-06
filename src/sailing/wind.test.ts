@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PointData } from './pointData';
 import { sessionManeuverThresholds } from './sailingConfig';
-import { buildWindTimeline, circularStats, polarExcludedPoints, describeWindCandidate, estimateWindFromPolar, estimateWindPolar, interpolateDirection, observeTurns, pointerWindDeg, polarSampling, polarWindCandidates, prepareWindPolar, speedPolar, scoreWindCandidate, turnsDirectionOf, windDegFromText } from './wind';
+import { buildWindTimeline, circularStats, polarExcludedPoints, interpolateDirection, observeTurns, pointerWindDeg, polarSampling, prepareWindPolar, speedPolar, scoreWindCandidate, turnsDirectionOf, windDegFromText, type PolarManeuver } from './wind';
 import { angleDiff, circularMean } from '../core/angles';
 
 describe('buildWindTimeline', () => {
@@ -158,23 +158,23 @@ const realisticPolar = (windDir: number): { bearing: number; speed: number }[] =
   return samples.map((s) => ({ ...s, bearing: ((s.bearing % 360) + 360) % 360 }));
 };
 
-describe('estimateWindFromPolar', () => {
+describe('meilleur candidat de la polaire', () => {
   it('centre le vent au milieu de l\'angle mort', () => {
-    const estimate = estimateWindFromPolar(buildPoints(realisticPolar(0)));
+    const estimate = prepareWindPolar(buildPoints(realisticPolar(0))).candidates[0];
     expect(Math.abs(angleDiff(estimate.direction, 0))).toBeLessThanOrEqual(3);
     expect(estimate.clarity).toBeGreaterThan(0.95);
     expect(estimate.symmetry).toBeGreaterThan(0.95);
   });
 
   it('distingue l\'angle mort de son jumeau au vent arrière', () => {
-    const estimate = estimateWindFromPolar(buildPoints(realisticPolar(90)));
+    const estimate = prepareWindPolar(buildPoints(realisticPolar(90))).candidates[0];
     expect(Math.abs(angleDiff(estimate.direction, 90))).toBeLessThanOrEqual(3);
     expect(estimate.contrast).toBeGreaterThan(0.15);
   });
 
   it('retrouve le vent quelle que soit sa direction', () => {
     for (const wind of [0, 38, 135, 200, 270, 350]) {
-      const estimate = estimateWindFromPolar(buildPoints(realisticPolar(wind)));
+      const estimate = prepareWindPolar(buildPoints(realisticPolar(wind))).candidates[0];
       expect(Math.abs(angleDiff(estimate.direction, wind))).toBeLessThanOrEqual(3);
     }
   });
@@ -183,27 +183,27 @@ describe('estimateWindFromPolar', () => {
     // Autant de vitesse dans le cône qu'au près.
     const samples: { bearing: number; speed: number }[] = [];
     for (let b = 0; b < 360; b += 2) samples.push({ bearing: b, speed: 12 });
-    const estimate = estimateWindFromPolar(buildPoints(samples));
+    const estimate = prepareWindPolar(buildPoints(samples)).candidates[0];
     expect(estimate.clarity).toBeLessThan(0.3);
   });
 });
 
-describe('describeWindCandidate', () => {
+describe('descripteur d\'une direction imposée', () => {
   it('décrit la direction imposée, et non le meilleur score', () => {
-    const points = buildPoints(realisticPolar(90));
-    const described = describeWindCandidate(points, 90);
+    const stage = prepareWindPolar(buildPoints(realisticPolar(90)));
+    const described = stage.describe(90);
 
     expect(described.direction).toBe(90);
-    expect(described).toEqual(estimateWindFromPolar(points));
+    expect(described).toEqual(stage.candidates[0]);
   });
 
   it('sépare le vent de son jumeau au vent arrière', () => {
     // C'est tout l'intérêt de pouvoir décrire une direction imposée : le
     // jumeau est testé comme candidat sans être un maximum du score polaire,
     // et sa confiance propre est bien plus basse que celle du vrai vent.
-    const points = buildPoints(realisticPolar(90));
+    const stage = prepareWindPolar(buildPoints(realisticPolar(90)));
     const confianceDe = (direction: number) => {
-      const c = describeWindCandidate(points, direction);
+      const c = stage.describe(direction);
       return c.symmetry * c.coverage * c.clarity;
     };
 
@@ -211,32 +211,48 @@ describe('describeWindCandidate', () => {
   });
 
   it('normalise la direction reçue', () => {
-    const points = buildPoints(realisticPolar(0));
-    expect(describeWindCandidate(points, -90).direction).toBe(270);
-    expect(describeWindCandidate(points, 450).direction).toBe(90);
+    const stage = prepareWindPolar(buildPoints(realisticPolar(0)));
+    expect(stage.describe(-90).direction).toBe(270);
+    expect(stage.describe(450).direction).toBe(90);
   });
 });
 
 describe('prepareWindPolar', () => {
-  it("rend les candidats, les descripteurs, l'estimation polaire et le soutien des fonctions qu'il remplace", () => {
+  it('rend des candidats triés et séparés, des descripteurs, une estimation polaire orientée sur le meilleur et le soutien', () => {
     // Polaires nettes (orientées par la polaire) et couverture symétrique
     // (orientée par les virages, contraste faible), trace vide comprise.
+    // Les fonctions que l'étage remplaçait (lot 58) ont été retirées au lot 253 ;
+    // ses chiffres sont gardés par `sailingAnalysisFrozen.test.ts`.
     const symmetric: { bearing: number; speed: number }[] = [];
     for (let b = 0; b < 360; b += 2) symmetric.push({ bearing: b, speed: 12 });
     for (const points of [buildPoints(realisticPolar(0)), buildPoints(realisticPolar(137)), buildPoints(symmetric), []]) {
       for (const minSpeedKn of [2, 5]) {
-        // La vitesse d'entrée des virages fait partie de l'étage (Q53) : par défaut, celle de la détection des manœuvres.
+        // Les réglages des virages font partie de l'étage (Q53) : par défaut, ceux de la détection des manœuvres.
         for (const minEntrySpeedKn of [undefined, 2, 4]) {
-          const stage = prepareWindPolar(points, minSpeedKn, minEntrySpeedKn);
+          const stage = prepareWindPolar(points, minSpeedKn, { minEntrySpeedKn });
           expect(stage.points).toBe(points);
           expect(stage.minSpeedKn).toBe(minSpeedKn);
-          expect(stage.minEntrySpeedKn).toBe(minEntrySpeedKn ?? 4);
-          expect(stage.candidates).toEqual(polarWindCandidates(points, minSpeedKn, 3));
-          expect(stage.candidates[0]).toEqual(estimateWindFromPolar(points, minSpeedKn));
-          for (const direction of [0, 90, 211, -90, 450]) {
-            expect(stage.describe(direction)).toEqual(describeWindCandidate(points, direction, minSpeedKn));
+          expect(stage.turnSettings).toEqual({ minEntrySpeedKn: minEntrySpeedKn ?? 4, windowMs: 12_000, maxStepMs: 30_000, minCoherence: 0.5, minTurnDeg: 60 });
+          // Trois candidats au plus, par score décroissant, écartés d'au moins 45°.
+          const { candidates } = stage;
+          expect(candidates.length).toBeGreaterThan(0);
+          expect(candidates.length).toBeLessThanOrEqual(3);
+          for (let k = 1; k < candidates.length; k++) {
+            expect(candidates[k].best.score).toBeLessThanOrEqual(candidates[k - 1].best.score);
           }
-          expect(stage.polar).toEqual(estimateWindPolar(points, { minSpeedKn, minEntrySpeedKn }));
+          for (let a = 0; a < candidates.length; a++) {
+            for (let b = a + 1; b < candidates.length; b++) {
+              expect(Math.abs(angleDiff(candidates[a].direction, candidates[b].direction))).toBeGreaterThanOrEqual(45);
+            }
+          }
+          // Le descripteur d'un candidat est le candidat lui-même.
+          const [c0] = candidates;
+          expect(stage.describe(c0.direction)).toEqual(c0);
+          // L'estimation polaire est le meilleur candidat ou son jumeau au vent
+          // arrière ; orientée par la polaire seule, le meilleur candidat.
+          expect([c0.direction, (c0.direction + 180) % 360]).toContain(stage.polar.direction);
+          if (stage.polar.orientedBy === 'polaire') expect(stage.polar.direction).toBe(c0.direction);
+          expect(stage.turns).toEqual(observeTurns(points, { minEntrySpeedKn }));
           expect(stage.sampling).toBe(polarSampling(points));
         }
       }
@@ -282,7 +298,7 @@ describe('observeTurns', () => {
     };
     expect(observeTurns(buildPoints(turnAt(4.5)))).toHaveLength(1);
     expect(observeTurns(buildPoints(turnAt(4)))).toHaveLength(0);
-    expect(observeTurns(buildPoints(turnAt(4)), 3.9)).toHaveLength(1);
+    expect(observeTurns(buildPoints(turnAt(4)), { minEntrySpeedKn: 3.9 })).toHaveLength(1);
   });
 });
 
@@ -314,7 +330,7 @@ describe('turnsDirectionOf et WindPolarStage.turnsDirection (lot 149, C1-2)', ()
     const turns = observeTurns(tacking());
     expect(turnsDirectionOf([])).toBeNull();
     expect(turnsDirectionOf(turns.map((t) => ({ ...t, slow: false })))).toBeNull();
-    const stage = prepareWindPolar(tacking(), 5, 4);
+    const stage = prepareWindPolar(tacking(), 5, { minEntrySpeedKn: 4 });
     expect(stage.turns).toEqual(turns);
     expect(stage.turnsDirection).toBe(0);
   });
@@ -419,8 +435,8 @@ describe('observeTurns et reprise de pause', () => {
   };
 
   it('lit un demi-tour compressé dans un seul pas, mais jamais à travers une reprise de pause', () => {
-    expect(observeTurns(buildTurn(false), 5).length).toBe(1);
-    expect(observeTurns(buildTurn(true), 5).length).toBe(0);
+    expect(observeTurns(buildTurn(false), { minEntrySpeedKn: 5 }).length).toBe(1);
+    expect(observeTurns(buildTurn(true), { minEntrySpeedKn: 5 }).length).toBe(0);
   });
 });
 
@@ -435,7 +451,7 @@ describe('polarExcludedPoints', () => {
       return { lat: 43, lon: 3, timeMs: t * 1000, smoothedSpeed: t > before && t <= before + faceS ? 15 : 10, bearing } as PointData;
     });
   };
-  const rotation = (hz: number, faceS: number, before = 10) => ({
+  const rotation = (hz: number, faceS: number, before = 10): PolarManeuver => ({
     type: 'tack',
     entryIndex: Math.round((before - 1) * hz),
     rotationEndIndex: Math.round((before + faceS + 1) * hz),

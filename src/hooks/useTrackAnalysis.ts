@@ -35,14 +35,27 @@ export interface AnalysisView<T> {
 }
 
 /**
+ * La trace à analyser : celle affichée, sauf si la page attend un autre fichier (`expectedFile`, la session demandée
+ * par l'adresse) ; ses entrées (le brouillon de la session demandée) ne valent pas pour la trace d'une autre, encore
+ * affichée le temps de lire la nouvelle (lot 253, d'après Gtracker).
+ */
+export const analysisTarget = (source: AnalysisSource | null, expectedFile: string | null): AnalysisSource | null =>
+  source !== null && (expectedFile === null || source.from.fileName === expectedFile) ? source : null;
+
+/**
  * Ce que la page montre, d'après la dernière analyse reçue et la trace affichée. Une analyse d'un autre fichier n'est
- * jamais montrée ; une analyse du même fichier l'est, en attente si sa trace (relue pour une autre allure ou un autre
- * support) ou ses entrées ne sont plus celles demandées, ou si la lecture de la trace n'est pas à jour (`settled`).
+ * jamais montrée, ni une trace autre que celle du fichier attendu (`expectedFile`, `null` : n'importe lequel) ; une
+ * analyse du même fichier l'est, en attente si sa trace (relue pour une autre allure ou un autre support) ou ses
+ * entrées ne sont plus celles demandées, ou si la lecture de la trace n'est pas à jour (`settled`). Le fichier attendu
+ * dont l'ouverture a échoué (`expectedFailed` : absent de la mémoire, illisible) n'est plus en lecture : rien n'est
+ * montré, ni la trace d'une autre session.
  */
 export const analysisView = <T>(
-  pair: AnalysisPair<T> | null, source: AnalysisSource | null, inputs: string, settled = true
+  pair: AnalysisPair<T> | null, source: AnalysisSource | null, inputs: string, settled = true, expectedFile: string | null = null,
+  expectedFailed = false
 ): AnalysisView<T> => {
   if (source === null) return { pair: null, reading: false, pending: false };
+  if (analysisTarget(source, expectedFile) === null) return { pair: null, reading: !expectedFailed, pending: true };
   const shown = pair !== null && sameFile(pair.source.from, source.from) ? pair : null;
   return {
     pair: shown,
@@ -98,13 +111,17 @@ export const createTrackAnalysisRequests = <T>(): TrackAnalysisRequests<T> => {
 
 /**
  * Analyse de la trace affichée par `useGpxSession` (`gpx.analysis`) : `compute` la demande au calcul pour une trace ;
- * `inputs` met en texte tout ce dont elle dépend hors de la trace, un autre texte la redemande. Une erreur du calcul
- * remonte au rendu, comme quand l'analyse se faisait sur le fil de l'affichage.
+ * `inputs` met en texte tout ce dont elle dépend hors de la trace, un autre texte la redemande. `expectedFile` : fichier
+ * de la session demandée, dont les entrées viennent ; la trace d'un autre n'est ni analysée ni montrée ; `expectedFailed` :
+ * son ouverture a échoué, plus rien n'est en lecture. Une erreur du calcul remonte au rendu, comme quand l'analyse se
+ * faisait sur le fil de l'affichage.
  */
 export const useTrackAnalysis = <T>(
-  gpx: GpxAnalysisInput, inputs: string, compute: (source: AnalysisSource) => Promise<T>
+  gpx: GpxAnalysisInput, inputs: string, compute: (source: AnalysisSource) => Promise<T>, expectedFile: string | null = null,
+  expectedFailed = false
 ): AnalysisView<T> => {
-  const { key, source, settled } = gpx;
+  const { key, settled } = gpx;
+  const source = analysisTarget(gpx.source, expectedFile);
   const [requests] = useState(() => createTrackAnalysisRequests<T>());
   const [pair, setPair] = useState<AnalysisPair<T> | null>(null);
   const [failure, setFailure] = useState<{ error: unknown } | null>(null);
@@ -138,5 +155,5 @@ export const useTrackAnalysis = <T>(
   }, [requests, key]);
 
   if (failure) throw failure.error;
-  return analysisView(pair, source, inputs, settled);
+  return analysisView(pair, gpx.source, inputs, settled, expectedFile, expectedFailed);
 };

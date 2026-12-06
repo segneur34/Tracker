@@ -16,6 +16,13 @@ describe('isSportType', () => {
   });
 });
 
+describe('unité des seuils de la voile (lot 253)', () => {
+  it('`sailing/` lit les seuils en nœuds (règle 5) : tout calcul de voile les donne en nœuds, plancher d\'arrêt compris', () => {
+    expect(SAILING_SPORTS.length).toBeGreaterThan(0);
+    for (const sport of SAILING_SPORTS) expect(SPORT_PROFILES[sport].thresholdUnit, sport).toBe('kn');
+  });
+});
+
 describe('hrEnergy', () => {
   it("n'est donné qu'en voile et en surf", () => {
     for (const sport of Object.keys(SPORT_PROFILES) as SportType[]) {

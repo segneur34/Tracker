@@ -169,6 +169,8 @@ function SailingModule() {
     referenceSpeedMs: edits.referenceSpeedMs,
     record: draftRecord,
     sessionSpeedRange: edits.speedRange,
+    requestedFile,
+    requestedFailed: sessionError !== null,
   });
 
   // Affichage dans l'unité de l'activité ; les analyses voile restent en nœuds (règle 5).

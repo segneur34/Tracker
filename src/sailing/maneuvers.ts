@@ -19,10 +19,8 @@ import {
   WIND_CONFIDENCE_MIN,
   WIND_ESTIMATION_MIN_SPEED_KN,
   WIND_UNCHECKED_CONFIDENCE_FACTOR,
-  getDefaultThresholdKn,
-  getStillSpeedKn,
 } from './sailingConfig';
-import { CANDIDATE_MIN_SEPARATION, buildWindTimeline, extendTurn, isTurningStep, prepareWindPolar, scanTurnWindow, slowestPoint, strideEnd, type PolarWindEstimate, type WindEstimate, type WindOrientationSource, type WindPolarStage } from './wind';
+import { CANDIDATE_MIN_SEPARATION, TURN_OBSERVATION_KEYS, buildWindTimeline, extendTurn, isTurningStep, prepareWindPolar, scanTurnWindow, slowestPoint, strideEnd, type PolarWindEstimate, type WindEstimate, type WindOrientationSource, type WindPolarStage } from './wind';
 
 export interface ManeuverOptions {
   /**
@@ -322,6 +320,8 @@ const POLAR_MIN_WEIGHT = 0.3;
 const MANEUVERS_FOR_FULL_WEIGHT = 4;
 /** Poids des manœuvres face à la polaire dans la fusion finale. */
 const MANEUVER_WEIGHT = 2;
+/** Coefficient appliqué à la confiance des manœuvres avant de la comparer à celle de la polaire, pour la confiance annoncée de l'estimation. */
+const MANEUVER_CONFIDENCE_DISCOUNT = 0.9;
 
 /**
  * Vrai pour une manœuvre dont on connaît le sens : virement ou empannage. Un
@@ -389,7 +389,7 @@ export interface WindEstimationOptions {
    * toute façon. C'est le seuil d'activité effectif du module, surcharge
    * comprise, pour qu'il n'y ait qu'une notion de réussite dans l'application.
    */
-  successThresholdKn?: number;
+  successThresholdKn: number;
   /**
    * Vitesse minimale d'entrée d'un virage, en nœuds, accordée à l'allure de la
    * session. Sans elle, aucun virage d'une session lente n'est observé, et
@@ -401,8 +401,8 @@ export interface WindEstimationOptions {
    * en dessous ne sont pas lues (`ManeuverOptions.flightThresholdKn`).
    */
   flightThresholdKn?: number;
-  /** Plancher d'arrêt, en nœuds (`ManeuverOptions.stillSpeedKn`). */
-  stillSpeedKn?: number;
+  /** Plancher d'arrêt, en nœuds (`stillThreshold` du profil, `ManeuverOptions.stillSpeedKn`). */
+  stillSpeedKn: number;
   /**
    * Détection préparée une fois sur `points` (`prepareManeuverDetection`), à
    * classer par candidat et par passe ; absente, l'estimation la prépare
@@ -414,24 +414,36 @@ export interface WindEstimationOptions {
    * Étage polaire préparé une fois sur `points` (`prepareWindPolar`), commun
    * à tous les seuils d'activité ; absent, l'estimation le prépare elle-même.
    * Il doit porter sur la même trace, avec la même vitesse plancher de la
-   * polaire (`minSpeedKn`) et la même vitesse d'entrée des virages
-   * (`minEntrySpeedKn`, Q53), sans quoi il est refusé.
+   * polaire (`minSpeedKn`) et les mêmes réglages des virages que la détection
+   * (`minEntrySpeedKn`, Q53 ; `TurnObservationSettings`, lot 253), sans quoi
+   * il est refusé.
    */
   polarStage?: WindPolarStage;
 }
 
+/** Réglages de la détection, tirés de ceux de l'estimation du vent. */
+const detectionOptionsOf = (options: WindEstimationOptions): ManeuverDetectionOptions => ({
+  minEntrySpeedKn: options.minEntrySpeedKn,
+  stillSpeedKn: options.stillSpeedKn,
+});
+
 /**
  * Étage polaire de l'estimation : celui que les options apportent, vérifié
- * (même trace, même vitesse plancher, même vitesse d'entrée), sinon préparé ici.
+ * (même trace, même vitesse plancher, mêmes réglages des virages que la
+ * détection), sinon préparé ici, aux réglages de la détection.
  */
 const polarStageFor = (points: PointData[], options: WindEstimationOptions): WindPolarStage => {
   const minSpeedKn = options.minSpeedKn ?? WIND_ESTIMATION_MIN_SPEED_KN;
-  const minEntrySpeedKn = options.minEntrySpeedKn ?? MANEUVER_MIN_ENTRY_SPEED_KN;
+  const turnSettings = resolveDetectionSettings(detectionOptionsOf(options));
   const given = options.polarStage;
-  if (!given) return prepareWindPolar(points, minSpeedKn, minEntrySpeedKn);
+  if (!given) return prepareWindPolar(points, minSpeedKn, turnSettings);
   if (given.points !== points) throw new Error(`L'étage polaire préparé ne porte pas sur cette trace.`);
   if (given.minSpeedKn !== minSpeedKn) throw new Error(`L'étage polaire préparé n'a pas la vitesse plancher de cette estimation.`);
-  if (given.minEntrySpeedKn !== minEntrySpeedKn) throw new Error(`L'étage polaire préparé n'a pas la vitesse d'entrée de virage de cette estimation.`);
+  for (const key of TURN_OBSERVATION_KEYS) {
+    if (given.turnSettings[key] !== turnSettings[key]) {
+      throw new Error(`L'étage polaire préparé n'a pas le réglage des virages ${key} de cette estimation.`);
+    }
+  }
   return given;
 };
 
@@ -440,10 +452,7 @@ const polarStageFor = (points: PointData[], options: WindEstimationOptions): Win
  * trace, mêmes réglages de détection), sinon préparée ici.
  */
 const detectionFor = (points: PointData[], options: WindEstimationOptions): ManeuverDetection => {
-  const detectionOptions: ManeuverDetectionOptions = {
-    minEntrySpeedKn: options.minEntrySpeedKn,
-    stillSpeedKn: options.stillSpeedKn,
-  };
+  const detectionOptions = detectionOptionsOf(options);
   const given = options.detection;
   if (!given) return prepareManeuverDetection(points, detectionOptions);
   if (given.points !== points) throw new Error('La détection préparée ne porte pas sur cette trace.');
@@ -494,7 +503,7 @@ export interface CandidateSelection {
 export const selectWindCandidate = (
   points: PointData[],
   polar: WindEstimate,
-  options: WindEstimationOptions = {}
+  options: WindEstimationOptions
 ): CandidateSelection => {
   const fallback: CandidateSelection = {
     direction: polar.direction,
@@ -578,7 +587,7 @@ export const selectWindCandidate = (
  */
 export const estimateWind = (
   points: PointData[],
-  options: WindEstimationOptions = {}
+  options: WindEstimationOptions
 ): WindEstimate => {
   // L'étage polaire et la détection sont préparés une fois, pour les candidats et les deux passes.
   const polarStage = polarStageFor(points, options);
@@ -624,7 +633,7 @@ export const estimateWind = (
   // confiance annoncée se rabat sur le soutien de la trace (`polarSampling`),
   // jusqu'à demander le vent à l'utilisateur. Les poids ci-dessus n'en
   // tiennent pas compte : la direction reste la même, seule la confiance baisse.
-  const confidence = Math.max(polarConfidence, maneuverConfidence * 0.9) * polarStage.sampling;
+  const confidence = Math.max(polarConfidence, maneuverConfidence * MANEUVER_CONFIDENCE_DISCOUNT) * polarStage.sampling;
 
   return {
     direction: roundBearingDeg(direction),
@@ -963,17 +972,6 @@ const medianStableSegment = (window: HeadingWindow): StableSegment | null =>
     ? { heading: normalizeDeg(window.heading), meanSpeed: window.meanSpeed }
     : null;
 
-/** Virage détecté et classé, tel que la mesure le reçoit. */
-export interface DetectedTurn {
-  /** Point où la détection s'est déclenchée, quelques secondes avant le virage. */
-  triggerIndex: number;
-  /** Dernier point où le cap tournait encore franchement dans le sens du virage. */
-  endIndex: number;
-  /** Sens du virage : 1 à droite, −1 à gauche. */
-  turnSign: number;
-  type: 'tack' | 'jibe';
-}
-
 /**
  * Mesures de la vitesse d'une manœuvre, depuis son point d'entrée : définies
  * comme les champs de même nom de `ManeuverLocation`.
@@ -1079,30 +1077,6 @@ const crossingMs = (points: PointData[], k: number, fromDeg: number, toDeg: numb
   const toMid = (points[k].timeMs + points[k + 1].timeMs) / 2;
   const ratio = toDeg === fromDeg ? 0 : (edge - fromDeg) / (toDeg - fromDeg);
   return fromMid + Math.min(1, Math.max(0, ratio)) * (toMid - fromMid);
-};
-
-/**
- * Mesure une manœuvre que la détection a trouvée et classée.
- *
- * La détection se déclenche plusieurs secondes avant le virage et l'arrête au
- * premier pas de cap hésitant : ses bornes suffisent à classer, pas à mesurer.
- * Prises telles quelles, elles faisaient commencer la manœuvre en pleine
- * approche (5 s trop tôt en médiane sur une trace bruitée) et la finissaient
- * au point le plus lent, parfois au milieu du virage. La rotation est donc
- * rebornée sur le cap lui-même : elle commence quand le cap quitte celui
- * d'approche et s'achève quand il atteint celui de sortie, deux caps lus en
- * médiane, que le bruit ne déplace pas.
- *
- * Tout le reste en découle : la vitesse d'approche, lue avant la rotation et
- * non à son premier point, où le rider a souvent déjà ralenti ; le point le
- * plus lent, cherché sur toute la rotation et au-delà ; la relance, la
- * distance et le gain au vent.
- */
-export const measureManeuver = (points: PointData[], turn: DetectedTurn, windDeg: number): ManeuverMeasure => {
-  const { triggerIndex, endIndex, turnSign, type } = turn;
-  const rotation = measureRotation(points, triggerIndex, endIndex, turnSign, turnHeadings(points, triggerIndex, endIndex));
-  const { rotationStartMs: _startMs, rotationEndMs: _endMs, lostFlightMs: _lost, ...measure } = rotation;
-  return { ...measure, gainM: windwardGainM(points, rotation, type, windDeg) };
 };
 
 /** Mesures d'une manœuvre qui ne dépendent pas du vent : tout sauf le gain au vent. */
@@ -1287,7 +1261,22 @@ export const windwardGainM = (points: PointData[], rotation: RotationMeasure, ty
 /**
  * Mesure de la rotation d'un virage détecté, du cap d'approche au cap de
  * sortie (`headings`, lus sur `triggerIndex` et `endIndex`), sans le vent ni
- * le type : ce que `measureManeuver` fait, le gain au vent mis à part.
+ * le type : tout ce qu'on mesure d'une manœuvre, le gain au vent mis à part
+ * (`windwardGainM`).
+ *
+ * La détection se déclenche plusieurs secondes avant le virage et l'arrête au
+ * premier pas de cap hésitant : ses bornes suffisent à classer, pas à mesurer.
+ * Prises telles quelles, elles faisaient commencer la manœuvre en pleine
+ * approche (5 s trop tôt en médiane sur une trace bruitée) et la finissaient
+ * au point le plus lent, parfois au milieu du virage. La rotation est donc
+ * rebornée sur le cap lui-même : elle commence quand le cap quitte celui
+ * d'approche et s'achève quand il atteint celui de sortie, deux caps lus en
+ * médiane, que le bruit ne déplace pas.
+ *
+ * Tout le reste en découle : la vitesse d'approche, lue avant la rotation et
+ * non à son premier point, où le rider a souvent déjà ralenti ; le point le
+ * plus lent, cherché sur toute la rotation et au-delà ; la relance et la
+ * distance.
  */
 export const measureRotation = (
   points: PointData[],
@@ -1365,14 +1354,23 @@ export interface DetectionSettings {
   minTurnDeg: number;
 }
 
-/** Réglages de la seule détection, parmi `ManeuverOptions`. */
+/**
+ * Réglages de la seule détection, parmi `ManeuverOptions` ; le plancher
+ * d'arrêt, qui vient du profil du support, est obligatoire (lot 253 : plus de
+ * défaut caché sur le wingfoil).
+ */
 export type ManeuverDetectionOptions = Pick<
   ManeuverOptions,
-  'minEntrySpeedKn' | 'windowSeconds' | 'minWindowShare' | 'maxStepSeconds' | 'minDistanceM' | 'minCoherence' | 'fullTurnDeg' | 'coreRateDegS' | 'stillSpeedKn' | 'minTurnDeg'
->;
+  'minEntrySpeedKn' | 'windowSeconds' | 'minWindowShare' | 'maxStepSeconds' | 'minDistanceM' | 'minCoherence' | 'fullTurnDeg' | 'coreRateDegS' | 'minTurnDeg'
+> &
+  Required<Pick<ManeuverOptions, 'stillSpeedKn'>>;
 
-/** Réglages du seul classement, parmi `ManeuverOptions` : ceux qui vont avec le vent. */
-export type ManeuverClassificationOptions = Pick<ManeuverOptions, 'successThresholdKn' | 'lostFlightSeconds' | 'flightThresholdKn' | 'cooldownSeconds'>;
+/**
+ * Réglages du seul classement, parmi `ManeuverOptions` : ceux qui vont avec le
+ * vent ; le seuil de réussite, qui vient de la session, est obligatoire.
+ */
+export type ManeuverClassificationOptions = Pick<ManeuverOptions, 'lostFlightSeconds' | 'flightThresholdKn' | 'cooldownSeconds'> &
+  Required<Pick<ManeuverOptions, 'successThresholdKn'>>;
 
 const resolveDetectionSettings = (options: ManeuverDetectionOptions): DetectionSettings => ({
   minEntrySpeedKn: options.minEntrySpeedKn ?? MANEUVER_MIN_ENTRY_SPEED_KN,
@@ -1383,7 +1381,7 @@ const resolveDetectionSettings = (options: ManeuverDetectionOptions): DetectionS
   minCoherence: options.minCoherence ?? MANEUVER_MIN_COHERENCE,
   fullTurnDeg: options.fullTurnDeg ?? MANEUVER_FULL_TURN_DEG,
   coreRateDegS: options.coreRateDegS ?? MANEUVER_CORE_RATE_DEG_S,
-  stillSpeedKn: options.stillSpeedKn ?? getStillSpeedKn(),
+  stillSpeedKn: options.stillSpeedKn,
   minTurnDeg: options.minTurnDeg ?? MANEUVER_MIN_TURN_DEG,
 });
 
@@ -1496,7 +1494,7 @@ export interface ManeuverDetection {
  * borne basse de recherche du cœur du virage, qui seule dépend de la manœuvre
  * précédente, donc du vent.
  */
-export const prepareManeuverDetection = (points: PointData[], options: ManeuverDetectionOptions = {}): ManeuverDetection => {
+export const prepareManeuverDetection = (points: PointData[], options: ManeuverDetectionOptions): ManeuverDetection => {
   const settings = resolveDetectionSettings(options);
   const { minEntrySpeedKn, windowMs, minWindowShare, maxStepMs, minDistanceM, minCoherence, fullTurnDeg, coreRateDegS, stillSpeedKn, minTurnDeg } = settings;
   const n = points.length;
@@ -1687,11 +1685,11 @@ export const prepareManeuverDetection = (points: PointData[], options: ManeuverD
 export const classifyManeuvers = (
   detection: ManeuverDetection,
   wind: WindReference,
-  options: ManeuverClassificationOptions = {}
+  options: ManeuverClassificationOptions
 ): ManeuverStats => {
   const { points, settings } = detection;
   const { windowMs } = settings;
-  const successThresholdKn = options.successThresholdKn ?? getDefaultThresholdKn();
+  const { successThresholdKn } = options;
   const lostFlightMs = (options.lostFlightSeconds ?? MANEUVER_LOST_FLIGHT_S) * 1000;
   const cooldownMs = (options.cooldownSeconds ?? MANEUVER_COOLDOWN_S) * 1000;
   const flightThresholdKn = options.flightThresholdKn;
@@ -1928,15 +1926,3 @@ export const classifyManeuvers = (
 
   return stats;
 };
-
-/**
- * Détecte et classe virements et empannages, en une fois : la détection
- * préparée (`prepareManeuverDetection`) puis classée par `wind`
- * (`classifyManeuvers`). Pour classer une même trace par plusieurs vents,
- * préparer la détection une fois et la classer autant de fois.
- */
-export const analyzeManeuvers = (
-  points: PointData[],
-  wind: WindReference,
-  options: ManeuverOptions = {}
-): ManeuverStats => classifyManeuvers(prepareManeuverDetection(points, options), wind, options);

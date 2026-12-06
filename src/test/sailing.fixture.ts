@@ -1,14 +1,33 @@
 import { computeKinematics } from '../core/kinematics';
 import { kinematicsOptionsOf, referenceSpeedMs, scalesFiltersToSession } from '../core/sessionSpeed';
 import { buildCumulativeTrack } from '../core/sessionStats';
-import { getSportProfile } from '../core/sportProfiles';
+import { SPORT_PROFILES, getSportProfile } from '../core/sportProfiles';
 import type { CumulativeTrack, RawTrackPoint, SportType, TrackPoint } from '../core/types';
-import { knotsToMs } from '../core/units';
+import { knotsToMs, msToKnots } from '../core/units';
 import { angleDiff } from '../core/angles';
 import type { PointData } from '../sailing/pointData';
-import type { ManeuverStats } from '../sailing/maneuvers';
-import type { WindEstimate } from '../sailing/wind';
-import { analyzeSailingSession } from '../sailing/sailingSession';
+import {
+  classifyManeuvers,
+  estimateWind,
+  prepareManeuverDetection,
+  selectWindCandidate,
+  type CandidateSelection,
+  type ManeuverDetection,
+  type ManeuverDetectionOptions,
+  type ManeuverOptions,
+  type ManeuverStats,
+  type WindEstimationOptions,
+  type WindReference,
+} from '../sailing/maneuvers';
+import type { PolarBin, WindEstimate } from '../sailing/wind';
+import { resolveSailingThresholds, type SailingThresholds } from '../sailing/sailingConfig';
+import {
+  runSailingAnalysis,
+  type PreparedSailingTrack,
+  type SailingThresholdAnalysis,
+  type SailingTrackInput,
+  type SailingWindAnalysis,
+} from '../sailing/sailingSession';
 import type { SessionStats } from '../sailing/types';
 import { M_PER_DEG_LAT, mPerDegLon } from './geo.fixture';
 import { GPX_EDITORS, corpusSegmentsOf, type CorpusMeta, type GpxEditor } from './gpx/corpus';
@@ -17,7 +36,7 @@ import { GPX_EDITORS, corpusSegmentsOf, type CorpusMeta, type GpxEditor } from '
  * Sessions de voile synthétiques réalistes, passées par la chaîne réelle de
  * l'application (positions intégrées depuis le cap et la vitesse, bruit GPS
  * et Doppler, `computeKinematics` accordé à l'allure, puis
- * `analyzeSailingSession`, la chaîne de `useSailingSession` : estimation du
+ * `analyzeSailingSession`, plus bas, la chaîne de `useSailingSession` : estimation du
  * vent et deux passes de détection). Reprise des sondes de l'audit du 03/11
  * (`C1-lib`). Fichier de test seulement : rien de l'application ne l'importe.
  */
@@ -355,8 +374,89 @@ export const sailTrackOf = (raw: RawTrackPoint[], sport: SportType = 'wingfoil')
 export const sailTrack = (spec: SailSpec, sport: SportType = 'wingfoil'): SailTrack => sailTrackOf(sailRaw(spec), sport);
 
 // ---------------------------------------------------------------------------
+// Détection et classement des manœuvres, par la voie de l'application (lot 253)
+// ---------------------------------------------------------------------------
+
+/**
+ * Seuils du wingfoil, lus dans son profil : seuil de réussite des manœuvres
+ * (le seuil d'activité du calcul) et plancher d'arrêt. L'application les reçoit
+ * toujours de la session ; les tests qui n'en disent rien les prennent ici,
+ * comme les défauts cachés que le calcul avait avant le lot 253.
+ */
+export const WINGFOIL_MANEUVER_THRESHOLDS = {
+  successThresholdKn: SPORT_PROFILES.wingfoil.defaultActiveThreshold,
+  stillSpeedKn: SPORT_PROFILES.wingfoil.stillThreshold,
+};
+
+/** Détection préparée sur une trace, aux seuils du wingfoil sauf ceux que `options` donne. */
+export const prepareDetectionWing = (points: PointData[], options: Partial<ManeuverDetectionOptions> = {}): ManeuverDetection =>
+  prepareManeuverDetection(points, { ...WINGFOIL_MANEUVER_THRESHOLDS, ...options });
+
+/** Estimation du vent aux seuils du wingfoil sauf ceux que `options` donne. */
+export const estimateWindWing = (points: PointData[], options: Partial<WindEstimationOptions> = {}): WindEstimate =>
+  estimateWind(points, { ...WINGFOIL_MANEUVER_THRESHOLDS, ...options });
+
+/** Choix du candidat de vent aux seuils du wingfoil sauf ceux que `options` donne. */
+export const selectWindCandidateWing = (points: PointData[], polar: WindEstimate, options: Partial<WindEstimationOptions> = {}): CandidateSelection =>
+  selectWindCandidate(points, polar, { ...WINGFOIL_MANEUVER_THRESHOLDS, ...options });
+
+/**
+ * Détecte et classe virements et empannages en une fois, par les deux étapes
+ * que l'application enchaîne (`prepareManeuverDetection`, puis
+ * `classifyManeuvers` au vent donné) : une détection neuve à chaque appel,
+ * aux seuils du wingfoil sauf ceux que `options` donne. Aide de test
+ * seulement : l'application prépare la détection une fois par trace et la
+ * classe autant de fois que le vent l'exige (`analyzeManeuvers`, retiré au
+ * lot 253, faisait de même).
+ */
+export const detectAndClassify = (points: PointData[], wind: WindReference, options: ManeuverOptions = {}): ManeuverStats => {
+  const all = { ...WINGFOIL_MANEUVER_THRESHOLDS, ...options };
+  return classifyManeuvers(prepareManeuverDetection(points, all), wind, all);
+};
+
+// ---------------------------------------------------------------------------
 // Chaîne de `useSailingSession`, hors React : `analyzeSailingSession`
 // ---------------------------------------------------------------------------
+
+/** Réglages d'une analyse de session à voile, seuils déjà lus (fiche, appareil) par l'appelant. */
+export interface SailingSessionSettings extends SailingTrackInput {
+  /** Seuil de l'activité (porté par la fiche, sinon réglé sur l'appareil), en nœuds ; `null` : la suggestion. */
+  activityThresholdKn: number | null;
+  /** Seuil propre de la session, en nœuds ; `null` : celui de l'activité. */
+  sessionThresholdKn: number | null;
+  /** Vent saisi, en degrés ; `null` : vent estimé. */
+  windDeg: number | null;
+  /**
+   * Seuil des calculs, en nœuds, quand il diffère du seuil effectif : celui du
+   * champ, différé dans le hook (HISTORIQUE, point 220). Par défaut, `thresholds.activeKn`.
+   */
+  computeThresholdKn?: number;
+}
+
+export type SailingSessionAnalysis = PreparedSailingTrack &
+  SailingThresholdAnalysis &
+  SailingWindAnalysis & {
+    polarGraphData: PolarBin[];
+    /** Seuils de la session (`resolveSailingThresholds`) : session, puis activité, puis suggestion ; fixe en bateau. */
+    thresholds: SailingThresholds;
+  };
+
+/**
+ * Analyse complète d'une session à voile : seuils résolus comme le hook
+ * (`resolveSailingThresholds`), puis les trois étapes et la polaire enchaînées
+ * par `runSailingAnalysis`, comme le calcul en arrière-plan. Aide de test
+ * seulement (lot 253 : elle était dans `sailing/sailingSession.ts`).
+ */
+export const analyzeSailingSession = (track: TrackPoint[], settings: SailingSessionSettings): SailingSessionAnalysis => {
+  const thresholds = resolveSailingThresholds(
+    settings.profile ?? getSportProfile(settings.sport),
+    settings.activityThresholdKn,
+    settings.sessionThresholdKn,
+    msToKnots(settings.referenceSpeedMs)
+  );
+  const { prepared, atThreshold, wind, polarGraphData } = runSailingAnalysis(track, settings, settings.computeThresholdKn ?? thresholds.activeKn, settings.windDeg);
+  return { ...prepared, ...atThreshold, ...wind, polarGraphData, thresholds };
+};
 
 export interface SailingAnalysis {
   track: TrackPoint[];

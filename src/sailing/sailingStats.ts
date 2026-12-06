@@ -1,22 +1,22 @@
 import { EMPTY_ELEVATION } from '../core/elevation';
 import { flightSpans, type FlightSpan } from '../core/pumping';
 import { activeRuns, buildCumulativeTrack, buildBaseSessionStats, computeActiveTimeMs, inMotionMask, thresholdActivityMask } from '../core/sessionStats';
-import { getActiveThresholds, getSportProfile, hasActiveThreshold } from '../core/sportProfiles';
+import { getActiveThresholds, getSportProfile, hasActiveThreshold, type SportProfile } from '../core/sportProfiles';
 import { computeAllTopSegments } from '../core/topSegments';
 import type { CumulativeTrack, SportType, TrackPoint } from '../core/types';
 import { knotsToMs, msToKnots } from '../core/units';
 import type { SessionStats } from './types';
-import { DEFAULT_SAILING_SPORT, SAILING_TOP_TARGETS, getDefaultThresholdKn } from './sailingConfig';
+import { SAILING_TOP_TARGETS } from './sailingConfig';
 
 export interface SailingStatsOptions {
-  /** Support analysé, qui fixe les défauts d'hystérésis. */
-  sport?: SportType;
+  /** Support analysé, qui fixe les défauts d'hystérésis ; obligatoire (lot 253 : plus de défaut caché sur le wingfoil). */
+  sport: SportType;
   /**
    * Seuil d'activité en nœuds. Paramètre injecté : il vaut 8 en wingfoil mais
    * change selon le support, et l'utilisateur peut le régler. Ignoré en
    * bateau, sans seuil : toute la session y compte en navigation.
    */
-  activeThresholdKn?: number;
+  activeThresholdKn: number;
   /** Cumuls déjà calculés, pour ne pas reparcourir la trace. */
   cumulative?: CumulativeTrack;
   /**
@@ -34,8 +34,8 @@ export interface SailingStatsOptions {
 }
 
 /** Masque d'activité d'une session à voile au seuil `activeThresholdKn` (tout en navigation en bateau, sans seuil). */
-export const sailingActivityMask = (track: TrackPoint[], sport: SportType, activeThresholdKn: number): boolean[] =>
-  thresholdActivityMask(track, getSportProfile(sport), activeThresholdKn);
+export const sailingActivityMask = (track: TrackPoint[], profile: SportProfile, activeThresholdKn: number): boolean[] =>
+  thresholdActivityMask(track, profile, activeThresholdKn);
 
 /**
  * Masque du dénominateur du ratio de vol (ou de navigation, de planing) : le
@@ -43,10 +43,8 @@ export const sailingActivityMask = (track: TrackPoint[], sport: SportType, activ
  * 28/10) ; sur toute la session, une demi-heure passée à l'arrêt le divisait
  * par deux. Le bateau, sans seuil, n'a pas de ratio.
  */
-export const sailingRatioMask = (track: TrackPoint[], sport: SportType): boolean[] | undefined => {
-  const profile = getSportProfile(sport);
-  return hasActiveThreshold(profile) ? thresholdActivityMask(track, profile, 0) : undefined;
-};
+export const sailingRatioMask = (track: TrackPoint[], profile: SportProfile): boolean[] | undefined =>
+  hasActiveThreshold(profile) ? thresholdActivityMask(track, profile, 0) : undefined;
 
 /** Tops de vitesse de la voile, en nœuds, sur les sept cibles du calcul. */
 export const computeSailingTops = (track: TrackPoint[], cumulative: CumulativeTrack): SessionStats['tops'] => {
@@ -60,20 +58,19 @@ export const computeSailingTops = (track: TrackPoint[], cumulative: CumulativeTr
  */
 export const buildSailingSessionStats = (
   track: TrackPoint[],
-  options: SailingStatsOptions = {}
+  options: SailingStatsOptions
 ): SessionStats | null => {
   if (track.length === 0) return null;
 
-  const sport = options.sport ?? DEFAULT_SAILING_SPORT;
-  const profile = getSportProfile(sport);
-  const activeThresholdKn = options.activeThresholdKn ?? getDefaultThresholdKn(sport);
+  const profile = getSportProfile(options.sport);
+  const { activeThresholdKn } = options;
   const thresholds = getActiveThresholds(profile, activeThresholdKn);
 
   const cumulative = options.cumulative ?? buildCumulativeTrack(track);
   // Sans seuil (bateau) : toute la session en navigation, pauses de l'enregistrement et trous immobiles ôtés.
-  const activityMask = options.activityMask ?? sailingActivityMask(track, sport, activeThresholdKn);
+  const activityMask = options.activityMask ?? sailingActivityMask(track, profile, activeThresholdKn);
   // Ratio sur le temps en mouvement (`sailingRatioMask`) ; aucun en bateau.
-  const ratioMask = hasActiveThreshold(profile) ? options.ratioMask ?? sailingRatioMask(track, sport) : undefined;
+  const ratioMask = hasActiveThreshold(profile) ? options.ratioMask ?? sailingRatioMask(track, profile) : undefined;
 
   const base = buildBaseSessionStats(track, {
     enterThresholdMs: knotsToMs(thresholds.enter),
@@ -103,10 +100,9 @@ export const buildSailingSessionStats = (
  * calculé à ce seuil (`sailingActivityMask`), celui des statistiques.
  */
 export const sailingFlights = (
-  track: TrackPoint[], cumulative: CumulativeTrack, sport: SportType, threshold: number | boolean[], minFlightS: number
+  track: TrackPoint[], cumulative: CumulativeTrack, profile: SportProfile, threshold: number | boolean[], minFlightS: number
 ): FlightSpan[] => {
-  const profile = getSportProfile(sport);
   if (track.length < 2 || !hasActiveThreshold(profile)) return [];
-  const mask = typeof threshold === 'number' ? sailingActivityMask(track, sport, threshold) : threshold;
+  const mask = typeof threshold === 'number' ? sailingActivityMask(track, profile, threshold) : threshold;
   return flightSpans(track, cumulative, activeRuns(track, mask), minFlightS);
 };

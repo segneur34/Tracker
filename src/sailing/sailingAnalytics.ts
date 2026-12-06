@@ -3,7 +3,7 @@ import { firstIndexAtOrAfter } from '../core/search';
 import { pickTopWindows } from '../core/topSegments';
 import type { PointData } from './pointData';
 import { WIND_LOCAL_MAX_GAP_MIN, isDirected, windAt, type ManeuverKind, type ManeuverLocation, type ManeuverStats, type Tack, type WindReference } from './maneuvers';
-import { VMG_MIN_WINDOW_RATIO, VMG_WINDOW_S, getDefaultThresholdKn } from './sailingConfig';
+import { VMG_MIN_WINDOW_RATIO, VMG_WINDOW_S } from './sailingConfig';
 import { circularStats, interpolateDirection, type TimedDirection, type WindEstimate } from './wind';
 import { angleDiff, circularMean, normalizeDeg } from '../core/angles';
 import { MISSING, formatDecimal, msToKnots } from '../core/units';
@@ -149,12 +149,9 @@ const symmetryWeight = (m: ManeuverLocation, windDir: number): number => {
  * `null` s'il y a moins de deux manœuvres.
  */
 export const calculateWindStats = (
-  trackData: PointData[],
   maneuverStats: ManeuverStats | null,
   referenceWind?: number | null
 ): WindStats | null => {
-  if (trackData.length === 0) return null;
-
   const maneuvers = maneuverSamples(maneuverStats);
   if (maneuvers.length < 2) return null;
 
@@ -595,6 +592,22 @@ const vmgSums = (trackData: PointData[], wind: WindReference, minSpeedKn: number
 };
 
 /**
+ * Réglages de la VMG, les mêmes pour les chiffres (`calculateVmgStats`) et la
+ * courbe (`vmgSeries`), passés par nom : les deux fonctions les prenaient en
+ * paramètres de position, dans deux ordres différents (lot 253).
+ */
+export interface VmgOptions {
+  /** Vitesse minimale, en nœuds, pour qu'une fenêtre compte dans la VMG (l'allure moyenne de la fenêtre, pour la courbe). */
+  minSpeedKn: number;
+  /** Manœuvres de la session : écartées des chiffres, un trou dans la courbe ; aucune par défaut. */
+  maneuvers?: readonly ManeuverSpan[];
+  /** Durée de la fenêtre de moyennage, en secondes (`VMG_WINDOW_S`) ; nulle ou négative, pas de chiffres. */
+  windowSeconds?: number;
+  /** Un pas plus long est un trou de la trace (règle 6) : il pèse par sa distance, pas par la vitesse lissée du point de reprise (`MAX_GAP_S`). */
+  maxGapS?: number;
+}
+
+/**
  * VMG par allure et par bord, sur fenêtre temporelle glissante, en sommes
  * cumulées (`vmgSums`). La fenêtre `[i, j]` couvre les intervalles `i+1..j`,
  * chacun pesant sa durée (règle 2 : une portion dense de points ne pèse pas
@@ -605,15 +618,11 @@ const vmgSums = (trackData: PointData[], wind: WindReference, minSpeedKn: number
 export const calculateVmgStats = (
   trackData: PointData[],
   wind: WindReference | null,
-  /** Vitesse minimale, en nœuds, pour qu'une fenêtre compte dans la VMG. */
-  minSpeedKn: number = getDefaultThresholdKn(),
-  windowSeconds: number = VMG_WINDOW_S,
-  /** Un pas plus long est un trou de la trace (règle 6) : il pèse par sa distance, pas par la vitesse lissée du point de reprise. */
-  maxGapS: number = MAX_GAP_S,
-  /** Manœuvres de la session, écartées des chiffres. */
-  maneuvers: readonly ManeuverSpan[] = []
+  options: VmgOptions
 ): VmgStats | null => {
-  if (trackData.length === 0 || wind === null) return null;
+  const { minSpeedKn, maneuvers = [], windowSeconds = VMG_WINDOW_S, maxGapS = MAX_GAP_S } = options;
+  // Sans fenêtre, aucune moyenne ne se lit : pas de chiffres plutôt que des zéros.
+  if (trackData.length === 0 || wind === null || !(windowSeconds > 0)) return null;
 
   const windowMs = windowSeconds * 1000;
   const n = trackData.length;
@@ -705,14 +714,10 @@ export const calculateVmgStats = (
 export const vmgSeries = (
   trackData: PointData[],
   wind: WindReference | null,
-  /** Vitesse minimale, en nœuds, de la moyenne de la fenêtre. */
-  minSpeedKn: number = getDefaultThresholdKn(),
-  /** Manœuvres de la session : un trou dans la courbe. */
-  maneuvers: readonly ManeuverSpan[] = [],
-  windowSeconds: number = VMG_WINDOW_S,
-  maxGapS: number = MAX_GAP_S
+  options: VmgOptions
 ): (number | null)[] => {
   if (trackData.length === 0 || wind === null) return [];
+  const { minSpeedKn, maneuvers = [], windowSeconds = VMG_WINDOW_S, maxGapS = MAX_GAP_S } = options;
 
   const windowMs = windowSeconds * 1000;
   const n = trackData.length;

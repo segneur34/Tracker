@@ -7,7 +7,7 @@ import { analysisMemoryKey, handleTrackRequest, type TrackRequest, type TrackRes
 import { retainedWind } from '../sailing/sailingSession';
 import { gpxOf, sailRaw, upDownLegs } from '../test/sailing.fixture';
 import { gpxSettled, preparedState, type AnalysisSource, type GpxSource } from './useGpxSession';
-import { analysisView, colorKeyOf, createTrackAnalysisRequests, type AnalysisPair } from './useTrackAnalysis';
+import { analysisTarget, analysisView, colorKeyOf, createTrackAnalysisRequests, type AnalysisPair } from './useTrackAnalysis';
 
 /**
  * Logique de `useTrackAnalysis` (lot 235), hors React : ce que la page montre d'une analyse reçue (jamais celle d'un
@@ -95,6 +95,24 @@ describe('analysisView : la trace et son analyse, inséparables', () => {
   it('analyse à jour : montrée, sans attente', () => {
     const pair = pairOf(a, 'x');
     expect(analysisView(pair, a, 'x')).toStrictEqual({ pair, reading: false, pending: false });
+  });
+
+  it('autre session demandée par l’adresse, ancienne trace encore affichée : ni analysée ni montrée, lecture (lot 253)', () => {
+    const pair = pairOf(a, 'x');
+    expect(analysisTarget(a, 'b.gpx')).toBeNull();
+    expect(analysisTarget(a, 'a.gpx')).toBe(a);
+    expect(analysisTarget(a, null)).toBe(a);
+    expect(analysisTarget(null, 'a.gpx')).toBeNull();
+    expect(analysisView(pair, a, 'x', true, 'b.gpx')).toStrictEqual({ pair: null, reading: true, pending: true });
+    expect(analysisView(pair, a, 'x', true, 'a.gpx')).toStrictEqual({ pair, reading: false, pending: false });
+    expect(analysisView(pair, a, 'x', true, null)).toStrictEqual({ pair, reading: false, pending: false });
+  });
+
+  it('session demandée dont l’ouverture a échoué, ancienne trace encore affichée : rien de montré, plus de lecture (lot 253)', () => {
+    expect(analysisView(pairOf(a, 'x'), a, 'x', true, 'b.gpx', true)).toStrictEqual({ pair: null, reading: false, pending: true });
+    // L'échec ne touche pas une trace qui est bien celle demandée.
+    const pair = pairOf(a, 'x');
+    expect(analysisView(pair, a, 'x', true, 'a.gpx', true)).toStrictEqual({ pair, reading: false, pending: false });
   });
 
   it('brouillon changé (vent saisi, seuil, couleurs), trace relue pour une autre allure, lecture pas à jour : les anciens chiffres restent, en attente', () => {

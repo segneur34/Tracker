@@ -1,11 +1,14 @@
 import { bracketAtTime } from '../core/search';
 import { angleDiff, circularMean, normalizeDeg as normalizeAngle, toDeg, toRad } from '../core/angles';
 import { toFixedNumber } from '../core/basics';
+import type { DetectionSettings, ManeuverKind } from './maneuvers';
 import type { PointData } from './pointData';
 import {
   MANEUVER_MAX_STEP_S,
   MANEUVER_MIN_COHERENCE,
   MANEUVER_MIN_ENTRY_SPEED_KN,
+  MANEUVER_MIN_TURN_DEG,
+  MANEUVER_WINDOW_S,
   ORIENTATION_MAX_CONSERVATION,
   ORIENTATION_MIN_VOTE_WEIGHT,
   POLAR_TACK_FACE_WIND_DEG,
@@ -22,7 +25,7 @@ import {
  * Critère physique de base : un engin à voile ne va jamais vite face au vent.
  * Sur la polaire de la trace, le vent est au centre de l'angle mort, le
  * secteur sans point rapide, encadré symétriquement par les deux allures de
- * près. C'est ce que cherche `estimateWindFromPolar`.
+ * près. C'est ce que cherchent les candidats de la polaire (`prepareWindPolar`).
  *
  * L'angle mort a un jumeau : le vent arrière, lui aussi lent. Pour départager
  * les deux, la polaire d'un wingfoil est asymétrique en couverture, on
@@ -59,7 +62,7 @@ const POLAR_BIN_DEG = 10;
 
 /** Manœuvre vue par la polaire : son type et sa rotation, en indices de la trace (`ManeuverLocation`). */
 export interface PolarManeuver {
-  type: string;
+  type: ManeuverKind;
   entryIndex: number;
   rotationEndIndex: number;
 }
@@ -346,21 +349,17 @@ const describeCandidate = (
 };
 
 /**
- * Les meilleures directions candidates au sens du score de l'angle mort :
- * maxima locaux du score, séparés d'au moins 45°, par score décroissant.
+ * Les meilleures directions candidates au sens du score de l'angle mort, sur
+ * des vitesses max par cap déjà relevées : maxima locaux du score, séparés
+ * d'au moins 45°, par score décroissant. Le premier est la direction qui
+ * centre le mieux l'angle mort : peu de vitesse dans le cône, de la vitesse
+ * au près des deux côtés, et équilibre entre les deux bords.
  *
  * Le score seul peut se laisser piéger par un trou de couverture, un secteur
  * jamais navigué entre le près et le portant. Plutôt que de prendre
  * aveuglément le maximum, on remonte plusieurs candidats que les manœuvres
  * départageront.
  */
-export const polarWindCandidates = (
-  points: PointData[],
-  minSpeedKn = WIND_ESTIMATION_MIN_SPEED_KN,
-  count = 3
-): PolarWindEstimate[] => candidatesOf(buildMaxSpeedsByBearing(points, minSpeedKn), count);
-
-/** Candidats de `polarWindCandidates`, sur des vitesses max par cap déjà relevées. */
 const candidatesOf = (maxSpeeds: number[], count: number): PolarWindEstimate[] => {
   const scores = new Array<number>(360);
   for (let w = 0; w < 360; w++) scores[w] = scoreWindCandidate(maxSpeeds, w).score;
@@ -378,39 +377,19 @@ const candidatesOf = (maxSpeeds: number[], count: number): PolarWindEstimate[] =
 };
 
 /**
- * Descripteur d'une direction imposée, sans passer par la recherche des
- * maxima du score. Sert au jumeau au vent arrière, testé comme candidat mais
- * qui n'est pas un maximum local du score polaire : sans lui, une direction
- * retenue pourrait n'avoir aucun descripteur, et donc aucune confiance à elle.
+ * Descripteur d'une direction imposée, sur des vitesses max par cap déjà
+ * relevées, sans passer par la recherche des maxima du score. Sert au jumeau
+ * au vent arrière, testé comme candidat mais qui n'est pas un maximum local du
+ * score polaire : sans lui, une direction retenue pourrait n'avoir aucun
+ * descripteur, et donc aucune confiance à elle.
  */
-export const describeWindCandidate = (
-  points: PointData[],
-  direction: number,
-  minSpeedKn = WIND_ESTIMATION_MIN_SPEED_KN
-): PolarWindEstimate => describeDirection(buildMaxSpeedsByBearing(points, minSpeedKn), direction);
-
-/** Descripteur de `describeWindCandidate`, sur des vitesses max par cap déjà relevées. */
 const describeDirection = (maxSpeeds: number[], direction: number): PolarWindEstimate =>
   describeCandidate(maxSpeeds, normalizeAngle(direction), coverageOf(maxSpeeds));
-
-/**
- * Cherche la direction qui centre le mieux l'angle mort : peu de vitesse dans
- * le cône, de la vitesse au près des deux côtés, et équilibre entre les deux
- * bords. C'est la méthode d'origine de l'application.
- */
-export const estimateWindFromPolar = (
-  points: PointData[],
-  minSpeedKn = WIND_ESTIMATION_MIN_SPEED_KN
-): PolarWindEstimate => polarWindCandidates(points, minSpeedKn, 1)[0];
 
 // ---------------------------------------------------------------------------
 // Virages francs et orientation
 // ---------------------------------------------------------------------------
 
-/** Virage cumulé minimal pour qu'une inflexion serve à orienter l'axe. */
-const ORIENTATION_MIN_TURN_DEG = 60;
-/** Durée d'observation d'un virage pour l'orientation, en secondes. */
-const ORIENTATION_WINDOW_S = 12;
 /** Durée, en secondes, de cap stable exigée après un virage. */
 const EXIT_STABILITY_S = 5;
 /** Variation de cap maximale sur un pas d'au moins `TURN_STRIDE_MIN_S`, en degrés, pour un cap tenu. */
@@ -468,7 +447,7 @@ export interface TurnWindowScan {
 
 /**
  * Balayage de la fenêtre d'observation d'un virage, commun à la détection des
- * manœuvres (`analyzeManeuvers`) et à l'orientation du vent (`observeTurns`),
+ * manœuvres (`prepareManeuverDetection`) et à l'orientation du vent (`observeTurns`),
  * pour que les deux voient les mêmes virages : les points qui tombent à
  * `windowMs` au plus du point `i`, ou, fenêtre vide, un pas unique jusqu'à
  * `maxStepMs`. Un enregistreur économique s'est alors tu pendant le virage,
@@ -586,37 +565,59 @@ export interface TurnObservation {
 }
 
 /**
- * Relève tous les virages cohérents de plus de 60° de la trace.
+ * Réglages de la détection des manœuvres (`DetectionSettings`) que
+ * l'orientation du vent reprend, pour voir les mêmes virages : vitesse
+ * d'entrée, fenêtre d'observation, pas unique le plus long, cohérence et
+ * virage minimal.
+ */
+export type TurnObservationSettings = Pick<DetectionSettings, 'minEntrySpeedKn' | 'windowMs' | 'maxStepMs' | 'minCoherence' | 'minTurnDeg'>;
+
+/** Les clés de `TurnObservationSettings`, pour comparer deux jeux de réglages. */
+export const TURN_OBSERVATION_KEYS = ['minEntrySpeedKn', 'windowMs', 'maxStepMs', 'minCoherence', 'minTurnDeg'] as const satisfies readonly (keyof TurnObservationSettings)[];
+
+/** Réglages de l'orientation : ceux donnés, les autres aux valeurs de la détection des manœuvres (`sailingConfig.ts`). */
+export const turnObservationSettings = (settings: Partial<TurnObservationSettings> = {}): TurnObservationSettings => ({
+  minEntrySpeedKn: settings.minEntrySpeedKn ?? MANEUVER_MIN_ENTRY_SPEED_KN,
+  windowMs: settings.windowMs ?? MANEUVER_WINDOW_S * 1000,
+  maxStepMs: settings.maxStepMs ?? MANEUVER_MAX_STEP_S * 1000,
+  minCoherence: settings.minCoherence ?? MANEUVER_MIN_COHERENCE,
+  minTurnDeg: settings.minTurnDeg ?? MANEUVER_MIN_TURN_DEG,
+});
+
+/**
+ * Relève tous les virages cohérents de plus de `minTurnDeg` (60°) de la trace.
  *
  * `minEntrySpeedKn` écarte les sorties de chute, où l'on repart d'un cap
  * quelconque. C'est la vitesse d'entrée de la détection des manœuvres,
  * accordée à l'allure de la session (`sessionManeuverThresholds`), lue avec la
- * même comparaison stricte, et la cohérence est la sienne aussi (Q53, 04/11) :
- * un virage est vu des deux côtés ou d'aucun. Jusque-là, l'orientation lisait
- * la vitesse plancher de la polaire (5 nd) et une cohérence de 0,6.
+ * même comparaison stricte ; virage minimal, fenêtre d'observation, pas unique
+ * et cohérence sont les siens aussi (Q53, 04/11 ; lot 253 : les réglages de la
+ * détection, `TurnObservationSettings`) : un virage est vu des deux côtés ou
+ * d'aucun. Jusqu'au 04/11, l'orientation lisait la vitesse plancher de la
+ * polaire (5 nd) et une cohérence de 0,6.
  */
 export const observeTurns = (
   points: PointData[],
-  minEntrySpeedKn: number = MANEUVER_MIN_ENTRY_SPEED_KN
+  settings: Partial<TurnObservationSettings> = {}
 ): TurnObservation[] => {
+  const { minEntrySpeedKn, windowMs, maxStepMs, minCoherence, minTurnDeg } = turnObservationSettings(settings);
   const turns: TurnObservation[] = [];
-  const windowMs = ORIENTATION_WINDOW_S * 1000;
   let i = 0;
 
   while (i < points.length - 1) {
-    // Même balayage que `analyzeManeuvers`, pour que les deux voient les mêmes virages.
-    const scan = scanTurnWindow(points, i, windowMs, MANEUVER_MAX_STEP_S * 1000);
+    // Même balayage que la détection des manœuvres (`prepareManeuverDetection`), pour que les deux voient les mêmes virages.
+    const scan = scanTurnWindow(points, i, windowMs, maxStepMs);
     // Point le plus lent de la fenêtre, dernier point compris : la détection
     // des manœuvres l'omet, pas l'orientation (`slowestPoint`).
     const initial = slowestPoint(points, i, scan.j, true);
 
-    const coherent = scan.totalRotation > 0 && Math.abs(scan.cumulativeTurn) / scan.totalRotation >= MANEUVER_MIN_COHERENCE;
+    const coherent = scan.totalRotation > 0 && Math.abs(scan.cumulativeTurn) / scan.totalRotation >= minCoherence;
     // Un virage commence en vol : la sortie d'une chute, où l'on repart
     // depuis un cap quelconque, n'est pas un virage. Strict, comme `readWindow`.
     const entrySpeed = points[i].smoothedSpeed;
     const startsFlying = entrySpeed > minEntrySpeedKn;
 
-    if (Math.abs(scan.cumulativeTurn) > ORIENTATION_MIN_TURN_DEG && coherent && startsFlying) {
+    if (Math.abs(scan.cumulativeTurn) > minTurnDeg && coherent && startsFlying) {
       // Prolongation tant que le cap tourne franchement dans le même sens (`extendTurn`).
       const { j, cumulativeTurn, slowest } = extendTurn(points, i, { j: scan.j, cumulativeTurn: scan.cumulativeTurn, slowest: initial }, windowMs);
 
@@ -700,33 +701,17 @@ export interface WindEstimate {
   maneuverCount: number;
 }
 
-export interface WindEstimateOptions {
-  /** Vitesse plancher de la polaire, en nœuds (`WIND_ESTIMATION_MIN_SPEED_KN`). */
-  minSpeedKn?: number;
-  /** Vitesse d'entrée des virages qui orientent l'axe, en nœuds : celle de la détection des manœuvres (Q53). */
-  minEntrySpeedKn?: number;
-}
-
 /** Contraste minimal du score polaire pour que l'orientation soit acquise sans aide. */
 const POLAR_CONTRAST_MIN = 0.15;
 
 /**
- * Centre de l'angle mort, puis orientation. Le score polaire départage
- * lui-même l'angle mort de son jumeau quand la couverture est assez
- * asymétrique ; sinon les virages tranchent, sinon la polaire garde son
- * orientation avec une confiance réduite d'autant.
- */
-export const estimateWindPolar = (points: PointData[], options: WindEstimateOptions = {}): WindEstimate => {
-  const minSpeedKn = options.minSpeedKn ?? WIND_ESTIMATION_MIN_SPEED_KN;
-  const minEntrySpeedKn = options.minEntrySpeedKn ?? MANEUVER_MIN_ENTRY_SPEED_KN;
-  return orientPolar(estimateWindFromPolar(points, minSpeedKn), () => observeTurns(points, minEntrySpeedKn));
-};
-
-/**
- * Orientation de `estimateWindPolar`, sur le meilleur candidat de la polaire
- * déjà trouvé ; les virages qui tranchent (`turnsOf`, lus seulement si le
- * contraste polaire ne suffit pas) sont ceux d'`observeTurns` à la vitesse
- * d'entrée de la détection des manœuvres (Q53).
+ * Orientation de l'estimation polaire, sur le meilleur candidat de la polaire
+ * déjà trouvé (centre de l'angle mort). Le score polaire départage lui-même
+ * l'angle mort de son jumeau quand la couverture est assez asymétrique ;
+ * sinon les virages tranchent, sinon la polaire garde son orientation avec une
+ * confiance réduite d'autant. Les virages qui tranchent (`turnsOf`, lus
+ * seulement si le contraste polaire ne suffit pas) sont ceux d'`observeTurns`
+ * aux réglages de la détection des manœuvres (Q53).
  */
 const orientPolar = (polar: PolarWindEstimate, turnsOf: () => readonly TurnObservation[]): WindEstimate => {
   const candidateA = polar.direction;
@@ -761,20 +746,20 @@ const orientPolar = (polar: PolarWindEstimate, turnsOf: () => readonly TurnObser
  * Ce que l'estimation du vent lit de la trace sans le seuil d'activité : la
  * polaire et ses candidats, l'estimation polaire orientée (virages compris) et
  * le soutien de la trace. Préparé une fois par trace, par vitesse plancher de
- * la polaire et par vitesse d'entrée des virages (`prepareWindPolar`), il
- * évite de tout refaire à chaque cran du seuil, qui ne change que le
- * classement des manœuvres.
+ * la polaire et par réglages des virages (`prepareWindPolar`), il évite de
+ * tout refaire à chaque cran du seuil, qui ne change que le classement des
+ * manœuvres.
  */
 export interface WindPolarStage {
   readonly points: PointData[];
   readonly minSpeedKn: number;
-  /** Vitesse d'entrée des virages lus par l'orientation : celle de la détection des manœuvres (Q53). */
-  readonly minEntrySpeedKn: number;
-  /** Candidats de la polaire, par score décroissant (`polarWindCandidates`, trois au plus). */
+  /** Réglages des virages lus par l'orientation : ceux de la détection des manœuvres (Q53, lot 253). */
+  readonly turnSettings: TurnObservationSettings;
+  /** Candidats de la polaire, par score décroissant, séparés d'au moins 45°, trois au plus. */
   readonly candidates: readonly PolarWindEstimate[];
-  /** Descripteur d'une direction imposée, sur la même polaire (`describeWindCandidate`). */
+  /** Descripteur d'une direction imposée, sur la même polaire. */
   readonly describe: (direction: number) => PolarWindEstimate;
-  /** Estimation polaire orientée (`estimateWindPolar`). */
+  /** Estimation polaire : le meilleur candidat, orienté par la polaire ou par les virages. */
   readonly polar: WindEstimate;
   /** Soutien de la trace à la polaire (`polarSampling`). */
   readonly sampling: number;
@@ -804,27 +789,28 @@ export const turnsDirectionOf = (turns: readonly TurnObservation[]): number | nu
  * Prépare l'étage polaire de l'estimation du vent : les vitesses max par cap
  * sont relevées une fois, au lieu d'une fois pour l'estimation polaire, une
  * pour les candidats et une pour le jumeau au vent arrière ; les virages
- * francs aussi, pour l'orientation et pour la direction qu'ils votent. Le
- * meilleur candidat est le même que celui d'`estimateWindFromPolar` : le tri
- * ne dépend pas du nombre de candidats gardés.
+ * francs aussi, pour l'orientation et pour la direction qu'ils votent, aux
+ * réglages de la détection des manœuvres (`detection.settings` dans
+ * l'application ; ceux qui ne sont pas donnés, aux valeurs de la détection).
  */
 export const prepareWindPolar = (
   points: PointData[],
   minSpeedKn = WIND_ESTIMATION_MIN_SPEED_KN,
-  minEntrySpeedKn = MANEUVER_MIN_ENTRY_SPEED_KN
+  turns: Partial<TurnObservationSettings> = {}
 ): WindPolarStage => {
   const maxSpeeds = buildMaxSpeedsByBearing(points, minSpeedKn);
   const candidates = candidatesOf(maxSpeeds, 3);
-  const turns = observeTurns(points, minEntrySpeedKn);
+  const turnSettings = turnObservationSettings(turns);
+  const observed = observeTurns(points, turnSettings);
   return {
     points,
     minSpeedKn,
-    minEntrySpeedKn,
+    turnSettings,
     candidates,
     describe: (direction) => describeDirection(maxSpeeds, direction),
-    polar: orientPolar(candidates[0], () => turns),
+    polar: orientPolar(candidates[0], () => observed),
     sampling: polarSampling(points),
-    turns,
-    turnsDirection: turnsDirectionOf(turns),
+    turns: observed,
+    turnsDirection: turnsDirectionOf(observed),
   };
 };

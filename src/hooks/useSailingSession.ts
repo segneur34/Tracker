@@ -54,6 +54,14 @@ export interface SailingSessionInput {
   record: SessionRecord | null;
   /** Bornes de couleur propres à la session (brouillon, puis fiche) ; `null` : aucune. */
   sessionSpeedRange: SpeedRangeMs | null;
+  /**
+   * Fichier de la session demandée par l'adresse, dont viennent le vent, le seuil et l'allure ; `null` : trace ouverte
+   * à la main. La trace d'une autre session, encore affichée le temps de lire la nouvelle, n'est ni analysée ni montrée
+   * (lot 253 : elle l'était un instant avec le brouillon de la nouvelle, sans rien en écrire).
+   */
+  requestedFile: string | null;
+  /** L'ouverture de la session demandée a échoué (absente de la mémoire, GPX illisible) : plus de lecture en cours. */
+  requestedFailed: boolean;
 }
 
 /** Ce que la page lit d'une analyse à voile : ses chiffres, et les couleurs compactes de la trace. */
@@ -87,6 +95,8 @@ export const useSailingSession = ({
   referenceSpeedMs: sessionReferenceMs,
   record,
   sessionSpeedRange,
+  requestedFile,
+  requestedFailed,
 }: SailingSessionInput) => {
   const {
     sport,
@@ -145,7 +155,7 @@ export const useSailingSession = ({
       analysis: sailingAnalysisShown(reply.analysis),
       colors: reply.colors,
       colorKey: colorKeyOf(color, reply.analysis.suggestedSpeedRangeMs),
-    }))
+    })), requestedFile, requestedFailed
   );
 
   /** Trace de l'analyse montrée ; sans analyse, une trace sans point. */
