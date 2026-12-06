@@ -1826,3 +1826,13 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Décision** : une position précise à 10 m près ne démarre la trace qu'après 5 s depuis la première position vue (`settleMinWaitS` du profil d'enregistrement) ; le délai de 10 s au plus et le rejeu d'un fichier sans incertitude restent ; au départ seulement. Reporté à Gtracker par une fiche de l'atelier.
     - **Pourquoi** : un GPS déjà réveillé donnait tout de suite une position précise, et la trace partait d'un point qui flottait encore (« au moins 3 s, 5 mieux »).
     - **Piège** : les essais de reprise et du journal supposent une trace qui part de sa première position : ils passent le minimum à 0, essayé à part dans `gpsSettle.test.ts` ; le temps se compte à l'heure des positions (une position toutes les 4 s part à 8 s).
+
+379. Statistiques en fenêtre et spot préféré du Profil (lot 251 ; version 1.0.85 ; validé le 06/12, essai 239).
+    - **Décision** : la sélection des Statistiques (famille, activité, période, matériel) quitte la page pour une fenêtre « Sélection » à brouillon, appliquée par « Valider » ; la période remplace l'entrée d'historique, le matériel repart à « Tous » quand la famille ou l'activité change. Le Profil gagne un spot préféré (lieu le plus fréquent de la période) en losange au croisement des quatre cadres ; la bande passe en deux sur deux sur ordinateur quand il existe, et il est caché sans lieu. Réglages passent à la ligne à 320 px, Itinéraires prend l'état de la mémoire compact et « Planifier » en bouton plein. G13 (dernières sessions sur le Profil) écarté : doublon de Sport.
+    - **Pourquoi** : la sélection repliée prenait la page ; le spot et la fenêtre ont été choisis sur maquette le 04/12 (losange B).
+    - **Piège** : `StatSession` ne portait pas le lieu, qui vit dans la fiche : `placeName` entre dans `statSessionOf` ; en cas d'égalité, la session la plus récente tranche le spot et la couleur du liseré.
+
+380. Ronds dans l'eau autour de la tige de la racine (lot 289 ; version 1.0.87 ; validé le 06/12, essai 241).
+    - **Décision** : `drawRipples` peint la moitié de derrière des ronds avant la tige et le voile, la moitié de devant après.
+    - **Pourquoi** : les ronds, peints en entier devant la tige, ne l'entouraient pas.
+    - **Piège** : sur le canevas, l'axe vertical descend : l'arc de 0 à π d'une ellipse est sa moitié basse, celle de devant ; la moitié de derrière (π à 2π) se peint avant la tige, le voile et la moitié de devant après (`drawRipples`). Peindre les ronds en entier après la tige les met devant elle.
