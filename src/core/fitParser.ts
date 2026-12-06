@@ -4,9 +4,11 @@
  * SI (m, m/s, ms, degrés). Numéros de messages et de champs : profil FIT officiel.
  *
  * Seul ce qui sert à ranger une session est relu : le type du fichier
- * (`file_id`), le sport (`session`, à défaut `sport`), la minuterie (`event`) et
- * les points (`record`). La distance du fichier n'est pas lue : la distance d'une
- * session est toujours l'intégrale de la vitesse retenue.
+ * (`file_id`), le sport (`session`, à défaut `sport`), la minuterie (`event`),
+ * les points (`record`) et les champs développeur numériques de la session,
+ * nommés par leur description (`field_description`, lot 247 : l'activité, le
+ * vent et les vagues saisis sur la montre). La distance du fichier n'est pas
+ * lue : la distance d'une session est toujours l'intégrale de la vitesse retenue.
  *
  * Un fichier coupé rend ce qui a été lu jusqu'à la coupure (`truncated`) ; la somme
  * de contrôle n'est pas vérifiée, pour la même raison : mieux vaut les points lus
@@ -48,6 +50,11 @@ export interface ParsedFit {
   truncated: boolean;
   /** Plus de points que le plafond de lecture (`maxRecords`) : la lecture s'est arrêtée là, le fichier est à refuser. */
   tooManyRecords: boolean;
+  /**
+   * Champs développeur numériques du premier message `session`, par le nom que leur donne leur description
+   * (message 206) ; une valeur invalide (65535 pour un entier de 16 bits) ou un champ sans description est absent.
+   */
+  sessionDeveloper: Record<string, number>;
 }
 
 /**
@@ -82,7 +89,10 @@ const MESG_SPORT = 12;
 const MESG_SESSION = 18;
 const MESG_RECORD = 20;
 const MESG_EVENT = 21;
+const MESG_FIELD_DESCRIPTION = 206;
 const FIELD_TIMESTAMP = 253;
+/** Type de base du texte (`string`). */
+const BASE_STRING = 7;
 const EVENT_TIMER = 0;
 const EVENT_TYPE_START = 0;
 const EVENT_TYPES_STOP = new Set([1, 4, 8, 9]); // stop, stop_all, stop_disable, stop_disable_all
@@ -95,10 +105,19 @@ interface FieldDefinition {
   baseType: number;
 }
 
+/** Champ développeur d'une définition : son numéro, l'application qui l'a décrit (`developer_data_index`), sa place. */
+interface DeveloperFieldDefinition {
+  num: number;
+  developerIndex: number;
+  offset: number;
+  size: number;
+}
+
 interface MessageDefinition {
   global: number;
   littleEndian: boolean;
   fields: FieldDefinition[];
+  developer: DeveloperFieldDefinition[];
   /** Taille du message, champs développeur compris. */
   size: number;
 }
@@ -177,12 +196,27 @@ const hasSignature = (bytes: Uint8Array, at: number): boolean =>
 /** Lit un champ du message en cours, par son numéro. */
 type FieldReader = (num: number) => number | undefined;
 
+/** Lectures moins courantes du message en cours : un champ texte, un champ développeur (numéro, application, type de base). */
+interface ExtraReader {
+  text: (num: number) => string | undefined;
+  developer: (num: number, developerIndex: number, baseType: number) => number | undefined;
+}
+
 /** Reçoit chaque message de données ; rend `true` pour arrêter la lecture. */
-type MessageVisitor = (global: number, timestampS: number | undefined, read: FieldReader) => boolean | void;
+type MessageVisitor = (global: number, timestampS: number | undefined, read: FieldReader, extra: ExtraReader) => boolean | void;
+
+/** Texte d'un champ : UTF-8 jusqu'au premier octet nul ; vide : `undefined`. */
+const readText = (bytes: Uint8Array, at: number, size: number): string | undefined => {
+  let end = at;
+  while (end < at + size && bytes[end] !== 0) end++;
+  if (end === at) return undefined;
+  return new TextDecoder().decode(bytes.subarray(at, end));
+};
 
 /**
  * Parcourt les messages : le temps compressé est remis à plat, les champs développeur sont
- * sautés, une redéfinition d'un message local remplace la précédente. Plusieurs FIT mis
+ * gardés à leur place (lus par `extra.developer` avec le type que donne leur description),
+ * une redéfinition d'un message local remplace la précédente. Plusieurs FIT mis
  * bout à bout se lisent à la suite. Rend vrai si le fichier s'est arrêté avant sa fin.
  */
 const walkFit = (bytes: Uint8Array, visit: MessageVisitor): boolean => {
@@ -218,6 +252,7 @@ const walkFit = (bytes: Uint8Array, visit: MessageVisitor): boolean => {
         pos += 5;
         if (pos + fieldCount * 3 > end) { truncated = true; break; }
         const fields: FieldDefinition[] = [];
+        const developer: DeveloperFieldDefinition[] = [];
         let size = 0;
         for (let k = 0; k < fieldCount; k++) {
           const fieldSize = bytes[pos + 1];
@@ -231,11 +266,13 @@ const walkFit = (bytes: Uint8Array, visit: MessageVisitor): boolean => {
           pos += 1;
           if (pos + developerCount * 3 > end) { truncated = true; break; }
           for (let k = 0; k < developerCount; k++) {
-            size += bytes[pos + 1];
+            const fieldSize = bytes[pos + 1];
+            developer.push({ num: bytes[pos], developerIndex: bytes[pos + 2], offset: size, size: fieldSize });
+            size += fieldSize;
             pos += 3;
           }
         }
-        definitions.set(header & 0x0f, { global, littleEndian, fields, size });
+        definitions.set(header & 0x0f, { global, littleEndian, fields, developer, size });
         continue;
       }
 
@@ -249,6 +286,18 @@ const walkFit = (bytes: Uint8Array, visit: MessageVisitor): boolean => {
         const field = definition.fields.find((f) => f.num === num);
         return field && field.size > 0 ? readValue(view, at + field.offset, field, definition.littleEndian) : undefined;
       };
+      const extra: ExtraReader = {
+        text: (num) => {
+          const field = definition.fields.find((f) => f.num === num);
+          return field && (field.baseType & 0x1f) === BASE_STRING ? readText(bytes, at + field.offset, field.size) : undefined;
+        },
+        developer: (num, developerIndex, baseType) => {
+          const field = definition.developer.find((f) => f.num === num && f.developerIndex === developerIndex);
+          return field && field.size > 0
+            ? readValue(view, at + field.offset, { num, offset: field.offset, size: field.size, baseType }, definition.littleEndian)
+            : undefined;
+        },
+      };
       if (compressed) {
         if (lastTimestamp !== undefined) {
           // Le décalage ne porte que les 5 bits bas : plus petit que ceux du dernier temps, il a fait le tour.
@@ -260,7 +309,7 @@ const walkFit = (bytes: Uint8Array, visit: MessageVisitor): boolean => {
         const timestamp = read(FIELD_TIMESTAMP);
         if (timestamp !== undefined) lastTimestamp = timestamp;
       }
-      if (visit(definition.global, lastTimestamp, read) === true) return truncated;
+      if (visit(definition.global, lastTimestamp, read, extra) === true) return truncated;
     }
 
     if (truncated) return true;
@@ -330,8 +379,11 @@ export const parseFit = (bytes: Uint8Array, { maxRecords = MAX_FIT_RECORDS }: Pa
   const sportMessages: number[] = [];
   const records: FitRecord[] = [];
   const timerEvents: FitTimerEvent[] = [];
+  /** Descriptions des champs développeur (message 206), par application et numéro. */
+  const descriptions: { developerIndex: number; num: number; baseType: number; name: string }[] = [];
+  let sessionDeveloper: Record<string, number> | null = null;
 
-  const truncated = walkFit(bytes, (global, timestampS, read) => {
+  const truncated = walkFit(bytes, (global, timestampS, read, extra) => {
     switch (global) {
       case MESG_RECORD: {
         const timeMs = timeOf(timestampS);
@@ -354,6 +406,28 @@ export const parseFit = (bytes: Uint8Array, { maxRecords = MAX_FIT_RECORDS }: Pa
       case MESG_SESSION: {
         const sport = read(5);
         if (sport !== undefined) sessionSports.push(sport);
+        // Le premier message `session` compte, comme le premier `file_id`.
+        if (sessionDeveloper === null) {
+          const values: Record<string, number> = {};
+          for (const d of descriptions) {
+            const value = extra.developer(d.num, d.developerIndex, d.baseType);
+            if (value !== undefined && !(d.name in values)) values[d.name] = value;
+          }
+          sessionDeveloper = values;
+        }
+        break;
+      }
+      case MESG_FIELD_DESCRIPTION: {
+        // developer_data_index (0), field_definition_number (1), fit_base_type_id (2), field_name (3).
+        const developerIndex = read(0);
+        const num = read(1);
+        const baseType = read(2);
+        const name = extra.text(3);
+        if (developerIndex === undefined || num === undefined || baseType === undefined || name === undefined) break;
+        // Une description reprise remplace la précédente (FIT mis bout à bout).
+        const kept = descriptions.findIndex((d) => d.developerIndex === developerIndex && d.num === num);
+        if (kept >= 0) descriptions.splice(kept, 1);
+        descriptions.push({ developerIndex, num, baseType, name });
         break;
       }
       case MESG_SPORT: {
@@ -373,7 +447,10 @@ export const parseFit = (bytes: Uint8Array, { maxRecords = MAX_FIT_RECORDS }: Pa
   });
 
   dropNullIsland(records);
-  return { fileType, sportCodes: sessionSports.length > 0 ? sessionSports : sportMessages, records, timerEvents, truncated, tooManyRecords };
+  return {
+    fileType, sportCodes: sessionSports.length > 0 ? sessionSports : sportMessages, records, timerEvents, truncated, tooManyRecords,
+    sessionDeveloper: sessionDeveloper ?? {},
+  };
 };
 
 /**

@@ -269,3 +269,32 @@ describe('lecteur FIT : plafond de points et position zéro (lot 239)', () => {
     expect(parseFit(buildFitActivity({ points })).records.map((r) => [r.lat, r.lon])).toEqual([[0, 0], [0, 0], [0, 0]]);
   });
 });
+
+describe('champs développeur de la session (lot 247, montre)', () => {
+  const points = [point(0), point(1)];
+  const watch = (fields: { name: string; num: number; value: number; index?: number; undescribed?: boolean }[], bigEndian = false) =>
+    parseFit(buildFitActivity({ points, sessionSports: [43], sessionDeveloper: fields, bigEndian })).sessionDeveloper;
+
+  it('lit activite et vent par le nom de leur description (206), dans les deux boutismes', () => {
+    const fields = [{ name: 'activite', num: 0, value: 1 }, { name: 'vent', num: 1, value: 240 }];
+    expect(watch(fields)).toEqual({ activite: 1, vent: 240 });
+    expect(watch(fields, true)).toEqual({ activite: 1, vent: 240 });
+  });
+
+  it('65535 (direction inconnue) est absent ; un champ sans description aussi', () => {
+    expect(watch([{ name: 'activite', num: 0, value: 4 }, { name: 'vagues', num: 2, value: FIT_INVALID.uint16 }])).toEqual({ activite: 4 });
+    expect(watch([{ name: 'activite', num: 0, value: 4, undescribed: true }])).toEqual({});
+  });
+
+  it('une autre application garde ses noms, à son numéro ; sans champ développeur : rien', () => {
+    expect(watch([{ name: 'puissance', num: 0, value: 250, index: 1 }, { name: 'activite', num: 0, value: 2 }])).toEqual({ puissance: 250, activite: 2 });
+    expect(parseFit(buildFitActivity({ points })).sessionDeveloper).toEqual({});
+  });
+
+  it('les points restent lus comme sans champ développeur', () => {
+    const plain = parseFit(buildFitActivity({ points, sessionSports: [43] }));
+    const withFields = parseFit(buildFitActivity({ points, sessionSports: [43], sessionDeveloper: [{ name: 'activite', num: 0, value: 1 }] }));
+    expect(withFields.records).toStrictEqual(plain.records);
+    expect(withFields.sportCodes).toEqual([43]);
+  });
+});

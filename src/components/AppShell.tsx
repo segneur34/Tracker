@@ -20,6 +20,7 @@ import ErrorBoundary from './ErrorBoundary';
 import { HelpProvider } from './Help';
 import HoldDial from './ui/HoldDial';
 import ImportQuestion from './ImportQuestion';
+import WatchActivityQuestion from './WatchActivityQuestion';
 import IncomingFileNotice from './IncomingFileNotice';
 import { PhoneSyncTopButton, PhoneSyncWindow } from './PhoneSyncButton';
 
@@ -292,6 +293,7 @@ function AppShell() {
       )}
 
       <ImportQuestion />
+      <WatchActivityQuestion />
       {syncInTopbar && <PhoneSyncWindow />}
     </div>
   );

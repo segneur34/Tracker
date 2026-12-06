@@ -219,3 +219,40 @@ describe('plafond de points d’un FIT (lot 239)', () => {
     expect(parsed.rawPoints.map((p) => p.lat !== 0 || p.lon !== 0)).toEqual([true, true, true]);
   });
 });
+
+describe('FIT de la montre (lot 247)', () => {
+  const convert = (sessionDeveloper: { name: string; num: number; value: number }[], sport = 43) => {
+    const out = fitToGpx(buildFitActivity({ points: seconds(3), sessionSports: [sport], sessionDeveloper }));
+    if (out.kind !== 'session') throw new Error(out.kind);
+    return { watch: out.watch, type: parseGpx(out.gpx).trackType, startMs: out.startMs };
+  };
+  const act = (value: number) => ({ name: 'activite', num: 0, value });
+
+  it('wing (code 1, sport 43 planche à voile) : rangé en wingfoil, vent 240° tel quel', () => {
+    const { watch, type, startMs } = convert([act(1), { name: 'vent', num: 1, value: 240 }]);
+    expect(guessSport(type)).toBe('wingfoil');
+    expect(watch).toEqual({ sport: 'wingfoil', activityId: null, windDeg: 240, waveDirectionDeg: null });
+    expect(startMs).toBe(T0);
+  });
+
+  it('surf (code 4) : vagues d\'où elles viennent 240° → sens vers lequel elles vont 60°', () => {
+    expect(convert([act(4), { name: 'vagues', num: 2, value: 240 }], 38).watch)
+      .toEqual({ sport: 'surf', activityId: null, windDeg: null, waveDirectionDeg: 60 });
+  });
+
+  it('pumping (7) en surf sans activité imposée ; surf foil (8) sur « Surf foil » ; kite (2) et planche (3)', () => {
+    expect(convert([act(7)], 38).watch).toEqual({ sport: 'surf', activityId: null, windDeg: null, waveDirectionDeg: null });
+    expect(convert([act(8), { name: 'vagues', num: 2, value: 90 }], 38).watch)
+      .toEqual({ sport: 'surf', activityId: 'a-surf-foil', windDeg: null, waveDirectionDeg: 270 });
+    expect(convert([act(2)]).watch?.sport).toBe('kite');
+    expect(convert([act(3)]).watch?.sport).toBe('windsurf');
+  });
+
+  it('direction inconnue (65535), code inconnu, sans champ : rien de la montre, le sport du FIT décide', () => {
+    expect(convert([act(1), { name: 'vent', num: 1, value: 65535 }]).watch?.windDeg).toBeNull();
+    const unknown = convert([act(42)]);
+    expect(unknown.watch).toBeNull();
+    expect(guessSport(unknown.type)).toBe('windsurf');
+    expect(convert([]).watch).toBeNull();
+  });
+});

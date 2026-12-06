@@ -11,7 +11,7 @@ import type { NewRecordOptions } from '../../library/newRecord';
 import { isBlankRecordText, type KeptRecordText } from '../../library/recordText';
 import { exceedsListedSize, MAX_LISTED_FILE_MB } from '../../library/reconcile';
 import {
-  completeRecord, imuFileName, isGpxFileName, recordFileName, serializeRecord, type RecordUnreadable,
+  completeRecord, imuFileName, isGpxFileName, readAnalysis, recordFileName, serializeRecord, type RecordUnreadable,
   type SessionAnalysis, type SessionSource,
 } from '../../library/record';
 import { surfRides } from '../../library/summary';
@@ -149,8 +149,15 @@ export const addGpx = async (text: string, source: SessionSource, options: AddOp
   try {
     const sport = options.sport !== undefined ? options.sport : from?.sport ?? undefined;
     // Test guidé et séances du compteur d'un enregistrement : le résumé en tient compte (VO2max du fractionné, lot 263).
-    const fields = options.test || options.intervals?.length
-      ? { ...from, ...(options.test ? { test: options.test } : {}), ...(options.intervals?.length ? { intervals: options.intervals } : {}) }
+    // Fiche neuve avec ses réglages (sens des vagues saisi sur la montre, lot 247) : le résumé les lit déjà.
+    const newAnalysis = !from && options.analysis ? readAnalysis({ ...options.analysis }) : null;
+    const fields = options.test || options.intervals?.length || newAnalysis
+      ? {
+        ...from,
+        ...(options.test ? { test: options.test } : {}),
+        ...(options.intervals?.length ? { intervals: options.intervals } : {}),
+        ...(newAnalysis ? { analysis: newAnalysis } : {}),
+      }
       : from;
     // Hors du fil de l'affichage (lot 161) : « Rangement… » se peint et la page répond pendant le calcul. Réglages lus
     // avant l'envoi ; le GPX seul part, jamais les capteurs ; mêmes chiffres et mêmes erreurs qu'en ligne (`runTrackJob`).

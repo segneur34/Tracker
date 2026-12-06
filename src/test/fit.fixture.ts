@@ -22,6 +22,29 @@ export const FIT_MESG = { fileId: 0, sport: 12, session: 18, lap: 19, record: 20
 export interface FitFieldDef {
   num: number;
   base: number;
+  /** Taille en octets, si elle n'est pas celle du type (texte). */
+  size?: number;
+}
+
+/** Champ développeur d'une définition : numéro, taille, application (`developer_data_index`, 0 par défaut). */
+export interface FitDeveloperFieldDef {
+  num: number;
+  size: number;
+  index?: number;
+}
+
+/** Champ développeur du message `session` d'une activité fabriquée, décrit par un message 206. */
+export interface FitSessionDeveloperSpec {
+  name: string;
+  num: number;
+  /** Valeur écrite ; 65535 : inconnue, comme la montre. */
+  value: number;
+  /** Type de base, `uint16` par défaut. */
+  base?: number;
+  /** Application qui le décrit, 0 par défaut. */
+  index?: number;
+  /** Ne pas écrire sa description (champ sans 206). */
+  undescribed?: boolean;
 }
 
 const FIT_EPOCH_MS = Date.UTC(1989, 11, 31);
@@ -72,19 +95,33 @@ export const fitWriter = ({ bigEndian = false, headerSize = 14 }: WriterOptions 
   };
 
   const writer = {
-    /** Définit le message local `local` ; `developer` : tailles des champs développeur, écrits après les autres. */
-    define(local: number, global: number, fields: FitFieldDef[], developer: number[] = []) {
+    /**
+     * Définit le message local `local` ; `developer` : champs développeur, écrits après les autres, par leur taille
+     * (numéro de champ à son rang, application 0) ou en entier.
+     */
+    define(local: number, global: number, fields: FitFieldDef[], developer: (number | FitDeveloperFieldDef)[] = []) {
       defs.set(local, fields);
       data.push(0x40 | (developer.length > 0 ? 0x20 : 0) | local, 0, bigEndian ? 1 : 0);
       if (bigEndian) data.push(global >> 8, global & 0xff);
       else data.push(global & 0xff, global >> 8);
       data.push(fields.length);
-      for (const f of fields) data.push(f.num, BASE_SIZE[f.base], f.base);
+      for (const f of fields) data.push(f.num, f.size ?? BASE_SIZE[f.base], f.base);
       if (developer.length > 0) {
         data.push(developer.length);
-        developer.forEach((size, k) => data.push(k, size, 0));
+        developer.forEach((d, k) => (typeof d === 'number' ? data.push(k, d, 0) : data.push(d.num, d.size, d.index ?? 0)));
       }
       return writer;
+    },
+    /** Octets écrits tels quels (champ texte, champ développeur). */
+    raw(bytes: number[]) {
+      data.push(...bytes);
+      return writer;
+    },
+    /** Valeur d'un type de base en octets, dans le boutisme du fichier. */
+    encode(value: number, base: number): number[] {
+      const start = data.length;
+      push(value, base);
+      return data.splice(start);
     },
     /** Message de données, avec les octets de ses champs développeur (`developer`). */
     message(local: number, values: number[], developer: number[] = []) {
@@ -144,7 +181,12 @@ export interface FitActivitySpec {
   timer?: [timeMs: number, running: boolean][];
   bigEndian?: boolean;
   headerSize?: 12 | 14;
+  /** Champs développeur du message `session` (la montre : `activite`, `vent`, `vagues`), avec leurs messages 207 et 206. */
+  sessionDeveloper?: FitSessionDeveloperSpec[];
 }
+
+/** Longueur du nom écrit dans une description de champ (message 206), zéros de fin compris. */
+const FIELD_NAME_BYTES = 16;
 
 const RECORD_FIELDS: FitFieldDef[] = [
   { num: 253, base: FIT_BASE.uint32 },
@@ -164,7 +206,25 @@ export const buildFitActivity = (spec: FitActivitySpec): Uint8Array => {
   writer.define(0, FIT_MESG.fileId, [{ num: 0, base: FIT_BASE.enum }]).message(0, [spec.fileType ?? 4]);
   writer.define(1, FIT_MESG.record, RECORD_FIELDS);
   writer.define(2, FIT_MESG.event, [{ num: 253, base: FIT_BASE.uint32 }, { num: 0, base: FIT_BASE.enum }, { num: 1, base: FIT_BASE.enum }]);
-  writer.define(3, FIT_MESG.session, [{ num: 253, base: FIT_BASE.uint32 }, { num: 5, base: FIT_BASE.enum }]);
+  const developer = spec.sessionDeveloper ?? [];
+  if (developer.length > 0) {
+    // developer_data_id (207) : developer_data_index (3) de chaque application.
+    writer.define(5, 207, [{ num: 3, base: FIT_BASE.uint8 }]);
+    for (const index of new Set(developer.map((d) => d.index ?? 0))) writer.message(5, [index]);
+    // field_description (206) : application, numéro, type de base, puis le nom en texte.
+    writer.define(6, 206, [
+      { num: 0, base: FIT_BASE.uint8 }, { num: 1, base: FIT_BASE.uint8 }, { num: 2, base: FIT_BASE.uint8 },
+      { num: 3, base: 0x07, size: FIELD_NAME_BYTES },
+    ]);
+    for (const d of developer) {
+      if (d.undescribed) continue;
+      const name = [...new TextEncoder().encode(d.name)].slice(0, FIELD_NAME_BYTES - 1);
+      writer.message(6, [d.index ?? 0, d.num, d.base ?? FIT_BASE.uint16]);
+      writer.raw([...name, ...new Array<number>(FIELD_NAME_BYTES - name.length).fill(0)]);
+    }
+  }
+  const developerDefs = developer.map((d) => ({ num: d.num, size: BASE_SIZE[d.base ?? FIT_BASE.uint16], index: d.index ?? 0 }));
+  writer.define(3, FIT_MESG.session, [{ num: 253, base: FIT_BASE.uint32 }, { num: 5, base: FIT_BASE.enum }], developerDefs);
   if (spec.sportMessage !== undefined) writer.define(4, FIT_MESG.sport, [{ num: 0, base: FIT_BASE.enum }]).message(4, [spec.sportMessage]);
 
   type Step = { timeMs: number; write: () => void };
@@ -192,6 +252,7 @@ export const buildFitActivity = (spec: FitActivitySpec): Uint8Array => {
   for (const step of steps) step.write();
 
   const last = spec.points[spec.points.length - 1]?.timeMs ?? Date.UTC(2026, 0, 1);
-  for (const sport of spec.sessionSports ?? [1]) writer.message(3, [fitTime(last), sport]);
+  const developerBytes = developer.flatMap((d) => writer.encode(d.value, d.base ?? FIT_BASE.uint16));
+  for (const sport of spec.sessionSports ?? [1]) writer.message(3, [fitTime(last), sport], developerBytes);
   return writer.bytes();
 };

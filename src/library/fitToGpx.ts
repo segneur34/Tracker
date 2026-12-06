@@ -4,6 +4,7 @@ import type { LocationFix } from '../platform/location';
 import { buildGpx } from '../recording/gpxWriter';
 import { sessionTitle } from '../recording/session';
 import { guessSport } from './naming';
+import { watchSessionOf, type WatchSession } from './watchActivities';
 
 /**
  * D'un fichier FIT à une session : le FIT est converti une seule fois, à l'entrée, en GPX, le seul format de la
@@ -76,8 +77,11 @@ const fitSegments = (records: readonly FitRecord[], events: readonly FitTimerEve
 };
 
 export type FitConversion =
-  /** Une session, en GPX. */
-  | { kind: 'session'; gpx: string }
+  /**
+   * Une session, en GPX ; `watch` : ce que la montre y a saisi (activité, vent, vagues, lot 247), `null` pour le FIT
+   * d'une autre montre ou d'une autre application ; `startMs` : instant du premier point gardé.
+   */
+  | { kind: 'session'; gpx: string; watch: WatchSession | null; startMs: number }
   /** Un FIT lisible qui n'est pas une activité (réglages, parcours, données du jour…). */
   | { kind: 'not-activity' }
   /** Une activité qu'on ne peut pas ranger, avec la raison en clair. */
@@ -111,8 +115,10 @@ export const fitToGpx = (bytes: Uint8Array, options: ParseFitOptions = {}): FitC
         : 'aucune position dans ce fichier (tapis, salle) : pas de trace à ranger',
     };
   }
-  const type = fitSportName(fit.sportCodes);
+  // Code d'activité de la montre reconnu : son calcul l'emporte sur le sport du FIT (un wing y est rangé en planche à voile).
+  const watch = watchSessionOf(fit.sessionDeveloper);
+  const type = watch ? watch.sport : fitSportName(fit.sportCodes);
   const sport = guessSport(type ?? undefined);
   const name = sessionTitle(segments[0][0].timeMs, sport ? getSportProfile(sport).label : 'Session');
-  return { kind: 'session', gpx: buildGpx(segments, { name, sport: type }) };
+  return { kind: 'session', gpx: buildGpx(segments, { name, sport: type }), watch, startMs: segments[0][0].timeMs };
 };

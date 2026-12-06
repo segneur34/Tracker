@@ -1,3 +1,4 @@
+import type { SportType } from '../../core/types';
 import type { LibrarySession } from '../../library/record';
 import type { SettingsFileInfo } from '../../library/settingsFile';
 import type { MemoryKind } from '../../platform/memoryFolder';
@@ -60,6 +61,11 @@ export interface LibraryState {
   importing: boolean;
   /** Question posée avant d'importer un dossier : son nombre d'activités de montre (`answerImportQuestion`). */
   importQuestion: { watchActivities: number } | null;
+  /**
+   * Question posée à l'import d'un seul FIT de la montre (lot 247) : l'activité de la session, parmi celles de la
+   * famille de son calcul, présélectionnée sur celle que donne le code de la montre (`answerActivityQuestion`).
+   */
+  activityQuestion: { fileName: string; sport: SportType; activityId: string | null } | null;
   /** Résultats des fichiers reçus d'une autre application, à dire. */
   incomingNotices: IncomingNotice[];
   /** Incrémenté à chaque relecture du dossier : les listes tenues ailleurs (itinéraires) se relisent. */
@@ -88,6 +94,7 @@ const INITIAL_STATE: LibraryState = {
   refreshing: false,
   importing: false,
   importQuestion: null,
+  activityQuestion: null,
   incomingNotices: [],
   revision: 0,
   message: null,

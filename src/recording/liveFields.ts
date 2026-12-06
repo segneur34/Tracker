@@ -20,7 +20,7 @@ import { LIVE_STATS_DEFAULTS, type LiveStats, type LiveStatsOptions } from './li
 export type LiveFieldKey =
   | 'speed' | 'average' | 'max' | 'recentDistanceSpeed' | 'lastDistance' | 'distance' | 'duration' | 'clock'
   | 'remaining' | 'remainingTime'
-  | 'recentTopShort' | 'recentTopLong' | 'heading' | 'legAverage' | 'markDistance' | 'markBearing'
+  | 'recentTopShort' | 'recentTopLong' | 'heading' | 'legAverage' | 'previousLegMax' | 'markDistance' | 'markBearing'
   | 'grade' | 'gain' | 'recentDistanceGain' | 'loss' | 'climbRate' | 'power' | 'effort' | 'heartRate' | 'averageHeartRate' | 'heartRateZone'
   | 'step';
 
@@ -39,6 +39,8 @@ const LIVE_FIELD_TREATMENTS: Record<LiveFieldKey, readonly Treatment[]> = {
   recentTopShort: ['voile'],
   recentTopLong: ['voile'],
   legAverage: ['voile'],
+  // Max du dernier bord fermé (lot 247, comme le « max bord » de la montre) ; « — » tant qu'aucun bord n'est fini.
+  previousLegMax: ['voile'],
   heading: ['voile'],
   markDistance: ['voile', 'surf'],
   markBearing: ['voile', 'surf'],
@@ -186,6 +188,7 @@ export const liveFieldLabel = (key: LiveFieldKey, { speedUnit, distanceUnit, opt
     case 'recentTopLong': return `Top ${topLongS} s (${recentWindowLabel(options)})`;
     case 'heading': return 'Cap';
     case 'legAverage': return 'Moyenne du bord';
+    case 'previousLegMax': return 'Max bord précédent';
     case 'markDistance': return 'Balise';
     case 'markBearing': return 'Cap balise';
     case 'grade': return 'Pente';
@@ -221,6 +224,7 @@ export const liveFieldShortLabel = (key: LiveFieldKey, { speedUnit, distanceUnit
     case 'recentTopLong': return `Top ${topLongS} s`;
     case 'heading': return 'Cap';
     case 'legAverage': return 'Bord';
+    case 'previousLegMax': return 'Max bord';
     case 'markDistance': return 'Balise';
     case 'markBearing': return 'Cap bal.';
     case 'grade': return 'Pente';
@@ -295,6 +299,7 @@ export const liveFieldValue = (key: LiveFieldKey, ctx: LiveFieldContext): string
     case 'recentTopLong': return formatSpeed(stats.recentTopsMs[1] ?? null, speedUnit, distanceUnit);
     case 'heading': return ctx.headingDeg === null ? NONE : `${roundBearingDeg(ctx.headingDeg)}°`;
     case 'legAverage': return stats.legs.current ? formatSpeed(stats.legs.current.averageSpeedMs, speedUnit, distanceUnit) : NONE;
+    case 'previousLegMax': return stats.legs.previous ? formatSpeed(stats.legs.previous.maxSpeedMs, speedUnit, distanceUnit) : NONE;
     case 'markDistance': return ctx.markDistanceM === null ? NONE : formatShortDistance(ctx.markDistanceM, distanceUnit);
     case 'markBearing': return ctx.markBearingDeg === null ? NONE : `${roundBearingDeg(ctx.markBearingDeg)}°`;
     case 'grade': return formatGrade(stats.currentGrade);

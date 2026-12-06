@@ -13,7 +13,9 @@ import type { IntervalSeries } from '../../recording/intervalTimer';
 import type { SessionTest } from '../../recording/fitnessTest';
 import { errorMessage } from '../../core/basics';
 import { libraryState, reportError, setState, type LibraryState } from './store';
-import { hasSessionMotion, lib } from './memory';
+import { findSessionAt, hasSessionMotion, lib } from './memory';
+import type { WatchSession } from '../../library/watchActivities';
+import type { AnalysisValues } from '../../library/record';
 import { scheduleCacheUpdate } from './cache';
 import { addGpx, type AddResult } from './addSession';
 
@@ -107,6 +109,35 @@ const confirmWatchFolder = async (entries: ImportEntry[]): Promise<boolean> => {
     setState({ importQuestion: { watchActivities } });
   });
 };
+
+/** Réponse attendue à la question de `activityQuestion`. */
+let activityAnswer: ((choice: { sport: SportType; activityId: string } | null) => void) | null = null;
+
+/**
+ * Répond à la question posée à l'import d'un FIT de la montre (`WatchActivityQuestion`) : l'activité choisie, ou
+ * `null` pour garder la présélection (fenêtre fermée, ou présélection validée telle quelle).
+ */
+export const answerActivityQuestion = (choice: { sport: SportType; activityId: string } | null): void => {
+  const answer = activityAnswer;
+  activityAnswer = null;
+  setState({ activityQuestion: null });
+  answer?.(choice);
+};
+
+/** Demande l'activité d'une session de la montre ; rend le choix, `null` si la présélection est gardée. */
+const askWatchActivity = (fileName: string, watch: WatchSession): Promise<{ sport: SportType; activityId: string } | null> =>
+  new Promise((resolve) => {
+    // Une question encore ouverte (deux imports à la fois) garde sa présélection plutôt que d'attendre sans fin.
+    activityAnswer?.(null);
+    activityAnswer = resolve;
+    setState({ activityQuestion: { fileName, sport: watch.sport, activityId: watch.activityId } });
+  });
+
+/** Ce que la montre a saisi, pour la fiche neuve : vent et sens des vagues, s'ils sont connus. */
+const watchAnalysis = (watch: WatchSession): Partial<AnalysisValues> => ({
+  ...(watch.windDeg !== null ? { windDeg: watch.windDeg } : {}),
+  ...(watch.waveDirectionDeg !== null ? { waveDirectionDeg: watch.waveDirectionDeg } : {}),
+});
 
 /** Porte au compte rendu ce que `addGpx` a fait d'un fichier. */
 const noteAddResult = (report: ImportReport, result: AddResult, name: string): void => {
@@ -202,6 +233,8 @@ export const importEntries = async (
         report.retryable.push(entry.name);
       }
     }
+    // Un seul fichier de session dans l'import : un FIT de la montre y fait demander son activité.
+    const singleFit = entries.filter((e) => isFitFileName(e.name)).length === 1 && !entries.some((e) => isGpxFileName(e.name));
     for (const entry of entries) {
       if (!isFitFileName(entry.name)) continue;
       try {
@@ -226,7 +259,16 @@ export const importEntries = async (
         }
         if (fit.kind === 'not-activity') report.notActivities.push(entry.name);
         else if (fit.kind === 'refused') report.failed.push(`${entry.name} : ${fit.reason}`);
-        else noteAddResult(report, await addGpx(fit.gpx, 'import', {}), entry.name);
+        else if (!fit.watch) noteAddResult(report, await addGpx(fit.gpx, 'import', {}), entry.name);
+        else {
+          // FIT de la montre (lot 247) : calcul, activité, vent et vagues de son code. Seul fichier de l'import et
+          // session pas encore rangée : l'activité est demandée, présélectionnée ; sinon la présélection est gardée.
+          const { watch } = fit;
+          const choice = singleFit && !findSessionAt(fit.startMs) ? await askWatchActivity(entry.name, watch) : null;
+          const sport = choice ? choice.sport : watch.sport;
+          const activityId = choice ? choice.activityId : watch.activityId ?? undefined;
+          noteAddResult(report, await addGpx(fit.gpx, 'import', { sport, activityId, analysis: watchAnalysis(watch) }), entry.name);
+        }
       } catch (err) {
         report.failed.push(`${entry.name} : ${errorMessage(err, 'erreur inconnue')}`);
         report.retryable.push(entry.name);

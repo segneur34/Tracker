@@ -48,7 +48,7 @@ export { queueOutdatedRefresh } from './sessionLibrary/summaryQueue';
 export { adoptSettingsFile, importSettingsFile, keepOwnSettings, renameDevice, settingsUpgraded } from './sessionLibrary/deviceSettings';
 export { startPlaceSearch } from './sessionLibrary/placeQueue';
 export type { AddResult, AddStatus } from './sessionLibrary/addSession';
-export { answerImportQuestion, canImportSessions, importEntries, importFiles, importFromFolder, saveRecordedSession } from './sessionLibrary/importer';
+export { answerActivityQuestion, answerImportQuestion, canImportSessions, importEntries, importFiles, importFromFolder, saveRecordedSession } from './sessionLibrary/importer';
 export { startIncomingFiles } from './sessionLibrary/incoming';
 export {
   answerPhoneSyncQuestion, authorizePhoneSyncFirewall, cancelPhoneSyncWait, chooseFirstSyncFolder, declineFirstSync, dismissPhoneSync, leavePhoneSyncQuestion,

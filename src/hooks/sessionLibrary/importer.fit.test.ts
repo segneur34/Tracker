@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_LISTED_FILE_BYTES } from '../../library/reconcile';
 import type { ImportEntry, MemoryFolder } from '../../platform/memoryFolder';
-import { buildFitActivity, type FitPointSpec } from '../../test/fit.fixture';
+import { buildFitActivity, type FitActivitySpec, type FitPointSpec } from '../../test/fit.fixture';
 import { gpxAt, settle, tick, trackTestTimers } from '../../test/library.fixture';
 import { createFakeFolder } from '../../test/memoryFolder.fixture';
 
@@ -33,7 +33,7 @@ const openFresh = async () => {
 const startOf = (minute: number): number => Date.parse(`2026-10-27T10:${String(minute).padStart(2, '0')}:00Z`);
 
 /** Activité partie à la minute `minute`, les mêmes trois premiers points que `gpxAt` : même début de trace. */
-const fitAt = (minute: number, spec: { fileType?: number; sessionSports?: number[] } = {}): Uint8Array => {
+const fitAt = (minute: number, spec: Pick<FitActivitySpec, 'fileType' | 'sessionSports' | 'sessionDeveloper'> = {}): Uint8Array => {
   const points: FitPointSpec[] = [0, 10, 20].map((s, i) => ({
     timeMs: startOf(minute) + s * 1000, lat: 43.6 + i * 0.0003, lon: 3.8, speedMs: 3, hr: 140 + i,
   }));
@@ -234,5 +234,75 @@ describe('dossier de plusieurs activités de montre', () => {
     expect(library.readLibraryState().importQuestion).toBeNull();
     expect(report.added).toHaveLength(1);
     expect(read).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('FIT de la montre : activité, vent et vagues (lot 247)', () => {
+  const wing = (minute: number) => fitAt(minute, {
+    sessionSports: [43], sessionDeveloper: [{ name: 'activite', num: 0, value: 1 }, { name: 'vent', num: 1, value: 240 }],
+  });
+  const surf = (minute: number) => fitAt(minute, {
+    sessionSports: [38], sessionDeveloper: [{ name: 'activite', num: 0, value: 4 }, { name: 'vagues', num: 2, value: 240 }],
+  });
+  const waitForActivityQuestion = async (library: Awaited<ReturnType<typeof openFresh>>) => {
+    for (let i = 0; i < 200 && !library.readLibraryState().activityQuestion; i++) await tick();
+    return library.readLibraryState().activityQuestion;
+  };
+
+  it('un seul FIT : l\'activité est demandée, présélection gardée ; rangé en wingfoil, vent 240° dans la fiche', async () => {
+    const library = await openFresh();
+    const importing = library.importEntries([entry('wing.fit', wing(1))]);
+    expect(await waitForActivityQuestion(library)).toStrictEqual({ fileName: 'wing.fit', sport: 'wingfoil', activityId: null });
+    expect(sessionGpx()).toEqual([]);
+    library.answerActivityQuestion(null);
+    const report = await importing;
+    expect(report.added).toHaveLength(1);
+    expect(library.readLibraryState().activityQuestion).toBeNull();
+    const { record } = library.readLibraryState().sessions[0];
+    expect(record.sport).toBe('wingfoil');
+    expect(record.activityId).toBeNull();
+    expect(record.analysis?.windDeg).toBe(240);
+    expect(files.get(`sessions/${report.added[0]}`)).toContain('<type>wingfoil</type>');
+  });
+
+  it('une autre activité choisie : rangée sous elle, son calcul compris', async () => {
+    const library = await openFresh();
+    const importing = library.importEntries([entry('wing.fit', wing(1))]);
+    await waitForActivityQuestion(library);
+    library.answerActivityQuestion({ sport: 'bateau', activityId: 'a-bateau' });
+    await importing;
+    const { record } = library.readLibraryState().sessions[0];
+    expect(record.sport).toBe('bateau');
+    expect(record.activityId).toBe('a-bateau');
+    expect(record.analysis?.windDeg).toBe(240);
+  });
+
+  it('plusieurs fichiers : pas de question, présélection gardée ; vagues de la montre en sens « vers »', async () => {
+    const library = await openFresh();
+    const report = await library.importEntries([entry('wing.fit', wing(1)), entry('surf.fit', surf(5))]);
+    expect(report.added).toHaveLength(2);
+    expect(library.readLibraryState().activityQuestion).toBeNull();
+    const surfRecord = library.readLibraryState().sessions.find((s) => s.record.sport === 'surf')!.record;
+    expect(surfRecord.activityId).toBeNull();
+    expect(surfRecord.analysis?.waveDirectionDeg).toBe(60);
+  });
+
+  it('déjà présente : pas de question, la fiche reste inchangée', async () => {
+    const library = await openFresh();
+    const first = library.importEntries([entry('wing.fit', wing(1))]);
+    await waitForActivityQuestion(library);
+    library.answerActivityQuestion(null);
+    await first;
+    const again = await library.importEntries([entry('wing.fit', wing(1))]);
+    expect(again.duplicates).toBe(1);
+    expect(library.readLibraryState().activityQuestion).toBeNull();
+  });
+
+  it('FIT d\'une autre montre (sans code) : pas de question, sport du FIT', async () => {
+    const library = await openFresh();
+    const report = await library.importEntries([entry('garmin.fit', fitAt(1, { sessionSports: [43] }))]);
+    expect(report.added).toHaveLength(1);
+    expect(library.readLibraryState().activityQuestion).toBeNull();
+    expect(library.readLibraryState().sessions[0].record.sport).toBe('windsurf');
   });
 });

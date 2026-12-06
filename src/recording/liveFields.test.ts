@@ -146,6 +146,16 @@ describe('liveFieldValue', () => {
     expect(liveFieldValue('effort', context({ stats: perKg }))).toBe('8,5 kcal/kg');
   });
 
+  it('max du bord précédent (lot 247) : celui du dernier bord fermé, « — » sans bord fini ; voile seulement', () => {
+    const leg = { startMs: 0, endMs: 60_000, distanceM: 400, headingDeg: 45, averageSpeedMs: 8, maxSpeedMs: 10.2 };
+    const stats = { ...EMPTY_LIVE_STATS, legs: { current: leg, previous: { ...leg, maxSpeedMs: 9 } } };
+    expect(liveFieldValue('previousLegMax', context({ stats, speedUnit: 'kn' }))).toBe(liveFieldValue('max', context({ stats: { ...stats, maxSpeedMs: 9 }, speedUnit: 'kn' })));
+    expect(liveFieldValue('previousLegMax', context({ stats: { ...stats, legs: { current: leg, previous: null } } }))).toBe('—');
+    expect(liveFieldsOfTreatment('voile')).toContain('previousLegMax');
+    expect(liveFieldsOfTreatment('voile').indexOf('previousLegMax')).toBe(liveFieldsOfTreatment('voile').indexOf('legAverage') + 1);
+    expect(liveFieldsOfTreatment('surf')).not.toContain('previousLegMax');
+  });
+
   it('donne le temps restant à la moyenne actuelle, et rien sans trace', () => {
     const stats = { ...EMPTY_LIVE_STATS, averageSpeedMs: 3 };
     expect(liveFieldValue('remainingTime', context({ stats, remainingM: 5400 }))).toBe('0:30:00');
@@ -154,7 +164,7 @@ describe('liveFieldValue', () => {
   });
 
   it('marque les valeurs manquantes', () => {
-    for (const key of ['grade', 'gain', 'climbRate', 'power', 'effort', 'heading', 'legAverage', 'markDistance', 'markBearing'] as const) {
+    for (const key of ['grade', 'gain', 'climbRate', 'power', 'effort', 'heading', 'legAverage', 'previousLegMax', 'markDistance', 'markBearing'] as const) {
       expect(liveFieldValue(key, context())).toBe('—');
     }
     expect(liveFieldValue('heading', context({ headingDeg: 359.7 }))).toBe('0°');
@@ -230,6 +240,7 @@ describe('libellés sur les options du direct (lot 67)', () => {
       case 'recentTopLong': return `Top ${TOP_LONG_S} s (${oldRecentWindowLabel})`;
       case 'heading': return 'Cap';
       case 'legAverage': return 'Moyenne du bord';
+      case 'previousLegMax': return 'Max bord précédent';
       case 'markDistance': return 'Balise';
       case 'markBearing': return 'Cap balise';
       case 'grade': return 'Pente';
@@ -263,6 +274,7 @@ describe('libellés sur les options du direct (lot 67)', () => {
       case 'recentTopLong': return `Top ${TOP_LONG_S} s`;
       case 'heading': return 'Cap';
       case 'legAverage': return 'Bord';
+      case 'previousLegMax': return 'Max bord';
       case 'markDistance': return 'Balise';
       case 'markBearing': return 'Cap bal.';
       case 'grade': return 'Pente';

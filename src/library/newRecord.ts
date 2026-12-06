@@ -5,7 +5,8 @@ import type { SessionMark } from '../core/sessionMarks';
 import type { SessionTest } from '../recording/fitnessTest';
 import type { IntervalSeries } from '../recording/intervalTimer';
 import {
-  RECORD_FORMAT, RECORD_VERSION, findLegacyNotes, readAnalysis, type RecordWithoutSummary, type SessionRecord, type SessionSource,
+  RECORD_FORMAT, RECORD_VERSION, findLegacyNotes, readAnalysis, type AnalysisValues, type RecordWithoutSummary, type SessionRecord,
+  type SessionSource,
 } from './record';
 import { withSummary, type AnalyzedGpx } from './summaryOptions';
 
@@ -39,6 +40,8 @@ export interface NewRecordOptions {
   motion?: Uint8Array;
   /** Foil de l'activité à l'enregistrement, rangé dans les réglages de la session. */
   foil?: boolean;
+  /** Réglages d'analyse d'une fiche neuve (vent et vagues saisis sur la montre, lot 247), relus par `readAnalysis`. */
+  analysis?: Partial<AnalysisValues>;
 }
 
 /**
@@ -75,11 +78,12 @@ export const newRecord = (
 export const recordFor = (
   gpx: string, analyzed: AnalyzedGpx, source: SessionSource, options: NewRecordOptions, context: NewRecordContext
 ): SessionRecord => {
+  const analysis = { ...options.analysis, ...(options.foil !== undefined ? { foil: options.foil } : {}) };
   const made = options.record
     ? withSummary({ ...options.record, gpx, sport: analyzed.sport }, analyzed.summary)
     : {
       ...newRecord(gpx, analyzed, source, options.activityId ?? null, context),
-      ...(options.foil !== undefined ? { analysis: readAnalysis({ foil: options.foil, savedAt: context.now() }) } : {}),
+      ...(Object.keys(analysis).length > 0 ? { analysis: readAnalysis({ ...analysis, savedAt: context.now() }) } : {}),
     };
   // Capture de la seule cadence : la fiche dit tout de suite qu'il n'y a pas de sauts à chercher.
   const jumpsUnmeasured = options.motion && decodeImuHeader(options.motion)?.setup.jumps === false;
