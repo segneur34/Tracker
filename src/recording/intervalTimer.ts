@@ -74,26 +74,43 @@ const sanitizeSeries = (value: Record<string, unknown>): IntervalSeriesBlock | n
     : null;
 };
 
-const sanitizeBlock = (value: unknown): IntervalBlock | null => {
+/** Bloc à ignorer : une durée, un travail ou des répétitions à zéro (lot 292). */
+const SKIP = Symbol('bloc ignoré');
+
+/** Valeur d'une saisie : 0 la fait ignorer, hors des bornes elle se ramène à la borne la plus proche (rien ne bloque). */
+const clampedInput = (value: unknown, range: { min: number; max: number }): number | null | typeof SKIP =>
+  typeof value !== 'number' || !Number.isInteger(value) || value < 0 ? null
+    : value === 0 ? SKIP
+      : Math.min(range.max, Math.max(range.min, value));
+
+const sanitizeEdited = (value: unknown): IntervalBlock | null | typeof SKIP => {
   if (typeof value !== 'object' || value === null) return null;
   const block = value as Record<string, unknown>;
-  if (block.kind === 'series') return sanitizeSeries(block);
+  if (block.kind === 'series') {
+    const reps = clampedInput(block.reps, INTERVAL_LIMITS.reps);
+    const workS = clampedInput(block.workS, INTERVAL_LIMITS.workS);
+    const restS = typeof block.restS === 'number' && Number.isInteger(block.restS) && block.restS > INTERVAL_LIMITS.restS.max
+      ? INTERVAL_LIMITS.restS.max : block.restS;
+    if (reps === SKIP || workS === SKIP) return SKIP;
+    return reps !== null && workS !== null ? sanitizeSeries({ kind: 'series', reps, workS, restS }) : null;
+  }
   if (block.kind !== 'libre' || !INTERVAL_FREE_LABELS.includes(block.label as IntervalFreeLabel)) return null;
-  return inRange(block.durationS, INTERVAL_LIMITS.freeS)
-    ? { kind: 'libre', label: block.label as IntervalFreeLabel, durationS: block.durationS }
-    : null;
+  const durationS = clampedInput(block.durationS, INTERVAL_LIMITS.freeS);
+  if (durationS === SKIP) return SKIP;
+  return durationS !== null ? { kind: 'libre', label: block.label as IntervalFreeLabel, durationS } : null;
 };
 
 /**
  * Séance faite de ces blocs ; `null` si l'un n'est pas valable, s'ils sont
- * trop nombreux, ou sans bloc de séries. Un seul bloc de séries donne une
- * séance sans `blocks`.
+ * trop nombreux, ou sans bloc de séries utile. Un bloc à zéro (durée, travail
+ * ou répétitions) est ignoré, une valeur trop grande ramenée à sa borne
+ * (lot 292). Un seul bloc de séries donne une séance sans `blocks`.
  */
 export const workoutFromBlocks = (blocks: readonly IntervalBlock[]): IntervalWorkout | null => {
   if (blocks.length < INTERVAL_LIMITS.blocks.min || blocks.length > INTERVAL_LIMITS.blocks.max) return null;
-  const clean = blocks.map(sanitizeBlock);
+  const clean = blocks.map(sanitizeEdited);
   if (clean.some((b) => b === null)) return null;
-  const kept = clean as IntervalBlock[];
+  const kept = clean.filter((b): b is IntervalBlock => b !== SKIP && b !== null);
   const first = kept.find((b): b is IntervalSeriesBlock => b.kind === 'series');
   if (!first) return null;
   const head = { reps: first.reps, workS: first.workS, restS: first.restS };

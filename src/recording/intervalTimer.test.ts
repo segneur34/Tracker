@@ -253,7 +253,31 @@ describe('séance à blocs', () => {
     expect(workoutFromBlocks([])).toBeNull();
     expect(workoutFromBlocks(Array.from({ length: 21 }, () => blocks[1]))).toBeNull();
     expect(workoutFromBlocks([blocks[1], { kind: 'libre', label: 'Sieste' as 'Récupération', durationS: 60 }])).toBeNull();
-    expect(workoutFromBlocks([blocks[1], { kind: 'libre', label: 'Récupération', durationS: 2 }])).toBeNull();
+    expect(workoutFromBlocks([blocks[1], { kind: 'libre', label: 'Récupération', durationS: 2.5 }])).toBeNull();
+  });
+
+  it('ramène une durée trop courte à la borne basse au lieu de bloquer (lot 292)', () => {
+    const series = { kind: 'series' as const, reps: 2, workS: 3, restS: 15 };
+    const short = workoutFromBlocks([series, { kind: 'libre', label: 'Récupération', durationS: 2 }]);
+    expect(short?.blocks).toEqual([{ ...series, workS: 5 }, { kind: 'libre', label: 'Récupération', durationS: 5 }]);
+  });
+
+  it('ignore un bloc à zéro, ramène un trop grand à la borne, bloque s’il ne reste rien à faire (lot 292)', () => {
+    const zero: IntervalBlock = { kind: 'libre', label: 'Échauffement', durationS: 0 };
+    expect(workoutFromBlocks([zero, blocks[1], { ...zero, label: 'Retour au calme' }])).toEqual({ reps: 2, workS: 30, restS: 15 });
+    expect(workoutFromBlocks([zero, blocks[1], { kind: 'series', reps: 0, workS: 30, restS: 0 }, { kind: 'series', reps: 3, workS: 0, restS: 5 }]))
+      .toEqual({ reps: 2, workS: 30, restS: 15 });
+    expect(workoutFromBlocks([zero, { kind: 'series', reps: 0, workS: 30, restS: 0 }])).toBeNull();
+    expect(workoutFromBlocks([blocks[1], { kind: 'libre', label: 'Récupération', durationS: 3655 }])!.blocks![1])
+      .toEqual({ kind: 'libre', label: 'Récupération', durationS: 3600 });
+  });
+
+  it('relit une séance gardée qui contient un bloc à 0 s, sans ce bloc, et un nom vide prend le libellé', () => {
+    const stored = { reps: 2, workS: 30, restS: 15, blocks: [{ kind: 'libre', label: 'Échauffement', durationS: 0 }, blocks[1]] };
+    expect(sanitizeWorkout(stored)).toEqual({ reps: 2, workS: 30, restS: 15 });
+    const list = sanitizePresets([{ id: 'a', name: '  ', workout: stored }]);
+    expect(list[0].name).toBe('2 × 0:30 / 0:15');
+    expect(addPreset([], '', stored as IntervalWorkout)[0].name).toBe('2 × 0:30 / 0:15');
   });
 
   it('relit les blocs gardés ; des blocs abîmés laissent le premier bloc de séries', () => {

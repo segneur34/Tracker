@@ -138,8 +138,8 @@ function WorkoutBlocksEditor({ blocks, onChange }: WorkoutBlocksEditorProps) {
       <p className="ivl-summary">
         {workout
           ? <>{workoutLabel(workout)} · {formatIntervalClock(workoutDurationS(workout))} en tout</>
-          : !blocks.some((b) => b.kind === 'series')
-            ? 'Une séance compte au moins un bloc de séries.'
+          : !blocks.some((b) => b.kind === 'series' && b.reps > 0 && b.workS > 0)
+            ? 'Rien à faire : il faut au moins un bloc de séries avec des répétitions et un temps de travail. Les blocs à 0 s sont ignorés.'
             : `Travail de ${INTERVAL_LIMITS.workS.min} s à ${INTERVAL_LIMITS.workS.max / 60} min, repos de ${INTERVAL_LIMITS.restS.max / 60} min au plus, ${INTERVAL_LIMITS.blocks.max} blocs au plus.`}
       </p>
     </div>
