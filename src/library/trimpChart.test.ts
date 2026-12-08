@@ -40,11 +40,15 @@ describe('buildTrimpChart', () => {
 });
 
 describe('trimpGridLines', () => {
-  it("de 50 en 50, le chiffre une ligne sur deux, jusqu'à la plus haute barre", () => {
-    expect(trimpGridLines(320, 0.3, 10)).toEqual([
-      { value: 50, labelled: false }, { value: 100, labelled: true }, { value: 150, labelled: false },
-      { value: 200, labelled: true }, { value: 250, labelled: false }, { value: 300, labelled: true },
+  it("de 25 en 25, le chiffre une ligne sur deux, jusqu'à la plus haute barre", () => {
+    expect(trimpGridLines(160, 0.5, 10)).toEqual([
+      { value: 25, labelled: false }, { value: 50, labelled: true }, { value: 75, labelled: false },
+      { value: 100, labelled: true }, { value: 125, labelled: false }, { value: 150, labelled: true },
     ]);
+  });
+  it('de 50 en 50 quand 25 serrerait trop', () => {
+    // 0,3 px par point : 25 ferait 7,5 px, 50 fait 15 px.
+    expect(trimpGridLines(320, 0.3, 10).map((l) => l.value)).toEqual([50, 100, 150, 200, 250, 300]);
   });
   it('pas élargi quand les lignes se serreraient', () => {
     // 2 000 points sur 100 px : 50 ferait 2,5 px, 250 fait 12,5 px.
@@ -52,8 +56,8 @@ describe('trimpGridLines', () => {
     expect(lines.map((l) => l.value)).toEqual([250, 500, 750, 1000, 1250, 1500, 1750, 2000]);
     expect(lines.filter((l) => l.labelled).map((l) => l.value)).toEqual([500, 1000, 1500, 2000]);
   });
-  it('rien sous 50 ni sans barre', () => {
-    expect(trimpGridLines(40, 2, 10)).toEqual([]);
+  it('rien sous 25 ni sans barre', () => {
+    expect(trimpGridLines(20, 2, 10)).toEqual([]);
     expect(trimpGridLines(0, 2, 10)).toEqual([]);
   });
 });

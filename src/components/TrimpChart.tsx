@@ -78,7 +78,7 @@ function TrimpChart({ sessions, trimpOf, basis, period, nowMs, activityById, act
 
       <div className="trimpchart">
       <div className="actchart__plot" style={{ height: `${PLOT_H}px`, gap }}>
-        {/* Lignes de 50 en 50, chiffre une ligne sur deux (demande du 08/12), derrière les barres. */}
+        {/* Lignes de 25 en 25, chiffre une ligne sur deux (demande du 08/12), devant les barres pour s'y lire. */}
         {grid.map((g) => (
           <span key={g.value} className="trimpchart__line" style={{ bottom: `${g.value * scale}px` }} aria-hidden="true">
             {g.labelled && <span className="trimpchart__value num">{g.value}</span>}

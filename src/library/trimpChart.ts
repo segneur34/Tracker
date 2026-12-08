@@ -73,13 +73,13 @@ export interface TrimpGridLine {
   labelled: boolean;
 }
 
-/** Pas des lignes, du plus fin au plus large : 50 d'abord (demande du 08/12), élargi si les lignes se serraient. */
-const GRID_STEPS = [50, 100, 250, 500, 1000, 2500, 5000];
+/** Pas des lignes, du plus fin au plus large : 25 d'abord (demande du 08/12, après 50), élargi si les lignes se serraient. */
+const GRID_STEPS = [25, 50, 100, 250, 500, 1000, 2500, 5000];
 
 /**
- * Lignes horizontales du graphe du TRIMP (demande du 08/12) : de 50 en 50, le chiffre une ligne sur deux (100, 200,
- * 300…), jusqu'à la plus haute barre. `pxPerUnit` : pixels par point de charge ; si deux lignes seraient à moins de
- * `minGapPx`, le pas passe au suivant (100, 250, 500…), le chiffre toujours une ligne sur deux.
+ * Lignes horizontales du graphe du TRIMP (demande du 08/12) : de 25 en 25, le chiffre une ligne sur deux (50, 100,
+ * 150…), jusqu'à la plus haute barre. `pxPerUnit` : pixels par point de charge ; si deux lignes seraient à moins de
+ * `minGapPx`, le pas passe au suivant (50, 100, 250…), le chiffre toujours une ligne sur deux.
  */
 export const trimpGridLines = (highest: number, pxPerUnit: number, minGapPx: number): TrimpGridLine[] => {
   if (!(highest > 0) || !(pxPerUnit > 0)) return [];
