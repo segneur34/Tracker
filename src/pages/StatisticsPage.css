@@ -25,6 +25,12 @@
   white-space: nowrap;
 }
 
+/* Matériel posé sur la page, sous « Sélection » (demande du 08/12) : une ligne par groupe, comme dans la fenêtre. */
+.stats-choice__gear {
+  display: flex;
+  flex-direction: column;
+}
+
 /* Bouton « Sélection » : le choix en cours, il ouvre la fenêtre (`StatisticsSelection.tsx`, lot 251). */
 .stats-choice__open {
   align-self: flex-start;

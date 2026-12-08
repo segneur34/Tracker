@@ -6,7 +6,7 @@ import { useGearGroups, useVisibility } from '../hooks/useSportSettings';
 import { useThemedShade } from '../hooks/useTheme';
 import {
   STATS_PERIODS, gearFilterItems, gearFilterRows, gearItemName, gearParamOf, inBounds, normalizeStatsChoice, readGearParam, statsPeriodBounds, withGearPick,
-  type StatSession, type StatsChoice, type StatsPeriod,
+  type GearFilterItem, type GearFilterRow, type GearSelection, type StatSession, type StatsChoice, type StatsPeriod,
 } from '../library/stats';
 
 interface ChoiceItem<K extends string> {
@@ -59,6 +59,28 @@ function ChoiceTabs<K extends string>({ label, items, value, onChange }: {
       })}
     </div>
   );
+}
+
+/**
+ * Matériel, une ligne de gros boutons par groupe, son nom au-dessus : dans la fenêtre « Sélection » et, pour passer
+ * d'une pièce à l'autre d'un toucher, sur la page même (demande du 08/12). `onChange` reçoit le nouveau paramètre
+ * d'adresse (`gearParamOf`), `null` pour tout le matériel.
+ */
+export function StatsGearRows({ rows, selection, items, onChange }: {
+  rows: readonly GearFilterRow[];
+  selection: GearSelection;
+  items: readonly GearFilterItem[];
+  onChange: (gear: string | null) => void;
+}) {
+  return rows.map((row) => (
+    <div key={row.groupId} className="stats-gear">
+      <span className="stats-gear__label">{row.groupName}</span>
+      <ChoiceTabs label={`Matériel : ${row.groupName}`}
+        items={[{ key: '', label: 'Tous' }, ...row.items.map((it) => ({ key: it.key, label: gearItemName(it) }))]}
+        value={selection.find((it) => it.groupId === row.groupId)?.key ?? ''}
+        onChange={(key) => onChange(gearParamOf(withGearPick(selection, row.groupId, row.items.find((it) => it.key === key) ?? null, items)))} />
+    </div>
+  ));
 }
 
 /**
@@ -146,22 +168,17 @@ function StatsSelectionDialog({ initial, all, activityById, nowMs, onApply, onCl
             <ChoiceTabs label="Période" items={STATS_PERIODS.map((p) => ({ key: p.id, label: p.label }))} value={draft.period}
               onChange={(key: StatsPeriod) => patch({ period: key })} />
           </section>
-          {draftActivity !== null && gearGroups !== null && (
-            <section className="stats-selection__block">
-              <span className="ui-eyebrow">Matériel</span>
-              {gearRows.length === 0
-                ? <p className="ui-hint">Aucun matériel sur les sessions de cette période.</p>
-                : gearRows.map((row) => (
-                  <div key={row.groupId} className="stats-gear">
-                    <span className="stats-gear__label">{row.groupName}</span>
-                    <ChoiceTabs label={`Matériel : ${row.groupName}`}
-                      items={[{ key: '', label: 'Tous' }, ...row.items.map((it) => ({ key: it.key, label: gearItemName(it) }))]}
-                      value={gearSelection.find((it) => it.groupId === row.groupId)?.key ?? ''}
-                      onChange={(key) => patch({ gear: gearParamOf(withGearPick(gearSelection, row.groupId, row.items.find((it) => it.key === key) ?? null, gearItems)) })} />
-                  </div>
-                ))}
-            </section>
-          )}
+          {/* Toujours là (DECISIONS §10) : sans activité ou sans liste, une phrase dit comment l'obtenir. */}
+          <section className="stats-selection__block">
+            <span className="ui-eyebrow">Matériel</span>
+            {draftActivity === null
+              ? <p className="ui-hint">Choisissez une activité pour trier par matériel.</p>
+              : gearGroups === null
+                ? <p className="ui-hint">{draftActivity.name} n'a pas de liste de matériel : cochez « Créer liste matériel » sur sa carte de Réglages.</p>
+                : gearRows.length === 0
+                  ? <p className="ui-hint">Aucun matériel sur les sessions de cette période.</p>
+                  : <StatsGearRows rows={gearRows} selection={gearSelection} items={gearItems} onChange={(gear) => patch({ gear })} />}
+          </section>
         </div>
         <div className="stats-selection__foot">
           <button type="button" className="ui-btn ui-btn--secondary" onClick={onClose}>Annuler</button>

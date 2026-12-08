@@ -230,6 +230,10 @@ const pickGear = async (group, item) => {
   await selFoot('Valider');
   return r;
 };
+/** Lignes du matériel posées sur la page, sous « Sélection » (demande du 08/12), même forme que `GEAR_ROWS`. */
+const PAGE_ROWS = GEAR_ROWS.replace('.stats-selection .stats-gear', '.stats-choice__gear .stats-gear');
+/** Phrases d'aide de la fenêtre (partie « Matériel » sans activité ou sans liste). */
+const SEL_HINTS = `[...document.querySelectorAll('.stats-selection .ui-hint')].map((e) => e.textContent).join(' | ')`;
 const choiceText = () => evaluate(`document.querySelector('.stats-choice__open')?.textContent ?? ''`);
 const address = () => evaluate('location.pathname + location.search');
 await go('/statistiques?famille=course&activite=running', 4000);
@@ -237,6 +241,13 @@ check('pas de fenêtre au départ, la partie Matériel dedans', !(await selShown
 console.log('\nlignes du matériel :', await gearRows());
 check('Course : 4 sessions, une ligne par groupe porté (pas « Montre »)', (await statSessions()) === '4'
   && (await gearRows()) === 'Chaussures : [Tous], Trail, Route | Sac : [Tous], 5 L, 10 L', `${await statSessions()} ; ${await gearRows()}`);
+check('page : les mêmes lignes de matériel, hors de la fenêtre', (await evaluate(PAGE_ROWS)) === 'Chaussures : [Tous], Trail, Route | Sac : [Tous], 5 L, 10 L', await evaluate(PAGE_ROWS));
+console.log('Route sur la page :', await clickIn('.stats-choice__gear .stats-choices[aria-label="Matériel : Chaussures"] [role=radio]', 'Route'));
+await settle({ max: 800, label: 'Route' });
+check('page : Route choisi en un toucher, sans fenêtre', !(await selShown()) && (await address()) === '/statistiques?famille=course&activite=running&materiel=g-ch%3Ac-route'
+  && (await evaluate(PAGE_ROWS)).startsWith('Chaussures : Tous, Trail, [Route]'), `${await address()} ; ${await evaluate(PAGE_ROWS)}`);
+await evaluate('history.back()');
+await settle({ max: 1000, label: 'retour' });
 console.log('Trail :', await pickGear('Chaussures', 'Trail'));
 await settle({ max: 800, label: 'Trail' });
 check('Trail : 2 sessions, adresse à une pièce', (await statSessions()) === '2' && (await address()) === '/statistiques?famille=course&activite=running&materiel=g-ch%3Ac-trail',
@@ -256,21 +267,24 @@ await go('/statistiques?famille=course&activite=running&materiel=s-10', 4000);
 check('ancienne adresse à une pièce : 10 L, rangée dans Sac', (await statSessions()) === '1' && (await gearRows()) === 'Chaussures : [Tous], Trail, Route | Sac : Tous, 5 L, [10 L]',
   `${await statSessions()} ; ${await gearRows()}`);
 
-// Sans liste de matériel (Voile) ou sur « Toutes » les activités : pas de partie « Matériel » dans la fenêtre.
+// Sans liste de matériel (Voile) ou sur « Toutes » les activités : la partie « Matériel » reste, avec une phrase
+// qui dit comment l'obtenir (DECISIONS §10) ; rien sur la page.
 await go('/statistiques?famille=voile&activite=wingfoil', 4000);
-check('Voile, sans liste : pas de partie Matériel', (await inSel(GEAR_PART)) === false);
+check('Voile, sans liste : partie Matériel avec sa phrase, rien sur la page', (await inSel(GEAR_PART)) === true
+  && (await inSel(SEL_HINTS)).includes('Créer liste matériel') && (await evaluate(PAGE_ROWS)) === '', await inSel(SEL_HINTS));
 await go('/statistiques?famille=course', 4000);
-check('« Toutes » les activités : pas de partie Matériel', (await inSel(GEAR_PART)) === false);
+check('« Toutes » les activités : partie Matériel avec sa phrase, rien sur la page', (await inSel(GEAR_PART)) === true
+  && (await inSel(SEL_HINTS)).includes('Choisissez une activité') && (await evaluate(PAGE_ROWS)) === '', await inSel(SEL_HINTS));
 // Brouillon : changer d'activité remet le matériel à « Tous » ; « Annuler » ne change rien, le filtre reste dit dans le bouton.
 await go('/statistiques?famille=course&activite=running&materiel=g-ch%3Ac-trail', 4000);
 check('filtre posé : dit dans le bouton', (await choiceText()).includes('Chaussures Trail'), await choiceText());
 await selOpen();
 await clickIn('.stats-choices[aria-label="Activité"] [role=radio]', 'Toutes');
 await wait(200);
-const withoutAct = await evaluate(GEAR_PART);
+const withoutAct = await evaluate(SEL_HINTS);
 await clickIn('.stats-choices[aria-label="Activité"] [role=radio]', 'Course');
 await wait(200);
-check('brouillon : une autre activité remet le matériel à « Tous », adresse inchangée', withoutAct === false
+check('brouillon : une autre activité remet le matériel à « Tous », adresse inchangée', withoutAct.includes('Choisissez une activité')
   && (await evaluate(GEAR_ROWS)).startsWith('Chaussures : [Tous]')
   && (await address()) === '/statistiques?famille=course&activite=running&materiel=g-ch%3Ac-trail', `${await evaluate(GEAR_ROWS)} ; ${await address()}`);
 await selFoot('Annuler');

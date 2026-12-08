@@ -1,5 +1,5 @@
 import { dayMonthYear } from '../core/calendar';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Bar, BarChart, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis,
@@ -43,12 +43,12 @@ import { useVisibleStatSessions, visibleStatSessions } from '../hooks/useVisible
 import { effectiveDistanceUnit, effectiveEnergyModel, effectiveHrOffset, effectiveSpeedUnit, useGearGroups, useVisibility } from '../hooks/useSportSettings';
 import {
   STATS_PERIODS, TREND_SESSIONS, averageMovingSpeedMs, cardioTotals, dateTicks, defaultMetricKey, heartRatePoints, formatDateTick,
-  gearFilterItems, gearParamOf, gearPickLabel, groupTotals, inBounds, isStatsMetricKey, matchesGearSelection, isStatsPeriod, readGearParam, metricSeries, metricsOf, recordKindsOf, regularity, statsMetric,
+  gearFilterItems, gearFilterRows, gearParamOf, gearPickLabel, groupTotals, inBounds, isStatsMetricKey, matchesGearSelection, isStatsPeriod, readGearParam, metricSeries, metricsOf, recordKindsOf, regularity, statsMetric,
   statsChoiceChange, statsPeriodBounds, statsTotals, topSessions, weeklyDurations, type MetricPoint, type StatSession, type StatsChoice, type StatsMetricKey, type StatsPeriod, type StatsRecordKind,
   type StatsTotals, type ZoneBoundsOf,
   groupByActivity,
 } from '../library/stats';
-import StatsSelectionDialog from './StatisticsSelection';
+import StatsSelectionDialog, { StatsGearRows } from './StatisticsSelection';
 import './analysisMobile.css';
 import './StatisticsPage.css';
 import { plural } from '../core/basics';
@@ -346,6 +346,11 @@ function StatisticsPage() {
   );
   const bounds = useMemo(() => statsPeriodBounds(period, nowMs), [period, nowMs]);
   const inPeriod = useMemo(() => scoped.filter((s) => inBounds(s.startMs, bounds)), [scoped, bounds]);
+  /** Lignes de matériel posées sur la page, comme dans « Sélection » : groupes portés par les sessions de la période. */
+  const pageGearRows = useMemo(
+    () => (activity === null || gearGroups === null ? [] : gearFilterRows(gearItems, ofActivity.filter((s) => inBounds(s.startMs, bounds)), gearSelection, gearCatalog)),
+    [activity, gearGroups, gearItems, ofActivity, bounds, gearSelection, gearCatalog]
+  );
   const totals = useMemo(() => statsTotals(inPeriod), [inPeriod]);
   const activityOrder = useMemo(() => activities.map((a) => a.id), [activities]);
   const regular = useMemo(() => regularity(scoped, bounds, nowMs, activityOrder), [scoped, bounds, nowMs, activityOrder]);
@@ -538,6 +543,12 @@ function StatisticsPage() {
         {selecting && (
           <StatsSelectionDialog initial={currentChoice} all={all} activityById={activityById} nowMs={nowMs}
             onApply={applyChoice} onClose={() => setSelecting(false)} />
+        )}
+        {/* Matériel sur la page (demande du 08/12) : d'une pièce à l'autre sans rouvrir « Sélection ». */}
+        {pageGearRows.length > 0 && (
+          <div className="stats-choice__gear" style={{ '--tab-accent': family ? FAMILY_ACCENT[family] : 'var(--neutral-accent)' } as CSSProperties}>
+            <StatsGearRows rows={pageGearRows} selection={gearSelection} items={gearItems} onChange={(gear) => go({ materiel: gear })} />
+          </div>
         )}
         {familyHidden && <p style={noteStyle}>Cette famille est cachée dans Réglages : elle n'apparaît ici que par son adresse.</p>}
       </div>
