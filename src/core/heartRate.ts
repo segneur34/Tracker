@@ -318,12 +318,72 @@ export const timeInZones = (
   return times;
 };
 
+/** Coefficients du TRIMP de Banister : poids d'une minute = réserve × `a` × e^(`b` × réserve). */
+export interface TrimpCoefficients {
+  a: number;
+  b: number;
+}
+
+/** Réglage du TRIMP (`HeartRateProfile.trimp`). */
+export interface TrimpProfile {
+  male: TrimpCoefficients;
+  female: TrimpCoefficients;
+  /** FC de repos supposée quand le pratiquant n'en a pas saisi, en bpm. */
+  defaultRestBpm: number;
+}
+
+/** Ce sur quoi se calcule le TRIMP d'un pratiquant, pour un sport. */
+export interface TrimpBasis {
+  restBpm: number;
+  /** FC max du pratiquant, décalée du sport (`HeartRateZones.offsetBpm`), en bpm. */
+  maxBpm: number;
+  coefficients: TrimpCoefficients;
+  /** FC de repos supposée (`TrimpProfile.defaultRestBpm`), faute d'être saisie. */
+  restAssumed: boolean;
+  /** FC max estimée par l'âge, faute d'être saisie. */
+  maxEstimated: boolean;
+  /** Sexe non renseigné : coefficients des hommes. */
+  sexAssumed: boolean;
+}
+
 /**
- * Charge d'Edwards : minutes de chaque zone × son coefficient (`weights`, de
- * « sous Z1 » à Z5, `HeartRateProfile.loadWeights`).
+ * Base du TRIMP : FC de repos du pratiquant (sinon celle du réglage), FC max de
+ * ses zones décalée du sport, coefficients de son sexe (des hommes sans sexe
+ * renseigné, ceux de Banister). `null` sans FC max (ni saisie ni âge), ou si
+ * la FC max ne dépasse pas la FC de repos.
  */
-export const edwardsLoad = (zoneTimesS: readonly number[], weights: readonly number[]): number =>
-  zoneTimesS.reduce((sum, s, zone) => sum + (s / 60) * (weights[zone] ?? 0), 0);
+export const trimpBasis = (
+  athlete: { hrRest: number | null; sex: 'f' | 'm' | null },
+  zones: Pick<HeartRateZones, 'hrMax' | 'offsetBpm' | 'estimated'> | null,
+  profile: TrimpProfile
+): TrimpBasis | null => {
+  if (!zones || zones.hrMax === null) return null;
+  const maxBpm = zones.hrMax + zones.offsetBpm;
+  const restBpm = athlete.hrRest ?? profile.defaultRestBpm;
+  if (maxBpm <= restBpm) return null;
+  return {
+    restBpm, maxBpm,
+    coefficients: athlete.sex === 'f' ? profile.female : profile.male,
+    restAssumed: athlete.hrRest === null,
+    maxEstimated: zones.estimated,
+    sexAssumed: athlete.sex === null,
+  };
+};
+
+/** Poids d'une minute à `bpm` : réserve × a × e^(b × réserve), réserve bornée à [0, 1]. */
+export const trimpPerMinute = (bpm: number, basis: TrimpBasis): number => {
+  const reserve = Math.min(1, Math.max(0, (bpm - basis.restBpm) / (basis.maxBpm - basis.restBpm)));
+  return reserve * basis.coefficients.a * Math.exp(basis.coefficients.b * reserve);
+};
+
+/**
+ * TRIMP de Banister (charge d'entraînement) : la somme, minute par minute, de
+ * la réserve cardiaque pondérée par son exponentielle (`trimpPerMinute`), lue
+ * sur l'histogramme de la FC (`heartRateHistogram`, rangé dans le résumé) :
+ * la même valeur dans l'analyse, les statistiques et le profil.
+ */
+export const banisterTrimp = (histogram: HeartRateHistogram, basis: TrimpBasis): number =>
+  histogram.seconds.reduce((sum, s, k) => sum + (s / 60) * trimpPerMinute(histogram.fromBpm + k, basis), 0);
 
 /** Secondes par battement, de `fromBpm` à `fromBpm + seconds.length - 1` ; rangé dans le résumé. */
 export interface HeartRateHistogram {
@@ -350,6 +410,17 @@ export const heartRateHistogram = (
   const seconds = new Array<number>(toBpm - fromBpm + 1).fill(0);
   for (const [bpm, s] of byBpm) seconds[bpm - fromBpm] = Math.round(s);
   return { fromBpm, seconds };
+};
+
+/** TRIMP d'une trace (analyse) : celui de son histogramme, compté comme dans le résumé ; `null` sans FC comptée. */
+export const trackTrimp = (
+  points: readonly HeartRatePoint[],
+  smoothed: readonly (number | null)[],
+  gapS: number,
+  basis: TrimpBasis
+): number | null => {
+  const histogram = heartRateHistogram(points, smoothed, gapS);
+  return histogram ? banisterTrimp(histogram, basis) : null;
 };
 
 /** Temps par zone tiré d'un histogramme, avec les zones du moment (statistiques). */

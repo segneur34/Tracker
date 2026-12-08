@@ -203,12 +203,22 @@ const zones = await panel('Cardio');
 console.log('  cardio :', zones.slice(0, 600));
 check('course : tableau des zones, calées sur S1 et S2', ['sous Z1', 'Z1', 'Z2', 'Z3', 'Z4', 'Z5'].every((z) => zones.includes(z))
   && zones.includes('Zones calées sur S1 148 et S2 169 bpm, tirés de la FC repos 50 (saisie) et de la FC max 190 (saisie).'));
-check('course : charge', /Charge\s*\/ \d+/.test(zones));
+check('course : charge (TRIMP)', /Charge \(TRIMP\)\s*\/ \d+/.test(zones));
 await evaluate(`document.querySelector('button.ui-help--xs')?.click()`);
 await wait(300);
 const loadHelp = await panel('Cardio');
-check('course : « ? » de la charge, sous Z1 compté', loadHelp.includes("méthode d'Edwards") && loadHelp.includes('sous Z1 (moins de 114 bpm) × 0,5'));
+check('course : « ? » de la charge, TRIMP de Banister sur la FC saisie', loadHelp.includes('TRIMP de Banister') && loadHelp.includes('Repos 50 bpm, FC max 190 bpm'));
 await evaluate(`document.querySelector('button.ui-help--xs')?.click()`);
+// Lot 301 : encart de la charge dans l'onglet « énergie », la même valeur que dans « cardio ».
+console.log('  ouvre énergie :', await clickTab('énergie'));
+await settle({ max: 1500 });
+const energyText = await panel('Énergie');
+const cardioLoad = /Charge \(TRIMP\)\s*\/ (\d+)/.exec(zones)?.[1];
+const energyLoad = /Charge d'entraînement \(TRIMP\)[^\d]*(\d+)/.exec(energyText)?.[1];
+console.log('  charge cardio / énergie :', cardioLoad, '/', energyLoad);
+check('course : encart de la charge dans « énergie », même valeur que « cardio »',
+  cardioLoad !== undefined && cardioLoad === energyLoad && energyText.includes('repos 50 bpm, FC max 190 bpm'));
+console.log('  ferme énergie :', await clickTab('énergie', true));
 check('course : dérive mesurée', /Dérive cardiaque de \d+[.,]\d %/.test(zones));
 check('course : nuage FC / vitesse', (await chartsIn('Cardio')) >= 2);
 const violetBefore = await violetPaths();
@@ -375,7 +385,7 @@ check('résumé : FC de la course (calcVersion 4 ou plus)', courseRec?.summary?.
 check('résumé : rien pour la course sans FC', plainRec && plainRec.summary.heartRate === undefined);
 await go('/statistiques', 5000);
 console.log('  statistiques, onglets :', await evaluate(`[...document.querySelectorAll('.stats-col .ui-tab')].map((t) => t.textContent.trim()).join(' | ')`));
-console.log('  ouvre cardio :', await evaluate(`(() => { const t = [...document.querySelectorAll('.stats-col .ui-tab')].find((x) => x.textContent.trim() === 'cardio'); if (!t) return 'absent'; if (t.getAttribute('aria-pressed') !== 'true') t.click(); return 'ok'; })()`));
+console.log('  ouvre cardio :', await evaluate(`(() => { const t = [...document.querySelectorAll('.stats-col .ui-tab')].find((x) => x.textContent.trim() === 'cardio et fatigue'); if (!t) return 'absent'; if (t.getAttribute('aria-pressed') !== 'true') t.click(); return 'ok'; })()`));
 await settle({ max: 1500 });
 const statsText = await evaluate(`(() => {
   const t = [...document.querySelectorAll('.stats-panels [role=button]')].find((h) => h.textContent.trim().startsWith('Cardio'));
@@ -386,10 +396,12 @@ console.log('  cardio :', statsText.slice(0, 400));
 check('statistiques : 3 sessions avec FC sur 4 (la voile est à classer)', statsText.includes('Sessions avec FC / 3 / 4'));
 check('statistiques : charge, temps par zone, charge par semaine, FC par session',
   statsText.includes('Charge') && statsText.includes('Temps par zone') && statsText.includes('Charge par') && statsText.includes('FC moyenne par session'));
-check('statistiques : deux graphes', (await evaluate(`(() => {
+// Lot 301 : la charge est un graphe à barres maison (TrimpChart), la FC par session reste un graphe Recharts.
+check('statistiques : graphe de la charge et graphe de la FC', (await evaluate(`(() => {
   const t = [...document.querySelectorAll('.stats-panels [role=button]')].find((h) => h.textContent.trim().startsWith('Cardio'));
-  return t ? t.closest('.stats-panels > *').querySelectorAll('.recharts-surface').length : -1;
-})()`)) === 2);
+  const p = t ? t.closest('.stats-panels > *') : null;
+  return p ? p.querySelectorAll('.recharts-surface').length + ':' + p.querySelectorAll('.actchart__plot').length : '-';
+})()`)) === '1:1');
 await shoot('cardio-statistiques');
 
 // --- 8. Téléphone ---

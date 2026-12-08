@@ -6,6 +6,7 @@ import GradeLegendRow from '../components/GradeLegendRow';
 import SessionActivityField from '../components/SessionActivityField';
 import SessionSettingsHeader from '../components/SessionSettingsHeader';
 import CardioTab from '../components/CardioTab';
+import TrimpCard from '../components/TrimpCard';
 import NotesTab from '../components/NotesTab';
 import CadencePanel from '../components/CadencePanel';
 import ChartFold, { GraphFoldHead } from '../components/ChartFold';
@@ -59,7 +60,7 @@ import { CHART_MAX_POINTS, trackBounds } from '../core/displayConfig';
 import { computeElevationStats } from '../core/elevation';
 import { buildBaseSessionStats, thresholdActivityMask } from '../core/sessionStats';
 import { nearestIndexAtTime } from '../core/search';
-import { timeSpanHeartRate } from '../core/heartRate';
+import { timeSpanHeartRate, trimpBasis } from '../core/heartRate';
 import { ELEVATION_PRESETS, defaultActiveThresholdOf, getActiveThresholds, isTestSport, sportTreatment } from '../core/sportProfiles';
 import { computeAllTopSegments } from '../core/topSegments';
 import { meanFilterByTime } from '../core/speedFilter';
@@ -243,6 +244,8 @@ function LandModule({ family }: { family: LandFamily }) {
   const gpx = useGpxSession({ profile });
   /** FC de la session (ceinture, montre) et zones du pratiquant : l'onglet « cardio » et sa courbe dans les graphes. */
   const { runner, age, retainHr, heart, hrZones } = useAnalysisHeart(gpx.track, profile.heartRate, hrOffsetBpm);
+  /** Charge (TRIMP, lot 301) de l'encart de l'onglet « énergie » : la base du pratiquant pour l'activité. */
+  const trimpBase = useMemo(() => trimpBasis(runner, hrZones, profile.heartRate.trimp), [runner, hrZones, profile.heartRate.trimp]);
   /** Case « Zones » de l'onglet cardio : limites des zones sur ses courbes de FC, rangée pour l'activité (05/11). */
   const zoneLinesChoice = useMemo(() => ({ on: hrZoneLines, onChange: setHrZoneLines }), [hrZoneLines, setHrZoneLines]);
   /** Cadence à pied (`cad` du GPX : capteurs du téléphone, montre) : sa courbe dans les graphes et l'onglet « cadence ». */
@@ -1284,6 +1287,7 @@ function LandModule({ family }: { family: LandFamily }) {
                     {!stats?.hasElevation && (
                       <div className="ui-danger-text ui-text-s ui-mb-6">{model.flatWarning}</div>
                     )}
+                    {heart.present && <TrimpCard track={gpx.track} smoothed={heart.smoothed} gapS={profile.heartRate.gapS} basis={trimpBase} />}
                   </>
                 )}
 

@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest';
+import { buildTrimpChart } from './trimpChart';
+import type { TrimpOf } from './stats';
+
+const at = (y: number, m: number, d: number, h = 10) => new Date(y, m - 1, d, h).getTime();
+const hr = { avgBpm: 140, maxBpm: 160, coveredS: 3600, histogram: { fromBpm: 140, seconds: [3600] } };
+const session = (file: string, startMs: number, activityId: string, withHr = true) =>
+  ({ file, startMs, endMs: startMs + 3_600_000, distanceM: 10_000, activityId, heartRate: withHr ? hr : null });
+// Charge posée à la main : 50 à pied, 80 à vélo.
+const trimpOf: TrimpOf = (s) => (s.heartRate ? (s.activityId === 'velo' ? 80 : 50) : null);
+
+describe('buildTrimpChart', () => {
+  const now = at(2026, 12, 8, 18);
+  const list = [
+    session('a', at(2026, 12, 7), 'course'),
+    session('b', at(2026, 12, 7, 17), 'velo'),
+    session('c', at(2026, 12, 3), 'course'),
+    session('d', at(2026, 12, 2), 'course', false),
+  ];
+
+  it('une barre par jour sur 30 jours, la charge empilée par activité', () => {
+    const chart = buildTrimpChart(list, trimpOf, 'trente', now, ['course', 'velo']);
+    expect(chart.unit).toBe('jour');
+    expect(chart.total).toBe(180);
+    const day = chart.bars.find((b) => b.startMs === at(2026, 12, 7, 0))!;
+    expect(day.total).toBe(130);
+    expect(day.stacks).toEqual([{ activityId: 'course', trimp: 50 }, { activityId: 'velo', trimp: 80 }]);
+    // La session sans FC ne compte pas.
+    expect(chart.bars.find((b) => b.startMs === at(2026, 12, 2, 0))!.sessions).toEqual([]);
+    expect(buildTrimpChart(list, trimpOf, 'semaine', now, ['course', 'velo']).unit).toBe('jour');
+  });
+
+  it('par semaine au-delà de 30 jours, par mois sur tout', () => {
+    const year = buildTrimpChart(list, trimpOf, 'annee', now, ['course', 'velo']);
+    expect(year.unit).toBe('semaine');
+    expect(year.total).toBe(180);
+    expect(year.bars.filter((b) => b.total > 0).map((b) => b.total)).toEqual([50, 130]);
+    expect(buildTrimpChart(list, trimpOf, 'tout', now, ['course']).unit).toBe('mois');
+  });
+});

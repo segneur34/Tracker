@@ -7,7 +7,7 @@
  */
 
 import type { Activity } from '../core/activities';
-import { ZONE_COUNT, edwardsLoad, histogramZoneTimes } from '../core/heartRate';
+import { ZONE_COUNT, histogramZoneTimes } from '../core/heartRate';
 import { repsDone } from '../land/heartRateSession';
 import { hasPositions, sportFamily, sportTreatment, type SportFamily, type Treatment } from '../core/sportProfiles';
 import { DAY_MS, addDays, addMonths, isoWeek, monthYearLong, monthYearShort, shortDate, stacksByActivity, startOfDay, startOfIsoWeek, startOfMonth } from '../core/calendar';
@@ -808,9 +808,8 @@ export const formatDateTick = (ms: number, unit: DateTickUnit): string => {
 
 // --- Cardio : tiré de la FC du résumé, avec les zones du moment ---
 
-/** Charge d'Edwards d'une session, avec les zones du moment (`loadWeights` : `edwardsLoad`) ; `null` sans FC. */
-export const sessionLoad = (s: StatSession, zoneBounds: readonly number[], loadWeights: readonly number[]): number | null =>
-  s.heartRate ? edwardsLoad(histogramZoneTimes(s.heartRate.histogram, zoneBounds), loadWeights) : null;
+/** TRIMP d'une session (`banisterTrimp`, avec le pratiquant du moment), `null` sans FC ou sans FC max connue. */
+export type TrimpOf = (s: Pick<StatSession, 'activityId' | 'heartRate'>) => number | null;
 
 export interface CardioTotals {
   /** Sessions qui ont de la FC. */
@@ -822,7 +821,7 @@ export interface CardioTotals {
   maxBpm: number | null;
   /** Secondes par zone, de « sous Z1 » à Z5 ; `null` sans zones. */
   zoneTimesS: number[] | null;
-  /** Charge d'Edwards cumulée ; `null` sans zones. */
+  /** TRIMP cumulé des sessions qui en ont un ; `null` sans FC max connue (`trimpOf` absent). */
   load: number | null;
 }
 
@@ -830,10 +829,10 @@ export interface CardioTotals {
 export type ZoneBoundsOf = (s: StatSession) => readonly number[];
 
 /** Totaux cardio ; `zoneBoundsOf` `null` : pas de zones (ni FC max, ni âge, ni seuils saisis). */
-export const cardioTotals = (sessions: readonly StatSession[], zoneBoundsOf: ZoneBoundsOf | null, loadWeights: readonly number[]): CardioTotals => {
+export const cardioTotals = (sessions: readonly StatSession[], zoneBoundsOf: ZoneBoundsOf | null, trimpOf: TrimpOf | null): CardioTotals => {
   const t: CardioTotals = {
     sessions: 0, coveredS: 0, avgBpm: null, maxBpm: null,
-    zoneTimesS: zoneBoundsOf ? new Array<number>(ZONE_COUNT + 1).fill(0) : null, load: zoneBoundsOf ? 0 : null,
+    zoneTimesS: zoneBoundsOf ? new Array<number>(ZONE_COUNT + 1).fill(0) : null, load: trimpOf ? 0 : null,
   };
   let weighted = 0;
   for (const s of sessions) {
@@ -846,23 +845,12 @@ export const cardioTotals = (sessions: readonly StatSession[], zoneBoundsOf: Zon
     if (zoneBoundsOf && t.zoneTimesS) {
       const times = histogramZoneTimes(hr.histogram, zoneBoundsOf(s));
       times.forEach((sec, z) => (t.zoneTimesS![z] += sec));
-      t.load! += edwardsLoad(times, loadWeights);
     }
+    if (trimpOf) t.load! += trimpOf(s) ?? 0;
   }
   t.avgBpm = t.coveredS > 0 ? weighted / t.coveredS : null;
   return t;
 };
-
-/** Charge d'une barre de la régularité (semaine ou mois) : celle des sessions qui y commencent. */
-export const cardioLoadBars = (
-  bars: readonly RegularityBar[], sessions: readonly StatSession[], zoneBoundsOf: ZoneBoundsOf, loadWeights: readonly number[]
-): { startMs: number; label: string; title: string; load: number }[] =>
-  bars.map((b) => ({
-    startMs: b.startMs,
-    label: b.label,
-    title: b.title,
-    load: sessions.reduce((sum, s) => (s.startMs >= b.startMs && s.startMs < b.endMs ? sum + (sessionLoad(s, zoneBoundsOf(s), loadWeights) ?? 0) : sum), 0),
-  }));
 
 /** FC moyenne et max de chaque session qui en a, dans l'ordre des dates. */
 export const heartRatePoints = (sessions: readonly StatSession[]): { file: string; startMs: number; activityId: string; avgBpm: number; maxBpm: number }[] =>

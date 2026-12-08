@@ -1,5 +1,5 @@
 import type { JumpDetection } from './jumps';
-import type { HeartRateZoneModel } from './heartRate';
+import type { HeartRateZoneModel, TrimpProfile } from './heartRate';
 import type { AttitudeParams } from './imuVertical';
 import type { PumpDetection } from './pumping';
 import type { CadenceDetection } from './domainTypes';
@@ -292,10 +292,11 @@ export interface HeartRateProfile {
    */
   thresholdOffsetBpm: number;
   /**
-   * Coefficients de la charge par minute, de « sous Z1 » à Z5 : ceux d'Edwards
-   * (1 à 5), plus le temps sous Z1, qui compte aussi (choix de l'utilisateur).
+   * Charge d'entraînement : TRIMP de Banister (choix de l'utilisateur du
+   * 08/12, à la place de la charge d'Edwards), coefficients des hommes et des
+   * femmes, FC de repos supposée sans saisie (`banisterTrimp`).
    */
-  loadWeights: readonly number[];
+  trimp: TrimpProfile;
   /** Temps actif à FC au-dessous duquel la dérive n'est pas donnée, en secondes. */
   driftMinS: number;
   /** Dérive sous laquelle la FC est dite stable, en %. */
@@ -329,7 +330,8 @@ const HEART_RATE: HeartRateProfile = {
   minCoverageS: 60,
   zoneModel: HEART_RATE_ZONE_MODEL,
   thresholdOffsetBpm: 0,
-  loadWeights: [0.5, 1, 2, 3, 4, 5],
+  // Banister (1991) : 0,64 × e^(1,92 x) chez l'homme, 0,86 × e^(1,67 x) chez la femme ; repos supposé à 60 bpm.
+  trimp: { male: { a: 0.64, b: 1.92 }, female: { a: 0.86, b: 1.67 }, defaultRestBpm: 60 },
   driftMinS: 20 * 60,
   driftStablePct: 5,
   recoveryS: 60,

@@ -14,12 +14,13 @@ import SectionTabs, { type SectionDefinition } from '../components/SectionTabs';
 import ZoomableChart, { ChartZoomProbe } from '../components/ZoomableChart';
 import { IconChevronRight } from '../components/icons';
 import CardioLoadHelp from '../components/CardioLoadHelp';
+import TrimpChart from '../components/TrimpChart';
 import StatsLevelPanel from '../components/StatsLevelPanel';
 import { HEART_RATE_COLOR, HEART_ZONE_COLORS, zoneLabel } from '../components/heartRateColors';
 import { ANALYSIS_PANEL_STYLE, CARD_STYLE, HALF_PANEL_STYLE } from '../components/styles';
 import PageHeader from '../components/ui/PageHeader';
 import { FAMILY_ACCENT, FAMILY_LABEL, activitiesOfFamily, activityFamily, type Activity } from '../core/activities';
-import { REFERENCE_HEART_RATE, SPORT_FAMILIES, type SportFamily } from '../core/sportProfiles';
+import { SPORT_FAMILIES, type SportFamily } from '../core/sportProfiles';
 import {
   formatDistanceAuto, formatDecimal,
   DISTANCE_UNIT_SYMBOL, speedUnitLabel, formatDuration, formatShortDuration, formatLandSpeed, formatSpeedValue, isInverseUnit,
@@ -31,7 +32,9 @@ import { useNarrowScreen } from '../hooks/useNarrowScreen';
 import { useNow } from '../hooks/useNow';
 import { useOpenSession } from '../hooks/useLibraryNavigation';
 import { useOpenSections } from '../hooks/useOpenSections';
-import { zonesFor } from '../library/athleteProfile';
+import { trimpFor, zonesFor } from '../library/athleteProfile';
+import { useTrimpOf } from '../hooks/useTrimpOf';
+import type { TrimpBasis } from '../core/heartRate';
 import { useRunnerProfile } from '../hooks/useRunnerProfile';
 import { useFavoriteBackdrop } from '../hooks/useFavoriteBackdrop';
 import { useLibraryFields } from '../hooks/useSessionLibrary';
@@ -39,7 +42,7 @@ import { readStoredRecord, useStoredRecord } from '../hooks/useStoredRecord';
 import { useVisibleStatSessions, visibleStatSessions } from '../hooks/useVisibleStatSessions';
 import { effectiveDistanceUnit, effectiveEnergyModel, effectiveHrOffset, effectiveSpeedUnit, useGearGroups, useVisibility } from '../hooks/useSportSettings';
 import {
-  STATS_PERIODS, TREND_SESSIONS, averageMovingSpeedMs, cardioLoadBars, cardioTotals, dateTicks, defaultMetricKey, heartRatePoints, formatDateTick,
+  STATS_PERIODS, TREND_SESSIONS, averageMovingSpeedMs, cardioTotals, dateTicks, defaultMetricKey, heartRatePoints, formatDateTick,
   gearFilterItems, gearParamOf, gearPickLabel, groupTotals, inBounds, isStatsMetricKey, matchesGearSelection, isStatsPeriod, readGearParam, metricSeries, metricsOf, recordKindsOf, regularity, statsMetric,
   statsChoiceChange, statsPeriodBounds, statsTotals, topSessions, weeklyDurations, type MetricPoint, type StatSession, type StatsChoice, type StatsMetricKey, type StatsPeriod, type StatsRecordKind,
   type StatsTotals, type ZoneBoundsOf,
@@ -86,13 +89,11 @@ const STATS_SECTIONS: SectionDefinition<StatsSection>[] = [
   // À pied (sans la marche) et à vélo seulement, d'une famille ou d'une de ses activités (lot 146).
   { key: 'niveau', label: 'niveau' },
   // Seulement quand une session de la période a de la FC ; les bpm se comparent d'une famille à l'autre.
-  { key: 'cardio', label: 'cardio' },
+  // Libellé « cardio et fatigue » (08/12) ; la clé reste `cardio` (onglet ouvert et taille du panneau gardés).
+  { key: 'cardio', label: 'cardio et fatigue' },
 ];
 
 const STATS_SECTION_DEFAULTS: Record<StatsSection, boolean> = { general: true, vitesse: true, regularite: true, records: false, niveau: false, cardio: false };
-
-/** Coefficients de la charge : les mêmes dans tous les calculs (`HeartRateProfile`). */
-const LOAD_WEIGHTS = REFERENCE_HEART_RATE.loadWeights;
 
 const STORAGE_ID = 'statistiques';
 
@@ -223,9 +224,9 @@ const WeekLineShape = () => (
  * Aide de la charge, sous les chiffres du cardio : seul ce petit composant lit l'état des aides, pour qu'un « ? »
  * ouvert ou fermé ailleurs ne redessine pas toute la page et ses graphes.
  */
-function CardioLoadHelpSlot({ bounds }: { bounds: Parameters<typeof CardioLoadHelp>[0]['bounds'] }) {
+function CardioLoadHelpSlot({ basis }: { basis: TrimpBasis }) {
   const help = useHelp('stats:charge');
-  return help?.open ? <CardioLoadHelp bounds={bounds} weights={LOAD_WEIGHTS} period /> : null;
+  return help?.open ? <CardioLoadHelp basis={basis} period /> : null;
 }
 
 function StatisticsPage() {
@@ -374,8 +375,10 @@ function StatisticsPage() {
     };
   }, [hrZones, runner, activityById]);
   const hasCardio = inPeriod.some((s) => s.heartRate !== null);
-  const cardio = useMemo(() => cardioTotals(inPeriod, zoneBoundsOf, LOAD_WEIGHTS), [inPeriod, zoneBoundsOf]);
-  const loadBars = useMemo(() => (zoneBoundsOf ? cardioLoadBars(regular.bars, inPeriod, zoneBoundsOf, LOAD_WEIGHTS) : []), [zoneBoundsOf, regular.bars, inPeriod]);
+  // Charge (TRIMP de Banister, lot 301) : chaque session avec la FC max de son activité ; l'aide montre celle de l'activité choisie.
+  const trimpOf = useTrimpOf(activityById);
+  const trimpBase = useMemo(() => trimpFor(runner, activity, effectiveHrOffset), [runner, activity]);
+  const cardio = useMemo(() => cardioTotals(inPeriod, zoneBoundsOf, trimpOf), [inPeriod, zoneBoundsOf, trimpOf]);
   const hrPoints = useMemo(() => heartRatePoints(inPeriod), [inPeriod]);
   const hrSeries = useMemo(() => groupByActivity(hrPoints), [hrPoints]);
   const hrTicks = useMemo(
@@ -762,7 +765,7 @@ function StatisticsPage() {
 
             {open.cardio && hasCardio && (
               <ResizablePanel id={panelId('cardio')} style={ANALYSIS_PANEL_STYLE}>
-                <PanelHeading label="Cardio" open={open.cardio} onToggle={() => toggle('cardio')} helpKey={hrZones ? 'stats:cardio' : undefined} />
+                <PanelHeading label="Cardio et fatigue" open={open.cardio} onToggle={() => toggle('cardio')} helpKey={hrZones ? 'stats:cardio' : undefined} />
                 <HelpText helpKey="stats:cardio" note>
                   Zones et charge recalculées avec les seuils de Réglages › Pratiquant, décalés pour l'activité de chaque session. Un point par session, à la couleur de son activité ; le toucher ouvre la session.
                 </HelpText>
@@ -771,10 +774,10 @@ function StatisticsPage() {
                   <StatTile label="Temps mesuré" value={formatDuration(cardio.coveredS * 1000)} />
                   {cardio.avgBpm !== null && <StatTile label="FC moyenne" value={`${Math.round(cardio.avgBpm)} bpm`} title="Pondérée par le temps mesuré de chaque session" />}
                   {cardio.maxBpm !== null && <StatTile label="FC max" value={`${cardio.maxBpm} bpm`} />}
-                  {cardio.load !== null && <StatTile label={<>Charge <HelpToggle helpKey="stats:charge" label="Qu'est-ce que la charge ?" /></>} value={Math.round(cardio.load)} />}
+                  {cardio.load !== null && <StatTile label={<>Charge (TRIMP) <HelpToggle helpKey="stats:charge" label="Qu'est-ce que la charge ?" /></>} value={Math.round(cardio.load)} />}
                   {cardio.load !== null && regular.weeks > 0 && <StatTile label="Charge par semaine" value={Math.round(cardio.load / regular.weeks)} />}
                 </div>
-                {hrZones && <CardioLoadHelpSlot bounds={hrZones.bounds} />}
+                {trimpBase && cardio.load !== null && <CardioLoadHelpSlot basis={trimpBase} />}
 
                 {cardio.zoneTimesS && cardio.coveredS > 0 && (
                   <div className="ui-mt-10">
@@ -795,22 +798,9 @@ function StatisticsPage() {
                   </div>
                 )}
 
-                {loadBars.length > 0 && (
-                  <div className="ui-mt-12">
-                    <div className="stats-records__title">Charge par {regular.barUnit}</div>
-                    <div className="ui-h-160">
-                      <ResponsiveContainer>
-                        <BarChart data={loadBars.map((b, i) => ({ i, load: Math.round(b.load) }))} accessibilityLayer={false} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
-                          <CartesianGrid {...CHART_GRID_PROPS} vertical={false} />
-                          <XAxis dataKey="i" tickFormatter={(i: number) => loadBars[i]?.label ?? ''} interval="preserveStartEnd" minTickGap={16} tick={CHART_TICK} />
-                          <YAxis allowDecimals={false} width={36} tick={CHART_TICK} />
-                          <Tooltip isAnimationActive={false} cursor={{ fill: 'var(--chart-cursor)' }}
-                            labelFormatter={(i) => loadBars[Number(i)]?.title ?? ''} formatter={(value) => [value, 'Charge']} contentStyle={{ fontSize: 'var(--text-xs)' }} />
-                          <Bar dataKey="load" fill={HEART_RATE_COLOR} isAnimationActive={false} />
-                        </BarChart>
-                      </ResponsiveContainer>
-                    </div>
-                  </div>
+                {trimpOf && trimpBase && (
+                  <TrimpChart sessions={scoped} trimpOf={trimpOf} basis={trimpBase} period={period} nowMs={nowMs}
+                    activityById={activityById} activityOrder={activityOrder} helpKey="stats:charge-graphe" />
                 )}
 
                 {hrPoints.length > 0 && hrTicks && (

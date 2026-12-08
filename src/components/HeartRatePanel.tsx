@@ -16,7 +16,7 @@ import { bandRangeLabel } from '../core/bands';
 import { sampledIndices, visibleIndexRange } from '../core/chartZoom';
 import { CHART_MAX_POINTS } from '../core/displayConfig';
 import {
-  edwardsLoad, efficiencyBlocks, heartRateDrift, timeInZones, type HeartRatePoint, type HeartRateZones,
+  efficiencyBlocks, heartRateDrift, timeInZones, trackTrimp, trimpBasis, type HeartRatePoint, type HeartRateZones,
 } from '../core/heartRate';
 import { estimateHrEnergy, hrEnergyKcal } from '../core/hrEnergy';
 import type { HeartRateProfile, HrEnergyProfile } from '../core/sportProfiles';
@@ -159,6 +159,9 @@ function HeartRatePanel({
   const { smoothed, stats } = heart;
 
   const zoneTimes = useMemo(() => (zones ? timeInZones(track, smoothed, zones.bounds, params.gapS) : null), [zones, track, smoothed, params.gapS]);
+  /** Charge (TRIMP de Banister), comptée comme dans les statistiques ; rien hors des cumuls ni sans FC max connue. */
+  const trimpBase = useMemo(() => (inTotals ? trimpBasis(runner, zones, params.trimp) : null), [inTotals, runner, zones, params.trimp]);
+  const trimp = useMemo(() => (trimpBase ? trackTrimp(track, smoothed, params.gapS, trimpBase) : null), [trimpBase, track, smoothed, params.gapS]);
   const loadHelp = useHelp('analyse:charge');
   /** Âge à la date de la session ; poids et sexe du pratiquant. */
   const energy = useMemo(() => {
@@ -198,10 +201,10 @@ function HeartRatePanel({
         {zones && (
           <StatTile label="S1 · S2" value={<>{zones.s1} · {zones.s2} bpm</>} />
         )}
-        {zoneTimes && inTotals && (
+        {trimp !== null && (
           <StatTile
-            label={<>Charge <HelpToggle helpKey="analyse:charge" label="Qu'est-ce que la charge ?" /></>}
-            value={Math.round(edwardsLoad(zoneTimes, params.loadWeights))} />
+            label={<>Charge (TRIMP) <HelpToggle helpKey="analyse:charge" label="Qu'est-ce que la charge ?" /></>}
+            value={Math.round(trimp)} />
         )}
         <StatTile label="Temps mesuré" value={formatShortDuration(stats.coveredS)} />
         {hrEnergy && energy?.kind === 'estimation' && (
@@ -214,7 +217,7 @@ function HeartRatePanel({
             </>} />
         )}
       </div>
-      {loadHelp?.open && zones && inTotals && <CardioLoadHelp bounds={zones.bounds} weights={params.loadWeights} />}
+      {loadHelp?.open && trimpBase && trimp !== null && <CardioLoadHelp basis={trimpBase} />}
       <HelpText helpKey="analyse:energie-fc" note>
         Calculée à partir de votre rythme cardiaque, de votre poids, de votre âge et de votre sexe. C'est un ordre de grandeur,
         pas une mesure : comptez 25 % d'écart, davantage par temps froid ou en position de rappel.

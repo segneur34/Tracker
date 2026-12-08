@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { bandIndex } from './basics';
 import {
-  edwardsLoad, efficiencyBlocks, estimateHrMax, heartRateDrift, heartRateHistogram, heartRateStats, heartRateThresholds, heartRateZonePaths, heartRateZones,
-  histogramZoneTimes, isValidThresholds, isValidZoneBounds, resumeHeartRateSums, smoothHeartRate, spanHeartRate, timeInZones, timeSpanHeartRate,
+  banisterTrimp, efficiencyBlocks, estimateHrMax, heartRateDrift, heartRateHistogram, heartRateStats, heartRateThresholds, heartRateZonePaths, heartRateZones,
+  histogramZoneTimes, isValidThresholds, isValidZoneBounds, resumeHeartRateSums, smoothHeartRate, spanHeartRate, timeInZones, timeSpanHeartRate, trimpBasis, trimpPerMinute,
   type HeartRatePoint, type HeartRateSumsState,
 } from './heartRate';
 import { SPORT_PROFILES } from './sportProfiles';
@@ -163,22 +163,58 @@ describe('zones et charge', () => {
     expect(bandIndex(195, bounds)).toBe(5);
   });
 
-  it('compte le temps par zone et la charge d\'Edwards', () => {
+  it('compte le temps par zone', () => {
     // 10 min à 130 (Z2) puis 10 min à 170 (Z4).
     const points = series(0, 1200, 1, (t) => (t < 600 ? 130 : 170));
     const times = timeInZones(points, analyze(points), bounds, P.gapS);
     expect(times[2]).toBeCloseTo(600, -1);
     expect(times[4]).toBeCloseTo(600, -1);
-    expect(edwardsLoad(times, P.loadWeights)).toBeCloseTo(10 * 2 + 10 * 4, 0);
   });
 
-  it('compte aussi le temps sous Z1 dans la charge', () => {
-    // 10 min à 90, sous Z1 : la marche compte, à son coefficient.
-    const points = series(0, 600, 1, () => 90);
-    const times = timeInZones(points, analyze(points), bounds, P.gapS);
-    expect(times[0]).toBeCloseTo(600, -1);
-    expect(edwardsLoad(times, P.loadWeights)).toBeCloseTo(10 * P.loadWeights[0], 0);
-    expect(edwardsLoad(times, P.loadWeights)).toBeGreaterThan(0);
+  describe('TRIMP de Banister', () => {
+    const zones = { hrMax: 190, offsetBpm: 0, estimated: false };
+    const man = { hrRest: 60, sex: 'm' as const };
+    const basis = trimpBasis(man, zones, P.trimp)!;
+
+    it('pèse une minute par la réserve cardiaque et son exponentielle', () => {
+      // 125 bpm, à mi-chemin du repos (60) à la FC max (190) : 0,5 × 0,64 × e^0,96.
+      expect(trimpPerMinute(125, basis)).toBeCloseTo(0.5 * 0.64 * Math.exp(0.96), 6);
+      // Sous le repos rien, au-dessus de la FC max comme à la FC max.
+      expect(trimpPerMinute(50, basis)).toBe(0);
+      expect(trimpPerMinute(200, basis)).toBeCloseTo(trimpPerMinute(190, basis), 9);
+      expect(trimpPerMinute(190, basis)).toBeCloseTo(0.64 * Math.exp(1.92), 6);
+    });
+
+    it("somme les minutes de l'histogramme", () => {
+      expect(banisterTrimp({ fromBpm: 125, seconds: [600] }, basis)).toBeCloseTo(10 * 0.5 * 0.64 * Math.exp(0.96), 6);
+      // Une minute dure compte plus que deux minutes faciles.
+      expect(banisterTrimp({ fromBpm: 175, seconds: [60] }, basis)).toBeGreaterThan(banisterTrimp({ fromBpm: 100, seconds: [120] }, basis));
+    });
+
+    it('donne la même charge à 1 Hz et à 5 Hz', () => {
+      const at = (hz: number) => {
+        const points = series(0, 1800, hz, (t) => 110 + (t / 1800) * 70);
+        return banisterTrimp(heartRateHistogram(points, analyze(points), P.gapS)!, basis);
+      };
+      // Histogramme au battement près : l'arrondi d'une rampe laisse un écart de l'ordre du pour cent.
+      expect(Math.abs(at(5) - at(1)) / at(1)).toBeLessThan(0.02);
+    });
+
+    it('prend les coefficients du sexe, la FC max du sport et une FC de repos supposée', () => {
+      expect(trimpBasis({ hrRest: 60, sex: 'f' }, zones, P.trimp)!.coefficients).toEqual(P.trimp.female);
+      const unknown = trimpBasis({ hrRest: null, sex: null }, { ...zones, offsetBpm: -7 }, P.trimp)!;
+      expect(unknown.coefficients).toEqual(P.trimp.male);
+      expect(unknown.sexAssumed).toBe(true);
+      expect(unknown.restBpm).toBe(P.trimp.defaultRestBpm);
+      expect(unknown.restAssumed).toBe(true);
+      expect(unknown.maxBpm).toBe(183);
+    });
+
+    it('rend null sans FC max, ou si elle ne dépasse pas le repos', () => {
+      expect(trimpBasis(man, null, P.trimp)).toBeNull();
+      expect(trimpBasis(man, { ...zones, hrMax: null }, P.trimp)).toBeNull();
+      expect(trimpBasis({ hrRest: 190, sex: 'm' }, zones, P.trimp)).toBeNull();
+    });
   });
 
   it("retrouve les mêmes temps par zone depuis l'histogramme", () => {

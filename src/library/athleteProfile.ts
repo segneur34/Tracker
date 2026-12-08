@@ -1,6 +1,6 @@
 import { finiteOr, inRange } from '../core/basics';
 import { isActivityIconId, type ActivityIconId } from '../core/activityIcons';
-import { heartRateZones, isValidThresholds, isValidZoneBounds, type HeartRateZones } from '../core/heartRate';
+import { heartRateZones, isValidThresholds, isValidZoneBounds, trimpBasis, type HeartRateZones, type TrimpBasis } from '../core/heartRate';
 import type { Activity } from '../core/activities';
 import { REFERENCE_HEART_RATE, getSportProfile, type HeartRateProfile } from '../core/sportProfiles';
 
@@ -159,6 +159,14 @@ export const zonesFor = (runner: RunnerProfile, activity: Activity | null, offse
   activity
     ? runnerHeartRateZones(runner, getSportProfile(activity.base).heartRate, offsetOf(activity))
     : runnerHeartRateZones(runner, REFERENCE_HEART_RATE, 0);
+
+/**
+ * Base du TRIMP du pratiquant pour une activité (`trimpBasis`) : sa FC de
+ * repos, la FC max de ses zones décalée pour l'activité (`zonesFor`), son sexe ;
+ * `null` sans FC max connue. Partagé par l'analyse, Statistiques et le Profil.
+ */
+export const trimpFor = (runner: RunnerProfile, activity: Activity | null, offsetOf: (activity: Activity) => number): TrimpBasis | null =>
+  trimpBasis(runner, zonesFor(runner, activity, offsetOf), (activity ? getSportProfile(activity.base).heartRate : REFERENCE_HEART_RATE).trimp);
 
 /**
  * Profil relu champ par champ (fichier de réglages d'un autre appareil, lot

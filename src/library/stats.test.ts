@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Activity } from '../core/activities';
 import type { SessionRecord } from './record';
 import {
-  averageMovingSpeedMs, cardioLoadBars, cardioTotals, dateTicks, groupTotals, heartRatePoints, metricSeries, metricsOf, recordKindsOf, regularity,
-  inBounds, sessionLoad, statSessionOf, statsMetric, statsPeriodBounds, statsTotals, topSessions, weeklyDurations, type StatSession,
+  averageMovingSpeedMs, cardioTotals, dateTicks, groupTotals, heartRatePoints, metricSeries, metricsOf, recordKindsOf, regularity,
+  inBounds, statSessionOf, statsMetric, statsPeriodBounds, statsTotals, topSessions, weeklyDurations, type StatSession, type TrimpOf,
   gearFilterItems, matchesGear, groupByActivity, readGearParam, gearParamOf, withGearPick, matchesGearSelection, gearFilterRows, gearPickLabel, gearItemName,
 } from './stats';
 import { normalizeStatsChoice, statsChoiceChange, type StatsChoice } from './stats';
@@ -317,44 +317,35 @@ describe('dateTicks', () => {
 
 describe('cardio', () => {
   const bounds = [100, 120, 140, 160, 180];
-  const weights = [0.5, 1, 2, 3, 4, 5];
-  // 10 min à 130 (Z2), 10 min à 170 (Z4) : charge 10 × 2 + 10 × 4 = 60.
+  // 10 min à 130 (Z2), 10 min à 170 (Z4).
   const hr = (avgBpm: number) => ({ avgBpm, maxBpm: 171, coveredS: 1200, histogram: { fromBpm: 130, seconds: [600, ...new Array(39).fill(0), 600] } });
-
-  it("tire la charge et les zones de l'histogramme, avec les zones du moment", () => {
-    const s = session(at(2026, 10, 5), { heartRate: hr(150) });
-    expect(sessionLoad(s, bounds, weights)).toBeCloseTo(60, 6);
-    expect(sessionLoad(session(at(2026, 10, 5)), bounds, weights)).toBeNull();
-    // Zones plus hautes : les 130 tombent en Z1, les 170 en Z3.
-    expect(sessionLoad(s, [125, 140, 160, 175, 185], weights)).toBeCloseTo(10 * 1 + 10 * 3, 6);
-    // Zones plus hautes encore : les 130 tombent sous Z1 et comptent à 0,5.
-    expect(sessionLoad(s, [135, 150, 165, 175, 185], weights)).toBeCloseTo(10 * 0.5 + 10 * 3, 6);
-  });
+  // TRIMP posé à la main, pour ne vérifier ici que les sommes : 60 par session à FC, 100 en vélo.
+  const trimpOf: TrimpOf = (s) => (s.heartRate ? (s.activityId === 'velo' ? 100 : 60) : null);
 
   it('fait les totaux sur les seules sessions à FC', () => {
     const list = [session(at(2026, 10, 5), { heartRate: hr(150) }), session(at(2026, 10, 6), { heartRate: hr(130) }), session(at(2026, 10, 7))];
-    const t = cardioTotals(list, () => bounds, weights);
+    const t = cardioTotals(list, () => bounds, trimpOf);
     expect(t.sessions).toBe(2);
     expect(t.coveredS).toBe(2400);
     expect(t.avgBpm).toBeCloseTo(140, 6);
     expect(t.maxBpm).toBe(171);
     expect(t.zoneTimesS).toEqual([0, 0, 1200, 0, 1200, 0]);
     expect(t.load).toBeCloseTo(120, 6);
-    expect(cardioTotals(list, null, weights)).toMatchObject({ zoneTimesS: null, load: null, sessions: 2 });
+    expect(cardioTotals(list, null, null)).toMatchObject({ zoneTimesS: null, load: null, sessions: 2 });
+    // Sans zones mais avec une FC max (seuils saisis à part), la charge se compte quand même.
+    expect(cardioTotals(list, null, trimpOf).load).toBeCloseTo(120, 6);
   });
 
-  it("prend les zones de chaque session, décalées pour son activité", () => {
+  it("prend les zones et la charge de chaque session, décalées pour son activité", () => {
     const list = [session(at(2026, 10, 5), { heartRate: hr(150) }), session(at(2026, 10, 6), { heartRate: hr(150), activityId: 'velo' })];
     // Zones du vélo plus hautes : ses 130 tombent en Z1, ses 170 restent en Z4.
-    const t = cardioTotals(list, (s) => (s.activityId === 'velo' ? [125, 140, 160, 165, 185] : bounds), weights);
+    const t = cardioTotals(list, (s) => (s.activityId === 'velo' ? [125, 140, 160, 165, 185] : bounds), trimpOf);
     expect(t.zoneTimesS).toEqual([0, 600, 600, 0, 1200, 0]);
+    expect(t.load).toBeCloseTo(160, 6);
   });
 
-  it('range la charge par semaine et la FC par session', () => {
+  it('range la FC par session', () => {
     const list = [session(at(2026, 10, 5), { heartRate: hr(150) }), session(at(2026, 10, 14), { heartRate: hr(130) })];
-    const reg = regularity(list, { fromMs: at(2026, 10, 5, 0), toMs: at(2026, 10, 19, 0) }, at(2026, 10, 18), ['course']);
-    const bars = cardioLoadBars(reg.bars, list, () => bounds, weights);
-    expect(bars.map((b) => Math.round(b.load))).toEqual([60, 60]);
     expect(heartRatePoints([...list].reverse()).map((p) => p.avgBpm)).toEqual([150, 130]);
   });
 });
@@ -386,7 +377,7 @@ describe('muscu dans les statistiques (lot I du 25/10)', () => {
     expect(t.sessions).toBe(2);
     expect(t.durationS).toBe(3600 + 2700);
     expect(heartRatePoints([withHr, muscu]).map((p) => p.file)).toEqual([withHr.file]);
-    expect(cardioTotals([withHr, muscu], null, [1, 2, 3, 4, 5]).sessions).toBe(1);
+    expect(cardioTotals([withHr, muscu], null, null).sessions).toBe(1);
   });
 });
 

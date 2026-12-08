@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ActivityChart from '../components/ActivityChart';
+import TrimpChart from '../components/TrimpChart';
+import { useTrimpOf } from '../hooks/useTrimpOf';
 import ActivityArt from '../components/activityArt';
 import MemoryStatus from '../components/MemoryStatus';
 import { OpeningPrompts } from '../components/ProfilePrompt';
@@ -20,13 +22,13 @@ import { useFavoriteBackdrop } from '../hooks/useFavoriteBackdrop';
 import { useOpenSections } from '../hooks/useOpenSections';
 import { useProfileRoot } from '../hooks/useProfileRoot';
 import { useSportLevel } from '../hooks/useSportLevel';
-import { runnerAvatar, runnerName } from '../library/athleteProfile';
+import { runnerAvatar, runnerName, trimpFor } from '../library/athleteProfile';
 import { useRunnerProfile } from '../hooks/useRunnerProfile';
 import { useLibraryFields } from '../hooks/useSessionLibrary';
 import { useStoredRecord } from '../hooks/useStoredRecord';
 import { useThemedShade } from '../hooks/useTheme';
 import { useNow } from '../hooks/useNow';
-import { effectiveDistanceUnit, useVisibility } from '../hooks/useSportSettings';
+import { effectiveDistanceUnit, effectiveHrOffset, useVisibility } from '../hooks/useSportSettings';
 import { useVisibleStatSessions } from '../hooks/useVisibleStatSessions';
 import { CHART_PERIODS, type ChartRange } from '../library/activityChart';
 import { activityShares, favoriteSpot, preferredActivity } from '../library/profile';
@@ -142,6 +144,9 @@ function ProfilePage() {
   }, [all, period, nowMs]);
   const totals = useMemo(() => statsTotals(inPeriod), [inPeriod]);
   const activityOrder = useMemo(() => activities.map((a) => a.id), [activities]);
+  // Charge (TRIMP, lot 301) : graphe à part, sous le graphe d'activités ; rien sans FC max connue.
+  const trimpOf = useTrimpOf(activityById);
+  const trimpBase = useMemo(() => trimpFor(profile, null, effectiveHrOffset), [profile]);
 
   const shown = useThemedShade();
   const { slices, others } = useMemo((): { slices: Slice[]; others: Slice[] } => {
@@ -355,6 +360,10 @@ function ProfilePage() {
       )}
 
       {sessions.length > 0 && <ActivityChart key={period} period={period} nowMs={nowMs} />}
+      {sessions.length > 0 && trimpOf && trimpBase && (
+        <TrimpChart key={`trimp-${period}`} sessions={all} trimpOf={trimpOf} basis={trimpBase} period={period} nowMs={nowMs}
+          activityById={activityById} activityOrder={activityOrder} helpKey="profil:charge" card />
+      )}
       <ProfileRoot growth={root.growth} goalMin={root.goalMin} cardSelectors={ROOT_CARDS}
         ready={status === 'ready' && !scanning} open={rootOpen} onClose={closeRoot} />
     </div>

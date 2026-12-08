@@ -1,34 +1,35 @@
-import { zoneLabel } from './heartRateColors';
+import { trimpPerMinute, type TrimpBasis } from '../core/heartRate';
 import { commaDecimal } from '../core/units';
 
 interface Props {
-  /** Bornes basses des zones 1 à 5, en bpm (`HeartRateZones.bounds`). */
-  bounds: readonly number[];
-  /** Coefficients de « sous Z1 » à Z5 (`HeartRateProfile.loadWeights`). */
-  weights: readonly number[];
-  /** Statistiques : la charge est la somme des sessions de la période. */
+  /** Base du TRIMP montrée (`trimpBasis`) : FC de repos, FC max, coefficients. */
+  basis: TrimpBasis;
+  /** Statistiques et Profil : la charge est la somme des sessions de la période. */
   period?: boolean;
 }
 
-const coefficient = (w: number | undefined) => commaDecimal(w ?? 0);
+/** Charge d'une heure à une FC donnée, arrondie : l'exemple de l'aide. */
+const hourAt = (bpm: number, basis: TrimpBasis): number => Math.round(60 * trimpPerMinute(bpm, basis));
 
 /**
- * Explication de la charge cardiaque, dépliée par le « ? » de sa case :
- * onglet « cardio » d'une session et des statistiques.
+ * Explication de la charge (TRIMP de Banister), dépliée par le « ? » de sa
+ * case : onglets « cardio » et « énergie » d'une session, Statistiques, Profil.
  */
-function CardioLoadHelp({ bounds, weights, period = false }: Props) {
-  const range = (zone: number) =>
-    zone === 0 ? `moins de ${bounds[0]} bpm`
-      : zone === bounds.length ? `${bounds[zone - 1]} bpm et plus`
-        : `${bounds[zone - 1]} à ${bounds[zone] - 1} bpm`;
+function CardioLoadHelp({ basis, period = false }: Props) {
+  const { restBpm, maxBpm, coefficients } = basis;
+  const easy = Math.round(restBpm + 0.5 * (maxBpm - restBpm));
+  const hard = Math.round(restBpm + 0.85 * (maxBpm - restBpm));
   return (
     <div style={{ color: 'var(--muted)', fontSize: 'var(--text-xs)', lineHeight: 1.45, margin: '8px 0 4px' }}>
-      La charge résume en un chiffre l'effort cardiaque {period ? 'de la période' : 'de la sortie'}, sa durée et son
-      intensité ensemble : chaque minute compte, d'autant plus que la FC est haute (méthode d'Edwards, temps sous Z1
-      compris). Minutes{' '}
-      {Array.from({ length: bounds.length + 1 }, (_, zone) => `${zoneLabel(zone)} (${range(zone)}) × ${coefficient(weights[zone])}`).join(' ; ')}.
-      {' '}Ainsi 1 h en Z2 donne {Math.round(60 * (weights[2] ?? 0))} ; 30 min en Z4, {Math.round(30 * (weights[4] ?? 0))}.
-      {period && ' Ici, somme des sessions de la période ; « Charge par semaine » la divise par le nombre de semaines.'}
+      La charge (TRIMP de Banister) résume en un chiffre l'effort cardiaque {period ? 'de la période' : 'de la sortie'}, sa durée et son
+      intensité ensemble : chaque minute compte, d'autant plus que la FC s'approche de la FC max. Une minute vaut la part de la
+      réserve cardiaque atteinte (FC − repos, sur FC max − repos), multipliée par {commaDecimal(coefficients.a)} × e
+      <sup>{commaDecimal(coefficients.b)} × part</sup>
+      {basis.sexAssumed ? ' (coefficients des hommes, faute de sexe renseigné)' : ''}.
+      {' '}Repos {restBpm} bpm{basis.restAssumed ? ' (supposé : saisir le vôtre dans Réglages › Pratiquant)' : ''}, FC max {maxBpm} bpm
+      {basis.maxEstimated ? ' (estimée par l\'âge)' : ''}.
+      {' '}Ainsi 1 h à {easy} bpm donne {hourAt(easy, basis)} ; 1 h à {hard} bpm, {hourAt(hard, basis)}.
+      {period && ' Ici, somme des sessions ; chacune compte avec la FC max de son activité.'}
     </div>
   );
 }
