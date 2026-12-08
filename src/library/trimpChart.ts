@@ -66,3 +66,25 @@ export const buildTrimpChart = (
   const unit = period === 'semaine' || period === 'trente' ? 'jour' : period === 'tout' ? 'mois' : 'semaine';
   return { bars, total: bars.reduce((sum, b) => sum + b.total, 0), unit };
 };
+
+/** Une ligne horizontale du graphe du TRIMP : sa valeur, et si elle porte son chiffre. */
+export interface TrimpGridLine {
+  value: number;
+  labelled: boolean;
+}
+
+/** Pas des lignes, du plus fin au plus large : 50 d'abord (demande du 08/12), élargi si les lignes se serraient. */
+const GRID_STEPS = [50, 100, 250, 500, 1000, 2500, 5000];
+
+/**
+ * Lignes horizontales du graphe du TRIMP (demande du 08/12) : de 50 en 50, le chiffre une ligne sur deux (100, 200,
+ * 300…), jusqu'à la plus haute barre. `pxPerUnit` : pixels par point de charge ; si deux lignes seraient à moins de
+ * `minGapPx`, le pas passe au suivant (100, 250, 500…), le chiffre toujours une ligne sur deux.
+ */
+export const trimpGridLines = (highest: number, pxPerUnit: number, minGapPx: number): TrimpGridLine[] => {
+  if (!(highest > 0) || !(pxPerUnit > 0)) return [];
+  const step = GRID_STEPS.find((s) => s * pxPerUnit >= minGapPx) ?? GRID_STEPS[GRID_STEPS.length - 1];
+  const lines: TrimpGridLine[] = [];
+  for (let k = 1; k * step <= highest; k++) lines.push({ value: k * step, labelled: k % 2 === 0 });
+  return lines;
+};

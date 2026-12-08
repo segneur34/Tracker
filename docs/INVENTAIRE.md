@@ -152,7 +152,7 @@ Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue e
 ## `library/` : mémoire en dossier, logique pure
 
 - `activityChart.ts` : barres et totaux du graphe d'activités du Profil (`buildActivityChart`, semaines ISO, une barre par mois depuis le début, bornes d'une période `chartPeriodBounds`).
-- `trimpChart.ts` : barres du graphe de la charge (TRIMP) du Profil et de Statistiques (`buildTrimpChart`) : celles du graphe d'activités, une par jour jusqu'à 30 jours, charge empilée par activité (lot 301).
+- `trimpChart.ts` : barres du graphe de la charge (TRIMP) du Profil et de Statistiques (`buildTrimpChart`) et ses lignes horizontales (`trimpGridLines`) : celles du graphe d'activités, une par jour jusqu'à 30 jours, charge empilée par activité (lot 301).
 - `profile.ts` : part du temps par activité sur la période du Profil, les plus petites en « Autres » (`activityShares`, §10, point 127), sport préféré (`favoriteActivity`, point 132).
 - `rootGrowth.ts` : croissance de la racine du Profil (§10, point 138 : `rootGrowth`, niveau rejoué période par période, plus haut niveau atteint, temps de la période en cours ; `RootRules`, `ROOT_RULES` : période de 7 jours, 26 étapes, pertes ; `ROOT_GOAL` : objectif par défaut, mini et maxi ; `periodIndex`, `periodStart`, `levelText`).
 - `shareStats.ts` : chiffres de l'image de partage tirés du résumé d'une fiche, aux clés de l'onglet « général » des analyses (`summaryShareStats`, `shareLabels`, point 126).

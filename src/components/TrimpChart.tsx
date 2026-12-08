@@ -9,11 +9,14 @@ import { useOpenSession } from '../hooks/useLibraryNavigation';
 import { useThemedShade } from '../hooks/useTheme';
 import type { ChartRange } from '../library/activityChart';
 import type { StatSession, TrimpOf } from '../library/stats';
-import { buildTrimpChart } from '../library/trimpChart';
+import { buildTrimpChart, trimpGridLines } from '../library/trimpChart';
 import './ActivityChart.css';
+import './TrimpChart.css';
 
 /** Hauteur de la zone des barres, en pixels (4 de marge en haut) ; une pile reste visible, si tassée soit-elle. */
-const PLOT_H = 80;
+const PLOT_H = 100;
+/** Écart minimal entre deux lignes horizontales, en pixels (`trimpGridLines`). */
+const GRID_MIN_GAP_PX = 9;
 const STACK_MIN_H = 1;
 
 const BAR_UNIT_TEXT = { jour: 'jour', semaine: 'semaine', mois: 'mois' } as const;
@@ -58,6 +61,7 @@ function TrimpChart({ sessions, trimpOf, basis, period, nowMs, activityById, act
   // Les piles d'une barre sont séparées de 2 px (ActivityChart.css) : la hauteur les laisse de côté.
   const gaps = 2 * Math.max(0, ...chart.bars.map((b) => b.stacks.length - 1));
   const scale = (PLOT_H - 4 - gaps) / highest;
+  const grid = trimpGridLines(highest, scale, GRID_MIN_GAP_PX);
   const bar = picked === null ? null : chart.bars[picked] ?? null;
   const gap = chart.bars.length > 30 ? '2px' : '3px';
   const daily = chart.unit === 'jour';
@@ -72,7 +76,14 @@ function TrimpChart({ sessions, trimpOf, basis, period, nowMs, activityById, act
       </div>
       {help?.open && <CardioLoadHelp basis={basis} period />}
 
+      <div className="trimpchart">
       <div className="actchart__plot" style={{ height: `${PLOT_H}px`, gap }}>
+        {/* Lignes de 50 en 50, chiffre une ligne sur deux (demande du 08/12), derrière les barres. */}
+        {grid.map((g) => (
+          <span key={g.value} className="trimpchart__line" style={{ bottom: `${g.value * scale}px` }} aria-hidden="true">
+            {g.labelled && <span className="trimpchart__value num">{g.value}</span>}
+          </span>
+        ))}
         {chart.bars.map((b, i) => (
           <button
             key={b.startMs}
@@ -99,6 +110,7 @@ function TrimpChart({ sessions, trimpOf, basis, period, nowMs, activityById, act
             {b.label}
           </span>
         ))}
+      </div>
       </div>
 
       {bar !== null && (

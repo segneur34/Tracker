@@ -403,6 +403,10 @@ check('statistiques : graphe de la charge et graphe de la FC', (await evaluate(`
   return p ? p.querySelectorAll('.recharts-surface').length + ':' + p.querySelectorAll('.actchart__plot').length : '-';
 })()`)) === '1:1');
 await shoot('cardio-statistiques');
+// Graphe de la charge, centré : ses lignes de 50 en 50 et leurs chiffres (demande du 08/12).
+await evaluate(`document.querySelector('.trimpchart')?.scrollIntoView({ block: 'center' })`);
+console.log('lignes de la charge :', await evaluate(`[...document.querySelectorAll('.trimpchart__line')].length + ' ; chiffres ' + [...document.querySelectorAll('.trimpchart__value')].map((e) => e.textContent).join(', ')`));
+await shoot('cardio-charge');
 
 // --- 8. Téléphone ---
 await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });

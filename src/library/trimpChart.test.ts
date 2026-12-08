@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTrimpChart } from './trimpChart';
+import { buildTrimpChart, trimpGridLines } from './trimpChart';
 import type { TrimpOf } from './stats';
 
 const at = (y: number, m: number, d: number, h = 10) => new Date(y, m - 1, d, h).getTime();
@@ -36,5 +36,24 @@ describe('buildTrimpChart', () => {
     expect(year.total).toBe(180);
     expect(year.bars.filter((b) => b.total > 0).map((b) => b.total)).toEqual([50, 130]);
     expect(buildTrimpChart(list, trimpOf, 'tout', now, ['course']).unit).toBe('mois');
+  });
+});
+
+describe('trimpGridLines', () => {
+  it("de 50 en 50, le chiffre une ligne sur deux, jusqu'à la plus haute barre", () => {
+    expect(trimpGridLines(320, 0.3, 10)).toEqual([
+      { value: 50, labelled: false }, { value: 100, labelled: true }, { value: 150, labelled: false },
+      { value: 200, labelled: true }, { value: 250, labelled: false }, { value: 300, labelled: true },
+    ]);
+  });
+  it('pas élargi quand les lignes se serreraient', () => {
+    // 2 000 points sur 100 px : 50 ferait 2,5 px, 250 fait 12,5 px.
+    const lines = trimpGridLines(2000, 100 / 2000, 10);
+    expect(lines.map((l) => l.value)).toEqual([250, 500, 750, 1000, 1250, 1500, 1750, 2000]);
+    expect(lines.filter((l) => l.labelled).map((l) => l.value)).toEqual([500, 1000, 1500, 2000]);
+  });
+  it('rien sous 50 ni sans barre', () => {
+    expect(trimpGridLines(40, 2, 10)).toEqual([]);
+    expect(trimpGridLines(0, 2, 10)).toEqual([]);
   });
 });

@@ -1,0 +1,38 @@
+/* Graphe du TRIMP (`TrimpChart.tsx`) : les barres d'`ActivityChart.css`, avec des lignes horizontales
+   de 50 en 50 et leur chiffre une ligne sur deux dans une marge à gauche (demande du 08/12). */
+
+.trimpchart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2); /* celui d'`.actchart`, que la marge négative de l'axe annule */
+  padding-left: 30px;
+}
+
+.trimpchart .actchart__plot {
+  position: relative;
+}
+
+/* Les barres passent devant les lignes. */
+.trimpchart .actchart__bar {
+  position: relative;
+  z-index: 1;
+}
+
+.trimpchart__line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1px dashed var(--line);
+  pointer-events: none;
+}
+
+.trimpchart__value {
+  position: absolute;
+  right: calc(100% + 4px);
+  bottom: 0;
+  transform: translateY(50%);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1;
+}
