@@ -360,6 +360,67 @@ describe('appareils et noms de fichier', () => {
       });
     });
 
+    describe('une différence déjà répondue ne revient pas à chaque synchronisation (lot 303)', () => {
+      // Forme des vrais fichiers du 08/12 : l'ordinateur a pris les réglages du téléphone, puis en diffère par une
+      // activité de la liste et un champ du profil ; le téléphone a répondu « Garder les miens ».
+      const wing = { id: 'wingfoil', name: 'Wing', base: 'wingfoil', color: '#004aad' };
+      const rest = DEFAULT_ACTIVITIES.slice(1);
+      const settings = (activities: unknown[], weightKg: number, extra: Record<string, unknown> = {}, me: Record<string, unknown> = {}) => ({
+        'tracker.sportSettings': { activities, thresholds: { wingfoil: 9, running: 2 }, activitiesVersion: 11, presetsVersion: 5, ...extra },
+        'tracker.runnerProfile': { me: { ...EMPTY_RUNNER_PROFILE, name: 'Léa', weightKg, hrMax: 180, ...me } },
+      });
+      const phoneValues = settings([wing, ...rest], 60, { moduleActivity: { voile: 'wingfoil' } });
+      const pcValues = settings(rest, 64, { moduleActivity: { voile: 'a-bateau' } });
+      const pcTaken = buildSettingsFile(phoneValues, 6000, null, { id: 'pc', name: 'PC' }, 'tel');
+      const pcFile = buildSettingsFile(pcValues, 7000, pcTaken, { id: 'pc', name: 'PC' });
+      const pcEntry = (values: Record<string, unknown>): SettingsEntry =>
+        ({ fileName: 'pc.json', file: buildSettingsFile(values, 9000, pcFile, { id: 'pc', name: 'PC' }) });
+      const kept = withAnsweredSettings({}, [{ fileName: 'pc.json', file: pcFile }]);
+
+      it('proposé une fois, puis tenu pour répondu', () => {
+        expect(settingsToOffer([{ fileName: 'pc.json', file: pcFile }], 'tel', phoneValues, {})).toHaveLength(1);
+        expect(settingsToOffer([{ fileName: 'pc.json', file: pcFile }], 'tel', phoneValues, kept)).toEqual([]);
+      });
+
+      it('l’autre appareil change un réglage où les deux s’accordent : pas de bandeau', () => {
+        // FC max retenue des deux côtés, la même : le poids et la liste diffèrent toujours, comme à la réponse.
+        const phoneHr = settings([wing, ...rest], 60, { moduleActivity: { voile: 'wingfoil' } }, { hrMax: 186 });
+        const pcHr = pcEntry(settings(rest, 64, {}, { hrMax: 186 }));
+        expect(settingsToOffer([pcHr], 'tel', phoneHr, kept)).toEqual([]);
+        // Un seuil mis des deux côtés à la même valeur, et un choix retenu changé là-bas.
+        const sameThreshold = (base: Record<string, unknown>) => ({
+          ...base, 'tracker.sportSettings': { ...(base['tracker.sportSettings'] as object), thresholds: { wingfoil: 10, running: 2 } },
+        });
+        const pcThreshold = pcEntry({ ...sameThreshold(pcValues), 'tracker.sportSettings': { ...sameThreshold(pcValues)['tracker.sportSettings'], moduleActivity: { voile: 'surf' } } });
+        expect(settingsToOffer([pcThreshold], 'tel', sameThreshold(phoneValues), kept)).toEqual([]);
+        // Une différence répondue rendue égale là-bas : rien de neuf à prendre non plus.
+        expect(settingsToOffer([pcEntry(settings(rest, 60))], 'tel', phoneValues, kept)).toEqual([]);
+      });
+
+      it('un réglage changé ici seulement ne le fait pas revenir non plus', () => {
+        // Le téléphone change sa FC max ; l'ordinateur, lui, a changé autre chose (son poids, rendu égal).
+        const phoneChanged = settings([wing, ...rest], 60, {}, { hrMax: 190 });
+        expect(settingsToOffer([pcEntry(settings(rest, 60))], 'tel', phoneChanged, kept)).toEqual([]);
+      });
+
+      it('un vrai changement là-bas, différent d’ici, est proposé', () => {
+        // Le réglage déjà différent change encore.
+        expect(settingsToOffer([pcEntry(settings(rest, 66))], 'tel', phoneValues, kept)).toHaveLength(1);
+        // Un réglage où les deux s'accordaient devient différent.
+        expect(settingsToOffer([pcEntry(settings(rest, 64, { thresholds: { wingfoil: 9, running: 3 } }))], 'tel', phoneValues, kept)).toHaveLength(1);
+        // Un réglage neuf là-bas, absent ici.
+        expect(settingsToOffer([pcEntry(settings(rest, 64, { bikeWeights: { 'a-route': 8 } }))], 'tel', phoneValues, kept)).toHaveLength(1);
+        // Un réglage effacé là-bas (retour au défaut), qui reste réglé ici.
+        expect(settingsToOffer([pcEntry({ ...pcValues, 'tracker.sportSettings': { activities: rest, thresholds: { wingfoil: 9 } } })], 'tel', phoneValues, kept)).toHaveLength(1);
+      });
+
+      it('une réponse d’avant le lot 303 (empreintes seules) : tout changement là-bas fait revenir le bandeau, comme avant', () => {
+        const old = { [settingsEntryKey({ fileName: 'pc.json', file: pcFile })]: settingsFingerprint(pcFile.values) };
+        expect(settingsToOffer([{ fileName: 'pc.json', file: pcFile }], 'tel', phoneValues, old)).toEqual([]);
+        expect(settingsToOffer([pcEntry(settings(rest, 64, {}, { hrMax: 186 }))], 'tel', settings([wing, ...rest], 60, {}, { hrMax: 186 }), old)).toHaveLength(1);
+      });
+    });
+
     it('retient tels quels les réglages identiques pas encore répondus (lot 294)', () => {
       const mine = { 'tracker.sportSettings': { thresholds: { wingfoil: 9 } } };
       const same: SettingsEntry = { fileName: 'telephone.json', file: buildSettingsFile({ 'tracker.sportSettings': { thresholds: { wingfoil: 9 }, presetsVersion: 5 } }, 5000, null, { id: 'tel', name: 'Téléphone' }) };

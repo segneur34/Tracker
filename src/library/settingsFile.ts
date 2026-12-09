@@ -205,7 +205,9 @@ export const settingsEntryKey = (entry: SettingsEntry): string =>
  * Réponse retenue pour chaque fichier d'un autre appareil (« Garder les miens »
  * ou « Prendre ceux de … »), rangée sous sa clé `settingsEntryKey` : les
  * empreintes de ses réglages au moment de la réponse (`settingsFingerprint`),
- * séparées par une espace ; une seule, d'avant le lot 294 (`legacyFingerprint`).
+ * séparées par une espace ; une seule, d'avant le lot 294 (`legacyFingerprint`) ;
+ * depuis le lot 303, suivies de la valeur de chacun de ses réglages
+ * (`answeredLeaves`, mots `p:`).
  */
 export type AnsweredSettings = Readonly<Record<string, string>>;
 
@@ -297,8 +299,27 @@ const comparableSettings = (values: Record<string, unknown>, upgrade: SportSetti
 export const settingsDiffer = (theirs: Record<string, unknown>, mine: Record<string, unknown>, upgrade: SportSettingsUpgrade = asIs): boolean => {
   const a = comparableSettings(theirs, upgrade);
   // Une clé jamais écrite ici vaut ses défauts, comme à la lecture (`readStoredSettings`, `readStoredRecord`).
-  const b = comparableSettings({ ...Object.fromEntries(TRAVELLING_KEYS.map((key) => [key, {}])), ...mine }, upgrade);
+  const b = comparableSettings(withDefaultKeys(mine), upgrade);
   return Object.keys(a).some((key) => normalizedJson(a[key]) !== normalizedJson(b[key]));
+};
+
+const withDefaultKeys = (mine: Record<string, unknown>): Record<string, unknown> =>
+  ({ ...Object.fromEntries(TRAVELLING_KEYS.map((key) => [key, {}])), ...mine });
+
+/**
+ * Chemins (`settingsLeaves`) des réglages où ceux d'un autre appareil diffèrent de ceux-ci, comparés comme par
+ * `settingsDiffer` : vide si et seulement si `settingsDiffer` est faux.
+ */
+const differingSettings = (theirs: Record<string, unknown>, mine: Record<string, unknown>, upgrade: SportSettingsUpgrade): string[] => {
+  const a = comparableSettings(theirs, upgrade);
+  const b = comparableSettings(withDefaultKeys(mine), upgrade);
+  const paths: string[] = [];
+  for (const key of Object.keys(a)) {
+    const ours = settingsLeaves({ [key]: b[key] });
+    const their = settingsLeaves({ [key]: a[key] });
+    for (const path of new Set([...their.keys(), ...ours.keys()])) if (their.get(path) !== ours.get(path)) paths.push(path);
+  }
+  return paths;
 };
 
 /** Empreinte courte d'un texte (FNV-1a sur 32 bits, deux passes de graines différentes, et sa longueur). */
@@ -319,15 +340,57 @@ const hashText = (text: string): string => {
  * l'appareil qui a écrit le fichier y range autre chose. Préfixée « b: » ; son calcul ne doit pas changer (elle est
  * écrite dans les fichiers, `SettingsSource`).
  */
-export const rawSettingsFingerprint = (values: Record<string, unknown>): string => {
+export const rawSettingsFingerprint = (values: Record<string, unknown>): string =>
+  `b:${hashText(normalizedJson(rawSettings(values)) ?? '')}`;
+
+/** Réglages d'un fichier tels qu'écrits, sans les choix retenus ni la tenue (`rawSettingsFingerprint`). */
+const rawSettings = (values: Record<string, unknown>): Record<string, unknown> => {
   const picked: Record<string, unknown> = {};
   for (const key of TRAVELLING_KEYS) {
     if (!(key in values)) continue;
     const value = values[key];
     picked[key] = key === 'tracker.sportSettings' && isObject(value) ? settingsProper(value) : value;
   }
-  return `b:${hashText(normalizedJson(picked) ?? '')}`;
+  return picked;
 };
+
+/**
+ * Chaque réglage, deux niveaux sous sa clé qui voyage (un réglage par activité, un champ du profil : `[clé, réglage,
+ * activité]`, `[clé, profil, champ]`), rangé sous son chemin, valeur normalisée (`normalizedJson`) ; ce qui vaut le
+ * défaut n'y est pas. Plus bas, une valeur compte tout entière (la liste des activités, une séance).
+ */
+const settingsLeaves = (picked: Record<string, unknown>): Map<string, string> => {
+  const leaves = new Map<string, string>();
+  const put = (path: string[], value: unknown): void => {
+    const text = normalizedJson(value);
+    if (text !== undefined) leaves.set(JSON.stringify(path), text);
+  };
+  for (const [key, value] of Object.entries(picked)) {
+    if (!isObject(value)) {
+      put([key], value);
+      continue;
+    }
+    for (const [setting, inner] of Object.entries(value)) {
+      if (!isObject(inner)) put([key, setting], inner);
+      else for (const [sub, leaf] of Object.entries(inner)) put([key, setting, sub], leaf);
+    }
+  }
+  return leaves;
+};
+
+/** Empreinte très courte (FNV-1a sur 32 bits) : celle d'un réglage, rangée par centaines dans une réponse. */
+const shortHash = (text: string): string => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(36);
+};
+
+/**
+ * Valeur de chaque réglage d'un fichier au moment de la réponse (lot 303) : un mot `p:<chemin>.<valeur>` par
+ * réglage (`settingsLeaves` des réglages tels qu'écrits), empreintes courtes.
+ */
+const answeredLeaves = (values: Record<string, unknown>): string[] =>
+  [...settingsLeaves(rawSettings(values))].map(([path, text]) => `p:${shortHash(path)}.${shortHash(text)}`);
 
 /**
  * Empreintes que la réponse retient, séparées d'une espace : celle des réglages tels qu'écrits
@@ -361,6 +424,34 @@ const stillAnswered = (answer: string | undefined, values: Record<string, unknow
 };
 
 /**
+ * Le fichier a changé depuis la réponse `answer`, mais aucun des réglages où il diffère de ceux-ci (`mine`) n'y a
+ * bougé (lot 303) : ces différences-là ont déjà été montrées et la réponse les couvre. L'autre appareil n'a changé
+ * que des réglages où les deux s'accordent (ou qu'il a rendus égaux à ceux-ci) ; il n'y a rien de neuf à prendre.
+ * Sans la valeur de chaque réglage dans la réponse (réponse d'avant le lot 303), faux.
+ */
+const onlyAnsweredDifferences = (
+  answer: string | undefined,
+  values: Record<string, unknown>,
+  mine: Record<string, unknown>,
+  upgrade: SportSettingsUpgrade
+): boolean => {
+  if (answer === undefined) return false;
+  const kept = new Map<string, string>();
+  for (const word of answer.split(' ')) {
+    const match = /^p:([0-9a-z]+)\.([0-9a-z]+)$/.exec(word);
+    if (match) kept.set(match[1], match[2]);
+  }
+  if (kept.size === 0) return false;
+  const now = settingsLeaves(rawSettings(values));
+  // Un réglage absent de la réponse n'avait pas de valeur là-bas : il n'a pas bougé s'il n'en a toujours pas.
+  return differingSettings(values, mine, upgrade).every((path) => {
+    const text = now.get(path);
+    const before = kept.get(shortHash(path));
+    return text === undefined ? before === undefined : before === shortHash(text);
+  });
+};
+
+/**
  * Le fichier porte des réglages pris de l'appareil `deviceId`, sans changement depuis (`SettingsSource`) : ce sont
  * les siens, d'avant peut-être, jamais à lui proposer.
  */
@@ -388,14 +479,19 @@ export const answeredWithSeen = (
   return merged;
 };
 
-/** Réponses retenues avec celle donnée à l'instant pour chacun de `entries`, tels qu'ils sont. */
+/**
+ * Réponses retenues avec celle donnée à l'instant pour chacun de `entries`, tels qu'ils sont : ses empreintes
+ * (`settingsFingerprint`), puis la valeur de chacun de ses réglages (`answeredLeaves`, lot 303).
+ */
 export const withAnsweredSettings = (
   answered: AnsweredSettings,
   entries: readonly SettingsEntry[],
   upgrade: SportSettingsUpgrade = asIs
 ): Record<string, string> => ({
   ...answered,
-  ...Object.fromEntries(entries.map((e) => [settingsEntryKey(e), settingsFingerprint(e.file.values, upgrade)])),
+  ...Object.fromEntries(entries.map((e) => [
+    settingsEntryKey(e), [settingsFingerprint(e.file.values, upgrade), ...answeredLeaves(e.file.values)].join(' '),
+  ])),
 });
 
 /**
@@ -404,8 +500,10 @@ export const withAnsweredSettings = (
  * diffèrent de ceux de l'appareil (`mine`, `settingsDiffer`), et ont changé
  * depuis la dernière réponse (`answered`). Des réglages identiques ne sont
  * jamais proposés ; un fichier répondu ne revient que si l'autre appareil a
- * changé les siens ; des réglages pris de cet appareil, inchangés depuis
- * (`takenFromDevice`), jamais.
+ * changé un réglage où il diffère de celui-ci (`onlyAnsweredDifferences`,
+ * lot 303 : une différence déjà répondue ne fait pas revenir le bandeau à
+ * chaque autre changement là-bas) ; des réglages pris de cet appareil,
+ * inchangés depuis (`takenFromDevice`), jamais.
  */
 export const settingsToOffer = (
   entries: readonly SettingsEntry[],
@@ -418,7 +516,8 @@ export const settingsToOffer = (
     .filter((e) => e.file.device?.id !== deviceId
       && !takenFromDevice(e.file, deviceId)
       && settingsDiffer(e.file.values, mine, upgrade)
-      && !stillAnswered(answered[settingsEntryKey(e)], e.file.values, upgrade))
+      && !stillAnswered(answered[settingsEntryKey(e)], e.file.values, upgrade)
+      && !onlyAnsweredDifferences(answered[settingsEntryKey(e)], e.file.values, mine, upgrade))
     .sort((a, b) => b.file.savedAt - a.file.savedAt);
 
 /**
