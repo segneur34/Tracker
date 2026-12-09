@@ -226,7 +226,7 @@ const clickIn = (selector, text) => evaluate(`(() => {
 /** Choisit une pièce dans la fenêtre, puis « Valider ». */
 const pickGear = async (group, item) => {
   await selOpen();
-  const r = await clickIn(`.stats-choices[aria-label="Matériel : ${group}"] [role=radio]`, item);
+  const r = await clickIn(`[role=radiogroup][aria-label="Matériel : ${group}"] [role=radio]`, item);
   await selFoot('Valider');
   return r;
 };
@@ -242,8 +242,9 @@ console.log('\nlignes du matériel :', await gearRows());
 check('Course : 4 sessions, une ligne par groupe porté (pas « Montre »)', (await statSessions()) === '4'
   && (await gearRows()) === 'Chaussures : [Tous], Trail, Route | Sac : [Tous], 5 L, 10 L', `${await statSessions()} ; ${await gearRows()}`);
 check('page : les mêmes lignes de matériel, hors de la fenêtre', (await evaluate(PAGE_ROWS)) === 'Chaussures : [Tous], Trail, Route | Sac : [Tous], 5 L, 10 L', await evaluate(PAGE_ROWS));
-console.log('Route sur la page :', await clickIn('.stats-choice__gear .stats-choices[aria-label="Matériel : Chaussures"] [role=radio]', 'Route'));
+console.log('Route sur la page :', await clickIn('.stats-choice__gear [role=radiogroup][aria-label="Matériel : Chaussures"] [role=radio]', 'Route'));
 await settle({ max: 800, label: 'Route' });
+await shoot('stats-materiel-page');
 check('page : Route choisi en un toucher, sans fenêtre', !(await selShown()) && (await address()) === '/statistiques?famille=course&activite=running&materiel=g-ch%3Ac-route'
   && (await evaluate(PAGE_ROWS)).startsWith('Chaussures : Tous, Trail, [Route]'), `${await address()} ; ${await evaluate(PAGE_ROWS)}`);
 await evaluate('history.back()');

@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import Dialog from '../components/ui/Dialog';
+import SegmentedControl from '../components/ui/SegmentedControl';
 import { FAMILY_ACCENT, FAMILY_LABEL, activitiesOfFamily, activityFamily, type Activity } from '../core/activities';
 import { SPORT_FAMILIES, type SportFamily } from '../core/sportProfiles';
 import { useGearGroups, useVisibility } from '../hooks/useSportSettings';
@@ -62,8 +63,9 @@ function ChoiceTabs<K extends string>({ label, items, value, onChange }: {
 }
 
 /**
- * Matériel, une ligne de gros boutons par groupe, son nom au-dessus : dans la fenêtre « Sélection » et, pour passer
- * d'une pièce à l'autre d'un toucher, sur la page même (demande du 08/12). `onChange` reçoit le nouveau paramètre
+ * Matériel, un bouton glissant par groupe, son nom au-dessus : dans la fenêtre « Sélection » et, pour passer d'une
+ * pièce à l'autre d'un toucher, sur la page même (demande du 08/12) ; glissant et non en gros boutons (décision du
+ * 05/11, redite le 09/12 : « trop gros »). `onChange` reçoit le nouveau paramètre
  * d'adresse (`gearParamOf`), `null` pour tout le matériel.
  */
 export function StatsGearRows({ rows, selection, items, onChange }: {
@@ -75,7 +77,7 @@ export function StatsGearRows({ rows, selection, items, onChange }: {
   return rows.map((row) => (
     <div key={row.groupId} className="stats-gear">
       <span className="stats-gear__label">{row.groupName}</span>
-      <ChoiceTabs label={`Matériel : ${row.groupName}`}
+      <SegmentedControl label={`Matériel : ${row.groupName}`}
         items={[{ key: '', label: 'Tous' }, ...row.items.map((it) => ({ key: it.key, label: gearItemName(it) }))]}
         value={selection.find((it) => it.groupId === row.groupId)?.key ?? ''}
         onChange={(key) => onChange(gearParamOf(withGearPick(selection, row.groupId, row.items.find((it) => it.key === key) ?? null, items)))} />
@@ -85,7 +87,7 @@ export function StatsGearRows({ rows, selection, items, onChange }: {
 
 /**
  * Fenêtre « Sélection » des Statistiques (lot 251, d'après Gtracker) : famille, activité (avec sa pastille),
- * période et matériel par groupe, en gros boutons qui passent à la ligne, à la couleur de la famille du brouillon
+ * période en gros boutons qui passent à la ligne (le matériel par groupe en boutons glissants, `StatsGearRows`), à la couleur de la famille du brouillon
  * (gris neutre pour « Tout »). Elle travaille sur un brouillon du choix en cours ; « Valider » le rend d'un coup
  * (`onApply`), le reste (Annuler, ×, le fond, Échap, le retour d'Android) ferme sans rien changer. Changer de
  * famille ou d'activité remet le matériel à « Tous » ; le matériel proposé est celui de l'activité du brouillon,
