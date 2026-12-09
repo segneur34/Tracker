@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MemoryFolder } from '../../platform/memoryFolder';
-import type { WatchAnnounce, WatchCablePort, WatchMark } from '../../platform/watchCable';
+import type { WatchAnnounce, WatchCablePort, WatchMark, WatchReread } from '../../platform/watchCable';
 import { buildFitActivity, type FitSessionDeveloperSpec } from '../../test/fit.fixture';
 import { gpxAt, settle, tick, trackTestTimers } from '../../test/library.fixture';
 import { createFakeFolder } from '../../test/memoryFolder.fixture';
@@ -28,6 +28,9 @@ const copies = new Map<string, Uint8Array>();
 let marks: { names: string[]; mark: WatchMark }[] = [];
 let listeners: (() => void)[] = [];
 let nextId = 1;
+/** Relectures demandées (lot 304), et ce que la prochaine rend (elle peut jouer un branchement). */
+let rereads = 0;
+let onReread: () => WatchReread = () => ({ kind: 'absent' });
 
 const fakePort: WatchCablePort = {
   pending: async () => announce,
@@ -46,6 +49,10 @@ const fakePort: WatchCablePort = {
       announce = left.length === 0 || announce.error !== null ? null : { ...announce, files: left };
     }
     return names.length;
+  },
+  reread: async () => {
+    rereads += 1;
+    return onReread();
   },
 };
 
@@ -77,6 +84,11 @@ const until = async (test: () => boolean, turns = 2000): Promise<void> => {
 /** Un lancement de l'application dans le programme Windows : modules neufs, mémoire ouverte, montre guettée. */
 const launch = async ({ before }: { before?: (store: typeof import('./store')) => void } = {}) => {
   vi.resetModules();
+  // La coquille sait relire la montre (lot 304) : le bouton « Synchroniser » la lit.
+  vi.doMock('../../platform/watchCable', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../platform/watchCable')>()),
+    watchRereadAvailable: () => true,
+  }));
   vi.doMock('../../platform/memoryFolder', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../platform/memoryFolder')>()),
     openMemoryFolder: async () => (opened === 'ready' ? { state: 'ready', folder: fakeFolder } : { state: 'unavailable', reason: 'aucun dossier' }),
@@ -105,6 +117,8 @@ beforeEach(() => {
   copies.clear();
   marks = [];
   nextId = 1;
+  rereads = 0;
+  onReread = () => ({ kind: 'absent' });
   // Les modules du test précédent restent abonnés au faux pont : un branchement ne doit réveiller que ceux de ce test.
   listeners = [];
   stopTimers = trackTestTimers();
@@ -112,6 +126,7 @@ beforeEach(() => {
 afterEach(() => {
   stopTimers();
   vi.doUnmock('../../platform/memoryFolder');
+  vi.doUnmock('../../platform/watchCable');
 });
 
 describe('montre branchée au PC', () => {
@@ -263,5 +278,102 @@ describe('montre branchée au PC', () => {
     expect(marks).toEqual([]);
     expect(notices()).toHaveLength(1);
     expect(notices()[0].text).toMatch(/^Les sessions de la montre n'ont pas été importées\. Désignez d'abord le dossier mémoire/);
+  });
+});
+
+/**
+ * « Synchroniser » de la barre du haut, en bouton à flèche (lot 304) : la montre relue à la demande, sur le même faux pont.
+ * Aucun téléphone n'est relié ici (ni câble ni sans-fil hors du programme Windows).
+ */
+describe('Synchroniser : la montre relue à la demande', () => {
+  /** Une relecture qui trouve la montre et rejoue ce branchement (comme la coquille : annonce, puis réponse). */
+  const rereadPlugs = (fits: Record<string, Uint8Array>): void => {
+    onReread = () => {
+      plug(fits);
+      return { kind: 'read', fresh: Object.keys(fits).length > 0 };
+    };
+  };
+
+  it('« Montre seulement » sans montre : « Aucune montre branchée » et le mode USB, aucune fenêtre du téléphone', async () => {
+    const { started, notices, library } = await launch();
+    await started;
+    const openPhone = vi.fn();
+    await library.syncConnected('watch', openPhone);
+    expect(rereads).toBe(1);
+    expect(openPhone).not.toHaveBeenCalled();
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0]).toMatchObject({ trouble: true, file: null });
+    expect(notices()[0].text).toMatch(/^Aucune montre branchée\. .*mode USB « MTP »/);
+  });
+
+  it('« Pas maintenant », puis « Montre seulement » : la question revient, « Tout importer » range les deux', async () => {
+    plug({ 'A.FIT': fitAt(1), 'B.FIT': fitAt(3) });
+    const { started, notices, state, library } = await launch();
+    await until(() => state().watchQuestion !== null);
+    const { answerWatchQuestion } = await import('./watchPlug');
+    answerWatchQuestion('later');
+    await started;
+    expect(sessionGpx()).toEqual([]);
+    rereadPlugs({ 'A.FIT': fitAt(1), 'B.FIT': fitAt(3) });
+    const openPhone = vi.fn();
+    const done = library.syncConnected('watch', openPhone);
+    await until(() => state().watchQuestion !== null);
+    expect(state().watchQuestion).toEqual({ count: 2 });
+    answerWatchQuestion('all');
+    await done;
+    expect(sessionGpx()).toHaveLength(2);
+    expect(notices().map((n) => n.text)).toEqual(['2 sessions de la montre importées.']);
+    expect(openPhone).not.toHaveBeenCalled();
+  });
+
+  it('le bouton, montre branchée sans rien de nouveau et aucun téléphone relié : la montre seule, « Rien de nouveau sur la montre. »', async () => {
+    const { started, notices, library } = await launch();
+    await started;
+    onReread = () => ({ kind: 'read', fresh: false });
+    const openPhone = vi.fn();
+    await library.syncConnected('all', openPhone);
+    expect(openPhone).not.toHaveBeenCalled();
+    expect(notices()).toEqual([expect.objectContaining({ text: 'Rien de nouveau sur la montre.', trouble: false })]);
+  });
+
+  it('le bouton, montre branchée et nouvelle session, aucun téléphone : importée, sans fenêtre du téléphone', async () => {
+    const { started, notices, library } = await launch();
+    await started;
+    rereadPlugs({ 'A.FIT': fitAt(1) });
+    const openPhone = vi.fn();
+    await library.syncConnected('all', openPhone);
+    expect(sessionGpx()).toHaveLength(1);
+    expect(notices().map((n) => n.text)).toEqual(['1 session de la montre importée.']);
+    expect(openPhone).not.toHaveBeenCalled();
+  });
+
+  it('le bouton sans montre : la fenêtre du téléphone, comme avant, rien de dit ; « Téléphone seulement » : la montre pas lue', async () => {
+    const { started, notices, library } = await launch();
+    await started;
+    const openPhone = vi.fn();
+    await library.syncConnected('all', openPhone);
+    expect(rereads).toBe(1);
+    expect(openPhone).toHaveBeenCalledTimes(1);
+    expect(notices()).toEqual([]);
+    await library.syncConnected('phone', openPhone);
+    expect(rereads).toBe(1);
+    expect(openPhone).toHaveBeenCalledTimes(2);
+  });
+
+  it('pendant la question d\'un branchement : la montre n\'est pas relue, rien de doublé', async () => {
+    plug({ 'A.FIT': fitAt(1), 'B.FIT': fitAt(3) });
+    const { started, notices, state, library } = await launch();
+    await until(() => state().watchQuestion !== null);
+    const openPhone = vi.fn();
+    const first = library.syncConnected('watch', openPhone);
+    // Un second clic pendant la première lecture ne relance rien.
+    await library.syncConnected('watch', openPhone);
+    const { answerWatchQuestion } = await import('./watchPlug');
+    answerWatchQuestion('ignore');
+    await first;
+    await started;
+    expect(rereads).toBe(0);
+    expect(notices().map((n) => n.text)).toEqual(['2 sessions de la montre ignorées.']);
+    expect(openPhone).not.toHaveBeenCalled();
   });
 });

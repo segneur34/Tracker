@@ -37,7 +37,7 @@ import { findSession, sessionOfFile } from './sessionLibrary/memory';
  * `memory`, `summarySettings`, `recordWrites`, `cache`, `scan`,
  * `summaryQueue`, `deviceSettings`, `placeQueue`, `addSession`, `pending`, `importer`, `incoming`, `watchPlug`,
  * `sessionRecords`, `lifecycle`, `trashRestore`, et la synchronisation avec le téléphone : `syncRouteFiles`,
- * `sync`, `phoneSync`.
+ * `sync`, `phoneSync`, puis le bouton « Synchroniser » qui traite aussi la montre : `syncConnected`.
  */
 
 export type { LibraryState, LibraryStatus } from './sessionLibrary/store';
@@ -56,6 +56,7 @@ export {
   openSafetyCopyFolder, phoneSyncStep, pickSafetyFolder, reopenPhoneSyncQuestion, startFirstSync, synchronizeWithPhone, usePhoneSync,
 } from './sessionLibrary/phoneSync';
 export type { PhoneSyncAnswer, PhoneSyncStep } from './sessionLibrary/phoneSync';
+export { syncConnected, useWatchRereading } from './sessionLibrary/syncConnected';
 export {
   loadFullSession, loadSessionGpx, readSessionExport, readSessionGpx, readSessionMotion, removeSession,
   updateSessionRecord,

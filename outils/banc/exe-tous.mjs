@@ -54,7 +54,7 @@ export const SCRIPTS_EXE = [
     nom: 'synchroniser', fichier: 'exe-synchroniser.mjs', port: 9630, duree: 30,
     quand: ['bureau/telephone.ts', 'bureau/adb.ts', 'bureau/copieSecurite.ts', 'bureau/disque.ts', 'bureau/journal.ts',
       'bureau/sansFil.ts (le Wi-Fi d\'abord, sinon le câble)',
-      'src/library/sync*.ts', 'src/hooks/sessionLibrary/{phoneSync,sync,syncRouteFiles}.ts',
+      'src/library/sync*.ts', 'src/hooks/sessionLibrary/{phoneSync,sync,syncRouteFiles,syncConnected}.ts',
       'src/components/PhoneSyncButton.tsx (« Synchroniser avec le téléphone »)', 'src/platform/phoneCable.ts',
       'corbeille : src/library/trash*.ts, src/hooks/sessionLibrary/trash*.ts', 'src/planning/routeRecord.ts'],
   },
@@ -92,7 +92,8 @@ export const SCRIPTS_EXE = [
     nom: 'montre', fichier: 'exe-montre.mjs', port: 9710, duree: 20,
     quand: ['bureau/montre.ts', 'bureau/montreScript.ts', 'bureau/main.ts (la montre)', 'src/platform/watchCable.ts',
       'src/library/watchIntake.ts', 'src/hooks/sessionLibrary/{watchPlug,importer}.ts', 'src/library/fitToGpx.ts',
-      'src/library/naming.ts (sports des FIT)', 'src/components/ImportQuestion.tsx', 'src/components/IncomingFileNotice.tsx'],
+      'src/library/naming.ts (sports des FIT)', 'src/components/ImportQuestion.tsx', 'src/components/IncomingFileNotice.tsx',
+      'bouton « Synchroniser » à flèche (lot 304) : src/components/PhoneSyncButton.tsx, src/library/syncChoice.ts, src/hooks/sessionLibrary/syncConnected.ts'],
   },
 ];
 

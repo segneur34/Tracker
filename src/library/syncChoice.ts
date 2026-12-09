@@ -1,0 +1,85 @@
+/**
+ * « Synchroniser », dans la barre du haut du programme Windows, en bouton à flèche (lot 304, demande du 09/12) : ce que
+ * fait chaque choix selon ce qui est relié. Pur : la lecture de la montre, le téléphone relié et la synchronisation en
+ * cours sont lus par l'appelant (`hooks/sessionLibrary/syncConnected.ts`).
+ *
+ * - Le bouton (`all`) traite tout ce qui est relié : la montre branchée est relue (question « Tout importer / Pas
+ *   maintenant / Ignorer celles-ci » comprise, comme à son branchement), puis le téléphone se synchronise comme avant.
+ *   Montre seule, sans téléphone relié (ni câble ni Wi-Fi) : la montre seule, sans la fenêtre du téléphone. Sans montre
+ *   branchée : le téléphone, comme avant (fenêtre « Aucun téléphone relié » comprise quand rien n'est relié).
+ * - « Téléphone seulement » (`phone`) : la synchronisation d'avant, rien de la montre.
+ * - « Montre seulement » (`watch`) : la montre relue ; sans montre, une phrase le dit, sans fenêtre du téléphone.
+ * - Une synchronisation déjà en route (ou sa question, son écran de départ) : le bouton rouvre sa fenêtre, sans relire
+ *   la montre ni rien doubler.
+ */
+
+/** Ce que l'utilisateur demande : tout ce qui est relié (le bouton), ou une seule chose (le menu de la flèche). */
+export type SyncChoice = 'all' | 'phone' | 'watch';
+
+/**
+ * Ce qu'a donné la lecture de la montre : `absent` (aucune montre branchée), `unknown` (Windows n'a pas pu le dire),
+ * `read` (`fresh` : quelque chose de nouveau, traité), `busy` (un branchement était déjà en cours de traitement, mené
+ * à son terme) ; `null` : pas lue.
+ */
+export type SyncWatchReading =
+  | { kind: 'absent' }
+  | { kind: 'unknown' }
+  | { kind: 'read'; fresh: boolean }
+  | { kind: 'busy' }
+  | null;
+
+/** Phrase à dire dans un bandeau après la lecture de la montre. */
+export type SyncWatchNotice = 'noWatch' | 'unreadable' | 'nothingNew';
+
+export interface SyncClickPlan {
+  /** Ouvrir la fenêtre du téléphone (elle lance la synchronisation, ou rouvre celle en route). */
+  phone: boolean;
+  notice: SyncWatchNotice | null;
+}
+
+/**
+ * Faut-il lire la montre ? Jamais pour « Téléphone seulement », ni là où la montre ne se lit pas (`watchAvailable`
+ * faux) ; pour le bouton, pas pendant une synchronisation en route (`phoneBusy`), dont il rouvre seulement la fenêtre.
+ */
+export const syncReadsWatch = (choice: SyncChoice, watchAvailable: boolean, phoneBusy: boolean): boolean =>
+  watchAvailable && (choice === 'watch' || (choice === 'all' && !phoneBusy));
+
+/** Vrai si la montre a été vue branchée : le bouton doit alors savoir si un téléphone est relié. */
+export const syncWatchSeen = (reading: SyncWatchReading): boolean => reading?.kind === 'read' || reading?.kind === 'busy';
+
+/** Faut-il demander si un téléphone est relié ? Seulement pour le bouton, montre vue. */
+export const syncNeedsPhoneProbe = (choice: SyncChoice, reading: SyncWatchReading): boolean => choice === 'all' && syncWatchSeen(reading);
+
+/**
+ * Ce que fait un choix, la montre lue (ou non). `phoneLinked` : un téléphone relié en ce moment, `null` quand il n'a pas
+ * été demandé (`syncNeedsPhoneProbe` faux).
+ */
+export const syncClickPlan = (choice: SyncChoice, reading: SyncWatchReading, phoneLinked: boolean | null): SyncClickPlan => {
+  const nothingNew = reading?.kind === 'read' && !reading.fresh;
+  if (choice === 'phone') return { phone: true, notice: null };
+  if (choice === 'watch') {
+    const notice = reading === null || reading.kind === 'absent' ? 'noWatch' : reading.kind === 'unknown' ? 'unreadable' : nothingNew ? 'nothingNew' : null;
+    return { phone: false, notice };
+  }
+  // Le bouton : sans montre vue (ou illisible), le téléphone comme avant ; montre vue, le téléphone s'il est relié.
+  if (!syncWatchSeen(reading)) return { phone: true, notice: null };
+  return { phone: phoneLinked !== false, notice: nothingNew ? 'nothingNew' : null };
+};
+
+/** Mode USB de la montre, à dire quand Windows ne la voit pas. */
+export const WATCH_USB_MODE_HINT = 'Si elle est branchée, mettez-la en mode USB « MTP » : dans les réglages de la montre, souvent sous Système, puis Mode USB.';
+
+/** La phrase du bandeau. */
+export const syncWatchNoticeText = (notice: SyncWatchNotice): string => {
+  switch (notice) {
+    case 'noWatch':
+      return `Aucune montre branchée. ${WATCH_USB_MODE_HINT}`;
+    case 'unreadable':
+      return "La montre n'a pas pu être lue. Réessayez dans un instant.";
+    default:
+      return 'Rien de nouveau sur la montre.';
+  }
+};
+
+/** Le bandeau dit-il un ennui (rien n'a été fait) ? */
+export const syncWatchNoticeTrouble = (notice: SyncWatchNotice): boolean => notice !== 'nothingNew';

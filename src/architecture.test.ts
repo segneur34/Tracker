@@ -315,7 +315,7 @@ describe('règle 12 : les API de l’appareil seulement dans platform/', () => {
     expect(uses(/\.montre\b/)).toEqual(['platform/watchCable.ts']);
     const watch = withoutComments(fs.readFileSync(new URL('platform/watchCable.ts', SRC), 'utf8'));
     expect([...new Set([...watch.matchAll(/(?:requireWatch\(\)|bridge)\.([A-Za-z]+)\(/g)].map((m) => m[1]))].sort()).toEqual([
-      'etat', 'lireOctets', 'marquer', 'surAnnonce',
+      'etat', 'lireOctets', 'marquer', 'relire', 'surAnnonce',
     ]);
   });
 });

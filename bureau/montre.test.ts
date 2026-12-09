@@ -124,6 +124,46 @@ describe('la coquille, sur une fausse montre', () => {
     expect(annonces[1].fichiers.map((f) => f.nom)).toEqual(['A.FIT', 'B.FIT'])
   })
 
+  it('relire (lot 304) : la montre branchée relue tout de suite ; ce qui a été laissé « plus tard » revient, ni les vus ni ceux en attente ; sans montre, rien', async () => {
+    const racine = fausseMontre({ 'A.FIT': 100, 'B.FIT': 200, 'C.FIT': 300 })
+    const activite = path.join(racine, 'GARMIN', 'Activity')
+    const empreinte = () => readdirSync(activite).sort().map((n) => `${n}:${statSync(path.join(activite, n)).size}:${statSync(path.join(activite, n)).mtimeMs}`).join('|')
+    const avant = empreinte()
+    const { montre, dossier, annonces, journal, appeler } = coquille(racine)
+    await montre.regarder()
+    expect(annonces).toHaveLength(1)
+    await appeler('marquer', { noms: ['A.FIT'], issue: 'vu' })
+    await appeler('marquer', { noms: ['B.FIT'], issue: 'attente' })
+    await appeler('marquer', { noms: ['C.FIT'], issue: 'plusTard' })
+    expect((await appeler('etat')).annonce).toBeNull()
+    // Toujours branchée : le guet ne la relit pas ; la relecture demandée, si.
+    await montre.regarder()
+    expect(annonces).toHaveLength(1)
+    const relue = await appeler('relire')
+    expect(relue).toMatchObject({ montre: 'Montre d\'essai', inconnu: false, annonce: { montre: 'Montre d\'essai', erreur: null, fichiers: [{ nom: 'C.FIT', octets: 300 }] } })
+    expect(annonces).toHaveLength(2)
+    expect(annonces[1]).toEqual(relue.annonce)
+    expect(readdirSync(path.join(dossier, DOSSIER_LECTURES_MONTRE))).toEqual(['C.FIT'])
+    // Relue de nouveau avant que la page n'ait tout marqué (le guet venait d'annoncer) : la même annonce, ni vidée ni doublée.
+    expect(await appeler('relire')).toEqual(relue)
+    expect(annonces).toHaveLength(2)
+    expect(readdirSync(path.join(dossier, DOSSIER_LECTURES_MONTRE))).toEqual(['C.FIT'])
+    expect(await appeler('etat')).toEqual({ montre: 'Montre d\'essai', annonce: relue.annonce })
+    expect(journal).toContain('montre relue à la demande')
+    // Tout traité : rien de nouveau, aucune annonce de plus.
+    await appeler('marquer', { noms: ['C.FIT'], issue: 'vu' })
+    expect(await appeler('relire')).toEqual({ montre: 'Montre d\'essai', inconnu: false, annonce: null })
+    expect(annonces).toHaveLength(2)
+    // Débranchée : aucune montre, dite tout de suite.
+    rmSync(path.join(racine, 'GARMIN', 'APPS'), { recursive: true })
+    expect(await appeler('relire')).toEqual({ montre: null, inconnu: false, annonce: null })
+    expect((await appeler('etat')).montre).toBeNull()
+    expect(empreinte()).toBe(avant)
+    // Sans source (mode d'essai sans montre) : rien, sans rien lancer.
+    const sans = creerMontre({ dossier: temporaire('trk-profil-'), source: null })
+    expect((await sans.gestionnaires['montre:relire'](undefined))).toEqual({ ok: true, valeur: { montre: null, inconnu: false, annonce: null } })
+  })
+
   it('GARMIN sans APPS (un téléphone) : ignoré', async () => {
     const { montre, annonces, appeler } = coquille(fausseMontre({ 'A.FIT': 100 }, { apps: false }))
     await montre.regarder()
@@ -282,6 +322,14 @@ describe('guet par le relevé des appareils (pnputil) : Windows PowerShell seule
     appareils = ['USB\\VID_091E&PID_50A5\\1']
     await source.regarder()
     expect(scripts).toBe(3)
+    // La relecture demandée (lot 304) ne se contente pas de la réponse gardée ; aucun appareil : rien de lancé.
+    expect(await source.regarder()).not.toBeNull()
+    expect(scripts).toBe(3)
+    await source.regarder(true)
+    expect(scripts).toBe(4)
+    appareils = []
+    expect(await source.regarder(true)).toBeNull()
+    expect(scripts).toBe(4)
   })
 
   it('montre vue par Windows avant ses dossiers : relue aux relevés suivants, puis plus avant un changement', async () => {

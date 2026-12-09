@@ -20,6 +20,11 @@
 //   F. un dossier `GARMIN` sans `APPS` : rien ; puis branchée, la première copie échoue : « La montre n'a pas pu être
 //      lue (montre débranchée pendant la copie). » ; rebranchée : importée ;
 //   G. journal de la coquille sans nom de montre ni chemin.
+//  H, un troisième profil, sans téléphone : « Synchroniser » à flèche (lot 304) : le bouton et sa flèche, le menu
+//   « Téléphone seulement » / « Montre seulement » ; sans montre, « Montre seulement » dit « Aucune montre branchée » (mode
+//   USB « MTP ») sans fenêtre du téléphone, et le bouton ouvre la fenêtre du téléphone comme avant ; « Pas maintenant »
+//   puis « Montre seulement » : la question revient, « Tout importer » ; le bouton, montre branchée sans téléphone : la
+//   montre seule, « Rien de nouveau sur la montre. » ; « Téléphone seulement » : la fenêtre, la montre pas relue.
 // Non joué ici (tests de `watchPlug.test.ts`) : l'import qui attend la fin d'une synchronisation en cours.
 import './charge-ts.mjs';
 import { spawn, spawnSync } from 'node:child_process';
@@ -270,6 +275,92 @@ try {
     // Le nom de la fausse montre est « Montre d'essai », avec sa capitale : « montre d'essai : un dossier » n'est pas lui.
     const perso = lignes.filter((l) => /[A-Za-z]:[\\/]|trk-mo-|COURSE\.FIT/i.test(l) || l.includes('Montre d\'essai'));
     check('G. ni nom de montre, ni nom de fichier, ni chemin', perso.length === 0, perso.join(' | '));
+  }
+
+  // ================= H =================
+  {
+    console.log('\n== H. « Synchroniser » à flèche (lot 304)');
+    const profil = dossier('profil-h');
+    const memoire = dossier('profil-h-memoire');
+    const montre = fausseMontre('montre-h');
+    const p = await lancer(profil, memoire, montre.racine);
+    const { b } = p;
+    const BOUTON = '.shell-topactions > .shell-topsync-group > button.shell-topsync';
+    const FLECHE = '.shell-topsync-group > button.shell-topsync__more';
+    const fenetreTel = () => b.evaluate(`document.querySelector('.phone-sync__dialog')?.getAttribute('aria-label') ?? null`);
+    const menu = () => b.evaluate(`(() => { const m = document.querySelector('.shell-topsync__menu[role=menu]'); return m ? [...m.querySelectorAll('[role=menuitem]')].map((x) => x.textContent.trim()) : null; })()`);
+    const choisir = async (texte) => {
+      if ((await menu()) === null) await b.click(FLECHE);
+      return b.clickText(texte, '.shell-topsync__menu [role=menuitem]');
+    };
+    // Sans téléphone, la fenêtre cherche, puis dit « Aucun téléphone relié » ou attend le téléphone, selon ce que le
+    // sans-fil du mode d'essai répond : le parcours d'avant le lot, que ce banc ne fige pas.
+    const SANS_TELEPHONE = ['Aucun téléphone relié', 'En attente de votre téléphone'];
+    const fenetreSansTel = (label) => b.waitFor(async () => { const t = await fenetreTel(); return t !== null && SANS_TELEPHONE.includes(t) ? t : null; }, { timeout: 8000, label });
+    const fermerFenetreTel = async () => {
+      await b.click('.phone-sync__dialog .ui-dialog__close');
+      await b.waitFor(async () => (await fenetreTel()) === null, { timeout: 5000, label: 'fenêtre du téléphone fermée' });
+    };
+    try {
+      await b.waitFor(`Boolean(document.querySelector(${JSON.stringify(BOUTON)}))`, { timeout: 10000, label: 'bouton à flèche' });
+      const libelles = await b.evaluate(`[document.querySelector(${JSON.stringify(BOUTON)})?.textContent.trim(), document.querySelector(${JSON.stringify(FLECHE)})?.getAttribute('aria-label')]`);
+      check('H. « Synchroniser » et sa petite flèche, à droite', JSON.stringify(libelles) === JSON.stringify(['Synchroniser', 'Choisir quoi synchroniser']), JSON.stringify(libelles));
+      check('H. menu fermé au départ', (await menu()) === null);
+      await b.click(FLECHE);
+      check('H. la flèche ouvre le menu : « Téléphone seulement », « Montre seulement »', JSON.stringify(await menu()) === JSON.stringify(['Téléphone seulement', 'Montre seulement']), JSON.stringify(await menu()));
+      await b.click(FLECHE);
+      check('H. la flèche le referme', (await menu()) === null);
+
+      console.log('\n== H1. Sans montre');
+      const aucune = 'Aucune montre branchée. Si elle est branchée, mettez-la en mode USB « MTP » : dans les réglages de la montre, souvent sous Système, puis Mode USB.';
+      check('H1. « Montre seulement »', (await choisir('Montre seulement')) === 'ok');
+      check('H1. « Aucune montre branchée » dit en clair, avec le mode USB', Boolean(await attendreBandeau(b, aucune, 'bandeau H1')), JSON.stringify(await bandeaux(b)));
+      check('H1. le menu s\'est refermé, aucune fenêtre du téléphone', (await menu()) === null && (await fenetreTel()) === null, String(await fenetreTel()));
+      await fermerBandeaux(b);
+      check('H1. le bouton, rien de relié : la fenêtre du téléphone, comme avant', (await b.click(BOUTON)) === 'ok');
+      const titreRien = await fenetreSansTel('fenêtre du téléphone');
+      check('H1. … qui dit qu\'aucun téléphone n\'est là', titreRien !== null, String(await fenetreTel()));
+      check('H1. aucun bandeau de la montre', (await bandeaux(b)).length === 0, JSON.stringify(await bandeaux(b)));
+      await fermerFenetreTel();
+
+      console.log('\n== H2. « Pas maintenant », puis « Montre seulement »');
+      montre.poser('UN.FIT', fit(T0 + 20 * JOUR, 1));
+      montre.poser('DEUX.FIT', fit(T0 + 21 * JOUR, 1));
+      montre.brancher();
+      check('H2. branchée : la question', Boolean(await b.waitFor(() => question(b), { timeout: 15000, label: 'question H2' })));
+      check('H2. « Pas maintenant »', (await b.clickText('Pas maintenant', '[role=dialog] button')) === 'ok');
+      await b.waitFor(async () => (await question(b)) === null, { timeout: 5000, label: 'question fermée' });
+      const empreinte = montre.empreinte();
+      check('H2. « Montre seulement »', (await choisir('Montre seulement')) === 'ok');
+      const reposee = await b.waitFor(() => question(b), { timeout: 15000, label: 'question H2 bis' });
+      check('H2. la question revient, 2 sessions', /2 sessions de la montre/.test(reposee ?? ''), reposee);
+      check('H2. « Tout importer »', (await b.clickText('Tout importer', '[role=dialog] button')) === 'ok');
+      check('H2. bandeau « 2 sessions de la montre importées. »', Boolean(await attendreBandeau(b, '2 sessions de la montre importées.', 'bandeau H2')), JSON.stringify(await bandeaux(b)));
+      check('H2. deux sessions rangées', fiches(memoire).length === 2, String(fiches(memoire).length));
+      check('H2. aucune fenêtre du téléphone', (await fenetreTel()) === null, String(await fenetreTel()));
+      await fermerBandeaux(b);
+
+      console.log('\n== H3. Le bouton, montre branchée, aucun téléphone relié');
+      check('H3. clic sur « Synchroniser »', (await b.click(BOUTON)) === 'ok');
+      check('H3. « Rien de nouveau sur la montre. »', Boolean(await attendreBandeau(b, 'Rien de nouveau sur la montre.', 'bandeau H3')), JSON.stringify(await bandeaux(b)));
+      // Attente fixe voulue : elle prouve qu'aucune fenêtre du téléphone ne s'ouvre après la montre.
+      await pause(1000);
+      check('H3. la montre seule : aucune fenêtre « Aucun téléphone relié »', (await fenetreTel()) === null, String(await fenetreTel()));
+      check('H3. aucune question, rien d\'importé de plus', (await question(b)) === null && fiches(memoire).length === 2);
+      await fermerBandeaux(b);
+
+      console.log('\n== H4. « Téléphone seulement »');
+      check('H4. « Téléphone seulement »', (await choisir('Téléphone seulement')) === 'ok');
+      const titreTel = await fenetreSansTel('fenêtre du téléphone H4');
+      check('H4. la fenêtre du téléphone, la montre pas relue', titreTel !== null && (await bandeaux(b)).length === 0, `${await fenetreTel()} ; ${JSON.stringify(await bandeaux(b))}`);
+      await fermerFenetreTel();
+      check('H. la montre n\'a jamais été écrite', montre.empreinte() === empreinte, `${montre.empreinte()} ≠ ${empreinte}`);
+      const relues = p.journal.filter((l) => /montre relue à la demande$/.test(l)).length;
+      check('H. journal : deux relectures demandées (H2, H3), aucune pour « Téléphone seulement »', relues === 2, String(relues));
+      check('H. console de la page sans erreur', b.logs.length === 0, b.logs.join(' | '));
+    } finally {
+      await fermer(p);
+    }
   }
 } catch (e) {
   check(`script interrompu : ${e.stack ?? e.message}`, false);

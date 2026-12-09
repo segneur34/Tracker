@@ -323,6 +323,11 @@ export interface DesktopWatchBridge {
   lireOctets(argument: { nom: string }): Promise<BridgeAnswer<Uint8Array>>;
   /** Marque des fichiers de l'annonce en cours ; rend combien l'ont été. Une annonce vidée disparaît (erreur comprise, `noms` vide). */
   marquer(argument: { noms: string[]; issue: DesktopWatchIssue }): Promise<BridgeAnswer<number>>;
+  /**
+   * La montre relue tout de suite, comme à un branchement (lot 304) : la montre branchée (`null` sans), `inconnu` si
+   * Windows n'a pas pu le dire, et l'annonce de cette relecture (`null` : rien de nouveau). Absent d'une coquille du lot 295.
+   */
+  relire?(): Promise<BridgeAnswer<{ montre: string | null; inconnu: boolean; annonce: DesktopWatchAnnounce | null }>>;
   /** Le rappel reçoit chaque annonce ; rend la fonction qui se désabonne. */
   surAnnonce(rappel: (avis: unknown) => void): () => void;
 }

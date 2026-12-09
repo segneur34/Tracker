@@ -8,7 +8,7 @@ import {
   type WatchAnswer, type WatchFileClass, type WatchIntakeOutcome, type WatchMemorySpan,
 } from '../../library/watchIntake';
 import { NO_FOLDER_IMPORT_MESSAGE, READ_ONLY_MEMORY_MESSAGE } from '../../platform/memoryFolder';
-import { watchCable, type WatchAnnounce, type WatchCableFile, type WatchCablePort, type WatchMark } from '../../platform/watchCable';
+import { watchCable, type WatchAnnounce, type WatchCableFile, type WatchCablePort, type WatchMark, type WatchReread } from '../../platform/watchCable';
 import { scheduleCacheUpdate } from './cache';
 import { canImportSessions, emptyImportReport, importFitBytes } from './importer';
 import { lib } from './memory';
@@ -287,6 +287,33 @@ export const drainWatchPlug = (): Promise<void> => {
       running = null;
     });
   return running;
+};
+
+/** Ce qu'a donné une relecture demandée ; `busy` : un branchement était en cours de traitement, la montre n'a pas été relue. */
+export type WatchRereadOutcome = WatchReread | { kind: 'busy' };
+
+/**
+ * « Synchroniser » de la barre du haut (lot 304) : relit la montre tout de suite (`port.reread`) et traite ce qu'elle
+ * annonce comme un branchement, question comprise ; rend ce qu'elle a donné, une fois tout traité. Les sessions laissées
+ * par « Pas maintenant » reviennent, avec la question ; celles marquées par « Ignorer celles-ci » ou gardées en attente,
+ * non (la coquille ne les recopie plus). Pendant le traitement d'un branchement (lecture, import, question), la montre
+ * n'est pas relue (ses copies seraient remplacées sous la page) : `busy`, rendu à la fin de ce traitement.
+ */
+export const rereadWatchNow = async (): Promise<WatchRereadOutcome> => {
+  if (running) {
+    await running;
+    return { kind: 'busy' };
+  }
+  let reading: WatchReread;
+  try {
+    reading = await port.reread();
+  } catch (err) {
+    console.warn(`Montre : relecture en échec (${errorMessage(err, 'erreur inconnue')})`);
+    reading = { kind: 'unknown' };
+  }
+  // L'annonce a aussi réveillé `drainWatchPlug` : cet appel attend le même passage.
+  if (reading.kind === 'read' && reading.fresh) await drainWatchPlug();
+  return reading;
 };
 
 /**

@@ -198,6 +198,8 @@ async function avecProgramme(profil, memoire, env, quoi, essai) {
 const BOUTON = 'button.phone-sync';
 /** « Synchroniser » de la barre du haut, à la place d'« Enregistrer » (lot 257). */
 const BOUTON_HAUT = 'button.shell-topsync';
+/** Liens et boutons de la barre du haut ; « Synchroniser » est dans son groupe à flèche depuis le lot 304 (la flèche, sans texte, n'en est pas). */
+const BARRE_HAUT = '.shell-topactions > a, .shell-topactions > button, .shell-topactions > .shell-topsync-group > button.shell-topsync';
 const FENETRE = '.phone-sync__dialog';
 /** Réponses qui marquent une étape où la fenêtre s'arrête : compte rendu, écran de départ, attente, question. */
 const ARRETS = ['Fermer', 'Commencer', 'Annuler', 'Tout garder', 'La garder', 'Les garder', 'Le garder'];
@@ -366,7 +368,7 @@ try {
     await reglages(b);
     const libelle = await b.evaluate(`document.querySelector(${JSON.stringify(BOUTON)})?.textContent.trim() ?? null`);
     check('a. le bouton « Synchroniser avec le téléphone » est dans Réglages › Mémoire', libelle === 'Synchroniser avec le téléphone', libelle);
-    const barre = await b.evaluate(`[...document.querySelectorAll('.shell-topactions > a, .shell-topactions > button')].map((x) => x.textContent.trim())`);
+    const barre = await b.evaluate(`[...document.querySelectorAll(${JSON.stringify(BARRE_HAUT)})].map((x) => x.textContent.trim())`);
     check('257. la barre du haut montre « Itinéraires » puis « Synchroniser », plus « Enregistrer »', JSON.stringify(barre) === JSON.stringify(['Itinéraires', 'Synchroniser']), JSON.stringify(barre));
     check('a. « Récupérer les sessions du téléphone » n’existe plus', !(await b.evaluate(`document.body.textContent.includes('Récupérer les sessions du téléphone')`)));
     const telAvant = empreinte(tel);
@@ -437,7 +439,7 @@ try {
     // Lot 257 : cette synchronisation part de la barre du haut, sur une autre page que Réglages.
     await b.go('/statistiques', 5000);
     await b.waitFor(`Boolean(document.querySelector(${JSON.stringify(BOUTON_HAUT)}))`, { timeout: 10000, label: 'Synchroniser en haut' });
-    const barreStat = await b.evaluate(`[...document.querySelectorAll('.shell-topactions > a, .shell-topactions > button')].map((x) => x.textContent.trim())`);
+    const barreStat = await b.evaluate(`[...document.querySelectorAll(${JSON.stringify(BARRE_HAUT)})].map((x) => x.textContent.trim())`);
     check('257. sur Statistiques aussi, « Itinéraires » puis « Synchroniser », plus « Enregistrer »', JSON.stringify(barreStat) === JSON.stringify(['Itinéraires', 'Synchroniser']), JSON.stringify(barreStat));
     check('257. b. clic sur « Synchroniser » dans la barre du haut', (await b.click(BOUTON_HAUT)) === 'ok');
     r = await attendre(b, 'b');

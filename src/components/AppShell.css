@@ -528,6 +528,77 @@
   background: var(--success);
 }
 
+/* Bouton à flèche (lot 304), quand la montre branchée se lit aussi : le bouton et sa petite flèche, collés, et le menu
+   « Téléphone seulement » / « Montre seulement » sous eux, aligné à droite. */
+.shell-topsync-group {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.shell-topsync-group .shell-topsync {
+  border-radius: var(--radius-pill) 0 0 var(--radius-pill);
+}
+
+/* Menu ouvert : la barre passe devant les bandeaux posés juste dessous, au même étage qu'elle. */
+.shell-topbar:has(.shell-topsync__menu) {
+  z-index: var(--z-menu);
+}
+
+.shell-topsync__more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  min-height: 38px;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid color-mix(in srgb, var(--on-accent) 35%, transparent);
+  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+  background: var(--neutral-accent);
+  color: var(--on-accent);
+  cursor: pointer;
+}
+
+.shell-topsync__more[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+.shell-topsync__menu {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  z-index: var(--z-menu);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 200px;
+  padding: var(--space-2);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  box-shadow: 0 6px 24px color-mix(in srgb, var(--shadow-color) 18%, transparent);
+}
+
+.shell-topsync__item {
+  min-height: 38px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-m);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.shell-topsync__item:hover,
+.shell-topsync__item:focus-visible {
+  background: var(--surface-hover);
+}
+
 .shell-topsync--running .shell-topsync__icon {
   animation: shell-topsync-turn 1.2s linear infinite;
 }
@@ -661,5 +732,14 @@
 
   .shell-topsync__end {
     display: none;
+  }
+
+  /* La petite flèche du bouton (lot 304) reste, plus étroite. */
+  .shell-topsync-group .shell-topsync {
+    padding-right: var(--space-2);
+  }
+
+  .shell-topsync__more {
+    width: 22px;
   }
 }

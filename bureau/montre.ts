@@ -23,7 +23,8 @@
 // quand un appareil portable (MTP) ou un appareil USB de Garmin apparaît ou change. Une montre qui apparaît est un branchement, lu une fois : ses fichiers
 // jamais vus sont recopiés, puis annoncés à la page (`AVIS_MONTRE`). La page qui arrive après
 // l'annonce (lancement, rechargement) la lit par `montre:etat`. Une erreur (montre débranchée pendant la copie, copie
-// trop lente) est annoncée, et retentée au branchement suivant. Journal sans nom ni chemin.
+// trop lente) est annoncée, et retentée au branchement suivant. Journal sans nom ni chemin. « Synchroniser » de la barre
+// du haut fait relire la montre branchée tout de suite (`montre:relire`, lot 304), comme à un branchement.
 //
 // Mode d'essai (`TRACKER_BANC=1`) : `TRACKER_BANC_MONTRE=<dossier>` joue la montre (le dossier est sa racine, qui porte
 // `GARMIN`), `=mtp` lit la vraie montre (lecture seule) ; sans l'une ni l'autre, aucune montre et Windows PowerShell n'est
@@ -123,8 +124,12 @@ export type MontreVue = {
   recopier(noms: readonly string[], destination: string, octets: number): Promise<void>
 }
 
-/** D'où la montre se lit. `regarder` : la montre vue, `null` sans montre, `inconnu` si le relevé a échoué (rien ne change). */
-export type SourceMontre = { regarder(): Promise<MontreVue | null | 'inconnu'> }
+/**
+ * D'où la montre se lit. `regarder` : la montre vue, `null` sans montre, `inconnu` si le relevé a échoué (rien ne change).
+ * `forcer` : la relecture demandée par l'utilisateur (lot 304), qui ne se contente pas de la réponse gardée du relevé
+ * précédent.
+ */
+export type SourceMontre = { regarder(forcer?: boolean): Promise<MontreVue | null | 'inconnu'> }
 
 /** Le sous-dossier de ce nom (casse ignorée), chemin absolu, ou `null`. */
 async function sousDossier(dossier: string, nom: string): Promise<string | null> {
@@ -274,7 +279,8 @@ export const RELECTURES_SANS_MONTRE = 3
  * alors comme un dossier ; puis la liste et la recopie par le script. `releve` : les appareils branchés qui peuvent être
  * une montre ; aucun, pas de montre sans rien lancer ; les mêmes qu'au relevé précédent, la même réponse (la montre qui
  * se recharge n'est pas relue toutes les douze secondes), sauf une absence de montre, relue `RELECTURES_SANS_MONTRE` fois ; d'autres, Windows PowerShell regarde. Sans relevé, ou relevé en échec, Windows
- * PowerShell regarde au plus une fois par `ATTENTE_SCRIPT_MS`.
+ * PowerShell regarde au plus une fois par `ATTENTE_SCRIPT_MS`. `forcer` (relecture demandée, lot 304) : Windows PowerShell
+ * regarde dès qu'un appareil peut être une montre, sans la réponse gardée.
  */
 export function sourcePowershell(
   lancer: LancerScript,
@@ -290,7 +296,7 @@ export function sourcePowershell(
     return vue
   }
   return {
-    async regarder() {
+    async regarder(forcer = false) {
       let appareils: string[] | null = null
       try {
         appareils = releve ? await releve() : null
@@ -302,6 +308,7 @@ export function sourcePowershell(
         return null
       }
       const cle = appareils === null ? null : appareils.join('|')
+      if (forcer) return presence(cle)
       const recente = derniere !== null && maintenant() - derniere.a < ATTENTE_SCRIPT_MS
       const arelire = derniere !== null && derniere.vue === null && derniere.relectures < RELECTURES_SANS_MONTRE
       if (derniere !== null && derniere.appareils === cle && (cle !== null ? !arelire && (derniere.vue !== 'inconnu' || recente) : recente)) return derniere.vue
@@ -413,8 +420,11 @@ export const FICHIER_VUS = 'vus.json'
 export const DOSSIER_LECTURES_MONTRE = 'lectures'
 export const DOSSIER_EN_ATTENTE = 'en-attente'
 
-/** Canaux servis (`montre:<nom>`) ; le pont de la page (`preload.ts`) porte les mêmes noms. Aucun n'écrit sur la montre. */
-export const CANAUX_MONTRE = ['etat', 'lireOctets', 'marquer'] as const
+/**
+ * Canaux servis (`montre:<nom>`) ; le pont de la page (`preload.ts`) porte les mêmes noms. Aucun n'écrit sur la montre.
+ * `relire` (lot 304) : la montre relue tout de suite, à la demande de l'utilisateur (« Synchroniser » de la barre du haut).
+ */
+export const CANAUX_MONTRE = ['etat', 'lireOctets', 'marquer', 'relire'] as const
 /** Avis d'un branchement à la page. */
 export const AVIS_MONTRE = 'montre:annonce'
 
@@ -434,6 +444,12 @@ export type AnnonceMontre = { id: number; montre: string; fichiers: FichierAnnon
 
 /** Ce que `montre:etat` rend : la montre branchée (son nom), et l'annonce qui attend la page. */
 export type EtatMontre = { montre: string | null; annonce: AnnonceMontre | null }
+
+/**
+ * Ce que `montre:relire` rend : la montre branchée (`null` sans), `inconnu` si Windows n'a pas pu dire si une montre est
+ * là, et l'annonce de cette relecture (`null` : rien de nouveau sur la montre).
+ */
+export type RelectureMontre = { montre: string | null; inconnu: boolean; annonce: AnnonceMontre | null }
 
 export type OptionsMontre = {
   /** Le dossier `montre/` du profil. */
@@ -528,9 +544,12 @@ export function creerMontre({ dossier, source, rythmeMs = RYTHME_MONTRE_MS, aver
     avertir(annonce)
   }
 
-  /** Un branchement : la liste, les fichiers jamais vus recopiés, puis l'annonce (ou l'erreur). */
-  const branchement = async (vue: MontreVue): Promise<void> => {
-    journal('montre branchée')
+  /**
+   * Un branchement, ou une relecture demandée (`demandee`) : la liste, les fichiers jamais vus recopiés, puis l'annonce
+   * (ou l'erreur).
+   */
+  const branchement = async (vue: MontreVue, demandee = false): Promise<void> => {
+    journal(demandee ? 'montre relue à la demande' : 'montre branchée')
     try {
       const liste = await vue.lister()
       const nouveaux = fichiersNouveaux(liste, await lireRegistre(), vue.nom)
@@ -581,6 +600,37 @@ export function creerMontre({ dossier, source, rythmeMs = RYTHME_MONTRE_MS, aver
   }
 
   const regarder = (): Promise<void> => enFile(releve)
+
+  /**
+   * La relecture demandée (lot 304) : la montre regardée tout de suite, et, branchée, lue comme à un branchement : ses
+   * fichiers jamais traités (ceux laissés par « Pas maintenant » compris ; ni les vus, ni ceux en attente) recopiés et
+   * annoncés. Dans la file, après un relevé ou une marque en cours. Une annonce encore en cours (des fichiers que la page
+   * n'a pas tous marqués : elle en lit les copies, ou pose sa question) n'est ni vidée ni remplacée : la relecture la
+   * rend telle quelle. Un relevé du guet qui vient d'annoncer juste avant le clic ne fait donc ni copie perdue ni
+   * seconde question (relecture du lot 304).
+   */
+  const relire = (): Promise<Reponse<RelectureMontre>> =>
+    enFile(async () => {
+      const aucune: RelectureMontre = { montre: null, inconnu: false, annonce: null }
+      if (source === null || arretee) return reussite(aucune)
+      let vue: MontreVue | null | 'inconnu'
+      try {
+        vue = await source.regarder(true)
+      } catch {
+        vue = 'inconnu'
+      }
+      if (arretee) return reussite(aucune)
+      if (vue === 'inconnu') return reussite({ ...aucune, inconnu: true })
+      if (vue === null) {
+        if (presente !== null) journal('montre débranchée')
+        presente = null
+        return reussite(aucune)
+      }
+      presente = vue.nom
+      if (annonce !== null && annonce.fichiers.length > 0) return reussite({ montre: vue.nom, inconnu: false, annonce })
+      await branchement(vue, true)
+      return reussite({ montre: vue.nom, inconnu: false, annonce })
+    })
 
   const suivant = (delai: number): void => {
     if (arretee || source === null) return
@@ -655,6 +705,7 @@ export function creerMontre({ dossier, source, rythmeMs = RYTHME_MONTRE_MS, aver
       'montre:etat': async () => reussite(etat()),
       'montre:lireOctets': lireOctets,
       'montre:marquer': marquer,
+      'montre:relire': relire,
     },
     demarrer() {
       if (source === null) return

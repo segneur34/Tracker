@@ -1,13 +1,15 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { SETTINGS_PAIRING_PATH } from '../core/parentPage';
 import { createStore } from '../hooks/createStore';
+import { useCloseOnOutsideOrEscape } from '../hooks/useDismiss';
 import { isRecordingActive } from '../hooks/useRecorder';
 import {
   answerPhoneSyncQuestion, authorizePhoneSyncFirewall, cancelPhoneSyncWait, chooseFirstSyncFolder, declineFirstSync, leavePhoneSyncQuestion, openSafetyCopyFolder,
-  phoneSyncStep, pickSafetyFolder, reopenPhoneSyncQuestion, startFirstSync, synchronizeWithPhone, usePhoneSync, type PhoneSyncAnswer,
-  type PhoneSyncStep,
+  phoneSyncStep, pickSafetyFolder, reopenPhoneSyncQuestion, startFirstSync, syncConnected, synchronizeWithPhone, usePhoneSync, useWatchRereading,
+  type PhoneSyncAnswer, type PhoneSyncStep,
 } from '../hooks/useSessionLibrary';
+import type { SyncChoice } from '../library/syncChoice';
 import { routeStore } from '../hooks/routeFiles';
 import {
   SYNC_RUNNING_TITLE, SYNC_WINDOW_TITLE, computerScanText, describeFirstStart, describeNoPhone, describePhoneSync, describeQuestion,
@@ -19,7 +21,8 @@ import { phoneCableAvailable, safetyCopyFolderChoosable, safetyCopyOpenable } fr
 import {
   onWirelessArrival, onWirelessDeparture, wirelessAuthorizable, wirelessAvailable, wirelessDeparturesNotified, wirelessPhones,
 } from '../platform/wirelessPhone';
-import { IconChevronRight, IconRefresh } from './icons';
+import { watchRereadAvailable } from '../platform/watchCable';
+import { IconChevronDown, IconChevronRight, IconRefresh } from './icons';
 import Button from './ui/Button';
 import Dialog from './ui/Dialog';
 import './PhoneSyncButton.css';
@@ -142,24 +145,58 @@ function PhoneSyncButton() {
   );
 }
 
+/** Titre du bouton de la barre du haut pendant la lecture de la montre. */
+const WATCH_READING_TITLE = 'Lecture de la montre…';
+
 /**
  * « Synchroniser », dans la barre du haut du programme Windows, à la place d'« Enregistrer » (lot 257) : la même fenêtre
  * que le bouton de Réglages › Mémoire. Un point vert tant que le sans-fil tient un téléphone, la flèche qui tourne pendant
  * la synchronisation, rien de plus. Rendu seulement là où la synchronisation existe : c'est `AppShell` qui le choisit
  * (programme Windows qui sait lire un téléphone), et garde « Enregistrer » ailleurs. Quand la place manque, le libellé
  * se raccourcit en « Synchro » (lot 273) : la fin du mot, à part, s'efface (`AppShell.css`).
+ *
+ * Bouton à flèche quand la coquille sait relire la montre branchée (lot 304, `hooks/sessionLibrary/syncConnected.ts`) :
+ * le bouton traite tout ce qui est relié (la montre branchée d'abord, puis le téléphone), la petite flèche à droite ouvre
+ * un menu dessiné par l'application, « Téléphone seulement » et « Montre seulement ». Sans montre possible (coquille
+ * plus ancienne), le bouton reste tel qu'avant. La flèche tourne aussi pendant la lecture de la montre.
  */
 export function PhoneSyncTopButton({ className }: { className: string }) {
   const step = usePhoneSync();
   const linked = useLinkedPhone();
-  const running = RUNNING_STEPS.has(step.step);
-  const title = running ? SYNC_RUNNING_TITLE : linked !== null ? linkedPhoneText(linked.name) : undefined;
-  return (
-    <button type="button" className={`${className}${running ? ` ${className}--running` : ''}`} title={title} onClick={openPhoneSyncWindow}>
+  const watchReading = useWatchRereading();
+  const [split] = useState(watchRereadAvailable);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useCloseOnOutsideOrEscape(menuOpen, () => rootRef.current, () => setMenuOpen(false));
+  const running = RUNNING_STEPS.has(step.step) || watchReading;
+  const title = watchReading ? WATCH_READING_TITLE : running ? SYNC_RUNNING_TITLE : linked !== null ? linkedPhoneText(linked.name) : undefined;
+  const choose = (choice: SyncChoice) => {
+    setMenuOpen(false);
+    void syncConnected(choice, openPhoneSyncWindow);
+  };
+  const main = (
+    <button type="button" className={`${className}${running ? ` ${className}--running` : ''}${split ? ` ${className}--split` : ''}`} title={title}
+      onClick={split ? () => choose('all') : openPhoneSyncWindow}>
       <IconRefresh size={16} strokeWidth={2.5} className={`${className}__icon`} aria-hidden="true" />
       <span>Synchro<span className={`${className}__end`}>niser</span></span>
       {linked !== null && <span className={`${className}__linked`} aria-label={linkedPhoneText(linked.name)} />}
     </button>
+  );
+  if (!split) return main;
+  return (
+    <div className={`${className}-group`} ref={rootRef}>
+      {main}
+      <button type="button" className={`${className}__more`} aria-label="Choisir quoi synchroniser" title="Choisir quoi synchroniser"
+        aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>
+        <IconChevronDown size={14} strokeWidth={2.5} aria-hidden="true" />
+      </button>
+      {menuOpen && (
+        <div className={`${className}__menu`} role="menu" aria-label="Synchroniser">
+          <button type="button" role="menuitem" className={`${className}__item`} onClick={() => choose('phone')}>Téléphone seulement</button>
+          <button type="button" role="menuitem" className={`${className}__item`} onClick={() => choose('watch')}>Montre seulement</button>
+        </div>
+      )}
+    </div>
   );
 }
 

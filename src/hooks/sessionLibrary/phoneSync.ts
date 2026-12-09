@@ -179,6 +179,21 @@ const awaitFirstStart = async (phone: string, channel: PhoneLinkChannel): Promis
  */
 const cableToolOptional = (state: PhoneState | null): boolean => state?.etat === 'adbIntrouvable' && wirelessAvailable();
 
+/**
+ * Vrai si un téléphone est relié en ce moment : prêt (par le Wi-Fi ou le câble), branché par câble même pas encore prêt
+ * (autorisation, plusieurs appareils…), ou tenu par le sans-fil. Faux pour un téléphone seulement connu, écran éteint.
+ * Sert au bouton « Synchroniser » de la barre du haut quand la montre est branchée (lot 304) : sans téléphone relié,
+ * la montre seule, sans la fenêtre du téléphone.
+ */
+export const phoneLinkedNow = async (): Promise<boolean> => {
+  // Un programme qui ne lit pas le téléphone lève avant toute promesse : la panne se lit comme une absence.
+  const state = await Promise.resolve().then(phoneState).catch(() => null);
+  if (state !== null && state.etat !== 'absent' && !cableToolOptional(state)) return true;
+  if (!wirelessAvailable()) return false;
+  const phones = await Promise.resolve().then(wirelessPhones).catch(() => []);
+  return phones.some((p) => p.relie);
+};
+
 const notReady = (state: Exclude<PhoneState, { etat: 'pret' }>): PhoneNotReady => {
   if (cableToolOptional(state)) return { kind: 'phone', state: 'absent' };
   switch (state.etat) {
