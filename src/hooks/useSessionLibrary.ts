@@ -35,7 +35,7 @@ import { findSession, sessionOfFile } from './sessionLibrary/memory';
  * découpé par sujet sous `hooks/sessionLibrary/` (lot 113), en couches dont
  * chacune n'importe que les précédentes (`couches.test.ts`) : `store`,
  * `memory`, `summarySettings`, `recordWrites`, `cache`, `scan`,
- * `summaryQueue`, `deviceSettings`, `placeQueue`, `addSession`, `pending`, `importer`, `incoming`,
+ * `summaryQueue`, `deviceSettings`, `placeQueue`, `addSession`, `pending`, `importer`, `incoming`, `watchPlug`,
  * `sessionRecords`, `lifecycle`, `trashRestore`, et la synchronisation avec le téléphone : `syncRouteFiles`,
  * `sync`, `phoneSync`.
  */
@@ -50,6 +50,7 @@ export { startPlaceSearch } from './sessionLibrary/placeQueue';
 export type { AddResult, AddStatus } from './sessionLibrary/addSession';
 export { answerActivityQuestion, answerImportQuestion, canImportSessions, importEntries, importFiles, importFromFolder, saveRecordedSession } from './sessionLibrary/importer';
 export { startIncomingFiles } from './sessionLibrary/incoming';
+export { answerWatchQuestion, startWatchPlug } from './sessionLibrary/watchPlug';
 export {
   answerPhoneSyncQuestion, authorizePhoneSyncFirewall, cancelPhoneSyncWait, chooseFirstSyncFolder, declineFirstSync, dismissPhoneSync, leavePhoneSyncQuestion,
   openSafetyCopyFolder, phoneSyncStep, pickSafetyFolder, reopenPhoneSyncQuestion, startFirstSync, synchronizeWithPhone, usePhoneSync,

@@ -30,6 +30,8 @@
 //                          son pare-feu est factice (jamais Windows PowerShell)
 //   TRACKER_APK, TRACKER_BANC_APK_DESTINATION, TRACKER_BANC_APPLICATION_REFUS : en mode d'essai seulement, voir
 //                          `applicationTelephone.ts` ; le mode d'essai n'ouvre jamais la fenêtre « Enregistrer sous »
+//   TRACKER_BANC_MONTRE, _RYTHME_MS, _PANNE : en mode d'essai seulement, voir `montre.ts` ; sans elles, aucune montre et
+//                          jamais Windows PowerShell
 //
 // L'application du téléphone embarquée (`resources\Tracker-<version>.apk`, posée par l'installeur) s'enregistre sur le
 // disque ou s'installe par le câble par les canaux `application:*` (`applicationTelephone.ts`), l'installation passant
@@ -65,6 +67,7 @@ import { dossierAdb, dossierAdbConseille } from './adb'
 import type { EssaiApplication, OptionsApplication } from './applicationTelephone'
 import { cheminApk, essaiApplicationDepuisEnvironnement, gestionnairesApplication } from './applicationTelephone'
 import { creerMemoire, gestionnairesMemoire, optionsDepuisEnvironnement } from './memoire'
+import { AVIS_MONTRE, DOSSIER_MONTRE, creerMontre, lanceurPowershell, montreDepuisEnvironnement, relevePnputil } from './montre'
 import { ADRESSE_ACCUEIL, HOTE, estDeLApplication } from './origine'
 import { brancherCanaux, echec, expediteurAdmis, reussite, uneALaFois } from './pont'
 import { CSP, reponseA } from './protocole'
@@ -584,6 +587,34 @@ function creerTelephone(
   return { telephone: suivreEtats(dossierSansFilPuisCable(sansFil.dossierSansFil(), cable), journalSeul.noter), installer }
 }
 
+/**
+ * La montre Garmin branchée au PC (lot 295) : guettée tant que le programme est ouvert, lue seulement (jamais rien
+ * d'écrit sur elle), ses fichiers jamais vus recopiés dans le profil et annoncés à la page (`AVIS_MONTRE`). En mode
+ * d'essai, la fausse montre d'un dossier, ou la vraie en lecture seule (`TRACKER_BANC_MONTRE`), sinon aucune : Windows
+ * PowerShell n'y est jamais lancé sans elle.
+ */
+function creerLaMontre(profil: string): ReturnType<typeof creerMontre> {
+  const arret = new AbortController()
+  const { source, rythmeMs } = montreDepuisEnvironnement(
+    ENV,
+    () => ({ lancer: lanceurPowershell(arret.signal), releve: relevePnputil(arret.signal) }),
+    journal,
+  )
+  const montre = creerMontre({
+    dossier: path.join(profil, DOSSIER_MONTRE),
+    source,
+    rythmeMs,
+    avertir: (annonce) => avertirPage(AVIS_MONTRE, annonce),
+    journal,
+  })
+  montre.demarrer()
+  app.on('will-quit', () => {
+    montre.arreter()
+    arret.abort()
+  })
+  return montre
+}
+
 /** Dossier proposé par la fenêtre « Enregistrer sous » : Téléchargements, sinon Documents. */
 function dossierTelechargements(): string {
   try {
@@ -624,6 +655,7 @@ function brancherPont(): void {
   const sansFil = creerSansFil(profil)
   const essaiApplication = essaiApplicationDepuisEnvironnement(ENV, journal)
   const { telephone, installer } = creerTelephone(profil, sansFil, essaiApplication)
+  const montre = creerLaMontre(profil)
   // Une seule file pour tout ce qui parle au téléphone : listages, lectures, écritures et installation de l'application.
   const serie = enSerie()
   const apk = cheminApk({
@@ -653,6 +685,7 @@ function brancherPont(): void {
         journal,
       }),
       ...gestionnairesSansFil(sansFil),
+      ...montre.gestionnaires,
       // Une étape de la page (attente, départ, issue d'une synchronisation), au journal daté seulement.
       'coquille:noter': async (argument) => {
         const note = lireNote(argument)

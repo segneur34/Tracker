@@ -15,7 +15,7 @@
 // /parametres. La fenêtre se lit par ses pièces (`releve`, comme `exe-synchroniser.mjs`).
 // Cas (un programme par cas, sauf mention) :
 //  1. principal : sans-fil éteint (phrase d'état, phrase de Windows sous la case, ni « Relier » ni secret) ; bloc
-//     Connexion « Téléphone » puis « Ceintures et montres » (« Sur l'application Android seulement. ») ; paragraphe
+//     Connexion « Téléphone », « Application du téléphone » (lot 249), puis « Ceintures et montres » (« Sur l'application Android seulement. ») ; paragraphe
 //     replié « Par câble (avancé) » ; la case allume (« Prêt : Tracker attend votre téléphone. », secrets dans le
 //     profil) ; fenêtre de liaison (adresse, code de 6 chiffres, décompte qui baisse) ; trois codes faux : la fenêtre se
 //     ferme, la page dit d'où ils venaient, le bon code est refusé ; nouvelle fenêtre, un code faux puis le bon : « Téléphone
@@ -519,7 +519,7 @@ try {
         if (!corps) return null;
         return { titres: [...corps.querySelectorAll('.ui-eyebrow')].map((x) => x.textContent.trim()), texte: corps.innerText };
       })()`);
-      check("1a. le bloc Connexion : « Téléphone », puis « Ceintures et montres » et « Sur l'application Android seulement. »", JSON.stringify(connexion?.titres) === JSON.stringify(['Téléphone', 'Ceintures et montres']) && /Sur l'application Android seulement\./.test(connexion?.texte ?? ''), JSON.stringify(connexion?.titres));
+      check("1a. le bloc Connexion : « Téléphone », « Application du téléphone » (lot 249), puis « Ceintures et montres » et « Sur l'application Android seulement. »", JSON.stringify(connexion?.titres) === JSON.stringify(['Téléphone', 'Application du téléphone', 'Ceintures et montres']) && /Sur l'application Android seulement\./.test(connexion?.texte ?? ''), JSON.stringify(connexion?.titres));
       check('1a. le paragraphe replié « Par câble (avancé) » est là, fermé, et ne dit le débogage USB que dedans', c.cable !== null && c.cable.resume === 'Par câble (avancé)' && c.cable.ouvert === false && /Débogage USB/.test(c.cable.texte) && !/Débogage USB/.test(c.texte), JSON.stringify(c.cable));
       check('1a. la phrase d\'état dit que le sans-fil est éteint', c.statut === 'Le sans-fil est éteint : le téléphone ne peut pas se présenter à cet ordinateur.', c.statut);
       check('1a. sous la case, la phrase prévient que Windows va demander l\'autorisation, réseaux publics compris', c.aide === ALLUMAGE, c.aide);

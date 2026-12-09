@@ -1,0 +1,267 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MemoryFolder } from '../../platform/memoryFolder';
+import type { WatchAnnounce, WatchCablePort, WatchMark } from '../../platform/watchCable';
+import { buildFitActivity, type FitSessionDeveloperSpec } from '../../test/fit.fixture';
+import { gpxAt, settle, tick, trackTestTimers } from '../../test/library.fixture';
+import { createFakeFolder } from '../../test/memoryFolder.fixture';
+
+/**
+ * Montre branchée au programme Windows (lot 295), sur un faux pont : ce que la page lit des copies annoncées, ce qu'elle
+ * range dans la mémoire, ce qu'elle demande à la coquille de marquer.
+ */
+
+const files = new Map<string, string>();
+const log: string[] = [];
+let writeRefused = false;
+let opened: 'ready' | 'unavailable' = 'ready';
+
+const fakeFolder: MemoryFolder = createFakeFolder(files, log, {
+  writeText: async (path, text) => {
+    if (writeRefused && path.startsWith('sessions/') && path.endsWith('.gpx')) throw new Error('écriture refusée');
+    files.set(path, text);
+  },
+});
+
+/** Le faux pont : l'annonce en cours, les copies, les marques reçues (comme la coquille : une annonce vidée disparaît). */
+let announce: WatchAnnounce | null = null;
+const copies = new Map<string, Uint8Array>();
+let marks: { names: string[]; mark: WatchMark }[] = [];
+let listeners: (() => void)[] = [];
+let nextId = 1;
+
+const fakePort: WatchCablePort = {
+  pending: async () => announce,
+  subscribe: (listener) => {
+    listeners.push(listener);
+  },
+  read: async (name) => {
+    const bytes = copies.get(name);
+    if (!bytes) throw new Error('copie introuvable');
+    return bytes;
+  },
+  mark: async (names, mark) => {
+    marks.push({ names: [...names], mark });
+    if (announce) {
+      const left = announce.files.filter((f) => !names.includes(f.name));
+      announce = left.length === 0 || announce.error !== null ? null : { ...announce, files: left };
+    }
+    return names.length;
+  },
+};
+
+/** Un branchement : ces fichiers (nom → contenu) recopiés et annoncés. */
+const plug = (fits: Record<string, Uint8Array>, error: string | null = null): void => {
+  copies.clear();
+  for (const [name, bytes] of Object.entries(fits)) copies.set(name, bytes);
+  announce = { id: nextId++, watch: 'Instinct 3 - 45mm', files: Object.entries(fits).map(([name, b]) => ({ name, size: b.length })), error };
+  for (const listener of listeners) listener();
+};
+
+const startOf = (minute: number): number => Date.parse(`2026-10-27T10:${String(minute).padStart(2, '0')}:00Z`);
+/** Une sortie de 20 s partie à 10 h `minute` (+ `offsetS`), du sport FIT `sport` (1 course, 11 marche, 37 paddle). */
+const fitAt = (minute: number, sport = 1, { offsetS = 0, developer }: { offsetS?: number; developer?: FitSessionDeveloperSpec[] } = {}): Uint8Array =>
+  buildFitActivity({
+    points: [0, 10, 20].map((s, i) => ({ timeMs: startOf(minute) + (offsetS + s) * 1000, lat: 43.6 + i * 0.0003, lon: 3.8, speedMs: 3, hr: 140 + i })),
+    sessionSports: [sport],
+    ...(developer ? { sessionDeveloper: developer } : {}),
+  });
+
+const sessionGpx = (): string[] => [...files.keys()].filter((path) => path.startsWith('sessions/') && path.endsWith('.gpx'));
+
+/** Attend que la page ait fini un branchement (ou se soit arrêtée sur la question). */
+const until = async (test: () => boolean, turns = 2000): Promise<void> => {
+  for (let i = 0; i < turns && !test(); i++) await tick();
+  if (!test()) throw new Error('attente sans fin');
+};
+
+/** Un lancement de l'application dans le programme Windows : modules neufs, mémoire ouverte, montre guettée. */
+const launch = async ({ before }: { before?: (store: typeof import('./store')) => void } = {}) => {
+  vi.resetModules();
+  vi.doMock('../../platform/memoryFolder', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../platform/memoryFolder')>()),
+    openMemoryFolder: async () => (opened === 'ready' ? { state: 'ready', folder: fakeFolder } : { state: 'unavailable', reason: 'aucun dossier' }),
+    pendingFolder: () => null,
+  }));
+  listeners = [];
+  const library = await import('../useSessionLibrary');
+  await library.openLibrary();
+  await settle(library);
+  const store = await import('./store');
+  before?.(store);
+  const { drainWatchPlug } = await import('./watchPlug');
+  const started = library.startWatchPlug(fakePort);
+  const state = () => library.readLibraryState();
+  const notices = () => state().incomingNotices;
+  return { library, store, state, notices, started, drain: drainWatchPlug };
+};
+
+let stopTimers = () => {};
+beforeEach(() => {
+  files.clear();
+  log.length = 0;
+  writeRefused = false;
+  opened = 'ready';
+  announce = null;
+  copies.clear();
+  marks = [];
+  nextId = 1;
+  // Les modules du test précédent restent abonnés au faux pont : un branchement ne doit réveiller que ceux de ce test.
+  listeners = [];
+  stopTimers = trackTestTimers();
+});
+afterEach(() => {
+  stopTimers();
+  vi.doUnmock('../../platform/memoryFolder');
+});
+
+describe('montre branchée au PC', () => {
+  it('rien d\'annoncé : rien à faire, aucun bandeau', async () => {
+    const { started, notices, state } = await launch();
+    await started;
+    expect(notices()).toEqual([]);
+    expect(marks).toEqual([]);
+    expect(state().importing).toBe(false);
+  });
+
+  it('une session nouvelle : importée sans question ni fenêtre d\'activité, marquée vue, bandeau avec sa bibliothèque', async () => {
+    plug({ 'A.FIT': fitAt(1) });
+    const { started, notices, state } = await launch();
+    await started;
+    expect(sessionGpx()).toHaveLength(1);
+    expect(marks).toEqual([{ names: ['A.FIT'], mark: 'seen' }]);
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0]).toMatchObject({ text: '1 session de la montre importée.', file: null, libraries: ['course'], trouble: false });
+    expect(state().watchQuestion).toBeNull();
+    expect(state().activityQuestion).toBeNull();
+    expect(state().importing).toBe(false);
+  });
+
+  it('un FIT de notre application de montre, seul : présélection gardée, aucune fenêtre d\'activité', async () => {
+    plug({ 'W.FIT': fitAt(1, 38, { developer: [{ name: 'activite', num: 0, value: 4 }, { name: 'vagues', num: 2, value: 240 }] }) });
+    const { started, notices, state } = await launch();
+    await started;
+    expect(state().activityQuestion).toBeNull();
+    expect(sessionGpx()).toHaveLength(1);
+    expect(notices()[0]).toMatchObject({ text: '1 session de la montre importée.', libraries: ['surf'] });
+  });
+
+  it('marche, randonnée et paddle natifs : rangés à pied (sous « Marche ») et en surf ; un lien par bibliothèque', async () => {
+    plug({ 'M.FIT': fitAt(1, 11), 'R.FIT': fitAt(3, 17), 'P.FIT': fitAt(5, 37) });
+    const { started, notices, state } = await launch();
+    await until(() => state().watchQuestion !== null);
+    expect(state().watchQuestion).toEqual({ count: 3 });
+    const { answerWatchQuestion } = await import('./watchPlug');
+    answerWatchQuestion('all');
+    await started;
+    const sports = state().sessions.map((s) => [s.record.sport, s.record.activityId]).sort();
+    // Le paddle sans activité désignée : celle que `sessionActivity` donne à son calcul.
+    expect(sports).toEqual([['running', 'a-marche'], ['running', 'a-marche'], ['surf', null]]);
+    expect(notices()[0]).toMatchObject({ text: '3 sessions de la montre importées.', libraries: ['course', 'surf'] });
+    expect(marks).toEqual([{ names: ['M.FIT', 'R.FIT', 'P.FIT'], mark: 'seen' }]);
+  });
+
+  it('plus d\'une : « Pas maintenant » ne marque rien de vu, rien d\'importé ; la question revient au branchement suivant', async () => {
+    plug({ 'A.FIT': fitAt(1), 'B.FIT': fitAt(3) });
+    const { started, notices, state } = await launch();
+    await until(() => state().watchQuestion !== null);
+    // La question ne tient pas `importing` : une synchronisation peut passer pendant qu'elle attend.
+    expect(state().importing).toBe(false);
+    const { answerWatchQuestion } = await import('./watchPlug');
+    answerWatchQuestion('later');
+    await started;
+    expect(sessionGpx()).toEqual([]);
+    expect(marks).toEqual([{ names: ['A.FIT', 'B.FIT'], mark: 'later' }]);
+    expect(notices()).toEqual([]);
+    plug({ 'A.FIT': fitAt(1), 'B.FIT': fitAt(3) });
+    await until(() => state().watchQuestion !== null);
+    expect(state().watchQuestion).toEqual({ count: 2 });
+  });
+
+  it('« Ignorer celles-ci » : marquées vues sans être importées, et dit', async () => {
+    plug({ 'A.FIT': fitAt(1), 'B.FIT': fitAt(3) });
+    const { started, notices, state } = await launch();
+    await until(() => state().watchQuestion !== null);
+    const { answerWatchQuestion } = await import('./watchPlug');
+    answerWatchQuestion('ignore');
+    await started;
+    expect(sessionGpx()).toEqual([]);
+    expect(marks).toEqual([{ names: ['A.FIT', 'B.FIT'], mark: 'seen' }]);
+    expect(notices()[0]).toMatchObject({ text: '2 sessions de la montre ignorées.', libraries: [] });
+  });
+
+  it('doublon de la mémoire : vu sans bruit ; une seule nouvelle à côté s\'importe sans question', async () => {
+    files.set('sessions/existante.gpx', gpxAt(1));
+    plug({ 'A.FIT': fitAt(1), 'B.FIT': fitAt(3) });
+    const { started, notices, state } = await launch();
+    await started;
+    expect(state().watchQuestion).toBeNull();
+    expect(sessionGpx()).toHaveLength(2);
+    expect(marks).toEqual([{ names: ['A.FIT', 'B.FIT'], mark: 'seen' }]);
+    expect(notices().map((n) => n.text)).toEqual(['1 session de la montre importée.']);
+  });
+
+  it('sortie déjà enregistrée par le téléphone (chevauchement) : pas importée, gardée en attente, et dit', async () => {
+    files.set('sessions/telephone.gpx', gpxAt(1));
+    plug({ 'A.FIT': fitAt(1, 1, { offsetS: 5 }) });
+    const { started, notices } = await launch();
+    await started;
+    expect(sessionGpx()).toEqual(['sessions/telephone.gpx']);
+    expect(marks).toEqual([{ names: ['A.FIT'], mark: 'waiting' }]);
+    expect(notices()[0]).toMatchObject({ text: '1 sortie déjà enregistrée par le téléphone, gardée pour plus tard.', libraries: [] });
+  });
+
+  it('pendant une synchronisation ou un autre import : attend qu\'il finisse', async () => {
+    plug({ 'A.FIT': fitAt(1) });
+    const { started, store, state } = await launch({ before: (s) => s.setState({ importing: true }) });
+    for (let i = 0; i < 50; i++) await tick();
+    expect(marks).toEqual([]);
+    expect(sessionGpx()).toEqual([]);
+    store.setState({ importing: false });
+    await started;
+    expect(sessionGpx()).toHaveLength(1);
+    expect(state().importing).toBe(false);
+  });
+
+  it('écriture en échec : rien de marqué vu, dit, retenté au branchement suivant', async () => {
+    writeRefused = true;
+    plug({ 'A.FIT': fitAt(1) });
+    const { started, notices, state } = await launch();
+    await started;
+    expect(marks).toEqual([{ names: ['A.FIT'], mark: 'later' }]);
+    expect(notices()[0].trouble).toBe(true);
+    expect(notices()[0].text).toMatch(/^1 session de la montre non rangée \(.+\) : Tracker réessaiera au prochain branchement\.$/);
+    expect(state().importing).toBe(false);
+  });
+
+  it('FIT sans position : refusé, cité une fois, marqué vu ; un FIT qui n\'est pas une activité, vu sans bruit', async () => {
+    const noPosition = buildFitActivity({ points: [0, 10, 20].map((s) => ({ timeMs: startOf(1) + s * 1000, hr: 120 })), sessionSports: [1] });
+    plug({ 'S.FIT': noPosition, 'R.FIT': buildFitActivity({ points: [], fileType: 2 }) });
+    const { started, notices } = await launch();
+    await started;
+    expect(marks).toEqual([{ names: ['S.FIT', 'R.FIT'], mark: 'seen' }]);
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0].text).toMatch(/^« S\.FIT » non importé : /);
+    expect(notices()[0].trouble).toBe(true);
+  });
+
+  it('montre débranchée pendant la copie : dit en clair, l\'annonce refermée', async () => {
+    plug({}, 'montre débranchée pendant la copie');
+    const { started, notices } = await launch();
+    await started;
+    expect(notices()[0]).toMatchObject({
+      text: 'La montre n\'a pas pu être lue (montre débranchée pendant la copie). Tracker réessaiera au prochain branchement.', trouble: true,
+    });
+    expect(marks).toEqual([{ names: [], mark: 'later' }]);
+  });
+
+  it('sans mémoire : un bandeau une fois, rien de marqué', async () => {
+    opened = 'unavailable';
+    plug({ 'A.FIT': fitAt(1) });
+    const { started, notices, drain } = await launch();
+    await started;
+    await drain();
+    expect(marks).toEqual([]);
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0].text).toMatch(/^Les sessions de la montre n'ont pas été importées\. Désignez d'abord le dossier mémoire/);
+  });
+});

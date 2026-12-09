@@ -1,5 +1,7 @@
+import { MARCHE_ACTIVITY } from '../core/activities';
 import { FIT_FILE_ACTIVITY, parseFit, readFitFileType, type FitRecord, type FitTimerEvent, type ParseFitOptions } from '../core/fitParser';
 import { getSportProfile } from '../core/sportProfiles';
+import type { SportType } from '../core/types';
 import type { LocationFix } from '../platform/location';
 import { buildGpx } from '../recording/gpxWriter';
 import { sessionTitle } from '../recording/session';
@@ -20,13 +22,25 @@ const FIT_SPORT_NAMES: Record<number, string> = {
   21: 'e_biking', 23: 'boating', 32: 'sailing', 37: 'stand_up_paddleboarding', 38: 'surfing', 39: 'wakeboarding',
   40: 'water_skiing', 41: 'kayaking', 43: 'windsurfing', 44: 'kitesurfing', 77: 'wakesurfing', 88: 'canoeing',
 };
+/**
+ * Activité de départ que désigne un sport du FIT d'un profil natif de la montre, quand ce n'est pas la première de son
+ * calcul (lot 295) : la marche et la randonnée sont rangées sous « Marche », pas sous « Course ». Absent : celle que
+ * `sessionActivity` donne au calcul ; une « Marche » supprimée y suit la même règle (lot 246).
+ */
+const FIT_SPORT_ACTIVITIES: Record<number, string> = { 11: MARCHE_ACTIVITY.id, 17: MARCHE_ACTIVITY.id };
 /** Transition d'un multisport : ni un sport de la session, ni une raison de la laisser à classer. */
 const FIT_SPORT_TRANSITION = 3;
 
+/** Le sport d'un FIT : un seul, transitions à part ; sinon (générique, plusieurs sports) `null`. */
+const fitSportCode = (codes: readonly number[]): number | null => {
+  const sports = new Set(codes.filter((code) => code !== FIT_SPORT_TRANSITION));
+  return sports.size === 1 ? [...sports][0] : null;
+};
+
 /** Nom du sport d'un FIT : un seul sport, transitions à part ; sinon (générique, inconnu, plusieurs sports) `null`, session à classer. */
 const fitSportName = (codes: readonly number[]): string | null => {
-  const sports = new Set(codes.filter((code) => code !== FIT_SPORT_TRANSITION));
-  return sports.size === 1 ? FIT_SPORT_NAMES[[...sports][0]] ?? null : null;
+  const code = fitSportCode(codes);
+  return code === null ? null : FIT_SPORT_NAMES[code] ?? null;
 };
 
 /** Précision des positions écrites : le centimètre suffit, et le GPX reste léger. */
@@ -79,9 +93,13 @@ const fitSegments = (records: readonly FitRecord[], events: readonly FitTimerEve
 export type FitConversion =
   /**
    * Une session, en GPX ; `watch` : ce que la montre y a saisi (activité, vent, vagues, lot 247), `null` pour le FIT
-   * d'une autre montre ou d'une autre application ; `startMs` : instant du premier point gardé.
+   * d'une autre montre ou d'une autre application ; `startMs`, `endMs` : instants du premier et du dernier point
+   * gardés ; `sport` : le calcul reconnu, `null` pour une session à classer ; `activityId` : hors de notre application
+   * de montre, l'activité de départ que désigne le sport du FIT (« Marche » pour la marche et la randonnée), `null` sinon.
    */
-  | { kind: 'session'; gpx: string; watch: WatchSession | null; startMs: number }
+  | {
+    kind: 'session'; gpx: string; watch: WatchSession | null; startMs: number; endMs: number; sport: SportType | null; activityId: string | null;
+  }
   /** Un FIT lisible qui n'est pas une activité (réglages, parcours, données du jour…). */
   | { kind: 'not-activity' }
   /** Une activité qu'on ne peut pas ranger, avec la raison en clair. */
@@ -120,5 +138,11 @@ export const fitToGpx = (bytes: Uint8Array, options: ParseFitOptions = {}): FitC
   const type = watch ? watch.sport : fitSportName(fit.sportCodes);
   const sport = guessSport(type ?? undefined);
   const name = sessionTitle(segments[0][0].timeMs, sport ? getSportProfile(sport).label : 'Session');
-  return { kind: 'session', gpx: buildGpx(segments, { name, sport: type }), watch, startMs: segments[0][0].timeMs };
+  const code = watch ? null : fitSportCode(fit.sportCodes);
+  const activityId = code === null ? null : FIT_SPORT_ACTIVITIES[code] ?? null;
+  const last = segments[segments.length - 1];
+  return {
+    kind: 'session', gpx: buildGpx(segments, { name, sport: type }), watch, startMs: segments[0][0].timeMs, endMs: last[last.length - 1].timeMs, sport,
+    activityId,
+  };
 };

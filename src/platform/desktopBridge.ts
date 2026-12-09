@@ -11,6 +11,7 @@
  * Les types sont décrits ici, à la main : ceux de la coquille emploient les types de Node, que l'application n'a pas.
  * La tâche à attendre avant de fermer la fenêtre s'y pose aussi (`onDesktopClose`, lot 232), et une ligne du journal
  * daté du programme (`noteJournal`, lot 242-2). Le téléphone branché par câble s'y lit, s'y écrit et s'y met de côté, jamais effacé (`telephone`, élément 217) : `phoneCable.ts`.
+ * La montre branchée au PC (`montre`, lot 295) : `watchCable.ts`.
  */
 
 /** Code d'une erreur du pont, lisible par `fileErrorCode`. */
@@ -297,8 +298,39 @@ export interface DesktopAppBridge {
   installer(): Promise<BridgeAnswer<DesktopAppInstall>>;
 }
 
+/** Un fichier d'activité de la montre recopié sur l'ordinateur, qui attend la page (lot 295). */
+export interface DesktopWatchFile {
+  nom: string;
+  octets: number;
+}
+
+/** Un branchement de la montre : son nom vu dans Windows, ses fichiers jamais vus, ou l'erreur de sa lecture (en français). */
+export interface DesktopWatchAnnounce {
+  id: number;
+  montre: string;
+  fichiers: DesktopWatchFile[];
+  erreur: string | null;
+}
+
+/** Ce que traite la page d'un fichier annoncé : vu, gardé en attente, ou rien (« plus tard » : revient au branchement suivant). */
+export type DesktopWatchIssue = 'vu' | 'attente' | 'plusTard';
+
+/** La montre Garmin branchée au PC, lue par la coquille (jamais rien d'écrit sur elle) ; absente d'une coquille plus ancienne. */
+export interface DesktopWatchBridge {
+  /** La montre branchée (`null` sans montre) et le branchement qui attend la page. */
+  etat(): Promise<BridgeAnswer<{ montre: string | null; annonce: DesktopWatchAnnounce | null }>>;
+  /** La copie d'un fichier de l'annonce en cours ; `NOT_FOUND` pour un autre. */
+  lireOctets(argument: { nom: string }): Promise<BridgeAnswer<Uint8Array>>;
+  /** Marque des fichiers de l'annonce en cours ; rend combien l'ont été. Une annonce vidée disparaît (erreur comprise, `noms` vide). */
+  marquer(argument: { noms: string[]; issue: DesktopWatchIssue }): Promise<BridgeAnswer<number>>;
+  /** Le rappel reçoit chaque annonce ; rend la fonction qui se désabonne. */
+  surAnnonce(rappel: (avis: unknown) => void): () => void;
+}
+
 export interface DesktopBridge {
   version: string;
+  /** La montre branchée au PC (lot 295) ; absente d'une coquille plus ancienne. */
+  montre?: DesktopWatchBridge;
   memoire: DesktopMemoryBridge;
   /** Le téléphone, par le Wi-Fi ou par le câble ; absent d'une coquille plus ancienne, qui ne le lit pas. */
   telephone?: DesktopPhoneBridge;

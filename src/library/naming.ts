@@ -54,6 +54,13 @@ const FOREIGN_TYPES: Record<string, SportType> = {
   trailrunning: 'running',
   treadmillrunning: 'running',
   course: 'running',
+  // Marche, randonnée et montagne à pied (profils natifs de Garmin, lot 295) : le calcul de la course ; l'activité
+  // « Marche » vient du sport du FIT (`fitToGpx`).
+  walking: 'running',
+  walk: 'running',
+  hiking: 'running',
+  hike: 'running',
+  mountaineering: 'running',
   windsurfing: 'windsurf',
   windsurf: 'windsurf',
   kitesurfing: 'kite',
@@ -79,6 +86,11 @@ const FOREIGN_TYPES: Record<string, SportType> = {
   surf: 'surf',
   surffoiling: 'surf',
   foilsurfing: 'surf',
+  // Pagaie, debout ou assis (paddle, kayak, canoë des profils natifs de Garmin, lot 295) : le calcul du surf.
+  paddling: 'surf',
+  standuppaddleboarding: 'surf',
+  kayaking: 'surf',
+  canoeing: 'surf',
 };
 
 /** Support deviné depuis la balise `<type>` d'un GPX, ou `null`. */

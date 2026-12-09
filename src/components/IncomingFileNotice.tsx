@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { Activity } from '../core/activities';
+import { FAMILY_LABEL, type Activity } from '../core/activities';
+import { libraryPath } from '../core/parentPage';
 import { sportFamily, type SportFamily } from '../core/sportProfiles';
 import { confirmLeave } from '../hooks/leaveGuard';
 import { useOpenSession } from '../hooks/useLibraryNavigation';
-import { dismissIncomingNotice, librarySession, updateSessionRecord, useLibraryFields } from '../hooks/useSessionLibrary';
+import { dismissIncomingNotice, librarySession, updateSessionRecord, useLibraryFields, type LibraryState } from '../hooks/useSessionLibrary';
 import { useVisibility } from '../hooks/useSportSettings';
 import { ActivitySheet } from './ActivitySelect';
 import { IconClose } from './icons';
@@ -15,12 +16,15 @@ import Button from './ui/Button';
  * cadre de toutes les pages : la carte de la mémoire n'est pas montée partout. Pas de navigation automatique, un brouillon
  * peut être ouvert : « Voir la session » y passe par `confirmLeave`, comme tout départ. Une session à classer demande son
  * activité avant l'analyse, comme dans une bibliothèque. Un itinéraire reçu (lot 194) s'ouvre de même dans la planification.
+ * Les sessions de la montre branchée au PC (lot 295) s'y disent aussi, avec un lien vers chaque bibliothèque concernée.
  */
 
 /** Module d'une session à classer en lecture seule, qui ne peut pas garder d'activité : aucun n'est plus juste qu'un autre. */
 const UNCLASSIFIED_FAMILY: SportFamily = 'course';
 
-function NoticeRow({ id, text, file, route, trouble }: { id: string; text: string; file: string | null; route?: string; trouble: boolean }) {
+type IncomingNotice = LibraryState['incomingNotices'][number];
+
+function NoticeRow({ id, text, file, route, libraries = [], trouble }: IncomingNotice) {
   const openSession = useOpenSession();
   const navigate = useNavigate();
   const { activities } = useVisibility();
@@ -44,6 +48,12 @@ function NoticeRow({ id, text, file, route, trouble }: { id: string; text: strin
     navigate(`/itineraires?itineraire=${encodeURIComponent(route)}`);
   };
 
+  const seeLibrary = (family: SportFamily) => {
+    if (!confirmLeave()) return;
+    dismissIncomingNotice(id);
+    navigate(libraryPath(family));
+  };
+
   const classifyAndOpen = (chosen: Activity) => {
     setAsking(false);
     if (file === null || !confirmLeave()) return;
@@ -58,6 +68,12 @@ function NoticeRow({ id, text, file, route, trouble }: { id: string; text: strin
       <span className="shell-notice__actions">
         {file !== null && <Button size="s" variant="primary" onClick={see}>Voir la session</Button>}
         {route !== undefined && <Button size="s" variant="primary" onClick={seeRoute}>Voir l'itinéraire</Button>}
+        {/* Sessions de la montre branchée au PC (lot 295) : un lien par bibliothèque, nommée dès qu'il y en a plusieurs. */}
+        {libraries.map((family) => (
+          <Button key={family} size="s" variant="primary" onClick={() => seeLibrary(family)}>
+            {libraries.length > 1 ? `Voir ${FAMILY_LABEL[family]}` : 'Voir la bibliothèque'}
+          </Button>
+        ))}
         <Button size="s" variant="ghost" aria-label="Fermer" title="Fermer" onClick={() => dismissIncomingNotice(id)}>
           <IconClose size={16} />
         </Button>

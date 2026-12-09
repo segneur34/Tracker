@@ -43,6 +43,12 @@ describe('guessSport', () => {
     expect(guessSport('Kitesurf')).toBe('kite');
   });
 
+  it('range la marche et la pagaie des profils natifs de Garmin (lot 295)', () => {
+    for (const type of ['walking', 'Hiking', 'mountaineering']) expect(guessSport(type)).toBe('running');
+    for (const type of ['stand_up_paddleboarding', 'paddling', 'kayaking', 'canoeing']) expect(guessSport(type)).toBe('surf');
+    for (const type of ['rowing', 'swimming', 'wakeboarding', 'water_skiing', 'boating']) expect(guessSport(type)).toBeNull();
+  });
+
   it('rend `null` pour un type inconnu ou absent', () => {
     expect(guessSport('parapente')).toBeNull();
     expect(guessSport('9')).toBeNull();

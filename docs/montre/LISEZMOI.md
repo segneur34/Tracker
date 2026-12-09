@@ -46,7 +46,7 @@ Sources (hors dépôt, lecture seule, ne jamais y écrire depuis Tracker) : `D:\
 
 ## Questions encore ouvertes
 
-1. **La liste des activités sur la montre** (question 3 reformulée) : dans Tracker, l'utilisateur crée ses propres activités (« Wing », « Trail »…). La montre doit connaître cette liste pour l'afficher dans son menu. Défaut : tant que le lien n'existe pas, la montre montre une liste fixe (les activités de départ de Tracker) ; dès que le lien marche, le téléphone lui envoie la liste de l'utilisateur, et la montre montre exactement ses activités.
+1. **La liste des activités sur la montre** : répondu le 04/12, et simplifié par l'utilisateur : « on peut même faire juste voile, à pied, vélo… et ensuite le détail une fois le lien fait ». Avant le lien, la montre ne propose que les **cinq familles** ; une session est rangée sous sa famille, et l'activité précise se choisit ensuite dans Tracker (onglet réglages de l'analyse, comme aujourd'hui). Une fois le lien fait, le téléphone envoie la liste des activités de l'utilisateur et la montre la montre sous chaque famille.
 Répondu le 04/12 :
 
 - **Une sortie enregistrée à la fois par le téléphone et par la montre** : une seule session dans Tracker (« oui évidemment »), celle du téléphone, qui reçoit de la montre ce qui lui manque (FC), jamais comptée deux fois ; **et la comparaison des deux enregistrements est voulue** (trace, vitesse), utile surtout sur le PC (« sur PC la mémoire est moins un problème et plus simple de travailler dessus ») : la comparaison se pense d'abord pour l'ordinateur, le téléphone ne montrant au plus qu'un résumé.
@@ -54,13 +54,15 @@ Répondu le 04/12 :
 
 ## Feuille de route proposée (le plus petit pas utile d'abord)
 
+**Décidé le 07/12 : la liaison passe par le PC** (DECISIONS §8). Ordre retenu : étape 1 (faite, lot 247, vérifiée sur les vrais fichiers le 07/12), étape 3 (lot 295), étape 2 (lot 296), synchronisation lancée seule après l'import (lot 297), puis étapes 4, 5 et 7. Les étapes 6, 8 et 9 (champ de données, liaison par Garmin Connect) passent en « Plus tard », seulement si le branchement pèse à l'usage ; le sens téléphone → montre (activités, séances, balises) cherchera alors une autre voie.
+
 Chaque étape est un lot ; aucune ne dépend de la suivante.
 
 1. **Lire entièrement le FIT de la montre dans Tracker** (TypeScript pur, tests synthétiques) : champs développeur (activité, vent, vagues) vers la fiche, sous-sport, message 160 (vitesse sans position) ; correspondance code de la montre → activité ; sport natif de Garmin (course, vélo…) bien rangé. C'est l'élément 247. Utile tout de suite, par le câble ou « Ouvrir avec », pour notre application comme pour les profils natifs.
 2. **Une sortie enregistrée par les deux** : le fichier de la montre se rattache à la session du téléphone qui la chevauche, une seule session, FC complétée ; la trace de la montre est gardée à côté pour la comparaison (trace, vitesse, écarts), pensée d'abord pour l'ordinateur ; élargit l'élément 538 de Gtracker. À trancher en le codant : où se range la trace de la montre (un second GPX joint à la fiche, sans entrer dans les totaux).
 3. **Programme Windows : import automatique de la montre branchée** (MTP, sans lettre de lecteur) : tout nouveau fichier de `GARMIN\Activity`, notre application comme profils natifs, rangé sans geste. Déjà prouvé à la main par `montre-mtp.ps1`.
 4. **Déménager le dossier `montre/` de Gtracker dans Tracker** (élément 254) : outil, polices, logos, essais, nouvel identifiant d'application, noms `GTRACKER_*` renommés, les deux familles d'écran de deux couleurs et les produits abandonnés retirés. Aucun changement à l'écran de l'Instinct 3 AMOLED : mêmes captures au pixel.
-5. **Réorganiser en familles sans rien ajouter** : menu des familles, table des activités à deux niveaux, code rangé `source/commun`, `source/voile`, `source/surf` ; la voile et le surf identiques au pixel. Voir APPLICATION.md.
+5. **Réorganiser en familles** : le menu des cinq familles remplace la liste des activités (décision du 04/12), code rangé `source/commun`, `source/voile`, `source/surf` ; les écrans de session de la voile et du surf identiques au pixel. La table à deux niveaux (familles, puis activités reçues du téléphone) est prévue dans le code dès ce lot, le second niveau restant vide. Voir APPLICATION.md.
 6. **Essai du champ de données** (jetable, comme le banc de liaison de Gtracker) : un champ dans le profil Course natif peut-il garder sa trace et l'envoyer au téléphone ? Décide de la voie automatique des profils natifs.
 7. **Famille À pied, puis Vélo** dans notre application : écrans, sport et sous-sport Garmin, chiffres repris du direct de Tracker (`recording/liveFields.ts`).
 8. **Liaison, sens montre → téléphone** (le « automatique ») : copie compacte à 1 Hz sur la montre, envoi en fin de session, accusé, reprise, dédoublonnage ; essais longs au téléphone.

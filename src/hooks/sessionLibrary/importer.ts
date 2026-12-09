@@ -158,6 +158,45 @@ const noteAddResult = (report: ImportReport, result: AddResult, name: string): v
   else report.unsaved += 1;
 };
 
+/** Compte rendu vide d'un import. */
+export const emptyImportReport = (): ImportReport => ({
+  added: [], existing: [], duplicates: 0, invalid: [], ignored: [], notActivities: [], unsaved: 0, failed: [], retryable: [], motionAdded: 0, motionFailed: [], recordCompleted: 0, recordNotRead: 0,
+});
+
+/**
+ * Range un FIT déjà lu, et porte au compte rendu ce qui en est fait ; lève si l'écriture dans la mémoire échoue (à
+ * l'appelant de le compter à retenter). Le corps commun d'`importEntries` et de la montre branchée au PC (lot 295), qui
+ * tient lui-même `importing`. Un fichier qui n'est pas un FIT ne le deviendra pas : refusé pour de bon. Un profil natif
+ * d'une montre range son calcul d'après le sport du FIT, et son activité s'il en désigne une (« Marche », lot 295).
+ * `askActivity` : un FIT de notre application de montre, seul fichier de l'import et session pas encore rangée, fait
+ * demander son activité, présélectionnée (lot 247) ; sinon la présélection est gardée sans fenêtre.
+ */
+export const importFitBytes = async (
+  bytes: Uint8Array,
+  name: string,
+  report: ImportReport,
+  { askActivity = false }: { askActivity?: boolean } = {},
+): Promise<void> => {
+  let fit: FitConversion;
+  try {
+    fit = fitToGpx(bytes);
+  } catch (err) {
+    report.failed.push(`${name} : ${errorMessage(err, 'fichier illisible')}`);
+    return;
+  }
+  if (fit.kind === 'not-activity') report.notActivities.push(name);
+  else if (fit.kind === 'refused') report.failed.push(`${name} : ${fit.reason}`);
+  else if (!fit.watch) noteAddResult(report, await addGpx(fit.gpx, 'import', fit.activityId ? { activityId: fit.activityId } : {}), name);
+  else {
+    // FIT de la montre (lot 247) : calcul, activité, vent et vagues de son code.
+    const { watch } = fit;
+    const choice = askActivity && !findSessionAt(fit.startMs) ? await askWatchActivity(name, watch) : null;
+    const sport = choice ? choice.sport : watch.sport;
+    const activityId = choice ? choice.activityId : watch.activityId ?? undefined;
+    noteAddResult(report, await addGpx(fit.gpx, 'import', { sport, activityId, analysis: watchAnalysis(watch) }), name);
+  }
+};
+
 /**
  * Importe des fichiers : des GPX, des FIT, ou un dossier mémoire entier, dont chaque
  * fiche accompagne son GPX (notes et support compris). Chaque session est lue
@@ -182,9 +221,7 @@ export const importEntries = async (
   { fromFolder = false, quiet = false }: { fromFolder?: boolean; quiet?: boolean } = {},
 ): Promise<ImportReport> => {
   setState({ importing: true });
-  const report: ImportReport = {
-    added: [], existing: [], duplicates: 0, invalid: [], ignored: [], notActivities: [], unsaved: 0, failed: [], retryable: [], motionAdded: 0, motionFailed: [], recordCompleted: 0, recordNotRead: 0,
-  };
+  const report = emptyImportReport();
   try {
     await lib.opening;
     if (fromFolder && !(await confirmWatchFolder(entries))) {
@@ -249,26 +286,7 @@ export const importEntries = async (
           report.failed.push(`${entry.name} : illisible`);
           continue;
         }
-        // Un fichier qui n'est pas un FIT ne le deviendra pas : refusé pour de bon, à la différence d'une écriture en échec.
-        let fit: FitConversion;
-        try {
-          fit = fitToGpx(bytes);
-        } catch (err) {
-          report.failed.push(`${entry.name} : ${errorMessage(err, 'fichier illisible')}`);
-          continue;
-        }
-        if (fit.kind === 'not-activity') report.notActivities.push(entry.name);
-        else if (fit.kind === 'refused') report.failed.push(`${entry.name} : ${fit.reason}`);
-        else if (!fit.watch) noteAddResult(report, await addGpx(fit.gpx, 'import', {}), entry.name);
-        else {
-          // FIT de la montre (lot 247) : calcul, activité, vent et vagues de son code. Seul fichier de l'import et
-          // session pas encore rangée : l'activité est demandée, présélectionnée ; sinon la présélection est gardée.
-          const { watch } = fit;
-          const choice = singleFit && !findSessionAt(fit.startMs) ? await askWatchActivity(entry.name, watch) : null;
-          const sport = choice ? choice.sport : watch.sport;
-          const activityId = choice ? choice.activityId : watch.activityId ?? undefined;
-          noteAddResult(report, await addGpx(fit.gpx, 'import', { sport, activityId, analysis: watchAnalysis(watch) }), entry.name);
-        }
+        await importFitBytes(bytes, entry.name, report, { askActivity: singleFit });
       } catch (err) {
         report.failed.push(`${entry.name} : ${errorMessage(err, 'erreur inconnue')}`);
         report.retryable.push(entry.name);

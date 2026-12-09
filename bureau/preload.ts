@@ -105,6 +105,25 @@ const application = Object.freeze({
 })
 
 /**
+ * La montre Garmin branchée au PC (noms gardés égaux à ceux de `montre.ts` par un test, lot 295) : `etat()` rend
+ * `{ montre, annonce }` (la montre branchée et le branchement qui attend la page), `lireOctets({ nom })` la copie d'un
+ * fichier annoncé, `marquer({ noms, issue })` (`vu`, `attente` ou `plusTard`), et `surAnnonce(rappel)`, appelé à chaque
+ * branchement avec l'annonce ; il rend la fonction de désabonnement. Rien n'y écrit sur la montre.
+ */
+const montre = Object.freeze({
+  etat: sans('montre:etat'),
+  lireOctets: avec('montre:lireOctets'),
+  marquer: avec('montre:marquer'),
+  surAnnonce: (rappel: (avis: unknown) => void) => {
+    const ecouteur = (_evenement: unknown, avis: unknown) => rappel(avis)
+    ipcRenderer.on('montre:annonce', ecouteur)
+    return () => {
+      ipcRenderer.removeListener('montre:annonce', ecouteur)
+    }
+  },
+})
+
+/**
  * Avant de fermer la fenêtre, la coquille demande à la page de vider ses écritures en attente (`coquille:fermeture`,
  * lot 232) : chaque rappel inscrit par `surFermeture` est attendu, la promesse qu'il rend comprise, puis la réponse
  * part (`coquille:fermeturePrete`), même si un rappel a échoué. Sans rappel inscrit (page d'une version plus
@@ -123,6 +142,7 @@ contextBridge.exposeInMainWorld(
     telephone,
     sansFil,
     application,
+    montre,
     /** Écrit une étape de la page dans le journal daté du programme : `{ texte }`, borné à 300 caractères. */
     noter: avec('coquille:noter'),
     /** Inscrit un rappel attendu avant la fermeture de la fenêtre ; rend la fonction de désabonnement. */

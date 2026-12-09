@@ -88,6 +88,12 @@ export const SCRIPTS_EXE = [
     quand: ['bureau/applicationTelephone.ts', 'bureau/telephone.ts (installation d\'essai, file des commandes)',
       'src/components/PhoneAppCard.tsx', 'src/platform/phoneApp.ts', 'src/components/ConnectionSettings.tsx'],
   },
+  {
+    nom: 'montre', fichier: 'exe-montre.mjs', port: 9710, duree: 20,
+    quand: ['bureau/montre.ts', 'bureau/montreScript.ts', 'bureau/main.ts (la montre)', 'src/platform/watchCable.ts',
+      'src/library/watchIntake.ts', 'src/hooks/sessionLibrary/{watchPlug,importer}.ts', 'src/library/fitToGpx.ts',
+      'src/library/naming.ts (sports des FIT)', 'src/components/ImportQuestion.tsx', 'src/components/IncomingFileNotice.tsx'],
+  },
 ];
 
 /** Ce que la ligne de commande demande ; lève une erreur au texte montrable sur une option fausse. */

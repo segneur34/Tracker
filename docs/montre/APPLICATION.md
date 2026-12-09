@@ -8,7 +8,9 @@ Montres visées (réponse du 04/12) : Instinct 3 AMOLED 45 mm (celle de l'utilis
 
 Demande du 04/12 : un menu principal **Voile, À pied, Vélo, Surf, Entraînement** (ordre des familles de Tracker, sauf qu'ici le surf vient avant l'entraînement, comme demandé), puis les activités de la famille.
 
-Le parcours de Gtracker fait trois appuis (activité, direction, démarrer). Ajouter un niveau en ferait quatre pour la voile, au-delà du « 2, mieux que 3 » de l'utilisateur. Proposition :
+**Décidé le 04/12 : avant le lien, la montre ne propose que les cinq familles**, sans activités dessous (« juste voile, à pied, vélo… et ensuite le détail une fois le lien fait »). Le menu des familles remplace donc la liste « Sport » de Gtracker, au même nombre d'appuis : famille, direction (vent pour la Voile, vagues pour le Surf, rien ailleurs), démarrer. Le fichier porte le code de la famille ; Tracker range la session sous l'activité de départ de la famille et l'utilisateur la change dans l'analyse s'il veut (Wing plutôt que Voile). Les activités de Gtracker (Wing, Kite, Planche, Paddle, Pumping…) ne sont pas proposées tant que le lien n'apporte pas la liste de l'utilisateur. Conséquence à vérifier : sans activité précise, la Voile prend les réglages de calcul de la voile de départ (le direct du wing en dépend peu : vitesse, max, VMG, bords).
+
+Une fois le lien fait, le niveau des activités s'ajoute sous chaque famille. Le parcours de Gtracker fait trois appuis (activité, direction, démarrer). Ajouter un niveau en ferait quatre pour la voile, au-delà du « 2, mieux que 3 » de l'utilisateur. Proposition pour ce moment-là :
 
 - Au lancement, la montre ouvre **la liste des activités de la dernière famille**, la dernière activité au milieu (comme aujourd'hui). Un appui sur le bas droit (« retour ») remonte au **menu des familles**. On part donc toujours en trois appuis, et on change de famille en un appui de plus.
 - Variante (à trancher) : le menu des familles d'abord, avec une première ligne « Reprendre : Wing » qui saute directement à la direction ou à « Prêt ».

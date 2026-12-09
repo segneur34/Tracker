@@ -308,4 +308,14 @@ describe('règle 12 : les API de l’appareil seulement dans platform/', () => {
     expect(cable).toMatch(/requirePhone\(\)\.lister\(\)/);
     expect(cable).not.toMatch(/\b(effacer|effacerDossier|ecrireTexte|supprimer)\b/);
   });
+
+  it('la montre branchée au PC ne se lit que dans watchCable.ts, et n\'y est que lue (lot 295)', () => {
+    const uses = (re: RegExp) =>
+      files.filter((file) => withoutComments(fs.readFileSync(new URL(file, SRC), 'utf8')).split('\n').some((line) => re.test(line)));
+    expect(uses(/\.montre\b/)).toEqual(['platform/watchCable.ts']);
+    const watch = withoutComments(fs.readFileSync(new URL('platform/watchCable.ts', SRC), 'utf8'));
+    expect([...new Set([...watch.matchAll(/(?:requireWatch\(\)|bridge)\.([A-Za-z]+)\(/g)].map((m) => m[1]))].sort()).toEqual([
+      'etat', 'lireOctets', 'marquer', 'surAnnonce',
+    ]);
+  });
 });

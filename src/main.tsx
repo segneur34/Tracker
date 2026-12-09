@@ -18,8 +18,9 @@ import { isStopwatchRunning, startStopwatchStore } from './hooks/useStopwatch';
 import { getRecorderState, isRecordingActive, recoverInterruptedRecording, subscribeToRecorder } from './hooks/useRecorder';
 import { retrySetAsideJournals } from './hooks/setAsideJournals';
 import {
-  flushBeforeExit, openLibrary, reportStartupError, settingsUpgraded, startIncomingFiles, startLibraryUi, startPlaceSearch,
+  flushBeforeExit, openLibrary, reportStartupError, settingsUpgraded, startIncomingFiles, startLibraryUi, startPlaceSearch, startWatchPlug,
 } from './hooks/useSessionLibrary';
+import { watchCableAvailable } from './platform/watchCable';
 import { importRouteGpx } from './hooks/routeFiles';
 import { incomingFiles } from './platform/incomingFile';
 import { startBeepSound, upgradeStoredActivities, upgradeStoredPresets } from './hooks/useSportSettings';
@@ -87,6 +88,8 @@ void initStorage()
       </React.StrictMode>
     );
     startLibraryUi(isRecordingActive);
+    // Montre Garmin branchée au programme Windows (lot 295) : ses sessions nouvelles rangées seules, un bandeau le dit.
+    if (watchCableAvailable()) void startWatchPlug();
     // Lieu des sessions (lot 215), cherché en fond sur le serveur d'OpenStreetMap.
     startPlaceSearch();
     if (upgradeError !== null) {

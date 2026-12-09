@@ -1,3 +1,4 @@
+import type { SportFamily } from '../../core/sportProfiles';
 import type { SportType } from '../../core/types';
 import type { LibrarySession } from '../../library/record';
 import type { SettingsFileInfo } from '../../library/settingsFile';
@@ -19,6 +20,8 @@ export interface IncomingNotice {
   file: string | null;
   /** Itinéraire rangé (lot 194), à ouvrir dans la planification (« Voir l'itinéraire ») : nom de ses fichiers. */
   route?: string;
+  /** Bibliothèques des sessions rangées de la montre branchée au PC (lot 295) : un lien « Voir la bibliothèque » chacune. */
+  libraries?: SportFamily[];
   /** Rien n'a été rangé. */
   trouble: boolean;
 }
@@ -62,6 +65,11 @@ export interface LibraryState {
   /** Question posée avant d'importer un dossier : son nombre d'activités de montre (`answerImportQuestion`). */
   importQuestion: { watchActivities: number } | null;
   /**
+   * Question posée quand la montre branchée au PC apporte plus d'une session nouvelle (lot 295) : leur nombre ; réponse
+   * « Tout importer », « Pas maintenant » ou « Ignorer celles-ci » (`answerWatchQuestion`).
+   */
+  watchQuestion: { count: number } | null;
+  /**
    * Question posée à l'import d'un seul FIT de la montre (lot 247) : l'activité de la session, parmi celles de la
    * famille de son calcul, présélectionnée sur celle que donne le code de la montre (`answerActivityQuestion`).
    */
@@ -94,6 +102,7 @@ const INITIAL_STATE: LibraryState = {
   refreshing: false,
   importing: false,
   importQuestion: null,
+  watchQuestion: null,
   activityQuestion: null,
   incomingNotices: [],
   revision: 0,

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MARCHE_ACTIVITY } from '../core/activities';
 import { parseGpx } from '../core/gpxParser';
 import { computeKinematics } from '../core/kinematics';
 import { buildCumulativeTrack, segmentDistanceM } from '../core/sessionStats';
@@ -144,9 +145,31 @@ describe('sport écrit dans le GPX', () => {
     for (const [code, sport] of cases) expect(guessSport(typeOf([code]))).toBe(sport);
   });
 
-  it('un sport connu du FIT mais pas d\'ici garde son nom et reste à classer', () => {
-    expect(typeOf([11])).toBe('walking');
-    expect(guessSport('walking')).toBeNull();
+  it('un sport connu du FIT mais sans calcul ici garde son nom et reste à classer', () => {
+    expect(typeOf([15])).toBe('rowing');
+    expect(guessSport('rowing')).toBeNull();
+    for (const code of [5, 39, 40, 23]) expect(guessSport(typeOf([code]))).toBeNull();
+  });
+
+  it('profils natifs de Garmin (lot 295) : marche et randonnée à pied, sous « Marche » ; paddle, kayak, canoë en surf', () => {
+    const conversion = (code: number) => {
+      const out = fitToGpx(buildFitActivity({ points: seconds(2), sessionSports: [code] }));
+      if (out.kind !== 'session') throw new Error(out.kind);
+      return { sport: guessSport(parseGpx(out.gpx).trackType), activityId: out.activityId };
+    };
+    expect(conversion(11)).toEqual({ sport: 'running', activityId: MARCHE_ACTIVITY.id });
+    expect(conversion(17)).toEqual({ sport: 'running', activityId: MARCHE_ACTIVITY.id });
+    expect(conversion(16)).toEqual({ sport: 'running', activityId: null });
+    expect(conversion(1)).toEqual({ sport: 'running', activityId: null });
+    for (const code of [19, 37, 41, 88]) expect(conversion(code)).toEqual({ sport: 'surf', activityId: null });
+    expect(typeOf([37])).toBe('stand_up_paddleboarding');
+  });
+
+  it('début et fin : instants du premier et du dernier point gardés, pause comprise', () => {
+    const timer: [number, boolean][] = [[T0, true], [T0 + 10_000, false], [T0 + 20_000, true]];
+    const out = fitToGpx(buildFitActivity({ points: [0, 5, 10, 15, 20, 30].map((s) => point(s)), timer }));
+    if (out.kind !== 'session') throw new Error(out.kind);
+    expect([out.startMs, out.endMs]).toEqual([T0, T0 + 30_000]);
   });
 
   it('générique, inconnu, ou sans sport : pas de `<type>`, session à classer', () => {

@@ -19,7 +19,7 @@ const SRC = new URL('../../', import.meta.url);
 /** Les couches, de la plus basse à la plus haute. */
 const LAYERS = [
   'store', 'memory', 'summarySettings', 'recordWrites', 'cache', 'scan', 'summaryQueue', 'deviceSettings', 'placeQueue',
-  'trash', 'addSession', 'pending', 'importer', 'incoming', 'sessionRecords', 'trashSettle', 'lifecycle', 'trashRestore',
+  'trash', 'addSession', 'pending', 'importer', 'incoming', 'watchPlug', 'sessionRecords', 'trashSettle', 'lifecycle', 'trashRestore',
   'syncRouteFiles', 'sync', 'phoneSync',
 ] as const;
 
@@ -33,7 +33,7 @@ const ENTRY_VALUES = [
   'importSettingsFile', 'keepOwnSettings', 'librarySession', 'loadFullSession', 'loadSessionGpx', 'openLibrary', 'queueOutdatedRefresh',
   'readLibraryState', 'readSessionExport', 'readSessionGpx', 'readSessionMotion', 'reconnectFolder', 'refreshLibrary',
   'removeSession', 'renameDevice', 'reportStartupError', 'saveRecordedSession', 'settingsUpgraded', 'startIncomingFiles', 'startLibraryUi',
-  'startPlaceSearch',
+  'startPlaceSearch', 'answerWatchQuestion', 'startWatchPlug',
   'summarizeGpxText', 'switchToBrowserMemory', 'updateSessionRecord', 'useLibraryFields', 'useLibrarySelector',
   'useLibrarySession', 'usePhoneSync', 'useSessionName',
 ];

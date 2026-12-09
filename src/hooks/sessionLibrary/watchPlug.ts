@@ -1,0 +1,305 @@
+import { errorMessage } from '../../core/basics';
+import { sportFamily } from '../../core/sportProfiles';
+import { fitToGpx, type FitConversion } from '../../library/fitToGpx';
+import { isFitFileName } from '../../library/record';
+import { MAX_LISTED_FILE_BYTES, MAX_LISTED_FILE_MB } from '../../library/reconcile';
+import {
+  classifyWatchFile, classifyWatchSpan, watchFileAction, watchNotice, watchQuestionNeeded, watchReadFailure, watchSpanOf,
+  type WatchAnswer, type WatchFileClass, type WatchIntakeOutcome, type WatchMemorySpan,
+} from '../../library/watchIntake';
+import { NO_FOLDER_IMPORT_MESSAGE, READ_ONLY_MEMORY_MESSAGE } from '../../platform/memoryFolder';
+import { watchCable, type WatchAnnounce, type WatchCableFile, type WatchCablePort, type WatchMark } from '../../platform/watchCable';
+import { scheduleCacheUpdate } from './cache';
+import { canImportSessions, emptyImportReport, importFitBytes } from './importer';
+import { lib } from './memory';
+import { libraryState, setState, subscribe, type IncomingNotice } from './store';
+
+/**
+ * Montre Garmin branchée au programme Windows (lot 295), côté page : à chaque branchement annoncé par la coquille
+ * (`platform/watchCable.ts`), les copies de ses fichiers jamais vus sont lues, classées (`library/watchIntake.ts`) et
+ * rangées par le corps commun de l'import (`importFitBytes`), puis la coquille marque ce qui a été traité. Rien n'est
+ * jamais écrit sur la montre.
+ *
+ * - Attend la mémoire ouverte et ses fiches créées ; sans mémoire où écrire, un bandeau une fois, rien de marqué : la
+ *   montre est relue dès que la mémoire le permet, ou au branchement suivant.
+ * - Jamais pendant une synchronisation ni un autre import : `importing` est pris le temps de lire et de ranger, relâché
+ *   pendant la question.
+ * - Une session nouvelle s'importe sans question ; dès plus d'une, la question (`watchQuestion`) : « Tout importer »,
+ *   « Pas maintenant » (rien de marqué, elle revient au branchement suivant) ou « Ignorer celles-ci » (marquées vues).
+ * - Aucune fenêtre d'activité : la présélection est gardée, l'activité se change dans l'analyse (lot 247).
+ * - Doublon de la mémoire : vu, sans bruit. Sortie qui chevauche une session de la mémoire (enregistrée aussi par le
+ *   téléphone) : pas importée, gardée en attente sur l'ordinateur jusqu'au rattachement (lot 296).
+ * - Marques posées à la fin seulement ; une session qui n'a pas pu être écrite n'est pas marquée, et revient.
+ */
+
+let port: WatchCablePort = watchCable;
+/** Branchements déjà traités pendant ce lancement (numéro de l'annonce). */
+const handled = new Set<number>();
+/** La mémoire manquait : la montre est relue quand elle le permet. */
+let waitingForMemory = false;
+/** Le bandeau « pas de mémoire » n'est dit qu'une fois par lancement. */
+let memoryWarned = false;
+let running: Promise<void> | null = null;
+let again = false;
+
+/** Réponse attendue à la question `watchQuestion`. */
+let watchAnswer: ((answer: WatchAnswer) => void) | null = null;
+
+/** Répond à la question posée quand la montre apporte plus d'une session nouvelle (`ImportQuestion`). */
+export const answerWatchQuestion = (answer: WatchAnswer): void => {
+  const resolve = watchAnswer;
+  watchAnswer = null;
+  setState({ watchQuestion: null });
+  resolve?.(answer);
+};
+
+const askWatchQuestion = (count: number): Promise<WatchAnswer> =>
+  new Promise((resolve) => {
+    watchAnswer?.('later');
+    watchAnswer = resolve;
+    setState({ watchQuestion: { count } });
+  });
+
+const notify = (notice: IncomingNotice): void => {
+  setState({ incomingNotices: [...libraryState().incomingNotices, notice] });
+};
+
+let noticeCount = 0;
+const noticeId = (): string => `montre-${Date.now()}-${++noticeCount}`;
+
+/**
+ * Prend `importing`, libre : aucune synchronisation ni aucun import ne court. Le test et la prise se font d'un même
+ * geste, hors de la notification qui l'a réveillé.
+ */
+const takeImport = (): Promise<void> =>
+  new Promise((resolve) => {
+    const tryTake = (): boolean => {
+      if (libraryState().importing) return false;
+      setState({ importing: true });
+      return true;
+    };
+    if (tryTake()) {
+      resolve();
+      return;
+    }
+    let done = false;
+    const stop = subscribe(() => {
+      queueMicrotask(() => {
+        if (done || !tryTake()) return;
+        done = true;
+        stop();
+        resolve();
+      });
+    });
+  });
+
+const releaseImport = (): void => setState({ importing: false });
+
+/** Sessions de la mémoire, par leur début et leur fin. */
+const memorySpans = (): WatchMemorySpan[] => lib.all.map((s) => ({ startMs: s.record.summary.startMs, endMs: s.record.summary.endMs }));
+
+/** Un fichier annoncé, classé ; `span` : début et fin d'une session ; `lost` : sa copie n'a pas pu être lue (retentée). */
+interface WatchItem {
+  name: string;
+  cls: WatchFileClass;
+  span: WatchMemorySpan | null;
+  lost: string | null;
+}
+
+/** Lit et classe un fichier ; la conversion est relâchée aussitôt (une sortie peut peser plusieurs centaines de Ko). */
+const classifyFile = async (file: WatchCableFile, memory: readonly WatchMemorySpan[]): Promise<WatchItem> => {
+  const { name } = file;
+  if (!isFitFileName(name)) return { name, cls: { kind: 'not-activity' }, span: null, lost: null };
+  if (file.size > MAX_LISTED_FILE_BYTES) return { name, cls: { kind: 'refused', reason: `il dépasse ${MAX_LISTED_FILE_MB} Mo` }, span: null, lost: null };
+  let bytes: Uint8Array;
+  try {
+    bytes = await port.read(name);
+  } catch (err) {
+    return { name, cls: { kind: 'not-activity' }, span: null, lost: errorMessage(err, 'copie introuvable') };
+  }
+  let conversion: FitConversion | { kind: 'unreadable'; reason: string };
+  try {
+    conversion = fitToGpx(bytes);
+  } catch (err) {
+    conversion = { kind: 'unreadable', reason: errorMessage(err, 'fichier illisible') };
+  }
+  return { name, cls: classifyWatchFile(conversion, memory), span: conversion.kind === 'session' ? watchSpanOf(conversion) : null, lost: null };
+};
+
+/** Raison d'un rangement en échec, sans le nom du fichier en tête. */
+const reasonOf = (name: string, failed: string): string => (failed.startsWith(`${name} : `) ? failed.slice(name.length + 3) : failed);
+
+type Marks = Record<WatchMark, string[]>;
+
+/** Range un fichier à importer ; rend sa marque, et porte au bilan ce qui en est fait. */
+const importItem = async (item: WatchItem, family: WatchIntakeOutcome['imported'][number], outcome: WatchIntakeOutcome): Promise<WatchMark> => {
+  const failed = (reason: string): WatchMark => {
+    outcome.failed += 1;
+    outcome.failedReason ??= reason;
+    return 'later';
+  };
+  let bytes: Uint8Array;
+  try {
+    bytes = await port.read(item.name);
+  } catch (err) {
+    return failed(errorMessage(err, 'copie introuvable'));
+  }
+  const report = emptyImportReport();
+  try {
+    await importFitBytes(bytes, item.name, report);
+  } catch (err) {
+    return failed(errorMessage(err, 'erreur inconnue'));
+  }
+  if (report.added.length > 0) {
+    const sport = lib.all.find((s) => s.file === report.added[0])?.record.sport;
+    outcome.imported.push(sport ? sportFamily(sport) : family);
+    return 'seen';
+  }
+  if (report.duplicates > 0) return 'seen';
+  if (report.unsaved > 0) return failed('aucune mémoire accessible');
+  if (report.failed.length > 0) {
+    outcome.refused.push({ name: item.name, reason: reasonOf(item.name, report.failed[0]) });
+    return 'seen';
+  }
+  if (report.invalid.length > 0) {
+    outcome.refused.push({ name: item.name, reason: 'fichier illisible' });
+    return 'seen';
+  }
+  if (report.notActivities.length > 0) return 'seen';
+  return failed('rien n\'a été rangé');
+};
+
+/** Attend la mémoire ouverte et la création de ses fiches : les sessions qu'elle n'a pas encore publiées compteraient nouvelles. */
+const libraryReady = async (): Promise<void> => {
+  await lib.opening.catch(() => undefined);
+  if (lib.scanCompletion) await lib.scanCompletion.catch(() => undefined);
+};
+
+/** Pose les marques, une issue après l'autre ; rend combien ont été gardées en attente. Un échec est noté, sans plus. */
+const applyMarks = async (marks: Marks): Promise<number> => {
+  let waiting = 0;
+  for (const mark of ['seen', 'waiting', 'later'] as const) {
+    if (marks[mark].length === 0) continue;
+    try {
+      const done = await port.mark(marks[mark], mark);
+      if (mark === 'waiting') waiting = done;
+    } catch (err) {
+      console.warn(`Montre : marques non posées (${errorMessage(err, 'erreur inconnue')})`);
+    }
+  }
+  return waiting;
+};
+
+/** Un branchement ; rend faux s'il faut attendre la mémoire (rien de marqué). */
+const handle = async (announce: WatchAnnounce): Promise<boolean> => {
+  if (announce.error !== null) {
+    handled.add(announce.id);
+    notify({ id: noticeId(), text: watchReadFailure(announce.error), file: null, trouble: true });
+    await port.mark([], 'later').catch(() => undefined);
+    return true;
+  }
+  await libraryReady();
+  const state = libraryState();
+  if (!canImportSessions(state)) {
+    waitingForMemory = true;
+    if (!memoryWarned) {
+      memoryWarned = true;
+      const why = state.memoryReadOnly ? READ_ONLY_MEMORY_MESSAGE : NO_FOLDER_IMPORT_MESSAGE;
+      notify({ id: noticeId(), text: `Les sessions de la montre n'ont pas été importées. ${why}`, file: null, trouble: true });
+    }
+    return false;
+  }
+  handled.add(announce.id);
+
+  // Lecture et classement, sous `importing` : la mémoire ne bouge pas pendant ce temps.
+  await takeImport();
+  const items: WatchItem[] = [];
+  try {
+    const memory = memorySpans();
+    for (const file of announce.files) items.push(await classifyFile(file, memory));
+  } finally {
+    releaseImport();
+  }
+
+  const answer: WatchAnswer = watchQuestionNeeded(items.filter((i) => i.lost === null).map((i) => i.cls))
+    ? await askWatchQuestion(items.filter((i) => i.lost === null && i.cls.kind === 'new').length)
+    : 'all';
+
+  const outcome: WatchIntakeOutcome = { imported: [], waiting: 0, ignored: 0, refused: [], failed: 0, failedReason: null };
+  const marks: Marks = { seen: [], waiting: [], later: [] };
+  let added = false;
+  await takeImport();
+  try {
+    // La mémoire a pu changer pendant la question (synchronisation) : une session nouvelle est reclassée.
+    const memory = memorySpans();
+    for (const item of items) {
+      if (item.lost !== null) {
+        outcome.failed += 1;
+        outcome.failedReason ??= item.lost;
+        marks.later.push(item.name);
+        continue;
+      }
+      const cls = item.cls.kind === 'new' && item.span ? classifyWatchSpan(item.span, item.cls.family, memory) : item.cls;
+      const action = watchFileAction(cls, answer);
+      if (action === 'import') {
+        const mark = await importItem(item, cls.kind === 'new' ? cls.family : null, outcome);
+        added ||= mark === 'seen';
+        marks[mark].push(item.name);
+      } else if (action === 'seen') {
+        if (cls.kind === 'new') outcome.ignored += 1;
+        if (cls.kind === 'refused') outcome.refused.push({ name: item.name, reason: cls.reason });
+        marks.seen.push(item.name);
+      } else if (action === 'waiting') marks.waiting.push(item.name);
+      else marks.later.push(item.name);
+    }
+    if (added && lib.folder) scheduleCacheUpdate(lib.folder);
+  } finally {
+    releaseImport();
+  }
+  outcome.waiting = await applyMarks(marks);
+  const notice = watchNotice(outcome);
+  if (notice) notify({ id: noticeId(), text: notice.text, file: null, libraries: notice.libraries, trouble: notice.trouble });
+  return true;
+};
+
+/** Les branchements en attente, un par un, jusqu'à ce qu'il n'y en ait plus ou qu'il faille attendre la mémoire. */
+const run = async (): Promise<void> => {
+  for (;;) {
+    again = false;
+    const announce = await port.pending();
+    if (announce === null || handled.has(announce.id)) {
+      if (again) continue;
+      return;
+    }
+    if (!(await handle(announce))) return;
+  }
+};
+
+/** Traite le branchement en attente ; pendant un passage, en demande un autre après lui. */
+export const drainWatchPlug = (): Promise<void> => {
+  if (running) {
+    again = true;
+    return running;
+  }
+  running = run()
+    .catch((err: unknown) => console.warn(`Montre : ${errorMessage(err, 'erreur inconnue')}`))
+    .finally(() => {
+      running = null;
+    });
+  return running;
+};
+
+/**
+ * Lance la montre branchée au PC (`main.tsx`, dans le programme Windows seulement) : le branchement qui attendait la page
+ * est traité, puis chaque branchement annoncé. `source` : la coquille, remplacée dans les tests.
+ */
+export const startWatchPlug = (source: WatchCablePort = watchCable): Promise<void> => {
+  port = source;
+  source.subscribe(() => void drainWatchPlug());
+  subscribe(() => {
+    if (!waitingForMemory || !canImportSessions(libraryState())) return;
+    waitingForMemory = false;
+    void drainWatchPlug();
+  });
+  return drainWatchPlug();
+};
