@@ -76,11 +76,12 @@ const TOUCH_MOUSE_GUARD_MS = 800;
 
 /**
  * Clic tenu avant de glisser pour déplacer la plage zoomée plutôt que tirer
- * une zone (Q84, 09/12) : 300 ms, sans bouger de plus de 5 px pendant
- * l'attente. Un glisser qui part tout de suite tire toujours la zone.
+ * une zone (Q84, 09/12) : 150 ms, sans bouger de plus de 8 px pendant
+ * l'attente (300 ms et 5 px d'abord, « trop long pour passer au déplacement »,
+ * 09/12). Un glisser qui part tout de suite tire toujours la zone.
  */
-const PAN_HOLD_MS = 300;
-const PAN_HOLD_MAX_MOVE_PX = 5;
+const PAN_HOLD_MS = 150;
+const PAN_HOLD_MAX_MOVE_PX = 8;
 
 /**
  * Deux doigts : glisser ou pincer se décide quand le centre des doigts ou
