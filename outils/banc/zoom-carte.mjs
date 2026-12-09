@@ -21,7 +21,11 @@
 //  7. (25/10) « Afficher » sur chaque graphe, zoomé ou non, sur ordinateur et dans le plein écran (non zoomé :
 //     toute la trace) ; « +carte » dans la page du téléphone ; un second clic à la même plage retire le violet,
 //     zoom et plein écran gardés ; la plage changée entre-temps, il recadre ;
-//  8. (05/11) flèches de sens en course, voile et surf : moins au zoom −2, les mêmes au retour, plus au zoom +2.
+//  8. (05/11) flèches de sens en course, voile et surf : moins au zoom −2, les mêmes au retour, plus au zoom +2 ;
+//  9. (lot 299) zoomé, un clic tenu 450 ms prend le mode « déplacer » (main fermée), le glissé déplace la plage sans
+//     changer sa largeur, sans survol, le graphe suivant avec, bornée aux deux bouts même souris sortie du graphe ; un
+//     glisser immédiat tire toujours la zone ; sans zoom, rien à déplacer ; à 390×844, deux doigts qui glissent
+//     ensemble déplacent (largeur gardée, survol immobile), écarter zoome toujours.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -48,7 +52,7 @@ const clickTab = (label, close = false) => evaluate(`(() => {
   t.click(); return 'ok';
 })()`);
 // Sélecteurs des panneaux et des graphes, et gestes (double-clic, survol, double toucher) : `lib/graphes.mjs`.
-const { doubleClick, hover, doubleTap } = graphGestures({ send, evaluate, settle, wait });
+const { doubleClick, hover, doubleTap, mouse, pinch } = graphGestures({ send, evaluate, settle, wait });
 /** Lectures du panneau, au-dessus de ses graphes. */
 const readouts = (title) => evaluate(`(() => { const s = ${SCOPE(title)}; return s ? [...s.querySelectorAll('[data-chart-readout]')].map((r) => r.textContent.trim()).join(' | ') : '(absent)'; })()`);
 /** Texte des infobulles de Recharts, dans toute la page : il doit rester vide. */
@@ -442,6 +446,131 @@ for (const page of ['course', 'voile', 'surf']) {
   check(`${page} : les mêmes au retour (${back2})`, back2 === base);
   check(`${page} : plus de flèches au zoom +2 (${closer} > ${base}), ou butée du zoom`, closer > base || inResult === 'butée');
 }
+
+// --- 9. Déplacer la plage zoomée (lot 299, Q84 du 09/12) ---
+/**
+ * Plage vue du n-ième graphe, en km, lue sur ses graduations : valeurs et positions de la première et de la
+ * dernière, rapportées aux bords de la grille (la zone de tracé).
+ */
+const xRange = (title, nth) => evaluate(`(() => {
+  const c = ${CHART(title, nth)};
+  if (!c) return null;
+  const grid = (c.querySelector('.recharts-cartesian-grid') ?? c).getBoundingClientRect();
+  const t = [...c.querySelectorAll('.recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value')]
+    .map((el) => { const r = el.getBoundingClientRect(); return { v: parseFloat(el.textContent), x: r.left + r.width / 2 }; })
+    .filter((p) => Number.isFinite(p.v));
+  if (t.length < 2) return null;
+  const a = t[0], b = t[t.length - 1];
+  const per = (b.v - a.v) / (b.x - a.x);
+  return { min: a.v - (a.x - grid.left) * per, max: a.v + (grid.right - a.x) * per };
+})()`);
+const fmt = (r) => (r ? `${r.min.toFixed(2)}–${r.max.toFixed(2)} km` : '(absent)');
+const near = (a, b, tol) => Math.abs(a - b) <= tol;
+const panState = (title, nth) => evaluate(`(() => { const c = ${CHART(title, nth)}; return c ? { on: c.classList.contains('zoom-chart--panning'), cursor: getComputedStyle(c.querySelector('.recharts-wrapper') ?? c).cursor } : null; })()`);
+const { plotPoint } = graphGestures({ send, evaluate, settle, wait });
+/** Souris : bouton gauche tenu pendant les mouvements (`buttons`), comme une vraie souris qui glisse. */
+const press = (x, y) => send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+const dragTo = (x, y) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'left', buttons: 1 });
+const release = (x, y) => send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
+/** Glissé de `fromX` à `toX` en `steps` mouvements espacés de `stepMs`. */
+const slide = async (fromX, toX, y, steps = 6, stepMs = 40) => {
+  for (let k = 1; k <= steps; k++) {
+    await dragTo(fromX + ((toX - fromX) * k) / steps, y);
+    await wait(stepMs);
+  }
+};
+await go(paths.course, 6000);
+await clickTab('graphiques');
+await settle({ max: 1500 });
+console.log('  double-clic à 50 % :', await doubleClick('Graphiques', 0, 0.5));
+const pan0 = await xRange('Graphiques', 0);
+const span0 = pan0 ? pan0.max - pan0.min : NaN;
+console.log(`  plage zoomée : ${fmt(pan0)}`);
+const left = await plotPoint('Graphiques', 0, 0);
+const right = await plotPoint('Graphiques', 0, 1);
+const plotW = right.x - left.x;
+const yMid = left.y;
+const at = (fx) => left.x + plotW * fx;
+// Clic tenu 450 ms sans bouger : la main se ferme ; glissé de 25 % vers la gauche, la plage avance d'un quart.
+await mouse('mouseMoved', at(0.6), yMid);
+await wait(300);
+const readBefore = await readouts('Graphiques');
+await press(at(0.6), yMid);
+await wait(450);
+const held = await panState('Graphiques', 0);
+check(`déplacer : clic tenu, mode pris, main fermée (${JSON.stringify(held)})`, held?.on === true && held?.cursor === 'grabbing');
+await slide(at(0.6), at(0.35), yMid);
+const readDuring = await readouts('Graphiques');
+check(`déplacer : pas de survol pendant le déplacement (« ${readBefore} » → « ${readDuring} »)`, readBefore === readDuring && readBefore !== '');
+await release(at(0.35), yMid);
+await settle({ max: 800 });
+const pan1 = await xRange('Graphiques', 0);
+console.log(`  après 25 % vers la gauche : ${fmt(pan1)}`);
+check(`déplacer : largeur gardée (${fmt(pan0)} → ${fmt(pan1)})`, pan1 !== null && near(pan1.max - pan1.min, span0, span0 * 0.01));
+check(`déplacer : la plage avance d'un quart de sa largeur (${fmt(pan1)})`, pan1 !== null && near(pan1.min - pan0.min, span0 * 0.25, span0 * 0.02));
+const linked = await xRange('Graphiques', 1);
+check(`déplacer : le graphe suivant suit (${fmt(linked)})`, linked !== null && pan1 !== null && near(linked.min, pan1.min, span0 * 0.01) && near(linked.max, pan1.max, span0 * 0.01));
+check(`déplacer : main rendue au lâcher (${JSON.stringify(await panState('Graphiques', 0))})`, (await panState('Graphiques', 0))?.on === false);
+// Bornes : poussée au-delà de la fin, la souris sortie du graphe par le haut en cours de route ; puis au-delà du début.
+await mouse('mouseMoved', at(0.9), yMid);
+await press(at(0.9), yMid);
+await wait(450);
+await slide(at(0.9), at(0), yMid);
+await slide(at(0), Math.max(2, at(-0.5)), yMid - 250, 3);
+await release(Math.max(2, at(-0.5)), yMid - 250);
+await settle({ max: 800 });
+const pan2 = await xRange('Graphiques', 0);
+check(`déplacer : bornée à la fin de la sortie, largeur gardée, souris sortie du graphe (${fmt(pan2)})`, pan2 !== null && near(pan2.max, 5.4, 0.03) && near(pan2.max - pan2.min, span0, span0 * 0.01));
+await mouse('mouseMoved', at(0.1), yMid);
+await press(at(0.1), yMid);
+await wait(450);
+await slide(at(0.1), at(1.4), yMid, 8);
+await release(at(1.4), yMid);
+await settle({ max: 800 });
+const pan3 = await xRange('Graphiques', 0);
+check(`déplacer : bornée au début de la sortie, largeur gardée (${fmt(pan3)})`, pan3 !== null && near(pan3.min, 0, 0.03) && near(pan3.max - pan3.min, span0, span0 * 0.01));
+// Glisser immédiat : la zone à zoomer, comme avant.
+await mouse('mouseMoved', at(0.2), yMid);
+await press(at(0.2), yMid);
+await slide(at(0.2), at(0.6), yMid, 5, 20);
+const quick = await panState('Graphiques', 0);
+await release(at(0.6), yMid);
+await settle({ max: 800 });
+const pan4 = await xRange('Graphiques', 0);
+check(`glisser immédiat : zone tirée, pas de déplacement (${JSON.stringify(quick)}, ${fmt(pan3)} → ${fmt(pan4)})`, quick?.on === false && pan4 !== null && near(pan4.max - pan4.min, span0 * 0.4, span0 * 0.03));
+// Sans zoom : rien à déplacer, un clic tenu puis glissé tire la zone, comme avant.
+await clickZoomButton('Graphiques', 0, 'Tout voir');
+await settle({ max: 800 });
+await mouse('mouseMoved', at(0.5), yMid);
+await press(at(0.5), yMid);
+await wait(450);
+const unzoomed = await panState('Graphiques', 0);
+await slide(at(0.5), at(0.2), yMid);
+await release(at(0.2), yMid);
+await settle({ max: 800 });
+const pan5 = await xRange('Graphiques', 0);
+check(`sans zoom : pas de mode déplacer, la zone tirée zoome (${JSON.stringify(unzoomed)}, ${fmt(pan5)})`, unzoomed?.on === false && pan5 !== null && near(pan5.max - pan5.min, 5.4 * 0.3, 0.1));
+await clickZoomButton('Graphiques', 0, 'Tout voir');
+// Au doigt : deux doigts qui glissent ensemble déplacent, largeur gardée, survol immobile ; écarter zoome toujours.
+await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+await go(paths.course, 6000);
+await clickTab('graphiques');
+await settle({ max: 1500 });
+console.log('  double toucher :', await doubleTap('Graphiques', 0, 0.5));
+const touch0 = await xRange('Graphiques', 0);
+const tspan = touch0 ? touch0.max - touch0.min : NaN;
+const readTouch = await readouts('Graphiques');
+console.log('  deux doigts qui glissent :', await pinch('Graphiques', 0, { from: [0.3, 0.7], to: [0.1, 0.5] }));
+await settle({ max: 800 });
+const touch1 = await xRange('Graphiques', 0);
+check(`deux doigts : largeur gardée (${fmt(touch0)} → ${fmt(touch1)})`, touch1 !== null && near(touch1.max - touch1.min, tspan, tspan * 0.01));
+check(`deux doigts : la plage avance d'un cinquième de sa largeur (${fmt(touch1)})`, touch1 !== null && near(touch1.min - touch0.min, tspan * 0.2, tspan * 0.03));
+check(`deux doigts : survol immobile (« ${readTouch} » → « ${await readouts('Graphiques')} »)`, readTouch === (await readouts('Graphiques')));
+console.log('  écarter :', await pinch('Graphiques', 0, { from: [0.4, 0.6], to: [0.2, 0.8] }));
+await settle({ max: 800 });
+const touch2 = await xRange('Graphiques', 0);
+check(`deux doigts : écarter zoome toujours (${fmt(touch1)} → ${fmt(touch2)})`, touch2 !== null && near(touch2.max - touch2.min, tspan / 3, tspan * 0.03));
 
 console.log('\n--- console (erreurs, avertissements) ---');
 for (const l of logs) console.log(l);

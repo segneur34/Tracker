@@ -18,6 +18,15 @@
   pointer-events: none;
 }
 
+/*
+ * Déplacement à la souris pris (clic tenu, lot 299) : la main fermée, jusque
+ * sur le tracé, dont Recharts pose le curseur en ligne (d'où `!important`).
+ */
+.zoom-chart--panning,
+.zoom-chart--panning * {
+  cursor: grabbing !important;
+}
+
 /* Recharts rend le graphe focalisable (clavier) : pas de contour après un clic ou une zone tirée à la souris. */
 .zoom-chart .recharts-surface:focus:not(:focus-visible) {
   outline: none;

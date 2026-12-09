@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { trackBounds } from './displayConfig';
 import {
-  axisRangePath, CHART_EXTREME_TOLERANCE, clampRange, niceTicks, pinchRange, pxSelectionRange, sampledIndices, sampledIndicesKeeping,
-  lastByRange, sameRange, visibleIndexRange, zoomAtRange, zoomPathRange, zoomViewOf,
+  axisRangePath, CHART_EXTREME_TOLERANCE, clampRange, niceTicks, panRange, pinchRange, pxSelectionRange, sampledIndices, sampledIndicesKeeping,
+  lastByRange, sameRange, twoFingerMode, twoFingerShiftPx, visibleIndexRange, zoomAtRange, zoomPathRange, zoomViewOf,
 } from './chartZoom';
 
 const FULL = { min: 0, max: 10 };
@@ -62,6 +62,73 @@ describe('geste à deux doigts', () => {
   it('pincer jusqu\'à tout couvrir revient à tout voir, doigts croisés : plage inchangée', () => {
     expect(pinchRange({ min: 4, max: 6 }, [20, 80], [45, 55], 100, FULL, 0.1)).toBeNull();
     expect(pinchRange({ min: 4, max: 6 }, [20, 80], [80, 20], 100, FULL, 0.1)).toEqual({ min: 4, max: 6 });
+  });
+});
+
+describe('déplacer la plage zoomée (lot 299)', () => {
+  it('la valeur sous la souris suit son déplacement, largeur gardée', () => {
+    // Zone de 100 px sur 2–4 (0,02 par pixel) : 30 px vers la droite reculent la plage de 0,6.
+    const r = panRange({ min: 2, max: 4 }, 30, 100, FULL)!;
+    expect(r.min).toBeCloseTo(1.4, 12);
+    expect(r.max).toBeCloseTo(3.4, 12);
+    const l = panRange({ min: 2, max: 4 }, -50, 100, FULL)!;
+    expect(l.min).toBeCloseTo(3, 12);
+    expect(l.max - l.min).toBeCloseTo(2, 12);
+  });
+
+  it('bornée aux deux bouts de la sortie, sans rétrécir', () => {
+    expect(panRange({ min: 2, max: 4 }, 500, 100, FULL)).toEqual({ min: 0, max: 2 });
+    const end = panRange({ min: 2, max: 4 }, -10_000, 100, FULL)!;
+    expect(end.max).toBe(10);
+    expect(end.min).toBe(8);
+  });
+
+  it('touche exactement la fin, même quand min + largeur arrondit dessous', () => {
+    const full = { min: 0, max: 0.9 };
+    expect(panRange({ min: 0.1, max: 0.3 }, -1e6, 100, full)!.max).toBe(0.9);
+  });
+
+  it('largeur inchangée sur toute une suite de déplacements (axe en secondes d\'une sortie de 3 h)', () => {
+    const full = { min: 0, max: 3 * 3600 };
+    const start = { min: 1800, max: 2400 };
+    for (let dx = -400; dx <= 400; dx += 7) {
+      const r = panRange(start, dx, 321, full)!;
+      expect(r.max - r.min).toBeCloseTo(600, 6);
+      expect(r.min).toBeGreaterThanOrEqual(full.min);
+      expect(r.max).toBeLessThanOrEqual(full.max);
+    }
+  });
+
+  it('sans zoom ni largeur de tracé : rien à déplacer', () => {
+    expect(panRange(FULL, 30, 100, FULL)).toBeNull();
+    expect(panRange({ min: 2, max: 4 }, 30, 0, FULL)).toBeNull();
+    expect(panRange({ min: 2, max: 4 }, Number.NaN, 100, FULL)).toBeNull();
+  });
+});
+
+describe('deux doigts : glisser ou pincer (lot 299)', () => {
+  const DECIDE = 12;
+  const RATIO = 0.5;
+
+  it('rien de décidé sous le seuil de mouvement', () => {
+    expect(twoFingerMode([40, 120], [45, 123], DECIDE, RATIO)).toBe('pending');
+  });
+
+  it('deux doigts qui vont ensemble, écart presque constant : glisser', () => {
+    expect(twoFingerMode([40, 120], [70, 150], DECIDE, RATIO)).toBe('pan');
+    // Écart qui flotte de 6 px sur 40 px de trajet : toujours glisser.
+    expect(twoFingerMode([40, 120], [0, 86], DECIDE, RATIO)).toBe('pan');
+    expect(twoFingerShiftPx([40, 120], [0, 86])).toBe(-37);
+  });
+
+  it('écarter ou rapprocher les doigts, centre fixe : pincer', () => {
+    expect(twoFingerMode([40, 120], [20, 140], DECIDE, RATIO)).toBe('pinch');
+    expect(twoFingerMode([40, 120], [50, 110], DECIDE, RATIO)).toBe('pinch');
+  });
+
+  it('un doigt fixe, l\'autre qui part : pincer (l\'écart change deux fois plus que le centre)', () => {
+    expect(twoFingerMode([40, 120], [40, 160], DECIDE, RATIO)).toBe('pinch');
+    expect(twoFingerMode([40, 120], [10, 120], DECIDE, RATIO)).toBe('pinch');
   });
 });
 

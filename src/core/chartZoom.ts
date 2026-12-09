@@ -94,6 +94,51 @@ export const pinchRange = (
 };
 
 /**
+ * Plage déplacée sans changer de largeur (lot 299) : la valeur sous la souris
+ * ou sous les deux doigts au début du geste suit leur déplacement `deltaPx`
+ * (positif vers la droite : la plage recule vers le début de la sortie),
+ * bornée aux deux bouts de l'étendue. Sans zoom (plage d'au moins l'étendue),
+ * ou sans largeur de tracé : `null`, rien à déplacer.
+ */
+export const panRange = (start: XRange, deltaPx: number, widthPx: number, full: XRange): XRange | null => {
+  const span = start.max - start.min;
+  if (!(widthPx > 0) || !(span > 0) || !(span < full.max - full.min) || !Number.isFinite(deltaPx)) return null;
+  const atEnd = full.max - span;
+  const min = Math.max(full.min, Math.min(atEnd, start.min - (deltaPx * span) / widthPx));
+  // Fin atteinte : `max` exactement `full.max`, comme `clampRange`.
+  return { min, max: min >= atEnd ? full.max : min + span };
+};
+
+/** Geste à deux doigts : pas encore décidé, glisser (déplace sans changer la largeur) ou pincer (zoome, `pinchRange`). */
+export type TwoFingerMode = 'pending' | 'pan' | 'pinch';
+
+/**
+ * Nature d'un geste à deux doigts, d'après leurs positions au début
+ * (`startPx`) et maintenant (`nowPx`), en pixels (lot 299). Rien n'est décidé
+ * tant que ni le centre des doigts ni leur écart n'a bougé de `decidePx` ;
+ * ensuite, glisser si l'écart a changé de moins de `panGapRatio` fois le
+ * trajet du centre (deux doigts qui vont ensemble), pincer sinon (un doigt
+ * fixe et l'autre qui part : l'écart change deux fois plus que le centre).
+ * Une fois décidé, le geste garde sa nature jusqu'au lever des doigts.
+ */
+export const twoFingerMode = (
+  startPx: readonly [number, number],
+  nowPx: readonly [number, number],
+  decidePx: number,
+  panGapRatio: number
+): TwoFingerMode => {
+  const gapChange = Math.abs((nowPx[1] - nowPx[0]) - (startPx[1] - startPx[0]));
+  const centerMove = Math.abs((nowPx[0] + nowPx[1]) / 2 - (startPx[0] + startPx[1]) / 2);
+  if (Math.max(gapChange, centerMove) < decidePx) return 'pending';
+  return gapChange < panGapRatio * centerMove ? 'pan' : 'pinch';
+};
+
+/** Déplacement du centre de deux doigts depuis le début du geste, en pixels (positif vers la droite). */
+export const twoFingerShiftPx = (startPx: readonly [number, number], nowPx: readonly [number, number]): number => (
+  (nowPx[0] + nowPx[1]) / 2 - (startPx[0] + startPx[1]) / 2
+);
+
+/**
  * Plage après un double-clic ou un double toucher à `px` : divisée par
  * `factor`, la valeur sous le doigt ou la souris restant sous lui (deux
  * doubles touchers au même endroit zooment sur le même point).
