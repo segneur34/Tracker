@@ -1836,3 +1836,58 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Décision** : `drawRipples` peint la moitié de derrière des ronds avant la tige et le voile, la moitié de devant après.
     - **Pourquoi** : les ronds, peints en entier devant la tige, ne l'entouraient pas.
     - **Piège** : sur le canevas, l'axe vertical descend : l'arc de 0 à π d'une ellipse est sa moitié basse, celle de devant ; la moitié de derrière (π à 2π) se peint avant la tige, le voile et la moitié de devant après (`drawRipples`). Peindre les ronds en entier après la tige les met devant elle.
+
+381. Notification du compteur lisible écran verrouillé, garde de la muscu balayée (lot 248 ; version 1.0.82 ; validé le 09/12, essai 236).
+    - **Décision** : application fermée, `RecordingNotificationPlugin.isShown()` rend faux dès que le service d'enregistrement a repris la notification, et le compteur d'intervalles la repose quand le service la prend ou la rend. Le service de la ceinture s'arrête seul après 12 h (`guardMaxClosedS`, lue dans le profil, comptée sur `elapsedRealtime`) et dit « Enregistrement arrêté ». Au passage, Android au propre : traces de la ceinture sans adresse, `FileProvider` réduit à cache et partage, gabarits inutiles retirés.
+    - **Pourquoi** : audit de Gtracker (lot 232, suites) : la notification du compteur restait cachée de l'écran verrouillé, et une muscu balayée gardait la ceinture ouverte sans fin.
+    - **Piège** : deux notifications se disputaient la même place ; c'est `isShown()` qui décide qui la pose, d'où un test Robolectric (`ClosedAppServicesTest`). La garde se compte sur `elapsedRealtime`, pas sur l'heure du téléphone, qui peut être changée.
+
+382. Tassement des panneaux par colonne, « — » pour toute valeur absente, file de fond bornée (lot 245 ; version 1.0.83 ; validé le 09/12 au banc, essai 237).
+    - **Décision** : sur grand écran, les panneaux d'une colonne se tassent (`panelPacking`, repris de Gtracker, `ResizeObserver` en border-box) ; la pastille « avancé » passe en trait plein ; `openAllTabs` ne déplie « avancé » que si un onglet montré en fait partie. Toute valeur absente s'écrit « — » (`MISSING`), formateurs, marqueur de top, manœuvres, VMG et pente compris. Le rangement d'une session lit fiche et trace ensemble (`afterBoth`), le stockage saute un texte identique, la couleur de la trace passe par le worker sur la file de fond, et cette file a un délai de 60 s (import refusé « lecture trop longue », enregistrement jamais refusé).
+    - **Pourquoi** : audit de Gtracker (N1, N4, B13, B14, C4, C5) : des trous de mise en page, un tiret court trompeur et une file de fond qui pouvait bloquer sans le dire.
+    - **Piège** : le banc comparait des textes : le passage courant n'a changé que par « - » devenu « — », attendu. Un enregistrement ne doit jamais être refusé pour lenteur : seul l'import l'est.
+
+383. Lieux privés, renommage propagé, activité disparue (lot 246 ; version 1.0.84 ; validé le 09/12 au banc, essai 238).
+    - **Décision** : la position envoyée est arrondie (3 décimales pour le lieu d'une session, 2 pour la recherche par nom, Photon) ; la case « Chercher le lieu des sessions » (`tracker.rechercheLieu`) coupe le réseau, les lieux appris servant toujours. Un renommage se propage aux sessions voisines (3 km, nom exact, nom de l'utilisateur gardé). « Départ → Arrivée » sur l'eau dès 2 km (`waterArrivalMinM`), sans changer `PLACE_VERSION`. Une activité supprimée rend ses sessions à l'activité de départ de leur calcul (choix de l'utilisateur du 04/12, `DECISIONS.md` §11). « Jeter » devient « Supprimer ».
+    - **Pourquoi** : audit de Gtracker (B6, B7, G3, G4, G6, G23) : une position exacte partait en ligne, un renommage ne servait qu'à une session, et une activité supprimée laissait un nom de calcul sans activité.
+    - **Piège** : couper la recherche ne doit pas priver des lieux déjà appris (`routePlace` compris) ; les scripts du banc « onglets » et « profil » sont instables des deux côtés sous charge, sans lien avec le lot.
+
+384. Légende des couleurs sur l'image de partage (lot 288 ; version 1.0.86 ; validé le 09/12 au banc, essai 240).
+    - **Décision** : un cadre au-dessus du cartouche porte la pastille grise, le dégradé bleu, rouge, violet, noir, un trait à la borne haute, les bornes effectives de la trace et l'unité de l'activité ; la trace se cadre au-dessus. Rien sans trace colorée ni sur l'image d'un itinéraire.
+    - **Pourquoi** : demande du 04/12 : l'image ne disait pas ce que les couleurs valent.
+    - **Piège** : la légende prend de la place (`LEGEND_ROOM_PX`) : la trace doit être cadrée dans ce qui reste, sinon le cadre la recouvre ; les bornes sont celles de la trace de la session, pas celles du support.
+
+385. Direct de la voile et fichier de la montre (lot 247 ; version 1.0.88 ; validé le 09/12 au téléphone, essai 242).
+    - **Décision** : la reprise de la cinématique du direct est celle de Gtracker (`adjustStart`, `finalStart`, `firstBearingAt`, tableaux prolongés sur place) : départ immobile et longue suite de trous donnent les mêmes caps de bords que le calcul complet. Le lecteur FIT lit les champs développeur (message 206) ; `watchActivities` traduit les codes 1 à 8 de la montre en calcul, activité, vent et vagues (« d'où » → « vers », +180°), rangés dans la fiche neuve ; à l'import d'un seul FIT de la montre non rangé, une fenêtre demande l'activité, présélectionnée sur celle de départ du calcul (réponse du 04/12). Nouveau chiffre du direct « Max bord précédent ».
+    - **Pourquoi** : audit de Gtracker (C6, C8, M1, I1) : le direct pouvait donner d'autres caps que le calcul final, et la montre ne disait ni son sport ni son vent.
+    - **Piège** : validé avec une sortie paddle de la montre, activité changée en paddle foil sur l'ordinateur puis synchronisée ; le vent saisi par la montre et « Max bord précédent » restent à voir à une vraie sortie wing. Si une autre question d'activité arrive pendant l'attente, elle se résout sur la présélection.
+
+386. Sport préféré choisi dans Réglages (lot 290 ; version 1.0.89 ; validé le 09/12 au banc, essai 243).
+    - **Décision** : Réglages › Pratiquant, sous « Identité », un champ « Sport préféré » (« Automatique » par défaut, puis les activités visibles), rangé dans le profil du pratiquant (`favoriteActivityId`, `null` = automatique). `preferredActivity` et `preferredFamily` rendent l'activité choisie, sinon le calcul d'avant ; une activité cachée ou supprimée retombe sur l'automatique. Le choix décide la case « Sport préféré » du Profil, la photo par défaut, le fond des pages hors sport et la bibliothèque ouverte par « Essayer » des tutoriels.
+    - **Pourquoi** : le sport le plus pratiqué ne dit pas toujours celui qu'on préfère ; le choix de l'utilisateur doit primer.
+    - **Piège** : quatre endroits lisaient le sport préféré chacun de leur côté (case du Profil, photo, fond, tutoriels) : ils passent tous par `preferredActivity`, et `sanitizeRunnerProfile` relit le champ d'un fichier de réglages venu d'un autre appareil.
+
+387. Cadres du Profil à la couleur du sport préféré (lot 291 ; version 1.0.90 ; validé le 09/12 au banc, jour et nuit, essai 244).
+    - **Décision** : trait fin de 1 px gardé (choix « trait fin coloré » plutôt que le coup de pinceau de Gtracker) ; `--profile-frame` posée sur la page, couleur de l'activité de la case « Sport préféré », donc la nuance sombre de sa famille la nuit ; gris (`--line`) sans sport. Elle colore la ligne Niveau, la bande de chiffres, la répartition du temps et le graphe d'activités.
+    - **Pourquoi** : relier le Profil au sport choisi sans alourdir le dessin.
+    - **Piège** : la couleur passe par `shown()` pour suivre le jour et la nuit ; la ligne Niveau (`SportLevelLine`) avait son propre trait, à ramener à la même variable.
+
+388. Blocs à 0 s et nom vide des séances (lot 292 ; version 1.0.92 ; validé le 09/12, tests et banc entrainement, essai 245).
+    - **Décision** : `workoutFromBlocks` ignore un bloc libre à 0 s et une série à 0 répétition ou 0 s de travail, et ramène une valeur hors bornes à la borne la plus proche ; le seul blocage restant, plus aucune série utile, est dit sous les blocs. Un nom vide prend le libellé de la séance. Une seule saisie de séance pour fractionné à pied, vélo, timer et musculation ; les séances gardées sont relues sans leurs blocs à 0.
+    - **Pourquoi** : un bloc oublié à 0 s empêchait de lancer le compteur sans dire pourquoi.
+    - **Piège** : le nom vide retombait déjà sur le libellé, mais sans test : il est maintenant couvert.
+
+389. Bandeau des réglages entre appareils (lot 294 ; version 1.0.94 ; validé le 09/12 au téléphone et sur l'ordinateur, essai 247).
+    - **Décision** : le bandeau « Les réglages de … sont différents » ne revient que sur un vrai changement, proposé une fois dans chaque sens. Le fichier repris porte `source`, identifiant et empreinte et n'est plus proposé à l'appareil d'origine tant qu'il n'a pas changé ; la comparaison se fait après `upgradedStoredSettings` des deux côtés, défauts pour une clé absente ; une mise à jour qui change la relecture du profil garde la réponse (double empreinte, l'ancienne reconnue) ; le bandeau est recalculé après la mise à jour du démarrage ; des appareils identiques valent réponse ; les écritures natives sont attendues avant le rechargement qui suit la reprise.
+    - **Pourquoi** : le bandeau revenait sans raison, cinq causes reproduites par des tests à deux appareils.
+    - **Piège** : versions, tables vides, `null` et défauts absents comptaient comme différences ; la boucle venait d'un fichier repris, reproposé à son appareil d'origine dès qu'un réglage y changeait.
+
+390. Charge d'entraînement en TRIMP de Banister (lot 301 ; versions 1.0.95 à 1.0.97 ; validé le 09/12 au téléphone, « très bien », essai 248).
+    - **Décision** : une seule charge, partout : TRIMP de Banister, par minute réserve × a × e^(b × réserve), coefficients hommes 0,64 / 1,92 et femmes 0,86 / 1,67 (hommes si le sexe n'est pas saisi), dans `SPORT_PROFILES` ; FC de repos du profil, sinon 60 bpm supposés (dit dans l'aide), FC max des zones décalée par activité. Calcul sur l'histogramme de FC du résumé, donc même valeur dans l'analyse, Statistiques et le Profil. Edwards retiré. Graphe de la charge sous celui des activités du Profil et dans « cardio et fatigue » de Statistiques ; lignes de 25 en 25 devant les barres (élargies si elles se serrent), chiffre une ligne sur deux.
+    - **Pourquoi** : demande du 08/12, choix « Passer au TRIMP de Banister » ; deux charges côte à côte auraient brouillé les chiffres.
+    - **Piège** : les lignes, d'abord de 50 en 50 derrière les barres, ne se voyaient pas ; elles passent devant, en pointillé à 60 % de l'encre, lisible sur le fond et sur les couleurs des activités ; un débordement de 2 px des piles corrigé.
+
+391. Lignes de matériel revenues sur la page Statistiques (lot 302 ; version 1.0.96 ; validé le 09/12 au banc, materiel, essai 249).
+    - **Décision** : les lignes de matériel (une par groupe, « Tous » et les pièces portées sur la période) sont de nouveau sous le bouton « Sélection » quand l'activité a une liste, un toucher change l'adresse ; pièce commune `StatsGearRows`, la même dans la fenêtre et sur la page. Dans la fenêtre, la partie « Matériel » reste : sans liste ou avec « Toutes », une phrase dit comment l'obtenir (DECISIONS §10 réécrit, qui la voulait grisée).
+    - **Pourquoi** : demande du 08/12, basculer d'une pièce à l'autre sans ouvrir la fenêtre ; le lot 251 avait tout passé dans « Sélection ».
+    - **Piège** : deux copies des lignes auraient dérivé : une seule pièce, deux emplacements.
