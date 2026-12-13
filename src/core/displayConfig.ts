@@ -47,6 +47,15 @@ export const trackBounds = (points: ReadonlyArray<{ lat: number; lon: number }>)
   return south === Infinity ? null : [[south, west], [north, east]];
 };
 
+/** Marge et zoom maximal d'un cadrage de la carte d'une analyse, à l'ouverture comme à la demande. */
+export const MAP_FIT_OPTIONS = { padding: [24, 24] as [number, number], maxZoom: 18 };
+
+/** Cadrage initial d'une carte d'analyse : sur l'emprise s'il y en a une, sinon sur le centre par défaut. */
+export const initialMapView = (bounds: TrackBounds | null) =>
+  bounds
+    ? { bounds, boundsOptions: MAP_FIT_OPTIONS }
+    : { center: DEFAULT_MAP_CENTER, zoom: 14 };
+
 /** Écart à l'écran entre deux flèches de sens sur la carte d'une analyse, en pixels (05/11). */
 export const ARROW_SPACING_PX = 80;
 

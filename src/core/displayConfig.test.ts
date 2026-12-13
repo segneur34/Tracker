@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { ARROW_MAX, ARROW_SPACING_PX, arrowIndicesBySpacing, metersPerPixel, trackBounds } from './displayConfig';
+import {
+  ARROW_MAX, ARROW_SPACING_PX, DEFAULT_MAP_CENTER, MAP_FIT_OPTIONS, arrowIndicesBySpacing, initialMapView, metersPerPixel, trackBounds,
+} from './displayConfig';
+
+describe('initialMapView', () => {
+  it("se cadre sur l'emprise, avec la marge commune", () => {
+    const bounds: [[number, number], [number, number]] = [[43.5, 3.8], [43.62, 3.95]];
+    expect(initialMapView(bounds)).toEqual({ bounds, boundsOptions: MAP_FIT_OPTIONS });
+  });
+
+  it('se pose sur le centre par défaut sans emprise', () => {
+    expect(initialMapView(null)).toEqual({ center: DEFAULT_MAP_CENTER, zoom: 14 });
+  });
+});
 
 describe('trackBounds', () => {
   it('englobe tous les points', () => {

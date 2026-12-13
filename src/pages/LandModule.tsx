@@ -1,5 +1,5 @@
 import { roundTo, toFixedNumber } from '../core/basics';
-import { Fragment, useCallback, useEffect, useId, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import AnalysisBaseLayers from '../components/AnalysisBaseLayers';
 import './analysisMobile.css';
 import GradeLegendRow from '../components/GradeLegendRow';
@@ -11,6 +11,8 @@ import NotesTab from '../components/NotesTab';
 import CadencePanel from '../components/CadencePanel';
 import ChartFold, { GraphFoldHead } from '../components/ChartFold';
 import { HoverReadout, type Readout, type ReadoutValue } from '../components/ChartReadout';
+import TrackChartStack, { ChartModeSwitch, type StackChart, type StackView } from '../components/TrackChartStack';
+import { CHART_HEIGHT_PX, chartBox, shownCharts, stackReadout, type ChartMode } from '../components/chartStack';
 import { ANALYSIS_MAP_ANCHOR } from '../components/AnalysisMap';
 import EffortThresholdEditor from '../components/EffortThresholdEditor';
 import GradeGradientLegend from '../components/GradeGradientLegend';
@@ -115,14 +117,6 @@ const ENERGY_POWER_SMOOTHING_S = 60;
  * prend la place gagnée.
  */
 const ENERGY_CHART_HEIGHT_PX = 200;
-/**
- * Hauteur de base d'un graphe de l'onglet « graphiques » et de celui des
- * zones de pente : le panneau suit le nombre de graphes dépliés. Une hauteur
- * tirée à la poignée se partage entre eux.
- */
-const CHART_HEIGHT_PX = 170;
-/** Hauteur de base du graphe superposé. */
-const OVERLAY_CHART_HEIGHT_PX = 320;
 
 /**
  * Sections du module, rangées dans `LAND_TABS` (`core/analysisTabs.ts`), où
@@ -149,7 +143,6 @@ const OVERLAY_CHART_HEIGHT_PX = 320;
 /** Onglets ouverts à la première visite, les mêmes à pied et à vélo (« cadence » n'est qu'à pied). */
 const LAND_SECTION_DEFAULTS = tabDefaults(LAND_TABS.course, LAND_TABS.velo);
 
-type ChartMode = 'separate' | 'overlay';
 type EnergyChartMode = 'power' | 'cumulative';
 
 /** Une ligne du graphe d'énergie, en fonction du temps écoulé. */
@@ -187,11 +180,7 @@ const GRADE_TABS = ['graphiques', 'zones'] as const;
 const GRAPH_FOLDS_DEFAULT = { vitesse: true, altitude: true, fc: true, cadence: true };
 type GraphFold = keyof typeof GRAPH_FOLDS_DEFAULT;
 /** Un bloc de « graphiques » ou de « zones de pente » à une plage (`ZoomView`) : son zoom, ses lignes, le dégradé de pente de l'altitude. */
-interface GraphView {
-  z: ChartZoom;
-  rows: TrackChartRow[];
-  stops: ReturnType<typeof gradeGradientStops>;
-}
+type GraphView = StackView<TrackChartRow>;
 /** Graphe d'altitude de l'onglet « zones de pente », déplié tant qu'on ne le replie pas. */
 const ZONES_FOLDS_DEFAULT = { tableau: true, graphe: true };
 
@@ -698,8 +687,6 @@ function LandModule({ family }: { family: LandFamily }) {
     [profileRowsAt, gradeRange]
   );
   const gradientId = useId();
-  const overlayGradientId = `${gradientId}-superpose`;
-  const separateGradientId = `${gradientId}-separe`;
   const profileGradientId = `${gradientId}-profil`;
   const zonesGradientId = `${gradientId}-zones`;
 
@@ -803,10 +790,8 @@ function LandModule({ family }: { family: LandFamily }) {
     }
   };
   /** Lecture des graphes sur la distance (`HoverReadout`) au point survolé, s'il est dans la plage zoomée `view` (`ZoomView`). */
-  const graphReadout = (keys: readonly GraphFold[], view: XRange | null) => (hoveredIndex: number): Readout | null =>
-    trackDist[hoveredIndex] !== undefined && inChartView(view, trackDist[hoveredIndex])
-      ? { values: keys.map((key) => graphValue(key, hoveredIndex)), at: distanceLabel(trackDist[hoveredIndex]) }
-      : null;
+  const graphReadout = (keys: readonly GraphFold[], view: XRange | null) =>
+    stackReadout(trackDist, view, distanceAt, (i) => keys.map((key) => graphValue(key, i)));
   /** Lecture du graphe d'énergie : puissance ou cumul, puis vitesse et pente, dans la plage zoomée `view`. */
   const energyReadout = (view: XRange | null) => (hoveredIndex: number): Readout | null => energy && trackMinutes[hoveredIndex] !== undefined
     && inChartView(view, trackMinutes[hoveredIndex])
@@ -838,38 +823,31 @@ function LandModule({ family }: { family: LandFamily }) {
   const distanceSymbol = DISTANCE_UNIT_SYMBOL[distanceUnit];
   /** Distance de l'infobulle, au centième. */
   const distanceLabel = (v: unknown) => `${commaDecimal(toFixedNumber(Number(v), 2))} ${distanceSymbol}`;
+  /** Distance du point de trace `i`, dite dans la lecture des graphes. */
+  const distanceAt = (i: number) => distanceLabel(trackDist[i]);
   /** Abscisse des graphes : la distance, graduations rondes zoom compris. */
   const distX = distanceX(distanceSymbol);
   /** Courbe de vitesse (ou d'allure), dans l'unité choisie. */
   const speedSeries: TrackSeries<TrackChartRow> = { kind: 'line', key: 'speed', name: 'Vitesse', yAxisId: 'speed', color: SPEED_COLOR, width: 2, activeDotR: 5 };
 
-  /** Traits des repères sur les graphes, en abscisse de distance. */
-  const markLines = (yAxisId: 'speed' | 'altitude' | 'hr' | 'cadence') =>
+  /** Traits des repères sur les graphes, en abscisse de distance, sur l'axe vertical nommé. */
+  const markLines = (yAxisId?: string) =>
     markReferenceLines(marks.located, (m) => toDisplayDistance(m.distanceM, distanceUnit), shownMark, yAxisId);
-
-  /** Graphes de l'onglet « graphiques » que la session peut montrer, dans l'ordre de la pile. */
-  const graphCharts: { key: GraphFold; label: string; color: string }[] = [
-    { key: 'vitesse', label: 'Vitesse', color: SPEED_COLOR },
-    ...(stats?.hasElevation ? [{ key: 'altitude' as const, label: 'Altitude', color: ALTITUDE_COLOR }] : []),
-    ...(heart.present ? [{ key: 'fc' as const, label: 'FC', color: HEART_RATE_COLOR }] : []),
-    ...(cadencePresent ? [{ key: 'cadence' as const, label: 'Cadence', color: CADENCE_COLOR }] : []),
-  ];
-  /** Un seul graphe (ni altitude ni FC) : pas de repli, il reste montré. */
-  const graphFoldable = graphCharts.length > 1;
-  const graphOpen = (key: GraphFold) => !graphFoldable || graphFolds.open[key];
-  const shownGraphs = graphCharts.filter((c) => graphOpen(c.key));
-  const graphShown = (key: GraphFold) => shownGraphs.some((c) => c.key === key);
-  /** Place d'un graphe de la pile : une hauteur de base, et sa part de la hauteur tirée à la poignée. */
-  const chartBox = (heightPx: number): CSSProperties => ({ width: '100%', flex: `1 0 ${heightPx}px`, height: `${heightPx}px`, marginTop: '4px' });
 
   /** Plage d'un bloc de « graphiques » ou de « zones de pente » (`ZoomView`) : son zoom, ses lignes et le dégradé de pente. */
   const graphViewOf = (z: ChartZoom): GraphView => ({ z, rows: chartDataAt(z.view), stops: gradeStopsAt(z.view) });
 
-  /** Graphe d'altitude coloré par la pente : onglet « graphiques » et onglet « zones de pente ». */
-  const altitudeChart = (v: GraphView, gradientKey: string, showReset: boolean, panel: 'graphiques' | 'zones') => (
-    <TrackChart rows={v.rows} zoom={v.z} x={distX} yAxes={[altitudeAxis('left')]}
-      series={[{ kind: 'area', key: 'altitude', name: 'Altitude', yAxisId: 'altitude', color: ALTITUDE_COLOR, width: 2, activeDotR: 5, fillOpacity: 0.35, gradient: { id: gradientKey, stops: v.stops } }]}
-      syncId={page.storageId} showReset={showReset} onShowOnMap={() => zoomOnMap.show(panel)} style={chartBox(CHART_HEIGHT_PX)}>
+  /** Graphe d'altitude seul, aire colorée par la pente : onglets « graphiques » (`altitudeGraph`) et « zones de pente ». */
+  const altitudeAlone = {
+    axis: altitudeAxis('left'),
+    series: (v: GraphView, gradientId: string): TrackSeries<TrackChartRow> => (
+      { kind: 'area', key: 'altitude', name: 'Altitude', yAxisId: 'altitude', color: ALTITUDE_COLOR, width: 2, activeDotR: 5, fillOpacity: 0.35, gradient: { id: gradientId, stops: v.stops } }
+    ),
+  };
+  /** Graphe d'altitude de l'onglet « zones de pente », le même que celui de « graphiques ». */
+  const zonesAltitudeChart = (v: GraphView, gradientKey: string) => (
+    <TrackChart rows={v.rows} zoom={v.z} x={distX} yAxes={[altitudeAlone.axis]} series={[altitudeAlone.series(v, gradientKey)]}
+      syncId={page.storageId} showReset onShowOnMap={() => zoomOnMap.show('zones')} style={chartBox(CHART_HEIGHT_PX)}>
       {markLines('altitude')}
     </TrackChart>
   );
@@ -904,117 +882,83 @@ function LandModule({ family }: { family: LandFamily }) {
     </div>
   ) : null;
 
-  /** Bouton de repli d'un graphe de l'onglet « graphiques ». */
-  const graphFold = (c: { key: GraphFold; label: string; color: string }, style?: CSSProperties) => graphFoldable && (
-    <ChartFold key={`pli-${c.key}`} label={c.label} color={c.color} open={graphFolds.open[c.key]} onToggle={() => graphFolds.toggle(c.key)}
-      title={graphFolds.open[c.key] ? `Replier le graphe ${c.label === 'FC' ? 'de FC' : `de ${c.label.toLowerCase()}`}` : `Montrer le graphe ${c.label === 'FC' ? 'de FC' : `de ${c.label.toLowerCase()}`}`}
-      style={style} />
-  );
-
   /** « +carte » des graphes de « graphiques ». */
   const showGraphsOnMap = () => zoomOnMap.show('graphiques');
-  /** Un graphe de la pile, en mode séparé ; « Tout voir » sur le premier montré, « +carte » sur chacun. */
-  const separateChart = (v: GraphView, key: GraphFold, showReset: boolean, altitudeGradientId: string): ReactNode => {
-    switch (key) {
-      case 'vitesse':
-        return (
-          <TrackChart rows={v.rows} zoom={v.z} x={distX} yAxes={[speedAxis]} series={[speedSeries]}
-            syncId={page.storageId} showReset={showReset} onShowOnMap={showGraphsOnMap} style={chartBox(CHART_HEIGHT_PX)}>
-            {markLines('speed')}
-          </TrackChart>
-        );
-      case 'altitude':
-        return (
-          <>
-            {altitudeChart(v, altitudeGradientId, showReset, 'graphiques')}
-            {gradeLegend}
-          </>
-        );
-      case 'fc':
-        return (
-          <HeartRateChart data={v.rows} zoom={v.z} x={distX} zones={hrZones?.bounds ?? null} thresholds={hrZones ? { s1: hrZones.s1, s2: hrZones.s2 } : null}
-            zoneLines={hrZoneLines} syncId={page.storageId} showReset={showReset} onShowOnMap={showGraphsOnMap}
-            style={chartBox(CHART_HEIGHT_PX)}>
-            {markLines('hr')}
-          </HeartRateChart>
-        );
-      case 'cadence':
-        return (
-          <TrackChart rows={v.rows} zoom={v.z} x={distX}
-            yAxes={[{ id: 'cadence', color: CADENCE_COLOR, unit: 'pas/min', domain: ['dataMin - 5', 'dataMax + 5'], allowDecimals: false, width: 46, tickFormatter: (v) => `${Math.round(v)}` }]}
-            series={[{ kind: 'line', key: 'cadence', name: 'Cadence', yAxisId: 'cadence', color: CADENCE_COLOR, width: 2, activeDotR: 5 }]}
-            syncId={page.storageId} showReset={showReset} onShowOnMap={showGraphsOnMap} style={chartBox(CHART_HEIGHT_PX)}>
-            {markLines('cadence')}
-          </TrackChart>
-        );
-    }
-  };
 
-  /** Axe des repères du graphe superposé : celui de la première série montrée. */
-  const overlayMarkAxis: 'speed' | 'altitude' | 'hr' | 'cadence' = graphShown('vitesse') ? 'speed' : graphShown('altitude') ? 'altitude' : graphShown('fc') ? 'hr' : 'cadence';
-
-  /**
-   * Axes du graphe superposé : vitesse à gauche, altitude à droite (à gauche
-   * sans vitesse) ; FC et cadence sans axe à elles tant qu'elles ne sont pas
-   * seules (leur valeur se lit au-dessus du graphe).
+  /*
+   * Graphes de l'onglet « graphiques » (`TrackChartStack`) : chacun seul
+   * (Séparés) et dans le graphe superposé, où la vitesse garde l'axe de
+   * gauche, l'altitude prend la droite (la gauche sans vitesse), FC et cadence
+   * n'ont d'axe que seules (leur valeur se lit au-dessus du graphe) ; l'aire
+   * d'altitude passe dessous.
    */
-  const overlayAxes: TrackYAxis[] = [];
-  if (graphShown('vitesse')) overlayAxes.push(speedAxis);
-  if (graphShown('altitude')) overlayAxes.push(altitudeAxis(graphShown('vitesse') ? 'right' : 'left'));
-  if (graphShown('fc')) overlayAxes.push({ id: 'hr', color: HEART_RATE_COLOR, hide: shownGraphs.length > 1, domain: ['dataMin - 5', 'dataMax + 5'], width: 46 });
-  if (graphShown('cadence')) overlayAxes.push({ id: 'cadence', color: CADENCE_COLOR, hide: shownGraphs.length > 1, domain: ['dataMin - 5', 'dataMax + 5'], width: 46 });
-  /** Séries du graphe superposé, l'aire d'altitude dessous ; `idSuffix` distingue son dégradé. */
-  const overlaySeries = (v: GraphView, idSuffix: string): TrackSeries<TrackChartRow>[] => {
-    const series: TrackSeries<TrackChartRow>[] = [];
-    if (graphShown('altitude')) {
-      series.push({
-        kind: 'area', key: 'altitude', name: 'Altitude', yAxisId: 'altitude', color: ALTITUDE_COLOR, width: 1.5, activeDotR: 4, fillOpacity: 0.3,
-        gradient: { id: `${overlayGradientId}${idSuffix}`, stops: v.stops },
-      });
-    }
-    if (graphShown('vitesse')) series.push(speedSeries);
-    if (graphShown('fc')) series.push({ kind: 'line', key: 'hr', name: 'FC', yAxisId: 'hr', color: HEART_RATE_COLOR, width: 1.5, activeDotR: 4 });
-    if (graphShown('cadence')) series.push({ kind: 'line', key: 'cadence', name: 'Cadence', yAxisId: 'cadence', color: CADENCE_COLOR, width: 1.5, activeDotR: 4 });
-    return series;
+  const speedGraph: StackChart<TrackChartRow, GraphFold> = {
+    key: 'vitesse', label: 'Vitesse', color: SPEED_COLOR, value: (i) => graphValue('vitesse', i),
+    separate: { axis: speedAxis, series: () => speedSeries },
+    overlay: { axis: speedAxis, series: () => speedSeries },
   };
+  const altitudeGraph: StackChart<TrackChartRow, GraphFold> = {
+    key: 'altitude', label: 'Altitude', color: ALTITUDE_COLOR, value: (i) => graphValue('altitude', i),
+    separate: altitudeAlone,
+    overlay: {
+      axis: altitudeAxis('left'),
+      series: (v, gradientId) => ({
+        kind: 'area', key: 'altitude', name: 'Altitude', yAxisId: 'altitude', color: ALTITUDE_COLOR, width: 1.5, activeDotR: 4, fillOpacity: 0.3,
+        gradient: { id: gradientId, stops: v.stops },
+      }),
+    },
+    below: gradeLegend,
+  };
+  const heartRateGraph: StackChart<TrackChartRow, GraphFold> = {
+    key: 'fc', label: 'FC', color: HEART_RATE_COLOR, foldOf: 'de FC', value: (i) => graphValue('fc', i),
+    separate: {
+      render: (v, showReset) => (
+        <HeartRateChart data={v.rows} zoom={v.z} x={distX} zones={hrZones?.bounds ?? null} thresholds={hrZones ? { s1: hrZones.s1, s2: hrZones.s2 } : null}
+          zoneLines={hrZoneLines} syncId={page.storageId} showReset={showReset} onShowOnMap={showGraphsOnMap}
+          style={chartBox(CHART_HEIGHT_PX)}>
+          {markLines('hr')}
+        </HeartRateChart>
+      ),
+    },
+    overlay: {
+      axis: { id: 'hr', color: HEART_RATE_COLOR, domain: ['dataMin - 5', 'dataMax + 5'], width: 46 },
+      quiet: true,
+      series: () => ({ kind: 'line', key: 'hr', name: 'FC', yAxisId: 'hr', color: HEART_RATE_COLOR, width: 1.5, activeDotR: 4 }),
+    },
+  };
+  const cadenceGraph: StackChart<TrackChartRow, GraphFold> = {
+    key: 'cadence', label: 'Cadence', color: CADENCE_COLOR, value: (i) => graphValue('cadence', i),
+    separate: {
+      axis: { id: 'cadence', color: CADENCE_COLOR, unit: 'pas/min', domain: ['dataMin - 5', 'dataMax + 5'], allowDecimals: false, width: 46, tickFormatter: (v) => `${Math.round(v)}` },
+      series: () => ({ kind: 'line', key: 'cadence', name: 'Cadence', yAxisId: 'cadence', color: CADENCE_COLOR, width: 2, activeDotR: 5 }),
+    },
+    overlay: {
+      axis: { id: 'cadence', color: CADENCE_COLOR, domain: ['dataMin - 5', 'dataMax + 5'], width: 46 },
+      quiet: true,
+      series: () => ({ kind: 'line', key: 'cadence', name: 'Cadence', yAxisId: 'cadence', color: CADENCE_COLOR, width: 1.5, activeDotR: 4 }),
+    },
+  };
+  /** Graphes de l'onglet « graphiques » que la session peut montrer, dans l'ordre de la pile. */
+  const graphCharts: StackChart<TrackChartRow, GraphFold>[] = [
+    speedGraph,
+    ...(stats?.hasElevation ? [altitudeGraph] : []),
+    ...(heart.present ? [heartRateGraph] : []),
+    ...(cadencePresent ? [cadenceGraph] : []),
+  ];
+  /** Un seul graphe (ni altitude ni FC) : pas de repli, il reste montré. */
+  const graphFoldable = graphCharts.length > 1;
+  const shownGraphs = shownCharts(graphCharts, graphFolds.open);
+  const graphShown = (key: GraphFold) => shownGraphs.some((c) => c.key === key);
 
   /**
    * Pile des graphes de « graphiques », Séparés ou Superposés, replis
    * compris : dans le panneau, et sous la carte en plein écran (`idSuffix`
-   * y distingue leurs dégradés). Elle suit le zoom elle-même (`ZoomView`) :
-   * zoomer ne redessine qu'elle, pas le module (lot 127).
+   * y distingue leurs dégradés).
    */
   const graphStack = (idSuffix: string): ReactNode => (
-    <ZoomView zoom={zoom}>
-      {(z) => {
-        const v = graphViewOf(z);
-        return chartMode === 'overlay' ? (
-          <>
-            {/* Les mêmes replis : une série repliée n'est pas tracée. */}
-            <div className="an-chip-row">
-              {graphCharts.map((c) => graphFold(c))}
-            </div>
-            <HoverReadout line read={graphReadout(shownGraphs.map((c) => c.key), z.view)} />
-            {shownGraphs.length > 0 && (
-              <TrackChart rows={v.rows} zoom={z} x={distX} yAxes={overlayAxes} series={overlaySeries(v, idSuffix)}
-                syncId={page.storageId} onShowOnMap={showGraphsOnMap} style={chartBox(OVERLAY_CHART_HEIGHT_PX)}>
-                {markLines(overlayMarkAxis)}
-              </TrackChart>
-            )}
-            {graphShown('altitude') && gradeLegend}
-          </>
-        ) : graphCharts.map((c, k) => (
-          <Fragment key={c.key}>
-            {/* Nom du graphe (son repli) et sa lecture à droite. */}
-            <div className="chart-head" style={{ marginTop: k > 0 ? '8px' : 0 }}>
-              {graphFold(c)}
-              {graphOpen(c.key) && <HoverReadout read={graphReadout([c.key], z.view)} label={graphFoldable ? undefined : c.label} color={c.color} />}
-            </div>
-            {graphOpen(c.key) && separateChart(v, c.key, shownGraphs[0]?.key === c.key, `${separateGradientId}${idSuffix}`)}
-          </Fragment>
-        ));
-      }}
-    </ZoomView>
+    <TrackChartStack charts={graphCharts} folds={graphFolds} mode={chartMode} zoom={zoom} rowsAt={chartDataAt} stopsAt={gradeStopsAt}
+      x={distX} axis={trackDist} atLabel={distanceAt} syncId={page.storageId} onShowOnMap={showGraphsOnMap} marks={markLines}
+      gradientId={gradientId} idSuffix={idSuffix} />
   );
 
   /** Graphe de l'onglet énergie, avec sa lecture au-dessus : dans le panneau, et sous la carte en plein écran ; il suit son zoom lui-même. */
@@ -1040,7 +984,7 @@ function LandModule({ family }: { family: LandFamily }) {
   /** Graphe d'altitude de l'onglet « zones de pente », et sa légende, dans la plage `v` (`ZoomView`). */
   const zonesAltitude = (v: GraphView, idSuffix: string) => (
     <>
-      {altitudeChart(v, `${zonesGradientId}${idSuffix}`, true, 'zones')}
+      {zonesAltitudeChart(v, `${zonesGradientId}${idSuffix}`)}
       {gradeLegend}
     </>
   );
@@ -1199,8 +1143,7 @@ function LandModule({ family }: { family: LandFamily }) {
                 <div className="an-panel-head">
                   <PanelTitle label="Graphiques" open={open.graphiques} onToggle={toggleOf('graphiques')} helpKey="analyse:graphiques" />
                   <span className="ui-grow" />
-                  <SegmentedControl<ChartMode> label="Disposition des graphes" accent={page.accent} value={chartMode} onChange={setChartMode}
-                    items={[{ key: 'separate', label: 'Séparés' }, { key: 'overlay', label: 'Superposés' }]} />
+                  <ChartModeSwitch accent={page.accent} value={chartMode} onChange={setChartMode} />
                 </div>
                 <HelpText helpKey="analyse:graphiques" note>
                   Vitesse lissée sur 10 s{inverse ? ', axe inversé : plus haut, plus vite' : ''}. Le survol d'un graphe déplace le repère sur l'autre graphe et sur la carte.

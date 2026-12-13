@@ -1,0 +1,106 @@
+/* Carte en plein écran (`MapExpandedOverlay`), sortie d'`analysisMobile.css` : rien sur ordinateur, où elle ne s'ouvre pas. */
+.an-map-overlay {
+  display: none;
+}
+
+/* Même seuil que le téléphone d'`analysisMobile.css`. */
+@media (max-width: 767.98px), (max-height: 499.98px) and (pointer: coarse) {
+  /* Sous les bandeaux d'un enregistrement en cours (`--shell-top`), qui cacheraient le × et le zoom. */
+  .an-map-overlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    top: var(--shell-top);
+    z-index: var(--z-map-overlay);
+    background: var(--surface);
+  }
+
+  /* Programme Windows étroit : la barre du haut reste (lot 273, `AppShell.css`) ; la vue agrandie s'arrête dessous. */
+  :root[data-shell='ordinateur'] .an-map-overlay {
+    top: calc(var(--topbar-h) + var(--shell-top));
+  }
+
+  /* Couche d'outils de la vue agrandie : une colonne sous le haut de l'écran, entre le zoom (56 px) et le × (60 px).
+     Le bandeau du réglage et la barre du brouillon s'y empilent, quelle que soit la hauteur du bandeau ;
+     la boussole et la polaire, absolues, se placent toujours sur toute la couche (`.an-wind` s'efface du flux,
+     `analysisMobile.css`). */
+  .an-map-overlay .an-map-tools {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2);
+    padding: var(--space-3) 60px 0 56px;
+    box-sizing: border-box;
+  }
+
+  .an-map-overlay__close {
+    position: absolute;
+    top: var(--space-4);
+    right: var(--space-4);
+    z-index: calc(var(--z-map-overlay) + 1);
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font-size: var(--text-xl);
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .an-map-overlay__map {
+    width: 100%;
+    height: 100%;
+  }
+
+  /* Plein écran carte + graphes (« +carte », 23/10) : la carte en haut, les graphes de l'onglet dessous, qui défilent. */
+  .an-map-overlay--charts {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .an-map-overlay--charts .an-map-overlay__map {
+    flex: 0 0 55%;
+    height: auto;
+  }
+
+  .an-map-overlay__charts {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    /* La barre d'onglets du bas passe au-dessus (`AppShell.css`) : le dernier graphe défile jusqu'au-dessus d'elle. */
+    padding: var(--space-2) var(--space-4) calc(var(--space-4) + var(--tabbar-h) + var(--inset-bottom));
+    border-top: 1px solid var(--line-strong);
+  }
+}
+
+/* Téléphone tourné (même seuil qu'`analysisMobile.css`) : le plein écran laisse le rail de navigation à gauche ;
+   avec des graphes, ils passent à droite de la carte. */
+@media (orientation: landscape) and (max-height: 499.98px) and (pointer: coarse) {
+  .an-map-overlay {
+    left: var(--shell-left);
+  }
+
+  .an-map-overlay--charts {
+    flex-direction: row;
+  }
+
+  .an-map-overlay--charts .an-map-overlay__map {
+    flex: 0 0 55%;
+    height: 100%;
+  }
+
+  .an-map-overlay--charts .an-map-overlay__close {
+    right: auto;
+    left: calc(55% - 36px - var(--space-3));
+  }
+
+  .an-map-overlay__charts {
+    padding-bottom: calc(var(--space-4) + var(--inset-bottom));
+    border-top: none;
+    border-left: 1px solid var(--line-strong);
+  }
+}
