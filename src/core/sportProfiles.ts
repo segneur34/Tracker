@@ -5,7 +5,7 @@ import type { PumpDetection } from './pumping';
 import type { CadenceDetection } from './domainTypes';
 import type { SpeedRangeMs } from './speedGradient';
 import type { SportType, TopTarget } from './types';
-import { DEFAULT_MAX_DETOUR_RATIO } from './kinematics';
+import { DEFAULT_MAX_DETOUR_RATIO, type FalseStartOptions } from './kinematics';
 import { fromDisplaySpeed, J_PER_KCAL, kmhToMs, knotsToMs, METERS_PER_DISTANCE_UNIT, type SpeedUnit } from './units';
 
 /**
@@ -744,6 +744,12 @@ export interface SportProfile {
    * c'est une aberration GPS, quelle que soit l'accélération qui y mène.
    */
   maxPlausibleSpeedMs: number;
+  /**
+   * Faux départ du GPS, écarté des vitesses au tout début de l'enregistrement
+   * (`findFalseStart`, lot 298) : durées, écart à la référence et rapport corde
+   * sur distance annoncée. Les mêmes pour tous les calculs.
+   */
+  falseStart: FalseStartOptions;
   /** Vitesse minimale, dans `thresholdUnit`, pour qu'un point alimente le diagramme polaire. */
   defaultPolarMinSpeed: number;
   /**
@@ -889,6 +895,10 @@ const COMMON_DEFAULTS = {
   maxGapS: MAX_GAP_S,
   maxSpeedWindowS: 2,
   maxDetourRatio: DEFAULT_MAX_DETOUR_RATIO,
+  // Faux départ cherché dans les 15 premières secondes (celui de la montre du 07/12 en durait 15), contre la médiane
+  // des 20 s qui suivent ; très loin : plus de 2 fois la référence et plus de 1 m/s au-dessus ; écarté seulement si
+  // les positions ont avancé de moins de la moitié de ce que la vitesse annonce (0,2 et 0,4 sur les traces du 07/12).
+  falseStart: { windowS: 15, referenceS: 20, minExcessMs: 1, minRatio: 2, maxChordRatio: 0.5 },
   withoutActiveThreshold: null,
   speedRangeFollowsPace: false,
   elevation: ELEVATION_PRESETS.route,

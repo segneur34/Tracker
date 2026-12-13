@@ -257,7 +257,7 @@ export const sessionFilterThresholds = (
 };
 
 /** Ce que les filtres de la cinématique lisent du profil d'un calcul. */
-export type KinematicsProfile = Pick<SportProfile, 'id' | 'medianWindowSeconds' | 'maxDetourRatio' | 'maxPlausibleSpeedMs' | 'maxGapS'>;
+export type KinematicsProfile = Pick<SportProfile, 'id' | 'medianWindowSeconds' | 'maxDetourRatio' | 'maxPlausibleSpeedMs' | 'maxGapS' | 'falseStart'>;
 
 /**
  * Filtres accordés à l'allure de la session : en voile seulement, bateau
@@ -287,5 +287,6 @@ export const kinematicsOptionsOf = (
     maxAcceleration: filters.maxAcceleration,
     maxSpeedMs: filters.maxSpeedMs,
     maxGapS: profile.maxGapS,
+    falseStart: profile.falseStart,
   };
 };

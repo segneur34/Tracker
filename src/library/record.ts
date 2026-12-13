@@ -176,8 +176,13 @@ export const RECORD_VERSION = 1;
  * et meilleurs efforts équivalent plat (`bests.d5kmFlatS`… `t20minFlatM`) ;
  * au fractionné à pied (Q79), les 6, 12 et 20 min seules et les cases des
  * seules répétitions du compteur ; rien pour un test guidé.
+ * 28 (13 décembre 2026, lot 298) : faux départ du GPS écarté, dans tous les
+ * calculs (`findFalseStart`) : une vitesse annoncée au tout début, très loin
+ * au-dessus de celle qui suit et que les positions ne confirment pas, prend
+ * celle qui suit ; distance, temps en mouvement et vitesse max des sessions
+ * qui en portaient un baissent.
  */
-export const SUMMARY_CALC_VERSION = 27;
+export const SUMMARY_CALC_VERSION = 28;
 
 export type SessionSource = 'enregistrement' | 'import';
 

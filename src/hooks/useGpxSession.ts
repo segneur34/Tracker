@@ -154,12 +154,27 @@ export const useGpxSession = (kinematicsOptions: GpxSessionOptions = {}) => {
   const maxDetourRatio = profile?.maxDetourRatio;
   const maxPlausibleSpeedMs = profile?.maxPlausibleSpeedMs;
   const maxGapS = profile?.maxGapS;
+  // Faux départ du GPS (lot 298) : un objet constant du profil, comparé champ à champ comme les autres filtres.
+  const falseStartWindowS = profile?.falseStart.windowS;
+  const falseStartReferenceS = profile?.falseStart.referenceS;
+  const falseStartMinExcessMs = profile?.falseStart.minExcessMs;
+  const falseStartMinRatio = profile?.falseStart.minRatio;
+  const falseStartMaxChordRatio = profile?.falseStart.maxChordRatio;
   const filters = useMemo(
     () => (profileId === undefined || medianWindowSeconds === undefined || maxDetourRatio === undefined
-      || maxPlausibleSpeedMs === undefined || maxGapS === undefined
+      || maxPlausibleSpeedMs === undefined || maxGapS === undefined || falseStartWindowS === undefined
+      || falseStartReferenceS === undefined || falseStartMinExcessMs === undefined || falseStartMinRatio === undefined
+      || falseStartMaxChordRatio === undefined
       ? undefined
-      : kinematicsProfileOf({ id: profileId, medianWindowSeconds, maxDetourRatio, maxPlausibleSpeedMs, maxGapS })),
-    [profileId, medianWindowSeconds, maxDetourRatio, maxPlausibleSpeedMs, maxGapS]
+      : kinematicsProfileOf({
+        id: profileId, medianWindowSeconds, maxDetourRatio, maxPlausibleSpeedMs, maxGapS,
+        falseStart: {
+          windowS: falseStartWindowS, referenceS: falseStartReferenceS, minExcessMs: falseStartMinExcessMs,
+          minRatio: falseStartMinRatio, maxChordRatio: falseStartMaxChordRatio,
+        },
+      })),
+    [profileId, medianWindowSeconds, maxDetourRatio, maxPlausibleSpeedMs, maxGapS,
+      falseStartWindowS, falseStartReferenceS, falseStartMinExcessMs, falseStartMinRatio, falseStartMaxChordRatio]
   );
 
   /** Clé de la session dans la mémoire du calcul : la trace lue y est gardée pour l'analyse qui suit (`useTrackAnalysis`). */

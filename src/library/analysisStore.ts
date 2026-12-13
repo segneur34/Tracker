@@ -115,7 +115,13 @@ interface Memory {
 const prepareSignature = ({ fileName, profile, referenceSpeedOverrideMs }: PrepareTrackOptions): string =>
   stableText([
     fileName ?? null,
-    profile ? [profile.id, profile.medianWindowSeconds, profile.maxDetourRatio, profile.maxPlausibleSpeedMs, profile.maxGapS] : null,
+    profile
+      ? [
+        profile.id, profile.medianWindowSeconds, profile.maxDetourRatio, profile.maxPlausibleSpeedMs, profile.maxGapS,
+        [profile.falseStart.windowS, profile.falseStart.referenceS, profile.falseStart.minExcessMs,
+          profile.falseStart.minRatio, profile.falseStart.maxChordRatio],
+      ]
+      : null,
     referenceSpeedOverrideMs ?? null,
   ]);
 

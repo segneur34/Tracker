@@ -272,6 +272,7 @@ describe('options de la cinématique tirées du profil (lot 72)', () => {
       maxDetourRatio: wing.maxDetourRatio,
       ...sessionFilterThresholds(4, wing.maxPlausibleSpeedMs),
       maxGapS: wing.maxGapS,
+      falseStart: wing.falseStart,
     });
   });
 
@@ -284,6 +285,7 @@ describe('options de la cinématique tirées du profil (lot 72)', () => {
       maxAcceleration: undefined,
       maxSpeedMs: run.maxPlausibleSpeedMs,
       maxGapS: run.maxGapS,
+      falseStart: run.falseStart,
     });
     expect(kinematicsOptionsOf(run, { scaleToSession: false, referenceMs: 9 })).toEqual(options);
   });

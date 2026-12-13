@@ -62,6 +62,7 @@ export const kinematicsProfileOf = (profile: KinematicsProfile): KinematicsProfi
   maxDetourRatio: profile.maxDetourRatio,
   maxPlausibleSpeedMs: profile.maxPlausibleSpeedMs,
   maxGapS: profile.maxGapS,
+  falseStart: { ...profile.falseStart },
 });
 
 /**

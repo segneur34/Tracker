@@ -394,6 +394,7 @@ export const computeLiveStats = (
     maxSpeedMs: profile.maxPlausibleSpeedMs,
     maxGapS: profile.maxGapS,
   };
+  const firstSegmentOptions = { ...kinematicsOptions, falseStart: profile.falseStart };
 
   // Un segment déjà vu tel quel garde tout ; prolongé, il reprend sa cinématique ; autre, il repart de zéro.
   const entries: SegmentEntry[] = segments.map((segment, k) => {
@@ -408,7 +409,8 @@ export const computeLiveStats = (
       }
       for (let i = entry.raw.length; i < segment.length; i++) entry.raw.push(toRawPoint(segment[i]));
       entry.fixes = segment;
-      entry.run = resumeKinematics(entry.raw, kinematicsOptions, entry.run);
+      // Faux départ du GPS (lot 298) cherché au début de l'enregistrement seulement, comme l'analyse de la session.
+      entry.run = resumeKinematics(entry.raw, k === 0 ? firstSegmentOptions : kinematicsOptions, entry.run);
       entry.track = entry.run && entry.run.track.length >= 2 ? entry.run.track : [];
       entry.parts = null;
     }

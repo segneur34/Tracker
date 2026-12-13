@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { computeKinematics, detectDeviceSpeedUnit, detectTrackDeviceSpeedUnit, detourSpikes, pointTimeMs, resumeKinematics, spreadEqualTimes, type KinematicsRun } from './kinematics';
+import {
+  computeKinematics, detectDeviceSpeedUnit, detectTrackDeviceSpeedUnit, detourSpikes, findFalseStart, pointTimeMs, resumeKinematics,
+  spreadEqualTimes, type KinematicsOptions, type KinematicsRun,
+} from './kinematics';
 import { sameData } from '../test/sameData';
-import { segmentDistanceM } from './sessionStats';
+import { buildCumulativeTrack, segmentDistanceM } from './sessionStats';
+import { SPORT_PROFILES } from './sportProfiles';
 import type { RawTrackPoint } from './types';
 import { haversineDistance, initialBearing } from './geo';
 import { M_PER_DEG_LAT, mPerDegLon } from '../test/geo.fixture';
@@ -272,7 +276,7 @@ describe('resumeKinematics', () => {
    * Reprend `points` point par point et compare chaque trace rendue au calcul entier, une fois sur des tableaux
    * neufs, une fois sur un même tableau allongé sur place (comme le direct).
    */
-  const resumesLikeWhole = (points: RawTrackPoint[], opts: typeof options) => {
+  const resumesLikeWhole = (points: RawTrackPoint[], opts: KinematicsOptions) => {
     let run: KinematicsRun | null = null;
     let grown: KinematicsRun | null = null;
     const growing: RawTrackPoint[] = [points[0]];
@@ -329,6 +333,12 @@ describe('resumeKinematics', () => {
       }
       resumesLikeWhole(points, options);
     });
+
+    it(`faux départ du GPS écarté, montre puis téléphone, à ${hz} Hz (lot 298)`, () => {
+      const falseStart = SPORT_PROFILES.surf.falseStart;
+      resumesLikeWhole(sampled(90, hz, watchFalseStart), { ...options, falseStart });
+      resumesLikeWhole(sampled(90, hz, zigzagFalseStart), { ...options, falseStart });
+    });
   }
 
   it('refait tout si les points, les réglages ou la vitesse appareil changent', () => {
@@ -340,6 +350,8 @@ describe('resumeKinematics', () => {
     const withDoppler = [...points.slice(0, 110), { ...points[110], speedMs: 4 }];
     expect(resumeKinematics(withDoppler, options, run)!.track).toEqual(computeKinematics(withDoppler, options));
     expect(resumeKinematics([points[0]], options, run)).toBeNull();
+    const withFalseStart = { ...options, falseStart: SPORT_PROFILES.surf.falseStart };
+    expect(resumeKinematics(points, withFalseStart, run)!.track).toEqual(computeKinematics(points, withFalseStart));
   });
 });
 
@@ -552,5 +564,149 @@ describe('computeKinematics, cap du point qui suit un trou de la trace (lot 149,
     const last = track.length - 1;
     expect(track[last].gapDistanceM).toBeDefined();
     expect(track[last].bearing).toBeCloseTo(0, 0);
+  });
+});
+
+/** Position (mètres à l'est et au nord du départ) et vitesse de l'appareil d'un instant, en secondes depuis le départ. */
+type Sample = { eastM: number; northM?: number; speedMs?: number };
+
+/** Trace de `seconds` s à `hz`, chaque point tiré de `at` à son instant : la même trace à toute cadence. */
+const sampled = (seconds: number, hz: number, at: (t: number) => Sample): RawTrackPoint[] => {
+  const raw: RawTrackPoint[] = [];
+  for (let k = 0; k <= seconds * hz; k++) {
+    const t = k / hz;
+    const { eastM, northM = 0, speedMs } = at(t);
+    raw.push({ ...pointAt(eastM, t, northM), ...(speedMs !== undefined ? { speedMs } : {}) });
+  }
+  return raw;
+};
+
+/**
+ * Montre qui s'amorce mal (sortie de paddle foil du 07/12, 14 h 23) : 5,9 m/s annoncés au premier point, puis
+ * 5,3, 4,6, 4,3 et l'arrêt, alors que la position ne bouge que de 4 m ; immobile jusqu'à 60 s, puis rame à 1,3 m/s.
+ */
+const watchFalseStart = (t: number): Sample =>
+  t < 4 ? { eastM: 7 - t, speedMs: 5.9 - 0.4 * t } : t < 60 ? { eastM: 3, speedMs: 0 } : { eastM: 3 + 1.3 * (t - 60), speedMs: 1.3 };
+
+/**
+ * Faux départ long (même jour, 15 h 31) : 15 s de 3,6 à 2,4 m/s annoncés pendant que la position revient de 13 m
+ * en louvoyant ; immobile jusqu'à 60 s, puis rame à 1,2 m/s.
+ */
+const longFalseStart = (t: number): Sample =>
+  t < 15
+    ? { eastM: 13 * (1 - t / 15), northM: 3 * Math.sin(t), speedMs: 3.6 - 0.08 * t }
+    : t < 60 ? { eastM: 0, speedMs: 0 } : { eastM: 1.2 * (t - 60), speedMs: 1.2 };
+
+/** Téléphone sans vitesse de l'appareil : la position oscille en se calant pendant 6 s, puis immobile, puis rame à 1,2 m/s. */
+const zigzagFalseStart = (t: number): Sample =>
+  t < 6 ? { eastM: 10 * Math.cos((Math.PI * t) / 2) * (1 - t / 6) } : t < 60 ? { eastM: 0 } : { eastM: 1.2 * (t - 60) };
+
+describe('faux départ du GPS (lot 298)', () => {
+  const falseStart = SPORT_PROFILES.surf.falseStart;
+  const options: KinematicsOptions = { medianWindowSeconds: 3, maxDetourRatio: 3, maxSpeedMs: 20, maxGapS: 10, falseStart };
+  const without: KinematicsOptions = { ...options, falseStart: undefined };
+  const maxSmoothed = (track: { smoothedSpeedMs: number }[]): number => Math.max(...track.map((p) => p.smoothedSpeedMs));
+  const distanceM = (track: Parameters<typeof buildCumulativeTrack>[0]): number => buildCumulativeTrack(track).cumDist.at(-1)!;
+  const startOfS = <P extends { timeMs: number }>(track: P[], s: number): P[] => track.filter((p) => p.timeMs - track[0].timeMs < s * 1000);
+
+  it('les mêmes réglages pour tous les calculs', () => {
+    for (const profile of Object.values(SPORT_PROFILES)) expect(profile.falseStart).toEqual(falseStart);
+  });
+
+  for (const hz of [1, 5]) {
+    it(`écarte le pic d'une montre qui s'amorce mal : vitesse, max et distance, à ${hz} Hz`, () => {
+      const raw = sampled(120, hz, watchFalseStart);
+      const before = computeKinematics(raw, without);
+      const after = computeKinematics(raw, options);
+      expect(maxSmoothed(before)).toBeGreaterThan(5);
+      for (const p of startOfS(after, 4)) expect(p.speedMs).toBe(0);
+      expect(maxSmoothed(after)).toBeCloseTo(1.3, 6);
+      // Seule la rame compte : 60 s à 1,3 m/s, au pas près.
+      expect(Math.abs(distanceM(after) - 78)).toBeLessThanOrEqual(1.3 / hz + 1e-6);
+      expect(distanceM(before) - distanceM(after)).toBeGreaterThan(15);
+      // Rien ne change passé le faux départ.
+      for (let i = 0; i < after.length; i++) if (after[i].timeMs - after[0].timeMs >= 10_000) expect(after[i].speedMs).toBe(before[i].speedMs);
+    });
+
+    it(`écarte un faux départ de 15 s, positions qui reviennent en louvoyant, à ${hz} Hz`, () => {
+      const raw = sampled(120, hz, longFalseStart);
+      const after = computeKinematics(raw, options);
+      expect(maxSmoothed(computeKinematics(raw, without))).toBeGreaterThan(3);
+      for (const p of startOfS(after, 15)) expect(p.speedMs).toBe(0);
+      expect(maxSmoothed(after)).toBeCloseTo(1.2, 6);
+    });
+
+    it(`écarte le calage d'un téléphone sans vitesse de l'appareil, à ${hz} Hz`, () => {
+      const raw = sampled(120, hz, zigzagFalseStart);
+      expect(maxSmoothed(computeKinematics(raw, without))).toBeGreaterThan(3);
+      expect(maxSmoothed(computeKinematics(raw, options))).toBeCloseTo(1.2, 2);
+    });
+  }
+
+  it('donne les mêmes vitesses et la même distance à 1 Hz et à 5 Hz', () => {
+    for (const at of [watchFalseStart, longFalseStart]) {
+      const at1Hz = computeKinematics(sampled(120, 1, at), options);
+      const at5Hz = computeKinematics(sampled(120, 5, at), options);
+      // Aux mêmes instants, les mêmes vitesses retenues.
+      for (let s = 0; s <= 120; s++) expect(at5Hz[5 * s].speedMs).toBeCloseTo(at1Hz[s].speedMs, 9);
+      expect(maxSmoothed(at5Hz)).toBeCloseTo(maxSmoothed(at1Hz), 9);
+      expect(Math.abs(distanceM(at5Hz) - distanceM(at1Hz))).toBeLessThan(1.3);
+    }
+  });
+
+  /** Vrais départs rapides : ni la vitesse, ni le max, ni la distance ne bougent. */
+  const realStarts: [string, (t: number) => Sample][] = [
+    ['course partie en sprint, montre', (t) => ({ eastM: 7 * t, speedMs: 7 })],
+    ['course partie en sprint, téléphone', (t) => ({ eastM: 7 * t })],
+    ['vélo lancé, arrêt à 10 s', (t) => (t < 10 ? { eastM: 10 * t, speedMs: 10 } : { eastM: 100, speedMs: 0 })],
+    ['vélo lancé, arrêt à 10 s, téléphone', (t) => (t < 10 ? { eastM: 10 * t } : { eastM: 100 })],
+    ['wing au planing dès le départ, en courbe', (t) => ({ eastM: 300 * Math.sin((9 * t) / 300), northM: 300 * (1 - Math.cos((9 * t) / 300)), speedMs: 9 })],
+    ['départ arrêté, sans pic', (t) => (t < 20 ? { eastM: 0, speedMs: 0 } : { eastM: 3 * (t - 20), speedMs: 3 })],
+  ];
+  for (const hz of [1, 5]) {
+    for (const [label, at] of realStarts) {
+      it(`garde un vrai départ : ${label}, à ${hz} Hz`, () => {
+        const raw = sampled(90, hz, at);
+        expect(computeKinematics(raw, options)).toEqual(computeKinematics(raw, without));
+      });
+    }
+  }
+
+  it('ne décide rien sur une trace plus courte que les deux fenêtres, sans planter', () => {
+    for (const seconds of [0.2, 1, 10, 19, 34]) {
+      const raw = sampled(seconds, 5, watchFalseStart);
+      expect(computeKinematics(raw, options)).toEqual(computeKinematics(raw, without));
+    }
+    expect(findFalseStart([], [], [], falseStart)).toEqual({ falseStart: null, decidedBy: -1 });
+  });
+
+  it('ne cherche rien à travers une pause du début', () => {
+    const raw = sampled(120, 1, watchFalseStart);
+    raw[8] = { ...raw[8], segmentStart: true };
+    expect(computeKinematics(raw, options)).toEqual(computeKinematics(raw, without));
+  });
+
+  for (const hz of [1, 5]) {
+    it(`ne cherche rien quand une pause commencée avant 35 s reprend au-delà, comme le direct, à ${hz} Hz`, () => {
+      // Pause de 25 à 60 s : la reprise est le premier point au-delà des deux fenêtres (`decidedBy`).
+      const raw = sampled(120, hz, watchFalseStart).filter((p) => {
+        const s = (pointTimeMs(p.time) - T0_MS) / 1000;
+        return s <= 25 || s >= 60;
+      });
+      const resume = raw.findIndex((p) => pointTimeMs(p.time) - T0_MS >= 60_000);
+      raw[resume] = { ...raw[resume], segmentStart: true };
+      const times = raw.map((p) => pointTimeMs(p.time));
+      const decision = findFalseStart(raw, times, raw.map((p) => p.speedMs ?? 0), falseStart);
+      expect(decision).toEqual({ falseStart: null, decidedBy: resume });
+      expect(computeKinematics(raw, options)).toEqual(computeKinematics(raw, without));
+      // Le premier segment seul, tel que le direct le calcule, ne décide rien non plus.
+      expect(findFalseStart(raw.slice(0, resume), times.slice(0, resume), raw.slice(0, resume).map((p) => p.speedMs ?? 0), falseStart).falseStart).toBeNull();
+    });
+  }
+
+  it('cadence lâche : un point toutes les 30 s ne prend pas un vrai mouvement pour un faux départ', () => {
+    // Un seul point dans chaque fenêtre (règle 10) : le premier annonce 5 m/s, et la position avance d'autant.
+    const raw = sampled(300, 1 / 30, (t) => ({ eastM: 5 * Math.min(t, 30), speedMs: t < 30 ? 5 : 0 }));
+    expect(computeKinematics(raw, options)).toEqual(computeKinematics(raw, without));
   });
 });

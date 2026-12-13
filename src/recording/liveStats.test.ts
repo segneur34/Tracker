@@ -654,6 +654,59 @@ describe("computeLiveStats : moyenne active, comme l'analyse (voile, surf)", () 
   });
 });
 
+describe('computeLiveStats : faux départ du GPS, comme l\'analyse (lot 298)', () => {
+  const surf = SPORT_PROFILES.surf;
+  const LON_M = 111_320 * Math.cos((43.4 * Math.PI) / 180);
+  /**
+   * Montre qui s'amorce mal : 5,9 m/s annoncés au départ pendant que la position ne bouge que de 4 m, immobile
+   * jusqu'à 60 s, puis rame vers l'est à 1,3 m/s ; positions de `fromS` à `toS` inclus, à 1 Hz.
+   */
+  const at = (t: number) => (t < 4 ? { eastM: 7 - t, speedMs: 5.9 - 0.4 * t } : t < 60 ? { eastM: 3, speedMs: 0 } : { eastM: 3 + 1.3 * (t - 60), speedMs: 1.3 });
+  const fixes = (fromS: number, toS: number): LocationFix[] => {
+    const out: LocationFix[] = [];
+    for (let t = fromS; t <= toS; t++) out.push({ timeMs: T0 + t * 1000, lat: 43.4, lon: 3.6 + at(t).eastM / LON_M, speedMs: at(t).speedMs });
+    return out;
+  };
+  /** La chaîne de l'analyse : les segments relus d'un seul tenant, chaque reprise marquée. */
+  const analysisTrackOf = (segments: LocationFix[][]) => {
+    const raw = segments.flatMap((segment, k) => segment.map((f, i) => {
+      const time = new Date(f.timeMs);
+      return { lat: f.lat, lon: f.lon, time, rawTimeMs: time.getTime(), speedMs: f.speedMs, ...(k > 0 && i === 0 ? { segmentStart: true as const } : {}) };
+    }));
+    return computeKinematics(raw, kinematicsOptionsOf(surf, { scaleToSession: scalesFiltersToSession(surf), referenceMs: referenceSpeedMs(raw) }));
+  };
+  /** Vitesses du premier segment, au direct (point par point, mémoire comprise) et dans l'analyse de la trace entière. */
+  const firstSegmentSpeeds = (segments: LocationFix[][]) => {
+    const memory = createLiveStatsMemory();
+    // Le direct voit les positions arriver une à une : le faux départ se décide en cours de route.
+    for (let n = 1; n <= segments[0].length; n++) computeLiveStats([segments[0].slice(0, n)], surf, LIVE_STATS_DEFAULTS, memory);
+    const stats = computeLiveStats(segments, surf, LIVE_STATS_DEFAULTS, memory);
+    const analysis = analysisTrackOf(segments);
+    return {
+      live: memory.entries[0].track.map((p) => p.speedMs),
+      analysis: analysis.slice(0, segments[0].length).map((p) => p.speedMs),
+      liveDistanceM: stats.distanceM,
+      analysisDistanceM: buildCumulativeTrack(analysis).cumDist.at(-1)!,
+    };
+  };
+
+  const cases: [string, LocationFix[][], boolean][] = [
+    ['sans pause', [fixes(0, 300)], true],
+    // La reprise est le premier point au-delà des 35 s de la décision : le direct ne la voit pas dans le premier segment.
+    ['pause de 25 à 60 s, qui recouvre la fin de la fenêtre', [fixes(0, 25), fixes(60, 300)], false],
+    ['pause de 10 à 20 s, dans la fenêtre', [fixes(0, 10), fixes(20, 300)], false],
+    ['pause de 50 à 80 s, après la fenêtre', [fixes(0, 50), fixes(80, 300)], true],
+  ];
+  for (const [label, segments, removed] of cases) {
+    it(`même décision au direct et dans l'analyse : ${label}`, () => {
+      const { live, analysis, liveDistanceM, analysisDistanceM } = firstSegmentSpeeds(segments);
+      expect(live).toEqual(analysis);
+      expect(live[0]).toBe(removed ? 0 : 5.9);
+      expect(Math.abs(liveDistanceM - analysisDistanceM)).toBeLessThan(0.5);
+    });
+  }
+});
+
 describe('heartOnlyLiveStats (muscu, lot I du 25/10)', () => {
   it('FC moyenne pondérée par le temps et temps hors pauses, à 1 Hz comme à 5 Hz ; ni distance ni vitesse', () => {
     const T = Date.UTC(2026, 9, 28, 18, 0, 0);

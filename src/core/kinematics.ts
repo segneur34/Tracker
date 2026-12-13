@@ -194,6 +194,105 @@ const detourSpikesFrom = (
   return spikes;
 };
 
+/**
+ * Réglages du faux départ du GPS (`findFalseStart`, lot 298), tirés du profil
+ * du calcul (`SportProfile.falseStart`).
+ */
+export interface FalseStartOptions {
+  /** Début de l'enregistrement où un faux départ est cherché, en secondes depuis le premier point. */
+  windowS: number;
+  /** Durée qui suit ce début, où se lit la vitesse de référence (médiane des points), en secondes. */
+  referenceS: number;
+  /** Écart minimal à la référence pour qu'une vitesse du début soit « très loin », en m/s. */
+  minExcessMs: number;
+  /** Rapport minimal à la référence pour qu'une vitesse du début soit « très loin », sans dimension. */
+  minRatio: number;
+  /**
+   * Déplacement réel (corde du premier point au point qui suit le faux départ)
+   * rapporté à la distance que ses vitesses annoncent, sans dimension : au-dessus,
+   * les positions confirment le mouvement, le départ est vrai et rien n'est écarté.
+   */
+  maxChordRatio: number;
+}
+
+/** Faux départ trouvé : les points `0` à `end - 1` prennent la vitesse `speedMs`, celle de la référence. */
+export interface FalseStart {
+  end: number;
+  speedMs: number;
+}
+
+/**
+ * Faux départ du GPS (lot 298) : au démarrage, avant d'être calé, le
+ * récepteur rattrape sa position et annonce une vitesse qui n'existe pas
+ * (montre Garmin en paddle foil, 07/12 : 5,9 m/s au premier point, immobile).
+ * Elle écrasait l'échelle des graphes et faussait la vitesse max.
+ *
+ * Règle étroite, limitée au tout début : la référence est la médiane des
+ * vitesses des `referenceS` secondes qui suivent les `windowS` premières ;
+ * une vitesse de ces premières secondes est « très loin » au-dessus de
+ * `minRatio` fois la référence et de la référence plus `minExcessMs`. Le
+ * faux départ va du premier point au dernier point très loin ; il n'est
+ * écarté que si les positions ne confirment pas le mouvement : la corde du
+ * premier point au point qui le suit ne dépasse pas `maxChordRatio` fois la
+ * distance que ses vitesses annoncent. Un vrai départ rapide (sprint, vélo
+ * lancé, wing au planing) garde sa vitesse : soit elle dure et fait la
+ * référence, soit les positions avancent avec elle.
+ *
+ * `speedsMs` : vitesse brute de chaque point (appareil, sinon dérivée), en m/s.
+ * Rend aussi `decidedBy` : premier point au-delà de la fenêtre de référence,
+ * dont l'existence clôt la décision ; -1 tant que la trace ne la dépasse pas
+ * (aucune décision, trace trop courte). Une reprise après une pause
+ * (`segmentStart`) avant ce point annule la recherche. Fenêtres en secondes :
+ * même résultat à 1 Hz et à 5 Hz ; un seul point dans une fenêtre suffit.
+ */
+export const findFalseStart = (
+  points: ReadonlyArray<{ lat: number; lon: number; segmentStart?: boolean }>,
+  timesMs: readonly number[],
+  speedsMs: readonly number[],
+  options: FalseStartOptions
+): { falseStart: FalseStart | null; decidedBy: number } => {
+  const n = points.length;
+  if (n < 2) return { falseStart: null, decidedBy: -1 };
+  const windowEndMs = timesMs[0] + options.windowS * 1000;
+  const referenceEndMs = windowEndMs + options.referenceS * 1000;
+  let decidedBy = 0;
+  while (decidedBy < n && timesMs[decidedBy] <= referenceEndMs) decidedBy++;
+  if (decidedBy >= n) return { falseStart: null, decidedBy: -1 };
+  const none = { falseStart: null, decidedBy };
+  // Borne comprise : une reprise juste au-delà de la fenêtre de référence (pause qui la recouvre) annule aussi, comme
+  // dans le direct, où le premier segment, calculé seul, s'arrête avant elle et ne décide rien.
+  for (let i = 1; i <= decidedBy; i++) if (points[i].segmentStart) return none;
+
+  let firstAfter = 0;
+  while (firstAfter < decidedBy && timesMs[firstAfter] <= windowEndMs) firstAfter++;
+  const referenceSpeeds: number[] = [];
+  for (let i = firstAfter; i < decidedBy; i++) if (Number.isFinite(speedsMs[i])) referenceSpeeds.push(speedsMs[i]);
+  if (referenceSpeeds.length === 0) return none;
+  const reference = median(referenceSpeeds);
+  const farMs = Math.max(reference * options.minRatio, reference + options.minExcessMs);
+
+  let last = -1;
+  for (let i = 0; i < firstAfter; i++) if (speedsMs[i] > farMs) last = i;
+  if (last < 0) return none;
+
+  // Distance annoncée : chaque vitesse vaut jusqu'au point suivant ; `last + 1` existe (la référence a un point).
+  // Une vitesse illisible n'annonce rien.
+  let claimedM = 0;
+  for (let i = 0; i <= last; i++) {
+    if (Number.isFinite(speedsMs[i])) claimedM += speedsMs[i] * Math.max(0, timesMs[i + 1] - timesMs[i]) / 1000;
+  }
+  const p0 = points[0];
+  const after = points[last + 1];
+  const chordM = haversineDistance(p0.lat, p0.lon, after.lat, after.lon);
+  if (chordM > options.maxChordRatio * claimedM) return none;
+  return { falseStart: { end: last + 1, speedMs: reference }, decidedBy };
+};
+
+/** Mêmes réglages du faux départ, champ à champ (absents des deux côtés compris). */
+const sameFalseStart = (a: FalseStartOptions | undefined, b: FalseStartOptions | undefined): boolean =>
+  a === b || (a !== undefined && b !== undefined && a.windowS === b.windowS && a.referenceS === b.referenceS
+    && a.minExcessMs === b.minExcessMs && a.minRatio === b.minRatio && a.maxChordRatio === b.maxChordRatio);
+
 export interface KinematicsOptions {
   /** Largeur du filtre médian appliqué à la vitesse, en secondes. */
   medianWindowSeconds?: number;
@@ -210,6 +309,8 @@ export interface KinematicsOptions {
    * Défaut `Infinity` : sans profil, aucun pas n'est un trou.
    */
   maxGapS?: number;
+  /** Faux départ du GPS écarté (`findFalseStart`, `SportProfile.falseStart`) ; absent : rien n'est cherché. */
+  falseStart?: FalseStartOptions;
 }
 
 /**
@@ -251,6 +352,10 @@ export interface KinematicsRun {
   /** Points dont la position a sauté (`detourSpikes`), croissants. */
   spikes: number[];
   rawSpeeds: number[];
+  /** Faux départ du GPS écarté des vitesses brutes (`findFalseStart`), s'il y en a un. */
+  falseStart: FalseStart | null;
+  /** La décision du faux départ ne lit que des points que la prochaine reprise garde tels quels (vrai sans réglage). */
+  falseStartSettled: boolean;
   clamped: number[];
   smoothed: number[];
   unit: DeviceSpeedUnit;
@@ -276,7 +381,7 @@ export interface KinematicsRun {
 const sameOptions = (a: KinematicsOptions, b: KinematicsOptions): boolean =>
   a.medianWindowSeconds === b.medianWindowSeconds && a.maxDetourRatio === b.maxDetourRatio
   && a.maxAcceleration === b.maxAcceleration && a.maxSpeedMs === b.maxSpeedMs
-  && a.forceDerivedSpeed === b.forceDerivedSpeed && a.maxGapS === b.maxGapS;
+  && a.forceDerivedSpeed === b.forceDerivedSpeed && a.maxGapS === b.maxGapS && sameFalseStart(a.falseStart, b.falseStart);
 
 /**
  * Les points du calcul précédent sont les mêmes objets, au début de `points`.
@@ -414,8 +519,9 @@ const runKinematics = (points: RawTrackPoint[], options: KinematicsOptions, prev
   const maxGapS = options.maxGapS ?? Infinity;
 
   // Mêmes réglages et mêmes premiers points : la vitesse appareil n'est cherchée que dans les points neufs.
+  // Tant que la décision du faux départ peut changer (début de la trace), tout est refait.
   const seen = previous !== null && sameOptions(previous.options, options) && previous.resumeFrom >= 3
-    && samePrefix(points, previous)
+    && previous.falseStartSettled && samePrefix(points, previous)
     ? previous
     : null;
   const useDeviceSpeed = !options.forceDerivedSpeed
@@ -581,6 +687,19 @@ const runKinematics = (points: RawTrackPoint[], options: KinematicsOptions, prev
   // pour une aberration : on lui prête la vitesse du second point.
   if (!useDeviceSpeed && rawSpeeds.length > 1) rawSpeeds[0] = rawSpeeds[1];
 
+  // Faux départ du GPS (lot 298) : ses points prennent la vitesse de référence, avant l'écrêtage ; la distance, le
+  // max et les graphes le suivent. Une reprise garde la décision, close (`falseStartSettled`) ; le faux départ,
+  // quelques secondes au plus, est réécrit en entier, le premier point ayant pu reprendre la vitesse du second.
+  let falseStart: FalseStart | null = null;
+  let falseStartDecidedBy = -1;
+  if (options.falseStart) {
+    if (resumed) falseStart = resumed.falseStart;
+    else ({ falseStart, decidedBy: falseStartDecidedBy } = findFalseStart(points, timesMs, rawSpeeds, options.falseStart));
+    if (falseStart) for (let i = 0; i < falseStart.end; i++) rawSpeeds[i] = falseStart.speedMs;
+  }
+  const falseStartSettled = !options.falseStart || resumed !== null
+    || (falseStartDecidedBy >= 0 && falseStartDecidedBy <= nextFinalStart);
+
   // Le premier point n'a pas de cap propre non plus. Un nord arbitraire
   // ferait, sur une trace qui démarre en route, un virage de premier point
   // que l'analyse des manœuvres prenait pour un virement : on lui prête le
@@ -643,7 +762,7 @@ const runKinematics = (points: RawTrackPoint[], options: KinematicsOptions, prev
 
   return {
     points, track, options, useDeviceSpeed, rawTimesMs, timesMs, chordsM, derivedRaw, bearingsRaw, derivedAdjusted, bearingsAdjusted,
-    firstBearingAt, derivedSpeeds, bearings, spikes, rawSpeeds, clamped, smoothed,
+    firstBearingAt, derivedSpeeds, bearings, spikes, rawSpeeds, falseStart, falseStartSettled, clamped, smoothed,
     unit, sortedRatios, ratiosUpTo, tailStart, resumeFrom, clampRestart, frozenUpTo,
   };
 };
