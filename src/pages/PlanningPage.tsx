@@ -3,7 +3,7 @@ import { STORAGE_KEYS } from '../core/storageKeys';
 import { toFixedNumber } from '../core/basics';
 import { pushBackLayer } from '../platform/backButton';
 import { plainError } from '../platform/errorText';
-import { Fragment, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import L from 'leaflet';
 import MapContainer from '../components/map/MapContainer';
 import Marker from '../components/map/Marker';
@@ -26,7 +26,18 @@ import RouteList from '../components/RouteList';
 import RouteImageShare from '../components/RouteImageShare';
 import { RouteMenu, RouteRowActions } from '../components/RouteMenu';
 import { downloadFailed, downloadRouteGpx, ROUTE_DOWNLOADED, shareRouteGpx } from '../components/routeShare';
-import { useRouteProfileChart } from '../components/routeProfileChart';
+import { profileAltitudeText, profileDistanceText, useRouteCharts, useRouteProfileChart } from '../components/routeProfileChart';
+import TrackChartStack, { ChartModeSwitch, type StackChart } from '../components/TrackChartStack';
+import { shownCharts, type ChartMode } from '../components/chartStack';
+import type { TrackSeries, TrackYAxis } from '../components/TrackChart';
+import { distanceX } from '../components/chartAxes';
+import { ALTITUDE_COLOR, SPEED_COLOR } from '../components/chartStyle';
+import { zoomHint } from '../components/zoomHint';
+import MapExpandedOverlay, { MapFocusControl } from '../components/MapExpandedOverlay';
+import ZoomPathLayer from '../components/ZoomPathLayer';
+import { useNarrowScreen } from '../hooks/useNarrowScreen';
+import { useMapHighlight } from '../hooks/useMapHighlight';
+import { useZoomOnMap } from '../hooks/useZoomOnMap';
 import SectionTabs, { type SectionDefinition } from '../components/SectionTabs';
 import SurfaceBar from '../components/SurfaceBar';
 import SurfaceHighlight from '../components/SurfaceHighlight';
@@ -44,7 +55,10 @@ import { HOME_PATH } from '../core/parentPage';
 import { parseGpxPath } from '../core/gpxParser';
 import { ELEVATION_PRESETS, getSportProfile, usesMarkCourse } from '../core/sportProfiles';
 import { useExclusiveToggles } from '../hooks/useExclusiveToggles';
-import { DISTANCE_UNIT_SYMBOL, formatDistance, formatDuration, formatLandSpeed, toDisplayDistance, formatMeters, commaDecimal } from '../core/units';
+import {
+  DISTANCE_UNIT_SYMBOL, formatDistance, formatDuration, formatLandSpeed, formatSpeedValue, isInverseUnit, speedUnitLabel, toDisplayDistance, formatMeters,
+  commaDecimal,
+} from '../core/units';
 import { useLeaveWarning } from '../hooks/leaveGuard';
 import { useGoOnRoute } from '../hooks/useGoOnRoute';
 import { useMapBase } from '../hooks/useMapBase';
@@ -62,7 +76,8 @@ import { PLANNING_FAMILIES, resolveTerrainStepM } from '../settings/activitySett
 import { ROUTES_DIR } from '../library/folderLayout';
 import { guessSport } from '../library/naming';
 import { routeDisplayName, routeFileLabel, type RouteNameSource } from '../library/routeName';
-import { PACE_LEVEL_LABEL, estimateDurationFromProfile } from '../planning/duration';
+import { PACE_LEVEL_LABEL, estimateDurationFromProfile, estimatedSpeedProfile } from '../planning/duration';
+import type { RouteChartRow } from '../planning/routeChartRows';
 import { shownRoutes } from '../planning/routeShown';
 import { isAbortError } from '../planning/fetchJson';
 import { searchPlaces, type Place } from '../planning/geocoding';
@@ -92,8 +107,10 @@ import { jsonStore } from '../platform/storage';
  * au-dessus de la carte ; choisir une activité coche les siens (Réglages,
  * `effectiveWayTypes`), que l'on change ensuite pour cet itinéraire. Les
  * changer, directement ou par l'activité, recalcule tout l'itinéraire
- * (`setRouteMode`) ; dessous, des onglets ouvrent les blocs (général, surface, tracé,
- * points, enregistrer, mes itinéraires), comme dans les analyses. Distance, dénivelés et profil d'altitude se mettent à jour
+ * (`setRouteMode`) ; dessous, des onglets ouvrent les blocs (général, graphiques, surface, tracé,
+ * points, enregistrer, mes itinéraires), comme dans les analyses ; « graphiques » reprend la pile de graphes des
+ * analyses (`TrackChartStack`), et le profil de « général » comme elle montre sa partie vue sur la carte
+ * (« Afficher », « +carte » et carte en plein écran, `MapExpandedOverlay`). Distance, dénivelés et profil d'altitude se mettent à jour
  * à chaque calcul, avec le temps estimé en course et à vélo (niveau choisi
  * dans Réglages) et le revêtement des voies suivies (`planning/surface.ts`). L'itinéraire s'enregistre dans `itineraires/` du dossier
  * mémoire, avec son GPX.
@@ -134,8 +151,24 @@ interface PlanningPrefs {
 const AUTO_LOCATE_TIMEOUT_MS = 15_000;
 const AUTO_LOCATE_MIN_ZOOM = 14;
 
-/** Hauteur du profil d'altitude du bloc Général, en px : plus haut que celui des analyses, seul graphe de la page. */
+/** Hauteur du profil d'altitude du bloc Général, en px : plus haut que celui des analyses. */
 const PROFILE_HEIGHT_PX = 170;
+
+/** Ancre du bloc de la carte, que « Afficher » ramène à l'écran (`useZoomOnMap`). */
+const PLAN_MAP_ANCHOR = 'plan-carte';
+
+/**
+ * Graphes de l'onglet « graphiques » dépliés (`TrackChartStack`), chacun replié
+ * à part ; choix gardé sur l'appareil. Altitude d'abord : elle garde l'axe de
+ * gauche du graphe superposé.
+ */
+const ROUTE_GRAPH_FOLDS_DEFAULT = { altitude: true, vitesse: true };
+type RouteGraph = keyof typeof ROUTE_GRAPH_FOLDS_DEFAULT;
+
+/** Axe de l'altitude des graphes, seul ou superposé (à gauche). */
+const ALTITUDE_AXIS: TrackYAxis = { id: 'altitude', color: ALTITUDE_COLOR, unit: 'm', orientation: 'left', domain: ['auto', 'auto'], tickFormatter: (v) => `${v}`, width: 44 };
+/** Courbe de la vitesse prévue, seule ou superposée. */
+const SPEED_SERIES: TrackSeries<RouteChartRow> = { kind: 'line', key: 'speed', name: 'Vitesse prévue', yAxisId: 'speed', color: SPEED_COLOR, width: 2, activeDotR: 5 };
 
 const readPrefs = (): PlanningPrefs => jsonStore.read<PlanningPrefs>(PREFS_KEY) ?? {};
 const writePrefs = (patch: PlanningPrefs): void => jsonStore.write(PREFS_KEY, { ...readPrefs(), ...patch });
@@ -248,12 +281,14 @@ const noop = () => {};
  * premier est ouvert au départ, comme dans les analyses. En voile et en surf
  * (lot 236) : `traceBalises`, « tracé et balises », le premier ; `parcours`
  * devenu « balises sonores », le dernier, fermé au départ ; `trace` et
- * `points` n'y servent plus.
+ * `points` n'y servent plus. `graphes` : « graphiques » (lot 293), juste après
+ * « général », fermé au départ ; ni en voile ni en surf.
  */
-type PlanningSection = 'profil' | 'surface' | 'parcours' | 'traceBalises' | 'trace' | 'points' | 'ranger' | 'liste';
+type PlanningSection = 'profil' | 'graphes' | 'surface' | 'parcours' | 'traceBalises' | 'trace' | 'points' | 'ranger' | 'liste';
 
 const PLANNING_SECTION_DEFAULTS: Record<PlanningSection, boolean> = {
   profil: true,
+  graphes: false,
   surface: false,
   parcours: false,
   traceBalises: true,
@@ -462,7 +497,9 @@ function PlanningPage() {
    * que leur bloc est ouvert, à la place du bleu ; un tronçon en calcul ou en
    * échec garde son pointillé. Un seul à la fois : en allumer un éteint l'autre.
    */
-  const { first: surfaceOnMap, second: gradeOnMap, toggleFirst: toggleSurfaceOnMap, toggleSecond: toggleGradeOnMap } = useExclusiveToggles();
+  const {
+    first: surfaceOnMap, second: gradeOnMap, toggleFirst: toggleSurfaceColors, toggleSecond: toggleGradeColors, clear: clearMapColors,
+  } = useExclusiveToggles();
   const surfaceShown = !markCourse && open.surface && surfaceOnMap;
   /** Revêtement choisi dans la barre, en surbrillance sur la carte ; effacé quand le bloc Surface se ferme. */
   const [selectedSurface, setSelectedSurface] = useState<SurfaceCategory | null>(null);
@@ -540,14 +577,160 @@ function PlanningPage() {
   const profile = useMemo(() => routeProfileRows(points), [points]);
   /** Temps estimé, sur les totaux et le profil déjà calculés. */
   const durationS = useMemo(() => estimateDurationFromProfile(totals, profile, durationSettings), [totals, profile, durationSettings]);
-  const { zoom, chartRows, gradeStops, gradientId, readProfile } = useRouteProfileChart(profile, distanceUnit, gradeRange);
+  const { zoom, zoomSource: profileZoom, profileDist, chartRows, gradeStops, gradientId, readProfile } = useRouteProfileChart(profile, distanceUnit, gradeRange);
   const hasElevation = totals.gainM !== null && chartRows.some((r) => r.altitude !== null);
-  /** Tracé coloré par la pente, sur les lignes du profil (tous les 10 m), tant que le bloc Général est ouvert. */
+
+  // --- Graphiques (lot 293) : altitude colorée par la pente et vitesse prévue, la pile des analyses (`TrackChartStack`) ---
+
+  const graphsOpen = !markCourse && open.graphes;
+  /** Le tracé a une altitude quelque part (le profil compact, lui, ne voit que sa plage zoomée). */
+  const routeHasElevation = useMemo(() => totals.gainM !== null && profile.some((row) => row.eleM !== null), [totals.gainM, profile]);
+  /** Vitesse prévue et temps écoulé le long du profil, du modèle du temps estimé ; `null` en voile ou sans tracé. */
+  const speedProfile = useMemo(
+    () => (graphsOpen ? estimatedSpeedProfile(totals, profile, durationSettings) : null),
+    [graphsOpen, totals, profile, durationSettings]
+  );
+  const inverse = isInverseUnit(speedUnit);
+  const routeCharts = useRouteCharts({
+    profile, profileDist, speedMs: speedProfile?.speedMs ?? null, speedUnit, distanceUnit, inverse, gradeRange, needed: graphsOpen,
+  });
+  const graphFolds = useOpenSections<RouteGraph>('planning.graphes', ROUTE_GRAPH_FOLDS_DEFAULT);
+  const [chartMode, setChartMode] = useState<ChartMode>('separate');
+  const graphGradientId = useId();
+  /** Autre itinéraire (ouvert, chargé, neuf, supprimé) : le profil et les graphes reviennent à « tout voir ». */
+  const resetZooms = () => {
+    zoom.reset();
+    routeCharts.zoom.reset();
+  };
+
+  /**
+   * Une seule surbrillance, dans les deux sens : choisir un revêtement ou allumer « Voir sur la carte » (revêtement ou
+   * pente) retire le tronçon d'un graphe montré sur la carte ; le zoom du graphe reste.
+   */
+  const clearZoomPath = () => {
+    if (highlight.zoomPanel !== null) highlight.show(highlight.zoomPanel, null);
+  };
+  const chooseSurface = (category: SurfaceCategory | null) => {
+    setSelectedSurface(category);
+    if (category !== null) clearZoomPath();
+  };
+  const toggleSurfaceOnMap = () => {
+    if (!surfaceOnMap) clearZoomPath();
+    toggleSurfaceColors();
+  };
+  const toggleGradeOnMap = () => {
+    if (!gradeOnMap) clearZoomPath();
+    toggleGradeColors();
+  };
+
+  /**
+   * « Afficher » et « +carte » du profil de « général » et des graphes (`useZoomOnMap`), comme dans les analyses :
+   * tronçon en violet, carte cadrée dessus, et au téléphone la carte en plein écran avec les graphes du panneau
+   * dessous. Toucher la carte, lui, pose toujours un point : il ne l'agrandit pas.
+   */
+  const narrow = useNarrowScreen();
+  const highlight = useMapHighlight<'profil' | 'graphes'>({ profil: !markCourse && open.profil, graphes: graphsOpen });
+  const [mapExpanded, setMapExpanded] = useState(false);
+  /** Plein écran ouvert : le point sélectionné et la recherche se ferment d'abord (leur retour d'Android avec eux). */
+  const openExpandedMap = () => {
+    setSelected(null);
+    setCandidate(null);
+    setResults(null);
+    setMapExpanded(true);
+  };
+  const zoomOnMap = useZoomOnMap({
+    highlight,
+    points: profile,
+    charts: {
+      profil: { zoom: profileZoom, axis: profileDist },
+      graphes: { zoom: routeCharts.zoom, axis: profileDist },
+    },
+    narrow,
+    mapAnchorId: PLAN_MAP_ANCHOR,
+    mapExpanded,
+    openMap: openExpandedMap,
+  });
+  /** Emprise du tracé, où la carte plein écran se cadre faute de tronçon montré. */
+  const profileBounds = useMemo(() => trackBounds(profile), [profile]);
+  /** Fermeture du plein écran (×, fond, retour d'Android) : le violet part, le zoom reste. */
+  const closeExpandedMap = () => {
+    setMapExpanded(false);
+    zoomOnMap.closeCompanion();
+  };
+  /** Tronçon d'un graphe montré : il remplace le revêtement choisi et les couleurs du revêtement ou de la pente. */
+  const [shownZoomPanel, setShownZoomPanel] = useState(highlight.zoomPanel);
+  if (highlight.zoomPanel !== shownZoomPanel) {
+    setShownZoomPanel(highlight.zoomPanel);
+    if (highlight.zoomPanel !== null) {
+      setSelectedSurface(null);
+      clearMapColors();
+    }
+  }
+
+  const distanceSymbol = DISTANCE_UNIT_SYMBOL[distanceUnit];
+  const speedAxis: TrackYAxis = {
+    id: 'speed', color: SPEED_COLOR, unit: speedUnitLabel(speedUnit, distanceUnit), domain: inverse ? ['auto', 'auto'] : [0, 'auto'], reversed: inverse,
+    tickFormatter: (v) => formatSpeedValue(v, speedUnit), width: 46,
+  };
+  const altitudeGraph: StackChart<RouteChartRow, RouteGraph> = {
+    key: 'altitude', label: 'Altitude', color: ALTITUDE_COLOR,
+    value: (i) => ({ text: profile[i] ? profileAltitudeText(profile[i]) : '—', color: ALTITUDE_COLOR }),
+    separate: {
+      axis: ALTITUDE_AXIS,
+      series: (v, id) => ({
+        kind: 'area', key: 'altitude', name: 'Altitude', yAxisId: 'altitude', color: ALTITUDE_COLOR, width: 2, activeDotR: 5, fillOpacity: 0.35, gradient: { id, stops: v.stops },
+      }),
+    },
+    overlay: {
+      axis: ALTITUDE_AXIS,
+      series: (v, id) => ({
+        kind: 'area', key: 'altitude', name: 'Altitude', yAxisId: 'altitude', color: ALTITUDE_COLOR, width: 1.5, activeDotR: 4, fillOpacity: 0.3, gradient: { id, stops: v.stops },
+      }),
+    },
+    below: gradeRange && (
+      <GradeLegendRow label="Altitude colorée par la pente, montée ou descente :" gradeRange={gradeRange} onMap={gradeOnMap} onToggleMap={toggleGradeOnMap} />
+    ),
+  };
+  const speedGraph: StackChart<RouteChartRow, RouteGraph> = {
+    key: 'vitesse', label: 'Vitesse prévue', color: SPEED_COLOR,
+    value: (i) => ({ text: formatLandSpeed(speedProfile?.speedMs[i] ?? null, speedUnit, distanceUnit), color: SPEED_COLOR }),
+    separate: { axis: speedAxis, series: () => SPEED_SERIES },
+    overlay: { axis: speedAxis, series: () => SPEED_SERIES },
+  };
+  /** Graphes que l'itinéraire peut montrer : l'altitude s'il en a, la vitesse prévue s'il a un temps estimé. */
+  const graphCharts: StackChart<RouteChartRow, RouteGraph>[] = [
+    ...(routeHasElevation ? [altitudeGraph] : []),
+    ...(speedProfile ? [speedGraph] : []),
+  ];
+  const altitudeGraphShown = graphsOpen && shownCharts(graphCharts, graphFolds.open).some((c) => c.key === 'altitude');
+  /** Distance du point survolé, et le temps écoulé estimé quand il y en a un : « 12,3 km · ≈ 1 h 05 ». */
+  const graphAt = (i: number) => {
+    const at = profileDistanceText(profileDist[i], distanceUnit);
+    const elapsed = speedProfile?.elapsedS[i];
+    return elapsed !== undefined ? `${at} · ≈ ${formatDuration(elapsed * 1000)}` : at;
+  };
+  /** Pile des graphes, dans son panneau et sous la carte en plein écran (`idSuffix` y distingue les dégradés). */
+  const graphStack = (idSuffix: string) => (
+    <TrackChartStack charts={graphCharts} folds={graphFolds} mode={chartMode} zoom={routeCharts.zoom} rowsAt={routeCharts.rowsAt}
+      stopsAt={routeCharts.stopsAt} x={distanceX(distanceSymbol)} axis={profileDist} atLabel={graphAt} syncId="planning"
+      onShowOnMap={() => zoomOnMap.show('graphes')} gradientId={graphGradientId} idSuffix={idSuffix} />
+  );
+  /** Profil compact de « général », dans son panneau et sous la carte en plein écran (`gradientSuffix`). */
+  const profileChart = (gradientSuffix: string) => (
+    <ElevationProfileMini rows={chartRows} stops={gradeStops} gradientId={`${gradientId}${gradientSuffix}`} distanceSymbol={distanceSymbol}
+      zoom={zoom} read={readProfile} onShowOnMap={() => zoomOnMap.show('profil')}
+      height={PROFILE_HEIGHT_PX} grid />
+  );
+
+  /**
+   * Tracé coloré par la pente, sur les lignes du profil (tous les 10 m), tant que le bloc Général est ouvert, ou
+   * « graphiques » avec l'altitude dépliée.
+   */
   const gradePaths = useMemo(
-    () => (!markCourse && open.profil && gradeOnMap && !surfaceShown && hasElevation && gradeRange
+    () => (!markCourse && (open.profil || altitudeGraphShown) && gradeOnMap && !surfaceShown && hasElevation && gradeRange
       ? gradeColorPaths(profile.map((row): [number, number] => [row.lat, row.lon]), profile.map((row) => row.grade), gradeRange)
       : null),
-    [markCourse, open.profil, gradeOnMap, surfaceShown, hasElevation, gradeRange, profile]
+    [markCourse, open.profil, altitudeGraphShown, gradeOnMap, surfaceShown, hasElevation, gradeRange, profile]
   );
 
   // --- Carte ---
@@ -734,7 +917,7 @@ function PlanningPage() {
     if (known) setActivityId(known.id);
     setSelected(null);
     setMessage(null);
-    zoom.reset();
+    resetZooms();
     fitTo(opened);
     locatePlace(saved);
   };
@@ -749,7 +932,7 @@ function PlanningPage() {
     setCourseGuide(null);
     setSelected(null);
     setMessage(null);
-    zoom.reset();
+    resetZooms();
   };
 
   /**
@@ -788,7 +971,7 @@ function PlanningPage() {
       setCandidate(null);
       setResults(null);
       setMessage(null);
-      zoom.reset();
+      resetZooms();
       fitTo(loaded);
     } catch (err) {
       setLoadError(plainError(err, 'Lecture du fichier impossible.'));
@@ -807,7 +990,7 @@ function PlanningPage() {
         setName('');
         setCourseGuide(null);
         setSelected(null);
-        zoom.reset();
+        resetZooms();
         setMessage(toTrash ? 'Itinéraire mis à la corbeille.' : 'Itinéraire supprimé.');
       }
     } catch (err) {
@@ -909,6 +1092,7 @@ function PlanningPage() {
     ]
     : [
       { key: 'profil', label: 'général' },
+      { key: 'graphes', label: 'graphiques' },
       { key: 'surface', label: 'surface' },
       { key: 'trace', label: 'tracé' },
       { key: 'points', label: `points (${pointCount})` },
@@ -924,6 +1108,60 @@ function PlanningPage() {
     setSelected(null);
     setOpenMark(to);
   };
+
+  /**
+   * Calques de la carte, un seul jeu pour la carte de la page et sa vue plein écran. `editable` : la carte de la
+   * page, où l'on touche le tracé et déplace les points (sauf verrouillée) ; la vue plein écran ne fait que montrer
+   * (on modifie le tracé carte fermée).
+   */
+  const planLayers = (editable: boolean) => (
+    <>
+      {/* Fond de la famille de l'activité planifiée : celui de ses analyses, changé ici aussi. */}
+      <BaseTileLayer family={mapFamily} />
+      {satellite && route.legs.map((leg, i) => (
+        <Polyline key={`halo-${i}`} positions={latLngsOf(leg.points)} pathOptions={HALO_STYLE} />
+      ))}
+      {/* Sous les tronçons : un tronçon en calcul ou en échec garde son pointillé par-dessus. */}
+      {gradePaths?.map((path, idx) => (
+        <Polyline key={`grade-${idx}`} positions={path.positions} pathOptions={gradeStyle(path.color)} />
+      ))}
+      {route.legs.map((leg, i) => {
+        const positions = latLngsOf(leg.points);
+        const surfacePaths = legSurfacePaths?.[i];
+        return (
+          <Fragment key={i}>
+            {surfacePaths
+              ? <SurfaceLayer paths={surfacePaths} />
+              : gradePaths && leg.status === 'ready' ? null
+                : <Polyline positions={positions} pathOptions={legStyle(leg.status)} />}
+            {editable && !locked && <Polyline positions={positions} pathOptions={HIT_STYLE} eventHandlers={legHandlers[i]} />}
+          </Fragment>
+        );
+      })}
+      {selectedSurface && shownSurfacePaths && <SurfaceHighlight paths={shownSurfacePaths} category={selectedSurface} />}
+      {/* Tronçon du graphe montré (« Afficher », « +carte »), en violet ; il suit le zoom de son graphe. */}
+      {zoomOnMap.path && <ZoomPathLayer source={zoomOnMap.path} />}
+      {/* Sur une boucle, l'arrivée est au départ : un seul repère, A, qui les déplace ensemble. */}
+      {(looped ? route.waypoints.slice(0, -1) : route.waypoints).map((w, i) => (
+        <Marker
+          key={i}
+          position={latLngOf(w)}
+          draggable={editable && !locked}
+          interactive={editable}
+          icon={waypointIcon(label(i), markerFill(i), selected === i)}
+          eventHandlers={editable ? markerHandlers[i] : undefined} />
+      ))}
+      {editable && candidate && (
+        <CircleMarker center={[candidate.lat, candidate.lon]} radius={9}
+          pathOptions={{ color: '#ffffff', weight: 3, fillColor: ROUTE_COLOR, fillOpacity: 0.6 }} />
+      )}
+      <HoveredTrackMarker points={profile} />
+    </>
+  );
+  /** Graphes sous la carte en plein écran : ceux du panneau d'où vient « +carte ». */
+  const companion = zoomOnMap.companionPanel === 'graphes' ? graphStack('-plein')
+    : zoomOnMap.companionPanel === 'profil' && hasElevation && gradeRange ? profileChart('-plein')
+      : null;
 
   return (
     <div className="ui-page ui-page--wide plan-page">
@@ -983,47 +1221,12 @@ function PlanningPage() {
             </ul>
           )}
 
-          <ResizablePanel id="planning.carte" direction="vertical" minHeight={240} className="plan-map ui-overflow-hidden">
+          <ResizablePanel id="planning.carte" anchorId={PLAN_MAP_ANCHOR} direction="vertical" minHeight={240} className="plan-map ui-overflow-hidden">
             <MapContainer ref={setMap} center={[initialView.lat, initialView.lon]} zoom={initialView.zoom} className="ui-fill">
               <MapAutoResize />
-              {/* Fond de la famille de l'activité planifiée : celui de ses analyses, changé ici aussi. */}
-              <BaseTileLayer family={mapFamily} />
               <MapEvents onTap={onMapTap} onTakeOver={takeOver} />
-              {satellite && route.legs.map((leg, i) => (
-                <Polyline key={`halo-${i}`} positions={latLngsOf(leg.points)} pathOptions={HALO_STYLE} />
-              ))}
-              {/* Sous les tronçons : un tronçon en calcul ou en échec garde son pointillé par-dessus. */}
-              {gradePaths?.map((path, idx) => (
-                <Polyline key={`grade-${idx}`} positions={path.positions} pathOptions={gradeStyle(path.color)} />
-              ))}
-              {route.legs.map((leg, i) => {
-                const positions = latLngsOf(leg.points);
-                const surfacePaths = legSurfacePaths?.[i];
-                return (
-                  <Fragment key={i}>
-                    {surfacePaths
-                      ? <SurfaceLayer paths={surfacePaths} />
-                      : gradePaths && leg.status === 'ready' ? null
-                        : <Polyline positions={positions} pathOptions={legStyle(leg.status)} />}
-                    {!locked && <Polyline positions={positions} pathOptions={HIT_STYLE} eventHandlers={legHandlers[i]} />}
-                  </Fragment>
-                );
-              })}
-              {selectedSurface && shownSurfacePaths && <SurfaceHighlight paths={shownSurfacePaths} category={selectedSurface} />}
-              {/* Sur une boucle, l'arrivée est au départ : un seul repère, A, qui les déplace ensemble. */}
-              {(looped ? route.waypoints.slice(0, -1) : route.waypoints).map((w, i) => (
-                <Marker
-                  key={i}
-                  position={latLngOf(w)}
-                  draggable={!locked}
-                  icon={waypointIcon(label(i), markerFill(i), selected === i)}
-                  eventHandlers={markerHandlers[i]} />
-              ))}
-              {candidate && (
-                <CircleMarker center={[candidate.lat, candidate.lon]} radius={9}
-                  pathOptions={{ color: '#ffffff', weight: 3, fillColor: ROUTE_COLOR, fillOpacity: 0.6 }} />
-              )}
-              <HoveredTrackMarker points={profile} />
+              <MapFocusControl focus={zoomOnMap.focus} />
+              {planLayers(true)}
             </MapContainer>
             <div className="plan-map-tools theme-light">
               <Button size="s" onClick={() => void locate()} disabled={locating}>
@@ -1182,7 +1385,7 @@ function PlanningPage() {
             <PlanBlock id="planning.profil" label="Général" open={open.profil} onToggle={() => toggle('profil')}
               helpKey={(hasElevation && gradeRange) || (durationSettings && pace) ? 'plan:general' : undefined}>
               <HelpText helpKey="plan:general" note>
-                {hasElevation && gradeRange && 'Pour zoomer : écartez deux doigts ou touchez deux fois la courbe ; à la souris, tirez une zone ou double-cliquez. '}
+                {hasElevation && gradeRange && `${zoomHint(narrow, 'la courbe')}${narrow ? ' « +carte » la montre sur la carte en plein écran.' : ''} `}
                 {durationSettings && pace && (
                   <>
                     Temps estimé au niveau {PACE_LEVEL_LABEL[pace.level].toLowerCase()}, {formatLandSpeed(pace.flatSpeedMs, speedUnit, distanceUnit)} sur le plat
@@ -1207,15 +1410,33 @@ function PlanningPage() {
 
               {hasElevation && gradeRange ? (
                 <div>
-                  <ElevationProfileMini rows={chartRows} stops={gradeStops} gradientId={gradientId} distanceSymbol={DISTANCE_UNIT_SYMBOL[distanceUnit]}
-                    zoom={zoom} read={readProfile}
-                    height={PROFILE_HEIGHT_PX} grid />
+                  {profileChart('')}
                   <GradeLegendRow label="Pente, montée ou descente :" gradeRange={gradeRange} onMap={gradeOnMap} onToggleMap={toggleGradeOnMap} />
                 </div>
               ) : (
                 route.waypoints.length >= 2 && totals.pendingLegs === 0 && (
                   <p className="plan-note">Pas d'altitude sur ce tracé (lignes droites seulement) : pas de courbe de dénivelé.</p>
                 )
+              )}
+            </PlanBlock>
+          )}
+
+          {!markCourse && (
+            <PlanBlock id="planning.graphes" label="Graphiques" open={open.graphes} onToggle={() => toggle('graphes')} helpKey="plan:graphiques"
+              aside={graphCharts.length > 1 ? <ChartModeSwitch accent={color} value={chartMode} onChange={setChartMode} /> : undefined}>
+              <HelpText helpKey="plan:graphiques" note>
+                Altitude colorée par la pente{speedProfile
+                  ? ', et vitesse prévue par le temps estimé, pente par pente ; la lecture donne aussi le temps écoulé estimé'
+                  : ''}. Le survol d'un graphe déplace le repère sur l'autre graphe et sur la carte.
+                {graphCharts.length > 1 && ' Chaque graphe se replie par son nom.'}
+                {` ${zoomHint(narrow)}`}
+              </HelpText>
+              {profile.length > 1 && graphCharts.length > 0 ? graphStack('') : (
+                <p className="plan-note">
+                  {route.waypoints.length < 2
+                    ? 'Posez au moins deux points : les graphes suivent le tracé.'
+                    : "Pas d'altitude sur ce tracé (lignes droites seulement), ni de temps estimé : pas de graphe."}
+                </p>
               )}
             </PlanBlock>
           )}
@@ -1229,7 +1450,7 @@ function PlanningPage() {
               {surfaces.totals.length > 0 ? (
                 <SurfaceBar totals={surfaces.totals} distanceUnit={distanceUnit}
                   shownOnMap={surfaceOnMap} onToggleMap={toggleSurfaceOnMap}
-                  selected={selectedSurface} onSelect={setSelectedSurface} />
+                  selected={selectedSurface} onSelect={chooseSurface} />
               ) : (
                 <p className="plan-note">Le revêtement s'affiche dès le premier tronçon calculé.</p>
               )}
@@ -1446,6 +1667,10 @@ function PlanningPage() {
           )}
         </div>
       </div>
+      {mapExpanded && (
+        <MapExpandedOverlay mapKey="plan-plein" bounds={profileBounds} focus={zoomOnMap.focus} layers={planLayers(false)} legend={null}
+          companion={companion} onClose={closeExpandedMap} />
+      )}
       {sharingImage && <RouteImageShare saved={sharingImage} activities={activities} onClose={() => setSharingImage(null)} />}
     </div>
   );

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BIKE_TYPES, cyclingEnergyParams } from '../cycling/energy';
 import {
   KM_EFFORT_CLIMB_FACTOR, LEVEL_CLIMB_POWER_WKG, LEVEL_FLAT_SPEED_MS, PRESET_PACE_LEVELS, climbPowerWkgForFlatSpeed,
-  cyclingDurationS, cyclingRideSpeedMs, cyclingSpeedOnGradeMs, estimateDurationFromProfile, runningDurationS,
+  cyclingDurationS, cyclingRideSpeedMs, cyclingSpeedOnGradeMs, estimateDurationFromProfile, estimatedSpeedProfile, runningDurationS,
   type CyclingDurationSettings, type PresetPaceLevel,
 } from './duration';
 import { routePoints, routeProfileRows, routeTotals, type PlannedRoute, type RoutePoint } from './route';
@@ -134,5 +134,55 @@ describe('temps estimé d\'un itinéraire', () => {
       expect(estimateDurationFromProfile(totals, profile, settings)).toBe(estimateRouteDurationS(route, 3, settings));
     }
     expect(estimateDurationFromProfile(totals, profile, null)).toBeNull();
+  });
+});
+
+describe('vitesse prévue le long du profil', () => {
+  const run = { family: 'course' as const, flatSpeedMs: 10 / 3.6, climbFactor: KM_EFFORT_CLIMB_FACTOR };
+  const ride = { family: 'velo' as const, ...bike('moyen') };
+  /** Profil au pas `stepM` : montée régulière de `climbM` sur la première moitié, descente de même sur la seconde. */
+  const hill = (lengthM: number, climbM: number, stepM: number) =>
+    Array.from({ length: lengthM / stepM + 1 }, (_, i) => ({ distM: i * stepM, grade: i === 0 ? null : (i * stepM <= lengthM / 2 ? 1 : -1) * (2 * climbM) / lengthM }));
+  const totalsOf = (distanceM: number, gainM: number) => ({ distanceM, gainM, lossM: gainM, pendingLegs: 0, errorLegs: 0 });
+
+  it('la somme des temps égale le temps estimé, à pied et à vélo', () => {
+    const profile = hill(6000, 150, 10);
+    const totals = totalsOf(6000, 140);
+    for (const settings of [run, ride]) {
+      const p = estimatedSpeedProfile(totals, profile, settings)!;
+      expect(p.elapsedS[p.elapsedS.length - 1]).toBeCloseTo(estimateDurationFromProfile(totals, profile, settings)!, 6);
+      expect(p.speedMs).toHaveLength(profile.length);
+    }
+  });
+
+  it('sur le plat : la vitesse du plat partout', () => {
+    for (const settings of [run, ride]) {
+      const p = estimatedSpeedProfile(totalsOf(3000, 0), slope(3000, 0), settings)!;
+      for (const v of p.speedMs) expect(v).toBeCloseTo(settings.flatSpeedMs, 6);
+    }
+  });
+
+  it('à pied, plus lent en montée ; à vélo, la descente plafonnée selon le vélo', () => {
+    const profile = hill(4000, 200, 10);
+    const walk = estimatedSpeedProfile(totalsOf(4000, 200), profile, run)!;
+    expect(walk.speedMs[10]).toBeLessThan(walk.speedMs[300]);
+    const steep = estimatedSpeedProfile(totalsOf(2000, 0), slope(2000, -0.15), ride)!;
+    for (const v of steep.speedMs) expect(v).toBeCloseTo(BIKE_TYPES.route.maxDescentMs, 6);
+  });
+
+  it('au pas de 5 m ou de 10 m : les mêmes vitesses aux mêmes distances', () => {
+    for (const settings of [run, ride]) {
+      const p10 = estimatedSpeedProfile(totalsOf(4000, 120), hill(4000, 120, 10), settings)!;
+      const p5 = estimatedSpeedProfile(totalsOf(4000, 120), hill(4000, 120, 5), settings)!;
+      for (const k of [1, 50, 150, 250, 399]) {
+        expect(p5.speedMs[2 * k]).toBeCloseTo(p10.speedMs[k], 6);
+        expect(p5.elapsedS[2 * k]).toBeCloseTo(p10.elapsedS[k], 6);
+      }
+    }
+  });
+
+  it('rien sans réglage (voile) ni sans tracé', () => {
+    expect(estimatedSpeedProfile(totalsOf(1000, 0), slope(1000, 0), null)).toBeNull();
+    expect(estimatedSpeedProfile(totalsOf(0, 0), [{ distM: 0, grade: null }], run)).toBeNull();
   });
 });

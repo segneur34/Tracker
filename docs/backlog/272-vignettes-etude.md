@@ -34,3 +34,13 @@ Recommandation : 272a repères de mesure, banc élargi, mesure au téléphone ; 
 ## Questions à l'utilisateur
 
 Posées le 13/12 ; réponses dans la ligne 272 de `docs/BACKLOG.md`.
+
+## Lot 272a : la mesure (brief, 13/12)
+
+Modèle | Réflexion : Sonnet | high
+
+But : chiffrer où part le temps des vignettes à l'ouverture, au banc et au téléphone, avant de rien changer (rien de visible pour l'utilisateur).
+1. Repères de temps dans l'application, par `performance.mark` (et `performance.measure` si utile), noms préfixés `tracker:` : liste publiée (lignes à l'écran), magasin des traces (`vignettes.json`) chargé et vérifié, index des images lu, première vignette affichée (trace, puis image finie), dernière vignette visible affichée. Une seule petite pièce commune pour poser un repère (pas d'appel épars), sans coût hors mesure ; rien dans la fiche ni le dossier mémoire ; aucune donnée personnelle dans les noms.
+2. Banc `outils/banc/vignettes-relance.mjs` : option du nombre de sessions (par exemple `--sessions 300`, pour un `vignettes.json` proche de 3 Mo), et un passage Profil → Sport → liste d'un sport en plus de l'ouverture directe ; le script relève les repères du 1 et les écrit dans son relevé (durées, pas d'empreintes nouvelles). Mettre `outils/banc/SCRIPTS.md` à jour.
+3. Un script de mesure au téléphone, `outils/banc/mesure-vignettes-tel.mjs` : sur une APK de débogage déjà installée (WebView inspectable), par adb (`adb forward tcp:<port> localabstract:webview_devtools_remote_<pid>`) et le protocole DevTools (`outils/banc/lib/cdp.mjs`), relance à froid de l'application (`am force-stop` puis `am start`), lecture des repères après l'ouverture de la liste d'un sport, trois relances, tableau des durées. Il ne touche jamais aux données du téléphone, ne fait aucune capture d'écran et ne lit aucun nom de session. Chemins du poste : `ANDROID_HOME = %LOCALAPPDATA%\Android\Sdk`, adb dans `platform-tools`, appareil `45LZ6LRSHIDIEUX8`, paquet `io.github.segneur.tracker`. Ne pas le lancer : l'orchestrateur construit l'APK de débogage et le joue.
+Vérification : tests purs de la pièce des repères ; `node outils/verif.mjs --rapide` ; banc et APK par l'orchestrateur.

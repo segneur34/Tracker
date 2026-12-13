@@ -16,5 +16,10 @@ export const useExclusiveToggles = () => {
     setSecond(!second);
     if (!second) setFirst(false);
   };
-  return { first, second, toggleFirst, toggleSecond };
+  /** Éteint les deux (planification : le tronçon d'un graphe montré sur la carte les remplace). */
+  const clear = () => {
+    setFirst(false);
+    setSecond(false);
+  };
+  return { first, second, toggleFirst, toggleSecond, clear };
 };

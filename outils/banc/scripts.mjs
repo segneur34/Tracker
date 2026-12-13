@@ -108,6 +108,8 @@ export const SCRIPTS = [
   { nom: 'pentes', args: ['{port}', '{travail}', '{captures?}'], pages: ['course', 'velo', 'planification'], reseau: true },
   { nom: 'planning', args: ['{port}', '{dossierGpx}', '{captures?}'], pages: ['planification'],
     manuel: 'il faut sans-heure.gpx, route-rte.gpx, boucle.gpx et pas-un-gpx.gpx dans le dossier de --gpx' },
+  // Onglet « graphiques » de la planification, « Afficher », « +carte » et plein écran (lot 293), sans réseau.
+  { nom: 'planification-graphes', args: ['{port}', '{captures?}'], pages: ['planification'] },
   { nom: 'planification-verrou', args: ['{port}', '{captures?}'], pages: ['planification'] },
   { nom: 'prereglages', args: ['{port}', '{captures?}'], pages: ['reglages', 'voile', 'course'] },
   { nom: 'profil', args: ['{port}', '{captures?}'], pages: ['profil', 'accueil', 'bibliotheque'] },

@@ -28,7 +28,7 @@ const PROFILE_AXIS: TrackYAxis[] = [{ color: ALTITUDE_COLOR, domain: ['auto', 'a
  * là, zoomé ou non ; le survol déplace le repère sur la carte. Les lignes sont celles de
  * la plage zoomée, chacune avec son `index` de trace. Repris par la page
  * Itinéraires pour le profil de son bloc Général, plus haut, avec sa grille,
- * sans « +carte » (la carte est déjà au-dessus). Repris aussi pendant
+ * « Afficher » et « +carte » compris (lot 293). Repris aussi pendant
  * l'enregistrement, pour la trace suivie, avec sa position par-dessus la courbe (`front`).
  */
 function ElevationProfileMini({

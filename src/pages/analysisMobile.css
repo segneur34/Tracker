@@ -825,13 +825,6 @@
   margin: 4px 0 2px;
 }
 
-.an-chip-row {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  flex-shrink: 0;
-}
-
 .an-ivl-toggle {
   display: flex;
   align-items: center;

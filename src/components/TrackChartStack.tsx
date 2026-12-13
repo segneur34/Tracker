@@ -12,6 +12,7 @@ import {
 import TrackChart, { type TrackSeries, type TrackYAxis } from './TrackChart';
 import SegmentedControl from './ui/SegmentedControl';
 import ZoomView from './ZoomView';
+import './TrackChartStack.css';
 
 /** Une plage de la pile (`ZoomView`) : son zoom, ses lignes, le dégradé de pente d'une aire d'altitude. */
 export interface StackView<R> {
@@ -51,8 +52,8 @@ export interface StackChart<R, K extends string> {
  * d'une courbe. Elle suit le zoom elle-même (`ZoomView`) : zoomer ne
  * redessine qu'elle, pas la page (lot 127). Un seul graphe : ni repli ni nom
  * cliquable. Partagée par l'onglet « graphiques » des analyses à pied et à
- * vélo et sa vue sous la carte en plein écran (`idSuffix` y distingue les
- * dégradés).
+ * vélo et celui de la planification (altitude et vitesse prévue), et leur vue
+ * sous la carte en plein écran (`idSuffix` y distingue les dégradés).
  */
 export default function TrackChartStack<R extends { index: number }, K extends string>({
   charts, folds, mode, zoom, rowsAt, stopsAt, x, axis, atLabel, syncId, onShowOnMap, marks, gradientId, idSuffix = '',

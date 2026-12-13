@@ -183,3 +183,61 @@ export const estimateDurationFromProfile = (
   const seconds = settings.family === 'course' ? runningDurationS(totals, settings) : cyclingDurationS(profile, settings);
   return seconds > 0 && isFinite(seconds) ? seconds : null;
 };
+
+/** Vitesse prévue le long d'un profil à pas régulier, et le temps écoulé estimé à chaque ligne. */
+export interface EstimatedSpeedProfile {
+  /** Vitesse prévue à chaque ligne, en m/s : celle de l'intervalle qui y arrive (la première ligne reprend la suivante). */
+  speedMs: number[];
+  /** Temps écoulé estimé à chaque ligne, en s ; le dernier vaut le temps estimé. */
+  elapsedS: number[];
+}
+
+/**
+ * Vitesse prévue en chaque ligne du profil (`routeProfileRows`), du même
+ * modèle que le temps estimé (`estimateDurationFromProfile`) : à vélo, la
+ * vitesse de la pente (`cyclingRideSpeedMs`) ; à pied, le km-effort pris
+ * intervalle par intervalle (chaque mètre monté compte `climbFactor` mètres
+ * de plat, la descente rien). Les temps des intervalles sont ramenés pour
+ * que leur somme égale le temps estimé : à pied, celui-ci compte le D+ des
+ * totaux, filtré, pas la somme des montées du profil. Une pente manquante
+ * compte comme plate. `null` sans réglage (voile), sans tracé ou sans temps.
+ */
+export const estimatedSpeedProfile = (
+  totals: RouteTotals,
+  profile: ReadonlyArray<{ distM: number; grade: number | null }>,
+  settings: DurationSettings | null
+): EstimatedSpeedProfile | null => {
+  const totalS = estimateDurationFromProfile(totals, profile, settings);
+  if (totalS === null || !settings) return null;
+  /** Temps de chaque intervalle selon le modèle, avant mise à l'échelle ; 0 pour la première ligne. */
+  const raw = [0];
+  let sum = 0;
+  for (let i = 1; i < profile.length; i++) {
+    const d = profile[i].distM - profile[i - 1].distM;
+    const grade = profile[i].grade ?? NaN;
+    let t = 0;
+    if (d > 0) {
+      t = settings.family === 'course'
+        ? (d * (1 + Math.max(0, isFinite(grade) ? grade : 0) * settings.climbFactor)) / settings.flatSpeedMs
+        : d / cyclingRideSpeedMs(grade, settings);
+    }
+    raw.push(t);
+    sum += t;
+  }
+  if (!(sum > 0)) return null;
+  const scale = totalS / sum;
+  const speedMs: number[] = [0];
+  const elapsedS: number[] = [0];
+  for (let i = 1; i < profile.length; i++) {
+    const t = raw[i] * scale;
+    const d = profile[i].distM - profile[i - 1].distM;
+    // Deux lignes au même endroit : la vitesse d'avant reste.
+    speedMs.push(t > 0 ? d / t : speedMs[i - 1]);
+    elapsedS.push(elapsedS[i - 1] + t);
+  }
+  speedMs[0] = speedMs.length > 1 ? speedMs[1] : 0;
+  // Pas de vitesse encore au début de lignes confondues : celle de la première vraie.
+  const firstMoving = speedMs.findIndex((v) => v > 0);
+  if (firstMoving > 0) for (let i = 0; i < firstMoving; i++) speedMs[i] = speedMs[firstMoving];
+  return { speedMs, elapsedS };
+};

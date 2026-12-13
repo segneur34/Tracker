@@ -1,0 +1,8 @@
+/* Rangée des replis au-dessus du graphe superposé (`TrackChartStack`), sortie d'`analysisMobile.css` : la pile sert
+   aussi à la planification, qui ne charge pas la feuille des analyses. */
+.an-chip-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
