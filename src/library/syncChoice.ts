@@ -1,7 +1,10 @@
+import { isSyncId } from './syncBase';
+
 /**
  * « Synchroniser », dans la barre du haut du programme Windows, en bouton à flèche (lot 304, demande du 09/12) : ce que
  * fait chaque choix selon ce qui est relié. Pur : la lecture de la montre, le téléphone relié et la synchronisation en
- * cours sont lus par l'appelant (`hooks/sessionLibrary/syncConnected.ts`).
+ * cours sont lus par l'appelant (`hooks/sessionLibrary/syncConnected.ts`). Aussi la synchronisation lancée seule après
+ * l'import d'une montre branchée (lot 297, `watchPlugNeedsProbe`, `watchPlugSyncPlan`).
  *
  * - Le bouton (`all`) traite tout ce qui est relié : la montre branchée est relue (question « Tout importer / Pas
  *   maintenant / Ignorer celles-ci » comprise, comme à son branchement), puis le téléphone se synchronise comme avant.
@@ -83,3 +86,64 @@ export const syncWatchNoticeText = (notice: SyncWatchNotice): string => {
 
 /** Le bandeau dit-il un ennui (rien n'a été fait) ? */
 export const syncWatchNoticeTrouble = (notice: SyncWatchNotice): boolean => notice !== 'nothingNew';
+
+/**
+ * Montre branchée au programme Windows, sans clic (lot 297, demande du 07/12) : quand l'import de son branchement a
+ * rangé au moins une session, la synchronisation avec le téléphone part seule, par le même chemin que le bouton (sa
+ * fenêtre, ouverte par-dessus la page). Ce qui se lit au moment où l'import finit :
+ * - `imported` : sessions rangées par ce branchement (0 après « Pas maintenant », « Ignorer celles-ci », ou rien de neuf) ;
+ * - `clickReading` : le bouton « Synchroniser » lit la montre (sa question comprise) : il enchaîne lui-même le téléphone ;
+ * - `phoneBusy` : une synchronisation est déjà en route (ou sa question, son écran de départ) ;
+ * - `importing` : un autre import tient la mémoire ;
+ * - `writesSuspended` : la remise à zéro (lot 252) a suspendu les écritures.
+ */
+export interface WatchPlugMoment {
+  imported: number;
+  clickReading: boolean;
+  phoneBusy: boolean;
+  importing: boolean;
+  writesSuspended: boolean;
+}
+
+/** Faut-il demander si un téléphone est relié ? Seulement après un import qui a rangé quelque chose, rien d'autre en route. */
+export const watchPlugNeedsProbe = (moment: WatchPlugMoment): boolean =>
+  moment.imported > 0 && !moment.clickReading && !moment.phoneBusy && !moment.importing && !moment.writesSuspended;
+
+/** Ce qui suit l'import d'un branchement : la synchronisation, une phrase discrète, ou rien. */
+export type WatchPlugSyncPlan = 'sync' | 'notice' | 'nothing';
+
+/**
+ * Le téléphone relié en ce moment : `linked` (prêt, ou câble branché pas encore prêt, ou tenu par le sans-fil),
+ * `toolMissing` (câble sans son outil, adb, et pas de sans-fil), `none` (rien de relié). Le bouton ouvre la fenêtre pour
+ * `linked` comme pour `toolMissing` ; la synchronisation lancée seule, pour `linked` seulement.
+ */
+export type PhoneLinkNow = 'linked' | 'toolMissing' | 'none';
+
+/**
+ * La suite d'un import de branchement. `needsProbe` : `watchPlugNeedsProbe` ; `phoneLink` : le téléphone relié en ce
+ * moment (même test que le bouton, câble branché pas encore autorisé compris), `null` s'il n'a pas été demandé ; l'outil
+ * du câble absent compte comme injoignable (la fenêtre ne s'ouvre pas seule sur « outil manquant ») ;
+ * `phoneKnown` : cet ordinateur connaît déjà un téléphone (relié une fois par le Wi-Fi, ou déjà synchronisé), `null`
+ * s'il n'a pas été demandé. Téléphone injoignable : une phrase seulement s'il en connaît un ; sinon rien.
+ */
+export const watchPlugSyncPlan = (needsProbe: boolean, phoneLink: PhoneLinkNow | null, phoneKnown: boolean | null): WatchPlugSyncPlan => {
+  if (!needsProbe || phoneLink === null) return 'nothing';
+  if (phoneLink === 'linked') return 'sync';
+  return phoneKnown === true ? 'notice' : 'nothing';
+};
+
+/**
+ * Vrai si le dossier `synchro/` de la mémoire de l'ordinateur (`entries`, sa liste) tient la base d'au moins un
+ * téléphone (`<identifiant>.json`, `syncBasePath`) : cet ordinateur a déjà synchronisé un téléphone, par le Wi-Fi ou
+ * le câble. Le témoin d'une synchronisation en cours (`en-cours.json`) et les sous-dossiers ne comptent pas.
+ */
+export const syncListingKnowsPhone = (entries: readonly { name: string; kind: string }[]): boolean =>
+  entries.some((e) => {
+    if (e.kind !== 'file' || !/\.json$/i.test(e.name)) return false;
+    const id = e.name.slice(0, -'.json'.length);
+    // « en-cours » a la forme d'un identifiant : le témoin est écarté par son nom.
+    return id.toLowerCase() !== 'en-cours' && isSyncId(id);
+  });
+
+/** Phrase discrète d'un téléphone connu mais injoignable après l'import de la montre (pas un ennui : tout est rangé). */
+export const WATCH_PHONE_LATER_TEXT = 'Le téléphone sera mis à jour à la prochaine synchronisation.';

@@ -33,7 +33,7 @@ const ENTRY_VALUES = [
   'importSettingsFile', 'keepOwnSettings', 'librarySession', 'loadFullSession', 'loadSessionGpx', 'openLibrary', 'queueOutdatedRefresh',
   'readLibraryState', 'readSessionExport', 'readSessionGpx', 'readSessionMotion', 'reconnectFolder', 'refreshLibrary',
   'removeSession', 'renameDevice', 'reportStartupError', 'saveRecordedSession', 'settingsUpgraded', 'startIncomingFiles', 'startLibraryUi',
-  'startPlaceSearch', 'answerWatchQuestion', 'startWatchPlug', 'syncConnected', 'useWatchRereading',
+  'startPlaceSearch', 'answerWatchQuestion', 'startWatchPlug', 'startWatchAutoSync', 'syncConnected', 'useWatchRereading',
   'summarizeGpxText', 'switchToBrowserMemory', 'updateSessionRecord', 'useLibraryFields', 'useLibrarySelector',
   'useLibrarySession', 'usePhoneSync', 'useSessionName',
   'countErasable', 'eraseEverything', 'factoryReset',

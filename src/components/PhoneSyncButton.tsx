@@ -6,7 +6,8 @@ import { useCloseOnOutsideOrEscape } from '../hooks/useDismiss';
 import { isRecordingActive } from '../hooks/useRecorder';
 import {
   answerPhoneSyncQuestion, authorizePhoneSyncFirewall, cancelPhoneSyncWait, chooseFirstSyncFolder, declineFirstSync, leavePhoneSyncQuestion, openSafetyCopyFolder,
-  phoneSyncStep, pickSafetyFolder, reopenPhoneSyncQuestion, startFirstSync, syncConnected, synchronizeWithPhone, usePhoneSync, useWatchRereading,
+  phoneSyncStep, pickSafetyFolder, reopenPhoneSyncQuestion, startFirstSync, startWatchAutoSync, syncConnected, synchronizeWithPhone, usePhoneSync,
+  useWatchRereading,
   type PhoneSyncAnswer, type PhoneSyncStep,
 } from '../hooks/useSessionLibrary';
 import type { SyncChoice } from '../library/syncChoice';
@@ -46,6 +47,7 @@ import './PhoneSyncButton.css';
  * ne se lance à son arrivée. Absent ailleurs (navigateur, téléphone, coquille plus ancienne).
  * Depuis le lot 257, « Synchroniser » ouvre aussi la fenêtre depuis la barre du haut (`PhoneSyncTopButton`), sur
  * n'importe quelle page : la fenêtre (`PhoneSyncWindow`) est posée une fois par le cadre, ouverte par l'un ou l'autre.
+ * Depuis le lot 297, elle s'ouvre aussi seule après l'import d'une montre branchée, téléphone relié (`startWatchAutoSync`).
  */
 
 /** Relecture des téléphones reliés, pour une coquille qui n'annonce pas les départs. */
@@ -209,6 +211,9 @@ export function PhoneSyncWindow() {
   const open = useSyncExternalStore(windowOpen.subscribe, windowOpen.get);
   const step = usePhoneSync();
   const navigate = useNavigate();
+
+  // Montre branchée dont l'import a rangé une session (lot 297) : la même fenêtre s'ouvre seule, si un téléphone est relié.
+  useEffect(() => (available ? startWatchAutoSync(openPhoneSyncWindow) : undefined), [available]);
 
   // La synchronisation a pu changer les itinéraires de l'ordinateur : leur liste est relue à son issue, question
   // comprise (les itinéraires sont faits avant qu'elle soit posée).

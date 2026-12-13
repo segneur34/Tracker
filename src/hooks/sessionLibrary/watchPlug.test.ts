@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { serializeRecord } from '../../library/record';
 import type { MemoryFolder } from '../../platform/memoryFolder';
+import type { PhoneState } from '../../platform/phoneCable';
 import type { WatchAnnounce, WatchCablePort, WatchMark, WatchReread } from '../../platform/watchCable';
 import { buildFitActivity, type FitSessionDeveloperSpec } from '../../test/fit.fixture';
 import { gpxAt, settle, tick, trackTestTimers } from '../../test/library.fixture';
@@ -33,6 +34,8 @@ let nextId = 1;
 /** Relectures demandées (lot 304), et ce que la prochaine rend (elle peut jouer un branchement). */
 let rereads = 0;
 let onReread: () => WatchReread = () => ({ kind: 'absent' });
+/** Le téléphone que la coquille dit voir (lot 297) ; `null` : elle ne sait pas le lire. */
+let phoneNow: PhoneState | null = null;
 
 const fakePort: WatchCablePort = {
   pending: async () => announce,
@@ -91,6 +94,14 @@ const launch = async ({ before }: { before?: (store: typeof import('./store')) =
     ...(await importOriginal<typeof import('../../platform/watchCable')>()),
     watchRereadAvailable: () => true,
   }));
+  // Le téléphone vu par la coquille (lot 297) : aucun par défaut, comme hors du programme Windows.
+  vi.doMock('../../platform/phoneCable', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../platform/phoneCable')>()),
+    phoneState: async () => {
+      if (phoneNow === null) throw new Error('aucun programme pour lire le téléphone');
+      return phoneNow;
+    },
+  }));
   vi.doMock('../../platform/memoryFolder', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../platform/memoryFolder')>()),
     openMemoryFolder: async () => (opened === 'ready' ? { state: 'ready', folder: fakeFolder } : { state: 'unavailable', reason: 'aucun dossier' }),
@@ -130,6 +141,7 @@ beforeEach(() => {
   nextId = 1;
   rereads = 0;
   onReread = () => ({ kind: 'absent' });
+  phoneNow = null;
   // Les modules du test précédent restent abonnés au faux pont : un branchement ne doit réveiller que ceux de ce test.
   listeners = [];
   stopTimers = trackTestTimers();
@@ -139,6 +151,7 @@ afterEach(() => {
   stopTimers();
   vi.doUnmock('../../platform/memoryFolder');
   vi.doUnmock('../../platform/watchCable');
+  vi.doUnmock('../../platform/phoneCable');
 });
 
 describe('montre branchée au PC', () => {
@@ -442,5 +455,158 @@ describe('Synchroniser : la montre relue à la demande', () => {
     expect(rereads).toBe(0);
     expect(notices().map((n) => n.text)).toEqual(['2 sessions de la montre ignorées.']);
     expect(openPhone).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Montre branchée sans clic (lot 297) : la fin de chaque import est annoncée avec le nombre de sessions rangées, et la
+ * fenêtre du téléphone s'ouvre seule (la même que celle du bouton, ici `openPhone`) quand un téléphone est relié.
+ */
+describe('synchronisation lancée seule après l\'import de la montre', () => {
+  /** Laisse finir ce qui suit un import (demande au téléphone, lecture de `synchro/`). */
+  const settleFollow = async (): Promise<void> => {
+    for (let i = 0; i < 50; i++) await tick();
+  };
+  const LATER = 'Le téléphone sera mis à jour à la prochaine synchronisation.';
+
+  it('le signal : 1 session sans question, 3 par « Tout importer », 0 par « Pas maintenant » et « Ignorer celles-ci »', async () => {
+    const { started, state } = await launch();
+    await started;
+    const { onWatchPlugImported, answerWatchQuestion } = await import('./watchPlug');
+    const heard: number[] = [];
+    onWatchPlugImported((count) => heard.push(count));
+    plug({ 'A.FIT': fitAt(1) });
+    await until(() => heard.length === 1);
+    plug({ 'B.FIT': fitAt(3), 'C.FIT': fitAt(5), 'D.FIT': fitAt(7) });
+    await until(() => state().watchQuestion !== null);
+    answerWatchQuestion('all');
+    await until(() => heard.length === 2);
+    plug({ 'E.FIT': fitAt(9), 'F.FIT': fitAt(11) });
+    await until(() => state().watchQuestion !== null);
+    answerWatchQuestion('later');
+    await until(() => heard.length === 3);
+    plug({ 'E.FIT': fitAt(9), 'F.FIT': fitAt(11) });
+    await until(() => state().watchQuestion !== null);
+    answerWatchQuestion('ignore');
+    await until(() => heard.length === 4);
+    expect(heard).toEqual([1, 3, 0, 0]);
+  });
+
+  it('un import fini avant l\'abonnement est rendu une fois, au premier abonné seulement', async () => {
+    plug({ 'A.FIT': fitAt(1) });
+    const { started } = await launch();
+    await started;
+    const { onWatchPlugImported } = await import('./watchPlug');
+    const first: number[] = [];
+    const second: number[] = [];
+    onWatchPlugImported((count) => first.push(count));
+    onWatchPlugImported((count) => second.push(count));
+    expect(first).toEqual([1]);
+    expect(second).toEqual([]);
+  });
+
+  it('téléphone relié (câble branché, pas encore autorisé) : la fenêtre du téléphone s\'ouvre seule, une fois', async () => {
+    phoneNow = { etat: 'autorisation' };
+    const { started, library, notices } = await launch();
+    await started;
+    const openPhone = vi.fn();
+    const stop = library.startWatchAutoSync(openPhone);
+    plug({ 'A.FIT': fitAt(1) });
+    await until(() => openPhone.mock.calls.length > 0);
+    await settleFollow();
+    expect(openPhone).toHaveBeenCalledTimes(1);
+    expect(notices().map((n) => n.text)).toEqual(['1 session de la montre importée.']);
+    stop();
+  });
+
+  it('outil du câble absent, sans sans-fil : la fenêtre ne s\'ouvre pas seule ; le clic, lui, l\'ouvre', async () => {
+    phoneNow = { etat: 'adbIntrouvable', dossier: 'outils' };
+    const { started, library, notices } = await launch();
+    await started;
+    const openPhone = vi.fn();
+    library.startWatchAutoSync(openPhone);
+    plug({ 'A.FIT': fitAt(1) });
+    await until(() => notices().length > 0);
+    await settleFollow();
+    expect(openPhone).not.toHaveBeenCalled();
+    expect(notices().map((n) => n.text)).toEqual(['1 session de la montre importée.']);
+    onReread = () => ({ kind: 'read', fresh: false });
+    const clickOpen = vi.fn();
+    await library.syncConnected('all', clickOpen);
+    expect(clickOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('« Pas maintenant » : rien, téléphone relié ou non', async () => {
+    phoneNow = { etat: 'pret', nom: 'Redmi', canal: 'cable' };
+    const { started, library, state, notices } = await launch();
+    await started;
+    const openPhone = vi.fn();
+    library.startWatchAutoSync(openPhone);
+    plug({ 'A.FIT': fitAt(1), 'B.FIT': fitAt(3) });
+    await until(() => state().watchQuestion !== null);
+    const { answerWatchQuestion } = await import('./watchPlug');
+    answerWatchQuestion('later');
+    await settleFollow();
+    expect(openPhone).not.toHaveBeenCalled();
+    expect(notices()).toEqual([]);
+  });
+
+  it('téléphone injoignable, jamais relié à cet ordinateur : rien de plus que le bandeau de l\'import', async () => {
+    const { started, library, notices } = await launch();
+    await started;
+    const openPhone = vi.fn();
+    library.startWatchAutoSync(openPhone);
+    plug({ 'A.FIT': fitAt(1) });
+    await until(() => notices().length > 0);
+    await settleFollow();
+    expect(openPhone).not.toHaveBeenCalled();
+    expect(notices().map((n) => n.text)).toEqual(['1 session de la montre importée.']);
+  });
+
+  it('téléphone injoignable, déjà synchronisé avec cet ordinateur : une phrase discrète, sans alerte', async () => {
+    files.set('synchro/a1b2c3d4e5f6.json', '{}');
+    const { started, library, notices } = await launch();
+    await started;
+    const openPhone = vi.fn();
+    library.startWatchAutoSync(openPhone);
+    plug({ 'A.FIT': fitAt(1) });
+    await until(() => notices().length > 1);
+    expect(openPhone).not.toHaveBeenCalled();
+    expect(notices().map((n) => n.text)).toEqual(['1 session de la montre importée.', LATER]);
+    expect(notices()[1].trouble).toBe(false);
+  });
+
+  it('écritures suspendues (remise à zéro) : rien', async () => {
+    phoneNow = { etat: 'autorisation' };
+    const { started, library } = await launch();
+    await started;
+    const storage = await import('../../platform/storage');
+    const openPhone = vi.fn();
+    library.startWatchAutoSync(openPhone);
+    storage.suspendWrites();
+    plug({ 'A.FIT': fitAt(1) });
+    await until(() => marks.length > 0);
+    await settleFollow();
+    storage.resumeWrites();
+    expect(openPhone).not.toHaveBeenCalled();
+  });
+
+  it('clic sur « Synchroniser » pendant la question : une seule fenêtre du téléphone, celle du clic', async () => {
+    phoneNow = { etat: 'autorisation' };
+    plug({ 'A.FIT': fitAt(1), 'B.FIT': fitAt(3) });
+    const { started, library, state } = await launch();
+    const autoOpen = vi.fn();
+    library.startWatchAutoSync(autoOpen);
+    await until(() => state().watchQuestion !== null);
+    const clickOpen = vi.fn();
+    const click = library.syncConnected('all', clickOpen);
+    const { answerWatchQuestion } = await import('./watchPlug');
+    answerWatchQuestion('all');
+    await click;
+    await started;
+    await settleFollow();
+    expect(sessionGpx()).toHaveLength(2);
+    expect(clickOpen).toHaveBeenCalledTimes(1);
+    expect(autoOpen).not.toHaveBeenCalled();
   });
 });

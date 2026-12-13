@@ -34,6 +34,8 @@ import { libraryState, setState, subscribe, type IncomingNotice } from './store'
  * - Marques posées à la fin seulement ; une session qui n'a pas pu être écrite n'est pas marquée, et revient.
  * - Chaque session importée est retenue sur l'ordinateur par son début (`watchImports`, lot 306) : si le téléphone
  *   apporte ensuite la même sortie, la synchronisation la retire (`watchDuplicates.ts`).
+ * - La fin de chaque branchement traité est annoncée avec le nombre de sessions rangées (`onWatchPlugImported`,
+ *   lot 297) : la synchronisation avec le téléphone peut alors partir seule (`syncConnected.ts`).
  */
 
 let port: WatchCablePort = watchCable;
@@ -203,6 +205,37 @@ const applyMarks = async (marks: Marks): Promise<number> => {
   return waiting;
 };
 
+/** Écouteurs de la fin d'un import de branchement (lot 297). */
+const importListeners = new Set<(count: number) => void>();
+/** Sessions rangées par un branchement fini avant tout abonnement : rendues une fois, au premier abonné. */
+let unheardImports = 0;
+
+/** Un branchement est traité : `count` sessions rangées (0 après « Pas maintenant », « Ignorer celles-ci »…). */
+const imported = (count: number): void => {
+  if (importListeners.size === 0) {
+    unheardImports += count;
+    return;
+  }
+  for (const listener of [...importListeners]) listener(count);
+};
+
+/**
+ * Suit la fin de chaque import d'un branchement de la montre, clic sur « Synchroniser » compris (lot 297) : `listener`
+ * reçoit le nombre de sessions rangées. Un import fini avant l'abonnement (montre branchée au lancement, avant la
+ * fenêtre du téléphone) est rendu une fois, tout de suite, s'il a rangé quelque chose. Rend la désinscription.
+ */
+export const onWatchPlugImported = (listener: (count: number) => void): (() => void) => {
+  importListeners.add(listener);
+  if (unheardImports > 0) {
+    const count = unheardImports;
+    unheardImports = 0;
+    listener(count);
+  }
+  return () => {
+    importListeners.delete(listener);
+  };
+};
+
 /** Un branchement ; rend faux s'il faut attendre la mémoire (rien de marqué). */
 const handle = async (announce: WatchAnnounce): Promise<boolean> => {
   if (announce.error !== null) {
@@ -272,6 +305,7 @@ const handle = async (announce: WatchAnnounce): Promise<boolean> => {
   outcome.waiting = await applyMarks(marks);
   const notice = watchNotice(outcome);
   if (notice) notify({ id: noticeId(), text: notice.text, file: null, libraries: notice.libraries, trouble: notice.trouble });
+  imported(outcome.imported.length);
   return true;
 };
 

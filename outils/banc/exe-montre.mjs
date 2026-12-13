@@ -5,7 +5,7 @@
 // un dossier (`TRACKER_BANC_MONTRE=<dossier>`) qui imite `GARMIN\APPS` et `GARMIN\Activity`, garni de FIT fabriqués
 // (`src/test/fit.fixture.ts`) ; le branchement se joue en créant `APPS`, le débranchement en le retirant (un dossier
 // `GARMIN` sans `APPS` n'est pas une montre). Windows PowerShell n'est jamais lancé, la vraie montre jamais touchée.
-// Guet de la coquille à 300 ms (`TRACKER_BANC_MONTRE_RYTHME_MS`). Deux lancements :
+// Guet de la coquille à 300 ms (`TRACKER_BANC_MONTRE_RYTHME_MS`). Quatre lancements :
 //  A à E, un profil :
 //   A. une course native seule : importée sans question, bandeau « 1 session de la montre importée. » et son lien
 //      « Voir la bibliothèque », qui mène à la bibliothèque À pied ; registre `montre/vus.json` du profil ;
@@ -25,6 +25,12 @@
 //   USB « MTP ») sans fenêtre du téléphone, et le bouton ouvre la fenêtre du téléphone comme avant ; « Pas maintenant »
 //   puis « Montre seulement » : la question revient, « Tout importer » ; le bouton, montre branchée sans téléphone : la
 //   montre seule, « Rien de nouveau sur la montre. » ; « Téléphone seulement » : la fenêtre, la montre pas relue.
+//  I, un quatrième profil, avec un faux téléphone par le câble (`TRACKER_BANC_TELEPHONE`, comme `exe-synchroniser.mjs`) :
+//   la synchronisation lancée seule après l'import (lot 297). I1. montre branchée au lancement, une session : la fenêtre
+//   du téléphone s'ouvre seule sur l'écran de départ, rien d'écrit avant « Commencer », puis la session est sur le
+//   téléphone ; I2. rebranchée avec une session de plus : « Synchronisation terminée » sans clic ; I3. « Pas
+//   maintenant » : aucune fenêtre ; I4. « Synchroniser » cliqué pendant la question, puis « Tout importer » : une seule
+//   synchronisation (journal : trois recherches du téléphone, dont deux lancées seules).
 // Non joué ici (tests de `watchPlug.test.ts`) : l'import qui attend la fin d'une synchronisation en cours.
 import './charge-ts.mjs';
 import { spawn, spawnSync } from 'node:child_process';
@@ -361,6 +367,104 @@ try {
     } finally {
       await fermer(p);
     }
+  }
+
+  // ================= I =================
+  {
+    console.log('\n== I. Synchronisation lancée seule après l\'import (lot 297), faux téléphone par le câble');
+    const profil = dossier('profil-i');
+    const memoire = dossier('profil-i-memoire');
+    const montre = fausseMontre('montre-i');
+    // Le faux téléphone du câble : un dossier qui joue son `/sdcard`, mémoire vide (comme `exe-synchroniser.mjs`).
+    const tel = dossier('telephone-i');
+    const racineTel = join(tel, 'Documents', 'Tracker');
+    mkdirSync(join(racineTel, 'sessions'), { recursive: true });
+    writeFileSync(join(racineTel, 'tracker.json'), `${JSON.stringify({ format: 'tracker-memoire', version: 1 })}\n`);
+    const gpxTel = () => { const d = join(racineTel, 'sessions'); return existsSync(d) ? readdirSync(d).filter((n) => n.endsWith('.gpx')) : []; };
+    const entiersTel = () => { const d = join(racineTel, 'sessions'); return gpxTel().every((g) => existsSync(join(d, g.replace(/\.gpx$/, '.json')))); };
+    /** Noms, tailles et heures des fichiers du téléphone : change si quoi que ce soit y est écrit. */
+    const empreinteTel = () => {
+      const sortie = [];
+      const voir = (d, prefixe) => {
+        for (const e of readdirSync(d, { withFileTypes: true })) {
+          if (e.isDirectory()) voir(join(d, e.name), `${prefixe}${e.name}/`);
+          else { const s = statSync(join(d, e.name)); sortie.push(`${prefixe}${e.name}:${s.size}:${s.mtimeMs}`); }
+        }
+      };
+      voir(tel, '');
+      return sortie.sort().join('|');
+    };
+    // Une session de la montre, branchée au lancement : l'import peut finir avant que la fenêtre du téléphone écoute.
+    montre.poser('COURSE1.FIT', fit(T0 + 40 * JOUR, 1));
+    montre.brancher();
+    const telAvant = empreinteTel();
+    const p = await lancer(profil, memoire, montre.racine, { TRACKER_BANC_TELEPHONE: tel });
+    const { b } = p;
+    const BOUTON = '.shell-topactions > .shell-topsync-group > button.shell-topsync';
+    const fenetreTel = () => b.evaluate(`document.querySelector('.phone-sync__dialog')?.getAttribute('aria-label') ?? null`);
+    const attendreFenetre = (titre, label) => b.waitFor(async () => (await fenetreTel()) === titre, { timeout: 30000, label });
+    const fermerFenetreTel = async () => {
+      await b.clickText('Fermer', '.phone-sync__dialog .phone-sync__actions button');
+      await b.waitFor(async () => (await fenetreTel()) === null, { timeout: 5000, label: 'fenêtre du téléphone fermée' });
+    };
+    const telARecu = (n, label) => b.waitFor(() => gpxTel().length === n && entiersTel(), { timeout: 15000, label });
+    const PREMIERE = "Première synchronisation avec « Téléphone d'essai »";
+    const TERMINEE = 'Synchronisation terminée';
+    const PLUS_TARD = 'Le téléphone sera mis à jour à la prochaine synchronisation.';
+    try {
+      console.log('\n== I1. Branchée au lancement : la fenêtre du téléphone s\'ouvre seule, sur l\'écran de départ');
+      check('I1. bandeau « 1 session de la montre importée. »', Boolean(await attendreBandeau(b, '1 session de la montre importée.', 'bandeau I1')), JSON.stringify(await bandeaux(b)));
+      check('I1. la fenêtre du téléphone s\'ouvre seule, sans clic, sur l\'écran de départ', Boolean(await attendreFenetre(PREMIERE, 'écran de départ I1')), String(await fenetreTel()));
+      check('I1. rien n\'est écrit sur le téléphone avant « Commencer »', empreinteTel() === telAvant && !existsSync(join(memoire, 'synchro')));
+      check('I1. « Commencer »', (await b.clickText('Commencer', '.phone-sync__dialog .phone-sync__actions button')) === 'ok');
+      check('I1. « Synchronisation terminée »', Boolean(await attendreFenetre(TERMINEE, 'compte rendu I1')), String(await fenetreTel()));
+      check('I1. la session de la montre est sur le téléphone', Boolean(await telARecu(1, 'téléphone I1')), gpxTel().join(','));
+      check('I1. aucune phrase « mis à jour à la prochaine synchronisation »', !(await bandeaux(b)).includes(PLUS_TARD), JSON.stringify(await bandeaux(b)));
+      await fermerFenetreTel();
+      await fermerBandeaux(b);
+
+      console.log('\n== I2. Rebranchée avec une session de plus : synchronisée sans clic');
+      await debrancher(p, montre);
+      montre.poser('COURSE2.FIT', fit(T0 + 41 * JOUR, 1));
+      montre.brancher();
+      check('I2. bandeau « 1 session de la montre importée. »', Boolean(await attendreBandeau(b, '1 session de la montre importée.', 'bandeau I2')), JSON.stringify(await bandeaux(b)));
+      check('I2. « Synchronisation terminée », sans clic ni écran de départ', Boolean(await attendreFenetre(TERMINEE, 'compte rendu I2')), String(await fenetreTel()));
+      check('I2. les deux sessions sont sur le téléphone', Boolean(await telARecu(2, 'téléphone I2')), gpxTel().join(','));
+      await fermerFenetreTel();
+      await fermerBandeaux(b);
+
+      console.log('\n== I3. « Pas maintenant » : aucune fenêtre du téléphone');
+      await debrancher(p, montre);
+      montre.poser('COURSE3.FIT', fit(T0 + 42 * JOUR, 1));
+      montre.poser('COURSE4.FIT', fit(T0 + 43 * JOUR, 1));
+      montre.brancher();
+      check('I3. la question, 2 sessions', /2 sessions de la montre/.test((await b.waitFor(() => question(b), { timeout: 15000, label: 'question I3' })) ?? ''));
+      check('I3. « Pas maintenant »', (await b.clickText('Pas maintenant', '[role=dialog] button')) === 'ok');
+      await b.waitFor(async () => (await question(b)) === null, { timeout: 5000, label: 'question fermée' });
+      // Attente fixe voulue : elle prouve qu'aucune fenêtre du téléphone ne s'ouvre après « Pas maintenant ».
+      await pause(1500);
+      check('I3. aucune fenêtre du téléphone, rien d\'envoyé', (await fenetreTel()) === null && gpxTel().length === 2, `${await fenetreTel()} ; ${gpxTel().join(',')}`);
+      check('I3. aucun bandeau', (await bandeaux(b)).length === 0, JSON.stringify(await bandeaux(b)));
+
+      console.log('\n== I4. « Synchroniser » cliqué pendant la question : une seule synchronisation');
+      await debrancher(p, montre);
+      montre.brancher();
+      check('I4. rebranchée : la question revient', Boolean(await b.waitFor(() => question(b), { timeout: 15000, label: 'question I4' })));
+      check('I4. clic sur « Synchroniser » pendant la question', (await b.click(BOUTON)) === 'ok');
+      check('I4. « Tout importer »', (await b.clickText('Tout importer', '[role=dialog] button')) === 'ok');
+      check('I4. bandeau « 2 sessions de la montre importées. »', Boolean(await attendreBandeau(b, '2 sessions de la montre importées.', 'bandeau I4')), JSON.stringify(await bandeaux(b)));
+      check('I4. « Synchronisation terminée »', Boolean(await attendreFenetre(TERMINEE, 'compte rendu I4')), String(await fenetreTel()));
+      check('I4. les quatre sessions sont sur le téléphone', Boolean(await telARecu(4, 'téléphone I4')), gpxTel().join(','));
+      await fermerFenetreTel();
+      check('I. console de la page sans erreur', b.logs.length === 0, b.logs.join(' | '));
+    } finally {
+      await fermer(p);
+    }
+    const chemin = join(profil, 'journal.txt');
+    const journal = existsSync(chemin) ? readFileSync(chemin, 'utf8').split(/\r?\n/) : [];
+    const recherches = journal.filter((l) => /page : Synchroniser : recherche du téléphone$/.test(l)).length;
+    const seules = journal.filter((l) => /page : Montre : synchronisation avec le téléphone lancée après son import$/.test(l)).length;
+    check('I. journal : trois synchronisations (I1, I2, I4), dont deux lancées seules (I1, I2)', recherches === 3 && seules === 2, `${recherches} recherches, ${seules} seules`);
   }
 } catch (e) {
   check(`script interrompu : ${e.stack ?? e.message}`, false);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  syncClickPlan, syncNeedsPhoneProbe, syncReadsWatch, syncWatchNoticeText, syncWatchNoticeTrouble, type SyncWatchReading,
+  WATCH_PHONE_LATER_TEXT, syncClickPlan, syncListingKnowsPhone, syncNeedsPhoneProbe, syncReadsWatch, syncWatchNoticeText, syncWatchNoticeTrouble,
+  watchPlugNeedsProbe, watchPlugSyncPlan, type SyncWatchReading, type WatchPlugMoment,
 } from './syncChoice';
 
 /** « Synchroniser » à flèche (lot 304) : que faire à chaque choix, selon la montre lue et le téléphone relié. */
@@ -57,6 +58,58 @@ describe('ce que fait chaque choix', () => {
     expect(syncClickPlan('all', NOTHING, false)).toEqual({ phone: false, notice: 'nothingNew' });
     expect(syncClickPlan('all', BUSY, false)).toEqual({ phone: false, notice: null });
     expect(syncClickPlan('all', BUSY, true)).toEqual({ phone: true, notice: null });
+  });
+});
+
+/** Montre branchée sans clic (lot 297) : la synchronisation enchaînée seule après un import qui a rangé quelque chose. */
+describe('après l\'import d\'une montre branchée', () => {
+  const CALM: WatchPlugMoment = { imported: 1, clickReading: false, phoneBusy: false, importing: false, writesSuspended: false };
+
+  it('une ou plusieurs sessions rangées, rien d\'autre en route : le téléphone est demandé', () => {
+    expect(watchPlugNeedsProbe(CALM)).toBe(true);
+    expect(watchPlugNeedsProbe({ ...CALM, imported: 3 })).toBe(true);
+  });
+
+  it('rien de rangé (« Pas maintenant », « Ignorer celles-ci », rien de neuf) : rien', () => {
+    expect(watchPlugNeedsProbe({ ...CALM, imported: 0 })).toBe(false);
+  });
+
+  it('le bouton lit la montre, une synchronisation en route, un import, les écritures suspendues : rien', () => {
+    expect(watchPlugNeedsProbe({ ...CALM, clickReading: true })).toBe(false);
+    expect(watchPlugNeedsProbe({ ...CALM, phoneBusy: true })).toBe(false);
+    expect(watchPlugNeedsProbe({ ...CALM, importing: true })).toBe(false);
+    expect(watchPlugNeedsProbe({ ...CALM, writesSuspended: true })).toBe(false);
+  });
+
+  it('téléphone joignable : la synchronisation ; injoignable : une phrase s\'il est connu, rien sinon', () => {
+    expect(watchPlugSyncPlan(true, 'linked', null)).toBe('sync');
+    expect(watchPlugSyncPlan(true, 'linked', false)).toBe('sync');
+    expect(watchPlugSyncPlan(true, 'none', true)).toBe('notice');
+    expect(watchPlugSyncPlan(true, 'none', false)).toBe('nothing');
+    expect(watchPlugSyncPlan(true, 'none', null)).toBe('nothing');
+  });
+
+  it('outil du câble absent sans sans-fil : injoignable, la fenêtre ne s\'ouvre pas seule (le clic, lui, l\'ouvre)', () => {
+    expect(watchPlugSyncPlan(true, 'toolMissing', true)).toBe('notice');
+    expect(watchPlugSyncPlan(true, 'toolMissing', false)).toBe('nothing');
+  });
+
+  it('pas de demande au téléphone : rien, quoi qu\'on sache de lui', () => {
+    expect(watchPlugSyncPlan(false, 'linked', true)).toBe('nothing');
+    expect(watchPlugSyncPlan(false, null, null)).toBe('nothing');
+    expect(watchPlugSyncPlan(true, null, true)).toBe('nothing');
+  });
+
+  it('un téléphone déjà synchronisé : la base d\'un téléphone dans synchro/, pas le témoin ni un sous-dossier', () => {
+    expect(syncListingKnowsPhone([])).toBe(false);
+    expect(syncListingKnowsPhone([{ name: 'en-cours.json', kind: 'file' }])).toBe(false);
+    expect(syncListingKnowsPhone([{ name: 'a1b2c3d4e5f6', kind: 'directory' }])).toBe(false);
+    expect(syncListingKnowsPhone([{ name: 'a1b2c3d4e5f6.json.tmp', kind: 'file' }])).toBe(false);
+    expect(syncListingKnowsPhone([{ name: 'a1b2c3d4e5f6', kind: 'directory' }, { name: 'a1b2c3d4e5f6.json', kind: 'file' }])).toBe(true);
+  });
+
+  it('la phrase d\'un téléphone injoignable', () => {
+    expect(WATCH_PHONE_LATER_TEXT).toBe('Le téléphone sera mis à jour à la prochaine synchronisation.');
   });
 });
 

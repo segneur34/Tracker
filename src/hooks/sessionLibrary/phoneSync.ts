@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { errorMessage } from '../../core/basics';
+import { SYNC_DIR } from '../../library/syncBase';
+import { syncListingKnowsPhone, type PhoneLinkNow } from '../../library/syncChoice';
 import type { SyncOutcome } from '../../library/syncOutcome';
 import {
   describeSyncQuestion, mergeSyncPasses, safetyFolderRefusedText, syncHasChangedItems, type PhoneCableHold, type PhoneLinkChannel,
@@ -184,18 +186,42 @@ const awaitFirstStart = async (phone: string, channel: PhoneLinkChannel): Promis
 const cableToolOptional = (state: PhoneState | null): boolean => state?.etat === 'adbIntrouvable' && wirelessAvailable();
 
 /**
- * Vrai si un téléphone est relié en ce moment : prêt (par le Wi-Fi ou le câble), branché par câble même pas encore prêt
- * (autorisation, plusieurs appareils…), ou tenu par le sans-fil. Faux pour un téléphone seulement connu, écran éteint.
- * Sert au bouton « Synchroniser » de la barre du haut quand la montre est branchée (lot 304) : sans téléphone relié,
- * la montre seule, sans la fenêtre du téléphone.
+ * Le téléphone relié en ce moment, comme `phoneLinkedNow`, en distinguant l'outil du câble absent sans sans-fil
+ * (`toolMissing`) : le clic l'ouvre (la fenêtre dit quoi faire), la synchronisation lancée seule après l'import d'une
+ * montre (lot 297) le tient pour injoignable.
  */
-export const phoneLinkedNow = async (): Promise<boolean> => {
+export const phoneLinkNow = async (): Promise<PhoneLinkNow> => {
   // Un programme qui ne lit pas le téléphone lève avant toute promesse : la panne se lit comme une absence.
   const state = await Promise.resolve().then(phoneState).catch(() => null);
-  if (state !== null && state.etat !== 'absent' && !cableToolOptional(state)) return true;
-  if (!wirelessAvailable()) return false;
+  if (state !== null && state.etat !== 'absent' && !cableToolOptional(state)) return state.etat === 'adbIntrouvable' ? 'toolMissing' : 'linked';
+  if (!wirelessAvailable()) return 'none';
   const phones = await Promise.resolve().then(wirelessPhones).catch(() => []);
-  return phones.some((p) => p.relie);
+  return phones.some((p) => p.relie) ? 'linked' : 'none';
+};
+
+/**
+ * Vrai si un téléphone est relié en ce moment : prêt (par le Wi-Fi ou le câble), branché par câble même pas encore prêt
+ * (autorisation, plusieurs appareils, outil du câble absent sans sans-fil…), ou tenu par le sans-fil. Faux pour un
+ * téléphone seulement connu, écran éteint. Sert au bouton « Synchroniser » de la barre du haut quand la montre est
+ * branchée (lot 304) : sans téléphone relié, la montre seule, sans la fenêtre du téléphone.
+ */
+export const phoneLinkedNow = async (): Promise<boolean> => (await phoneLinkNow()) !== 'none';
+
+/**
+ * Vrai si cet ordinateur connaît déjà un téléphone : relié une fois par le Wi-Fi (gardé par la coquille, même écran
+ * éteint), ou déjà synchronisé, par le Wi-Fi ou le câble (la base d'un téléphone dans `synchro/` de sa mémoire). Sert
+ * après l'import d'une montre branchée (lot 297) : un téléphone connu mais injoignable se dit en une phrase.
+ */
+export const phoneKnownNow = async (): Promise<boolean> => {
+  if (wirelessAvailable()) {
+    const phones = await Promise.resolve().then(wirelessPhones).catch(() => []);
+    if (phones.length > 0) return true;
+  }
+  const folder = lib.folder;
+  if (!folder) return false;
+  // Selon la sorte du dossier, lister `synchro/` absent rend une liste vide ou lève : les deux valent « jamais synchronisé ».
+  const entries = await Promise.resolve().then(() => folder.list(SYNC_DIR)).catch(() => []);
+  return syncListingKnowsPhone(entries);
 };
 
 const notReady = (state: Exclude<PhoneState, { etat: 'pret' }>): PhoneNotReady => {

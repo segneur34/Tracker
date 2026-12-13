@@ -57,7 +57,7 @@ export {
   openSafetyCopyFolder, phoneSyncStep, pickSafetyFolder, reopenPhoneSyncQuestion, startFirstSync, synchronizeWithPhone, usePhoneSync,
 } from './sessionLibrary/phoneSync';
 export type { PhoneSyncAnswer, PhoneSyncStep } from './sessionLibrary/phoneSync';
-export { syncConnected, useWatchRereading } from './sessionLibrary/syncConnected';
+export { startWatchAutoSync, syncConnected, useWatchRereading } from './sessionLibrary/syncConnected';
 export {
   loadFullSession, loadSessionGpx, readSessionExport, readSessionGpx, readSessionMotion, removeSession,
   updateSessionRecord,
