@@ -1,3 +1,4 @@
+import { launchMark } from '../core/launchTiming';
 import { onPageHidden, previewDocument, type PreviewBackend } from '../platform/previewStore';
 import {
   PREVIEW_FORMAT_VERSION, PREVIEW_STORE_DEFAULTS, decodePreview, encodePreview, parsePreviewDocument, previewEntriesToEvict,
@@ -40,6 +41,7 @@ export const createPreviewStore = (backend: PreviewBackend, options: PreviewStor
   let timer: ReturnType<typeof setTimeout> | null = null;
 
   const load = async (): Promise<Map<string, HeldEntry>> => {
+    launchMark('traces-lecture');
     let raw: unknown = null;
     try {
       const text = await backend.read();
@@ -49,6 +51,7 @@ export const createPreviewStore = (backend: PreviewBackend, options: PreviewStor
     }
     const entries = new Map<string, HeldEntry>();
     for (const [key, stored] of parsePreviewDocument(raw)) entries.set(key, { stored, bytes: previewEntryBytes(key, stored) });
+    launchMark('traces-chargees');
     return entries;
   };
 

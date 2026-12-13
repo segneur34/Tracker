@@ -13,6 +13,7 @@ import {
 import { isDesktopApp } from '../../platform/runtime';
 import { jsonStore, settleStoredWrites, storageStartupFailure } from '../../platform/storage';
 import { errorMessage } from '../../core/basics';
+import { launchMark } from '../../core/launchTiming';
 import { libraryState, reportError, setState } from './store';
 import { holdUnwritten, lib, publish, takeUnwritten, writableFolder } from './memory';
 import { noteSettingsGestures, readGestures, refreshFailed } from './summarySettings';
@@ -129,6 +130,7 @@ const attach = async (opened: MemoryFolder): Promise<boolean> => {
   noteSettingsGestures(settingsChanged);
   const jobs = await scan(f, gen);
   if (gen !== lib.generation) return settingsChanged;
+  launchMark('liste-complete');
   setState({ status: 'ready' });
   // Programme Windows et téléphone : la corbeille perd ce qu'elle garde depuis plus de 30 jours, adopte les dépôts de
   // l'ordinateur, puis règle les sessions revenues d'elles-mêmes (corbeilles jumelles) ; sans effet ailleurs.
@@ -220,6 +222,7 @@ export const openLibrary = (): Promise<void> => {
   lib.opening = (async () => {
     setState({ status: 'opening' });
     const access = await openMemoryFolder();
+    launchMark('dossier-ouvert');
     if (access.state === 'ready') {
       const settingsChanged = await attach(access.folder);
       if (access.notice) reportError(access.notice);

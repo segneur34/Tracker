@@ -10,16 +10,29 @@
 //     navigation : « trace », jusqu'à ce que chaque vignette visible porte une image (la trace seule, d'attente, compte) ;
 //     « fond », jusqu'à ce que chaque vignette visible ait montré son image finie (empreinte égale à la référence),
 //     heure d'apparition de l'image et non de son empreinte ; médianes des trois ;
-//  4. compare les images de chaque relance à celles du premier lancement.
+//  4. compare les images de chaque relance à celles du premier lancement ;
+//  5. (lot 272a) refait trois relances ralenties en passant par le Profil : toucher « Sport », puis la famille « Course »
+//     (`trace` et `fond` comptés depuis le premier toucher) ;
+//  6. relève, après chaque lancement, les repères de temps de l'application (`performance.mark` « tracker:… »,
+//     `src/core/launchTiming.ts` : dossier ouvert, liste publiée, magasin des traces, index des images, première et
+//     dernière vignette affichée) et les écrit en secondes depuis le début de la page, avec leur médiane.
+// Option `--sessions N` (30 par défaut) : N courses au lieu de 30. Au-delà de 30, le premier lancement fait défiler toute
+// la liste pour que chaque vignette soit dessinée et gardée (sans cela, seules celles de l'écran le sont : le
+// `vignettes.json` de la mesure serait petit) ; avec 300, il approche les 3 Mo de la borne. Le poids relevé en fin
+// de premier lancement le dit. Exemple : `node outils/banc/vignettes-relance.mjs <port> <dossier> --sessions 300`
+// (Chrome et serveur Vite à la main : `LISEZMOI.md`, « Mise en place »).
 // Les durées sont en secondes (le masque commun `N ms` les effacerait) et changent d'un passage à l'autre.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BASE, connect } from './lib/cdp.mjs';
 import { BLOCKED_EXCEPT_TILES, fakeTiles } from './lib/tuiles.mjs';
 
-const [port, workDir] = process.argv.slice(2);
-if (!port || !workDir) {
-  console.error('Usage : node vignettes-relance.mjs <port> <dossier de travail>');
+const args = process.argv.slice(2);
+const sessionsAt = args.indexOf('--sessions');
+const requested = sessionsAt >= 0 ? Number(args.splice(sessionsAt, 2)[1]) : 30;
+const [port, workDir] = args;
+if (!port || !workDir || !Number.isInteger(requested) || requested < 1) {
+  console.error('Usage : node vignettes-relance.mjs <port> <dossier de travail> [--sessions N]');
   process.exit(1);
 }
 
@@ -31,7 +44,9 @@ await blockNetwork(BLOCKED_EXCEPT_TILES);
 const seconds = (ms) => `${(ms / 1000).toFixed(2).replace('.', ',')} s`;
 
 // 1. 30 courses : boucles de 300 à 1 200 m de rayon autour de Montpellier, une par jour.
-const COUNT = 30;
+const COUNT = requested;
+/** Attente maximale d'un lancement (vignettes visibles), plus longue avec une grande liste (lot 272a). */
+const LAUNCH_TIMEOUT_MS = Math.max(60000, COUNT * 1000);
 const R = 6_371_000;
 const files = [];
 for (let i = 0; i < COUNT; i++) {
@@ -57,7 +72,7 @@ for (let i = 0; i < COUNT; i++) {
 
 await go('/course');
 console.log('import                :', await importFiles(files, 'input[type=file][accept*=".gpx"][multiple]:not([disabled])'));
-const imported = await waitFor(async () => (await records()).length >= COUNT, { timeout: 120000, every: 1000, label: 'fiches' });
+const imported = await waitFor(async () => (await records()).length >= COUNT, { timeout: Math.max(120000, COUNT * 2000), every: 1000, label: 'fiches' });
 console.log('fiches                :', imported ? COUNT : (await records()).length);
 
 // Vignettes visibles (dans l'écran, même en partie) et vrai quand chacune porte son image.
@@ -95,18 +110,48 @@ const KEPT_IMAGES = `(async () => {
 })()`;
 
 /**
- * Lance `/course` et rend, en ms depuis le début de la navigation (horloge de la page), `trace` : le temps jusqu'à ce
- * que chaque vignette visible porte une image, et `fond` : jusqu'à ce que chacune ait montré l'image d'empreinte
- * `expected[i]` (la plus tardive des heures d'apparition de ces images ; `null` sans `expected`). `null` après 60 s.
+ * Chemin du Profil à la liste d'une famille (lot 272a) : touche « Sport » de la barre, puis la famille « Course » de la
+ * page Sport, comme l'utilisateur ; rend l'heure de la page au premier toucher, `null` si un lien manque.
  */
-const launch = async (expected = null) => {
+const PROFIL_VERS_LISTE = `(async () => {
+  const until = async (find) => {
+    for (let i = 0; i < 3000; i++) {
+      const found = find();
+      if (found) return found;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    return null;
+  };
+  const home = await until(() => document.querySelector('a[href="/accueil"]'));
+  if (!home) return null;
+  const at = performance.now();
+  home.click();
+  const family = await until(() => document.querySelector('.home-families a[href="/course"]'));
+  if (!family) return null;
+  family.click();
+  await until(() => location.pathname === '/course');
+  return at;
+})()`;
+
+/**
+ * Lance `/course` (ou le Profil, puis `PROFIL_VERS_LISTE`, avec `viaProfile`) et rend, en ms depuis le début de la
+ * navigation (horloge de la page ; depuis le premier toucher avec `viaProfile`), `trace` : le temps jusqu'à ce
+ * que chaque vignette visible porte une image, et `fond` : jusqu'à ce que chacune ait montré l'image d'empreinte
+ * `expected[i]` (la plus tardive des heures d'apparition de ces images ; `null` sans `expected`). `null` après
+ * `LAUNCH_TIMEOUT_MS`.
+ */
+const launch = async (expected = null, { viaProfile = false } = {}) => {
   const before = await evaluate(`window.__banc?.doc ?? null`);
-  await send('Page.navigate', { url: `${BASE}/course` });
+  await send('Page.navigate', { url: `${BASE}${viaProfile ? '/' : '/course'}` });
   await waitFor(async () => {
     const doc = await evaluate(`window.__banc?.doc ?? null`);
     return doc && doc !== before;
   }, { timeout: 30000, every: 20, label: 'nouveau document' });
-  return (await evaluate(`new Promise((resolve) => {
+  return (await evaluate(`(async () => {
+    // Heure de la page du premier toucher (0 : depuis la navigation).
+    const base = ${viaProfile} ? await ${PROFIL_VERS_LISTE} : 0;
+    if (base === null) return null;
+    return new Promise((resolve) => {
     const expected = ${JSON.stringify(expected)};
     const hashOf = ${HASH_OF};
     const t0 = performance.now();
@@ -138,12 +183,60 @@ const launch = async (expected = null) => {
       }
       if (trace === null && ${ALL_DRAWN}) trace = now;
       const fond = trace === null ? null : fondAt(frames);
-      if (trace !== null && (!expected || fond !== null)) resolve({ trace, fond });
-      else if (now - t0 > 60000) resolve({ trace, fond });
+      const since = (t) => (t === null ? null : t - base);
+      if (trace !== null && (!expected || fond !== null)) resolve({ trace: since(trace), fond: since(fond) });
+      else if (now - t0 > ${LAUNCH_TIMEOUT_MS}) resolve({ trace: since(trace), fond: since(fond) });
       else setTimeout(tick, 16);
     };
     tick();
-  })`)) ?? { trace: null, fond: null };
+    });
+  })()`)) ?? { trace: null, fond: null };
+};
+
+/** Défile toute la liste pour que chaque vignette soit dessinée (donc gardée), puis revient en haut ; rend le nombre de vignettes restées sans image. */
+const FILL_LIST = `(async () => {
+  let missing = 0;
+  for (const row of document.querySelectorAll('.lib-row')) {
+    row.scrollIntoView({ block: 'center' });
+    const frame = row.querySelector('.lib-row__preview');
+    for (let i = 0; i < 500 && !frame?.querySelector('img.lib-row__preview-image'); i++) await new Promise((r) => setTimeout(r, 40));
+    if (!frame?.querySelector('img.lib-row__preview-image')) missing++;
+  }
+  scrollTo(0, 0);
+  return missing;
+})()`;
+/** Poids du document des traces gardées (`vignettes.json`, Cache API dans le navigateur), 0 s'il manque. */
+const STORE_BYTES = `(async () => {
+  if (!(await caches.has('tracker-vignettes'))) return 0;
+  const response = await (await caches.open('tracker-vignettes')).match('/vignettes-gardees/vignettes.json');
+  return response ? (await response.blob()).size : 0;
+})()`;
+
+// Repères de l'application (`src/core/launchTiming.ts`), dans l'ordre du déroulé ; « :dernier » pour ceux qui se répètent.
+const MARK_ORDER = [
+  'dossier-ouvert', 'liste-publiee', 'liste-complete', 'ligne-montee', 'traces-lecture', 'traces-chargees',
+  'index-images-lecture', 'index-images-lu', 'vignette-trace', 'vignette-trace:dernier', 'vignette-trace-visible',
+  'vignette-trace-visible:dernier', 'vignette-image', 'vignette-image:dernier', 'vignette-image-visible', 'vignette-image-visible:dernier',
+];
+/** Repères posés depuis le début de la page (ms), par nom sans le préfixe `tracker:`. */
+const READ_MARKS = `(() => {
+  const out = {};
+  for (const entry of performance.getEntriesByType('mark')) if (entry.name.startsWith('tracker:')) out[entry.name.slice(8)] = entry.startTime;
+  return out;
+})()`;
+const median = (values) => {
+  const measured = values.filter((t) => t != null).sort((x, y) => x - y);
+  return measured.length ? seconds(measured[Math.floor(measured.length / 2)]) : '(aucune)';
+};
+/** Une ligne par repère : ses heures dans chaque lancement (en s depuis le début de la page) et leur médiane. */
+const printMarks = (title, runs) => {
+  console.log(`--- repères, ${title} ---`);
+  for (const name of MARK_ORDER) {
+    const values = runs.map((run) => run[name]);
+    if (values.every((v) => v === undefined)) continue;
+    const text = values.map((v) => (v === undefined ? 'absent' : seconds(v))).join(', ');
+    console.log(`${name.padEnd(32)}:`, runs.length > 1 ? `${text} ; médiane ${median(values)}` : text);
+  }
 };
 
 /** Images finales (l'image d'attente de la trace seule remplacée) : page calme puis un temps pour le dernier dessin. */
@@ -157,7 +250,10 @@ const finalHashes = async (label) => {
 await go('/accueil', 5000);
 await evaluate(`Promise.all(['tracker-vignettes', 'tracker-vignettes-images'].map((name) => caches.delete(name))).then(() => true, () => true)`);
 const firstMs = (await launch()).trace;
-console.log('1er lancement         :', firstMs == null ? '(vignettes absentes après 60 s)' : `${seconds(firstMs)}, sans ralenti`);
+console.log('1er lancement         :', firstMs == null ? `(vignettes absentes après ${LAUNCH_TIMEOUT_MS / 1000} s)` : `${seconds(firstMs)}, sans ralenti`);
+const firstMarks = (await evaluate(READ_MARKS)) ?? {};
+// Grande liste : tout est dessiné, donc gardé, avant de mesurer les relances (lot 272a).
+if (COUNT > 30) console.log('vignettes sans image après le défilement :', await evaluate(FILL_LIST));
 const reference = await finalHashes('1er lancement');
 console.log('vignettes visibles    :', reference.length);
 // Écriture du magasin (2 s après la dernière vignette gardée).
@@ -166,21 +262,29 @@ const kept = (await evaluate(KEPT_IMAGES)) ?? { count: 0, bytes: 0 };
 console.log('images finies gardées :', kept.count === 0
   ? '0'
   : `${kept.count}, poids moyen ${(kept.bytes / kept.count / 1000).toFixed(1).replace('.', ',')} ko`);
+console.log('vignettes.json        :', `${(((await evaluate(STORE_BYTES)) ?? 0) / 1e6).toFixed(2).replace('.', ',')} Mo`);
+printMarks('1er lancement, sans ralenti, rien de gardé', [firstMarks]);
 
 // 3. Relances, processeur ralenti.
 await send('Emulation.setCPUThrottlingRate', { rate: 6 });
 const times = [];
+const directMarks = [];
 let identical = reference.length > 0;
 for (let k = 0; k < 3; k++) {
   times.push(await launch(reference.length > 0 ? reference : null));
   const hashes = await finalHashes(`relance ${k + 1}`);
+  directMarks.push((await evaluate(READ_MARKS)) ?? {});
   if (hashes.length !== reference.length || hashes.some((h, i) => h !== reference[i])) identical = false;
 }
+// Passage par le Profil, puis « Sport », puis la famille (lot 272a) : mêmes relances, comptées depuis le premier toucher.
+const profileTimes = [];
+const profileMarks = [];
+for (let k = 0; k < 3; k++) {
+  profileTimes.push(await launch(reference.length > 0 ? reference : null, { viaProfile: true }));
+  await finalHashes(`Profil → liste ${k + 1}`);
+  profileMarks.push((await evaluate(READ_MARKS)) ?? {});
+}
 await send('Emulation.setCPUThrottlingRate', { rate: 1 });
-const median = (values) => {
-  const measured = values.filter((t) => t != null).sort((x, y) => x - y);
-  return measured.length ? seconds(measured[Math.floor(measured.length / 2)]) : '(aucune)';
-};
 const traces = times.map((t) => t.trace);
 const fonds = times.map((t) => t.fond);
 console.log('2e lancement ralenti×6:', traces.map((t) => (t == null ? 'absentes' : seconds(t))).join(', '));
@@ -189,6 +293,16 @@ console.log('fond de carte ×6      :', fonds.map((t) => (t == null ? 'absent' :
 console.log('médiane fond          :', median(fonds));
 // 4. Mêmes images qu'au premier lancement.
 console.log('vignettes identiques au 1er lancement :', identical ? 'oui' : 'non');
+// 5. Par le Profil : durées depuis le premier toucher.
+const profileTraces = profileTimes.map((t) => t.trace);
+const profileFonds = profileTimes.map((t) => t.fond);
+console.log('Profil → liste ×6     :', profileTraces.map((t) => (t == null ? 'absentes' : seconds(t))).join(', '));
+console.log('médiane               :', median(profileTraces));
+console.log('Profil → fond ×6      :', profileFonds.map((t) => (t == null ? 'absent' : seconds(t))).join(', '));
+console.log('médiane fond          :', median(profileFonds));
+// 6. Repères de l'application.
+printMarks('ouverture directe de /course, ralenti×6', directMarks);
+printMarks('Profil → Sport → liste, ralenti×6 (liste et dossier posés avant le toucher ; vignettes depuis le début de la page)', profileMarks);
 
 console.log('--- console (erreurs, avertissements) ---');
 [...new Set(logs)].slice(0, 10).forEach((l) => console.log(l));

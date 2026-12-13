@@ -158,7 +158,12 @@ export const SCRIPTS = [
   { nom: 'vignettes', args: ['{port}', '{travail}', '{captures?}'], pages: ['bibliotheque', 'course'], sansCache: true, dev: true, delaiMin: 20 },
   // Mesure (lot 118) : vignettes gardées d'un lancement à l'autre ; temps jusqu'aux vignettes visibles à la relance, processeur
   // ralenti six fois (en s, change à chaque passage), et images identiques au premier lancement.
+  // Lot 272a : relève aussi les repères de temps de l'application (`performance.mark`) et refait trois relances par le Profil ;
+  // `--sessions N` (à la main) pour une grande liste.
   { nom: 'vignettes-relance', args: ['{port}', '{travail}'], pages: ['bibliotheque'], solo: true, sansCache: true },
+  // Lot 272a : les mêmes repères sur le vrai téléphone, démarrage à froid (APK de débogage, adb) ; jamais dans un passage.
+  { nom: 'mesure-vignettes-tel', args: [], pages: ['bibliotheque'], solo: true, sansCache: true,
+    manuel: 'il faut le téléphone branché et une APK de débogage : node outils/banc/mesure-vignettes-tel.mjs' },
   // Virages du surf par le gyroscope (lot 40) : case de Réglages, colonne des vagues, vague hors capture.
   { nom: 'virages', args: ['{port}', '{captures?}'], pages: ['surf', 'reglages', 'enregistrer'], dev: true },
   { nom: 'vides', args: ['{port}', '{captures?}'], pages: ['voile', 'course', 'surf', 'accueil', 'reglages'] },

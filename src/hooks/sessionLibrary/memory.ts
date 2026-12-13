@@ -1,3 +1,4 @@
+import { launchMark } from '../../core/launchTiming';
 import { sessionPath } from '../../library/folderLayout';
 import { DAMAGED_RECORD_WARNING, FUTURE_RECORD_WARNING, isBlankRecordText } from '../../library/recordText';
 import { indexed, type ListIndex } from '../../library/sessionIndex';
@@ -100,7 +101,11 @@ export const publishedFields = (): Pick<LibraryState, 'sessions' | 'duplicates'>
   return { sessions: kept, duplicates: duplicates.map((s) => s.file) };
 };
 
-export const publish = (): void => setState(publishedFields());
+export const publish = (): void => {
+  const fields = publishedFields();
+  setState(fields);
+  if (fields.sessions.length > 0) launchMark('liste-publiee');
+};
 
 /** Index d'une liste de sessions par une clé : `all` et la liste publiée sont toujours remplacées, jamais modifiées en place. */
 type SessionIndex<K> = ListIndex<LibrarySession, K>;

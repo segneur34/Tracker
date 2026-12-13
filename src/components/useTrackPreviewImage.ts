@@ -1,6 +1,7 @@
 import { useEffect, useState, type RefObject } from 'react';
 import type { TrackBounds } from '../core/displayConfig';
 import type { HeldCache } from '../core/heldCache';
+import { launchMark } from '../core/launchTiming';
 import type { ShareView } from '../core/shareImage';
 import { useElementSize } from '../hooks/useElementSize';
 import { useAppliedTheme } from '../hooks/useTheme';
@@ -79,11 +80,22 @@ export const useTrackPreviewImage = <S extends { bounds: TrackBounds }>(
       if (draft) URL.revokeObjectURL(draft);
       draft = null;
     };
+    // Repères de temps (lot 272a) : image donnée à l'affichage, vignette dans l'écran ou non (évalué dans la fenêtre de mesure seulement).
+    const element = frame.current;
+    const inScreen = () => {
+      const rect = element?.getBoundingClientRect();
+      return !!rect && rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
+    };
+    const markShown = (kind: 'trace' | 'image') => {
+      launchMark(`vignette-${kind}`);
+      launchMark(`vignette-${kind}-visible`, inScreen);
+    };
     void (async () => {
       const cached = cache.acquire(key);
       if (cached) {
         held = true;
         setImage(cached);
+        markShown('image');
         return;
       }
       // Image finie gardée sur l'appareil : montrée d'un coup, sans image d'attente ni tuile à relire.
@@ -93,6 +105,7 @@ export const useTrackPreviewImage = <S extends { bounds: TrackBounds }>(
         if (stored) {
           held = true;
           setImage(cache.put(key, URL.createObjectURL(stored)));
+          markShown('image');
           kept.onRead?.(view, source);
           return;
         }
@@ -111,12 +124,14 @@ export const useTrackPreviewImage = <S extends { bounds: TrackBounds }>(
             dropDraft();
             draft = URL.createObjectURL(trace);
             setImage(draft);
+            markShown('trace');
           },
         }
       );
       if (controller.signal.aborted || !drawn) return;
       held = true;
       setImage(cache.put(key, URL.createObjectURL(drawn.png)));
+      markShown('image');
       // Gardée pour le lancement suivant si son fond est entier (une tuile manquante hors réseau : non).
       if (!eco && kept && drawn.complete) kept.write(key, drawn.png);
       // L'image d'attente, remplacée, part après le rendu.
@@ -127,7 +142,7 @@ export const useTrackPreviewImage = <S extends { bounds: TrackBounds }>(
       dropDraft();
       if (held) cache.release(key);
     };
-  }, [source, width, height, eco, cache, imageKey, paint, kept]);
+  }, [frame, source, width, height, eco, cache, imageKey, paint, kept]);
 
   return { image, failed, withMap: !eco };
 };

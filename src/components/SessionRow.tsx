@@ -6,6 +6,7 @@ import type { Activity } from '../core/activities';
 import { PREVIEW_MAX_POINTS } from '../core/displayConfig';
 import { parseGpx } from '../core/gpxParser';
 import { createHeldCache } from '../core/heldCache';
+import { launchMark } from '../core/launchTiming';
 import { smoothHeartRate } from '../core/heartRate';
 import { heartRatePointsFrom } from '../core/heartRateSession';
 import type { ShareView } from '../core/shareImage';
@@ -232,6 +233,8 @@ function SessionPreviewMap({ session, activity, family, folderLabel, onOpen }: {
   const frame = useRef<HTMLDivElement>(null);
   const { file } = session;
   const sport = session.record.sport;
+  // Repère de temps (lot 272a) : première ligne de session montée.
+  useEffect(() => launchMark('ligne-montee'), []);
   const referenceOverrideMs = session.record.analysis?.referenceSpeedMs ?? null;
   const cacheKey = `${folderLabel}|${file}|${sport}|${referenceOverrideMs}|${family}`;
   /** Clé et empreinte de la trace gardée sur l'appareil. */

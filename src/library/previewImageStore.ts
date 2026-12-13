@@ -1,3 +1,4 @@
+import { launchMark } from '../core/launchTiming';
 import { previewImageFiles, type PreviewImageBackend } from '../platform/previewImages';
 import { onPageHidden } from '../platform/previewStore';
 import {
@@ -108,6 +109,7 @@ export const createPreviewImageStore = (
   };
 
   const load = async (): Promise<Map<string, StoredPreviewImage>> => {
+    launchMark('index-images-lecture');
     let raw: unknown = null;
     try {
       const text = await backend.readIndex();
@@ -116,6 +118,7 @@ export const createPreviewImageStore = (
       raw = null;
     }
     const entries = parsePreviewImageIndex(raw);
+    launchMark('index-images-lu');
     void tidy(entries, [...entries]);
     return entries;
   };
