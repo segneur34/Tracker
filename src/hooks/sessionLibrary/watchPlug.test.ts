@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { serializeRecord } from '../../library/record';
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import type { WatchAnnounce, WatchCablePort, WatchMark, WatchReread } from '../../platform/watchCable';
 import { buildFitActivity, type FitSessionDeveloperSpec } from '../../test/fit.fixture';
 import { gpxAt, settle, tick, trackTestTimers } from '../../test/library.fixture';
 import { createFakeFolder } from '../../test/memoryFolder.fixture';
+import { sessionRecord } from '../../test/record.fixture';
 
 /**
  * Montre branchée au programme Windows (lot 295), sur un faux pont : ce que la page lit des copies annoncées, ce qu'elle
@@ -107,8 +109,17 @@ const launch = async ({ before }: { before?: (store: typeof import('./store')) =
   return { library, store, state, notices, started, drain: drainWatchPlug };
 };
 
+/** Stockage de l'appareil (la liste des sessions de la montre, lot 306), neuf à chaque test. */
+const stored = new Map<string, string>();
+
 let stopTimers = () => {};
 beforeEach(() => {
+  stored.clear();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => void stored.set(key, value),
+    removeItem: (key: string) => void stored.delete(key),
+  });
   files.clear();
   log.length = 0;
   writeRefused = false;
@@ -124,6 +135,7 @@ beforeEach(() => {
   stopTimers = trackTestTimers();
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
   stopTimers();
   vi.doUnmock('../../platform/memoryFolder');
   vi.doUnmock('../../platform/watchCable');
@@ -278,6 +290,61 @@ describe('montre branchée au PC', () => {
     expect(marks).toEqual([]);
     expect(notices()).toHaveLength(1);
     expect(notices()[0].text).toMatch(/^Les sessions de la montre n'ont pas été importées\. Désignez d'abord le dossier mémoire/);
+  });
+});
+
+/**
+ * Sortie enregistrée par les deux, la montre lue avant que la synchronisation ait apporté l'enregistrement du téléphone
+ * (lot 306) : la session de la montre, retenue à l'import, est retirée quand le téléphone apporte la même sortie.
+ */
+describe('montre arrivée avant le téléphone', () => {
+  const MONTRE_IMPORTS = 'tracker.montreImports';
+  /** Ce que la synchronisation apporte : un enregistrement du téléphone parti à 10 h 01, de 20 s. */
+  const phoneBrings = (): void => {
+    files.set('sessions/telephone.gpx', gpxAt(1));
+    files.set('sessions/telephone.json', serializeRecord(sessionRecord(
+      { gpx: 'telephone.gpx', sport: 'running', source: 'enregistrement' },
+      { startMs: startOf(1), endMs: startOf(1) + 20_000, pointCount: 3, samplingS: 10 },
+    )));
+  };
+
+  it('une session importée de la montre est retenue par son début ; une sortie gardée en attente, non', async () => {
+    files.set('sessions/existante.gpx', gpxAt(3));
+    plug({ 'A.FIT': fitAt(1), 'B.FIT': fitAt(3, 1, { offsetS: 5 }) });
+    const { started } = await launch();
+    await started;
+    expect(JSON.parse(stored.get(MONTRE_IMPORTS) ?? 'null')).toEqual([startOf(1)]);
+  });
+
+  it('le téléphone apporte ensuite la même sortie : la session de la montre part à la corbeille, celle du téléphone reste, et dit', async () => {
+    plug({ 'A.FIT': fitAt(1, 1, { offsetS: 5 }) });
+    const { started, notices, library } = await launch();
+    await started;
+    expect(sessionGpx()).toHaveLength(1);
+    phoneBrings();
+    await library.refreshLibrary();
+    await settle(library);
+    const { withdrawWatchDuplicates } = await import('./watchDuplicates');
+    expect(await withdrawWatchDuplicates()).toBe(1);
+    expect(sessionGpx()).toEqual(['sessions/telephone.gpx']);
+    expect(notices().map((n) => n.text)).toContain(
+      '1 session de la montre était déjà enregistrée par le téléphone : retirée, elle reste 30 jours dans la corbeille.',
+    );
+    expect(JSON.parse(stored.get(MONTRE_IMPORTS) ?? 'null')).toEqual([]);
+    // Rien n'est écrit sur la montre : aucune autre marque que celle de l'import.
+    expect(marks).toEqual([{ names: ['A.FIT'], mark: 'seen' }]);
+    // Une seconde fois, rien : la liste est vide.
+    expect(await withdrawWatchDuplicates()).toBe(0);
+  });
+
+  it('sans enregistrement du téléphone qui la recouvre : la session de la montre reste, toujours retenue', async () => {
+    plug({ 'A.FIT': fitAt(1) });
+    const { started } = await launch();
+    await started;
+    const { withdrawWatchDuplicates } = await import('./watchDuplicates');
+    expect(await withdrawWatchDuplicates()).toBe(0);
+    expect(sessionGpx()).toHaveLength(1);
+    expect(JSON.parse(stored.get(MONTRE_IMPORTS) ?? 'null')).toEqual([startOf(1)]);
   });
 });
 

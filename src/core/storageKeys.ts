@@ -80,6 +80,8 @@ export const STORAGE_KEYS = {
   zoneAlertTarget: 'tracker.zoneAlertTarget',
   /** Brouillons des analyses, gardés jusqu'à « Enregistrer la session » (`hooks/sessionDraftStore.ts`). */
   brouillons: 'tracker.brouillons',
+  /** Sessions importées de la montre branchée au PC, par leur début (`hooks/sessionLibrary/watchPlug.ts`, lot 306). */
+  montreImports: 'tracker.montreImports',
 } as const;
 
 export type StorageKeyName = keyof typeof STORAGE_KEYS;

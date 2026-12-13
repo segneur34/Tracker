@@ -1,5 +1,7 @@
 import { SPORT_FAMILIES, sportFamily, type SportFamily } from '../core/sportProfiles';
 import type { FitConversion } from './fitToGpx';
+import type { SessionSource } from './record';
+import { TRASH_KEEP_DAYS } from './trash';
 
 /**
  * Montre branchée au programme Windows (lot 295), côté page et pur : ce que devient chaque fichier d'activité jamais vu
@@ -144,6 +146,100 @@ export const watchNotice = (outcome: WatchIntakeOutcome): WatchNotice | null => 
     trouble: n === 0 && (outcome.failed > 0 || outcome.refused.length > 0),
   };
 };
+
+/**
+ * Part d'une session couverte par d'autres (l'union de leurs recouvrements), de 0 à 1 ; une session sans durée est
+ * couverte entière si l'une des autres contient son instant.
+ */
+export const coveredShare = (span: WatchMemorySpan, others: readonly WatchMemorySpan[]): number => {
+  const length = span.endMs - span.startMs;
+  if (length <= 0) return others.some((o) => o.startMs <= span.startMs && span.startMs <= o.endMs) ? 1 : 0;
+  const parts = others
+    .map((o) => [Math.max(o.startMs, span.startMs), Math.min(o.endMs, span.endMs)] as const)
+    .filter(([from, to]) => to > from)
+    .sort((a, b) => a[0] - b[0]);
+  let covered = 0;
+  let reach = span.startMs;
+  for (const [from, to] of parts) {
+    const start = Math.max(from, reach);
+    if (to > start) {
+      covered += to - start;
+      reach = to;
+    }
+  }
+  return covered / length;
+};
+
+/**
+ * Part d'une session de la montre que les enregistrements du téléphone doivent couvrir pour être la même sortie,
+ * enregistrée par les deux (lot 306) : au moins la moitié. Un bout de recouvrement (un enregistrement arrêté en
+ * retard, une autre sortie juste après) ne suffit pas.
+ */
+export const WATCH_SAME_OUTING_SHARE = 0.5;
+
+/** Durée pendant laquelle l'ordinateur se souvient d'une session importée de la montre, comptée depuis son début : 60 jours. */
+export const WATCH_IMPORT_KEEP_MS = 60 * 86_400_000;
+
+/** Au plus tant de sessions de la montre retenues. */
+const WATCH_IMPORT_MAX = 1000;
+
+/**
+ * Liste rangée des sessions importées de la montre (débuts, `summary.startMs`), lue sans confiance : une valeur
+ * abîmée donne une liste vide.
+ */
+export const parseWatchImports = (raw: unknown): number[] =>
+  Array.isArray(raw) ? raw.filter((v): v is number => typeof v === 'number' && Number.isFinite(v)) : [];
+
+/** La liste sans doublon, sans les sessions de plus de `keepMs`, au plus `WATCH_IMPORT_MAX`, les plus récentes. */
+export const pruneWatchImports = (list: readonly number[], nowMs: number, keepMs = WATCH_IMPORT_KEEP_MS): number[] =>
+  [...new Set(list)].filter((startMs) => startMs >= nowMs - keepMs).sort((a, b) => a - b).slice(-WATCH_IMPORT_MAX);
+
+/** Une session de la mémoire, pour retrouver les doublons de la montre. */
+export interface WatchLibrarySpan extends WatchMemorySpan {
+  file: string;
+  source: SessionSource;
+}
+
+/** Ce qu'il faut faire des sessions importées de la montre : `withdraw`, les retirer ; `gone`, les oublier (plus dans la mémoire). */
+export interface WatchDuplicatePlan {
+  withdraw: { file: string; startMs: number }[];
+  gone: number[];
+}
+
+/**
+ * Les sessions importées de la montre (`imports`, leurs débuts) qui doublent un enregistrement du téléphone arrivé
+ * après elles (lot 306) : la mémoire ne l'avait pas encore quand la montre a été lue, et la session n'a pas été gardée
+ * de côté. Une session de la montre l'est quand les enregistrements du téléphone qui la recouvrent en couvrent au moins
+ * `share` (plusieurs comptent ensemble : une sortie coupée en deux au téléphone). Seule la session de la montre part ;
+ * celle du téléphone reste (décision du 04/12). Une session de la montre qui n'est plus dans la mémoire est oubliée ;
+ * une autre session au même début (la synchronisation les tiendrait pour une seule, et la suppression les prendrait
+ * toutes deux) la fait laisser.
+ */
+export const watchDuplicatesOf = (
+  imports: readonly number[],
+  sessions: readonly WatchLibrarySpan[],
+  share = WATCH_SAME_OUTING_SHARE,
+): WatchDuplicatePlan => {
+  const plan: WatchDuplicatePlan = { withdraw: [], gone: [] };
+  const recorded = sessions.filter((s) => s.source === 'enregistrement');
+  for (const startMs of imports) {
+    const same = sessions.filter((s) => s.startMs === startMs);
+    const own = same.find((s) => s.source === 'import');
+    if (!own) {
+      plan.gone.push(startMs);
+      continue;
+    }
+    if (same.length > 1) continue;
+    if (coveredShare(watchSpanOf(own), recorded) >= share) plan.withdraw.push({ file: own.file, startMs });
+  }
+  return plan;
+};
+
+/** Phrase du bandeau quand des sessions de la montre ont été retirées parce que le téléphone avait enregistré la même sortie. */
+export const watchWithdrawnNotice = (count: number): string =>
+  count === 1
+    ? `1 session de la montre était déjà enregistrée par le téléphone : retirée, elle reste ${TRASH_KEEP_DAYS} jours dans la corbeille.`
+    : `${count} sessions de la montre étaient déjà enregistrées par le téléphone : retirées, elles restent ${TRASH_KEEP_DAYS} jours dans la corbeille.`;
 
 /** Phrase d'une montre qui n'a pas pu être lue (débranchée pendant la copie, copie trop lente) : retentée au branchement suivant. */
 export const watchReadFailure = (reason: string): string =>

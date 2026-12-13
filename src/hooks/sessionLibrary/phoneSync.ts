@@ -19,6 +19,7 @@ import { createStore } from '../createStore';
 import { lib } from './memory';
 import { libraryState, subscribe } from './store';
 import { synchronizePhone, type SyncDeletionKey, type SyncHeldAnswer, type SyncLockOptions, type SyncRouteDeletionKey } from './sync';
+import { withdrawWatchDuplicates } from './watchDuplicates';
 
 /**
  * « Synchroniser avec le téléphone », dans Réglages › Mémoire du programme Windows (lot 242-2, d'après la fenêtre de
@@ -52,6 +53,9 @@ import { synchronizePhone, type SyncDeletionKey, type SyncHeldAnswer, type SyncL
  *   question ne décide rien (`leavePhoneSyncQuestion`) : le compte rendu de ce qui est fait le dit, et elle revient.
  * - Une session, un itinéraire ou un fichier changé pendant l'opération est repris une fois, seul, avant le compte
  *   rendu : il n'est dit que s'il a encore changé.
+ * - Après une passe complète, une fois, les sessions de la montre que le téléphone avait aussi enregistrées sont
+ *   retirées de l'ordinateur (`withdrawWatchDuplicates`, lot 306) ; s'il y en a, une seconde passe les retire du
+ *   téléphone avant le compte rendu.
  * - Le passage à blanc (`dryRun`) reste dans l'exécutant ; la fenêtre ne s'en sert plus : rien ne se perd sans question.
  * - Chaque étape est notée au journal du programme (`noteJournal`), sans nom ni chemin.
  */
@@ -472,6 +476,8 @@ const launch = (options: RunOptions, how: LaunchHow = {}): Promise<void> => {
     let previous = how.previous;
     let resume = how.resume !== undefined;
     let retried = false;
+    /** Doublons de la montre cherchés (lot 306) : une fois par synchronisation. */
+    let watchChecked = false;
     let lostResumes = 0;
     let phoneHint = how.resume?.phone ?? null;
     /** Ce qui est fait jusqu'ici, avec le téléphone : le compte rendu d'un arrêt en route. */
@@ -532,13 +538,20 @@ const launch = (options: RunOptions, how: LaunchHow = {}): Promise<void> => {
       }
       const result = joined(previous, pass);
       const question = result.kind === 'synced' ? describeSyncQuestion(result.outcome) : null;
-      if (question === null && result.kind === 'synced' && pass.kind === 'synced' && !retried && syncHasChangedItems(pass.outcome)) {
-        retried = true;
-        previous = result.outcome;
-        resume = true;
-        progress.set({ step: 'syncing', phone: result.phone, channel: result.channel, done: 0, total: 0, first: false });
-        noteJournal('Synchroniser : reprise des éléments changés en route');
-        continue;
+      if (question === null && result.kind === 'synced' && pass.kind === 'synced') {
+        // Tout le plan fait : les sessions du téléphone sont sur l'ordinateur, ses doublons de la montre se voient.
+        const checksWatch = !watchChecked && pass.outcome.refusal === null && pass.outcome.complete;
+        if (checksWatch) watchChecked = true;
+        const withdrawn = checksWatch ? await withdrawWatchDuplicates().catch(() => 0) : 0;
+        const changed = !retried && syncHasChangedItems(pass.outcome);
+        if (changed) retried = true;
+        if (withdrawn > 0 || changed) {
+          previous = result.outcome;
+          resume = true;
+          progress.set({ step: 'syncing', phone: result.phone, channel: result.channel, done: 0, total: 0, first: false });
+          noteJournal(withdrawn > 0 ? 'Synchroniser : doublons de la montre retirés, seconde passe' : 'Synchroniser : reprise des éléments changés en route');
+          continue;
+        }
       }
       progress.set(question && result.kind === 'synced' ? { step: 'question', question, result } : { step: 'over', result });
       noteJournal(question ? 'Synchroniser : question posée' : 'Synchroniser : compte rendu');

@@ -1,13 +1,15 @@
 import { errorMessage } from '../../core/basics';
+import { STORAGE_KEYS } from '../../core/storageKeys';
 import { sportFamily } from '../../core/sportProfiles';
 import { fitToGpx, type FitConversion } from '../../library/fitToGpx';
 import { isFitFileName } from '../../library/record';
 import { MAX_LISTED_FILE_BYTES, MAX_LISTED_FILE_MB } from '../../library/reconcile';
 import {
-  classifyWatchFile, classifyWatchSpan, watchFileAction, watchNotice, watchQuestionNeeded, watchReadFailure, watchSpanOf,
-  type WatchAnswer, type WatchFileClass, type WatchIntakeOutcome, type WatchMemorySpan,
+  classifyWatchFile, classifyWatchSpan, parseWatchImports, pruneWatchImports, watchFileAction, watchNotice, watchQuestionNeeded, watchReadFailure,
+  watchSpanOf, type WatchAnswer, type WatchFileClass, type WatchIntakeOutcome, type WatchMemorySpan,
 } from '../../library/watchIntake';
 import { NO_FOLDER_IMPORT_MESSAGE, READ_ONLY_MEMORY_MESSAGE } from '../../platform/memoryFolder';
+import { jsonStore } from '../../platform/storage';
 import { watchCable, type WatchAnnounce, type WatchCableFile, type WatchCablePort, type WatchMark, type WatchReread } from '../../platform/watchCable';
 import { scheduleCacheUpdate } from './cache';
 import { canImportSessions, emptyImportReport, importFitBytes } from './importer';
@@ -30,6 +32,8 @@ import { libraryState, setState, subscribe, type IncomingNotice } from './store'
  * - Doublon de la mémoire : vu, sans bruit. Sortie qui chevauche une session de la mémoire (enregistrée aussi par le
  *   téléphone) : pas importée, gardée en attente sur l'ordinateur jusqu'au rattachement (lot 296).
  * - Marques posées à la fin seulement ; une session qui n'a pas pu être écrite n'est pas marquée, et revient.
+ * - Chaque session importée est retenue sur l'ordinateur par son début (`watchImports`, lot 306) : si le téléphone
+ *   apporte ensuite la même sortie, la synchronisation la retire (`watchDuplicates.ts`).
  */
 
 let port: WatchCablePort = watchCable;
@@ -95,6 +99,14 @@ const takeImport = (): Promise<void> =>
 
 const releaseImport = (): void => setState({ importing: false });
 
+/** Sessions importées de la montre, par leur début (lot 306), sans celles de plus de 60 jours. */
+export const watchImports = (nowMs = Date.now()): number[] =>
+  pruneWatchImports(parseWatchImports(jsonStore.read<unknown>(STORAGE_KEYS.montreImports)), nowMs);
+
+/** Retient la liste des sessions importées de la montre (lot 306). */
+export const keepWatchImports = (list: readonly number[], nowMs = Date.now()): void =>
+  jsonStore.write(STORAGE_KEYS.montreImports, pruneWatchImports(list, nowMs));
+
 /** Sessions de la mémoire, par leur début et leur fin. */
 const memorySpans = (): WatchMemorySpan[] => lib.all.map((s) => ({ startMs: s.record.summary.startMs, endMs: s.record.summary.endMs }));
 
@@ -151,8 +163,9 @@ const importItem = async (item: WatchItem, family: WatchIntakeOutcome['imported'
     return failed(errorMessage(err, 'erreur inconnue'));
   }
   if (report.added.length > 0) {
-    const sport = lib.all.find((s) => s.file === report.added[0])?.record.sport;
-    outcome.imported.push(sport ? sportFamily(sport) : family);
+    const record = lib.all.find((s) => s.file === report.added[0])?.record;
+    outcome.imported.push(record?.sport ? sportFamily(record.sport) : family);
+    if (record) keepWatchImports([...watchImports(), record.summary.startMs]);
     return 'seen';
   }
   if (report.duplicates > 0) return 'seen';

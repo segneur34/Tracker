@@ -20,7 +20,7 @@ const SRC = new URL('../../', import.meta.url);
 const LAYERS = [
   'store', 'memory', 'summarySettings', 'recordWrites', 'cache', 'scan', 'summaryQueue', 'deviceSettings', 'placeQueue',
   'trash', 'addSession', 'pending', 'importer', 'incoming', 'watchPlug', 'sessionRecords', 'trashSettle', 'lifecycle', 'trashRestore',
-  'syncRouteFiles', 'sync', 'phoneSync', 'syncConnected', 'reset',
+  'watchDuplicates', 'syncRouteFiles', 'sync', 'phoneSync', 'syncConnected', 'reset',
 ] as const;
 
 /** Valeurs exportées par le point d'entrée, les mêmes qu'avant le découpage (et cinq types). */

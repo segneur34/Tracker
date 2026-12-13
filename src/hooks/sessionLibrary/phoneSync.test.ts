@@ -56,6 +56,9 @@ let folderAnswer: { outcome: 'chosen' | 'cancelled' | 'insideMemory'; folder: st
 let opened: string[];
 let recordingAsked: number;
 let notes: string[];
+/** Doublons de la montre retirés à chaque recherche (lot 306), un nombre par appel ; 0 ensuite. */
+let withdrawals: number[];
+let watchChecks: number;
 
 /** Le sans-fil simulé : absent par défaut (programme sans sans-fil), comme le câble seul du lot 242. */
 let wireless: { available: boolean; state: WirelessState; phones: WirelessPhone[]; grant: 'accordee' | 'refusee' | 'echec' };
@@ -119,6 +122,12 @@ const load = async () => {
       return () => departures.delete(listener);
     },
   }));
+  vi.doMock('./watchDuplicates', () => ({
+    withdrawWatchDuplicates: async () => {
+      watchChecks += 1;
+      return withdrawals.shift() ?? 0;
+    },
+  }));
   vi.doMock('./sync', () => ({
     synchronizePhone: async (_folder: unknown, options: SyncLockOptions) => {
       calls.push(options);
@@ -153,6 +162,8 @@ beforeEach(() => {
   opened = [];
   recordingAsked = 0;
   notes = [];
+  withdrawals = [];
+  watchChecks = 0;
   wireless = { available: false, state: wirelessOn(), phones: [], grant: 'accordee' };
   arrivals = new Set();
   departures = new Set();
@@ -443,6 +454,45 @@ describe('reprise automatique', () => {
     await sync.synchronizeWithPhone();
     expect(calls).toHaveLength(2);
     expect(sync.phoneSyncStep()).toMatchObject({ step: 'over', result: { outcome: { skipped: [held] } } });
+  });
+});
+
+describe('sortie enregistrée par les deux, la montre arrivée la première (lot 306)', () => {
+  it('une passe complète cherche les doublons de la montre ; retirés, une seconde passe les retire du téléphone, une seule fois', async () => {
+    outcomes = [synced({ complete: true, done: [sent] }), synced({ complete: true, done: [held] })];
+    withdrawals = [1];
+    const sync = await load();
+    await sync.synchronizeWithPhone();
+    expect(watchChecks).toBe(1);
+    expect(calls).toHaveLength(2);
+    expect(notes).toContain('Synchroniser : doublons de la montre retirés, seconde passe');
+    const step = sync.phoneSyncStep();
+    expect(step).toMatchObject({ step: 'over', result: { kind: 'synced' } });
+    expect(step.step === 'over' && step.result.kind === 'synced' && step.result.outcome.done.map((i) => i.startMs)).toEqual([2, 1]);
+  });
+
+  it('aucun doublon : une seule passe', async () => {
+    outcomes = [synced({ complete: true })];
+    const sync = await load();
+    await sync.synchronizeWithPhone();
+    expect(watchChecks).toBe(1);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('une passe incomplète ne les cherche pas : la reprise des éléments changés, complète, les cherche', async () => {
+    outcomes = [synced({ skipped: [held] }), synced({ complete: true, done: [held] })];
+    const sync = await load();
+    await sync.synchronizeWithPhone();
+    expect(watchChecks).toBe(1);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('une question posée (garde-fou) : rien cherché avant la réponse', async () => {
+    outcomes = [guarded()];
+    const sync = await load();
+    await sync.synchronizeWithPhone();
+    expect(sync.phoneSyncStep().step).toBe('question');
+    expect(watchChecks).toBe(0);
   });
 });
 

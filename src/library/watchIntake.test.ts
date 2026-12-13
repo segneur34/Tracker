@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { SportType } from '../core/types';
 import type { FitConversion } from './fitToGpx';
 import {
-  classifyWatchFile, spansOverlap, watchFileAction, watchNotice, watchQuestionNeeded, watchReadFailure, type WatchFileClass,
-  type WatchIntakeOutcome,
+  WATCH_IMPORT_KEEP_MS, classifyWatchFile, coveredShare, parseWatchImports, pruneWatchImports, spansOverlap, watchDuplicatesOf, watchFileAction,
+  watchNotice, watchQuestionNeeded, watchReadFailure, watchWithdrawnNotice, type WatchFileClass, type WatchIntakeOutcome, type WatchLibrarySpan,
 } from './watchIntake';
 
 const T0 = Date.UTC(2026, 11, 7, 10, 0, 0);
@@ -105,5 +105,63 @@ describe('bandeau', () => {
 
   it('montre illisible', () => {
     expect(watchReadFailure('montre débranchée pendant la copie.')).toBe("La montre n'a pas pu être lue (montre débranchée pendant la copie). Tracker réessaiera au prochain branchement.");
+  });
+});
+
+describe('sortie enregistrée par les deux, montre arrivée la première (lot 306)', () => {
+  const phone = (file: string, startMin: number, endMin: number): WatchLibrarySpan => ({ file, source: 'enregistrement', ...span(startMin, endMin) });
+  const watch = (file: string, startMin: number, endMin: number): WatchLibrarySpan => ({ file, source: 'import', ...span(startMin, endMin) });
+
+  it('part couverte : union des recouvrements, sans compter deux fois ; bord à bord, rien ; sans durée, couverte si contenue', () => {
+    expect(coveredShare(span(0, 100), [span(-10, 50)])).toBeCloseTo(0.5);
+    expect(coveredShare(span(0, 100), [span(0, 60), span(40, 80)])).toBeCloseTo(0.8);
+    expect(coveredShare(span(0, 100), [span(10, 20), span(0, 100)])).toBeCloseTo(1);
+    expect(coveredShare(span(0, 100), [span(100, 200), span(-50, 0)])).toBe(0);
+    expect(coveredShare(span(0, 100), [])).toBe(0);
+    expect(coveredShare(span(30, 30), [span(0, 60)])).toBe(1);
+    expect(coveredShare(span(30, 30), [span(40, 60)])).toBe(0);
+  });
+
+  it('la sortie du 13/12 : la montre (14 h 24 → 15 h 50) couverte par les deux moitiés du téléphone, retirée ; le téléphone reste', () => {
+    const at = (h: number, m: number, s: number) => Date.UTC(2026, 11, 13, h, m, s);
+    const sessions: WatchLibrarySpan[] = [
+      { file: 'a.gpx', source: 'enregistrement', startMs: at(13, 15, 39), endMs: at(14, 5, 10) },
+      { file: 'b.gpx', source: 'enregistrement', startMs: at(14, 5, 43), endMs: at(14, 46, 39) },
+      { file: 'montre.gpx', source: 'import', startMs: at(13, 24, 29), endMs: at(14, 50, 20) },
+    ];
+    expect(watchDuplicatesOf([at(13, 24, 29)], sessions)).toEqual({ withdraw: [{ file: 'montre.gpx', startMs: at(13, 24, 29) }], gone: [] });
+  });
+
+  it('moitié tout juste : retirée ; un bout de recouvrement (autre sortie, arrêt en retard) : gardée', () => {
+    expect(watchDuplicatesOf([T0], [watch('m.gpx', 0, 60), phone('t.gpx', 30, 90)]).withdraw).toEqual([{ file: 'm.gpx', startMs: T0 }]);
+    expect(watchDuplicatesOf([T0], [watch('m.gpx', 0, 60), phone('t.gpx', 31, 90)]).withdraw).toEqual([]);
+    expect(watchDuplicatesOf([T0], [watch('m.gpx', 0, 60), phone('t.gpx', 55, 120)]).withdraw).toEqual([]);
+  });
+
+  it('seuls les enregistrements du téléphone comptent : un GPX importé qui la recouvre ne la retire pas', () => {
+    expect(watchDuplicatesOf([T0], [watch('m.gpx', 0, 60), watch('autre.gpx', 5, 60)]).withdraw).toEqual([]);
+  });
+
+  it('seules les sessions importées de la montre partent : une session hors de la liste, ou un enregistrement au même début, reste', () => {
+    const sessions = [watch('m.gpx', 0, 60), phone('t.gpx', 0, 60), watch('n.gpx', 120, 180), phone('u.gpx', 115, 185)];
+    expect(watchDuplicatesOf([T0], sessions)).toEqual({ withdraw: [], gone: [] });
+    expect(watchDuplicatesOf([T0 + 120 * MIN], sessions).withdraw).toEqual([{ file: 'n.gpx', startMs: T0 + 120 * MIN }]);
+  });
+
+  it('une session de la liste qui n\'est plus dans la mémoire est oubliée', () => {
+    expect(watchDuplicatesOf([T0, T0 + MIN], [watch('m.gpx', 0, 60)])).toEqual({ withdraw: [], gone: [T0 + MIN] });
+  });
+
+  it('liste rangée : lue sans confiance, sans doublon, sans les sessions de plus de 60 jours, dans l\'ordre', () => {
+    expect(parseWatchImports(null)).toEqual([]);
+    expect(parseWatchImports({ a: 1 })).toEqual([]);
+    expect(parseWatchImports([3, 'x', null, Number.NaN, 1])).toEqual([3, 1]);
+    const now = T0 + WATCH_IMPORT_KEEP_MS;
+    expect(pruneWatchImports([T0 + 5, T0 - 1, T0, T0 + 5], now)).toEqual([T0, T0 + 5]);
+  });
+
+  it('bandeau : une ou plusieurs, et la corbeille', () => {
+    expect(watchWithdrawnNotice(1)).toBe('1 session de la montre était déjà enregistrée par le téléphone : retirée, elle reste 30 jours dans la corbeille.');
+    expect(watchWithdrawnNotice(2)).toBe('2 sessions de la montre étaient déjà enregistrées par le téléphone : retirées, elles restent 30 jours dans la corbeille.');
   });
 });
