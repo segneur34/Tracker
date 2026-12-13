@@ -2,6 +2,7 @@ import { sessionActivity, type Activity } from '../core/activities';
 import { plural } from '../core/basics';
 import { routeActivity, type WithActivity } from '../planning/routeShown';
 import type { LibrarySession } from './record';
+import { inBounds, type StatsBounds } from './stats';
 
 /**
  * Dernières activités de la page Sport (lot 285) : sessions réalisées et
@@ -35,6 +36,23 @@ type DatedRoute = WithActivity & { record: { createdAt: string } };
 export type RecentActivity<S, R> =
   | { kind: 'session'; session: S; activity: Activity; atMs: number }
   | { kind: 'route'; route: R; activity: Activity | null; atMs: number };
+
+/**
+ * Sessions faites à un lieu (lot 300, médaillon « Spot préféré » du Profil) : celles dont le lieu porte exactement ce
+ * nom (`placeName`, comme `favoriteSpot`) et qui tombent dans la période (`bounds`, mêmes bornes que le Profil ; `null`
+ * sans borne), toutes familles mêlées, du plus récent au plus ancien, sans itinéraire ni limite. Pur.
+ */
+export const spotActivities = <S extends DatedSession>(
+  sessions: readonly S[],
+  activities: Activity[],
+  isShown: (activity: Activity) => boolean,
+  name: string,
+  bounds: StatsBounds | null,
+): RecentActivity<S, never>[] =>
+  recentActivities(
+    sessions.filter((s) => s.record.place?.name === name && (bounds === null || inBounds(s.record.summary.startMs, bounds))),
+    [], activities, isShown, Infinity,
+  );
 
 export const recentActivities = <S extends DatedSession, R extends DatedRoute>(
   sessions: readonly S[],

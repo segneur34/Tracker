@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FROM_RECENT, HOME_PATH, LEGACY_PROFILE_PATH, PROFILE_PATH, RECENT_PATH, SETTINGS_SENSORS_PATH, analysisBackPath, analysisPath, isFromRecent,
+  FROM_RECENT, HOME_PATH, LEGACY_PROFILE_PATH, PROFILE_PATH, RECENT_PATH, SETTINGS_SENSORS_PATH, analysisBackPath, analysisPath, isFromRecent, recentSpotPath, spotFilterOf,
   legacyRedirect, libraryPath, parentPage, sessionFamily, settingsBlockFromSearch, settingsTrashPath,
 } from './parentPage';
 
@@ -82,6 +82,20 @@ describe('parentPage', () => {
     expect(analysisBackPath('surf', '')).toBe('/surf');
     // Une activité nommée « recentes » reste un filtre de bibliothèque.
     expect(analysisPath('course', 'a.gpx', 'recentes')).toBe('/course/analyse?session=a.gpx&activite=recentes');
+  });
+
+  it('liste filtrée sur un lieu : remonte au Profil ; une analyse ouverte de là y revient (lot 300)', () => {
+    const list = recentSpotPath('Plage & Co', 'annee');
+    expect(list).toBe('/recentes?lieu=Plage+%26+Co&periode=annee');
+    const listSearch = list.slice(list.indexOf('?'));
+    expect(parentPage('/recentes', listSearch)).toBe(PROFILE_PATH);
+    expect(parentPage('/recentes', '')).toBe(HOME_PATH);
+    expect(spotFilterOf(listSearch)).toEqual({ name: 'Plage & Co', period: 'annee' });
+    const path = analysisPath('surf', 'a.gpx', { ...FROM_RECENT, lieu: 'Plage & Co', periode: 'annee' });
+    const search = path.slice(path.indexOf('?'));
+    expect(isFromRecent(search)).toBe(true);
+    expect(analysisBackPath('surf', search)).toBe(list);
+    expect(parentPage('/surf/analyse', search)).toBe(list);
   });
 
   it("une page de l'Entraînement remonte d'un cran, jusqu'à sa bibliothèque", () => {

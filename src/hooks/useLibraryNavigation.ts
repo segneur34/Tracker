@@ -1,10 +1,10 @@
 import { plainError } from '../platform/errorText';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { Activity } from '../core/activities';
 import { sportFamily, type SportFamily } from '../core/sportProfiles';
 import type { LibrarySession } from '../library/record';
-import { FROM_RECENT, analysisPath, isFromRecent, sessionFamily, type AnalysisFrom } from '../core/parentPage';
+import { FROM_RECENT, analysisPath, isFromRecent, sessionFamily, spotFilterOf, type AnalysisFrom } from '../core/parentPage';
 import { confirmLeave } from './leaveGuard';
 import { librarySession, loadFullSession, loadSessionGpx, updateSessionRecord, useLibrarySelector, useLibrarySession } from './useSessionLibrary';
 import { readStoredActivities } from './useSportSettings';
@@ -81,7 +81,12 @@ export const useRequestedTab = (): OpenSessionTab | null => {
 export const useChangeSessionActivity = (family: SportFamily, setActivity: (id: string) => void) => {
   const navigate = useNavigate();
   // Ouverte depuis les activités récentes (lot 285b) : le retour de l'autre module y ramène aussi.
-  const fromRecent = isFromRecent(useLocation().search);
+  const { search } = useLocation();
+  const origin = useMemo((): AnalysisFrom => {
+    if (!isFromRecent(search)) return null;
+    const spot = spotFilterOf(search);
+    return spot ? { ...FROM_RECENT, lieu: spot.name, periode: spot.period ?? undefined } : FROM_RECENT;
+  }, [search]);
   return useCallback(
     (file: string | null, next: Activity) => {
       const listed = readStoredActivities().some((a) => a.id === next.id);
@@ -94,9 +99,9 @@ export const useChangeSessionActivity = (family: SportFamily, setActivity: (id: 
       }
       if (!file || !confirmLeave()) return;
       updateSessionRecord(file, patch);
-      navigate(analysisPath(nextFamily, file, fromRecent ? FROM_RECENT : null), { replace: true });
+      navigate(analysisPath(nextFamily, file, origin), { replace: true });
     },
-    [family, setActivity, navigate, fromRecent]
+    [family, setActivity, navigate, origin]
   );
 };
 

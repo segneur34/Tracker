@@ -22,26 +22,54 @@ export const RECENT_PATH = '/recentes';
  * Origine d'une analyse ouverte depuis les activités récentes (`analysisPath`) : son retour y ramène au lieu de la
  * bibliothèque de sa famille. Un objet, pour ne jamais se confondre avec l'identifiant d'une activité.
  */
-export const FROM_RECENT = { page: 'recentes' } as const;
+export const FROM_RECENT: RecentOrigin = { page: 'recentes' };
+
+/** Origine « activités récentes », filtrée ou non sur le spot préféré du Profil (lot 300). */
+export interface RecentOrigin {
+  page: 'recentes';
+  /** Nom du lieu dont la page liste les sessions. */
+  lieu?: string;
+  /** Période du Profil au toucher (`StatsPeriod`), pour que la liste compte comme le médaillon. */
+  periode?: string;
+}
 
 /**
  * D'où s'ouvre une analyse, rendu au retour : le filtre d'activité de la bibliothèque (son identifiant, `null` sans
- * filtre) ou les activités récentes (`FROM_RECENT`).
+ * filtre) ou les activités récentes (`FROM_RECENT`), le cas échéant filtrées sur un lieu.
  */
-export type AnalysisFrom = string | null | typeof FROM_RECENT;
+export type AnalysisFrom = string | null | RecentOrigin;
 
 /** Paramètre d'adresse d'une analyse ouverte depuis les activités récentes (`?depuis=recentes`). */
 const FROM_PARAM = 'depuis';
+const SPOT_PARAM = 'lieu';
+const SPOT_PERIOD_PARAM = 'periode';
 
 /** L'analyse de cette adresse a-t-elle été ouverte depuis les activités récentes ? */
 export const isFromRecent = (search: string): boolean => new URLSearchParams(search).get(FROM_PARAM) === FROM_RECENT.page;
 
+/** Lieu (et période) d'une adresse de liste filtrée ou d'une analyse qui en vient ; `null` sans lieu. */
+export const spotFilterOf = (search: string): { name: string; period: string | null } | null => {
+  const params = new URLSearchParams(search);
+  const name = params.get(SPOT_PARAM);
+  return name ? { name, period: params.get(SPOT_PERIOD_PARAM) } : null;
+};
+
+/** Adresse des activités récentes, filtrées sur un lieu et une période (médaillon « Spot préféré » du Profil). */
+export const recentSpotPath = (name: string, period: string): string => {
+  const params = new URLSearchParams({ [SPOT_PARAM]: name, [SPOT_PERIOD_PARAM]: period });
+  return `${RECENT_PATH}?${params.toString()}`;
+};
+
 /**
  * Retour d'une analyse (lien « ← » de son en-tête, touche retour d'Android) : les activités récentes si elle a été
- * ouverte de là, sinon la bibliothèque de sa famille, filtre d'activité compris (lot 158).
+ * ouverte de là (filtrées sur le lieu s'il y en avait un), sinon la bibliothèque de sa famille, filtre d'activité
+ * compris (lot 158).
  */
-export const analysisBackPath = (family: SportFamily, search: string): string =>
-  isFromRecent(search) ? RECENT_PATH : libraryPath(family, new URLSearchParams(search).get('activite') ?? undefined);
+export const analysisBackPath = (family: SportFamily, search: string): string => {
+  if (!isFromRecent(search)) return libraryPath(family, new URLSearchParams(search).get('activite') ?? undefined);
+  const spot = spotFilterOf(search);
+  return spot ? recentSpotPath(spot.name, spot.period ?? 'tout') : RECENT_PATH;
+};
 
 /** Ancienne adresse du Profil, avant le lot 238 : elle s'ouvre toujours, renvoyée à la racine (`legacyRedirect`). */
 export const LEGACY_PROFILE_PATH = '/profil';
@@ -138,6 +166,8 @@ export const parentPage = (pathname: string, search: string): string | null => {
   }
   // Ouvertes depuis l'accueil : une bibliothèque (et ce qui, sous sa famille, n'a pas de page au-dessus), Planifier, les
   // itinéraires, les activités récentes (lot 285b).
+  // Liste filtrée sur un lieu (médaillon du Profil, lot 300) : ouverte du Profil, elle y ramène.
+  if (path === RECENT_PATH && spotFilterOf(search) !== null) return PROFILE_PATH;
   if (isFamily(parts[0]) || parts[0] === 'itineraires' || path === RECENT_PATH) return HOME_PATH;
   return PROFILE_PATH;
 };
@@ -153,7 +183,9 @@ export const libraryPath = (family: SportFamily, activityId?: string): string =>
  */
 export const analysisPath = (family: SportFamily, file?: string | null, from?: AnalysisFrom): string => {
   if (!file) return `/${family}/analyse`;
-  const origin = from === FROM_RECENT ? `&${FROM_PARAM}=${FROM_RECENT.page}`
+  const spot = typeof from === 'object' && from !== null && from.lieu
+    ? `&${SPOT_PARAM}=${encodeURIComponent(from.lieu)}&${SPOT_PERIOD_PARAM}=${encodeURIComponent(from.periode ?? 'tout')}` : '';
+  const origin = typeof from === 'object' && from !== null ? `&${FROM_PARAM}=${from.page}${spot}`
     : typeof from === 'string' && from !== '' ? `&activite=${encodeURIComponent(from)}` : '';
   return `/${family}/analyse?session=${encodeURIComponent(file)}${origin}`;
 };

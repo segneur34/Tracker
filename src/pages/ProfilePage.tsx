@@ -18,7 +18,7 @@ import { plural } from '../core/basics';
 import { STORAGE_KEYS } from '../core/storageKeys';
 import { activityIcon } from '../core/activityIcons';
 import { DISTANCE_UNIT_SYMBOL, formatDuration, toDisplayDistance } from '../core/units';
-import { libraryPath } from '../core/parentPage';
+import { libraryPath, recentSpotPath } from '../core/parentPage';
 import { useFavoriteBackdrop } from '../hooks/useFavoriteBackdrop';
 import { useOpenSections } from '../hooks/useOpenSections';
 import { useProfileRoot } from '../hooks/useProfileRoot';
@@ -281,12 +281,13 @@ function ProfilePage() {
               </div>
             )}
             {spot && (
-              <div className="profile-spot" style={{ '--spot-color': `var(--${spot.family})` } as CSSProperties}
-                role="group" aria-label={`Spot préféré : ${spot.name}, ${plural(spot.sessions, 'session')}`} title="Spot préféré">
+              <button type="button" className="profile-spot" style={{ '--spot-color': `var(--${spot.family})` } as CSSProperties}
+                aria-label={`Voir les sessions à ${spot.name}`} title="Spot préféré"
+                onClick={() => navigate(recentSpotPath(spot.name, period))}>
                 <IconPin size={16} className="profile-spot__pin" />
                 <span className="profile-spot__name">{spot.name}</span>
                 <span className="profile-spot__count num">{plural(spot.sessions, 'session')}</span>
-              </div>
+              </button>
             )}
           </section>
 

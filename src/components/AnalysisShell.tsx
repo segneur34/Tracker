@@ -5,7 +5,7 @@ import { FAMILY_ACCENT } from '../core/activities';
 import type { ShareLegend, ShareStat } from '../core/shareImage';
 import { shareableStats } from '../core/shareImage';
 import type { SportFamily } from '../core/sportProfiles';
-import { analysisBackPath, isFromRecent } from '../core/parentPage';
+import { analysisBackPath, isFromRecent, spotFilterOf } from '../core/parentPage';
 import { RECENT_ACTIVITIES_TITLE } from '../library/recentActivities';
 import { useScrollToTopOnMount } from '../hooks/useRetainedScroll';
 import { useNarrowScreen } from '../hooks/useNarrowScreen';
@@ -93,7 +93,7 @@ function AnalysisShell<K extends string>({
   // récentes, le retour y ramène (lot 285b).
   const { search } = useLocation();
   const back = analysisBackPath(family, search);
-  const backName = isFromRecent(search) ? RECENT_ACTIVITIES_TITLE : backLabel;
+  const backName = isFromRecent(search) ? spotFilterOf(search)?.name ?? RECENT_ACTIVITIES_TITLE : backLabel;
   useScrollToTopOnMount();
   // Panneaux tassés par colonne sur ordinateur (lot 245) : un panneau court ne laisse plus de vide sous lui.
   const panelsRef = usePanelPacking();

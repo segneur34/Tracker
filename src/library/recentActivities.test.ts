@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ACTIVITIES, isActivityShown, type Activity } from '../core/activities';
-import { RECENT_ACTIVITIES_MAX, recentActivities, recentActivitiesCount } from './recentActivities';
+import { RECENT_ACTIVITIES_MAX, recentActivities, recentActivitiesCount, spotActivities } from './recentActivities';
 
 const DAY = 86_400_000;
 const T0 = Date.parse('2026-11-01T08:00:00Z');
@@ -66,6 +66,22 @@ describe('recentActivities', () => {
     expect(recentActivitiesCount([{ kind: 'route' }])).toBe('1 itinéraire');
     expect(recentActivitiesCount([{ kind: 'session' }, { kind: 'route' }, { kind: 'session' }, { kind: 'route' }, { kind: 'route' }]))
       .toBe('2 sorties, 3 itinéraires');
+  });
+
+  it('spot : sessions du lieu et de la période, familles mêlées, sans itinéraire, du plus récent au plus ancien (lot 300)', () => {
+    const at = (name: string, day: number, sport: string, place: string | null) => {
+      const s = session(name, day, sport) as never as { record: Record<string, unknown> };
+      s.record.place = place === null ? undefined : { name: place };
+      return s as never as ReturnType<typeof session>;
+    };
+    const sessions = [
+      at('vieille', 1, 'running', 'Palavas'), at('wing', 5, 'wingfoil', 'Palavas'), at('autre', 6, 'running', 'Sète'),
+      at('sans', 7, 'running', null), at('surf', 9, 'surf', 'Palavas'), at('hors', 20, 'cycling', 'Palavas'),
+    ];
+    const bounds = { fromMs: T0 + 2 * DAY, toMs: T0 + 10 * DAY };
+    expect(names(spotActivities(sessions, DEFAULT_ACTIVITIES, all, 'Palavas', bounds) as never)).toBe('surf,wing');
+    expect(names(spotActivities(sessions, DEFAULT_ACTIVITIES, all, 'Palavas', null) as never)).toBe('hors,surf,wing,vieille');
+    expect(spotActivities(sessions, DEFAULT_ACTIVITIES, all, 'palavas', null)).toEqual([]);
   });
 
   it('une date illisible écarte la ligne', () => {

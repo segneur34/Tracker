@@ -159,7 +159,7 @@
   box-sizing: border-box;
   width: 132px;
   height: 132px;
-  padding-bottom: var(--space-1);
+  padding: 0 0 var(--space-1);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -167,6 +167,21 @@
   text-align: center;
   color: var(--ink);
   font-family: var(--font);
+  /* Un vrai bouton (lot 300) : il ouvre les sessions du lieu ; apparence inchangée. */
+  border: 0;
+  background: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.profile-spot:active::before {
+  background: var(--surface-hover);
+}
+
+@media (hover: hover) {
+  .profile-spot:hover::before {
+    background: var(--surface-hover);
+  }
 }
 
 .profile-spot::before {
