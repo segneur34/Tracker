@@ -16,6 +16,7 @@ import PanelTitle from './PanelTitle';
 import PhoneSyncButton from './PhoneSyncButton';
 import SafetyCopyFolderSetting from './SafetyCopyFolderSetting';
 import RefreshLibraryButton from './RefreshLibraryButton';
+import ResetZone from './ResetZone';
 import SettingsFiles, { SettingsOfferBanner } from './SettingsFiles';
 import { HelpText, HelpToggle } from './Help';
 import { useInSettings } from './helpContext';
@@ -48,7 +49,7 @@ import { MAX_LISTED_FILE_BYTES } from '../library/reconcile';
  * jour l'un de l'autre en un clic, dans sa fenêtre (une question seulement si une perte est possible), et le dossier
  * des copies de sécurité (`SafetyCopyFolderSetting`, lot 242-3). Partout dans Réglages, la case « Chercher le lieu
  * des sessions » (`PlaceSearchSetting`, lot 246). La corbeille a sa section à elle, juste après
- * (`TrashZone`, lot 268).
+ * (`TrashZone`, lot 268). Au bas de la carte détaillée, repliée, la remise à zéro (`ResetZone`, lot 252).
  */
 
 
@@ -362,6 +363,7 @@ function MemoryStatus({
         {detailed && desktop && <SafetyCopyFolderSetting />}
         <SettingsOfferBanner />
         {detailed && status === 'ready' && <SettingsFiles />}
+        {detailed && <ResetZone />}
 
         {alert}
       </div>

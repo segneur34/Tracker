@@ -5,6 +5,7 @@ import {
   parseSettingsFile, serializeSettingsFile, settingsEntryName, settingsFileInfo, settingsSignature, settingsToOffer,
   sortedSettingsFiles, withAnsweredSettings, type SettingsEntry, type SettingsFileInfo, type SportSettingsUpgrade,
 } from '../../library/settingsFile';
+import { ownSettingsFiles } from '../../library/resetPlan';
 import { readPickedFile } from '../../platform/files';
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import { isNativeApp } from '../../platform/runtime';
@@ -13,6 +14,7 @@ import { upgradedStoredSettings, type StoredSettings } from '../../settings/acti
 import { subscribeStoredSettings } from '../useSportSettings';
 import { syncRestingHrFile } from '../restingHrFile';
 import { errorMessage, finiteOr, isObject, newId } from '../../core/basics';
+import { STORAGE_KEYS } from '../../core/storageKeys';
 import { libraryState, reportError, setState } from './store';
 import { lib, unwritten } from './memory';
 import { cancelRecordWrite, recordTimers, writeRecordNow } from './recordWrites';
@@ -41,21 +43,21 @@ export const flushWrites = async (): Promise<void> => {
 };
 
 /** Instant du dernier changement des réglages de l'appareil. */
-const SETTINGS_SAVED_AT_KEY = 'tracker.settingsSavedAt';
+const SETTINGS_SAVED_AT_KEY = STORAGE_KEYS.settingsSavedAt;
 
 /** Identifiant et nom de l'appareil : propres à lui, ils ne voyagent pas. */
-const DEVICE_ID_KEY = 'tracker.deviceId';
+const DEVICE_ID_KEY = STORAGE_KEYS.deviceId;
 
-const DEVICE_NAME_KEY = 'tracker.deviceName';
+const DEVICE_NAME_KEY = STORAGE_KEYS.deviceName;
 
 /**
  * Ancienne liste des fichiers de réglages déjà vus (`settingsEntryKey`), d'avant les deux réponses du bandeau
  * (lot 242-3) : relue seulement, un fichier déjà vu étant tenu pour répondu tel qu'il est (`answeredWithSeen`).
  */
-const SEEN_SETTINGS_KEY = 'tracker.seenSettingsFiles';
+const SEEN_SETTINGS_KEY = STORAGE_KEYS.seenSettingsFiles;
 
 /** Réponse au bandeau des réglages pour chaque fichier d'un autre appareil (`AnsweredSettings`). */
-const ANSWERED_SETTINGS_KEY = 'tracker.answeredSettings';
+const ANSWERED_SETTINGS_KEY = STORAGE_KEYS.answeredSettings;
 
 const SETTINGS_WRITE_DELAY_MS = 2000;
 
@@ -66,6 +68,21 @@ let settingsTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** Vrai pendant qu'on applique des réglages repris : ce ne sont pas des changements de l'utilisateur. */
 let applyingSettings = false;
+
+/** Vrai pendant une remise à zéro (lot 252) : plus rien ne suit les réglages, ni ne réécrit le fichier de l'appareil. */
+let resetting = false;
+
+/** Remise à zéro : l'écriture différée du fichier de l'appareil est annulée, et plus rien ne suit les réglages. */
+export const stopSettingsWrites = (): void => {
+  resetting = true;
+  if (settingsTimer !== null) clearTimeout(settingsTimer);
+  settingsTimer = null;
+};
+
+/** Remise à zéro interrompue : les réglages sont de nouveau suivis. */
+export const resumeSettingsWrites = (): void => {
+  resetting = false;
+};
 
 const readLocalSavedAt = (): number | null => {
   const value = jsonStore.read<number>(SETTINGS_SAVED_AT_KEY);
@@ -135,6 +152,12 @@ const readSettingsListing = async (f: MemoryFolder): Promise<{ entries: Settings
     else unreadable.push(entry.name);
   }
   return { entries, unreadable };
+};
+
+/** Noms des fichiers de `reglages/` écrits par cet appareil : ceux que « Réglages d'usine » retire du dossier (lot 252). */
+export const ownSettingsFileNames = async (f: MemoryFolder): Promise<string[]> => {
+  const { entries } = await readSettingsListing(f);
+  return ownSettingsFiles(entries.map((e) => ({ fileName: e.fileName, deviceId: e.file.device?.id ?? null })), deviceId());
 };
 
 /** Relit `reglages/` dans `settingsEntries` et `unreadableSettings`, et rend les lisibles. */
@@ -507,7 +530,7 @@ export const watchDeviceSettings = (isBusy: () => boolean): void => {
   uiStarted = true;
   canReload = () => !isBusy();
   jsonStore.subscribe((key) => {
-    if (applyingSettings || !(TRAVELLING_KEYS as readonly string[]).includes(key)) return;
+    if (applyingSettings || resetting || !(TRAVELLING_KEYS as readonly string[]).includes(key)) return;
     const signature = settingsSignature(localTravellingValues());
     if (signature === lastSignature) return;
     lastSignature = signature;
@@ -520,10 +543,11 @@ export const watchDeviceSettings = (isBusy: () => boolean): void => {
   // recharge, ou ils valent au prochain lancement, dont la comparaison voit le geste (`attach`).
   let settingsRefreshTimer: ReturnType<typeof setTimeout> | null = null;
   subscribeStoredSettings(() => {
-    if (applyingSettings) return;
+    if (applyingSettings || resetting) return;
     if (settingsRefreshTimer !== null) clearTimeout(settingsRefreshTimer);
     settingsRefreshTimer = setTimeout(() => {
       settingsRefreshTimer = null;
+      if (resetting) return;
       void queueOutdatedRefresh();
     }, SETTINGS_REFRESH_DELAY_MS);
   });

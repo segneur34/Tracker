@@ -1,4 +1,5 @@
 import { plural } from '../core/basics';
+import { STORAGE_KEYS } from '../core/storageKeys';
 import { settingsTrashPath } from '../core/parentPage';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -78,7 +79,7 @@ function OutdatedSummaries() {
 }
 
 /** Tri choisi, propre à l'appareil et le même pour toutes les familles. */
-const SORT_KEY = 'tracker.triBibliotheque';
+const SORT_KEY = STORAGE_KEYS.triBibliotheque;
 const readSort = (): SessionSort => {
   const stored = jsonStore.read<{ sort?: unknown }>(SORT_KEY)?.sort;
   return isSessionSort(stored) ? stored : SESSION_SORT_DEFAULT;

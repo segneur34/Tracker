@@ -101,6 +101,17 @@ export const rereadWatch = async (): Promise<WatchReread> => {
   return { kind: 'read', fresh: watchAnnounceOf(annonce) !== null };
 };
 
+/**
+ * « Tout supprimer » (lot 252) : la coquille oublie ce qu'elle a gardé de la montre (fichiers déjà vus, copies, FIT en
+ * attente) ; ses fichiers redeviendront nouveaux au prochain branchement. Sans effet hors du programme Windows ou avec
+ * une coquille plus ancienne, qui n'a pas ce canal ; lève si la coquille n'a pas pu effacer.
+ */
+export const forgetWatchFiles = async (): Promise<void> => {
+  const bridge = watchBridge();
+  if (!bridge || typeof bridge.oublier !== 'function') return;
+  await bridgeValue(bridge.oublier());
+};
+
 /** Ce dont la page a besoin de la montre branchée (`hooks/sessionLibrary/watchPlug.ts`), remplaçable dans les tests. */
 export interface WatchCablePort {
   /** Le branchement qui attend la page, `null` sans. */

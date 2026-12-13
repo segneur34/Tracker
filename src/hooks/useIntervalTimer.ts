@@ -1,4 +1,5 @@
 import { plainError } from '../platform/errorText';
+import { STORAGE_KEYS } from '../core/storageKeys';
 import { useSyncExternalStore } from 'react';
 import { hasPositions } from '../core/sportProfiles';
 import { getIntervalClock } from '../platform/beeper';
@@ -33,7 +34,7 @@ import { rememberIntervalWorkout } from './useSportSettings';
  */
 
 /** Clé de l'appareil où la séance en cours est gardée. */
-const STORAGE_KEY = 'tracker.intervalRun';
+const STORAGE_KEY = STORAGE_KEYS.intervalRun;
 
 /** Délai entre le dernier son de la séance et l'arrêt du service qui les joue, en ms. */
 const END_GRACE_MS = 4000;

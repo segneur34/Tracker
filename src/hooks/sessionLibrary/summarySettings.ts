@@ -1,4 +1,5 @@
 import { baseActivity, sessionActivity, type Activity } from '../../core/activities';
+import { STORAGE_KEYS } from '../../core/storageKeys';
 import type { SportType } from '../../core/types';
 import {
   newRecord as buildNewRecord, recordFor as buildRecordFor, type NewRecordContext, type NewRecordOptions,
@@ -51,7 +52,7 @@ export const summarizeGpxText = (text: string, sport: SportType, activityId: str
   analyzeGpx(text, sport, null, activitySummarySettings(activityId))?.summary ?? null;
 
 /** Gestes dans Réglages qui changent les résumés (`library/summaryGestures.ts`), rangés sur l'appareil : ils ne voyagent pas. */
-const GESTURES_KEY = 'tracker.summaryGestures';
+const GESTURES_KEY = STORAGE_KEYS.summaryGestures;
 
 export const readGestures = (): SummaryGestures | null => readSummaryGestures(jsonStore.read<unknown>(GESTURES_KEY));
 
@@ -67,6 +68,16 @@ export const noteSettingsGestures = (adopted = false): void => {
   const values = activityValues(readStoredActivities(), (activity) => ({ thresholdOverride: effectiveThresholdOverride(activity), foil: effectiveFoil(activity) }));
   const next = noteGestures(before, values, adopted);
   if (!before || !sameJson(before, next)) jsonStore.write(GESTURES_KEY, next);
+};
+
+/**
+ * « Réglages d'usine » (lot 252) : la comparaison repart des réglages de l'appareil tels qu'ils sont maintenant, sans
+ * rien à refaire, gestes en attente compris. Revenir aux réglages de départ n'est pas changer un seuil : les sessions
+ * gardent les chiffres que portent leurs fiches.
+ */
+export const restartSettingsGestures = (): void => {
+  const values = activityValues(readStoredActivities(), (activity) => ({ thresholdOverride: effectiveThresholdOverride(activity), foil: effectiveFoil(activity) }));
+  jsonStore.write(GESTURES_KEY, noteGestures(null, values));
 };
 
 /**
@@ -140,7 +151,7 @@ export const settleSettingsGestures = (f: MemoryFolder): void => {
   if (!sameJson(next, gestures)) jsonStore.write(GESTURES_KEY, next);
 };
 
-const LEGACY_NOTES_KEY = 'tracker.sailingNotes';
+const LEGACY_NOTES_KEY = STORAGE_KEYS.sailingNotes;
 
 /** Horloge et notes anciennes d'une fiche neuve (`library/newRecord.ts`). */
 const recordContext: NewRecordContext = {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MEMORY_VERSION, markerText } from './folderLayout';
 import {
   SYNC_BASE_FORMAT, SYNC_BASE_VERSION, emptySyncBase, hasRouteMemory, hasSyncMemory, isSyncId, markerTextWithDevice, markerTextWithId, markerTextWithSync,
-  markerTextWithPass, parseSyncBase, phoneDepositPaths, readMarkerDevice, readMarkerId, readMarkerPass, readMarkerSync, serializeSyncBase,
+  markerTextWithPass, markerTextWithoutId, parseSyncBase, phoneDepositPaths, readMarkerDevice, readMarkerId, readMarkerPass, readMarkerSync, serializeSyncBase,
   syncAncestorPath, syncBaseLine, syncBasePath, syncFileRole, syncRefusal, syncRouteBaseLine, withRouteHeld, withRouteLine, withSyncDone,
   withSyncHeld, withSyncLine, withoutRouteLine, withoutRouteMemory, withoutSyncLine, withoutSyncMemory,
   type SyncBaseRoute, type SyncBaseSession, type SyncFiles,
@@ -88,6 +88,18 @@ describe('identifiant du dossier dans son marqueur', () => {
     for (const wrong of [-2, 2.5, 'trois']) expect(readMarkerPass(JSON.stringify({ format: 'tracker-memoire', version: 1, passage: wrong }))).toBeNull();
     expect(markerTextWithPass(JSON.stringify({ format: 'tracker-memoire', version: MEMORY_VERSION + 1 }), 3)).toBeNull();
     expect(markerTextWithPass(null, 3)).toBeNull();
+  });
+
+  it("l'identifiant se retire sans rien retirer d'autre ; rien à réécrire sans identifiant, ni d'une version plus récente (lot 252)", () => {
+    const text = markerTextWithoutId(JSON.stringify({ format: 'tracker-memoire', version: 1, id: 'abcdef-123456', synchro: 7, futur: [1] }));
+    expect(JSON.parse(text as string)).toEqual({ format: 'tracker-memoire', version: 1, synchro: 7, futur: [1] });
+    expect(readMarkerId(text)).toBeNull();
+    // Un identifiant mal formé part aussi.
+    expect(readMarkerId(markerTextWithoutId(JSON.stringify({ format: 'tracker-memoire', version: 1, id: '../ailleurs' })))).toBeNull();
+    expect(markerTextWithoutId(markerText())).toBeNull();
+    expect(markerTextWithoutId(JSON.stringify({ format: 'tracker-memoire', version: MEMORY_VERSION + 1, id: 'abcdef-123456' }))).toBeNull();
+    expect(markerTextWithoutId(null)).toBeNull();
+    expect(markerTextWithoutId('{"format":"autre","version":1,"id":"abcdef-123456"}')).toBeNull();
   });
 
   it('un identifiant qui ne peut pas nommer un fichier est tenu pour absent', () => {

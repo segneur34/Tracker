@@ -1,10 +1,11 @@
 import { errorMessage } from '../core/basics';
+import { STORAGE_KEYS } from '../core/storageKeys';
 import { registerPlugin } from '@capacitor/core';
 import { base64ToBytes, bytesToBase64 } from '../core/base64';
 import { fileErrorCode, plainError } from './errorText';
 import { filesystem, isMissingPrivateFile } from './files';
 import { isDesktopApp, isNativeApp } from './runtime';
-import { jsonStore } from './storage';
+import { jsonStore, writesSuspended } from './storage';
 import { bridgeErrorText, callDiskMemory, createDiskFolder } from './diskMemory';
 import type { DesktopOpening, DesktopProposal } from './desktopBridge';
 
@@ -103,6 +104,17 @@ const splitPath = (path: string): string[] => path.split('/').filter((part) => p
 const isNotFound = (err: unknown): boolean =>
   err instanceof DOMException && (err.name === 'NotFoundError' || err.name === 'TypeMismatchError');
 
+/** Phrase d'une écriture refusée pendant une remise à zéro. */
+export const RESET_WRITE_REFUSAL = "Remise à zéro en cours : rien ne s'écrit.";
+
+/**
+ * Pendant une remise à zéro (`suspendWrites`, lot 252), aucune écriture n'entre dans un dossier, mémoire ou sessions
+ * en attente : ce qui tourne encore dans la page réécrirait derrière l'effacement. Les retraits restent permis.
+ */
+const refuseWhileSuspended = (): void => {
+  if (writesSuspended()) throw new Error(RESET_WRITE_REFUSAL);
+};
+
 // --- Navigateur : poignées de dossier ---
 
 /** Fichiers dont la taille et la date sont lues ensemble au listage d'un dossier : 1 500 fiches ne font pas 1 500 allers-retours. */
@@ -129,6 +141,7 @@ const createHandleFolder = (root: FileSystemDirectoryHandle, kind: MemoryKind, l
   };
 
   const write = async (path: string, data: string | Uint8Array): Promise<void> => {
+    refuseWhileSuspended();
     const parts = splitPath(path);
     const name = parts.pop();
     if (!name) throw new Error(`Chemin invalide : ${path}`);
@@ -206,6 +219,21 @@ let persistRequest: Promise<boolean> | null = null;
  * (Firefox sur PC, hors dossier choisi) ou n'a pas la fonction ; vrai tant que la demande n'a pas été faite.
  */
 export const browserMemoryIsGuaranteed = (): Promise<boolean> => persistRequest ?? Promise.resolve(true);
+
+/**
+ * La mémoire du navigateur, sans la créer ni la mettre en service ; `null` si elle n'existe pas. Pour la remise à
+ * zéro quand un dossier du PC est désigné, ou dans le programme Windows : elle garde les sessions d'avant le choix
+ * du dossier.
+ */
+export const browserMemoryCopy = async (): Promise<MemoryFolder | null> => {
+  if (isNativeApp() || typeof navigator === 'undefined' || !navigator.storage?.getDirectory) return null;
+  try {
+    const root = await navigator.storage.getDirectory();
+    return createHandleFolder(await root.getDirectoryHandle(MEMORY_FOLDER_NAME), 'browser', 'mémoire de ce navigateur');
+  } catch {
+    return null;
+  }
+};
 
 const openBrowserMemory = async (): Promise<MemoryFolder> => {
   // Demande au navigateur de ne pas vider cette mémoire quand le disque se remplit ; sa réponse est gardée pour Réglages.
@@ -347,7 +375,7 @@ interface MemoryFolderPlugin {
 const nativeFolder = registerPlugin<MemoryFolderPlugin>('MemoryFolder');
 
 /** Dossier choisi sur le téléphone, gardé d'un lancement à l'autre. */
-const DEVICE_FOLDER_KEY = 'tracker.memoryFolder';
+const DEVICE_FOLDER_KEY = STORAGE_KEYS.memoryFolder;
 
 interface DeviceFolderChoice {
   /** Adresse du dossier désigné, telle qu'Android la rend. */
@@ -400,6 +428,7 @@ const createDeviceFolder = ({ uri, base, label }: DeviceFolderChoice): MemoryFol
     list: async (path) => (await inPlainWords(nativeFolder.list({ uri, path: full(path) }))).entries,
     readText: async (path) => (await inPlainWords(nativeFolder.readText({ uri, path: full(path) }))).text,
     writeText: async (path, text) => {
+      refuseWhileSuspended();
       await inPlainWords(nativeFolder.writeText({ uri, path: full(path), text }));
     },
     readBytes: async (path) => {
@@ -411,6 +440,7 @@ const createDeviceFolder = ({ uri, base, label }: DeviceFolderChoice): MemoryFol
       return found.exists ? { size: found.size ?? 0, mtimeMs: found.mtimeMs ?? 0 } : null;
     },
     writeBytes: async (path, bytes) => {
+      refuseWhileSuspended();
       await inPlainWords(nativeFolder.writeBase64({ uri, path: full(path), data: bytesToBase64(bytes) }));
     },
     remove: async (path) => {
@@ -561,7 +591,7 @@ export type DesktopChoiceStart = 'window' | 'documents' | 'proposed';
 /** Dernier nom d'un chemin de Windows ; le chemin entier pour la racine d'un disque. */
 const lastName = (path: string): string => path.split(/[\\/]/).filter((part) => part !== '').pop() ?? path;
 
-const diskFolder = (path: string): MemoryFolder => createDiskFolder('memoire', { label: path });
+const diskFolder = (path: string): MemoryFolder => createDiskFolder('memoire', { label: path, beforeWrite: refuseWhileSuspended });
 
 /** Ouvre le dossier retenu par le programme ; sans dossier retenu, demande le dossier proposé, sans rien créer. */
 const openDesktopMemory = async (): Promise<MemoryAccess> => {
@@ -674,6 +704,17 @@ export const reconnectMemoryFolder = async (): Promise<MemoryFolder | null> => {
   const refusal = await dropSubfolderHandle(handle);
   if (refusal) throw refusal;
   return pickedFolder(handle);
+};
+
+/**
+ * Vrai si un dossier a été désigné (téléphone), retenu (programme Windows) ou choisi (navigateur), qu'il soit ouvert
+ * ou non : une remise à zéro qui ne peut pas l'ouvrir ne doit pas faire comme s'il n'y en avait pas (lot 252).
+ */
+export const isFolderDesignated = async (): Promise<boolean> => {
+  if (isNativeApp()) return readDeviceChoice() !== null;
+  // Programme Windows : un réglage qui ne se lit pas compte comme un dossier retenu.
+  if (isDesktopApp()) return callDiskMemory((m) => m.ouvrir()).then((opening) => opening.etat !== 'aucun', () => true);
+  return (await readSavedHandle()) !== null;
 };
 
 /**
@@ -795,6 +836,7 @@ const createPrivateFolder = (base: string): MemoryFolder => {
   const full = (path: string) => [base, ...splitPath(path)].join('/');
   /** Écrit `data` sous un nom temporaire, puis le renomme (le renommage remplace un fichier du même nom). */
   const writeAtomically = async (path: string, data: string, utf8: boolean): Promise<void> => {
+    refuseWhileSuspended();
     const { Filesystem, Directory, Encoding } = await filesystem();
     const temp = full(path) + PRIVATE_TEMP_SUFFIX;
     try {
@@ -874,8 +916,11 @@ export const readOnlyFolder = (f: MemoryFolder): MemoryFolder => {
   return { ...f, readOnly: true, writeText: refuse, writeBytes: refuse, remove: refuse, ...(f.removeDir ? { removeDir: refuse } : {}) };
 };
 
+/** Dossier privé des sessions en attente d'un dossier, sur le téléphone. */
+export const PENDING_DIR = 'en-attente';
+
 /**
  * Sessions en attente d'un dossier : dossier privé sur le téléphone, `null`
  * dans le navigateur, où la mémoire du navigateur est toujours là.
  */
-export const pendingFolder = (): MemoryFolder | null => (isNativeApp() ? createPrivateFolder('en-attente') : null);
+export const pendingFolder = (): MemoryFolder | null => (isNativeApp() ? createPrivateFolder(PENDING_DIR) : null);

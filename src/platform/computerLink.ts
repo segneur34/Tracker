@@ -120,6 +120,7 @@ interface ComputerLinkPlugin {
   pairFinish(options: { generation: number; keep: boolean; folder?: string; base?: string; error?: string; notFound?: boolean }): Promise<unknown>;
   connect(options: { address?: string; folder?: string; base?: string }): Promise<unknown>;
   forget(): Promise<unknown>;
+  holdForReset(options: { ms: number }): Promise<unknown>;
   addListener(event: 'status', listener: (status: unknown) => void): Promise<PluginListenerHandle>;
 }
 
@@ -251,6 +252,16 @@ const port: ComputerLinkPort = {
 
 /** La liaison avec l'ordinateur ; `null` hors de l'application du téléphone. */
 export const computerLink = (): ComputerLinkPort | null => (isNativeApp() ? port : null);
+
+/**
+ * Remise à zéro du téléphone (lot 252) : pendant `ms` (5 min au plus côté greffon), l'ordinateur relié sans fil n'écrit
+ * ni ne déplace rien dans le dossier mémoire, comme pendant un enregistrement ; 0 lève la garde. Sans effet hors du
+ * téléphone ; un refus du greffon est tu (la garde n'est qu'une précaution).
+ */
+export const holdComputerWrites = async (ms: number): Promise<void> => {
+  if (!isNativeApp()) return;
+  await plugin.holdForReset({ ms: Math.max(0, Math.round(ms)) }).catch((err: unknown) => console.warn('Liaison avec l\'ordinateur : garde impossible', err));
+};
 
 /** Le dossier mémoire désigné tel que la liaison le lit : `ok` avec son adresse, ou la raison de son absence. */
 export type LinkFolder =

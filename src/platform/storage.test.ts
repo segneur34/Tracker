@@ -30,6 +30,9 @@ vi.mock('@capacitor/preferences', () => ({
     set: async ({ key }: { key: string }) => {
       preferences.written.push(key);
     },
+    remove: async ({ key }: { key: string }) => {
+      delete preferences.values[key];
+    },
   },
 }));
 
@@ -265,6 +268,13 @@ describe('createJsonStore, écriture à texte identique', () => {
     store.write('tracker.x', { b: 1 });
     expect(writes).toEqual(['tracker.x', 'tracker.x']);
   });
+
+  it('écritures suspendues : rien, même à texte changé, comme avant (lot 252)', () => {
+    const { writes, store } = countingBackend({ 'tracker.libraryCache': '{"a":1}' });
+    store.suspendWrites();
+    store.write('tracker.libraryCache', { a: 2 });
+    expect(writes).toEqual([]);
+  });
 });
 
 describe('createMirroredBackend', () => {
@@ -365,5 +375,103 @@ describe('écritures suivies avant la fermeture (lot 232)', () => {
     first();
     await waiting;
     expect(done).toEqual(['première', 'suivante']);
+  });
+});
+
+describe('remise à zéro du stockage (lot 252)', () => {
+  /** Stockage en mémoire qui sait retirer et énumérer, comme `localStorage`. */
+  const fullBackend = (initial: Record<string, string> = {}): StorageBackend & { data: Map<string, string> } => {
+    const data = new Map(Object.entries(initial));
+    return {
+      data,
+      getItem: (key) => data.get(key) ?? null,
+      setItem: (key, value) => void data.set(key, value),
+      removeItem: (key) => void data.delete(key),
+      get length() {
+        return data.size;
+      },
+      key: (i) => [...data.keys()][i] ?? null,
+    };
+  };
+
+  it('retire une clé sans prévenir les abonnés, et la relit absente', () => {
+    const backend = fullBackend({ 'tracker.a': '"un"', 'tracker.b': '"deux"' });
+    const store = createJsonStore(() => backend);
+    expect(store.read('tracker.a')).toBe('un');
+    const heard: string[] = [];
+    store.subscribe((key) => heard.push(key));
+    store.remove('tracker.a');
+    expect(store.read('tracker.a')).toBeNull();
+    expect(backend.data.has('tracker.a')).toBe(false);
+    expect(heard).toEqual([]);
+    expect(store.keys()).toEqual(['tracker.b']);
+  });
+
+  it("écritures suspendues : rien n'est écrit ni annoncé, jusqu'à la reprise ; un retrait reste permis", () => {
+    const backend = fullBackend({ 'tracker.a': '"un"' });
+    const store = createJsonStore(() => backend);
+    const heard: string[] = [];
+    store.subscribe((key) => heard.push(key));
+    store.suspendWrites();
+    expect(store.writesSuspended()).toBe(true);
+    store.write('tracker.b', 'deux');
+    store.remove('tracker.a');
+    expect([...backend.data.keys()]).toEqual([]);
+    expect(heard).toEqual([]);
+    store.resumeWrites();
+    store.write('tracker.b', 'deux');
+    expect(backend.data.get('tracker.b')).toBe('"deux"');
+  });
+
+  it('une valeur refusée, gardée en mémoire, est retirée aussi et comptée parmi les clés', () => {
+    const store = createJsonStore(() => failingBackend);
+    store.write('tracker.a', 'un');
+    expect(store.keys()).toEqual(['tracker.a']);
+    store.remove('tracker.a');
+    expect(store.read('tracker.a')).toBeNull();
+    expect(store.keys()).toEqual([]);
+  });
+
+  it('un stockage sans retrait ni liste ne lève pas', () => {
+    const store = createJsonStore(() => memoryBackend({ 'tracker.a': '"un"' }));
+    store.remove('tracker.a');
+    expect(store.keys()).toEqual([]);
+  });
+
+  it("la version miroir retire de la mémoire, et l'attente retire des Preferences, en retentant une fois", async () => {
+    const persisted: Record<string, string> = { 'tracker.a': '"un"', 'tracker.b': '"deux"' };
+    const removed: string[] = [];
+    const backend = createMirroredBackend({ ...persisted }, () => undefined);
+    const store = createJsonStore(() => backend);
+    const { removeStoredKeys, storedKeys } = await freshStorage();
+    let refusals = 1;
+    const prefs = {
+      keys: async () => ({ keys: Object.keys(persisted) }),
+      remove: async ({ key }: { key: string }) => {
+        if (key === 'tracker.b' && refusals-- > 0) throw new Error('refusé une fois');
+        removed.push(key);
+        delete persisted[key];
+      },
+    };
+    expect((await storedKeys(store, prefs)).sort()).toEqual(['tracker.a', 'tracker.b']);
+    await removeStoredKeys(['tracker.a', 'tracker.b'], store, prefs);
+    expect(store.read('tracker.a')).toBeNull();
+    expect(store.keys()).toEqual([]);
+    expect(removed.sort()).toEqual(['tracker.a', 'tracker.b']);
+    expect(persisted).toEqual({});
+  });
+
+  it('au téléphone, les retraits vont aux Preferences chargées au démarrage', async () => {
+    preferences.values = { 'tracker.a': '"un"', 'tracker.memoryFolder': '"d"' };
+    const storage = await freshStorage();
+    await storage.initStorage();
+    expect((await storage.storedKeys()).sort()).toEqual(['tracker.a', 'tracker.memoryFolder']);
+    await storage.removeStoredKeys(['tracker.a']);
+    expect(preferences.values).toEqual({ 'tracker.memoryFolder': '"d"' });
+    expect(storage.jsonStore.read('tracker.a')).toBeNull();
+    storage.suspendWrites();
+    storage.jsonStore.write('tracker.c', 'trois');
+    expect(preferences.written).toEqual([]);
+    expect(storage.writesSuspended()).toBe(true);
   });
 });

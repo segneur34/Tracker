@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { STORAGE_KEYS } from '../core/storageKeys';
 import type { Activity } from '../core/activities';
 import { getSportProfile, isTestSport } from '../core/sportProfiles';
 import { playPattern } from '../platform/beeper';
@@ -42,7 +43,7 @@ import { readHeartRateZoneBounds } from './useRunnerProfile';
  */
 
 /** Clé de l'appareil de la zone visée (un numéro) ou de la bande (un objet) pendant l'enregistrement. */
-const STORAGE_KEY = 'tracker.zoneAlertTarget';
+const STORAGE_KEY = STORAGE_KEYS.zoneAlertTarget;
 
 /** Guidage cardio armé : une zone visée (0 : aucun), ou une bande de la course à bornes. */
 export type HeartGuide = ZoneTarget | HeartBand;

@@ -317,6 +317,8 @@ describe('greffons maison : ce que la page appelle, le Java le porte (lot 232)',
     ['HeartRate', 'HeartRatePlugin.java', 'heartRate.ts', 'plugin'],
     ['Gnss', 'GnssPlugin.java', 'location.ts', 'gnss'],
     ['Recording', 'RecordingPlugin.java', 'location.ts', 'recording'],
+    // La garde de la remise à zéro (`holdForReset`, lot 252) comprise.
+    ['ComputerLink', 'ComputerLinkPlugin.java', 'computerLink.ts', 'plugin'],
   ])('greffon %s : déclaré sous son nom, chaque méthode appelée existe', (name, javaFile, tsFile, object) => {
     const java = appJava(javaFile);
     const ts = platformSource(tsFile);
@@ -477,7 +479,9 @@ describe('liaison sans fil : mêmes constantes au PC et au téléphone (lot 250-
     const services = [...busy.matchAll(/\b(\w+Service)\./g)].map((m) => m[1]);
     const cable = [...captured(TELEPHONE, /\bexport const SERVICES_APPLICATION = \[([^\]]*)\]/).matchAll(/'(\w+)'/g)].map((m) => m[1]);
     expect(services).toEqual(cable);
-    expect(PLUGIN).toContain('ForegroundWork::busy');
+    // La garde des commandes : les services de premier plan, plus la remise à zéro du téléphone (lot 252).
+    expect(PLUGIN).toContain('ComputerLinkPlugin::busyOrResetting');
+    expect(between(PLUGIN, 'private static boolean busyOrResetting()', '}')).toContain('ForegroundWork.busy()');
   });
 
   it('le test Java relit les jeux d’essai du PC dans le dépôt, sans copie', () => {

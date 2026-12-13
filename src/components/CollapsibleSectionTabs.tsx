@@ -1,6 +1,7 @@
 import SectionTabs, { type SectionDefinition } from './SectionTabs';
 import { IconChevronDown, IconChevronUp } from './icons';
 import { tabsBulkAction } from '../core/analysisTabs';
+import { STORAGE_KEYS } from '../core/storageKeys';
 import { useStoredRecord } from '../hooks/useStoredRecord';
 
 /**
@@ -35,7 +36,7 @@ interface CollapsibleSectionTabsProps<K extends string> {
 }
 
 function CollapsibleSectionTabs<K extends string>({ sections, open, onToggle, onCloseAll, onOpenAll, advancedOpen, onToggleAdvanced, accent }: CollapsibleSectionTabsProps<K>) {
-  const { value, update } = useStoredRecord('tracker.sections', 'analyses-barre', BAR_DEFAULTS);
+  const { value, update } = useStoredRecord(STORAGE_KEYS.sections,'analyses-barre', BAR_DEFAULTS);
 
   if (value.cachee) {
     return (

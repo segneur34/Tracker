@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { STORAGE_KEYS } from '../core/storageKeys';
 import type { Activity } from '../core/activities';
 import { isValidThresholds, type HeartRateZones } from '../core/heartRate';
 import { getSportProfile } from '../core/sportProfiles';
@@ -19,7 +20,7 @@ import { readStoredRecord, useStoredRecord } from './useStoredRecord';
 
 type NumberField = RunnerNumberField;
 
-const NAMESPACE = 'tracker.runnerProfile';
+const NAMESPACE = STORAGE_KEYS.runnerProfile;
 const KEY = 'me';
 
 /** Relecture contrôlée du profil rangé : il voyage par le fichier de réglages, d'où il peut revenir abîmé. */

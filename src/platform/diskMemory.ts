@@ -51,13 +51,15 @@ export interface DiskFolderOptions {
   label: string;
   /** Sous-dossier de la racine qui tient la mémoire (`Tracker` quand le parent a été choisi), sinon `''`. */
   base?: string;
+  /** Appelé avant chaque écriture ; lève pour la refuser (remise à zéro en cours, lot 252). Les retraits passent. */
+  beforeWrite?: () => void;
 }
 
 /**
  * Dossier mémoire sur le disque. `racine` : `memoire` pour le dossier retenu, `candidat` pour lire le dossier
  * proposé ou choisi avant de l'adopter (la coquille y refuse toute écriture).
  */
-export const createDiskFolder = (racine: DesktopRoot, { label, base = '' }: DiskFolderOptions): MemoryFolder => {
+export const createDiskFolder = (racine: DesktopRoot, { label, base = '', beforeWrite = () => undefined }: DiskFolderOptions): MemoryFolder => {
   const at = (path: string) => ({ racine, chemin: [...splitPath(base), ...splitPath(path)].join('/') });
   return {
     kind: 'disk',
@@ -67,6 +69,7 @@ export const createDiskFolder = (racine: DesktopRoot, { label, base = '' }: Disk
     })),
     readText: (path) => callDiskMemory((m) => m.lireTexte(at(path))),
     writeText: async (path, text) => {
+      beforeWrite();
       await callDiskMemory((m) => m.ecrireTexte({ ...at(path), texte: text }));
     },
     readBytes: async (path) => {
@@ -78,6 +81,7 @@ export const createDiskFolder = (racine: DesktopRoot, { label, base = '' }: Disk
       return found === null ? null : { size: found.size, mtimeMs: found.mtimeMs };
     },
     writeBytes: async (path, bytes) => {
+      beforeWrite();
       await callDiskMemory((m) => m.ecrireOctets({ ...at(path), octets: exactBytes(bytes) }));
     },
     remove: async (path) => {

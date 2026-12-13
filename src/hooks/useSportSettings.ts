@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { STORAGE_KEYS } from '../core/storageKeys';
 import {
   ACTIVITIES_VERSION, activitiesOfFamily, activityFamily, findActivity, isActivityShown, newActivityId, insertActivity,
   readActivities, visibleActivities, visibleFamilies, withHidden, type Activity,
@@ -49,7 +50,7 @@ import {
  * le réglage fin dépend du matériel et du pratiquant.
  */
 
-const STORAGE_KEY = 'tracker.sportSettings';
+const STORAGE_KEY = STORAGE_KEYS.sportSettings;
 
 
 /** Dernières bornes de la course à bornes de l'activité (choix retenu), `null` sans elles. */

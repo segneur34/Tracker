@@ -1,3 +1,4 @@
+import { STORAGE_KEYS } from '../../core/storageKeys';
 import { SESSIONS_DIR } from '../../library/folderLayout';
 import { folderId, nextCacheEntries, storedCache, storedCacheFor, type ReadCache, type StoredCache } from '../../library/libraryCache';
 import type { MemoryFolder } from '../../platform/memoryFolder';
@@ -10,7 +11,7 @@ import { recordTimers, writing } from './recordWrites';
  * un import ou une suppression, refait en entier à la fin d'un balayage (`library/libraryCache.ts`).
  */
 
-const CACHE_KEY = 'tracker.libraryCache';
+const CACHE_KEY = STORAGE_KEYS.libraryCache;
 
 export const readCache = (f: MemoryFolder): ReadCache => storedCacheFor(jsonStore.read<StoredCache>(CACHE_KEY), folderId(f));
 

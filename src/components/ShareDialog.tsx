@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { FAMILY_ACCENT } from '../core/activities';
 import { pickShareStats, SHARE_IMAGE, type ShareLegend, type ShareStat } from '../core/shareImage';
 import type { SportFamily } from '../core/sportProfiles';
+import { STORAGE_KEYS } from '../core/storageKeys';
 import type { RouteShareContent, SurfaceBandPart } from '../planning/routeShareImage';
 import { useMapBase } from '../hooks/useMapBase';
 import { readRunnerProfile } from '../hooks/useRunnerProfile';
@@ -18,7 +19,7 @@ import Dialog from './ui/Dialog';
 import './ShareDialog.css';
 
 /** Choix retenus sur l'appareil, par activité : les chiffres de l'image, le fond de carte, la bande du revêtement. */
-const STORAGE_KEY = 'tracker.partage';
+const STORAGE_KEY = STORAGE_KEYS.partage;
 
 interface ShareChoice {
   /** Clés des chiffres retenus ; absent, les premiers de la synthèse (`pickShareStats`). */

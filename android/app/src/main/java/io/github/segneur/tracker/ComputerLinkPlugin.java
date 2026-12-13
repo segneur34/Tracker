@@ -329,6 +329,20 @@ public class ComputerLinkPlugin extends Plugin {
         startConnect(call);
     }
 
+    /**
+     * Remise à zéro du téléphone (« Tout supprimer », lot 252) : jusqu'à `ms` millisecondes d'ici (5 min au plus ;
+     * 0 lève la garde), l'ordinateur n'écrit ni ne déplace rien dans le dossier mémoire, par la même garde que pendant
+     * un enregistrement. Bornée dans le temps : une page rechargée sans l'avoir levée ne bloque pas la liaison.
+     */
+    @PluginMethod
+    public void holdForReset(PluginCall call) {
+        // Un nombre de la page arrive en entier (`getLong` ne lit qu'un Long, et rendrait 0).
+        Integer asked = call.getInt("ms", 0);
+        long ms = Math.max(0L, Math.min(RESET_HOLD_MAX_MS, asked == null ? 0L : asked.longValue()));
+        resetHeldUntilMs = ms == 0L ? 0L : System.currentTimeMillis() + ms;
+        call.resolve();
+    }
+
     /** Ferme la liaison et oublie le PC : jeton, empreinte, adresse. */
     @PluginMethod
     public void forget(PluginCall call) {
@@ -1013,7 +1027,17 @@ public class ComputerLinkPlugin extends Plugin {
      * câble), et les annonces de ce greffon.
      */
     private ComputerLinkCommands newCommands() {
-        return new ComputerLinkCommands(getContext().getContentResolver(), ForegroundWork::busy, this::exchanged, this::fileSent);
+        return new ComputerLinkCommands(getContext().getContentResolver(), ComputerLinkPlugin::busyOrResetting, this::exchanged, this::fileSent);
+    }
+
+    /** Plafond de la garde d'une remise à zéro (`holdForReset`). */
+    private static final long RESET_HOLD_MAX_MS = 5 * 60_000L;
+    /** Fin de la garde d'une remise à zéro, en ms depuis l'époque ; 0 sans garde. */
+    private static volatile long resetHeldUntilMs = 0L;
+
+    /** Occupé : un service de premier plan tourne (ForegroundWork), ou une remise à zéro efface le dossier. */
+    private static boolean busyOrResetting() {
+        return ForegroundWork.busy() || System.currentTimeMillis() < resetHeldUntilMs;
     }
 
     /** Un fichier vient de partir jusqu'à son dernier octet. */

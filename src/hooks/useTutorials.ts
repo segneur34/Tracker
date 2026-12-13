@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from 'react';
+import { STORAGE_KEYS } from '../core/storageKeys';
 import { activityFamily } from '../core/activities';
 import { libraryPath } from '../core/parentPage';
 import { SPORT_FAMILIES, type SportFamily } from '../core/sportProfiles';
@@ -13,7 +14,7 @@ import { useVisibility } from './useSportSettings';
 import { useVisibleStatSessions } from './useVisibleStatSessions';
 
 /** Rangé sur cet appareil seulement (pas dans le fichier de réglages du dossier mémoire). */
-const NAMESPACE = 'tracker.tutoriels';
+const NAMESPACE = STORAGE_KEYS.tutoriels;
 const KEY = 'etat';
 
 /**

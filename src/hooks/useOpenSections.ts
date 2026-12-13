@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { STORAGE_KEYS } from '../core/storageKeys';
 import { jsonStore } from '../platform/storage';
 import { useStoredRecord } from './useStoredRecord';
 
@@ -7,7 +8,7 @@ import { useStoredRecord } from './useStoredRecord';
  * la page comme on l'a laissée.
  */
 export const useOpenSections = <K extends string>(moduleId: string, defaults: Record<K, boolean>) => {
-  const { value, update } = useStoredRecord<Record<K, boolean>>('tracker.sections', moduleId, defaults);
+  const { value, update } = useStoredRecord<Record<K, boolean>>(STORAGE_KEYS.sections,moduleId, defaults);
 
   const toggle = useCallback(
     (key: K) => update((current) => ({ [key]: !current[key] }) as Partial<Record<K, boolean>>),
@@ -45,7 +46,7 @@ const FORMER_SUB_KEYS: Record<string, readonly string[]> = { profil: ['niveau'] 
  * ils sont déjà partis : le nettoyage ne se fait qu'une fois.
  */
 export const forgetFormerAnalysisTabs = (): void => {
-  const sections = jsonStore.read<Record<string, unknown>>('tracker.sections');
+  const sections = jsonStore.read<Record<string, unknown>>(STORAGE_KEYS.sections);
   if (!sections || typeof sections !== 'object') return;
   const hasSub = (key: string) => {
     const record = sections[key];
@@ -57,5 +58,5 @@ export const forgetFormerAnalysisTabs = (): void => {
   for (const key of subKeys) {
     kept[key] = Object.fromEntries(Object.entries(kept[key] as Record<string, unknown>).filter(([sub]) => !FORMER_SUB_KEYS[key].includes(sub)));
   }
-  jsonStore.write('tracker.sections', kept);
+  jsonStore.write(STORAGE_KEYS.sections, kept);
 };

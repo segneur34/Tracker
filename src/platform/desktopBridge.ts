@@ -328,6 +328,11 @@ export interface DesktopWatchBridge {
    * Windows n'a pas pu le dire, et l'annonce de cette relecture (`null` : rien de nouveau). Absent d'une coquille du lot 295.
    */
   relire?(): Promise<BridgeAnswer<{ montre: string | null; inconnu: boolean; annonce: DesktopWatchAnnounce | null }>>;
+  /**
+   * « Tout supprimer » (lot 252) : la coquille efface ce qu'elle a gardé de la montre (registre des fichiers vus, copies,
+   * FIT en attente), rien sur la montre. Absent d'une coquille plus ancienne.
+   */
+  oublier?(): Promise<BridgeAnswer<null>>;
   /** Le rappel reçoit chaque annonce ; rend la fonction qui se désabonne. */
   surAnnonce(rappel: (avis: unknown) => void): () => void;
 }

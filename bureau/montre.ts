@@ -32,7 +32,7 @@
 // première recopie (« montre débranchée pendant la copie »).
 
 import { execFile } from 'node:child_process'
-import { copyFile, mkdir, readFile, readdir, rename, stat, unlink } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, readdir, rename, rm, stat, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { ecrireAtomique } from './disque'
 import { cheminPowershell, encoderCommande } from './pareFeu'
@@ -423,8 +423,9 @@ export const DOSSIER_EN_ATTENTE = 'en-attente'
 /**
  * Canaux servis (`montre:<nom>`) ; le pont de la page (`preload.ts`) porte les mêmes noms. Aucun n'écrit sur la montre.
  * `relire` (lot 304) : la montre relue tout de suite, à la demande de l'utilisateur (« Synchroniser » de la barre du haut).
+ * `oublier` (lot 252) : « Tout supprimer » de Réglages › Mémoire efface ce que la coquille a gardé de la montre.
  */
-export const CANAUX_MONTRE = ['etat', 'lireOctets', 'marquer', 'relire'] as const
+export const CANAUX_MONTRE = ['etat', 'lireOctets', 'marquer', 'relire', 'oublier'] as const
 /** Avis d'un branchement à la page. */
 export const AVIS_MONTRE = 'montre:annonce'
 
@@ -689,6 +690,28 @@ export function creerMontre({ dossier, source, rythmeMs = RYTHME_MONTRE_MS, aver
     })
   }
 
+  /**
+   * « Tout supprimer » (lot 252) : la coquille oublie ce qu'elle a gardé de la montre, registre des fichiers vus, copies
+   * du dernier branchement et FIT en attente de rattachement ; l'annonce en cours tombe. La montre encore branchée
+   * n'est pas relue d'elle-même (elle l'est au prochain branchement, ou par « Synchroniser ») : ses fichiers, tous
+   * redevenus nouveaux, ne sont pas proposés pendant que l'application se recharge. Dans la file, après un relevé ou
+   * une marque en cours. Rien n'est touché sur la montre.
+   */
+  const oublier = (): Promise<Reponse<null>> =>
+    enFile(async () => {
+      annonce = null
+      await viderLecturesMontre()
+      try {
+        await rm(fichierVus, { force: true })
+        await rm(path.join(dossier, DOSSIER_EN_ATTENTE), { recursive: true, force: true })
+      } catch {
+        journal('montre : registre non effacé')
+        return echec('UNKNOWN', 'Ce que la coquille a gardé de la montre n’a pas pu être effacé.')
+      }
+      journal('montre : registre effacé (remise à zéro)')
+      return reussite(null)
+    })
+
   const lireOctets = async (argument: unknown): Promise<Reponse<Uint8Array>> => {
     const { nom } = champs(argument)
     const f = annonce?.fichiers.find((x) => x.nom === nom)
@@ -706,6 +729,7 @@ export function creerMontre({ dossier, source, rythmeMs = RYTHME_MONTRE_MS, aver
       'montre:lireOctets': lireOctets,
       'montre:marquer': marquer,
       'montre:relire': relire,
+      'montre:oublier': oublier,
     },
     demarrer() {
       if (source === null) return

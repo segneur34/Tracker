@@ -1,4 +1,5 @@
 import { roundBearingDeg } from '../core/angles';
+import { STORAGE_KEYS } from '../core/storageKeys';
 import { toFixedNumber } from '../core/basics';
 import { pushBackLayer } from '../platform/backButton';
 import { plainError } from '../platform/errorText';
@@ -121,7 +122,7 @@ import { jsonStore } from '../platform/storage';
  * plus écrit depuis que chaque activité a ses types de voie (§10, point 81) :
  * un ancien `mode` y reste, ignoré.
  */
-const PREFS_KEY = 'tracker.planning';
+const PREFS_KEY = STORAGE_KEYS.planning;
 
 interface PlanningPrefs {
   activityId?: string;

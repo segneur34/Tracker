@@ -108,14 +108,16 @@ const application = Object.freeze({
  * La montre Garmin branchée au PC (noms gardés égaux à ceux de `montre.ts` par un test, lot 295) : `etat()` rend
  * `{ montre, annonce }` (la montre branchée et le branchement qui attend la page), `lireOctets({ nom })` la copie d'un
  * fichier annoncé, `marquer({ noms, issue })` (`vu`, `attente` ou `plusTard`), `relire()` (lot 304 : la montre relue
- * tout de suite, rend `{ montre, inconnu, annonce }`), et `surAnnonce(rappel)`, appelé à chaque branchement avec
- * l'annonce ; il rend la fonction de désabonnement. Rien n'y écrit sur la montre.
+ * tout de suite, rend `{ montre, inconnu, annonce }`), `oublier()` (lot 252 : « Tout supprimer » efface ce que la
+ * coquille a gardé de la montre), et `surAnnonce(rappel)`, appelé à chaque branchement avec l'annonce ; il rend la
+ * fonction de désabonnement. Rien n'y écrit sur la montre.
  */
 const montre = Object.freeze({
   etat: sans('montre:etat'),
   lireOctets: avec('montre:lireOctets'),
   marquer: avec('montre:marquer'),
   relire: sans('montre:relire'),
+  oublier: sans('montre:oublier'),
   surAnnonce: (rappel: (avis: unknown) => void) => {
     const ecouteur = (_evenement: unknown, avis: unknown) => rappel(avis)
     ipcRenderer.on('montre:annonce', ecouteur)

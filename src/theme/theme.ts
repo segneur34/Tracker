@@ -13,6 +13,8 @@
  * `prefers-color-scheme` dans les feuilles de style).
  */
 
+import { STORAGE_KEYS } from '../core/storageKeys';
+
 export type ThemeChoice = 'clair' | 'sombre' | 'auto';
 
 /** Choix du bouton glissant de Réglages, dans l'ordre. */
@@ -29,7 +31,7 @@ export interface ThemeSettings {
 }
 
 /** Clé de stockage, propre à l'appareil (hors du fichier de réglages qui voyage, `library/settingsFile.ts`). */
-export const THEME_STORAGE_KEY = 'tracker.theme';
+export const THEME_STORAGE_KEY = STORAGE_KEYS.theme;
 
 /** Réglage de départ (décision du 28/10) : Auto, sans Économe. */
 export const THEME_DEFAULT: ThemeSettings = { choice: 'auto', eco: false };

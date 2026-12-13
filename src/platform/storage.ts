@@ -20,6 +20,11 @@ import { isNativeApp } from './runtime';
 export interface StorageBackend {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  /** Retire une clé ; absent d'un stockage qui ne sait pas retirer (faux stockages des tests). */
+  removeItem?(key: string): void;
+  /** Nombre de clés et clé de rang `index`, comme `localStorage`, pour les énumérer. */
+  readonly length?: number;
+  key?(index: number): string | null;
 }
 
 export interface JsonStore {
@@ -51,6 +56,21 @@ export interface JsonStore {
   subscribeFailure(listener: (key: string) => void): () => void;
   /** Signale le refus d'une écriture constaté plus tard (Preferences natives, qui écrivent en arrière-plan). */
   reportFailure(key: string): void;
+  /**
+   * Retire `key`, valeur gardée en mémoire comprise, sans prévenir les abonnés : seule la remise à zéro s'en sert,
+   * juste avant de recharger la page. Permis même écritures suspendues.
+   */
+  remove(key: string): void;
+  /** Clés rangées, telles que le stockage les énumère ; vide s'il ne sait pas le faire. */
+  keys(): string[];
+  /**
+   * Suspend toutes les écritures, jusqu'à `resumeWrites` : une écriture suspendue est perdue, sans prévenir
+   * personne. Pour la remise à zéro (lot 252), que rien d'encore vivant dans la page ne doit réécrire derrière elle.
+   */
+  suspendWrites(): void;
+  resumeWrites(): void;
+  /** Vrai entre `suspendWrites` et `resumeWrites`. */
+  writesSuspended(): boolean;
 }
 
 /** Gèle un objet lu et tout ce qu'il contient : une modification lève une erreur au lieu de corrompre le cache. */
@@ -92,6 +112,7 @@ export const createJsonStore = (getBackend: () => StorageBackend): JsonStore => 
    * part même à texte identique, le stockage durable n'ayant peut-être pas la valeur que la mémoire montre.
    */
   const retry = new Set<string>();
+  let suspended = false;
   const reportFailure = (key: string): void => {
     retry.add(key);
     failureListeners.forEach((listener) => listener(key));
@@ -106,6 +127,7 @@ export const createJsonStore = (getBackend: () => StorageBackend): JsonStore => 
       }
     },
     write: (key: string, value: unknown): void => {
+      if (suspended) return;
       const raw = JSON.stringify(value);
       let refused = false;
       try {
@@ -144,13 +166,45 @@ export const createJsonStore = (getBackend: () => StorageBackend): JsonStore => 
       };
     },
     reportFailure,
+    remove: (key) => {
+      unsaved.delete(key);
+      retry.delete(key);
+      parsedCache.delete(key);
+      try {
+        getBackend().removeItem?.(key);
+      } catch {
+        // Stockage bloqué : rien à retirer.
+      }
+    },
+    keys: () => {
+      try {
+        const backend = getBackend();
+        const count = backend.length ?? 0;
+        const keys: string[] = [];
+        for (let i = 0; i < count; i++) {
+          const key = backend.key?.(i);
+          if (typeof key === 'string') keys.push(key);
+        }
+        return [...new Set([...keys, ...unsaved.keys()])];
+      } catch {
+        return [...unsaved.keys()];
+      }
+    },
+    suspendWrites: () => {
+      suspended = true;
+    },
+    resumeWrites: () => {
+      suspended = false;
+    },
+    writesSuspended: () => suspended,
   };
 };
 
 /**
  * Stockage en mémoire, amorcé par `initial`, qui recopie chaque écriture vers
  * `persist`. C'est la forme native : lecture synchrone depuis la mémoire,
- * écriture durable en arrière-plan.
+ * écriture durable en arrière-plan. Un retrait ne vaut qu'en mémoire : celui du
+ * stockage durable s'attend à part (`removeStoredKeys`).
  */
 export const createMirroredBackend = (
   initial: Record<string, string>,
@@ -163,6 +217,13 @@ export const createMirroredBackend = (
       data.set(key, value);
       persist(key, value);
     },
+    removeItem: (key) => {
+      data.delete(key);
+    },
+    get length() {
+      return data.size;
+    },
+    key: (index) => [...data.keys()][index] ?? null,
   };
 };
 
@@ -199,6 +260,64 @@ let nativeBackend: StorageBackend | null = null;
 
 /** Stockage de l'application. */
 export const jsonStore = createJsonStore(() => nativeBackend ?? localStorage);
+
+/** Les Preferences natives, réduites à ce que la remise à zéro en retire. */
+export interface PreferencesEraser {
+  keys(): Promise<{ keys: string[] }>;
+  remove(options: { key: string }): Promise<void>;
+}
+
+/** Preferences natives une fois chargées ; `null` dans le navigateur, ou si elles n'ont pas pu l'être. */
+let nativePreferences: PreferencesEraser | null = null;
+
+/**
+ * Retire des clés, du stockage en mémoire comme du stockage durable, et attend la fin des retraits des Preferences
+ * natives : la page peut ensuite être rechargée sans qu'une clé revienne (lot 252). Silencieux : un retrait refusé
+ * est retenté une fois, puis laissé. `preferences` : celles du téléphone par défaut (tests : un faux).
+ */
+export const removeStoredKeys = async (
+  keys: readonly string[],
+  store: Pick<JsonStore, 'remove'> = jsonStore,
+  preferences: PreferencesEraser | null = nativePreferences,
+): Promise<void> => {
+  for (const key of keys) store.remove(key);
+  if (!preferences) return;
+  await Promise.all(keys.map(async (key) => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        await preferences.remove({ key });
+        return;
+      } catch {
+        // Second essai, puis la clé est laissée.
+      }
+    }
+  }));
+};
+
+/** Toutes les clés rangées sur l'appareil, Preferences natives comprises (même celles qu'on n'a pas su lire). */
+export const storedKeys = async (
+  store: Pick<JsonStore, 'keys'> = jsonStore,
+  preferences: PreferencesEraser | null = nativePreferences,
+): Promise<string[]> => {
+  const keys = store.keys();
+  if (preferences) {
+    try {
+      keys.push(...(await preferences.keys()).keys);
+    } catch {
+      // Liste illisible : celles de la mémoire suffisent.
+    }
+  }
+  return [...new Set(keys)];
+};
+
+/**
+ * Suspend toute écriture durable de l'application : clés de l'appareil (`jsonStore`), et, par `writesSuspended`,
+ * dossier mémoire, tuiles et vignettes gardées. Pour la remise à zéro, jusqu'au rechargement de la page, ou jusqu'à
+ * `resumeWrites` si elle s'interrompt.
+ */
+export const suspendWrites = (): void => jsonStore.suspendWrites();
+export const resumeWrites = (): void => jsonStore.resumeWrites();
+export const writesSuspended = (): boolean => jsonStore.writesSuspended();
 
 /** Ce que le stockage natif a su lire, clé par clé. */
 export interface NativeStorageLoad {
@@ -278,6 +397,7 @@ export const initStorage = async (): Promise<void> => {
     nativeBackend = createMirroredBackend({}, () => undefined);
     return;
   }
+  nativePreferences = preferences;
   const unreadable = new Set(load.failedKeys);
   if (unreadable.size > 0) startupFailure = { all: false, keys: load.failedKeys };
   nativeBackend = createMirroredBackend(load.initial, (key, value) => {

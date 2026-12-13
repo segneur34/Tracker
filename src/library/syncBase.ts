@@ -227,6 +227,20 @@ export const markerTextWithId = (text: string | null, id: string): string | null
 };
 
 /**
+ * Texte du marqueur sans identifiant de synchronisation, tout le reste gardé tel quel : « Tout supprimer » (lot 252)
+ * le réécrit ainsi avant tout autre effacement. Un dossier remis à zéro, même à moitié, revient sans identifiant :
+ * la synchronisation suivante est une première rencontre, qui n'efface rien de l'autre côté. `null` si le texte
+ * n'est pas un marqueur, n'a pas d'identifiant (rien à réécrire) ou est d'une version plus récente.
+ */
+export const markerTextWithoutId = (text: string | null): string | null => {
+  const marker = readMarker(text);
+  if (!marker || !('id' in marker) || readMarkerVersion(text) > MEMORY_VERSION) return null;
+  const rest: Record<string, unknown> = { ...marker };
+  delete rest.id;
+  return `${stringifyJson(rest)}\n`;
+};
+
+/**
  * Instant de la dernière synchronisation qui a changé ce dossier, écrit par l'ordinateur dans le marqueur du téléphone
  * (champ `synchro`, horloge de l'ordinateur) ; `null` sans marqueur ou sans cet instant. Le téléphone ne compare que
  * deux lectures entre elles : un instant qui change dit que ses sessions ont changé sous lui (`syncWatch.ts`).

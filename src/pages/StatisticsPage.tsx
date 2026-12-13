@@ -1,4 +1,5 @@
 import { dayMonthYear } from '../core/calendar';
+import { STORAGE_KEYS } from '../core/storageKeys';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -108,7 +109,7 @@ interface StatsView {
   materiel?: string | null;
 }
 
-const VIEW_NAMESPACE = 'tracker.statistiques';
+const VIEW_NAMESPACE = STORAGE_KEYS.statistiques;
 const VIEW_KEY = 'affichage';
 const VIEW_DEFAULTS: StatsView = { famille: null, activite: null, periode: 'tout', donnee: null, materiel: null };
 const panelId = (name: string) => `${STORAGE_ID}.${name}`;

@@ -1,3 +1,4 @@
+import { STORAGE_KEYS } from '../core/storageKeys';
 import {
   draftsOfMissingSessions, mergedSessionDrafts, parseSessionDrafts, sessionDraftsDocument, withSessionDraft,
   withoutSessionDrafts, type KeptDraft, type SessionDraft,
@@ -13,7 +14,7 @@ import { jsonStore, type JsonStore } from '../platform/storage';
  */
 
 /** Clé de l'appareil du document des brouillons. */
-export const SESSION_DRAFTS_KEY = 'tracker.brouillons';
+export const SESSION_DRAFTS_KEY = STORAGE_KEYS.brouillons;
 
 /** Programme `run` ; rend de quoi l'annuler. */
 export type DraftScheduler = (run: () => void) => () => void;

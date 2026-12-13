@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { STORAGE_KEYS } from '../core/storageKeys';
 import { jsonStore } from '../platform/storage';
 import { createTickingStore } from './createStore';
 import {
@@ -14,7 +15,7 @@ import {
  */
 
 /** Clé de l'appareil où le chrono est gardé. */
-const STORAGE_KEY = 'tracker.stopwatch';
+const STORAGE_KEY = STORAGE_KEYS.stopwatch;
 /** Rafraîchissement de l'affichage tant qu'une page le regarde, en ms : le chrono montre le dixième. */
 const REFRESH_MS = 100;
 

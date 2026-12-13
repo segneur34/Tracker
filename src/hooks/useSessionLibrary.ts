@@ -37,7 +37,8 @@ import { findSession, sessionOfFile } from './sessionLibrary/memory';
  * `memory`, `summarySettings`, `recordWrites`, `cache`, `scan`,
  * `summaryQueue`, `deviceSettings`, `placeQueue`, `addSession`, `pending`, `importer`, `incoming`, `watchPlug`,
  * `sessionRecords`, `lifecycle`, `trashRestore`, et la synchronisation avec le téléphone : `syncRouteFiles`,
- * `sync`, `phoneSync`, puis le bouton « Synchroniser » qui traite aussi la montre : `syncConnected`.
+ * `sync`, `phoneSync`, puis le bouton « Synchroniser » qui traite aussi la montre : `syncConnected`, et la remise à
+ * zéro de Réglages › Mémoire : `reset`.
  */
 
 export type { LibraryState, LibraryStatus } from './sessionLibrary/store';
@@ -68,6 +69,8 @@ export {
 export { stashRoute, trashStore } from './sessionLibrary/trash';
 export type { TrashState } from './sessionLibrary/trash';
 export { deleteFromTrash, emptyWholeTrash, restoreFromTrash } from './sessionLibrary/trashRestore';
+export { countErasable, eraseEverything, factoryReset } from './sessionLibrary/reset';
+export type { ResetProgress } from './sessionLibrary/reset';
 export type { SettingsFileInfo } from '../library/settingsFile';
 
 /**

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { STORAGE_KEYS } from '../core/storageKeys';
 import { jsonStore } from '../platform/storage';
 
 /**
@@ -7,7 +8,7 @@ import { jsonStore } from '../platform/storage';
  * lieux corrigés tout près (appris) et ceux déjà trouvés tout près jouent toujours.
  */
 
-const STORAGE_KEY = 'tracker.rechercheLieu';
+const STORAGE_KEY = STORAGE_KEYS.rechercheLieu;
 
 /** Vrai sauf si l'utilisateur l'a coupée sur cet appareil. */
 export const isPlaceSearchOn = (): boolean => jsonStore.read<unknown>(STORAGE_KEY) !== false;

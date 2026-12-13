@@ -15,6 +15,7 @@ import { IconChevronRight, IconPin } from '../components/icons';
 import SegmentedControl from '../components/ui/SegmentedControl';
 import { activityFamily, type Activity } from '../core/activities';
 import { plural } from '../core/basics';
+import { STORAGE_KEYS } from '../core/storageKeys';
 import { activityIcon } from '../core/activityIcons';
 import { DISTANCE_UNIT_SYMBOL, formatDuration, toDisplayDistance } from '../core/units';
 import { libraryPath } from '../core/parentPage';
@@ -63,7 +64,7 @@ const PROFILE_PERIODS: { id: ChartRange; label: string }[] = [...CHART_PERIODS, 
 interface ProfileView {
   periode: string;
 }
-const VIEW_NAMESPACE = 'tracker.profil';
+const VIEW_NAMESPACE = STORAGE_KEYS.profil;
 const VIEW_KEY = 'affichage';
 const VIEW_DEFAULTS: ProfileView = { periode: 'annee' };
 

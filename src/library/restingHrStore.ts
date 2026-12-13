@@ -1,4 +1,5 @@
 import { finiteOr, isFiniteNumber, isObject, parseJson, roundTo, stringifyJson } from '../core/basics';
+import { STORAGE_KEYS } from '../core/storageKeys';
 import type { RestingHrProtocol } from '../recording/restingHrTest';
 import type { RestingHrResult } from '../running/restingHrResults';
 
@@ -52,7 +53,7 @@ export const readStoredRestingResults = (raw: unknown): StoredRestingResult[] =>
     .slice(0, MAX_STORED_RESTING_RESULTS);
 
 /** Clé de l'appareil où la liste est gardée. */
-export const RESTING_HR_KEY = 'tracker.restingHr';
+export const RESTING_HR_KEY = STORAGE_KEYS.restingHr;
 
 /**
  * Union de deux listes par `startedAtMs` (un même départ est un même test : celui de `a`, l'appareil, est gardé),

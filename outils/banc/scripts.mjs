@@ -123,6 +123,8 @@ export const SCRIPTS = [
     manuel: "une mesure, pas une preuve de neutralité : les comptes de rendus varient de quelques unités d'un passage à l'autre" },
   { nom: 'reglages-aide', args: ['{port}', '{captures?}'], pages: ['reglages', 'planification'] },
   { nom: 'reglages', args: ['{port}', '{captures?}'], pages: ['reglages'] },
+  // Remise à zéro de Réglages › Mémoire (lot 252) : « Réglages d'usine » et « Tout supprimer », à verdict.
+  { nom: 'remise-zero', args: ['{port}', '{captures?}'], pages: ['reglages', 'bibliotheque'] },
   { nom: 'rename', args: ['{port}', '{gpx}'], pages: ['bibliotheque', 'voile'] },
   { nom: 'roulement', args: ['{port}', '{travail}', '{captures?}'], pages: ['velo'], reseau: true },
   { nom: 'satellite', args: ['{port}', '{captures?}'], pages: ['voile', 'course', 'velo', 'surf', 'bibliotheque', 'planification'], reseau: true },

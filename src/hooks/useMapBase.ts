@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useSyncExternalStore } from 'react';
+import { STORAGE_KEYS } from '../core/storageKeys';
 import { isMapBase, MAP_BASE_DEFAULT, resolveMapBase, type MapBase } from '../core/mapBase';
 import type { SportFamily } from '../core/sportProfiles';
 import { jsonStore } from '../platform/storage';
@@ -12,7 +13,7 @@ import { updateSessionRecord, useLibrarySession } from './useSessionLibrary';
  * le support ; sans fond rangé, la session prend celui de sa famille.
  */
 
-const STORAGE_KEY = 'tracker.fondCarte';
+const STORAGE_KEY = STORAGE_KEYS.fondCarte;
 
 type StoredBases = Partial<Record<SportFamily, unknown>>;
 

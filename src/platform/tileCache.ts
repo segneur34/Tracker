@@ -1,10 +1,11 @@
 import { base64ToBlob, blobToBase64 } from '../core/base64';
 import { inRange } from '../core/basics';
+import { STORAGE_KEYS } from '../core/storageKeys';
 import { isMapBase, type MapBase, type TileUrlOverrides } from '../core/mapBase';
 import { shouldCheckCap, TILE_CACHE_DEFAULTS, tilesToEvict, type CachedTileEntry } from '../core/tiles';
 import { filesystem } from './files';
 import { isNativeApp } from './runtime';
-import { jsonStore } from './storage';
+import { jsonStore, writesSuspended } from './storage';
 
 /**
  * Tuiles de carte gardées sur l'appareil (cartes sans réseau, `core/tiles.ts`) :
@@ -214,7 +215,8 @@ export const createBrowserTileStore = (storage: Pick<CacheStorage, 'open' | 'del
       clearTimeout(timer);
       timer = null;
     }
-    if (!dirty || !index) return;
+    // Remise à zéro en cours : l'index réécrit recréerait le cache tout juste effacé.
+    if (!dirty || !index || writesSuspended()) return;
     dirty = false;
     const tiles: StoredIndex['tiles'] = {};
     for (const e of (await index).values()) tiles[e.key] = [e.bytes, e.savedAtMs];
@@ -338,7 +340,7 @@ const createBrowserStore = (): TileStore => {
 export const tileStore: TileStore = isNativeApp() ? nativeStore : createBrowserStore();
 
 /** Clé du plafond, propre à l'appareil (hors de `reglages.json`). */
-const CAP_STORAGE_KEY = 'tracker.tileCache';
+const CAP_STORAGE_KEY = STORAGE_KEYS.tileCache;
 
 /** Plafond permis dans Réglages, en mégaoctets. */
 export const TILE_CAP_LIMITS_MB = { min: 10, max: 20_000 } as const;
@@ -358,7 +360,7 @@ export const writeTileCapMb = (next: number | null): void => {
 };
 
 /** Clé des adresses de tuiles choisies, propre à l'appareil (hors de `reglages.json`), comme le plafond. */
-const URL_STORAGE_KEY = 'tracker.tileUrls';
+const URL_STORAGE_KEY = STORAGE_KEYS.tileUrls;
 
 /**
  * Adresses de tuiles saisies dans Réglages, par fond, telles quelles ; `core/mapBase.ts` (`tileTemplate`) dit
@@ -393,6 +395,8 @@ let lastCapCheckMs = 0;
 
 /** Garde une tuile reçue, puis contrôle le plafond, au plus une fois par intervalle. */
 export const keepTile = async (key: string, blob: Blob): Promise<void> => {
+  // Remise à zéro en cours : rien n'est gardé derrière l'effacement.
+  if (writesSuspended()) return;
   await tileStore.write(key, blob);
   const now = Date.now();
   if (!shouldCheckCap(lastCapCheckMs, now, TILE_CACHE_DEFAULTS.evictIntervalMs)) return;

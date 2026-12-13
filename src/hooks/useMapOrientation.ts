@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react';
+import { STORAGE_KEYS } from '../core/storageKeys';
 import { jsonStore } from '../platform/storage';
 
 /**
@@ -7,7 +8,7 @@ import { jsonStore } from '../platform/storage';
  * pour toutes les activités, changé par le bouton de la carte.
  */
 
-const STORAGE_KEY = 'tracker.carteOrientee';
+const STORAGE_KEY = STORAGE_KEYS.carteOrientee;
 
 export const readMapOriented = (): boolean => jsonStore.read<unknown>(STORAGE_KEY) === true;
 

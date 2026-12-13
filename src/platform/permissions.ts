@@ -1,5 +1,6 @@
 import { registerPlugin } from '@capacitor/core';
 import type { PermissionKey, PermissionState, PermissionsStatus } from '../core/domainTypes';
+import { STORAGE_KEYS } from '../core/storageKeys';
 import { bluetoothPermission, requestBluetoothPermission } from './heartRate';
 import { readServicePermissions, requestServicePermission } from './location';
 import { isNativeApp } from './runtime';
@@ -83,7 +84,7 @@ export const readDeviceBrand = async (): Promise<DeviceBrand | null> => {
   return plugin.deviceBrand().catch(() => null);
 };
 
-const AUTOSTART_OPENED_KEY = 'tracker.autostartOpened';
+const AUTOSTART_OPENED_KEY = STORAGE_KEYS.autostartOpened;
 
 /** Vrai si « Tout autoriser » a déjà ouvert l'écran du démarrage automatique sur cet appareil. */
 export const autostartOpenedBefore = (): boolean => jsonStore.read<unknown>(AUTOSTART_OPENED_KEY) === true;
@@ -147,7 +148,7 @@ export const waitForAppResume = (timeoutMs: number): Promise<boolean> => {
 
 // --- Version vue en dernier ---
 
-const SEEN_KEY = 'tracker.permissionsSeenVersion';
+const SEEN_KEY = STORAGE_KEYS.permissionsSeenVersion;
 
 /** Version de l'application pour laquelle la carte a été vue (« Plus tard » ou tout accordé), ou `null`. */
 export const permissionsSeenVersion = (): string | null => {

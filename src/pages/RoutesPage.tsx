@@ -1,4 +1,5 @@
 import { plural } from '../core/basics';
+import { STORAGE_KEYS } from '../core/storageKeys';
 import { useMemo, useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
 import MemoryStatus from '../components/MemoryStatus';
@@ -34,7 +35,7 @@ import { jsonStore } from '../platform/storage';
  * « Supprimer », confirmé dans le menu.
  */
 
-const PREFS_KEY = 'tracker.routeList';
+const PREFS_KEY = STORAGE_KEYS.routeList;
 /** Onglet des itinéraires rangés sans activité connue. */
 const WITHOUT_ACTIVITY = '';
 

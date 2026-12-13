@@ -1,5 +1,6 @@
 import { readActivities } from '../core/activities';
 import { isObject, parseJson, stringifyJson } from '../core/basics';
+import { STORAGE_KEYS } from '../core/storageKeys';
 import { sanitizeRunnerProfile } from './athleteProfile';
 import { ROOT_GOAL } from './rootGrowth';
 
@@ -28,7 +29,10 @@ export const SETTINGS_FORMAT = 'tracker-reglages';
 export const SETTINGS_VERSION = 2;
 
 /** Clés de `jsonStore` recopiées dans le dossier. */
-export const TRAVELLING_KEYS = ['tracker.sportSettings', 'tracker.runnerProfile'] as const;
+export const TRAVELLING_KEYS = [STORAGE_KEYS.sportSettings, STORAGE_KEYS.runnerProfile] as const;
+
+/** Clé des réglages des activités, la seule des deux dont on trie les choix retenus. */
+const SPORT_KEY = STORAGE_KEYS.sportSettings;
 
 /** Appareil qui a écrit un fichier : identifiant tiré au hasard, nom choisi par l'utilisateur. */
 export interface SettingsDevice {
@@ -273,7 +277,7 @@ const comparableSettings = (values: Record<string, unknown>, upgrade: SportSetti
   for (const key of TRAVELLING_KEYS) {
     if (!(key in checked)) continue;
     const value = checked[key];
-    if (key !== 'tracker.sportSettings' || !isObject(value)) {
+    if (key !== SPORT_KEY || !isObject(value)) {
       picked[key] = value;
       continue;
     }
@@ -349,7 +353,7 @@ const rawSettings = (values: Record<string, unknown>): Record<string, unknown> =
   for (const key of TRAVELLING_KEYS) {
     if (!(key in values)) continue;
     const value = values[key];
-    picked[key] = key === 'tracker.sportSettings' && isObject(value) ? settingsProper(value) : value;
+    picked[key] = key === SPORT_KEY && isObject(value) ? settingsProper(value) : value;
   }
   return picked;
 };
@@ -409,7 +413,7 @@ const legacyFingerprint = (values: Record<string, unknown>): string => {
   for (const key of TRAVELLING_KEYS) {
     if (!(key in checked)) continue;
     const value = checked[key];
-    picked[key] = key === 'tracker.sportSettings' && isObject(value)
+    picked[key] = key === SPORT_KEY && isObject(value)
       ? Object.fromEntries(Object.entries(value).filter(([k]) => !REMEMBERED_CHOICES.includes(k)))
       : value;
   }
@@ -559,7 +563,7 @@ export const importedSettingsFileName = (
 
 /** Nombre d'activités d'un fichier ; sans liste rangée, celles du premier lancement. */
 export const settingsActivityCount = (file: SettingsFile): number => {
-  const sport = file.values['tracker.sportSettings'];
+  const sport = file.values[SPORT_KEY];
   return readActivities(isObject(sport) ? sport.activities : undefined).length;
 };
 
@@ -580,10 +584,10 @@ const REMEMBERED_CHOICES = ['sport', 'moduleActivity', 'recordActivity', 'lastIn
  * un réglage, et ne doit pas dater les réglages de l'appareil.
  */
 export const settingsSignature = (values: Record<string, unknown>): string => {
-  const sportSettings = values['tracker.sportSettings'];
+  const sportSettings = values[SPORT_KEY];
   if (!isObject(sportSettings)) return JSON.stringify(values);
   const settings = Object.fromEntries(Object.entries(sportSettings).filter(([key]) => !REMEMBERED_CHOICES.includes(key)));
-  return JSON.stringify({ ...values, 'tracker.sportSettings': settings });
+  return JSON.stringify({ ...values, [SPORT_KEY]: settings });
 };
 
 /**
@@ -593,7 +597,7 @@ export const settingsSignature = (values: Record<string, unknown>): string => {
  * rangée par clé n'est pas repris (celui de l'appareil reste).
  */
 export const checkedValues = (values: Record<string, unknown>): Record<string, unknown> => {
-  const key = 'tracker.runnerProfile';
+  const key = STORAGE_KEYS.runnerProfile;
   if (!(key in values)) return values;
   const { [key]: profiles, ...rest } = values;
   if (!isObject(profiles)) return rest;
@@ -606,12 +610,12 @@ export const checkedValues = (values: Record<string, unknown>): Record<string, u
  */
 export const adoptedValues = (raw: Record<string, unknown>, mine: Record<string, unknown>): Record<string, unknown> => {
   const theirs = checkedValues(raw);
-  const theirSport = theirs['tracker.sportSettings'];
+  const theirSport = theirs[SPORT_KEY];
   if (!isObject(theirSport)) return theirs;
-  const mySport = mine['tracker.sportSettings'];
+  const mySport = mine[SPORT_KEY];
   const settings: Record<string, unknown> = Object.fromEntries(Object.entries(theirSport).filter(([key]) => !REMEMBERED_CHOICES.includes(key)));
   if (isObject(mySport)) for (const key of REMEMBERED_CHOICES) if (key in mySport) settings[key] = mySport[key];
-  return { ...theirs, 'tracker.sportSettings': settings };
+  return { ...theirs, [SPORT_KEY]: settings };
 };
 
 // --- Ancien `reglages.json` ---

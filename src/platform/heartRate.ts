@@ -2,6 +2,7 @@ import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { isNativeApp } from './runtime';
 import { addBelt, beltEntry, forgetBelt, isBelt, learnBeltAddressType, readBeltList } from './beltList';
 import { jsonStore } from './storage';
+import { STORAGE_KEYS } from '../core/storageKeys';
 
 /**
  * Ceinture cardio Bluetooth : seul passage autorisé vers elle (règle 12). Sur
@@ -159,9 +160,9 @@ export const stopBeltScan = async (): Promise<void> => {
 // --- Appareils retenus ---
 
 /** Appareil actif, celui du prochain départ : l'ancienne clé, d'avant la liste, dont le sens ne change pas. */
-const BELT_KEY = 'tracker.heartRateBelt';
+const BELT_KEY = STORAGE_KEYS.heartRateBelt;
 /** Tous les appareils retenus, l'actif compris (lot 198). */
-const BELTS_KEY = 'tracker.heartRateBelts';
+const BELTS_KEY = STORAGE_KEYS.heartRateBelts;
 
 /** Appareil actif, choisi dans Réglages ou par « Changer » à Enregistrer : celui que l'enregistrement prendra, ou `null`. */
 export const savedBelt = (): HeartRateBelt | null => {

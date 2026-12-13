@@ -171,6 +171,27 @@ describe('la coquille, sur une fausse montre', () => {
     expect(await appeler('etat')).toEqual({ montre: null, annonce: null })
   })
 
+  it('oublier (lot 252) : registre, copies et FIT en attente effacés, annonce tombée, montre intacte ; relue, tout revient', async () => {
+    const racine = fausseMontre({ 'A.FIT': 100, 'B.FIT': 200, 'C.FIT': 300 })
+    const { montre, dossier, appeler } = coquille(racine)
+    await montre.regarder()
+    await appeler('marquer', { noms: ['A.FIT'], issue: 'vu' })
+    await appeler('marquer', { noms: ['B.FIT'], issue: 'attente' })
+    expect(await appeler('oublier')).toBeNull()
+    expect(existsSync(path.join(dossier, FICHIER_VUS))).toBe(false)
+    expect(existsSync(path.join(dossier, DOSSIER_EN_ATTENTE))).toBe(false)
+    expect(readdirSync(path.join(dossier, DOSSIER_LECTURES_MONTRE))).toEqual([])
+    expect((await appeler('etat')).annonce).toBeNull()
+    expect(readdirSync(path.join(racine, 'GARMIN', 'Activity')).sort()).toEqual(['A.FIT', 'B.FIT', 'C.FIT'])
+    // Toujours branchée : pas relue d'elle-même ; relue à la demande, ses trois fichiers sont de nouveau nouveaux.
+    await montre.regarder()
+    expect((await appeler('etat')).annonce).toBeNull()
+    expect((await appeler('relire')).annonce.fichiers.map((f: { nom: string }) => f.nom).sort()).toEqual(['A.FIT', 'B.FIT', 'C.FIT'])
+    // Rien à oublier : sans erreur.
+    const vide = coquille(fausseMontre({}))
+    expect(await vide.appeler('oublier')).toBeNull()
+  })
+
   it('lecture des copies annoncées seulement ; marques vu, attente et plus tard', async () => {
     const racine = fausseMontre({ 'A.FIT': 100, 'B.FIT': 200, 'C.FIT': 300 })
     const avant = readdirSync(path.join(racine, 'GARMIN', 'Activity')).map((n) => `${n}:${statSync(path.join(racine, 'GARMIN', 'Activity', n)).mtimeMs}`)
