@@ -3,7 +3,7 @@ import { ROUTES_DIR, SESSIONS_DIR } from '../../library/folderLayout';
 import { routeRestorePlan, sessionRestorePlan, trashGroupOf, type TrashEntry } from '../../library/trash';
 import { copyFromTrash, dropTrashEntries, emptyTrash } from '../../library/trashFolder';
 import type { MemoryFolder } from '../../platform/memoryFolder';
-import { refreshLibrary } from './lifecycle';
+import { rereadLibrary } from './lifecycle';
 import { findSessionAt, lib } from './memory';
 import { holdTrashDuring, reloadTrash, trashFolderOf, trashStore } from './trash';
 import { completeFromTrash } from './trashSettle';
@@ -55,7 +55,7 @@ const restoreLine = async (entry: TrashEntry): Promise<string> => {
     } else {
       const plan = sessionRestorePlan(first, (await f.list(SESSIONS_DIR)).map((e) => e.name));
       await copyFromTrash(f, plan.copies);
-      await refreshLibrary();
+      await rereadLibrary();
       message = `« ${first.name} » est revenue dans la mémoire.`;
       done.push(first.dir);
     }

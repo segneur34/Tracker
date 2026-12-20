@@ -10,7 +10,7 @@ import { putSyncSession, syncMemoryFolder, syncSessionFiles, type SyncFolder } f
 const doubles = vi.hoisted(() => ({ recording: false, flushFails: false, refreshed: 0 }));
 
 vi.mock('./lifecycle', () => ({
-  refreshLibrary: async () => {
+  rereadLibrary: async () => {
     doubles.refreshed += 1;
   },
 }));

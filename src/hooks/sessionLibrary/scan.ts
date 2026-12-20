@@ -12,8 +12,11 @@ import { indexByRecordName, lowerRecordExtension, oddRecordExtensions, planRecon
 import type { FileStat, FolderEntry, MemoryFolder } from '../../platform/memoryFolder';
 import { errorMessage } from '../../core/basics';
 import { reportError, setState } from './store';
-import { findSession, lastEdit, lib, publish, rememberUnreadable, unwritten } from './memory';
+import {
+  applyListing, fileMark, findSession, lib, movedSince, publish, publishFound, rememberUnreadable, takeListedNames,
+} from './memory';
 import { summaryOutdatedTest } from './summarySettings';
+import { isWritePending } from './recordWrites';
 import { readCache } from './cache';
 
 /**
@@ -34,24 +37,6 @@ export interface SummaryJob {
   /** `create` d'une fiche lue dont seul le résumé est illisible : elle garde le reste. */
   base?: RecordWithoutSummary;
 }
-
-/** Vrai si la mémoire a de quoi écrire que le disque n'a pas : fiche pas encore écrite, ou saisie pendant une relecture. */
-const memoryAhead = (file: string, editsBefore: number): boolean => unwritten.has(file) || (lastEdit.get(file) ?? 0) > editsBefore;
-
-/**
- * Version en mémoire d'une session relue, quand elle doit l'emporter sur celle
- * du disque ou du cache : saisie pendant la relecture (après `editsBefore`),
- * ou déjà relue en entier alors que le cache n'en donne que la fiche allégée
- * d'un fichier inchangé. Sans cela, « Mettre à jour » perdrait une saisie, ou
- * rendrait partielle la session d'une analyse ouverte. Une fiche pas encore écrite (`unwritten`) garde
- * toujours sa version en mémoire : le disque n'a pas ses derniers changements.
- */
-const keptInMemory = (read: LibrarySession, editsBefore: number): LibrarySession | undefined => {
-  const current = findSession(read.file);
-  if (!current) return undefined;
-  if (memoryAhead(read.file, editsBefore)) return current;
-  return read.partial && !current.partial ? current : undefined;
-};
 
 /**
  * Une fiche `X.JSON` (extension en majuscules) à côté de `X.gpx` est renommée `X.json` : toute la
@@ -81,9 +66,13 @@ const normalizeRecordExtensions = async (f: MemoryFolder, entries: FolderEntry[]
 /**
  * Lit `sessions/` et publie la liste. Rend les fiches à créer ou à
  * recalculer, que `completeScan` traite ensuite en tâche de fond.
- * `editsBefore` : numéro de la dernière saisie avant la relecture.
+ * `editsBefore` : numéro du dernier changement de fiche avant la relecture.
+ *
+ * Elle n'attend ni import, ni enregistrement qu'on range, ni suppression : ce qui a bougé depuis le listage
+ * l'emporte sur lui (`applyListing`), et aucune fiche n'est alors à créer (`movedSince`, lot 309).
  */
 export const scan = async (f: MemoryFolder, gen: number, editsBefore = lib.editCount): Promise<SummaryJob[]> => {
+  const since = fileMark();
   let entries = await f.list(SESSIONS_DIR);
   entries = await normalizeRecordExtensions(f, entries);
   const rootEntries = await f.list('');
@@ -124,9 +113,16 @@ export const scan = async (f: MemoryFolder, gen: number, editsBefore = lib.editC
   if (gen !== lib.generation) return [];
   setState({ tooLarge: [...new Set([...plan.tooLarge, ...rootTooLarge])].sort() });
 
-  lib.knownNames = new Set(entries.map((e) => e.name));
+  takeListedNames(entries.map((e) => e.name), since);
+  const listed = indexByRecordName(entries);
+  const stamps = new Map<string, FileStat>();
+  for (const file of plan.gpxFiles) {
+    const entry = listed.get(recordFileName(file));
+    if (entry) stamps.set(file, { size: entry.size, mtimeMs: entry.mtimeMs });
+  }
   const jobs: SummaryJob[] = [];
   const found: LibrarySession[] = [];
+  const reading = { found, stamps, since, editsBefore, writePending: isWritePending };
   let publishedCount = 0;
   // Résumé à refaire : version du calcul dépassée, ou réglages changés depuis (empreinte, lot 37).
   const isOutdated = summaryOutdatedTest();
@@ -142,10 +138,10 @@ export const scan = async (f: MemoryFolder, gen: number, editsBefore = lib.editC
     });
     if (!readOnly && isOutdated(record)) jobs.push({ file, kind: 'refresh', readOnly: false, warning: null });
   };
-  // Fiche pas encore écrite (`unwritten`) : la session en mémoire l'emporte sur le disque, qu'il porte une
+  // Fiche pas encore écrite (`isWritePending`) : la session en mémoire l'emporte sur le disque, qu'il porte une
   // fiche plus ancienne, vide ou illisible, ou aucune (fiche créée dont l'écriture a échoué).
   const held = (file: string): boolean => {
-    const current = unwritten.has(file) ? findSession(file) : undefined;
+    const current = isWritePending(file) ? findSession(file) : undefined;
     if (!current) return false;
     found.push(current);
     if (!current.readOnly && isOutdated(current.record)) jobs.push({ file, kind: 'refresh', readOnly: false, warning: null });
@@ -185,26 +181,18 @@ export const scan = async (f: MemoryFolder, gen: number, editsBefore = lib.editC
     });
     if (gen !== lib.generation) return [];
     if (progressive && found.length - publishedCount >= PROGRESSIVE_PUBLISH_COUNT) {
-      lib.all = [...found];
+      publishFound(reading);
       publishedCount = found.length;
-      publish();
     }
   }
   for (const file of plan.summarize) if (!held(file)) jobs.push({ file, kind: 'create', readOnly: false, warning: null });
   if (gen !== lib.generation) return [];
 
-  lib.all = found.map((read) => keptInMemory(read, editsBefore) ?? read);
-  // Tampons de la fiche lue, sauf là où la mémoire a de l'avance : sa base reste l'ancien, relu à l'écriture si le fichier a bougé.
-  const listed = indexByRecordName(entries);
-  const stamps = new Map<string, FileStat>();
-  for (const { file } of found) {
-    const entry = listed.get(recordFileName(file));
-    const stamp = memoryAhead(file, editsBefore) ? lib.diskStamps.get(file) : entry;
-    if (stamp) stamps.set(file, { size: stamp.size, mtimeMs: stamp.mtimeMs });
-  }
-  lib.diskStamps = stamps;
+  // Avant `applyListing`, qui oublie ce qui a bougé depuis le listage.
+  const toDo = jobs.filter((job) => !movedSince(job.file, since));
+  applyListing(reading);
   publish();
-  return jobs;
+  return toDo;
 };
 
 /** Fiches lues ensemble à l'ouverture : moins d'allers-retours avec le dossier. */

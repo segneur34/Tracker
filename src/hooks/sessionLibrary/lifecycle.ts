@@ -15,7 +15,7 @@ import { jsonStore, settleStoredWrites, storageStartupFailure } from '../../plat
 import { errorMessage } from '../../core/basics';
 import { launchMark } from '../../core/launchTiming';
 import { libraryState, reportError, setState } from './store';
-import { holdUnwritten, lib, publish, takeUnwritten, writableFolder } from './memory';
+import { holdUnwritten, lib, publish, resetSessions, takeUnwritten, writableFolder } from './memory';
 import { noteSettingsGestures, readGestures, refreshFailed } from './summarySettings';
 import { cancelRecordWrite, carryUnwritten, recordEdits, recordTimers, settleRecordWrites } from './recordWrites';
 import { cancelCacheUpdate } from './cache';
@@ -101,11 +101,8 @@ const attach = async (opened: MemoryFolder): Promise<boolean> => {
   lib.folder = f;
   syncWatch.note(folderId(f), marker);
   sessionDraftStore.enterMemory(folderId(f));
-  lib.all = [];
-  lib.publishPending = false;
-  lib.knownNames = new Set();
+  resetSessions();
   refreshFailed.clear();
-  lib.diskStamps = new Map();
   recordEdits.clear();
   setState({
     status: 'opening',
@@ -156,12 +153,9 @@ const detach = (status: 'needs-permission' | 'unavailable', label: string | null
   holdUnwritten();
   lib.folder = null;
   sessionDraftStore.enterMemory(null);
-  lib.all = [];
-  lib.publishPending = false;
-  lib.knownNames = new Set();
+  resetSessions();
   forgetSettingsEntries();
   refreshFailed.clear();
-  lib.diskStamps = new Map();
   recordEdits.clear();
   setState({
     status,
@@ -447,6 +441,16 @@ export const refreshLibrary = (): Promise<void> => {
       setState({ refreshing: false });
     });
   return lib.refreshing;
+};
+
+/**
+ * Relit la mémoire après une écriture faite dans son dossier sans passer par elle (synchronisation, « Restaurer »). Une
+ * relecture déjà en cours a pu lister le dossier avant cette écriture : elle s'attend, puis une autre part (lot 309).
+ * Jamais appelée depuis la relecture elle-même, qui s'attendrait.
+ */
+export const rereadLibrary = async (): Promise<void> => {
+  if (lib.refreshing) await lib.refreshing;
+  await refreshLibrary();
 };
 
 /**

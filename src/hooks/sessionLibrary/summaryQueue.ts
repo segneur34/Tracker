@@ -9,8 +9,8 @@ import type { MemoryFolder } from '../../platform/memoryFolder';
 import { errorMessage } from '../../core/basics';
 import { libraryState, pause, reportError, setState } from './store';
 import {
-  findSession, hydrateSession, lib, publish, publishedFields, rememberUnreadable, removing, replaceSession,
-  unreadableOf, unwritten,
+  arriving, findSession, hydrateSession, lib, noteFile, publish, publishedFields, rememberUnreadable, removing,
+  replaceSession, unreadableOf, unwritten,
 } from './memory';
 import {
   newRecord, noteSettingsGestures, refreshFailed, sessionSummarySettings, settleSettingsGestures, summaryOutdatedTest,
@@ -62,6 +62,12 @@ const summaryInputsChanged = (before: RecordWithoutSummary, after: RecordWithout
   || before.test !== after.test;
 
 /**
+ * Vrai si la fiche d'un GPX n'est plus à créer : la session arrive avec la sienne (`arriving`), s'en va, ou est déjà
+ * dans la liste. Une fiche neuve écraserait son activité, ses repères et ses séances (lot 309).
+ */
+const recordNotNeeded = (file: string): boolean => arriving.has(file) || removing.has(file) || findSession(file) !== undefined;
+
+/**
  * Crée une fiche, ou refait le résumé d'une fiche existante. Pour celle-ci,
  * la session est prise au moment du calcul, pas au début du balayage, et
  * relue quand le calcul rend son résultat : une saisie faite entre-temps
@@ -74,7 +80,7 @@ const runJob = async (f: MemoryFolder, gen: number, job: SummaryJob): Promise<Jo
   if (job.kind === 'refresh') {
     const listed = findSession(job.file);
     if (!listed || listed.readOnly || !summaryOutdatedTest()(listed.record)) return 'done';
-  }
+  } else if (recordNotNeeded(job.file)) return 'done';
   let text: string | null;
   try {
     text = await f.readText(sessionPath(job.file));
@@ -133,6 +139,8 @@ const runJob = async (f: MemoryFolder, gen: number, job: SummaryJob): Promise<Jo
     await writeRecordNow(job.file);
     return 'done';
   }
+  // Arrivée pendant le calcul : sa fiche est la bonne.
+  if (recordNotNeeded(job.file)) return 'done';
   const record = job.base ? withSummary({ ...job.base, gpx: job.file }, analyzed.summary) : newRecord(job.file, analyzed, 'import');
   // Mémoire en lecture seule : la fiche se calcule pour l'affichage, sans s'écrire.
   const readOnly = job.readOnly || f.readOnly === true;
@@ -140,8 +148,10 @@ const runJob = async (f: MemoryFolder, gen: number, job: SummaryJob): Promise<Jo
     try {
       if (!job.base) rememberUnreadable(f, job.file, undefined);
       await writeRecordFile(f, job.file, serializeRecord(record, unreadableOf(f, job.file)));
-      lib.knownNames.add(recordFileName(job.file));
-      if (lib.folder === f) unwritten.delete(job.file);
+      if (lib.folder === f) {
+        noteFile(recordFileName(job.file), true);
+        unwritten.delete(job.file);
+      }
     } catch (err) {
       // Dossier quitté pendant l'écriture : le balayage s'arrête juste après, rien à retenter ici.
       if (lib.folder === f) {

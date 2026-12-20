@@ -215,7 +215,7 @@ export class FauxTelephone {
   memoire: MemoireFaux | null
   /** Vrai quand le téléphone tient un service de premier plan : il refuse alors d'écrire et de déplacer. */
   enregistre: boolean
-  /** Blocs envoyés depuis sa création. */
+  /** Blocs envoyés depuis sa création, sans ceux, vides, demandés au-delà de la fin d'un fichier. */
   blocsEnvoyes = 0
   /** Blocs `ecrire` écrits depuis sa création. */
   blocsEcrits = 0
@@ -340,14 +340,14 @@ export class FauxTelephone {
         case 'listerTout':
           return liaison.envoyer({ type: 'listeTout', id: c.id, fichiers: await this.listerTout() })
         case 'lire': {
-          if (this.coupureApresBlocs !== null && this.blocsEnvoyes >= this.coupureApresBlocs) {
+          const octets = await this.lireBloc(c.chemin, c.debut, c.longueur)
+          if (liaison.fermee) return
+          if (octets.length > 0 && this.coupureApresBlocs !== null && this.blocsEnvoyes >= this.coupureApresBlocs) {
             liaison.fermer("coupure d'essai.")
             return
           }
-          const octets = await this.lireBloc(c.chemin, c.debut, c.longueur)
-          if (liaison.fermee) return
           liaison.envoyer({ type: 'bloc', id: c.id, debut: c.debut, octets })
-          this.blocsEnvoyes++
+          if (octets.length > 0) this.blocsEnvoyes++
           return
         }
         case 'ecrire':

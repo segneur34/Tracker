@@ -9,8 +9,8 @@ import { READ_ONLY_MEMORY_MESSAGE, type MemoryFolder } from '../../platform/memo
 import { afterBoth, errorMessage } from '../../core/basics';
 import { reportError, setState } from './store';
 import {
-  cacheDirty, findSession, hasSessionMotion, hydrateSession, lastEdit, lib, publish, rememberUnreadable, removing,
-  replaceSession, unreadableOf, unwritten,
+  cacheDirty, dropSessions, findSession, hasSessionMotion, holdStamp, hydrateSession, isServedFolder, lib,
+  noteFile, publish, rememberUnreadable, removing, replaceSession, unreadableOf, unwritten,
 } from './memory';
 import {
   cancelRecordWrite, noteRecordEdits, recordEdits, recordTimers, resummarize, scheduleRecordWrite, writeRecordNow,
@@ -97,8 +97,6 @@ export const updateSessionRecord = (file: string, patch: RecordPatch): void => {
   const { record: patched, resummarize: stale } = applyRecordPatch(session.record, patch);
   if (patched === session.record) return;
   const record = withEditTimes(session.record, patched, Date.now());
-  lib.editCount += 1;
-  lastEdit.set(file, lib.editCount);
   noteRecordEdits(file, session.record, record);
   replaceSession({ ...session, record });
   scheduleRecordWrite(file);
@@ -145,30 +143,35 @@ export const removeSession = async (file: string): Promise<void> => {
     cancelRecordWrite(name);
     unwritten.delete(name);
   }
-  lib.all = lib.all.filter((s) => !files.includes(s.file));
+  dropSessions(files);
   publish();
+  // Chaque fichier effacé est noté aussitôt : une relecture qui l'avait listé ne le fait pas revenir (lot 309), et un GPX
+  // qui n'a pas pu l'être revient à la suivante.
+  const erase = async (name: string): Promise<void> => {
+    await f.remove(sessionPath(name));
+    if (isServedFolder(f)) noteFile(name, false);
+  };
   try {
     for (const name of files) {
       // Le GPX d'abord : il fait l'identité. Un échec ensuite laisse une fiche ou des capteurs orphelins,
       // ignorés, et non un GPX sans fiche qui reviendrait, sans ses notes, au lancement suivant.
-      await f.remove(sessionPath(name));
+      await erase(name);
       // GPX effacé : la session ne reviendra pas, son brouillon gardé sur l'appareil ne servirait plus (lot 234). Un GPX resté le garde.
       sessionDraftStore.forget([name]);
-      await f.remove(sessionPath(recordFileName(name)));
-      await f.remove(sessionPath(imuFileName(name)));
+      await erase(recordFileName(name));
+      await erase(imuFileName(name));
       rememberUnreadable(f, name, undefined);
-      lib.diskStamps.delete(name);
+      holdStamp(name, null);
       recordEdits.delete(name);
-      lib.knownNames.delete(name);
-      lib.knownNames.delete(recordFileName(name));
-      lib.knownNames.delete(imuFileName(name));
     }
   } catch (err) {
     setState({ error: `Suppression incomplète : ${errorMessage(err, 'erreur inconnue')}` });
   } finally {
     for (const name of files) removing.delete(name);
   }
-  lib.all = lib.all.filter((s) => !files.includes(s.file));
+  // Dossier quitté pendant la suppression : la liste est celle d'un autre, qui peut avoir une session de même nom.
+  if (!isServedFolder(f)) return;
+  dropSessions(files);
   publish();
   for (const name of files) cacheDirty.add(name);
   scheduleCacheUpdate(f);

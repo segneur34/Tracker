@@ -31,7 +31,7 @@ import { readStoredActivities } from '../useSportSettings';
 import { deviceId, flushWrites } from './deviceSettings';
 import { holdSummaryPasses } from './summaryQueue';
 import { canImportSessions } from './importer';
-import { refreshLibrary } from './lifecycle';
+import { rereadLibrary } from './lifecycle';
 import { lib } from './memory';
 import { libraryState, setState } from './store';
 import {
@@ -1157,7 +1157,7 @@ export const synchronizePhone = async (phone: SyncRemote, options: SyncLockOptio
     return { ...emptyOutcome(null), error: errorMessage(err, String(err)) };
   } finally {
     // Un passage à blanc n'a rien écrit : rien à relire.
-    if (options.dryRun !== true) await refreshLibrary().catch(() => undefined);
+    if (options.dryRun !== true) await rereadLibrary().catch(() => undefined);
     setState({ importing: false });
     await reloadTrash();
   }

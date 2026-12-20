@@ -12,20 +12,20 @@ import { isBlankRecordText, type KeptRecordText } from '../../library/recordText
 import { exceedsListedSize, MAX_LISTED_FILE_MB } from '../../library/reconcile';
 import {
   completeRecord, imuFileName, isGpxFileName, readAnalysis, recordFileName, serializeRecord, type RecordUnreadable,
-  type SessionAnalysis, type SessionSource,
+  type SessionAnalysis, type SessionRecord, type SessionSource,
 } from '../../library/record';
 import { surfRides } from '../../library/summary';
 import { summarizeGpxOptions } from '../../library/summarizeGpx';
 import { summaryOptions, withSummary, type AnalyzedGpx } from '../../library/summaryOptions';
 import { isTrackJobTimeout, runInWorker } from '../../library/trackWorkerClient';
-import { pendingFolder } from '../../platform/memoryFolder';
+import { pendingFolder, type MemoryFolder } from '../../platform/memoryFolder';
 import { sessionFileName } from '../../recording/session';
 import { effectivePumping } from '../useSportSettings';
 import { errorMessage } from '../../core/basics';
 import { setState } from './store';
 import {
-  findSession, findSessionAt, hasSessionMotion, hydrateSession, lib, rememberUnreadable, replaceSession,
-  writableFolder,
+  arriving, findSession, findSessionAt, hasSessionMotion, hydrateSession, isServedFolder, lib, noteFile,
+  rememberUnreadable, removing, replaceSession, writableFolder,
 } from './memory';
 import { activityOfSession, activitySummarySettings, newRecord, recordFor, sessionSummarySettings } from './summarySettings';
 import { noteRecordEdits, resummarize, scheduleRecordWrite, writeRecordFile } from './recordWrites';
@@ -91,6 +91,11 @@ export interface AddOptions extends NewRecordOptions {
    * entrées à en retirer une fois la session rangée (sa fiche ou ses capteurs en ont été repris).
    */
   fromTrash?: readonly string[];
+  /**
+   * Session en attente à ranger dans ce dossier-là (`flushPending`) : s'il n'est plus en service, ou plus en écriture,
+   * elle reste où elle est (`unsaved`), et le rangement du dossier suivant s'en charge.
+   */
+  into?: MemoryFolder;
 }
 
 /**
@@ -222,7 +227,7 @@ export const addGpx = async (text: string, source: SessionSource, options: AddOp
       : options.motion;
     if (!motion) return duplicate;
     await f.writeBytes(sessionPath(imuFileName(existing.file)), motion);
-    lib.knownNames.add(imuFileName(existing.file));
+    if (isServedFolder(f)) noteFile(imuFileName(existing.file), true);
     // Publiée de nouveau : une analyse ouverte sur elle relit `hasSessionMotion` (onglets « sauts » et « pumping »).
     const withMotion = findSession(existing.file);
     if (withMotion) replaceSession({ ...withMotion });
@@ -230,6 +235,7 @@ export const addGpx = async (text: string, source: SessionSource, options: AddOp
   }
 
   const f = writableFolder();
+  if (options.into && (!f || !isServedFolder(options.into))) return { status: 'unsaved', file: null };
   const name = sessionFileName(startMs, analyzed.sport);
   if (!f) {
     // Seul un enregistrement attend un dossier ; un import sans dossier est refusé (décision du 27/10).
@@ -274,31 +280,45 @@ export const addGpx = async (text: string, source: SessionSource, options: AddOp
     }
   }
 
-  const gpx = uniqueSessionFileName(name, lib.knownNames);
-  // Fiche gardée telle quelle : la session la montre lue (version plus récente) ou sur une fiche neuve (illisible).
-  const record = kept
-    ? kept.parts ? withSummary({ ...kept.parts, gpx, sport: analyzed.sport }, analyzed.summary) : newRecord(gpx, analyzed, source)
-    : recordFor(gpx, analyzed, source, options);
-  // Un enregistrement est élagué en entrant ; un dossier importé est rangé tel quel.
-  const motion = options.motion && source === 'enregistrement'
-    ? await prunedMotion(options.motion, analyzed.sport, text, from?.analysis, options.activityId ?? from?.activityId)
-    : options.motion;
-  const written = [sessionPath(gpx), sessionPath(recordFileName(gpx)), ...(motion ? [sessionPath(imuFileName(gpx))] : [])];
+  // Un nom en cours de retrait n'est pas repris : la session n'entrerait pas dans la liste (`replaceSession`).
+  const gpx = uniqueSessionFileName(name, [...lib.knownNames, ...removing]);
+  // Dossier quitté pendant l'écriture : ce qui y est rangé n'est ni un nom ni une session du suivant.
+  const note = (names: readonly string[], present: boolean): void => {
+    if (isServedFolder(f)) for (const n of names) noteFile(n, present);
+  };
+  // Dite en route et son nom réservé avant la première écriture (lot 309) : une relecture qui liste entre le GPX et sa
+  // fiche n'en crée pas une neuve, et aucune autre arrivée ne prend ce nom.
+  const names = [gpx, recordFileName(gpx)];
+  arriving.add(gpx);
   try {
-    await f.writeText(sessionPath(gpx), text);
-    await writeRecordFile(f, gpx, kept ? kept.text : serializeRecord(record, options.record ? options.unreadable : undefined));
-    if (motion) await f.writeBytes(sessionPath(imuFileName(gpx)), motion);
-  } catch (err) {
-    // Rangée à moitié, la session reparaîtrait sans sa fiche ou ses capteurs, et un nouvel essai ferait un doublon :
-    // ce qui a été écrit est retiré, et l'appelant garde de quoi recommencer (journal de l'enregistreur, fichiers choisis).
-    for (const path of written) await f.remove(path).catch(() => undefined);
-    throw err;
+    let record: SessionRecord;
+    try {
+      note(names, true);
+      // Fiche gardée telle quelle : la session la montre lue (version plus récente) ou sur une fiche neuve (illisible).
+      record = kept
+        ? kept.parts ? withSummary({ ...kept.parts, gpx, sport: analyzed.sport }, analyzed.summary) : newRecord(gpx, analyzed, source)
+        : recordFor(gpx, analyzed, source, options);
+      // Un enregistrement est élagué en entrant ; un dossier importé est rangé tel quel.
+      const motion = options.motion && source === 'enregistrement'
+        ? await prunedMotion(options.motion, analyzed.sport, text, from?.analysis, options.activityId ?? from?.activityId)
+        : options.motion;
+      if (motion) names.push(imuFileName(gpx));
+      await f.writeText(sessionPath(gpx), text);
+      await writeRecordFile(f, gpx, kept ? kept.text : serializeRecord(record, options.record ? options.unreadable : undefined));
+      if (motion) await f.writeBytes(sessionPath(imuFileName(gpx)), motion);
+    } catch (err) {
+      // Rangée à moitié, la session reparaîtrait sans sa fiche ou ses capteurs, et un nouvel essai ferait un doublon :
+      // ce qui a été écrit est retiré, et l'appelant garde de quoi recommencer (journal de l'enregistreur, fichiers choisis).
+      for (const n of names) await f.remove(sessionPath(n)).catch(() => undefined);
+      note(names, false);
+      throw err;
+    }
+    note(names, true);
+    rememberUnreadable(f, gpx, options.record && !kept ? options.unreadable : undefined);
+    if (isServedFolder(f)) replaceSession({ file: gpx, record, readOnly: kept !== undefined, warning: kept?.warning ?? null });
+  } finally {
+    arriving.delete(gpx);
   }
-  lib.knownNames.add(gpx);
-  lib.knownNames.add(recordFileName(gpx));
-  if (motion) lib.knownNames.add(imuFileName(gpx));
-  rememberUnreadable(f, gpx, options.record && !kept ? options.unreadable : undefined);
-  replaceSession({ file: gpx, record, readOnly: kept !== undefined, warning: kept?.warning ?? null });
   // Son lieu, cherché en fond (lot 215).
   queuePlaces();
   // Revenue dans la mémoire, fiche et capteurs repris : ses entrées de corbeille (programme Windows) partent, pour ne

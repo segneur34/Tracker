@@ -10,8 +10,8 @@ import type { FileStat, MemoryFolder } from '../../platform/memoryFolder';
 import { errorMessage } from '../../core/basics';
 import { libraryState, reportError } from './store';
 import {
-  cacheDirty, findSession, findSessionAt, hydrateSession, lastEdit, lib, rememberUnreadable, removing, replaceSession,
-  unreadableOf, unwritten,
+  cacheDirty, dateChange, findSession, findSessionAt, heldStamp, holdStamp, hydrateSession, lib, rememberUnreadable,
+  removing, replaceSession, unreadableOf, unwritten,
 } from './memory';
 import { refreshFailed, sessionSummarySettings, summaryOutdatedTest } from './summarySettings';
 
@@ -36,7 +36,18 @@ export const recordEdits = new Map<string, Map<string, unknown>>();
 
 const NO_EDITS: ReadonlyMap<string, unknown> = new Map();
 
+/**
+ * Vrai si la mémoire a de quoi écrire dans cette fiche : écriture différée, en cours, ou en échec. Tant que c'est vrai,
+ * ni le cache ni une relecture ne croient le disque sur elle.
+ */
+export const isWritePending = (file: string): boolean => recordTimers.has(file) || writing.has(file) || unwritten.has(file);
+
+/**
+ * À appeler à tout changement de fiche fait par l'application, d'où qu'il vienne : ce qui a changé, pour l'écriture, et
+ * sa date (`dateChange`), pour qu'une relecture en cours garde la version en mémoire (lot 309).
+ */
 export const noteRecordEdits = (file: string, before: SessionRecord, after: SessionRecord): void => {
+  dateChange(file);
   const edits = recordEdits.get(file) ?? new Map<string, unknown>();
   addRecordEdits(edits, before, after);
   if (edits.size > 0) recordEdits.set(file, edits);
@@ -51,8 +62,7 @@ export const writeRecordFile = async (f: MemoryFolder, file: string, text: strin
   await f.writeText(path, text);
   const stamp = await f.stat(path).catch(() => null);
   if (lib.folder !== f) return;
-  if (stamp) lib.diskStamps.set(file, stamp);
-  else lib.diskStamps.delete(file);
+  holdStamp(file, stamp);
 };
 
 /**
@@ -72,13 +82,15 @@ const reconcileWithDisk = async (f: MemoryFolder, file: string): Promise<'write'
     statFailed = true;
   }
   if (!statFailed && seen === null) return 'write';
-  if (sameStamp(lib.diskStamps.get(file), seen)) return 'write';
+  if (sameStamp(heldStamp(file), seen)) return 'write';
   const text = await f.readText(path);
   if (lib.folder !== f || removing.has(file)) return 'stop';
   if (text === null || isBlankRecordText(text)) return 'write';
   const current = findSession(file);
   if (!current || current.readOnly || current.partial) return 'stop';
   const quiet = libraryState().scanning !== null;
+  // Lue à l'instant : une relecture qui tenait la session d'avant (`held` de `scan`) ne la remet pas.
+  dateChange(file);
   const parsed = parseRecordWithRaw(text);
   if (!parsed || !isWritableRecord(parsed.parts)) {
     const warning = parsed ? FUTURE_RECORD_WARNING : DAMAGED_RECORD_WARNING;
@@ -88,8 +100,7 @@ const reconcileWithDisk = async (f: MemoryFolder, file: string): Promise<'write'
     return 'stop';
   }
   rememberUnreadable(f, file, parsed.unreadable);
-  if (seen) lib.diskStamps.set(file, seen);
-  else lib.diskStamps.delete(file);
+  holdStamp(file, seen);
   const { record, conflicts } = mergeChangedRecord(parsed.parts, current.record, recordEdits.get(file) ?? NO_EDITS);
   if (!sameJson(record, current.record)) replaceSession({ ...current, record }, quiet);
   if (conflicts.length > 0) {
@@ -263,8 +274,6 @@ export const carryUnwritten = async (carried: readonly LibrarySession[]): Promis
     }
     const { record, resummarize: stale } = carryRecordEdits(target.record, old.record);
     if (record === target.record) continue;
-    lib.editCount += 1;
-    lastEdit.set(target.file, lib.editCount);
     noteRecordEdits(target.file, target.record, record);
     replaceSession({ ...target, record });
     scheduleRecordWrite(target.file);

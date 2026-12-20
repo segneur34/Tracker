@@ -522,7 +522,9 @@ export const TAILLE_FICHIER_MAX = 1_073_741_824
 
 /**
  * Copie un fichier du téléphone vers `fichierLocal`, bloc après bloc ; chaque bloc doit avoir la longueur demandée
- * (un fichier qui a changé de taille depuis le listage fait échouer la lecture). En échec, le fichier local est effacé.
+ * (un fichier qui a raccourci depuis le listage fait échouer la lecture), et un dernier octet demandé juste après la
+ * fin doit revenir vide : sinon le fichier a grossi, et ce qui est lu en est une version coupée (lot 309). Un
+ * téléphone plus ancien répond déjà ainsi. En échec, le fichier local est effacé.
  */
 async function lireParBlocs(commandes: Commandes, fichier: FichierTelephone, fichierLocal: string, delaiMs: number): Promise<void> {
   if (fichier.taille > TAILLE_FICHIER_MAX) {
@@ -538,6 +540,10 @@ async function lireParBlocs(commandes: Commandes, fichier: FichierTelephone, fic
         throw new ErreurDisque('UNKNOWN', `Lecture incomplète de « ${fichier.chemin} » : le fichier a changé de taille sur le téléphone.`)
       }
       await poignee.write(r.octets, 0, r.octets.length, bloc.debut)
+    }
+    const suite = reponseAttendue(await commandes.envoyer({ type: 'lire', chemin: fichier.chemin, debut: fichier.taille, longueur: 1 }, delaiMs), 'bloc')
+    if (suite.octets.length > 0) {
+      throw new ErreurDisque('UNKNOWN', `Lecture incomplète de « ${fichier.chemin} » : le fichier a changé de taille sur le téléphone.`)
     }
     complet = true
   } finally {

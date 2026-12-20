@@ -3,8 +3,8 @@ import { SESSIONS_DIR } from '../../library/folderLayout';
 import { folderId, nextCacheEntries, storedCache, storedCacheFor, type ReadCache, type StoredCache } from '../../library/libraryCache';
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import { jsonStore } from '../../platform/storage';
-import { cacheDirty, findSession, lib, unwritten } from './memory';
-import { recordTimers, writing } from './recordWrites';
+import { cacheDirty, findSession, heldStamp, lib } from './memory';
+import { isWritePending } from './recordWrites';
 
 /**
  * Cache des fiches, gardé sur l'appareil hors du dossier (lot 113) : lu au balayage, mis à jour un instant après
@@ -35,7 +35,7 @@ const updateCache = async (f: MemoryFolder, gen: number, whole: boolean): Promis
   const kept = whole ? null : readCache(f);
   const sessions = kept?.light ? [...cacheDirty].map((file) => findSession(file) ?? file) : lib.all;
   cacheDirty.clear();
-  const next = nextCacheEntries(entries, kept, sessions, (file) => recordTimers.has(file) || writing.has(file) || unwritten.has(file));
+  const next = nextCacheEntries(entries, kept, sessions, isWritePending, heldStamp);
   for (const file of next.stillDirty) cacheDirty.add(file);
   jsonStore.write(CACHE_KEY, storedCache(folderId(f), next.entries));
 };

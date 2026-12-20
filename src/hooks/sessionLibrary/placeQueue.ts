@@ -6,7 +6,7 @@ import {
 import { fetchPlaceSearch, isPlaceNetworkError, type PlaceSearchResult } from '../../planning/placeQuery';
 import type { Waypoint } from '../../planning/route';
 import { isPlaceSearchOn, subscribePlaceSearch } from '../usePlaceSearch';
-import { findSession, lastEdit, lib, publish, replaceSession, writableFolder } from './memory';
+import { findSession, lib, publish, replaceSession, writableFolder } from './memory';
 import { noteRecordEdits, scheduleRecordWrite } from './recordWrites';
 
 /**
@@ -63,8 +63,6 @@ export const writeSessionPlace = (file: string, place: SessionPlace, quiet = fal
   if (!session || session.readOnly) return false;
   const { record } = applyRecordPatch(session.record, { place });
   if (record === session.record) return false;
-  lib.editCount += 1;
-  lastEdit.set(file, lib.editCount);
   noteRecordEdits(file, session.record, record);
   replaceSession({ ...session, record }, quiet);
   scheduleRecordWrite(file);

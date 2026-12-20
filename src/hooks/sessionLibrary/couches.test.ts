@@ -81,6 +81,17 @@ describe('couches de la bibliothèque (lot 113)', () => {
     expect(read).toBeGreaterThan(LAYERS.length);
   });
 
+  it('seul `memory.ts` écrit la liste, les noms connus et les tampons de la mémoire (lot 309)', () => {
+    // Une affectation (`lib.all = …`), ou un changement en place (`lib.knownNames.add(…)`, `lib.all.push(…)`).
+    const writes = /\blib\.(?:all|knownNames|diskStamps)\s*(?:=(?![=>])|\.\s*(?:add|set|delete|clear|push|pop|shift|unshift|splice|sort|reverse)\()/g;
+    const textOf = (name: string): string => fs.readFileSync(new URL(name, HERE), 'utf8');
+    const elsewhere = [...LAYERS.filter((layer) => layer !== 'memory').map((layer) => `${layer}.ts`), '../useSessionLibrary.ts']
+      .flatMap((name) => [...textOf(name).matchAll(writes)].map((m) => `${name} : ${m[0]}`));
+    expect(elsewhere).toEqual([]);
+    // Garde-fou du test lui-même : les écritures de `memory.ts` sont bien reconnues.
+    expect([...textOf('memory.ts').matchAll(writes)].length).toBeGreaterThan(8);
+  });
+
   it("le code de l'application ne passe que par le point d'entrée", () => {
     const files = codeFiles(SRC);
     expect(files.length).toBeGreaterThan(100);

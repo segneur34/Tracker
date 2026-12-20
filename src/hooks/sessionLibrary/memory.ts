@@ -1,5 +1,6 @@
 import { launchMark } from '../../core/launchTiming';
 import { sessionPath } from '../../library/folderLayout';
+import { folderId } from '../../library/libraryCache';
 import { DAMAGED_RECORD_WARNING, FUTURE_RECORD_WARNING, isBlankRecordText } from '../../library/recordText';
 import { indexed, type ListIndex } from '../../library/sessionIndex';
 import {
@@ -12,6 +13,11 @@ import { setState, type LibraryState } from './store';
 /**
  * Mémoire ouverte (lot 113) : l'état partagé par toutes les parties de la bibliothèque (`lib`), la liste des
  * sessions, ses index et sa publication, les fiches pas encore écrites et la relecture d'une fiche allégée.
+ *
+ * Seul à écrire la liste (`all`), les noms connus (`knownNames`) et les tampons (`diskStamps`), gardé par
+ * `couches.test.ts` (lot 309). Les autres parties passent par ses fonctions, qui tiennent les mêmes règles partout :
+ * une session en cours de retrait ou d'arrivée n'est pas celle d'un listage, ce qui a changé depuis un listage
+ * l'emporte sur lui, et un tampon ne vaut que pour la fiche que la mémoire tient.
  */
 
 /**
@@ -37,9 +43,9 @@ interface LibraryMemory {
    */
   publishPending: boolean;
   /**
-   * Saisies, numérotées dans l'ordre : `lastEdit` garde le numéro de la
-   * dernière de chaque fiche. Une relecture du dossier (« Mettre à jour ») garde
-   * la version en mémoire d'une fiche saisie pendant qu'elle lisait le disque.
+   * Changements de fiche faits par l'application (saisie, lieu, complément, résumé refait), numérotés dans l'ordre :
+   * `lastEdit` garde le numéro du dernier de chaque fiche (`dateChange`). Une relecture du dossier (« Mettre à
+   * jour ») garde la version en mémoire d'une fiche changée pendant qu'elle lisait le disque.
    */
   editCount: number;
   /**
@@ -94,6 +100,12 @@ export const lib: LibraryMemory = {
 /** Dossier où l'on peut ranger : aucun tant que la mémoire est en lecture seule, comme sans dossier. */
 export const writableFolder = (): MemoryFolder | null => (lib.folder?.readOnly ? null : lib.folder);
 
+/**
+ * Vrai si `f` est encore le dossier en service, même rouvert entre-temps (`folderId`) : ce qu'une écriture longue a
+ * fait dans un dossier quitté ne se note pas sur la liste du suivant.
+ */
+export const isServedFolder = (f: MemoryFolder): boolean => lib.folder !== null && folderId(lib.folder) === folderId(f);
+
 /** Liste publiée : une session par identité, et les doublons écartés. */
 export const publishedFields = (): Pick<LibraryState, 'sessions' | 'duplicates'> => {
   const { kept, duplicates } = dedupeSessions(lib.all);
@@ -129,6 +141,61 @@ export const findSessionAt = (startMs: number): LibrarySession | undefined =>
  * n'en réécrit pas la fiche.
  */
 export const removing = new Set<string>();
+
+/**
+ * Pendant de `removing` : GPX dont l'arrivée est en cours (`addGpx`), de leur nom réservé à leur entrée dans la liste.
+ * Un listage pris entre le GPX et sa fiche ne montre que le premier : la relecture et la file des résumés le laissent
+ * à `addGpx`, au lieu d'en créer une fiche neuve par-dessus la sienne (lot 309).
+ */
+export const arriving = new Set<string>();
+
+/** Dernier changement de chaque nom de `sessions/` fait par l'application, daté par `fileClock` : écrit ou retiré. */
+const fileJournal = new Map<string, { at: number; present: boolean }>();
+
+let fileClock = 0;
+
+/** Repère à prendre avant de lister `sessions/` : ce qui est noté ensuite (`noteFile`) l'emporte sur ce listage. */
+export const fileMark = (): number => fileClock;
+
+/** Un fichier de `sessions/` vient d'être écrit (`present`), ou retiré : son nom est connu, ou libre. */
+export const noteFile = (name: string, present: boolean): void => {
+  fileClock += 1;
+  fileJournal.set(name, { at: fileClock, present });
+  if (present) lib.knownNames.add(name);
+  else lib.knownNames.delete(name);
+};
+
+const changeSince = (name: string, since: number): { present: boolean } | undefined => {
+  const change = fileJournal.get(name);
+  return change && change.at > since ? change : undefined;
+};
+
+/** Vrai si un listage pris au repère `since` ne dit plus vrai de ce GPX : il arrive, s'en va, ou l'a fait depuis. */
+export const movedSince = (file: string, since: number): boolean =>
+  removing.has(file) || arriving.has(file) || changeSince(file, since) !== undefined;
+
+/** Taille et date de la fiche que la mémoire tient, `undefined` si on ne les connaît pas. */
+export const heldStamp = (file: string): FileStat | undefined => lib.diskStamps.get(file);
+
+/** La mémoire tient désormais la fiche telle que le disque l'a à `stamp` ; `null` : taille et date inconnues. */
+export const holdStamp = (file: string, stamp: FileStat | null): void => {
+  if (stamp) lib.diskStamps.set(file, stamp);
+  else lib.diskStamps.delete(file);
+};
+
+/** Dossier mis en service ou quitté : ni session, ni nom, ni tampon. */
+export const resetSessions = (): void => {
+  lib.all = [];
+  lib.publishPending = false;
+  lib.knownNames = new Set();
+  lib.diskStamps = new Map();
+  fileJournal.clear();
+};
+
+/** Les sessions de ces GPX quittent la liste ; à publier ensuite. */
+export const dropSessions = (files: readonly string[]): void => {
+  lib.all = lib.all.filter((s) => !files.includes(s.file));
+};
 
 /**
  * Fiches dont la dernière écriture a échoué : le fichier du disque n'est pas
@@ -244,8 +311,99 @@ export const hydrateSession = (f: MemoryFolder, file: string, quiet = false): Pr
   return pending;
 };
 
-/** Numéro de la dernière saisie de chaque fiche (`lib.editCount`). */
-export const lastEdit = new Map<string, number>();
+/** Numéro du dernier changement de chaque fiche (`lib.editCount`). */
+const lastEdit = new Map<string, number>();
+
+/**
+ * Date un changement de fiche fait par l'application, seul endroit où cela se fait : toute modification y passe par
+ * `noteRecordEdits`, et ce que l'écriture vient de relire sur le disque par `reconcileWithDisk`.
+ */
+export const dateChange = (file: string): void => {
+  lib.editCount += 1;
+  lastEdit.set(file, lib.editCount);
+};
+
+/**
+ * Version en mémoire d'une session relue, quand elle doit l'emporter sur celle
+ * du disque ou du cache : changée pendant la relecture (après `editsBefore`),
+ * rangée depuis le listage (`since`), ou déjà relue en entier alors que le cache
+ * n'en donne que la fiche allégée d'un fichier inchangé. Sans cela, « Mettre à jour » perdrait une saisie, ou
+ * rendrait partielle la session d'une analyse ouverte. Une fiche pas encore écrite (`writePending`) garde
+ * toujours sa version en mémoire : le disque n'a pas ses derniers changements.
+ */
+const keptInMemory = (read: LibrarySession, { since, editsBefore, writePending }: FoundSessions): LibrarySession | undefined => {
+  const { file } = read;
+  const current = findSession(file);
+  if (!current || current === read) return current;
+  if (writePending(file) || (lastEdit.get(file) ?? 0) > editsBefore) return current;
+  if (changeSince(file, since)) return current;
+  return read.partial && !current.partial ? current : undefined;
+};
+
+/** Sessions lues par une relecture de `sessions/` (`scan`), et de quoi les rapprocher de la mémoire. */
+export interface FoundSessions {
+  found: readonly LibrarySession[];
+  /** Taille et date de chaque fiche dans le listage, par GPX. */
+  stamps: ReadonlyMap<string, FileStat>;
+  /** Repère pris avant le listage (`fileMark`). */
+  since: number;
+  /** Numéro du dernier changement de fiche avant la relecture (`lib.editCount`). */
+  editsBefore: number;
+  /** Vrai si la fiche attend encore d'être écrite (`isWritePending`, dans une couche au-dessus). */
+  writePending: (file: string) => boolean;
+}
+
+/**
+ * Pose la liste d'après une relecture, sans la publier : les sessions lues, moins celles qui s'en vont, arrivent ou
+ * sont parties depuis le listage, plus celles que la mémoire a reçues depuis (lot 309). Une session gardée de la
+ * mémoire garde le tampon qu'elle tenait, pas celui du listage : le fichier sera relu avant d'être écrit s'il a bougé.
+ */
+const takeFound = (reading: FoundSessions): void => {
+  const { found, stamps, since } = reading;
+  const all: LibrarySession[] = [];
+  const held = new Map<string, FileStat>();
+  const listed = new Set<string>();
+  const take = (session: LibrarySession, stamp: FileStat | undefined): void => {
+    all.push(session);
+    if (stamp) held.set(session.file, stamp);
+  };
+  for (const read of found) {
+    const { file } = read;
+    listed.add(file);
+    if (removing.has(file) || arriving.has(file) || changeSince(file, since)?.present === false) continue;
+    const kept = keptInMemory(read, reading);
+    take(kept ?? read, kept ? heldStamp(file) : stamps.get(file));
+  }
+  for (const session of lib.all) {
+    const { file } = session;
+    if (!listed.has(file) && !removing.has(file) && changeSince(file, since)?.present) take(session, heldStamp(file));
+  }
+  lib.all = all;
+  lib.diskStamps = held;
+};
+
+/** Ouverture d'une mémoire encore vide : publie les sessions déjà lues, la suite vient. */
+export const publishFound = (read: FoundSessions): void => {
+  takeFound(read);
+  publish();
+};
+
+/**
+ * `sessions/` vient d'être listé (`names`), au repère `since` : les noms connus sont ceux-là, corrigés de ce qui a été
+ * écrit ou retiré depuis, et des noms réservés par les arrivées en cours.
+ */
+export const takeListedNames = (names: Iterable<string>, since: number): void => {
+  const reserved = [...arriving].flatMap((file) => [file, recordFileName(file), imuFileName(file)]).filter((name) => lib.knownNames.has(name));
+  lib.knownNames = new Set([...names].filter((name) => changeSince(name, since)?.present !== false).concat(reserved));
+  for (const [name, { at, present }] of fileJournal) if (present && at > since) lib.knownNames.add(name);
+};
+
+/** Fin d'une relecture : la liste (`takeFound`), à publier ensuite. */
+export const applyListing = (read: FoundSessions): void => {
+  takeFound(read);
+  // Le prochain listage est à venir : ce qui a été noté jusqu'ici y sera.
+  fileJournal.clear();
+};
 
 /** Vrai si la session a ses capteurs (`.imu`) dans la mémoire. */
 export const hasSessionMotion = (file: string): boolean => lib.knownNames.has(imuFileName(file));

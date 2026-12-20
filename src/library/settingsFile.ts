@@ -100,7 +100,8 @@ export const isWritableSettingsFile = (file: Pick<SettingsFile, 'version'>): boo
  * `previous`, sont gardées plutôt que perdues. L'appelant ne passe jamais un `previous` d'une version plus
  * récente (`isWritableSettingsFile`) : il ne l'écrit pas du tout. `takenFrom` : identifiant de l'appareil dont les
  * réglages viennent d'être pris (`SettingsSource`, empreinte des valeurs écrites), `null` pour n'en dire aucun ;
- * absent, celui de `previous` reste.
+ * absent, celui de `previous` reste tant que son empreinte est encore celle des valeurs : un réglage changé depuis,
+ * le fichier ne se dit plus pris d'un autre appareil (lot 309).
  */
 export const buildSettingsFile = (
   values: Record<string, unknown>,
@@ -110,9 +111,9 @@ export const buildSettingsFile = (
   takenFrom?: string | null
 ): SettingsFile => {
   const merged = { ...previous?.values, ...values };
-  const source = takenFrom === undefined
-    ? previous?.source
-    : takenFrom === null ? undefined : { device: takenFrom, fingerprint: rawSettingsFingerprint(merged) };
+  const fingerprint = rawSettingsFingerprint(merged);
+  const kept = previous?.source?.fingerprint === fingerprint ? previous.source : undefined;
+  const source = takenFrom === undefined ? kept : takenFrom === null ? undefined : { device: takenFrom, fingerprint };
   return { format: SETTINGS_FORMAT, version: SETTINGS_VERSION, savedAt, device, ...(source ? { source } : {}), values: merged };
 };
 

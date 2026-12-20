@@ -446,6 +446,17 @@ describe('appareils et noms de fichier', () => {
         expect(parseSettingsFile(serializeSettingsFile(buildSettingsFile(phoneSettings, 7000)))).not.toHaveProperty('source');
       });
 
+      it('un réglage changé ensuite : le fichier ne dit plus venir d’un autre appareil ; un choix retenu n’y change rien (lot 309)', () => {
+        const taken = buildSettingsFile(phoneSettings, 6000, null, { id: 'pc', name: 'PC' }, 'tel');
+        const changed = { 'tracker.sportSettings': { thresholds: { wingfoil: 14 } } };
+        const after = buildSettingsFile(changed, 7000, taken, { id: 'pc', name: 'PC' });
+        expect(after).not.toHaveProperty('source');
+        // Remis comme avant : la mention ne revient pas.
+        expect(buildSettingsFile(phoneSettings, 8000, after, { id: 'pc', name: 'PC' })).not.toHaveProperty('source');
+        const sameSettings = { 'tracker.sportSettings': { thresholds: { wingfoil: 9 }, moduleActivity: { voile: 'wingfoil' } } };
+        expect(buildSettingsFile(sameSettings, 7000, taken, { id: 'pc', name: 'PC' }).source).toEqual(taken.source);
+      });
+
       it('jamais proposés à l’appareil d’où ils viennent tant qu’ils n’ont pas changé, même s’il a changé les siens depuis', () => {
         const pcFile: SettingsEntry = { fileName: 'pc.json', file: buildSettingsFile(phoneSettings, 6000, null, { id: 'pc', name: 'PC' }, 'tel') };
         const phoneNow = { 'tracker.sportSettings': { thresholds: { wingfoil: 11 } } };

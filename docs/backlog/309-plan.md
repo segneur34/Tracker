@@ -90,3 +90,8 @@ Lecture seule : rien lancé. Le code sous `C:\Users\segne\tracker\{src,bureau,an
 - Les trois questions mineures suivent la réponse par défaut du plan.
 - Deux livraisons commitées à part : A (pertes, fichier de réglages), puis B (vrai moteur, aides communes).
 - Le défaut de plus (fiche écrasée entre le GPX et sa fiche) se corrige en A si son test échoue d'abord.
+
+## À reprendre en livraison B (relecture de la livraison A, 20/12)
+
+- `arriving` (`memory.ts`) ne porte que des noms, sans dossier : après un changement de dossier pendant une écriture lente, une session de même nom du nouveau dossier peut manquer à la liste jusqu'à la relecture suivante (rien de perdu sur le disque) ; la ranger par dossier et nom.
+- Déjà là avant le lot : le `catch` de `addGpx` efface des noms que la mémoire croyait libres ; un fichier de même nom arrivé sans avoir été listé serait effacé. Vérifier sur le disque avant d'effacer, ou n'effacer que ce que l'ajout a écrit.

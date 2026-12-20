@@ -209,6 +209,50 @@ describe('serveur sans fil', () => {
     expect(await readdir(lectures)).toEqual([])
   })
 
+  it('refuse un fichier qui a changé de taille entre le listage et sa lecture, au lieu de le lire coupé (lot 309)', async () => {
+    const fiche = path.join(telephone, 'sessions', 'a.json')
+    await writeFile(fiche, '{"nom":"ancien"}')
+    const s = serveur()
+    await s.activer(true)
+    await appairer(s)
+    const dossier = s.dossierSansFil()
+    const canaux = gestionnairesTelephone(dossier, lectures)
+    const lireFiche = () => canaux['telephone:lireOctets']({ chemin: 'sessions/a.json' })
+    await canaux['telephone:lister'](undefined)
+    await writeFile(fiche, '{"nom":"nouveau","notes":"ajoutées sur le téléphone"}')
+    expect(await lireFiche()).toMatchObject({ ok: false, message: expect.stringMatching(/a changé de taille/) })
+    await writeFile(fiche, '{}')
+    expect(await lireFiche()).toMatchObject({ ok: false, message: expect.stringMatching(/a changé de taille/) })
+    expect(await readdir(lectures)).toEqual([])
+    // Listé de nouveau, il se lit entier : la liaison n'a pas souffert du refus.
+    await canaux['telephone:lister'](undefined)
+    const lu = (await lireFiche()) as Reponse<Uint8Array>
+    expect(lu.ok && Buffer.from(lu.valeur).toString('utf8')).toBe('{}')
+    // La copie de sécurité passe par la même lecture.
+    const brut = (await dossier.listerTout()).find((x) => x.chemin === 'sessions/a.json')
+    if (!brut) throw new Error('a.json non listé')
+    await writeFile(fiche, '{"nom":"encore"}')
+    const local = path.join(tmp, 'brut')
+    await expect(dossier.lireBrut(brut, local)).rejects.toThrow(/a changé de taille/)
+    expect(existsSync(local)).toBe(false)
+  })
+
+  it('lit un fichier d’un nombre entier de blocs, et un fichier vide', async () => {
+    const plein = randomBytes(TAILLE_BLOC)
+    await writeFile(path.join(telephone, 'sessions', 'plein.bin'), plein)
+    await writeFile(path.join(telephone, 'sessions', 'vide.json'), '')
+    const s = serveur()
+    await s.activer(true)
+    const { f } = await appairer(s)
+    const canaux = gestionnairesTelephone(s.dossierSansFil(), lectures)
+    await canaux['telephone:lister'](undefined)
+    const lu = (await canaux['telephone:lireOctets']({ chemin: 'sessions/plein.bin' })) as Reponse<Uint8Array>
+    expect(lu.ok && Buffer.from(lu.valeur).equals(plein)).toBe(true)
+    expect(f.blocsEnvoyes).toBe(1)
+    const vide = (await canaux['telephone:lireOctets']({ chemin: 'sessions/vide.json' })) as Reponse<Uint8Array>
+    expect(vide.ok && vide.valeur.length).toBe(0)
+  })
+
   it('une coupure en pleine lecture échoue sans rien laisser dans le dossier temporaire', async () => {
     await writeFile(path.join(telephone, 'sessions', 'capteurs.bin'), randomBytes(3 * TAILLE_BLOC))
     const s = serveur()

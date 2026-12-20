@@ -1,11 +1,12 @@
 import { decodeImuHeader } from '../../core/imuFile';
 import { isBlankRecordText } from '../../library/recordText';
 import { imuFileName, isBlankGpxText, isGpxFileName, isWritableRecord, parseRecordWithRaw, recordFileName } from '../../library/record';
+import { folderId } from '../../library/libraryCache';
 import { isCompleteGpxText, planPendingTemps } from '../../library/pendingTemps';
 import { pendingFolder, type MemoryFolder } from '../../platform/memoryFolder';
 import { errorMessage } from '../../core/basics';
 import { reportError } from './store';
-import { lib } from './memory';
+import { isServedFolder, lib, writableFolder } from './memory';
 import { scheduleCacheUpdate } from './cache';
 import { addGpx, countPending, pendingWriting, type AddOptions, type AddResult } from './addSession';
 
@@ -73,6 +74,25 @@ const reportPendingNotCompleted = (gpx: string, result: AddResult): void =>
 /** Vrai si la session était déjà là et que sa fiche n'a pas reçu celle apportée (non relue, lecture seule). */
 const notCompleted = (result: AddResult): boolean => result.recordNotRead === true || result.recordReadOnly === true;
 
+/** Sessions en attente en cours de rangement : leur GPX, et le dossier où elles entrent. */
+const ranging = new Set<{ gpx: string; into: MemoryFolder }>();
+
+/**
+ * Réserve une session en attente pour la ranger dans `into`, et rend de quoi la rendre ; `null` si un autre passage l'y
+ * range déjà (dossier rouvert pendant une relecture, lot 309) : il la finira, et la ranger aussi en ferait une copie.
+ * Réservée par session, et par dossier : aucun passage n'en attend un autre, et une écriture qui traîne dans un dossier
+ * perdu ne retient pas le dossier suivant.
+ */
+const reservePending = (gpx: string, into: MemoryFolder): (() => void) | null => {
+  if ([...ranging].some((r) => r.gpx === gpx && folderId(r.into) === folderId(into))) return null;
+  const taken = { gpx, into };
+  ranging.add(taken);
+  return () => void ranging.delete(taken);
+};
+
+/** GPX en attente auxquels on est en train de toucher : écrits (`pendingWriting`), ou rangés par un autre passage. */
+const busyPending = (): string[] => [...pendingWriting, ...[...ranging].map((r) => r.gpx)];
+
 /**
  * Sessions enregistrées sur le téléphone faute de dossier, rangées dès qu'il
  * y en a un, avec la fiche écrite à côté de chacune (activité, foil, séances,
@@ -85,15 +105,18 @@ const notCompleted = (result: AddResult): boolean => result.recordNotRead === tr
  * comme les autres, puis effacé ; un temporaire vide ou tronqué est effacé,
  * et dit ; un complet mais illisible reste en attente, et c'est dit, comme sous
  * son vrai nom (lot 232) ; celui dont la cible est là, effacé sans rien dire,
- * comme une fiche restée sans GPX.
+ * comme une fiche restée sans GPX. Le dossier change pendant ce temps : le reste attend le passage du suivant.
  */
 export const flushPending = async (): Promise<void> => {
   const pending = pendingFolder();
   if (!pending) return;
-  if (lib.folder?.readOnly) {
+  const into = writableFolder();
+  if (!into) {
     await countPending();
     return;
   }
+  // Pris avant et après le listage : un autre passage peut finir une session pendant qu'il se lit.
+  const busyBefore = busyPending();
   let names: string[];
   try {
     names = (await pending.list('')).filter((e) => e.kind === 'file').map((e) => e.name);
@@ -101,7 +124,7 @@ export const flushPending = async (): Promise<void> => {
     reportError(`Sessions en attente illisibles : ${errorMessage(err, 'erreur inconnue')}`);
     return;
   }
-  const temps = planPendingTemps(names, pendingWriting);
+  const temps = planPendingTemps(names, new Set([...busyBefore, ...busyPending()]));
   for (const name of temps.stale) await pending.remove(name).catch(() => undefined);
   for (const name of temps.orphanRecords) await pending.remove(name).catch(() => undefined);
   for (const name of temps.orphanImuTemps) {
@@ -111,6 +134,9 @@ export const flushPending = async (): Promise<void> => {
   const listed = new Set(names);
   let ranged = false;
   for (const name of names.filter(isGpxFileName)) {
+    if (!isServedFolder(into)) break;
+    const release = reservePending(name, into);
+    if (!release) continue;
     try {
       const text = await pending.readText(name);
       if (text === null) continue;
@@ -124,7 +150,7 @@ export const flushPending = async (): Promise<void> => {
       const imu = listed.has(imuFileName(name)) ? await readPendingImu(pending, imuFileName(name)) : null;
       const fromTemp = imu ? null : await readPendingImuTemp(pending, imuTemp);
       const motion = imu ?? fromTemp;
-      const result = await addGpx(text, 'enregistrement', { motion: motion ?? undefined, ...record.options });
+      const result = await addGpx(text, 'enregistrement', { motion: motion ?? undefined, ...record.options, into });
       if (notCompleted(result)) {
         reportPendingNotCompleted(name, result);
       } else if (result.status === 'added' || result.status === 'duplicate') {
@@ -141,10 +167,15 @@ export const flushPending = async (): Promise<void> => {
       }
     } catch (err) {
       reportError(`Session en attente ${name} non rangée : ${errorMessage(err, 'erreur inconnue')}`);
+    } finally {
+      release();
     }
   }
 
   for (const session of temps.sessions) {
+    if (!isServedFolder(into)) break;
+    const release = reservePending(session.gpx, into);
+    if (!release) continue;
     const drop = async (why: string) => {
       await pending.remove(session.temp);
       if (session.imuTemp) await pending.remove(session.imuTemp);
@@ -172,7 +203,7 @@ export const flushPending = async (): Promise<void> => {
       const imu = session.imu ? await readPendingImu(pending, session.imu) : null;
       const fromTemp = imu ? null : await readPendingImuTemp(pending, session.imuTemp);
       const motion = imu ?? fromTemp;
-      const result = await addGpx(text, 'enregistrement', { motion: motion ?? undefined, ...record.options });
+      const result = await addGpx(text, 'enregistrement', { motion: motion ?? undefined, ...record.options, into });
       if (notCompleted(result)) {
         reportPendingNotCompleted(session.gpx, result);
       } else if (result.status === 'added' || result.status === 'duplicate') {
@@ -183,16 +214,14 @@ export const flushPending = async (): Promise<void> => {
         if (imu && session.imu) await pending.remove(session.imu);
         if (fromTemp && session.imuTemp) await pending.remove(session.imuTemp);
         if (record.unreadable) reportPendingRecordUnreadable(session.gpx);
-      } else if (result.status === 'pending') {
-        // Plus de dossier entre-temps : la session est de nouveau en attente, sous son nom cette fois.
-        await pending.remove(session.temp);
-        if (fromTemp && session.imuTemp) await pending.remove(session.imuTemp);
       } else if (result.status === 'invalid') {
         // Comme sous son vrai nom : complète mais illisible, elle n'est pas effacée, et retentée à chaque ouverture.
         reportError(`Session en attente ${session.gpx} illisible, laissée en attente : ${result.message ?? 'GPX illisible'}`);
       }
     } catch (err) {
       reportError(`Session en attente ${session.gpx} non rangée : ${errorMessage(err, 'erreur inconnue')}`);
+    } finally {
+      release();
     }
   }
   // Rangées après le balayage, qui a déjà refait le cache des fiches : leurs entrées y sont ajoutées.
