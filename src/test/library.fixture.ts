@@ -21,16 +21,54 @@ export const trackTestTimers = (): (() => void) => {
 /** Un tour de boucle : la suite de ce qui attendait une minuterie de 0 ms. */
 export const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
+/** Temps simulé que `settle` laisse passer à chaque tour, et à la fin (les écritures différées : fiche 800 ms, cache 1 s). */
+const SETTLE_STEP_MS = 15; // ce que coûte un vrai tour de minuterie sous Windows : les attentes valent autant de temps simulé
+const SETTLE_FLUSH_MS = 2000;
+
 /**
- * Attend la fin du balayage de fond de la bibliothèque, au plus `maxTurns` tours, puis un tour de plus.
- * Lève à la borne : un balayage qui ne finit pas fait échouer le test, au lieu de le laisser passer sur un état à moitié fait.
+ * Exécute `run(step)` sous une horloge simulée (minuteries seules, la date reste vraie), `step` étant le temps simulé à
+ * laisser passer à chaque tour. Une vraie minuterie de 0 ms coûte 15 ms sous Windows : la file des résumés en pose une
+ * par trace (300 traces : plusieurs secondes par balayage). Une horloge déjà simulée par le test est gardée telle
+ * quelle, et n'avance pas (`step` vaut 0 : sa date simulée ne bouge pas, seules les pauses de 0 ms sonnent).
+ */
+const underTurnClock = async (run: (step: number) => Promise<void>): Promise<void> => {
+  const alreadyFake = vi.isFakeTimers();
+  if (!alreadyFake) vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldClearNativeTimers: true });
+  try {
+    await run(alreadyFake ? 0 : SETTLE_STEP_MS);
+  } finally {
+    if (!alreadyFake) vi.useRealTimers();
+  }
+};
+
+/**
+ * Attend la fin du balayage de fond de la bibliothèque, au plus `maxTurns` tours, puis laisse partir les écritures
+ * différées (`underTurnClock`). Lève à la borne : un balayage qui ne finit pas fait échouer le test, au lieu de le
+ * laisser passer sur un état à moitié fait.
  */
 export const settle = async (library: { readLibraryState(): { scanning: unknown } }, maxTurns = 20_000): Promise<void> => {
-  for (let i = 0; library.readLibraryState().scanning !== null; i++) {
-    if (i >= maxTurns) throw new Error(`balayage encore en cours après ${maxTurns} tours`);
-    await tick();
-  }
-  await tick();
+  await underTurnClock(async (step) => {
+    for (let i = 0; library.readLibraryState().scanning !== null; i++) {
+      if (i >= maxTurns) throw new Error(`balayage encore en cours après ${maxTurns} tours`);
+      await vi.advanceTimersByTimeAsync(step);
+    }
+    await vi.advanceTimersByTimeAsync(step === 0 ? 0 : SETTLE_FLUSH_MS);
+  });
+};
+
+/** `turns` tours de boucle, pour laisser finir ce qui part sans être attendu : sous horloge simulée, sans attente réelle. */
+export const tickTurns = async (turns: number): Promise<void> => {
+  await underTurnClock(async (step) => {
+    for (let i = 0; i < turns; i++) await vi.advanceTimersByTimeAsync(step);
+  });
+};
+
+/** Tours de boucle jusqu'à ce que `test()` soit vrai, au plus `turns` ; rend si elle l'est. Sous horloge simulée, comme `tickTurns`. */
+export const tickUntil = async (test: () => boolean, turns = 2000): Promise<boolean> => {
+  await underTurnClock(async (step) => {
+    for (let i = 0; i < turns && !test(); i++) await vi.advanceTimersByTimeAsync(step);
+  });
+  return test();
 };
 
 /** GPX de trois points à 10 s d'écart, en `<trkpt lat lon><time>` (la forme que lit l'expression régulière des tests), `time(s)` donnant l'heure de la seconde 0, 10 et 20. */

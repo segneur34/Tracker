@@ -17,7 +17,10 @@
 // Les deux modes vérifient aussi les documents vivants : chaque fichier ou nom cité existe (`outils/docs-cites.mjs`) et la
 // carte `docs/INVENTAIRE.md` colle au disque (`outils/docs-inventaire.mjs`).
 //
-// Tout passe : 5 ou 6 lignes (une de plus pour un fichier de test trop long). Sinon : seulement les échecs. Code de sortie 1 si un outil échoue ; un avertissement de
+// Le code est contrôlé aussi : les blocs recopiés ne dépassent pas leurs comptes figés (`outils/clones.mjs`, par zone) et
+// l'index des fonctions exportées est à jour (`outils/fonctions.mjs`).
+//
+// Tout passe : 6 ou 7 lignes (une de plus pour un fichier de test trop long). Sinon : seulement les échecs. Code de sortie 1 si un outil échoue ; un avertissement de
 // lint fait échouer (`--deny-warnings`). Sans dépendance.
 
 import { spawn } from 'node:child_process'
@@ -202,6 +205,24 @@ async function briqueDocuments() {
   return { ok: false, ms, resume: `documents : renvois faux (${secondes(ms)})`, details }
 }
 
+/**
+ * Le code lui-même : les blocs recopiés ne dépassent pas les comptes figés (`outils/clones.mjs`) et l'index des
+ * fonctions exportées est celui du code (`outils/fonctions.mjs`). Chaque outil dit lui-même quoi faire.
+ */
+async function briqueSource() {
+  const [clones, index] = await Promise.all([
+    lancer(join(RACINE, 'outils', 'clones.mjs'), ['--controle']),
+    lancer(join(RACINE, 'outils', 'fonctions.mjs'), ['--verifier']),
+  ])
+  const ms = Math.max(clones.ms, index.ms)
+  const lignes = (x) => sansCouleur(x.out + x.err).trim().split('\n').filter((l) => l.startsWith('  ')).slice(0, 14)
+  if (clones.code === 0 && index.code === 0) {
+    return { ok: true, ms, resume: `source : doublons dans leurs comptes figés, index des fonctions à jour (${secondes(ms)})`, details: lignes(clones) }
+  }
+  const details = [clones, index].flatMap((x) => (x.code === 0 ? [] : x.out.trim() === '' ? sansCouleur(x.err).trim().split('\n').slice(0, 10) : lignes(x)))
+  return { ok: false, ms, resume: `source : ${clones.code !== 0 ? 'doublons en hausse' : ''}${clones.code !== 0 && index.code !== 0 ? ', ' : ''}${index.code !== 0 ? 'index des fonctions périmé' : ''} (${secondes(ms)})`, details }
+}
+
 async function briqueTsc() {
   let r = await lancer(BIN.tsc, ['-b'])
   // La coquille Windows (`bureau/`) se vérifie à part, seulement là où ses dépendances sont installées.
@@ -333,17 +354,23 @@ const lanceEnCommande = process.argv[1] !== undefined && resolve(process.argv[1]
 if (lanceEnCommande) {
   const debut = performance.now()
   const ports = await portsDuBanc()
-  const [lint, construction, tests, documents] = await Promise.all([briqueLint(), rapide ? briqueTypecheck() : briqueBuild(), briqueTests(ports), briqueDocuments()])
+  const [lint, construction, tests, documents, source] = await Promise.all([
+    briqueLint(),
+    rapide ? briqueTypecheck() : briqueBuild(),
+    briqueTests(ports),
+    briqueDocuments(),
+    briqueSource(),
+  ])
 
   if (fichierNoms) writeFileSync(fichierNoms, tests.noms.join('\n') + '\n', 'utf8')
 
   const sortie = []
-  for (const b of [lint, tests, construction, documents]) {
+  for (const b of [lint, tests, construction, documents, source]) {
     sortie.push(b.resume)
     sortie.push(...b.details)
   }
   if (lents) sortie.push(...(tests.durees ? rapportLents(tests.durees) : ["--lents : vitest n'a pas rendu de rapport, aucune durée à dire"]))
   sortie.push(`total : ${secondes(performance.now() - debut)}`)
   console.log(sortie.join('\n'))
-  process.exit(lint.ok && tests.ok && construction.ok && documents.ok ? 0 : 1)
+  process.exit(lint.ok && tests.ok && construction.ok && documents.ok && source.ok ? 0 : 1)
 }

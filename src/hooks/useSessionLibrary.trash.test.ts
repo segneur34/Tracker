@@ -4,7 +4,7 @@ import {
   TRASH_INDEX_PATH, TRASH_KEEP_MS, deletesToTrash, parseTrashIndex, serializeDeposit, serializeTrashIndex, sessionDiscardText, trashDeleteButton,
   type TrashEntry,
 } from '../library/trash';
-import { gpxAt, settle, tick, trackTestTimers } from '../test/library.fixture';
+import { gpxAt, settle, tickTurns, trackTestTimers } from '../test/library.fixture';
 import { ROUTE_FORMAT, ROUTE_VERSION, serializeRouteRecord } from '../planning/routeRecord';
 
 /**
@@ -102,7 +102,7 @@ const openFresh = async (): Promise<Library> => {
 
 /** Laisse finir ce qui part sans être attendu (purge, relecture de la corbeille). */
 const drain = async (library: Library): Promise<void> => {
-  for (let i = 0; i < 50; i++) await tick();
+  await tickTurns(50);
   await settle(library);
 };
 

@@ -4,7 +4,7 @@ import type { MemoryFolder } from '../../platform/memoryFolder';
 import type { PhoneState } from '../../platform/phoneCable';
 import type { WatchAnnounce, WatchCablePort, WatchMark, WatchReread } from '../../platform/watchCable';
 import { buildFitActivity, type FitSessionDeveloperSpec } from '../../test/fit.fixture';
-import { gpxAt, settle, tick, trackTestTimers } from '../../test/library.fixture';
+import { gpxAt, settle, tickTurns, tickUntil, trackTestTimers } from '../../test/library.fixture';
 import { createFakeFolder } from '../../test/memoryFolder.fixture';
 import { sessionRecord } from '../../test/record.fixture';
 
@@ -82,8 +82,7 @@ const sessionGpx = (): string[] => [...files.keys()].filter((path) => path.start
 
 /** Attend que la page ait fini un branchement (ou se soit arrêtée sur la question). */
 const until = async (test: () => boolean, turns = 2000): Promise<void> => {
-  for (let i = 0; i < turns && !test(); i++) await tick();
-  if (!test()) throw new Error('attente sans fin');
+  if (!(await tickUntil(test, turns))) throw new Error('attente sans fin');
 };
 
 /** Un lancement de l'application dans le programme Windows : modules neufs, mémoire ouverte, montre guettée. */
@@ -253,7 +252,7 @@ describe('montre branchée au PC', () => {
   it('pendant une synchronisation ou un autre import : attend qu\'il finisse', async () => {
     plug({ 'A.FIT': fitAt(1) });
     const { started, store, state } = await launch({ before: (s) => s.setState({ importing: true }) });
-    for (let i = 0; i < 50; i++) await tick();
+    await tickTurns(50);
     expect(marks).toEqual([]);
     expect(sessionGpx()).toEqual([]);
     store.setState({ importing: false });
@@ -464,9 +463,7 @@ describe('Synchroniser : la montre relue à la demande', () => {
  */
 describe('synchronisation lancée seule après l\'import de la montre', () => {
   /** Laisse finir ce qui suit un import (demande au téléphone, lecture de `synchro/`). */
-  const settleFollow = async (): Promise<void> => {
-    for (let i = 0; i < 50; i++) await tick();
-  };
+  const settleFollow = (): Promise<void> => tickTurns(50);
   const LATER = 'Le téléphone sera mis à jour à la prochaine synchronisation.';
 
   it('le signal : 1 session sans question, 3 par « Tout importer », 0 par « Pas maintenant » et « Ignorer celles-ci »', async () => {
