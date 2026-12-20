@@ -370,3 +370,4 @@ Tranchées par défaut, sans question :
   - Vérifiés dans le code : les onze constats moyens et hauts, plus E-2, B-2 et C-3.
   - Lots regroupés de 13 en 9 (gros lots, mémoire du 09/11).
 - Reste à l'orchestrateur : fiche `docs/backlog/307-relecture-decembre.md`, numéros des lots, questions posées à l'utilisateur.
+- 20/12 : deux lots ajoutés à la suite de la relecture, à la demande de l'utilisateur, après l'étude de la première vraie sortie de SUP foil : 319 (vitesse perdue sur l'eau, dans Ensuite après le 310) et 320 (vagues du SUP foil, après le 319) ; le 296 sort d'Ensuite pour leur faire place. Fiche : `docs/backlog/319-vitesse-perdue-sur-l-eau.md`.
