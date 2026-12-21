@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accumulateElevation, computeElevationStats, smoothElevation } from './elevation';
+import { accumulateElevation, computeElevationStats, cumulativeElevation, smoothElevation } from './elevation';
 import { ELEVATION_PRESETS } from './sportProfiles';
 import type { TrackPoint } from './types';
 
@@ -76,6 +76,30 @@ describe('accumulateElevation', () => {
   it('renvoie zéro en dessous de deux altitudes valides', () => {
     expect(accumulateElevation([], 3)).toEqual({ gainM: 0, lossM: 0 });
     expect(accumulateElevation([100, NaN], 3)).toEqual({ gainM: 0, lossM: 0 });
+  });
+});
+
+describe('cumulativeElevation', () => {
+  it('suit la montée puis la descente point par point, sans reculer dans un creux trop petit', () => {
+    // +5, un creux de 1 m sous le seuil, +4 encore ; puis −10.
+    const { cumGainM, cumLossM } = cumulativeElevation([NaN, 100, 105, 104, NaN, 108, 98], 3);
+    expect(cumGainM).toEqual([0, 0, 5, 5, 5, 8, 8]);
+    expect(cumLossM).toEqual([0, 0, 0, 0, 0, 0, 10]);
+  });
+
+  it('son dernier point porte les totaux d’`accumulateElevation`', () => {
+    const rough = Array.from({ length: 900 }, (_, i) => 200 + 20 * Math.sin(i / 90) + 3 * Math.sin(i / 7));
+    for (const minGainM of [0, 3, 10]) {
+      const { gainM, lossM } = accumulateElevation(rough, minGainM);
+      const { cumGainM, cumLossM } = cumulativeElevation(rough, minGainM);
+      expect(cumGainM[cumGainM.length - 1]).toBeCloseTo(gainM, 6);
+      expect(cumLossM[cumLossM.length - 1]).toBeCloseTo(lossM, 6);
+    }
+  });
+
+  it('vide ou sans altitude : rien', () => {
+    expect(cumulativeElevation([], 3)).toEqual({ cumGainM: [], cumLossM: [] });
+    expect(cumulativeElevation([NaN, NaN], 3)).toEqual({ cumGainM: [0, 0], cumLossM: [0, 0] });
   });
 });
 

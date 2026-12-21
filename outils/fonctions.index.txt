@@ -575,8 +575,9 @@ arrowIndicesBySpacing | src/core/displayConfig.ts | Points qui portent une flèc
 initialMapView | src/core/displayConfig.ts | Cadrage initial d'une carte d'analyse : sur l'emprise s'il y en a une, sinon sur le centre par défa…
 metersPerPixel | src/core/displayConfig.ts | Mètres par pixel d'une carte en tuiles de 256 px (Web Mercator) au zoom `zoom`, à la latitude `latD…
 trackBounds | src/core/displayConfig.ts | Rectangle qui englobe une trace, pour y cadrer la carte ; `null` sans point.
-accumulateElevation | src/core/elevation.ts | Cumul du dénivelé par détection de renversements confirmés.
+accumulateElevation | src/core/elevation.ts | Cumul du dénivelé par détection de renversements confirmés (`forEachClimb`).
 computeElevationStats | src/core/elevation.ts
+cumulativeElevation | src/core/elevation.ts | Dénivelés positif et négatif cumulés à chaque point, du même état que
 smoothElevation | src/core/elevation.ts | Altitude lissée sur une fenêtre temporelle, en ignorant les points sans altitude.
 smoothElevationAlong | src/core/elevation.ts | Altitude lissée sur une fenêtre de `windowM` mètres le long d'un tracé sans
 parseFit | src/core/fitParser.ts | Lit un FIT ; lève une erreur en clair si ce n'en est pas un (vide, signature fausse). Au-delà de `m…
@@ -613,6 +614,7 @@ timeSpanHeartRate | src/core/heartRate.ts | FC d'une plage de temps (une répét
 trackTrimp | src/core/heartRate.ts | TRIMP d'une trace (analyse) : celui de son histogramme, compté comme dans le résumé ; `null` sans F…
 trimpBasis | src/core/heartRate.ts | Base du TRIMP : FC de repos du pratiquant (sinon celle du réglage), FC max de
 trimpPerMinute | src/core/heartRate.ts | Poids d'une minute à `bpm` : réserve × a × e^(b × réserve), réserve bornée à [0, 1].
+validBpm | src/core/heartRate.ts | FC plausible, partout hors des tests de FC de repos et de nuit, qui ont les bornes de leur protocol…
 activeDurationS | src/core/heartRateSession.ts | Durée hors pauses, en secondes : la somme des pas, sauf celui qui mène à une reprise.
 heartRatePointsFrom | src/core/heartRateSession.ts | Points horodatés lus dans le GPX (`ParsedGpx.timedPoints`), en millisecondes ;
 createHeldCache | src/core/heldCache.ts
@@ -2546,7 +2548,7 @@ detectIntervals | src/running/intervalDetection.ts
 otsuThreshold | src/running/intervalDetection.ts | Seuil d'Otsu de valeurs pondérées : celui qui maximise l'écart entre les
 analyzeIntervals | src/running/intervalStats.ts | Séance mesurée sur la trace : chaque répétition avec le repos qui la suit, et la synthèse.
 holdRatioOf | src/running/intervalStats.ts | Maintien : vitesse de la seconde moitié de la répétition rapportée à celle
-intervalPhaseStats | src/running/intervalStats.ts | Chaque phase mesurée sur la trace, dans l'ordre donné.
+intervalPhaseStats | src/running/intervalStats.ts | Chaque phase mesurée sur la trace, dans l'ordre donné. Une phase commencée
 launchOf | src/running/intervalStats.ts | Mise en vitesse : temps, depuis le début de la répétition, où le profil
 repSpeedProfile | src/running/intervalStats.ts | Vitesse d'une répétition pas à pas (`stepS`), en m/s, tirée de la distance
 summarizeIntervals | src/running/intervalStats.ts | Synthèse d'une séance (`IntervalSummary`).
@@ -2589,7 +2591,6 @@ vmgBridgedHoles | src/sailing/sailingAnalytics.ts | Points de la courbe de VMG q
 vmgChartRows | src/sailing/sailingAnalytics.ts | Lignes du graphe de la VMG aux points `indices` de la trace (croissants, ceux
 vmgManeuverSpans | src/sailing/sailingAnalytics.ts | Ce que la VMG écarte d'une manœuvre : sa rotation seule (décidé le 05/11), la
 vmgSeries | src/sailing/sailingAnalytics.ts | Courbe de la VMG, en nœuds par point de la trace : positive au près, négative
-windAtOf | src/sailing/sailingAnalytics.ts | Vent interpolé entre les manœuvres mesurées (`samples`, dans l'ordre du temps), autour de la direct…
 windChartRows | src/sailing/sailingAnalytics.ts | Lignes du graphe du vent aux points `indices` de la trace (croissants, ceux
 windInputWarning | src/sailing/sailingAnalytics.ts | Avertissement d'un vent saisi probablement faux (HISTORIQUE, point 268) : avec des
 withWindAt | src/sailing/sailingAnalytics.ts | Variations du vent munies de leur `windAt`, rebâti de leurs échantillons comme `calculateWindStats`…

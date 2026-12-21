@@ -87,7 +87,7 @@ const rep = (n: number, durationS: number, stepS: number, opts: { speedMs?: numb
   const speedMs = opts.speedMs === undefined ? 4.5 - 0.07 * n : opts.speedMs;
   return {
     rep: n,
-    work: { kind: 'travail', rep: n, startMs: n * 100_000, endMs: n * 100_000 + durationS * 1000, durationS, distanceM: speedMs === null ? null : speedMs * durationS, speedMs, path: [] },
+    work: { kind: 'travail', rep: n, startMs: n * 100_000, endMs: n * 100_000 + durationS * 1000, durationS, coveredS: durationS, distanceM:speedMs === null ? null : speedMs * durationS, speedMs, path: [] },
     rest: null,
     profile,
     launchS: opts.launchS === undefined ? 3.2 : opts.launchS,

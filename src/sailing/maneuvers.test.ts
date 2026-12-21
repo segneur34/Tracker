@@ -1429,7 +1429,7 @@ describe('calculateWindStats', () => {
     expect(stats!.range).toBeGreaterThan(20);
   });
 
-  it('interrompt la courbe au-delà d\'un long trou sans manœuvre', () => {
+  it('prend le vent global au-delà d\'un long trou sans manœuvre', () => {
     // Deux séries de bords séparées par 45 minutes de cap constant.
     const legs: Leg[] = [
       { twa: 45, durationS: 180 }, { twa: -45, durationS: 180 }, { twa: 45, durationS: 180 },
@@ -1437,11 +1437,17 @@ describe('calculateWindStats', () => {
       { twa: 45, durationS: 180 }, { twa: -45, durationS: 180 }, { twa: 45, durationS: 180 },
     ];
     const track = buildLegSession(legs, () => 0);
-    const stats = calculateWindStats(detectAndClassify(track, 0));
+    const maneuvers = detectAndClassify(track, 0);
+    const stats = calculateWindStats(maneuvers, 17);
+    const middleMs = TRACK_START_MS + 1800 * 1000;
 
     expect(stats).not.toBeNull();
-    expect(stats!.windAt(TRACK_START_MS + 1800 * 1000)).toBeNull();
-    expect(windChartRows(track, stats!, sampledIndices(0, track.length - 1, CHART_MAX_POINTS)).some((p) => p.angle === null)).toBe(true);
+    expect(stats!.windAt(middleMs)).toBe(17);
+    const rows = windChartRows(track, stats!, sampledIndices(0, track.length - 1, CHART_MAX_POINTS));
+    expect(rows.some((p) => distanceTo(p.angle, 17) < 1e-6)).toBe(true);
+    // Sans vent global donné, la moyenne des manœuvres.
+    const alone = calculateWindStats(maneuvers)!;
+    expect(alone.windAt(middleMs)).toBe(alone.referenceDeg);
   });
 
   it('marque chaque manœuvre sur la courbe, là où se trouve la mesure', () => {
@@ -1475,7 +1481,7 @@ describe('calculateWindStats', () => {
     expect(rows.filter((p) => p.isManeuver).length).toBe(inside);
     expect(rows[0].minutes).toBe(0);
     // Angle tracé autour de la référence : jamais déroulé de plus d'un demi-tour.
-    for (const row of rows) if (row.angle !== null) expect(Math.abs(row.angle - stats!.referenceDeg)).toBeLessThanOrEqual(180);
+    for (const row of rows) expect(Math.abs(row.angle - stats!.referenceDeg)).toBeLessThanOrEqual(180);
   });
 
   // Protocole 4 : bascule de vent. De 50° : au-delà, le vent global est tiré

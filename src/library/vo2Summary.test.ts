@@ -54,6 +54,16 @@ describe('voie B : cases FC × coût des fenêtres d’allure stable', () => {
     expect(binsOf(sparseHr)).toBeUndefined();
   });
 
+  it('FC aberrante (255 d’une montre qui décroche, 10) : hors des cases, à 1 Hz comme à 5 Hz', () => {
+    for (const hz of [1, 5]) {
+      const dropped = run(1200, 3, hz).map((p, i) => {
+        const t = i / hz;
+        return t >= 300 && t < 305 ? { ...p, hr: 255 } : t >= 600 && t < 605 ? { ...p, hr: 10 } : p;
+      });
+      expect(binsOf(dropped)).toEqual(binsOf(run(1200, 3, hz)));
+    }
+  });
+
   it('une pause coupe les fenêtres qui la chevauchent', () => {
     const track = run(1200, 3, 1);
     const paused = track.map((p, i) => (i === 600 ? { ...p, segmentStart: true as const } : p));

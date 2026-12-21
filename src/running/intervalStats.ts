@@ -1,5 +1,5 @@
 import { meanOf } from '../core/basics';
-import { lastIndexAtOrBeforeTime } from '../core/search';
+import { lastIndexAtOrBeforeTime, valueAtTime } from '../core/search';
 import type { CumulativeTrack, TrackPoint } from '../core/types';
 
 /**
@@ -21,43 +21,42 @@ export interface IntervalPhaseSpan {
 
 export interface IntervalPhaseStats extends IntervalPhaseSpan {
   durationS: number;
+  /** Part de la phase que la trace couvre, en secondes : toute sa durée, sauf au bord de la trace. */
+  coveredS: number;
   /** Distance sur la trace, en mètres ; `null` si la phase tombe hors de la trace. */
   distanceM: number | null;
-  /** Vitesse moyenne, en m/s ; `null` hors de la trace. */
+  /** Vitesse moyenne sur la part couverte, en m/s ; `null` hors de la trace. */
   speedMs: number | null;
   /** Tracé de la phase, bornes interpolées comprises, pour la carte. */
   path: [number, number][];
 }
 
-/** Distance cumulée et position à l'instant `t`, interpolées entre les deux points qui l'encadrent ; `t` est ramené dans la trace. */
-const sampleAt = (track: TrackPoint[], cum: CumulativeTrack, t: number): { distM: number; at: [number, number] } => {
-  const i = lastIndexAtOrBeforeTime(track, t);
-  if (i < 0) return { distM: 0, at: [track[0].lat, track[0].lon] };
-  if (i >= track.length - 1) return { distM: cum.cumDist[track.length - 1], at: [track[i].lat, track[i].lon] };
-  const a = track[i];
-  const b = track[i + 1];
-  const f = b.timeMs > a.timeMs ? (t - a.timeMs) / (b.timeMs - a.timeMs) : 0;
-  return {
-    distM: cum.cumDist[i] + f * (cum.cumDist[i + 1] - cum.cumDist[i]),
-    at: [a.lat + f * (b.lat - a.lat), a.lon + f * (b.lon - a.lon)],
-  };
-};
-
-/** Chaque phase mesurée sur la trace, dans l'ordre donné. */
+/**
+ * Chaque phase mesurée sur la trace, dans l'ordre donné. Une phase commencée
+ * avant le premier point (le compteur part avant le calage du GPS), ou finie
+ * après le dernier, se mesure sur sa part couverte : sa vitesse est la distance
+ * de cette part sur son temps, pas sur toute la phase.
+ */
 export const intervalPhaseStats = (track: TrackPoint[], cum: CumulativeTrack, phases: IntervalPhaseSpan[]): IntervalPhaseStats[] =>
   phases.map((phase) => {
     const durationS = (phase.endMs - phase.startMs) / 1000;
     const outside = track.length < 2 || phase.endMs <= track[0].timeMs || phase.startMs >= track[track.length - 1].timeMs;
-    if (outside) return { ...phase, durationS, distanceM: null, speedMs: null, path: [] };
-    const start = sampleAt(track, cum, phase.startMs);
-    const end = sampleAt(track, cum, phase.endMs);
+    if (outside) return { ...phase, durationS, coveredS: 0, distanceM: null, speedMs: null, path: [] };
+    const fromMs = Math.max(phase.startMs, track[0].timeMs);
+    const toMs = Math.min(phase.endMs, track[track.length - 1].timeMs);
+    const distAt = (ms: number) => valueAtTime(track, (i) => cum.cumDist[i], ms, 'clamp');
+    const positionAt = (ms: number): [number, number] => [
+      valueAtTime(track, (i) => track[i].lat, ms, 'clamp'), valueAtTime(track, (i) => track[i].lon, ms, 'clamp'),
+    ];
     // Points strictement intérieurs, bornés par dichotomie plutôt que toute la trace filtrée par phase.
     const inner: [number, number][] = [];
-    for (let k = lastIndexAtOrBeforeTime(track, phase.startMs) + 1; k < track.length && track[k].timeMs < phase.endMs; k++) {
-      if (track[k].timeMs > phase.startMs) inner.push([track[k].lat, track[k].lon]);
-    }
-    const distanceM = Math.max(0, end.distM - start.distM);
-    return { ...phase, durationS, distanceM, speedMs: durationS > 0 ? distanceM / durationS : null, path: [start.at, ...inner, end.at] };
+    for (let k = lastIndexAtOrBeforeTime(track, fromMs) + 1; track[k].timeMs < toMs; k++) inner.push([track[k].lat, track[k].lon]);
+    const coveredS = (toMs - fromMs) / 1000;
+    const distanceM = Math.max(0, distAt(toMs) - distAt(fromMs));
+    return {
+      ...phase, durationS, coveredS, distanceM, speedMs: coveredS > 0 ? distanceM / coveredS : null,
+      path: [positionAt(fromMs), ...inner, positionAt(toMs)],
+    };
   });
 
 // --- Analyse d'une séance : profil de chaque répétition, synthèse ---
@@ -78,19 +77,16 @@ export interface IntervalAnalysisParams {
  */
 export const repSpeedProfile = (track: TrackPoint[], cum: CumulativeTrack, startMs: number, endMs: number, stepS: number): (number | null)[] => {
   if (track.length < 2 || !(stepS > 0) || endMs <= startMs) return [];
-  const first = track[0].timeMs;
-  const last = track[track.length - 1].timeMs;
+  const distAt = (ms: number) => valueAtTime(track, (i) => cum.cumDist[i], ms, 'null');
   const stepMs = stepS * 1000;
   const count = Math.max(1, Math.round((endMs - startMs) / stepMs));
   const profile: (number | null)[] = [];
   for (let k = 0; k < count; k++) {
     const t0 = startMs + k * stepMs;
     const t1 = k === count - 1 ? endMs : Math.min(endMs, t0 + stepMs);
-    if (t1 <= t0 || t0 < first || t1 > last) {
-      profile.push(null);
-      continue;
-    }
-    profile.push(Math.max(0, sampleAt(track, cum, t1).distM - sampleAt(track, cum, t0).distM) / ((t1 - t0) / 1000));
+    const from = distAt(t0);
+    const to = distAt(t1);
+    profile.push(t1 <= t0 || from === null || to === null ? null : Math.max(0, to - from) / ((t1 - t0) / 1000));
   }
   return profile;
 };
@@ -161,7 +157,7 @@ export interface IntervalRep {
 export interface IntervalSummary {
   /** Répétitions commencées. */
   count: number;
-  /** Vitesse moyenne des répétitions : leur distance sur leur durée, en m/s. */
+  /** Vitesse moyenne des répétitions : leur distance sur leur durée couverte par la trace, en m/s. */
   meanSpeedMs: number | null;
   best: { rep: number; speedMs: number } | null;
   worst: { rep: number; speedMs: number } | null;
@@ -214,7 +210,7 @@ export const analyzeIntervals = (
 /** Synthèse d'une séance (`IntervalSummary`). */
 export const summarizeIntervals = (reps: IntervalRep[]): IntervalSummary => {
   const measured = reps.filter((r) => r.work.speedMs !== null && r.work.distanceM !== null);
-  const totalS = measured.reduce((sum, r) => sum + r.work.durationS, 0);
+  const totalS = measured.reduce((sum, r) => sum + r.work.coveredS, 0);
   const totalM = measured.reduce((sum, r) => sum + (r.work.distanceM ?? 0), 0);
   const meanSpeedMs = totalS > 0 ? totalM / totalS : null;
   const speeds = measured.map((r) => ({ rep: r.rep, speedMs: r.work.speedMs as number }));

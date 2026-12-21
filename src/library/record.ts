@@ -194,6 +194,9 @@ export const RECORD_VERSION = 1;
  *   positions par suites de 30 s au plus (`recoverLostSpeeds`) : distance et
  *   temps en mouvement des sorties sur l'eau montent. En surf, une glisse que
  *   le GPS n'a presque pas mesurée ne compte pas (`minMeasuredShare`).
+ * - À pied, une FC aberrante (sous 25 bpm ou au-dessus de 250, ceinture ou
+ *   montre qui décroche) n'entre plus dans les cases de la VO2max (`aerobic`,
+ *   `validBpm`) ; les autres sessions ne bougent pas.
  */
 export const SUMMARY_CALC_VERSION = 29;
 

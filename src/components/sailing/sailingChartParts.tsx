@@ -99,8 +99,7 @@ export const sailingChartReaders = ({ trackData, timeChart, heart, windStats, vm
   const readHeart = (z: ChartZoom) => (i: number): Readout | null => (timeChart.readable(z, i) ? heartRateReadout(heart.smoothed[i], readAt(i)) : null);
   const windReadout = (z: ChartZoom) => (i: number): Readout | null => {
     if (!timeChart.readable(z, i) || !windStats) return null;
-    const direction = windStats.windAt(trackData[i].timeMs);
-    return { values: [{ text: direction === null ? '—' : `${normalizeDeg(Math.round(direction))}°`, color: WIND_COLOR }], at: readAt(i) };
+    return { values: [{ text: `${normalizeDeg(Math.round(windStats.windAt(trackData[i].timeMs)))}°`, color: WIND_COLOR }], at: readAt(i) };
   };
   /** VMG du point survolé : la valeur, et de quel côté du vent. */
   const readVmg = (z: ChartZoom) => (i: number): Readout | null => {

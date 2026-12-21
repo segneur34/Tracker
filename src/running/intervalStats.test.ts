@@ -3,6 +3,7 @@ import { buildCumulativeTrack } from '../core/sessionStats';
 import type { TrackPoint } from '../core/types';
 import { analyzeIntervals, holdRatioOf, intervalPhaseStats, launchOf, repSpeedProfile, type IntervalPhaseSpan } from './intervalStats';
 import { mPerDegLon } from '../test/geo.fixture';
+import { eastwardTrack } from '../test/track.fixture';
 
 const START = Date.parse('2026-10-07T18:00:00Z');
 
@@ -69,6 +70,20 @@ describe('intervalPhaseStats', () => {
     const s1 = intervalPhaseStats(at1, buildCumulativeTrack(at1), phases);
     const s5 = intervalPhaseStats(at5, buildCumulativeTrack(at5), phases);
     s1.forEach((s, i) => expect(s5[i].distanceM).toBeCloseTo(s.distanceM!, 6));
+  });
+
+  it('mesure la vitesse sur la part couverte par la trace, à 1 Hz et à 5 Hz ; la durée reste celle de la phase', () => {
+    for (const hz of [1, 5]) {
+      // Le calage du GPS : la trace ne commence que 5 s après le travail 1, et s'arrête 10 s avant la fin du travail 2.
+      const track = eastwardTrack(new Array(75 * hz + 1).fill(4), 1 / hz);
+      const from = track[0].timeMs - 5000;
+      const [first, last] = intervalPhaseStats(track, buildCumulativeTrack(track), [
+        { kind: 'travail', rep: 1, startMs: from, endMs: from + 30_000 },
+        { kind: 'travail', rep: 2, startMs: from + 60_000, endMs: from + 90_000 },
+      ]);
+      expect(first).toMatchObject({ durationS: 30, distanceM: expect.closeTo(100, 6), speedMs: expect.closeTo(4, 6), coveredS: 25 });
+      expect(last).toMatchObject({ durationS: 30, distanceM: expect.closeTo(80, 6), speedMs: expect.closeTo(4, 6), coveredS: 20 });
+    }
   });
 
   it('rend une phase hors de la trace sans distance', () => {
@@ -178,6 +193,15 @@ describe('analyzeIntervals', () => {
     // Vitesse constante dès le premier pas : départ lancé, maintien parfait.
     expect(summary.launchS).toBe(0);
     expect(summary.holdRatio).toBeCloseTo(1, 9);
+  });
+
+  it('une trace qui commence après le travail 1 ne fait ni répétition lente ni fausse tendance', () => {
+    const track = buildTrack(() => 4, 300).filter((p) => p.timeMs >= START + 5000);
+    const { reps, summary } = analyzeIntervals(track, buildCumulativeTrack(track), sessionPhases, PARAMS);
+    expect(reps[0].work.speedMs).toBeCloseTo(4, 9);
+    expect(summary.meanSpeedMs).toBeCloseTo(4, 9);
+    expect(summary.regularity).toBeCloseTo(0, 9);
+    expect(summary.trend?.perRep).toBeCloseTo(0, 9);
   });
 
   it('ne trace pas de tendance sous trois répétitions', () => {

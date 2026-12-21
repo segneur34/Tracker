@@ -1,5 +1,6 @@
 import { roundTo } from '../core/basics';
 import { MINETTI_MAX_GRADE, danielsCostMlKgMin, flatEquivalentCum } from '../core/aerobicCost';
+import { validBpm } from '../core/heartRate';
 import { firstIndexAtOrAfter, firstIndexAfter } from '../core/search';
 import type { IntervalSeries } from '../core/domainTypes';
 import { isIntervalSport, sportFamily, sportTreatment } from '../core/sportProfiles';
@@ -135,8 +136,6 @@ const valueAt = (cumTime: readonly number[], values: readonly number[], x: numbe
   return span > 0 ? values[j - 1] + ((x - cumTime[j - 1]) / span) * (values[j] - values[j - 1]) : values[j];
 };
 
-const isHr = (hr: number | undefined): hr is number => hr !== undefined && Number.isFinite(hr) && hr > 0;
-
 /** FC moyenne sur `[a, b]` (pas où les deux points ont une FC, valeur interpolée au milieu du recouvrement) et temps couvert. */
 const heartRateOver = (track: readonly TrackPoint[], cumTime: readonly number[], a: number, b: number): { avg: number; coveredS: number } => {
   let covered = 0;
@@ -146,7 +145,7 @@ const heartRateOver = (track: readonly TrackPoint[], cumTime: readonly number[],
     const to = Math.min(b, cumTime[k]);
     const h0 = track[k - 1].hr;
     const h1 = track[k].hr;
-    if (to <= from || !isHr(h0) || !isHr(h1)) continue;
+    if (to <= from || !validBpm(h0) || !validBpm(h1)) continue;
     const span = cumTime[k] - cumTime[k - 1];
     const mid = (from + to) / 2;
     const hr = span > 0 ? h0 + ((mid - cumTime[k - 1]) / span) * (h1 - h0) : h1;

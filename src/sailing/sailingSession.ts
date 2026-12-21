@@ -231,9 +231,8 @@ export const analyzeSailingWind = (
 
   // Variations du vent, mesurées aux manœuvres : la source retenue, la plus juste pour les angles.
   const windStats = calculateWindStats(maneuverStats, currentWindValue);
-  // Vent de référence de la VMG : le vent local interpolé entre manœuvres quand il existe, le vent global sinon.
-  const windAt =
-    currentWindValue === null ? null : windStats ? (timeMs: number) => windStats.windAt(timeMs) ?? currentWindValue : currentWindValue;
+  // Vent de référence de la VMG : celui de la courbe quand il existe, le vent global sinon.
+  const windAt = windStats?.windAt ?? currentWindValue;
   // Les manœuvres, tous types confondus, sont écartées des chiffres et de la courbe de la VMG.
   const maneuvers = vmgManeuverSpans(maneuverStats?.locations ?? []);
   const vmgOptions = { minSpeedKn: computeThresholdKn, maneuvers };
@@ -362,6 +361,6 @@ export type SailingAnalysisShown = Omit<SailingAnalysisResult, 'windStats'> & {
  */
 export const sailingAnalysisShown = (result: SailingAnalysisResult): SailingAnalysisShown => ({
   ...result,
-  windStats: result.windStats ? withWindAt(result.windStats) : null,
+  windStats: result.windStats ? withWindAt(result.windStats, result.currentWindValue) : null,
   maneuverSummary: summarizeManeuvers(result.maneuverStats),
 });

@@ -1,6 +1,6 @@
 import { flatEquivalentCum, stepGrade, vo2FromEffort } from '../core/aerobicCost';
 import { roundTo } from '../core/basics';
-import { smoothHeartRate } from '../core/heartRate';
+import { smoothHeartRate, timeSpanHeartRate } from '../core/heartRate';
 import { firstIndexAtOrAfterTime, lastIndexAtOrBeforeTime } from '../core/search';
 import { buildCumulativeTrack } from '../core/sessionStats';
 import { meanFilterByTime } from '../core/speedFilter';
@@ -56,6 +56,13 @@ export interface SummaryTest {
   hilly?: boolean;
 }
 
+/**
+ * FC moyenne sur `[from, to]`, comme l'onglet « cardio » et le fractionné la comptent (`timeSpanHeartRate`) : FC lissée
+ * et bornée, un trou ou une pause de plus de `gapS` hors du compte ; `null` sans FC.
+ */
+const meanHrOver = (track: readonly TrackPoint[], smoothed: readonly (number | null)[], from: number, to: number, gapS: number): number | null =>
+  timeSpanHeartRate(track, smoothed, from, to, gapS, 0)?.avgBpm ?? null;
+
 /** Valeur au point le plus proche de `t`, s'il en est à moins de `gapMs`. */
 const valueAt = (track: TrackPoint[], values: (number | null)[], t: number, gapMs: number): number | null => {
   const i = lastIndexAtOrBeforeTime(track, t);
@@ -80,12 +87,6 @@ export const fitnessTestResults = (track: TrackPoint[], test: SessionTest, proto
 
   let hrMaxBpm: number | null = null;
   let hrMaxAtMs: number | null = null;
-  // FC moyenne de l'échauffement pondérée par le temps (règle 2) : chaque pas compte pour sa
-  // durée, bornée à `fixGapS`, la moitié à chacun de ses bouts ; un point seul vaut pour lui-même.
-  let warmupSum = 0;
-  let warmupWeight = 0;
-  let warmupLast: number | null = null;
-  const warmupEndMs = test.rampStartMs ?? testEndMs;
   for (let i = 0; i < track.length; i++) {
     const p = track[i];
     const v = hr[i];
@@ -93,18 +94,6 @@ export const fitnessTestResults = (track: TrackPoint[], test: SessionTest, proto
     if (hrMaxBpm === null || v > hrMaxBpm) {
       hrMaxBpm = v;
       hrMaxAtMs = p.timeMs;
-    }
-    if (p.timeMs < warmupEndMs) {
-      warmupLast = v;
-      const prev = i > 0 ? track[i - 1] : null;
-      const before = prev ? hr[i - 1] : null;
-      if (prev && before !== null && prev.timeMs >= test.startMs) {
-        const dtS = Math.min((p.timeMs - prev.timeMs) / 1000, protocol.fixGapS);
-        if (dtS > 0) {
-          warmupSum += ((before + v) / 2) * dtS;
-          warmupWeight += dtS;
-        }
-      }
     }
   }
 
@@ -139,7 +128,7 @@ export const fitnessTestResults = (track: TrackPoint[], test: SessionTest, proto
     hrAtRampEndBpm: hrAtRampEndBpm === null ? null : Math.round(hrAtRampEndBpm),
     hrAfterBpm: hrAfterBpm === null ? null : Math.round(hrAfterBpm),
     hrDropBpm: hrAtRampEndBpm !== null && hrAfterBpm !== null ? Math.round(hrAtRampEndBpm - hrAfterBpm) : null,
-    warmupAvgBpm: warmupWeight > 0 ? Math.round(warmupSum / warmupWeight) : warmupLast === null ? null : Math.round(warmupLast),
+    warmupAvgBpm: meanHrOver(track, hr, test.startMs, test.rampStartMs ?? testEndMs, protocol.fixGapS),
   };
 };
 
@@ -178,25 +167,6 @@ export interface EffortTestResults {
 }
 
 /**
- * FC moyenne sur `[from, to]`, pondérée par le temps (règle 2) : chaque pas dont les deux bouts ont une FC compte
- * pour sa durée, bornée à `gapS`, à la moyenne de ses bouts ; `null` sans aucun pas.
- */
-const meanHrOver = (track: readonly TrackPoint[], from: number, to: number, gapS: number): number | null => {
-  let sum = 0;
-  let weight = 0;
-  for (let i = Math.max(1, firstIndexAtOrAfterTime(track, from)); i < track.length && track[i].timeMs <= to; i++) {
-    const a = track[i - 1];
-    const b = track[i];
-    if (a.timeMs < from || a.hr === undefined || b.hr === undefined || b.segmentStart) continue;
-    const dtS = Math.min((b.timeMs - a.timeMs) / 1000, gapS);
-    if (dtS <= 0) continue;
-    sum += ((a.hr + b.hr) / 2) * dtS;
-    weight += dtS;
-  }
-  return weight > 0 ? sum / weight : null;
-};
-
-/**
  * Résultats d'un test de VO2max, tirés de la trace et du test de la fiche : à partir du départ de l'effort, sa durée
  * de temps actif (pauses ôtées, trous comptés, comme le guidage), le dernier pas coupé au prorata pour tomber pile
  * (une trace à 1 Hz et à 5 Hz donnent la même distance). Distance retenue (`buildCumulativeTrack`), ramenée au plat
@@ -213,10 +183,11 @@ export const effortTestResults = (
   const effort = protocol.efforts[effortS] ?? protocol.efforts[protocol.effortChoicesS[0]];
   const startMs = test.effortStartMs ?? null;
   const warmupEndMs = startMs ?? test.endMs ?? (track.length > 0 ? track[track.length - 1].timeMs : test.startMs);
-  const warmup = meanHrOver(track, test.startMs, warmupEndMs, protocol.fixGapS);
+  const hrSmooth = smoothHeartRate(track, protocol.resultHrSmoothS, protocol.fixGapS);
   const base: EffortTestResults = {
     effortS, name: effort.name, complete: false, doneS: 0, distanceM: null, flatDistanceM: null, climbM: null, hilly: false,
-    flatSpeedMs: null, vo2: null, hrMaxBpm: null, hrAvgBpm: null, warmupAvgBpm: warmup === null ? null : Math.round(warmup),
+    flatSpeedMs: null, vo2: null, hrMaxBpm: null, hrAvgBpm: null,
+    warmupAvgBpm: meanHrOver(track, hrSmooth, test.startMs, warmupEndMs, protocol.fixGapS),
   };
   const i0 = startMs === null ? track.length : firstIndexAtOrAfterTime(track, startMs);
   if (startMs === null || i0 >= track.length) return base;
@@ -245,13 +216,11 @@ export const effortTestResults = (
   }
   // Fin de l'effort atteinte sur la trace, à la milliseconde près, et dite par le guidage.
   const complete = test.endReason === 'auto' && doneS >= effortS - 1e-3;
-  const hrSmooth = smoothHeartRate(track, protocol.resultHrSmoothS, protocol.fixGapS);
   let hrMax: number | null = null;
   for (let i = i0; i < track.length && track[i].timeMs <= endMs; i++) {
     const v = hrSmooth[i];
     if (v !== null && (hrMax === null || v > hrMax)) hrMax = v;
   }
-  const hrAvg = meanHrOver(track, startMs, endMs, protocol.fixGapS);
   const climb = hasGrades ? climbM : null;
   return {
     ...base,
@@ -264,7 +233,7 @@ export const effortTestResults = (
     flatSpeedMs: doneS > 0 ? flatM / doneS : null,
     vo2: complete ? vo2FromEffort(flatM, effortS, effort.formula) : null,
     hrMaxBpm: hrMax === null ? null : Math.round(hrMax),
-    hrAvgBpm: hrAvg === null ? null : Math.round(hrAvg),
+    hrAvgBpm: meanHrOver(track, hrSmooth, startMs, endMs, protocol.fixGapS),
   };
 };
 

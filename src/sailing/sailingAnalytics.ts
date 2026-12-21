@@ -32,10 +32,9 @@ export interface WindGraphPoint {
   minutes: number;
   /**
    * Valeur tracée, exprimée comme référence + écart à la référence, pour
-   * rester continue autour de la moyenne sans dérouler la série. `null` loin
-   * de toute manœuvre, ce qui interrompt la courbe.
+   * rester continue autour de la moyenne sans dérouler la série.
    */
-  angle: number | null;
+  angle: number;
   /**
    * Vrai sur la ligne affichée la plus proche d'une manœuvre : c'est là que se
    * trouve une vraie mesure, ailleurs la courbe est interpolée.
@@ -48,7 +47,7 @@ export interface WindGraphPoint {
  *
  * Chaque virement ou empannage réussi donne une lecture du vent local. Entre
  * deux manœuvres, la valeur est interpolée ; au-delà d'un trou trop long, la
- * courbe s'interrompt plutôt que d'inventer.
+ * courbe prend le vent global de la session (décision du 27/10).
  *
  * Toutes les statistiques sont circulaires : moyenne vectorielle, écarts à
  * cette moyenne, écart-type circulaire. Aucun déroulement d'angles, qui
@@ -73,12 +72,9 @@ export interface WindStats {
   maneuverIndices: number[];
   /** Vent local lu à chaque manœuvre mesurée, dans l'ordre du temps : ce que `windAt` interpole. */
   samples: TimedDirection[];
-  /** Vent interpolé à un instant, ou `null` loin de toute manœuvre (`windAtOf`). */
-  windAt: (timeMs: number) => number | null;
+  /** Vent à un instant : interpolé entre les manœuvres, le vent global loin de toutes (`windAtOf`). */
+  windAt: (timeMs: number) => number;
 }
-
-/** Trou maximal, en minutes, à travers lequel on interpole encore entre deux manœuvres : celui du classement. */
-const MAX_INTERPOLATION_GAP_MIN = WIND_LOCAL_MAX_GAP_MIN;
 
 /**
  * Variations du vent sans leur fonction `windAt` : ce qui traverse un message entre le calcul en arrière-plan et la
@@ -88,15 +84,21 @@ export type WindStatsData = Omit<WindStats, 'windAt'>;
 
 /**
  * Vent interpolé entre les manœuvres mesurées (`samples`, dans l'ordre du temps), autour de la direction de référence
- * de la courbe ; `null` à travers un trou plus long que celui du classement des manœuvres.
+ * de la courbe ; à travers un trou plus long que celui du classement des manœuvres (`WIND_LOCAL_MAX_GAP_MIN`), avant
+ * la première et après la dernière compris, le vent global de la session (`globalDeg`, à défaut la direction de
+ * référence) : le même repli que le classement (`buildWindTimeline`), pour la courbe, sa lecture au survol et la VMG.
  */
-export const windAtOf = (samples: TimedDirection[], referenceDeg: number): ((timeMs: number) => number | null) => {
-  const maxGapMs = MAX_INTERPOLATION_GAP_MIN * 60 * 1000;
-  return (timeMs: number) => interpolateDirection(samples, timeMs, referenceDeg, maxGapMs);
+const windAtOf = (samples: TimedDirection[], referenceDeg: number, globalDeg: number | null): ((timeMs: number) => number) => {
+  const maxGapMs = WIND_LOCAL_MAX_GAP_MIN * 60 * 1000;
+  return (timeMs: number) => interpolateDirection(samples, timeMs, referenceDeg, maxGapMs) ?? globalDeg ?? referenceDeg;
 };
 
-/** Variations du vent munies de leur `windAt`, rebâti de leurs échantillons comme `calculateWindStats` le bâtit. */
-export const withWindAt = (data: WindStatsData): WindStats => ({ ...data, windAt: windAtOf(data.samples, data.referenceDeg) });
+/**
+ * Variations du vent munies de leur `windAt`, rebâti de leurs échantillons comme `calculateWindStats` le bâtit, au même
+ * vent global.
+ */
+export const withWindAt = (data: WindStatsData, globalDeg: number | null): WindStats =>
+  ({ ...data, windAt: windAtOf(data.samples, data.referenceDeg, globalDeg) });
 
 /** Variations du vent sans leur `windAt`, prêtes à traverser un message (`WindStatsData`). */
 export const withoutWindAt = (stats: WindStats): WindStatsData => {
@@ -146,7 +148,8 @@ const symmetryWeight = (m: ManeuverLocation, windDir: number): number => {
 
 /**
  * Variations du vent au fil de la session, mesurées aux manœuvres. Renvoie
- * `null` s'il y a moins de deux manœuvres.
+ * `null` s'il y a moins de deux manœuvres. `referenceWind` : le vent global de
+ * la session, saisi ou estimé.
  */
 export const calculateWindStats = (
   maneuverStats: ManeuverStats | null,
@@ -199,7 +202,7 @@ export const calculateWindStats = (
     referenceDeg: reference,
     maneuverIndices: maneuvers.map((m) => m.trackIndex),
     samples,
-    windAt: windAtOf(samples, reference),
+    windAt: windAtOf(samples, reference, referenceWind ?? null),
   };
 };
 
@@ -218,11 +221,10 @@ export const windChartRows = (
   const reference = wind.referenceDeg;
   const rows = indices.map((i): WindGraphPoint => {
     const timeMs = trackData[i].timeMs;
-    const direction = wind.windAt(timeMs);
     return {
       index: i,
       minutes: (timeMs - startMs) / 60000,
-      angle: direction === null ? null : reference + angleDiff(direction, reference),
+      angle: reference + angleDiff(wind.windAt(timeMs), reference),
       isManeuver: false,
     };
   });

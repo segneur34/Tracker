@@ -21,8 +21,9 @@ export interface HeartRatePoint {
 export const MIN_PLAUSIBLE_BPM = 25;
 export const MAX_PLAUSIBLE_BPM = 250;
 
-const validBpm = (hr: number | undefined): hr is number =>
-  hr !== undefined && isFinite(hr) && hr >= MIN_PLAUSIBLE_BPM && hr <= MAX_PLAUSIBLE_BPM;
+/** FC plausible, partout hors des tests de FC de repos et de nuit, qui ont les bornes de leur protocole. */
+export const validBpm = (hr: unknown): hr is number =>
+  typeof hr === 'number' && hr >= MIN_PLAUSIBLE_BPM && hr <= MAX_PLAUSIBLE_BPM;
 
 /**
  * FC lissée sur `windowS` secondes, centrée, point par point ; `null` là où le
@@ -240,15 +241,13 @@ export const ZONE_COUNT = 5;
 /** FC max estimée par l'âge (Tanaka, 2001). */
 export const estimateHrMax = (age: number): number => Math.round(208 - 0.7 * age);
 
-const plausible = (b: unknown): b is number => typeof b === 'number' && isFinite(b) && b >= MIN_PLAUSIBLE_BPM && b <= MAX_PLAUSIBLE_BPM;
-
 /** Bornes personnalisées valides : 5 valeurs croissantes. */
 export const isValidZoneBounds = (bounds: readonly number[] | null | undefined): bounds is readonly number[] =>
-  Array.isArray(bounds) && bounds.length === ZONE_COUNT && bounds.every((b, k) => plausible(b) && (k === 0 || b > bounds[k - 1]));
+  Array.isArray(bounds) && bounds.length === ZONE_COUNT && bounds.every((b, k) => validBpm(b) && (k === 0 || b > bounds[k - 1]));
 
 /** Seuils saisis valides : S1 puis S2, plus haut. */
 export const isValidThresholds = (thresholds: readonly number[] | null | undefined): thresholds is readonly [number, number] =>
-  Array.isArray(thresholds) && thresholds.length === 2 && plausible(thresholds[0]) && plausible(thresholds[1]) && thresholds[1] > thresholds[0];
+  Array.isArray(thresholds) && thresholds.length === 2 && validBpm(thresholds[0]) && validBpm(thresholds[1]) && thresholds[1] > thresholds[0];
 
 /**
  * Seuils saisis : ceux de `hrThresholds`, sinon tirés des zones saisies avant

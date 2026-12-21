@@ -18,6 +18,8 @@ import {
   POLAR_MIN_SPEED_RATIO,
   SLOW_SESSION_ACTIVE_THRESHOLD_KN,
 } from './sailingConfig';
+import { WIND_LOCAL_MAX_GAP_MIN } from './maneuvers';
+import { windChartRows } from './sailingAnalytics';
 import {
   analyzeSailingAtThreshold,
   analyzeSailingWind,
@@ -249,6 +251,24 @@ describe('analyzeSailingSession : les trois étapes', () => {
     const noWind = analyze(sailTrack({ windDeg: WIND, legs: [{ twa: 45, durationS: 600 }, { twa: 135, durationS: 600 }], hz: 1, seed: 5 }));
     expect(noWind.vmgStats).toBeNull();
     expect(noWind.vmgSeries).toEqual([]);
+  });
+
+  it('courbe du vent : au vent global au-delà de 30 min sans manœuvre, comme la VMG, à 1 Hz et à 5 Hz', () => {
+    // Des bords, puis 45 min tout droit : la dernière manœuvre est à plus de 30 min de la fin.
+    const legs = [...upDownLegs(4, 60), { twa: 135, durationS: 2700 }];
+    for (const hz of [1, 5]) {
+      const t = sailTrack({ windDeg: WIND, legs, hz, seed: 5 });
+      const stages = runSailingAnalysis(t.track, settingsOf(t), 9, WIND + 8);
+      const { windStats } = sailingAnalysisShown(structuredClone(sailingAnalysisResult(stages)));
+      const { trackData } = stages.prepared;
+      const lastMs = trackData[trackData.length - 1].timeMs;
+      expect(lastMs - windStats!.samples[windStats!.samples.length - 1].timeMs).toBeGreaterThan(WIND_LOCAL_MAX_GAP_MIN * 60_000);
+      // La lecture au survol, dans le calcul comme dans la page, puis les lignes du graphe.
+      expect(stages.wind.windStats!.windAt(lastMs)).toBe(WIND + 8);
+      expect(windStats!.windAt(lastMs)).toBe(WIND + 8);
+      const rows = windChartRows(trackData, windStats!, trackData.map((_, i) => i));
+      expect(degApart(rows[rows.length - 1].angle, WIND + 8)).toBeCloseTo(0, 6);
+    }
   });
 
   it('la polaire ne dépend pas du seuil d’activité, seulement du vent retenu', () => {

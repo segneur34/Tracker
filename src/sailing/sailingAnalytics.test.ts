@@ -328,22 +328,22 @@ describe('calculateWindStats', () => {
       tackSuccess: 4, tackFail: 0, jibeSuccess: 0, jibeFail: 0, undecided: 0,
       rejected: { slowEntry: 0, incoherent: 0, still: 0, unclassified: 0, tooShort: 0, fullTurn: 0, noFlight: 0 },
       rejectedTurns: [],
-      // Un trou de 40 min entre la deuxième et la troisième : le vent n'y est pas interpolé.
+      // Un trou de 40 min entre la deuxième et la troisième : le vent n'y est pas interpolé, c'est le vent global (12°).
       locations: [
         fakeManeuver(350, START_MS + 60_000), fakeManeuver(10, START_MS + 300_000),
         fakeManeuver(30, START_MS + 2_700_000), fakeManeuver(20, START_MS + 3_000_000),
       ],
     };
-    const wind = calculateWindStats(stats, 10)!;
+    const wind = calculateWindStats(stats, 12)!;
     const data = withoutWindAt(wind);
     expect('windAt' in data).toBe(false);
     expect(data.samples).toHaveLength(4);
-    const rebuilt = withWindAt(structuredClone(data));
+    const rebuilt = withWindAt(structuredClone(data), 12);
     const times = Array.from({ length: 200 }, (_, i) => START_MS - 300_000 + i * 20_000);
     const values = times.map((t) => wind.windAt(t));
     expect(times.map((t) => rebuilt.windAt(t))).toEqual(values);
-    expect(values.some((v) => v === null)).toBe(true);
-    expect(values.some((v) => v !== null)).toBe(true);
+    expect(values.some((v) => v === 12)).toBe(true);
+    expect(values.some((v) => v !== 12)).toBe(true);
     expect(withoutWindAt(rebuilt)).toStrictEqual(data);
   });
 });

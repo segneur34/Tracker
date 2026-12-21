@@ -63,9 +63,9 @@ export default function WindPanel({ windStats, open, onToggle, chartZoom, rows, 
           corriger manœuvre par manœuvre, mais il change de signe d'une fois sur l'autre : les manœuvres les
           plus symétriques pèsent davantage dans la moyenne et l'écart-type, et l'ensemble compense. Entre
           deux manœuvres la courbe est interpolée ; avant la première et après la dernière, elle garde la
-          valeur la plus proche. Elle s'interrompt au-delà de 30 minutes sans manœuvre. Sur le graphe, les
-          points marquent les manœuvres : c'est là, et là seulement, que le vent est mesuré. Le graphe garde le
-          même zoom que celui de la vitesse. {zoomText}
+          valeur la plus proche. Au-delà de 30 minutes sans manœuvre, elle prend le vent retenu pour toute la
+          session. Sur le graphe, les points marquent les manœuvres : c'est là, et là seulement, que le vent
+          est mesuré. Le graphe garde le même zoom que celui de la vitesse. {zoomText}
         </p>}
       </div>
 

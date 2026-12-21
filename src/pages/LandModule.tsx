@@ -486,9 +486,10 @@ function LandModule({ family }: { family: LandFamily }) {
         elevation: stats?.hasElevation ? elevation.smoothed : null,
         minGainM: elevationProfile.minGainM,
         active: activityMask,
+        heartRate: heart.present ? { smoothed: heart.smoothed, gapS: profile.heartRate.gapS } : null,
       })
       : null),
-    [family, open.tops, gpx.track, distanceUnit, stats?.hasElevation, elevation.smoothed, elevationProfile.minGainM, activityMask]
+    [family, open.tops, gpx.track, distanceUnit, stats?.hasElevation, elevation.smoothed, elevationProfile.minGainM, activityMask, heart, profile.heartRate.gapS]
   );
 
   /** Meilleurs segments de l'onglet « général », en m/s : ceux de `OVERVIEW_TOP_KEYS`, onglet « tops » caché compris ; l'image de partage les reprend, « général » fermé compris. */

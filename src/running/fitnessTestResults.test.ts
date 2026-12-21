@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { smoothHeartRate, timeSpanHeartRate } from '../core/heartRate';
 import type { TrackPoint } from '../core/types';
 import { kmhToMs, msToKmh } from '../core/units';
 import { FITNESS_TESTS, type SessionTest } from '../recording/fitnessTest';
@@ -109,6 +110,22 @@ describe('FC moyenne de l’échauffement', () => {
     expect(Math.abs(regular - 90)).toBeLessThanOrEqual(1);
     expect(Math.abs(uneven - regular)).toBeLessThanOrEqual(1);
   });
+
+  it('une pause pendant l’échauffement ne compte pas, à 1 Hz comme à 5 Hz : la règle de l’onglet cardio', () => {
+    for (const hz of [1, 5]) {
+      // Cinq pauses de 9 s (plus que `fixGapS`), chacune entre deux points à 150 bpm sur un échauffement à 84.
+      const paused = track(hz).filter((p) => {
+        const t = (p.timeMs - T0) / 1000;
+        return !(t < 450 && t % 90 > 80 && t % 90 < 89);
+      }).map((p) => {
+        const t = (p.timeMs - T0) / 1000;
+        return t < 450 && (t % 90 === 80 || t % 90 === 89) ? { ...p, hr: 150, ...(t % 90 === 89 ? { segmentStart: true as const } : {}) } : p;
+      });
+      const smoothed = smoothHeartRate(paused, PROTOCOL.resultHrSmoothS, PROTOCOL.fixGapS);
+      const cardio = timeSpanHeartRate(paused, smoothed, T0, TEST.rampStartMs!, PROTOCOL.fixGapS, 0)!.avgBpm;
+      expect(fitnessTestResults(paused, TEST, PROTOCOL).warmupAvgBpm).toBe(cardio);
+    }
+  });
 });
 
 describe('effortTestResults : test de VO2max (263b)', () => {
@@ -181,6 +198,19 @@ describe('effortTestResults : test de VO2max (263b)', () => {
     expect(none.distanceM).toBeNull();
     expect(none.vo2).toBeNull();
     expect(summaryOfEffort('vo2max', none)).toBeNull();
+  });
+
+  it('une montre qui écrit 255 en décrochant ne tire ni l’échauffement ni l’effort, à 1 Hz comme à 5 Hz', () => {
+    for (const hz of [1, 5]) {
+      const dropped = effortTrack(hz, 15, 900).map((p) => {
+        const t = (p.timeMs - T0) / 1000;
+        return (t >= 200 && t < 220) || (t >= 600 && t < 620) ? { ...p, hr: 255 } : p;
+      });
+      const r = effortTestResults(dropped, vo2Test(360, 840), VO2, []);
+      expect(r.warmupAvgBpm).toBe(130);
+      expect(r.hrAvgBpm).toBe(175);
+      expect(r.hrMaxBpm).toBe(175);
+    }
   });
 
   it('sans ceinture, le résultat est gardé', () => {

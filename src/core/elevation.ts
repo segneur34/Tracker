@@ -91,62 +91,95 @@ export const smoothElevationAlong = (altitudes: ReadonlyArray<number>, cumDistM:
 };
 
 /**
- * Cumul du dénivelé par détection de renversements confirmés.
+ * Montées et descentes confirmées, dans l'ordre : la seule écriture de
+ * l'hystérésis du dénivelé.
  *
  * On suit l'extremum courant dans le sens de la pente. Quand l'altitude s'en
  * écarte de plus de `minGainM` dans l'autre sens, le tronçon est confirmé et
- * compté de l'ancre au sommet ou au creux. La dernière pente en cours est
- * comptée à la fin, quelle que soit son amplitude.
+ * rendu, de l'ancre (`from`, rang dans `altitudes`) au sommet ou au creux
+ * (`to`). La dernière pente en cours est rendue à la fin, quelle que soit son
+ * amplitude. Les altitudes non finies sont ignorées.
  */
-export const accumulateElevation = (
-  altitudes: number[],
-  minGainM: number
-): { gainM: number; lossM: number } => {
-  const valid = altitudes.filter((a) => isFinite(a));
-  if (valid.length < 2) return { gainM: 0, lossM: 0 };
-
-  let gainM = 0;
-  let lossM = 0;
-  let anchor = valid[0];
-  let extreme = valid[0];
+const forEachClimb = (
+  altitudes: readonly number[],
+  minGainM: number,
+  visit: (direction: 'up' | 'down', heightM: number, from: number, to: number) => void
+) => {
+  let anchorAt = 0;
+  while (anchorAt < altitudes.length && !isFinite(altitudes[anchorAt])) anchorAt++;
+  let anchor = altitudes[anchorAt];
+  let extremeAt = anchorAt;
+  let extreme = anchor;
   let direction: 'up' | 'down' | null = null;
 
-  for (let i = 1; i < valid.length; i++) {
-    const a = valid[i];
+  for (let i = anchorAt + 1; i < altitudes.length; i++) {
+    const a = altitudes[i];
+    if (!isFinite(a)) continue;
 
     if (direction === null) {
-      if (a - anchor >= minGainM) {
-        direction = 'up';
-        extreme = a;
-      } else if (anchor - a >= minGainM) {
-        direction = 'down';
-        extreme = a;
-      }
-    } else if (direction === 'up') {
-      if (a > extreme) {
-        extreme = a;
-      } else if (extreme - a >= minGainM) {
-        gainM += extreme - anchor;
-        anchor = extreme;
-        direction = 'down';
-        extreme = a;
-      }
+      if (a - anchor >= minGainM) direction = 'up';
+      else if (anchor - a >= minGainM) direction = 'down';
+      else continue;
+    } else if (direction === 'up' ? a > extreme : a < extreme) {
+      // La pente continue : l'extremum avance, plus bas.
+    } else if (direction === 'up' && extreme - a >= minGainM) {
+      visit('up', extreme - anchor, anchorAt, extremeAt);
+      anchor = extreme;
+      anchorAt = extremeAt;
+      direction = 'down';
+    } else if (direction === 'down' && a - extreme >= minGainM) {
+      visit('down', anchor - extreme, anchorAt, extremeAt);
+      anchor = extreme;
+      anchorAt = extremeAt;
+      direction = 'up';
     } else {
-      if (a < extreme) {
-        extreme = a;
-      } else if (a - extreme >= minGainM) {
-        lossM += anchor - extreme;
-        anchor = extreme;
-        direction = 'up';
-        extreme = a;
-      }
+      continue;
     }
+    extreme = a;
+    extremeAt = i;
   }
 
-  if (direction === 'up') gainM += extreme - anchor;
-  if (direction === 'down') lossM += anchor - extreme;
+  if (direction === 'up') visit('up', extreme - anchor, anchorAt, extremeAt);
+  if (direction === 'down') visit('down', anchor - extreme, anchorAt, extremeAt);
+};
 
+/** Cumul du dénivelé par détection de renversements confirmés (`forEachClimb`). */
+export const accumulateElevation = (altitudes: readonly number[], minGainM: number): { gainM: number; lossM: number } => {
+  let gainM = 0;
+  let lossM = 0;
+  forEachClimb(altitudes, minGainM, (direction, heightM) => {
+    if (direction === 'up') gainM += heightM;
+    else lossM += heightM;
+  });
   return { gainM, lossM };
+};
+
+/**
+ * Dénivelés positif et négatif cumulés à chaque point, du même état que
+ * `accumulateElevation` : le dernier point porte ses totaux, et l'écart entre
+ * deux points est ce que la trace a pris entre eux. Dans une montée, le cumul
+ * suit la plus haute altitude atteinte (un creux trop petit pour compter ne le
+ * fait pas reculer) ; de même en descente.
+ */
+export const cumulativeElevation = (altitudes: readonly number[], minGainM: number): { cumGainM: number[]; cumLossM: number[] } => {
+  // Ce que chaque point ajoute, puis la somme courante.
+  const cumGainM = new Array<number>(altitudes.length).fill(0);
+  const cumLossM = new Array<number>(altitudes.length).fill(0);
+  forEachClimb(altitudes, minGainM, (direction, _heightM, from, to) => {
+    const [cum, sign] = direction === 'up' ? [cumGainM, 1] : [cumLossM, -1];
+    let reached = altitudes[from];
+    for (let i = from + 1; i <= to; i++) {
+      const added = (altitudes[i] - reached) * sign;
+      if (!(added > 0)) continue;
+      cum[i] = added;
+      reached = altitudes[i];
+    }
+  });
+  for (let i = 1; i < altitudes.length; i++) {
+    cumGainM[i] += cumGainM[i - 1];
+    cumLossM[i] += cumLossM[i - 1];
+  }
+  return { cumGainM, cumLossM };
 };
 
 export const computeElevationStats = (

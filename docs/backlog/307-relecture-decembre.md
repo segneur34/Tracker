@@ -35,7 +35,9 @@ Copie relue : `C:\Users\segne\tracker-relecture-1512\` (commit `929d836`, versio
 | 319 · vitesse perdue sur l'eau | fait (commit « Lot 319 »), essai 263 |
 | 312 · écrans | fait (commit « Lot 312 »), essai 264 ; réponse à Q89 : lot 321 |
 | 320 · vagues du SUP foil | prêt, premier à faire, même APK que le 319 ; pas de plan encore, notes en bas de `docs/backlog/319-vitesse-perdue-sur-l-eau.md` |
-| 311, 313 | prêts, pas de plan encore |
+| 311 · chiffres des onglets | fait (commit « Lot 311 »), à valider sur lecture |
+| 321 · Planifier, garder ou supprimer | fait (commit « Lot 321 »), hors relecture, demandé le 21/12, essai 265 |
+| 313 | prêt, pas de plan encore |
 | 314, 315 | prêts, pas de plan encore |
 | 316 | paquet calme, après le 313 ; Q85 répondue le 21/12 : vente abandonnée, règle 13 levée, le contrôle de la couture se retire dans ce lot, plus de « lot N » dans le code neuf |
 
