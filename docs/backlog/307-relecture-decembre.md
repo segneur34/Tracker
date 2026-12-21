@@ -34,14 +34,14 @@ Copie relue : `C:\Users\segne\tracker-relecture-1512\` (commit `929d836`, versio
 | 310 · trace lue en entier, vitesse max | fait (commit « Lot 310 »), à valider sur lecture ; `SUMMARY_CALC_VERSION` 29 posé, les 319 et 320 y ajoutent leur motif sans augmenter |
 | 319 · vitesse perdue sur l'eau | fait (commit « Lot 319 »), essai 263 |
 | 312 · écrans | fait (commit « Lot 312 »), essai 264, question Q89 |
-| 320 · vagues du SUP foil | après le 319, même APK que lui ; pas de plan encore |
+| 320 · vagues du SUP foil | prêt, premier à faire, même APK que le 319 ; pas de plan encore, notes en bas de `docs/backlog/319-vitesse-perdue-sur-l-eau.md` |
 | 311, 313 | prêts, pas de plan encore |
 | 314, 315 | prêts, pas de plan encore |
 | 316 | paquet calme, après le 313 ; Q85 sans réponse |
 
-Duos proposés, fichiers à revérifier avant chaque lancement (Fable inutilisable depuis le 21/12 : le 319 passe sur Opus/high) : 319 avec 312 ; 320 avec 311 ; 313 avec 314 (le 313 après le 319, qui touche aussi `RecordingService.java`) ; puis 315, puis 316 seul.
+Duos proposés, fichiers à revérifier avant chaque lancement (Fable inutilisable depuis le 21/12 : Opus/high à sa place) : 320 avec 311 ; 313 avec 314 (le 313 après le 319, qui touche aussi `RecordingService.java`) ; puis 315, puis 316 seul.
 
-Prochaine APK et prochain installeur : une fois les 310, 319 et 320 faits, avec un seul `SUMMARY_CALC_VERSION` (28 → 29) pour les trois ; rien d'installé ni d'envoyé sur GitHub depuis la 1.1.10. La copie figée `C:\Users\segne\tracker-relecture-1512\` reste jusqu'à la fin du 311 (sonde `C-calculs.test.ts`, que citent les lots 310 et 311).
+Prochaine APK et prochain installeur : une fois le 320 fait (310 et 319 le sont), avec un seul `SUMMARY_CALC_VERSION` (28 → 29) pour les trois ; rien d'installé ni d'envoyé sur GitHub depuis la 1.1.10. La copie figée `C:\Users\segne\tracker-relecture-1512\` reste jusqu'à la fin du 311 (sonde `C-calculs.test.ts`, que citent les lots 310 et 311).
 
 ## 1. En bref
 

@@ -47,3 +47,12 @@ Contenu proposé :
 4. Critère de réussite : 3 vagues aux heures du tableau, 0 à 2 vols, aucune vague dans la marche ni le trajet de la fin.
 
 Référence web (Breakfinder, appli Garmin de surf, chiffres déclarés par son auteur) : vague à partir de 3 m/s (11 km/h), glisse vers la plage exigée, rame reconnue par sa fréquence (0,5 à 2 Hz) ; aucune mesure fiable trouvée sur les vitesses du SUP foil.
+
+### Ce que le 319 laisse au 320 (21/12)
+
+- Sortie du 20/12 après le 319, seuils vol 10 et vague 16 : 2 vols (14:16:29, 16 s ; 14:18:45, 19 s, heure UTC) et 1 vague (14:18:52, 54 m). Aux seuils 9 et 11 : 4 vols et 2 vagues, dont un vol en trop à 13:05:10 (10,6 km/h) ; celui de 14:36:42 revient (9 s, 11,8 km/h de pointe) ; la 3e vague manque encore.
+- `TrackPoint.speedSource` vaut `'derived'` sur un point repris des positions, `'doppler'` ailleurs ; un point sans champ vitesse dans une trace à vitesse d'appareil reste dit `'doppler'` (non corrigé).
+- Le garde-fou (`measuredShare`, `surf.minMeasuredShare` 0,15) est dans `keptRuns` (`surfing/surfAnalysis.ts`), pour les vols et les vagues : une vague détectée hors d'un vol doit y passer aussi.
+- `SUMMARY_CALC_VERSION` reste à 29 : ajouter le motif dans son commentaire.
+- Le script du banc `direct-long` n'a pas été joué au 319 : le jouer seul avant l'APK.
+- Le journal du téléphone est effacé dès que la session est rangée : `hasSpeed` et la précision de vitesse ne se lisent que par câble pendant l'enregistrement ; les garder après coup serait un autre petit lot.
