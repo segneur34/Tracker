@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { isNativeApp } from '../platform/runtime';
 
@@ -11,35 +11,101 @@ import { isNativeApp } from '../platform/runtime';
  * internes (barre de navigation, retour de l'en-tête), la touche retour
  * d'Android (`installBackButton`), la fermeture ou le rechargement de
  * l'onglet, et le retour arrière du navigateur (`createHistoryGuard`).
+ *
+ * Deux façons de demander : la question du navigateur (`message`, partir ou rester), qui répond tout de suite ; ou une
+ * fenêtre de la page (`ask`, garder, supprimer ou rester), qui répond plus tard : le départ est d'abord retenu, puis
+ * rejoué si l'on choisit de partir. Une page à fenêtre garde son travail d'elle-même : la fermeture et le rechargement
+ * de l'onglet n'y demandent rien.
  */
 
-interface LeaveWarning {
+/** Les deux départs qu'une fenêtre propose ; n'en appeler aucun, c'est rester sur la page. */
+export interface LeaveChoice {
+  /** Partir en gardant le travail en cours. */
+  keep: () => void;
+  /** Partir en l'abandonnant (`discard` de l'avertissement). */
+  discard: () => void;
+}
+
+interface LeaveQuestion {
   message: string;
   /** Appelé si l'utilisateur accepte de partir : le brouillon est abandonné. */
   discard: () => void;
 }
 
-let current: LeaveWarning | null = null;
+interface LeaveWindow {
+  /** Ouvre la fenêtre de la page ; un nouveau départ demandé pendant qu'elle est ouverte remplace le précédent. */
+  ask: (choice: LeaveChoice) => void;
+  /** Appelé si l'utilisateur part en abandonnant son travail. */
+  discard: () => void;
+}
 
-/** Vrai si l'on peut partir : rien en attente, ou l'utilisateur l'accepte. */
-export const confirmLeave = (): boolean => {
-  if (current === null) return true;
-  if (!window.confirm(current.message)) return false;
-  const { discard } = current;
-  current = null;
-  discard();
-  return true;
+export type LeaveWarning = LeaveQuestion | LeaveWindow;
+
+/** Avertissement en place et réponse à un départ ; `confirm` : la question du navigateur (injectée pour le test). */
+export const createLeaveDesk = (confirm: (message: string) => boolean) => {
+  let current: LeaveWarning | null = null;
+
+  /**
+   * Vrai si l'on peut partir tout de suite : rien en attente, ou l'utilisateur l'accepte. Faux : on reste ; si une
+   * fenêtre est ouverte, `go` fera le départ retenu une fois qu'elle l'aura choisi, l'avertissement déjà levé.
+   */
+  const canLeave = (go: () => void): boolean => {
+    const warning = current;
+    if (warning === null) return true;
+    if ('ask' in warning) {
+      warning.ask({
+        keep: () => {
+          current = null;
+          go();
+        },
+        discard: () => {
+          current = null;
+          warning.discard();
+          go();
+        },
+      });
+      return false;
+    }
+    if (!confirm(warning.message)) return false;
+    current = null;
+    warning.discard();
+    return true;
+  };
+
+  return {
+    canLeave,
+    /** Fait `go` si l'on peut partir : tout de suite, ou une fois la fenêtre répondue. */
+    leave: (go: () => void): void => {
+      if (canLeave(go)) go();
+    },
+    current: (): LeaveWarning | null => current,
+    set: (warning: LeaveWarning): void => {
+      current = warning;
+    },
+    /** Lève l'avertissement, ou seulement `own` s'il est encore en place. */
+    clear: (own?: LeaveWarning): void => {
+      if (own === undefined || current === own) current = null;
+    },
+  };
 };
 
+const desk = createLeaveDesk((message) => window.confirm(message));
+
 /**
- * Le même, pour la touche retour d'Android, qui ne fait pas sortir du champ où l'on tape : un champ écrit en le quittant
- * (borne de couleur, seuil, allure) l'est d'abord, sinon sa valeur partirait avec la page sans question. `flushSync` : le
- * brouillon et son avertissement sont en place avant la question.
+ * Départ voulu par un bouton (session reçue, bibliothèque, autre module) : `go` part tout de suite s'il n'y a rien à
+ * demander, après la réponse sinon, et jamais si l'on reste.
  */
-export const confirmLeaveByBack = (): boolean => {
+export const askToLeave = (go: () => void): void => desk.leave(go);
+
+/**
+ * Pour la touche retour d'Android, qui ne fait pas sortir du champ où l'on tape : un champ écrit en le quittant
+ * (borne de couleur, seuil, allure) l'est d'abord, sinon sa valeur partirait avec la page sans question. `flushSync` : le
+ * brouillon et son avertissement sont en place avant la question. `resume` : le retour, rejoué si une fenêtre l'a retenu.
+ */
+export const confirmLeaveByBack = (resume: () => void): boolean => {
   const field = document.activeElement;
   if (field instanceof HTMLElement) flushSync(() => field.blur());
-  return confirmLeave();
+  return desk.canLeave(resume);
 };
 
 /** Ce que la garde de l'historique demande au navigateur (injecté pour le test). */
@@ -60,17 +126,31 @@ export interface HistoryPort {
  * ne bouge pas, l'adresse est la même) : `popstate` demande alors confirmation.
  * Refusé, la garde est remise et l'on reste ; accepté, on recule d'une entrée
  * de plus pour partir vraiment (le brouillon est déjà abandonné par
- * `canLeave`). Levée autrement (Enregistrer, Annuler), la garde est retirée si
- * elle est en tête ; une garde restée dessous (départ par un lien) est
- * traversée sans bruit quand on y revient.
+ * `canLeave`). Retenu par une fenêtre, la garde est remise de même, et le départ
+ * donné à `canLeave` la retire puis recule d'une entrée. Levée autrement
+ * (Enregistrer, Annuler), la garde est retirée si elle est en tête ; une garde
+ * restée dessous (départ par un lien) est traversée sans bruit quand on y revient.
  */
-export const createHistoryGuard = (port: HistoryPort, canLeave: () => boolean) => {
+export const createHistoryGuard = (port: HistoryPort, canLeave: (go: () => void) => boolean) => {
   /** Adresse où la garde est posée ; `null` si aucune. */
   let armedAt: string | null = null;
   /** Retours que nous avons demandés et dont le `popstate` n'est pas encore arrivé. */
   let pending = 0;
   /** À faire une fois la garde retirée. */
   let afterRemoval: (() => void) | null = null;
+
+  /** Retire la garde si elle est en tête, puis fait `then` : aussitôt s'il n'y avait rien à retirer. */
+  const disarm = (then?: () => void): void => {
+    const removes = armedAt !== null && port.onGuard();
+    armedAt = null;
+    if (removes) {
+      pending += 1;
+      afterRemoval = then ?? null;
+      port.back();
+    } else {
+      then?.();
+    }
+  };
 
   return {
     /** Pose la garde (une seule à la fois). */
@@ -79,18 +159,7 @@ export const createHistoryGuard = (port: HistoryPort, canLeave: () => boolean) =
       armedAt = port.href();
       if (!port.onGuard()) port.pushGuard();
     },
-    /** Retire la garde si elle est en tête, puis fait `then` : aussitôt s'il n'y avait rien à retirer. */
-    disarm: (then?: () => void): void => {
-      const removes = armedAt !== null && port.onGuard();
-      armedAt = null;
-      if (removes) {
-        pending += 1;
-        afterRemoval = then ?? null;
-        port.back();
-      } else {
-        then?.();
-      }
-    },
+    disarm,
     /** À appeler sur chaque `popstate`. */
     popstate: (): void => {
       if (pending > 0) {
@@ -104,7 +173,7 @@ export const createHistoryGuard = (port: HistoryPort, canLeave: () => boolean) =
       }
       if (armedAt !== null && port.href() === armedAt) {
         if (port.onGuard()) return;
-        if (!canLeave()) {
+        if (!canLeave(() => disarm(port.back))) {
           port.pushGuard();
           return;
         }
@@ -136,7 +205,7 @@ const browserHistory: HistoryPort = {
 };
 
 // Dans l'application Android, le retour passe par `installBackButton`, jamais par l'historique : pas de garde.
-const historyGuard = createHistoryGuard(browserHistory, confirmLeave);
+const historyGuard = createHistoryGuard(browserHistory, desk.canLeave);
 
 /** Lien vers une autre page de l'application, ouvert dans le même onglet. */
 const internalLink = (target: EventTarget | null): HTMLAnchorElement | null => {
@@ -153,8 +222,13 @@ export const installLeaveGuard = (): void => {
   document.addEventListener(
     'click',
     (event) => {
-      if (current === null || !internalLink(event.target)) return;
-      if (!confirmLeave()) {
+      const warning = desk.current();
+      const link = warning === null ? null : internalLink(event.target);
+      if (warning === null || !link) return;
+      // Ouvert dans un autre onglet, le lien ne quitte pas la page ; rejoué, il y perdrait sa touche.
+      if ('ask' in warning && (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) return;
+      // Le lien rejoué passe ici de nouveau, l'avertissement levé : il suit son cours, par le routeur.
+      if (!desk.canLeave(() => link.click())) {
         event.preventDefault();
         event.stopPropagation();
       }
@@ -162,7 +236,8 @@ export const installLeaveGuard = (): void => {
     true
   );
   window.addEventListener('beforeunload', (event) => {
-    if (current !== null) event.preventDefault();
+    const warning = desk.current();
+    if (warning !== null && 'message' in warning) event.preventDefault();
   });
   if (!isNativeApp()) window.addEventListener('popstate', historyGuard.popstate);
 };
@@ -176,7 +251,7 @@ export const installLeaveGuard = (): void => {
 const releaseHistory = (): void => {
   if (isNativeApp()) return;
   setTimeout(() => {
-    if (current === null) historyGuard.disarm();
+    if (desk.current() === null) historyGuard.disarm();
   }, 0);
 };
 
@@ -185,24 +260,32 @@ const releaseHistory = (): void => {
  * retirée avant `go`, qui peut alors remplacer la page dans l'historique sans la laisser dessous.
  */
 export const leaveWithoutAsking = (go: () => void): void => {
-  current = null;
+  desk.clear();
   if (isNativeApp()) go();
   else historyGuard.disarm(go);
 };
 
-/** Pose l'avertissement tant que `warning` n'est pas `null` et que la page est affichée. */
+/**
+ * Pose l'avertissement tant que `warning` n'est pas `null` et que la page est affichée. `message` et `ask` doivent
+ * rester stables d'un rendu à l'autre ; `discard` est lu au moment du départ, dans l'état du dernier rendu.
+ */
 export const useLeaveWarning = (warning: LeaveWarning | null): void => {
-  const message = warning?.message ?? null;
-  const discard = warning?.discard;
+  const discard = useRef(warning?.discard);
   useEffect(() => {
-    if (message === null || !discard) return;
-    const own: LeaveWarning = { message, discard };
-    current = own;
+    discard.current = warning?.discard;
+  });
+  const message = warning !== null && 'message' in warning ? warning.message : null;
+  const ask = warning !== null && 'ask' in warning ? warning.ask : null;
+  useEffect(() => {
+    if (message === null && ask === null) return;
+    const lose = () => discard.current?.();
+    const own: LeaveWarning = ask !== null ? { ask, discard: lose } : { message: message ?? '', discard: lose };
+    desk.set(own);
     if (!isNativeApp()) historyGuard.arm();
     return () => {
-      // `current` peut déjà être vidé (départ accepté) : la garde, elle, se retire quand même.
-      if (current === own) current = null;
+      // L'avertissement peut déjà être levé (départ accepté) : la garde, elle, se retire quand même.
+      desk.clear(own);
       releaseHistory();
     };
-  }, [message, discard]);
+  }, [message, ask]);
 };

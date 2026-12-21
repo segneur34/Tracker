@@ -40,7 +40,7 @@ const dragMap = async (fx, fy, dx, dy) => {
 /** Centres écran des repères, dans l'ordre de la carte (arrondis au pixel). */
 const markers = async () => JSON.parse(await evaluate(`JSON.stringify([...document.querySelectorAll('.plan-marker')].map((m) => { const r = m.getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]; }))`));
 const count = async () => (await markers()).length;
-const LOCK_BUTTON = `.plan-map-tools button[aria-label$="l'itinéraire"]`;
+const LOCK_BUTTON = '.plan-map-tools button:is([aria-label^="Verrouiller"], [aria-label^="Modifier"])';
 const lockLabel = () => evaluate(`document.querySelector(${JSON.stringify(LOCK_BUTTON)})?.getAttribute('aria-label') ?? 'absent'`);
 const toggleLock = () => evaluate(`(() => { const b = document.querySelector(${JSON.stringify(LOCK_BUTTON)}); if (!b) return 'absent'; b.click(); return 'ok'; })()`);
 const overlay = () => evaluate(`document.querySelector('.plan-overlay') !== null`);

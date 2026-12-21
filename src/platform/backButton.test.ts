@@ -78,6 +78,28 @@ describe('dispatchBack', () => {
     expect(dispatchBack()).toBe('none');
   });
 
+  it('retour retenu puis repris : la même page au-dessus, ou la fermeture s\'il n\'y en a pas', () => {
+    let resume: () => void = () => undefined;
+    const hold = (go: () => void) => {
+      resume = go;
+      return false;
+    };
+    const quit = vi.fn();
+    const navigate = vi.fn(() => true);
+    const removeNavigator = setBackNavigator(navigate);
+    expect(dispatchBack(hold, quit)).toBe('held');
+    expect(navigate).not.toHaveBeenCalled();
+    resume();
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(quit).not.toHaveBeenCalled();
+    removeNavigator();
+    expect(dispatchBack(hold, quit)).toBe('held');
+    resume();
+    expect(quit).toHaveBeenCalledTimes(1);
+    expect(dispatchBack(() => true, quit)).toBe('none');
+    expect(quit).toHaveBeenCalledTimes(2);
+  });
+
   it('Échap ne ferme que la vue du dessus, et rien sans vue', () => {
     const below = vi.fn();
     const above = vi.fn();

@@ -1,12 +1,13 @@
-import { describe, expect, it } from 'vitest';
-import { createHistoryGuard } from './leaveGuard';
+import { describe, expect, it, vi } from 'vitest';
+import { dispatchBack, pushBackLayer, setBackNavigator } from '../platform/backButton';
+import { createHistoryGuard, createLeaveDesk, type LeaveChoice } from './leaveGuard';
 
 /**
  * Historique de navigateur minimal : une pile d'entrées, `back()` qui
  * recule puis prévient (`popstate`) à la demande, comme le navigateur le fait
  * un peu plus tard.
  */
-const makeBrowser = (answers: boolean[]) => {
+const makeBrowser = (answers: boolean[], canLeave?: (go: () => void) => boolean) => {
   const entries: Array<{ href: string; guard: boolean }> = [{ href: '/a', guard: false }, { href: '/s', guard: false }];
   let at = 1;
   let queued = 0;
@@ -24,9 +25,9 @@ const makeBrowser = (answers: boolean[]) => {
       onGuard: () => entries[at].guard,
       href: () => entries[at].href,
     },
-    () => {
+    (go) => {
       asked.push(at);
-      return answers.shift() ?? false;
+      return canLeave ? canLeave(go) : answers.shift() ?? false;
     }
   );
   /** Le navigateur exécute les retours demandés, chacun suivi de son `popstate`. */
@@ -152,5 +153,141 @@ describe('createHistoryGuard', () => {
     b.userBack();
     expect(b.here().href).toBe('/a');
     expect(b.asked).toHaveLength(0);
+  });
+});
+
+describe('createLeaveDesk, question du navigateur', () => {
+  it('sans avertissement, on part tout de suite sans question', () => {
+    const confirm = vi.fn(() => false);
+    const go = vi.fn();
+    createLeaveDesk(confirm).leave(go);
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('refusée, on reste et rien n\'est abandonné ; acceptée, le brouillon l\'est, puis on part', () => {
+    const answers = [false, true];
+    const desk = createLeaveDesk(() => answers.shift() ?? false);
+    const steps: string[] = [];
+    desk.set({ message: 'Quitter ?', discard: () => steps.push('abandonné') });
+    desk.leave(() => steps.push('parti'));
+    expect(steps).toEqual([]);
+    expect(desk.current()).not.toBeNull();
+    desk.leave(() => steps.push('parti'));
+    expect(steps).toEqual(['abandonné', 'parti']);
+    expect(desk.current()).toBeNull();
+  });
+});
+
+/**
+ * Une page à fenêtre et les trois sortes de départ. `depart` le demande ; `choice` est la fenêtre ouverte (`null` :
+ * fermée) ; `page` dit où l'on est ; `lost`, combien de fois l'itinéraire en cours a été supprimé.
+ */
+const makeWindowPage = (kind: 'lien' | 'retour d\'Android' | 'retour du navigateur') => {
+  const confirm = vi.fn(() => true);
+  const desk = createLeaveDesk(confirm);
+  const state = { choice: null as LeaveChoice | null, lost: 0 };
+  desk.set({ ask: (choice) => { state.choice = choice; }, discard: () => { state.lost += 1; } });
+  const browser = makeBrowser([], desk.canLeave);
+  browser.guard.arm();
+  let navigated: string | null = null;
+  const depart = (): void => {
+    if (kind === 'lien') desk.leave(() => browser.navigate('/a'));
+    else if (kind === 'retour du navigateur') browser.userBack();
+    else {
+      const remove = setBackNavigator(() => {
+        navigated = '/a';
+        return true;
+      });
+      expect(dispatchBack(desk.canLeave)).toBe('held');
+      // Le choix vient plus tard : la page du dessus est lue à ce moment-là.
+      cleanup.push(remove);
+    }
+  };
+  const cleanup: Array<() => void> = [];
+  return {
+    desk, confirm, state, browser, depart,
+    page: () => {
+      browser.flush();
+      return kind === 'retour d\'Android' ? navigated ?? '/s' : browser.here().href;
+    },
+    done: () => cleanup.forEach((fn) => fn()),
+  };
+};
+
+describe.each(['lien', 'retour d\'Android', 'retour du navigateur'] as const)('fenêtre à trois issues, %s', (kind) => {
+  it('le départ est retenu tant que la fenêtre n\'a pas répondu ; fermée, on reste et le suivant redemande', () => {
+    const p = makeWindowPage(kind);
+    p.depart();
+    expect(p.state.choice).not.toBeNull();
+    expect(p.page()).toBe('/s');
+    p.state.choice = null;
+    expect(p.desk.current()).not.toBeNull();
+    p.depart();
+    expect(p.state.choice).not.toBeNull();
+    expect(p.page()).toBe('/s');
+    expect(p.state.lost).toBe(0);
+    expect(p.confirm).not.toHaveBeenCalled();
+    p.done();
+  });
+
+  it('« Garder pour plus tard » : on part, rien n\'est supprimé', () => {
+    const p = makeWindowPage(kind);
+    p.depart();
+    p.state.choice?.keep();
+    expect(p.page()).toBe('/a');
+    expect(p.state.lost).toBe(0);
+    expect(p.desk.current()).toBeNull();
+    p.done();
+  });
+
+  it('« Supprimer » : supprimé une fois, avant le départ', () => {
+    const p = makeWindowPage(kind);
+    p.depart();
+    p.state.choice?.discard();
+    expect(p.state.lost).toBe(1);
+    expect(p.page()).toBe('/a');
+    p.done();
+  });
+});
+
+describe('fenêtre à trois issues, historique et touche retour', () => {
+  it('retour du navigateur retenu : la garde est remise, puis le départ choisi recule d\'une page, pas de deux', () => {
+    const p = makeWindowPage('retour du navigateur');
+    p.depart();
+    expect(p.browser.here()).toEqual({ href: '/s', guard: true, at: 2, length: 3 });
+    p.state.choice?.keep();
+    p.browser.flush();
+    expect(p.browser.here()).toEqual({ href: '/a', guard: false, at: 0, length: 3 });
+    // La page démontée lève son avertissement après coup : l'historique ne bouge plus.
+    p.browser.guard.disarm();
+    p.browser.flush();
+    expect(p.browser.here().at).toBe(0);
+  });
+
+  it('retour d\'Android fenêtre ouverte : elle se ferme, on reste, sans nouvelle question', () => {
+    const p = makeWindowPage('retour d\'Android');
+    p.depart();
+    const first = p.state.choice;
+    const close = vi.fn(() => { p.state.choice = null; });
+    pushBackLayer(close);
+    expect(dispatchBack(p.desk.canLeave)).toBe('layer');
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(first).not.toBeNull();
+    expect(p.state.choice).toBeNull();
+    expect(p.page()).toBe('/s');
+    p.done();
+  });
+
+  it('avertissement levé par sa page : un autre, posé depuis, reste en place', () => {
+    const desk = createLeaveDesk(() => true);
+    const first = { message: 'un', discard: () => undefined };
+    const second = { message: 'deux', discard: () => undefined };
+    desk.set(first);
+    desk.set(second);
+    desk.clear(first);
+    expect(desk.current()).toBe(second);
+    desk.clear();
+    expect(desk.current()).toBeNull();
   });
 });

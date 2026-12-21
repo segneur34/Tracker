@@ -20,6 +20,7 @@ import BaseTileLayer from '../components/BaseTileLayer';
 import GradeLegendRow from '../components/GradeLegendRow';
 import { HelpText } from '../components/Help';
 import { useHelp } from '../components/helpContext';
+import LeaveRouteDialog from '../components/LeaveRouteDialog';
 import PanelTitle from '../components/PanelTitle';
 import ResizablePanel from '../components/ResizablePanel';
 import RouteList from '../components/RouteList';
@@ -45,7 +46,7 @@ import SurfaceLayer from '../components/SurfaceLayer';
 import WayTypeTabs from '../components/WayTypeTabs';
 import { HoveredTrackMarker } from '../components/HoverMarker';
 import { useResetChartHover } from '../hooks/useChartHover';
-import { IconChevronDown, IconChevronRight, IconFile, IconPencil, IconPencilOff, IconUndo } from '../components/icons';
+import { IconChevronDown, IconChevronRight, IconFile, IconPencil, IconPencilOff, IconTrash, IconUndo } from '../components/icons';
 import { CARD_STYLE } from '../components/styles';
 import Button from '../components/ui/Button';
 import PageHeader from '../components/ui/PageHeader';
@@ -58,7 +59,7 @@ import {
   DISTANCE_UNIT_SYMBOL, formatDistance, formatDuration, formatLandSpeed, formatSpeedValue, isInverseUnit, speedUnitLabel, toDisplayDistance, formatMeters,
   commaDecimal,
 } from '../core/units';
-import { useLeaveWarning } from '../hooks/leaveGuard';
+import { useLeaveWarning, type LeaveChoice } from '../hooks/leaveGuard';
 import { useGoOnRoute } from '../hooks/useGoOnRoute';
 import { useMapBase } from '../hooks/useMapBase';
 import { useOpenSections } from '../hooks/useOpenSections';
@@ -91,6 +92,7 @@ import {
 } from '../planning/route';
 import { wayTypesOf, waysMode } from '../planning/wayTypes';
 import { buildRouteGpx, markLabel, waypointLabel } from '../planning/routeGpx';
+import type { RouteDraft } from '../planning/routeDraft';
 import { recordToRoute, routeMarkGuide } from '../planning/routeRecord';
 import { END_COLOR, ROUTE_COLOR, START_COLOR } from '../planning/routeColors';
 import { routeSurfacePaths, routeSurfaces, type SurfaceCategory } from '../planning/surface';
@@ -134,7 +136,9 @@ import { jsonStore } from '../platform/storage';
  * rangé qu'on ouvre part verrouillé ; cet état n'est ni rangé ni une modification.
  *
  * L'itinéraire non enregistré est gardé sur l'appareil (`hooks/routeDraftStore.ts`) jusqu'à « Enregistrer », « Tout
- * effacer » ou un autre itinéraire ouvert : la page le reprend tel quel, « Précédent » excepté. S'il modifie un
+ * effacer » (la corbeille de la carte), « Supprimer » en quittant ou un autre itinéraire ouvert : la page le reprend tel
+ * quel, « Précédent » excepté. Quitter la page demande s'il faut le garder ou le supprimer (`LeaveRouteDialog`) ; la
+ * recharger ou fermer l'application le garde sans rien demander. S'il modifie un
  * itinéraire rangé, il s'y rattache une fois la liste lue ; changé ou supprimé entre-temps, celui-ci n'est pas écrasé :
  * le brouillon devient un itinéraire neuf.
  */
@@ -281,8 +285,19 @@ function MapEvents({ onTap, onTakeOver }: { onTap: (w: Waypoint) => void; onTake
 
 const sameGuide = (a: MarkGuideSettings | null, b: MarkGuideSettings | null): boolean => JSON.stringify(a) === JSON.stringify(b);
 
-/** Aucune action à mener en quittant : l'itinéraire non enregistré est simplement abandonné. */
+/** Aucune action à mener en quittant une carte vide : ce qui reste (nom, bips) est simplement abandonné. */
 const noop = () => {};
+
+/** Itinéraire rangé quitté par « Tout effacer », tel que « Précédent » le rend. */
+interface ErasedRoute {
+  route: PlannedRoute;
+  /** Sa fiche, à retrouver dans la liste. */
+  saved: NonNullable<RouteDraft['saved']>;
+  savedRoute: PlannedRoute;
+  name: string;
+  courseGuide: MarkGuideSettings | null;
+  locked: boolean;
+}
 
 /**
  * Onglets sous la carte. `profil` : l'onglet « général » (ex-« Dénivelé »),
@@ -482,6 +497,8 @@ function PlanningPage() {
     // Changé ou supprimé depuis (synchronisation, autre onglet) : pas de rattachement, « Enregistrer » en fera un nouveau.
     setCurrent(library.routes.find((r) => r.base === awaited.base && r.record.updatedAt === awaited.updatedAt) ?? null);
   }
+  /** Itinéraire rangé quitté par « Tout effacer », tant que « Précédent » peut le rendre ; `null` sinon. */
+  const [erased, setErased] = useState<ErasedRoute | null>(null);
   const [name, setName] = useState(draft?.name ?? '');
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -604,17 +621,23 @@ function PlanningPage() {
     ? route !== savedRoute || name.trim() !== current.record.name || (activity?.id ?? null) !== current.record.activityId
       || !sameGuide(courseGuide, routeMarkGuide(current.record))
     : route.waypoints.length > 0 || courseGuide !== null;
-  useLeaveWarning(dirty ? { message: 'L\'itinéraire en cours n\'est pas enregistré. Quitter quand même ?', discard: noop } : null);
-  // Gardé sur l'appareil tant qu'il a des points et n'est pas enregistré ; oublié sinon.
+  /** Itinéraire en cours gardé sur l'appareil : pas enregistré, et au moins un point. */
+  const keptAside = dirty && route.waypoints.length > 0;
+  /** Départ retenu par la fenêtre « Itinéraire pas enregistré » ; `null` : fenêtre fermée. */
+  const [leaving, setLeaving] = useState<LeaveChoice | null>(null);
+  // Sans point, rien ne serait gardé (nom, bips, itinéraire rangé vidé) : partir ou rester, sans « Garder pour plus tard ».
+  useLeaveWarning(!dirty ? null
+    : keptAside ? { ask: setLeaving, discard: () => forgetRoute() }
+      : { message: 'L\'itinéraire en cours n\'est pas enregistré. Quitter quand même ?', discard: noop });
   useEffect(() => {
-    routeDraftStore.set(dirty && route.waypoints.length > 0
+    routeDraftStore.set(keptAside
       ? {
         route, mode, loop: planner.loop, name, activityId: activity?.id ?? null, markGuide: courseGuide, locked,
         saved: current ? { base: current.base, updatedAt: current.record.updatedAt } : awaited,
         importedElevation: planner.importedElevation,
       }
       : null);
-  }, [dirty, route, mode, planner.loop, name, activity, courseGuide, locked, current, awaited, planner.importedElevation]);
+  }, [keptAside, route, mode, planner.loop, name, activity, courseGuide, locked, current, awaited, planner.importedElevation]);
   // Trace chargée dont l'altitude était encore demandée à la fermeture : la demande est refaite.
   useEffect(() => {
     if (draft?.importedElevation === 'searching') planner.loadImported(draft.route, terrainStepOf(activity));
@@ -942,19 +965,65 @@ function PlanningPage() {
     locatePlace(saved);
   };
 
-  const startNew = () => {
-    if (!confirmDiscard()) return;
-    planner.replace(EMPTY_ROUTE);
-    setLocked(false);
+  /** Itinéraire rangé quitté : ce qui suit sur la carte est un itinéraire neuf, sans nom ni bips propres. */
+  const detachSaved = () => {
     setCurrent(null);
     setAwaited(null);
     setSavedRoute(EMPTY_ROUTE);
     setName('');
     setCourseGuide(null);
-    setSelected(null);
-    setMessage(null);
     resetZooms();
   };
+
+  /** Page rendue à un itinéraire neuf et vide, sans « Précédent » possible. */
+  const blankPage = () => {
+    planner.replace(EMPTY_ROUTE);
+    detachSaved();
+    setLocked(false);
+    setSelected(null);
+    setMessage(null);
+  };
+
+  const startNew = () => {
+    if (confirmDiscard()) blankPage();
+  };
+
+  /**
+   * « Supprimer » en quittant : l'itinéraire en cours est oublié pour de bon. La page est vidée avant le départ, sinon
+   * un tronçon calculé entre-temps le garderait de nouveau ; l'itinéraire rangé qu'il modifiait n'est pas touché.
+   */
+  const forgetRoute = () => {
+    blankPage();
+    routeDraftStore.set(null);
+  };
+
+  /**
+   * Corbeille de la carte et « Tout effacer » : carte vidée sans question, « Précédent » rend le tracé. Un itinéraire
+   * rangé est quitté, jamais modifié : la carte repart sur un neuf, et « Précédent » le rend rattaché au sien.
+   */
+  const eraseRoute = () => {
+    const saved = current ? { base: current.base, updatedAt: current.record.updatedAt } : awaited;
+    if (saved) {
+      setErased({ route, saved, savedRoute, name, courseGuide, locked });
+      detachSaved();
+      setMessage(null);
+    }
+    planner.clear();
+    setLocked(false);
+    setSelected(null);
+    setOpenMark(null);
+  };
+  /** Rien à effacer, ou un enregistrement en cours : il rattacherait la carte vidée à l'itinéraire qu'il range. */
+  const cannotErase = route.waypoints.length === 0 || saving;
+  // « Précédent » a rendu l'itinéraire rangé effacé : son rattachement se refait comme à la reprise de la page (`awaited`).
+  if (erased !== null && route === erased.route) {
+    setErased(null);
+    setAwaited(erased.saved);
+    setSavedRoute(erased.savedRoute);
+    setName(erased.name);
+    setCourseGuide(erased.courseGuide);
+    setLocked(erased.locked);
+  }
 
   /**
    * Charge un GPX téléchargé ailleurs : sa trace devient un nouvel itinéraire,
@@ -1003,14 +1072,7 @@ function PlanningPage() {
     try {
       await library.remove(saved);
       if (current?.base === saved.base) {
-        planner.replace(EMPTY_ROUTE);
-        setLocked(false);
-        setCurrent(null);
-        setSavedRoute(EMPTY_ROUTE);
-        setName('');
-        setCourseGuide(null);
-        setSelected(null);
-        resetZooms();
+        blankPage();
         setMessage(toTrash ? 'Itinéraire mis à la corbeille.' : 'Itinéraire supprimé.');
       }
     } catch (err) {
@@ -1249,9 +1311,15 @@ function PlanningPage() {
               {planLayers(true)}
             </MapContainer>
             <div className="plan-map-tools theme-light">
-              <Button size="s" onClick={() => void locate()} disabled={locating}>
-                {locating ? 'Recherche…' : 'Ma position'}
-              </Button>
+              <div className="plan-map-tools__row">
+                <Button size="s" variant="danger" onClick={eraseRoute} disabled={cannotErase}
+                  aria-label="Effacer l'itinéraire" title="Effacer l'itinéraire : « Précédent » le rend">
+                  <IconTrash size={16} />
+                </Button>
+                <Button size="s" onClick={() => void locate()} disabled={locating}>
+                  {locating ? 'Recherche…' : 'Ma position'}
+                </Button>
+              </div>
               <Button size="s" onClick={planner.undo} disabled={!planner.canUndo} aria-label="Précédent : défaire la dernière modification">
                 <IconUndo size={16} />
                 Précédent
@@ -1359,8 +1427,7 @@ function PlanningPage() {
                   {/* Sur le téléphone, pas de filtre : Android grise parfois les GPX. Le contenu est vérifié à la lecture. */}
                   <input type="file" accept={isNativeApp() ? undefined : '.gpx'} hidden onChange={(e) => void loadGpx(e)} />
                 </label>
-                <Button size="s" variant="ghost" onClick={() => { planner.clear(); setSelected(null); setOpenMark(null); setLocked(false); }}
-                  disabled={route.waypoints.length === 0}>Tout effacer</Button>
+                <Button size="s" variant="ghost" onClick={eraseRoute} disabled={cannotErase}>Tout effacer</Button>
               </div>
               {route.waypoints.length === 0 ? (
                 <p className="plan-note">Touchez la carte pour poser le départ, puis les balises.</p>
@@ -1549,7 +1616,7 @@ function PlanningPage() {
                 {/* Sur le téléphone, pas de filtre : Android grise parfois les GPX. Le contenu est vérifié à la lecture. */}
                 <input type="file" accept={isNativeApp() ? undefined : '.gpx'} hidden onChange={(e) => void loadGpx(e)} />
               </label>
-              <Button size="s" variant="ghost" onClick={() => { planner.clear(); setSelected(null); setLocked(false); }} disabled={route.waypoints.length === 0}>Tout effacer</Button>
+              <Button size="s" variant="ghost" onClick={eraseRoute} disabled={cannotErase}>Tout effacer</Button>
             </div>
           </PlanBlock>
           )}
@@ -1688,6 +1755,12 @@ function PlanningPage() {
           companion={companion} onClose={() => setMapExpanded(false)} />
       )}
       {sharingImage && <RouteImageShare saved={sharingImage} activities={activities} onClose={() => setSharingImage(null)} />}
+      {leaving && (
+        <LeaveRouteDialog changesSaved={current !== null || awaited !== null}
+          onKeep={() => { setLeaving(null); leaving.keep(); }}
+          onDiscard={() => { setLeaving(null); leaving.discard(); }}
+          onStay={() => setLeaving(null)} />
+      )}
     </div>
   );
 }

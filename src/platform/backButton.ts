@@ -43,16 +43,25 @@ export type BackOutcome = 'layer' | 'held' | 'page' | 'none';
 /**
  * Un retour : la vue du dessus se ferme d'abord, sans demander pour le
  * brouillon (on reste sur la page) ; sinon `canLeave` peut retenir sur la
- * page, puis on remonte à la page au-dessus.
+ * page, puis on remonte à la page au-dessus. Une page qui retient peut faire
+ * partir plus tard, par le `resume` que `canLeave` reçoit : même destination, et
+ * `onNone` s'il n'y a pas de page au-dessus, comme tout de suite.
  */
-export const dispatchBack = (canLeave: () => boolean = () => true): BackOutcome => {
+export const dispatchBack = (
+  canLeave: (resume: () => void) => boolean = () => true,
+  onNone: () => void = () => undefined,
+): BackOutcome => {
   const layer = backLayers.pop();
   if (layer) {
     layer();
     return 'layer';
   }
-  if (!canLeave()) return 'held';
-  return backNavigator?.() ? 'page' : 'none';
+  const goUp = (): BackOutcome => {
+    if (backNavigator?.()) return 'page';
+    onNone();
+    return 'none';
+  };
+  return canLeave(goUp) ? goUp() : 'held';
 };
 
 /**
@@ -105,7 +114,7 @@ export const exitAfter = async (
  */
 export const installBackButton = async (
   keepAlive: () => boolean,
-  canLeave: () => boolean = () => true,
+  canLeave: (resume: () => void) => boolean = () => true,
   beforeExit?: () => Promise<void>,
 ): Promise<void> => {
   if (!isNativeApp()) {
@@ -113,9 +122,11 @@ export const installBackButton = async (
     return;
   }
   const { App } = await import('@capacitor/app');
-  await App.addListener('backButton', () => {
-    if (dispatchBack(canLeave) !== 'none') return;
+  const quit = () => {
     if (keepAlive()) void App.minimizeApp();
     else void exitAfter(beforeExit, () => App.exitApp());
+  };
+  await App.addListener('backButton', () => {
+    dispatchBack(canLeave, quit);
   });
 };

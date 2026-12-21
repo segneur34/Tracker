@@ -5,7 +5,7 @@ import type { Activity } from '../core/activities';
 import { sportFamily, type SportFamily } from '../core/sportProfiles';
 import type { LibrarySession } from '../library/record';
 import { FROM_RECENT, analysisPath, isFromRecent, sessionFamily, spotFilterOf, type AnalysisFrom } from '../core/parentPage';
-import { confirmLeave } from './leaveGuard';
+import { askToLeave } from './leaveGuard';
 import { librarySession, loadFullSession, loadSessionGpx, updateSessionRecord, useLibrarySelector, useLibrarySession } from './useSessionLibrary';
 import { readStoredActivities } from './useSportSettings';
 
@@ -71,7 +71,7 @@ export const useRequestedTab = (): OpenSessionTab | null => {
  * l'activité du module suit (`setActivity`) et la fiche de la session est
  * réécrite, comme avant. Vers l'autre famille, la session change de module :
  * on quitte la page (le brouillon est abandonné, après confirmation,
- * `confirmLeave`), la fiche prend le nouveau support, et le module de l'autre
+ * `askToLeave`), la fiche prend le nouveau support, et le module de l'autre
  * famille l'ouvre, résumé recalculé en arrière-plan. Sans fiche (`file` nul,
  * GPX lu hors de la mémoire), rien ne change de famille.
  *
@@ -97,9 +97,11 @@ export const useChangeSessionActivity = (family: SportFamily, setActivity: (id: 
         if (file) updateSessionRecord(file, patch);
         return;
       }
-      if (!file || !confirmLeave()) return;
-      updateSessionRecord(file, patch);
-      navigate(analysisPath(nextFamily, file, origin), { replace: true });
+      if (!file) return;
+      askToLeave(() => {
+        updateSessionRecord(file, patch);
+        navigate(analysisPath(nextFamily, file, origin), { replace: true });
+      });
     },
     [family, setActivity, navigate, origin]
   );

@@ -1,6 +1,6 @@
 // Banc de test : aucun geste ne perd du travail sans demander, et la carte d'une analyse n'est jamais vide.
 // Usage : node rien-perdu.mjs <port> [<dossier des captures>]
-// Sur un profil neuf, sans réseau, environ 1 min. `window.confirm` est remplacé dans la page : chaque question est
+// Sur un profil neuf, sans réseau, environ 2 min. `window.confirm` est remplacé dans la page : chaque question est
 // notée, et la réponse choisie par le script. Le script vérifie :
 //  1. carte d'une analyse agrandie dans une fenêtre étroite (683 px), puis fenêtre élargie (1366 px) : la vue agrandie se
 //     ferme, la carte de la page porte la trace, et le retour d'Android quitte la page au lieu de fermer une vue invisible ;
@@ -12,9 +12,13 @@
 //     navigateur ne ramène pas à l'éditeur ;
 //  5. Échap ferme le choix de la photo du Profil ;
 //  6. Planifier : un bloc refermé puis rouvert ne rallume pas ses couleurs (revêtement, pente) ;
-//  7. Planifier : l'itinéraire en cours retrouvé après un rechargement et après un départ accepté (points, nom, verrou) ;
-//     ouvrir un itinéraire rangé demande avant de le remplacer ; « Tout effacer » et « Enregistrer » l'oublient ; un
-//     itinéraire rangé puis modifié revient attaché au sien ; un brouillon illisible est ignoré.
+//  7. Planifier : l'itinéraire en cours retrouvé après un rechargement (points, nom, verrou) ; en quittant (retour
+//     d'Android, lien, retour du navigateur), la fenêtre « Itinéraire pas enregistré » : fermée on reste, « Garder pour
+//     plus tard » le garde, « Supprimer » l'oublie ; ouvrir un itinéraire rangé demande avant de le remplacer ;
+//     « Enregistrer » l'oublie ; un itinéraire rangé puis modifié revient attaché au sien ; un brouillon illisible est
+//     ignoré ;
+//  8. la corbeille de la carte et « Tout effacer » : carte vide sans question, l'itinéraire rangé quitté sans être
+//     modifié, « Précédent » rend le tout ; les boutons de la carte tiennent à 360 px de large, téléphone tourné compris.
 // Verdicts par `check` ; fin par « Tout passe. » ou le nombre d'échecs, code 0 ou 1.
 import { connect } from './lib/cdp.mjs';
 import { ONGLETS } from './lib/onglets.mjs';
@@ -197,7 +201,20 @@ const nameField = `document.querySelector('.plan-form input')`;
 const draftText = () => evaluate(`localStorage.getItem('tracker.itineraireEnCours') ?? 'null'`);
 const draftKept = async () => (await draftText()) !== 'null';
 const planReady = () => waitFor(`document.querySelector('.plan-map-tools') !== null`, { timeout: 5000, label: 'Planifier' });
-const lock = () => evaluate(`document.querySelector('.plan-map-tools button[aria-label$="l\\'itinéraire"]')?.getAttribute('aria-label') ?? 'absent'`);
+const lock = () => evaluate(`document.querySelector('.plan-map-tools button:is([aria-label^="Verrouiller"], [aria-label^="Modifier"])')?.getAttribute('aria-label') ?? 'absent'`);
+/** Fenêtre « Itinéraire pas enregistré » : son texte et ses boutons ; `null` si elle est fermée. */
+const LEAVE = '.ui-dialog[aria-label="Itinéraire pas enregistré"]';
+const leaveWindow = () => evaluate(`(() => { const d = document.querySelector(${JSON.stringify(LEAVE)}); return d ? { texte: d.querySelector('p')?.textContent ?? '', boutons: [...d.querySelectorAll('.ui-dialog__actions button')].map((b) => b.textContent.trim()).join('/') } : null; })()`);
+const leaveBy = async (label) => {
+  const done = await clickText(label, `${LEAVE} button`);
+  await settle({ max: 1500 });
+  return done;
+};
+const TRASH = `document.querySelector('.plan-map-tools button[aria-label="Effacer l\\'itinéraire"]')`;
+const undoOnMap = async () => {
+  await clickText('Précédent', '.plan-map-tools button');
+  await settle({ max: 1000 });
+};
 
 await go('/itineraires', 3000);
 await evaluate(`localStorage.setItem('tracker.planning', JSON.stringify({ activityId: 'running' }));
@@ -232,13 +249,66 @@ const restored = async () => ({ points: await markers(), nom: await evaluate(`${
 const seen = await restored();
 check('rechargement : l\'itinéraire est retrouvé', seen.points === 2 && seen.nom === 'Tour de la colline' && seen.verrou === "Verrouiller l'itinéraire" && /^3/.test(seen.distance), JSON.stringify(seen));
 await shoot('planifier-retrouve');
-await answer(true);
-console.log('départ accepté :', await back(), await questions());
-await settle({ max: 1500 });
-await evaluate(`(() => { history.pushState({}, '', '/itineraires'); dispatchEvent(new PopStateEvent('popstate')); return 'ok'; })()`);
-await planReady();
-await settle({ max: 1500 });
-check('départ accepté puis retour : l\'itinéraire est encore là', (await restored()).points === 2, JSON.stringify(await restored()));
+
+// Les trois sortes de départ, et les trois issues de la fenêtre pour chacune. Planifier est ouvert par un lien de
+// l'accueil : le retour du navigateur a une page où aller, et une marque posée sur la page dit si elle a été rechargée.
+await answer(false);
+const keptDraft = await draftText();
+const openFromHome = async () => {
+  await go('/accueil', 3000);
+  await evaluate(`window.__meme = true; 'ok'`);
+  await click(`document.querySelector('main a[href="/itineraires"]')`);
+  await planReady();
+  await settle({ max: 1500 });
+};
+const DEPARTURES = [
+  { quoi: 'retour d\'Android', part: back, vers: '/accueil' },
+  { quoi: 'lien de la barre', part: () => click(`document.querySelector('.shell-topbar a[href="/statistiques"]')`), vers: '/statistiques' },
+  { quoi: 'retour du navigateur', part: () => evaluate(`history.back(); 'ok'`), vers: '/accueil' },
+];
+for (const { quoi, part, vers } of DEPARTURES) {
+  const leave = async () => {
+    await part();
+    return waitFor(leaveWindow, { timeout: 2000, label: 'fenêtre de départ' });
+  };
+  await evaluate(`localStorage.setItem('tracker.itineraireEnCours', ${JSON.stringify(keptDraft)}); 'ok'`);
+  await openFromHome();
+  const asks = await leave();
+  check(`${quoi} : la fenêtre à deux boutons, on reste derrière`, asks?.boutons === 'Garder pour plus tard/Supprimer' && (await where()) === '/itineraires', JSON.stringify(asks));
+  if (quoi === 'retour d\'Android') {
+    await shoot('planifier-depart');
+    check('retour d\'Android, fenêtre ouverte : il la ferme', (await back()) === 'layer');
+  } else if (quoi === 'lien de la barre') await click(`${LEAVE} .ui-dialog__close`);
+  else await key('Escape');
+  await wait(300);
+  check(`${quoi} : fermée, on reste avec l'itinéraire`, (await leaveWindow()) === null && (await where()) === '/itineraires' && (await markers()) === 2 && (await draftKept()), await where());
+  await leave();
+  await leaveBy('Garder pour plus tard');
+  check(`${quoi} : « Garder pour plus tard » part sans recharger, itinéraire gardé`, (await where()) === vers && (await draftKept())
+    && (await evaluate('window.__meme')) === true, await where());
+  await openFromHome();
+  check(`${quoi} : gardé, il est retrouvé`, (await restored()).points === 2 && (await restored()).nom === 'Tour de la colline', JSON.stringify(await restored()));
+  await leave();
+  await leaveBy('Supprimer');
+  check(`${quoi} : « Supprimer » part sans recharger, itinéraire oublié`, (await where()) === vers && !(await draftKept())
+    && (await evaluate('window.__meme')) === true, `${await where()}, ${String(await draftText()).slice(0, 60)}`);
+  await wait(1000);
+  await openFromHome();
+  check(`${quoi} : supprimé, Planifier s'ouvre vide`, (await markers()) === 0 && !(await draftKept()));
+}
+check('aucune question du navigateur en quittant Planifier', (await questions()).length === 0);
+
+// Corbeille de la carte, sur un tracé neuf ; recharger la page ne demande rien.
+check('carte vide : la corbeille est grisée', (await evaluate(`${TRASH}?.disabled`)) === true);
+await evaluate(`localStorage.setItem('tracker.itineraireEnCours', ${JSON.stringify(keptDraft)}); 'ok'`);
+await openFromHome();
+check('fermer ou recharger la page ne demande rien', (await evaluate(`(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; })()`)) === false);
+await click(TRASH);
+await settle({ max: 1000 });
+check('corbeille : carte vide, sans question, plus rien en attente', (await markers()) === 0 && (await questions()).length === 0 && (await leaveWindow()) === null && !(await draftKept()));
+await undoOnMap();
+await wait(1300);
+check('corbeille puis « Précédent » : le tracé est rendu et de nouveau gardé', (await restored()).points === 2 && (await restored()).nom === 'Tour de la colline' && (await draftKept()), JSON.stringify(await restored()));
 
 console.log('enregistrer :', await clickText('Enregistrer', '.plan-form ~ .plan-actions button'));
 await waitFor(async () => !(await draftKept()), { timeout: 4000, label: 'brouillon oublié' });
@@ -272,9 +342,70 @@ await planReady();
 await waitFor(`[...document.querySelectorAll('.plan-panel button')].some((b) => b.textContent.trim() === 'Enregistrer les modifications')`, { timeout: 5000, label: 'itinéraire rattaché' });
 check('itinéraire rangé modifié : retrouvé, à enregistrer sous le sien', (await restored()).nom === 'Tour modifié'
   && (await evaluate(`[...document.querySelectorAll('.plan-panel button')].some((b) => b.textContent.trim() === 'Enregistrer les modifications' && !b.disabled)`)) === true, JSON.stringify(await restored()));
-console.log('tout effacer :', await clickText('Tout effacer'));
-await wait(400);
-check('« Tout effacer » : plus rien en attente', !(await draftKept()));
+// Parti par « Supprimer », le rangé reste tel qu'enregistré, et la fenêtre le dit.
+await back();
+const savedAsk = await waitFor(leaveWindow, { timeout: 2000, label: 'fenêtre de départ' });
+check('itinéraire rangé modifié : la fenêtre dit que l\'enregistré ne change pas', /enregistré reste tel qu'il était/.test(savedAsk?.texte ?? ''), savedAsk?.texte);
+await leaveBy('Supprimer');
+check('itinéraire rangé modifié : « Supprimer » oublie les modifications', !(await draftKept()) && (await where()) === '/accueil');
+const SAVED = '/itineraires?itineraire=Tour%20de%20la%20colline';
+const openSaved = async () => {
+  await go(SAVED, 3000);
+  await waitFor(async () => (await markers()) === 2, { timeout: 5000, label: 'itinéraire rangé ouvert' });
+  await settle({ max: 1000 });
+};
+await openSaved();
+check('l\'itinéraire rangé est tel qu\'il était enregistré', (await restored()).nom === 'Tour de la colline', JSON.stringify(await restored()));
+
+// Corbeille et « Tout effacer » sur un itinéraire rangé : la carte repart sur un neuf, le rangé reste, « Précédent » le rend.
+const title = () => evaluate(`[...document.querySelectorAll('.plan-block__head')].map((h) => h.textContent).find((t) => /nregistr/.test(t)) ?? ''`);
+for (const [quoi, erase] of [['corbeille', () => click(TRASH)], ['« Tout effacer »', () => clickText('Tout effacer')]]) {
+  await erase();
+  await settle({ max: 1000 });
+  const blank = await restored();
+  check(`${quoi} sur un itinéraire rangé : un neuf, vide et modifiable, rien en attente`, blank.points === 0 && blank.nom === '' && blank.verrou === "Verrouiller l'itinéraire"
+    && (await title()).startsWith("Enregistrer l'itinéraire") && !(await draftKept()) && (await questions()).length === 0, `${JSON.stringify(blank)}, ${await title()}`);
+  check(`${quoi} : l'itinéraire rangé est toujours dans la liste`, (await evaluate(`[...document.querySelectorAll('.plan-panel button, .plan-panel a')].some((x) => x.textContent.includes('Tour de la colline'))`)) === true);
+  await undoOnMap();
+  const back2 = await restored();
+  check(`${quoi} puis « Précédent » : l'itinéraire rangé est rendu, rattaché et sans modification`, back2.points === 2 && back2.nom === 'Tour de la colline'
+    && back2.verrou === "Modifier l'itinéraire" && (await title()).startsWith('Itinéraire enregistré') && !(await draftKept()), `${JSON.stringify(back2)}, ${await title()}`);
+}
+
+// Boutons de la carte sur un petit téléphone, droit puis tourné.
+/** Rectangles de la corbeille, de « Ma position », de la carte et de ses boutons de zoom ; débordement de la page ; couleur de la corbeille. */
+const toolsLayout = () => evaluate(`(() => {
+  const box = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; };
+  const trash = ${TRASH};
+  const mine = [...document.querySelectorAll('.plan-map-tools button')].find((b) => b.textContent.trim() === 'Ma position');
+  const red = document.createElement('i');
+  red.style.color = 'var(--recording)';
+  trash.parentElement.append(red);
+  const expected = getComputedStyle(red).color;
+  red.remove();
+  return { trash: box(trash), mine: box(mine), map: box(document.querySelector('.plan-map')), zoom: box(document.querySelector('.plan-map .leaflet-control-zoom')),
+    overflow: document.documentElement.scrollWidth > innerWidth, red: getComputedStyle(trash).backgroundColor === expected };
+})()`);
+await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+for (const [nom, size] of [
+  ['360 × 740', { width: 360, height: 740 }],
+  ['740 × 360', { width: 740, height: 360, screenOrientation: { type: 'landscapePrimary', angle: 90 } }],
+]) {
+  await send('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 2, mobile: true });
+  await openSaved();
+  await evaluate(`document.querySelector('.plan-map').scrollIntoView({ block: 'center' }); 'ok'`);
+  await wait(300);
+  const l = await toolsLayout();
+  const row = Math.abs((l.trash.t + l.trash.b) / 2 - (l.mine.t + l.mine.b) / 2) <= 1;
+  check(`${nom} : corbeille rouge à gauche de « Ma position », dans la carte, sans toucher au zoom ni déborder`,
+    row && l.red && l.trash.r <= l.mine.l && l.trash.l > l.zoom.r && l.mine.r <= l.map.r && l.trash.t >= l.map.t && !l.overflow, JSON.stringify(l));
+  await shoot(`planifier-corbeille-${size.width}`);
+  await back();
+  await settle({ max: 800 });
+}
+await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+await resize(1366, 900);
+
 await evaluate(`localStorage.setItem('tracker.itineraireEnCours', '{"version":1,"route":"ancien"}'); 'ok'`);
 await go('/itineraires', 3000);
 await planReady();

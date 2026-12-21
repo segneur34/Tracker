@@ -15,6 +15,8 @@ export { TEMPS };
 export const BLOCKED_URLS = ['*://data.geopf.fr/*', '*://overpass-api.de/*', '*://*.openstreetmap.org/*', '*://brouter.de/*', '*://server.arcgisonline.com/*'];
 
 const DIAG = process.env.BANC_DIAG !== '0';
+/** Poste chargé : `BANC_ATTENTE=k` multiplie le plafond des attentes (`waitFor`) ; un script qui passe n'en est pas ralenti. */
+const ATTENTE = Math.max(1, Number(process.env.BANC_ATTENTE) || 1);
 /** Ligne de diagnostic, sur stderr. */
 export const diag = (text) => { if (DIAG) process.stderr.write(`[banc] ${text}\n`); };
 
@@ -361,7 +363,8 @@ export const connect = async ({ port, base = BASE, width, height, shotDir, logEn
    * Évalue `expr` (expression de la page, ou fonction de Node, asynchrone ou non) jusqu'à une valeur vraie, tous
    * les `every` ms ; à l'échéance, rend la dernière valeur sans lever : le `check` du script dit l'échec.
    */
-  const waitFor = async (expr, { timeout = 5000, every = 100, label = '' } = {}) => {
+  const waitFor = async (expr, { timeout: plafond = 5000, every = 100, label = '' } = {}) => {
+    const timeout = plafond * ATTENTE;
     const t0 = Date.now();
     let value;
     for (;;) {

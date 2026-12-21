@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { FAMILY_LABEL, type Activity } from '../core/activities';
 import { libraryPath } from '../core/parentPage';
 import { sportFamily, type SportFamily } from '../core/sportProfiles';
-import { confirmLeave } from '../hooks/leaveGuard';
+import { askToLeave } from '../hooks/leaveGuard';
 import { useOpenSession } from '../hooks/useLibraryNavigation';
 import { dismissIncomingNotice, librarySession, updateSessionRecord, useLibraryFields, type LibraryState } from '../hooks/useSessionLibrary';
 import { useVisibility } from '../hooks/useSportSettings';
@@ -14,7 +14,7 @@ import Button from './ui/Button';
 /**
  * Résultat d'un fichier reçu d'une autre application (« Ouvrir avec Tracker », `hooks/sessionLibrary/incoming.ts`), dans le
  * cadre de toutes les pages : la carte de la mémoire n'est pas montée partout. Pas de navigation automatique, un brouillon
- * peut être ouvert : « Voir la session » y passe par `confirmLeave`, comme tout départ. Une session à classer demande son
+ * peut être ouvert : « Voir la session » y passe par `askToLeave`, comme tout départ. Une session à classer demande son
  * activité avant l'analyse, comme dans une bibliothèque. Un itinéraire reçu (lot 194) s'ouvre de même dans la planification.
  * Les sessions de la montre branchée au PC (lot 295) s'y disent aussi, avec un lien vers chaque bibliothèque concernée.
  */
@@ -22,11 +22,15 @@ import Button from './ui/Button';
 /** Module d'une session à classer en lecture seule, qui ne peut pas garder d'activité : aucun n'est plus juste qu'un autre. */
 const UNCLASSIFIED_FAMILY: SportFamily = 'course';
 
+/** Page de planification, où s'ouvre un itinéraire reçu. */
+const PLAN_PATH = '/itineraires';
+
 type IncomingNotice = LibraryState['incomingNotices'][number];
 
 function NoticeRow({ id, text, file, route, libraries = [], trouble }: IncomingNotice) {
   const openSession = useOpenSession();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { activities } = useVisibility();
   const [asking, setAsking] = useState(false);
 
@@ -37,29 +41,36 @@ function NoticeRow({ id, text, file, route, libraries = [], trouble }: IncomingN
       setAsking(true);
       return;
     }
-    if (!confirmLeave()) return;
-    dismissIncomingNotice(id);
-    openSession(file, UNCLASSIFIED_FAMILY);
+    askToLeave(() => {
+      dismissIncomingNotice(id);
+      openSession(file, UNCLASSIFIED_FAMILY);
+    });
   };
 
   const seeRoute = () => {
-    if (route === undefined || !confirmLeave()) return;
-    dismissIncomingNotice(id);
-    navigate(`/itineraires?itineraire=${encodeURIComponent(route)}`);
+    if (route === undefined) return;
+    const open = () => {
+      dismissIncomingNotice(id);
+      navigate(`${PLAN_PATH}?itineraire=${encodeURIComponent(route)}`);
+    };
+    // Déjà sur la planification, on n'en part pas : la page demande elle-même avant de remplacer l'itinéraire en cours.
+    if (pathname === PLAN_PATH) open();
+    else askToLeave(open);
   };
 
-  const seeLibrary = (family: SportFamily) => {
-    if (!confirmLeave()) return;
+  const seeLibrary = (family: SportFamily) => askToLeave(() => {
     dismissIncomingNotice(id);
     navigate(libraryPath(family));
-  };
+  });
 
   const classifyAndOpen = (chosen: Activity) => {
     setAsking(false);
-    if (file === null || !confirmLeave()) return;
-    updateSessionRecord(file, { sport: chosen.base, activityId: chosen.id });
-    dismissIncomingNotice(id);
-    openSession(file, sportFamily(chosen.base));
+    if (file === null) return;
+    askToLeave(() => {
+      updateSessionRecord(file, { sport: chosen.base, activityId: chosen.id });
+      dismissIncomingNotice(id);
+      openSession(file, sportFamily(chosen.base));
+    });
   };
 
   return (
