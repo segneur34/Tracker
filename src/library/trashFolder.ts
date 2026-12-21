@@ -1,3 +1,4 @@
+import { sameBytes } from '../core/basics';
 import { ROUTES_DIR, SESSIONS_DIR } from './folderLayout';
 import type { MemoryFolder } from '../platform/memoryFolder';
 import {
@@ -82,12 +83,6 @@ const readRepairedIndex = async (f: TrashFolder): Promise<TrashIndex> => {
 };
 
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
-
-const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => {
-  if (a.byteLength !== b.byteLength) return false;
-  for (let k = 0; k < a.byteLength; k++) if (a[k] !== b[k]) return false;
-  return true;
-};
 
 /**
  * Première des entrées `candidates` qui tient chacun de ces fichiers à l'identique, octet pour octet. La taille ne

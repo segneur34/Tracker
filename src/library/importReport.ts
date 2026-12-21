@@ -36,6 +36,34 @@ export interface ImportReport {
   recordNotRead: number;
 }
 
+/** Ce que l'import a fait d'un seul fichier (`singleFileOutcome`) ; à l'appelant de le dire et d'en tirer la suite. */
+export type SingleFileOutcome =
+  | { kind: 'added'; file: string }
+  | { kind: 'duplicate'; file: string | null }
+  /** Ni lu ni rangé, avec sa raison (sans le nom du fichier) ; `retryable` : un nouvel essai peut réussir. */
+  | { kind: 'failed'; reason: string | null; retryable: boolean }
+  /** `unsaved` : aucune mémoire où ranger ; `nothing` : le compte rendu n'en dit rien. */
+  | { kind: 'invalid' | 'notActivity' | 'ignored' | 'unsaved' | 'nothing' };
+
+/** Raison d'un rangement en échec, sans le nom du fichier en tête. */
+const reasonOf = (name: string, failed: string): string => (failed.startsWith(`${name} : `) ? failed.slice(name.length + 3) : failed);
+
+/**
+ * Le sort du seul fichier `name` d'après le compte rendu de son import (fichier reçu d'une autre application, session de
+ * la montre) : une seule rubrique est alors remplie. Un champ ajouté à `ImportReport` se lit ici, pour tous les deux.
+ */
+export const singleFileOutcome = (report: ImportReport, name: string): SingleFileOutcome => {
+  if (report.added.length > 0) return { kind: 'added', file: report.added[0] };
+  if (report.duplicates > 0) return { kind: 'duplicate', file: report.existing[0] ?? null };
+  if (report.retryable.length > 0 || report.failed.length > 0) {
+    return { kind: 'failed', reason: report.failed.length > 0 ? reasonOf(name, report.failed[0]) : null, retryable: report.retryable.length > 0 };
+  }
+  if (report.invalid.length > 0) return { kind: 'invalid' };
+  if (report.notActivities.length > 0) return { kind: 'notActivity' };
+  if (report.ignored.length > 0) return { kind: 'ignored' };
+  return { kind: report.unsaved > 0 ? 'unsaved' : 'nothing' };
+};
+
 /** Phrase du compte rendu : sessions ajoutées, déjà présentes, complétées ou non, illisibles, non rangées. */
 export const describeImport = (report: ImportReport): string => {
   const nothingElse = report.added.length === 0 && report.duplicates === 0 && report.invalid.length === 0 && report.unsaved === 0 && report.failed.length === 0;

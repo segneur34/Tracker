@@ -95,3 +95,11 @@ Lecture seule : rien lancé. Le code sous `C:\Users\segne\tracker\{src,bureau,an
 
 - `arriving` (`memory.ts`) ne porte que des noms, sans dossier : après un changement de dossier pendant une écriture lente, une session de même nom du nouveau dossier peut manquer à la liste jusqu'à la relecture suivante (rien de perdu sur le disque) ; la ranger par dossier et nom.
 - Déjà là avant le lot : le `catch` de `addGpx` efface des noms que la mémoire croyait libres ; un fichier de même nom arrivé sans avoir été listé serait effacé. Vérifier sur le disque avant d'effacer, ou n'effacer que ce que l'ajout a écrit.
+
+## Restes notés à la livraison B (21/12), sans effet connu aujourd'hui
+
+- `removing` (`memory.ts`) reste rangé par nom seul, sans dossier, comme l'était `arriving`.
+- `addGpx` écrase encore à l'écriture un GPX de même nom arrivé sans avoir été listé (l'échec, lui, ne l'efface plus).
+- `resetPlaceSearch` (`placeQueue.ts`) n'a aucun appelant : à retirer au lot 315.
+- `syncRoutes.test.ts` garde son propre petit exécutant.
+- Deux étiquettes du plan pur ne se retrouvent pas sur l'exécutant, sans que le résultat change : une session de la corbeille de l'ordinateur refusée (« keep ») est sortie de la corbeille avant le plan, et une session annotée au téléphone après sa suppression revient d'elle-même.

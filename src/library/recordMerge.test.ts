@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addRecordEdits, conflictLabels, mergeChangedRecord, mergedPlace, sameStamp, withEditTimes } from './recordMerge';
+import { addRecordEdits, conflictLabels, mergeChangedRecord, mergedPlace, sameFileStat, sameStamp, withEditTimes } from './recordMerge';
 import { PLACE_VERSION, type SessionPlace } from './sessionPlace';
 import { SUMMARY_CALC_VERSION, type SessionRecord, type StoredSessionNotes } from './record';
 import { sessionRecord } from '../test/record.fixture';
@@ -234,5 +234,13 @@ describe('tampon d’une fiche (lot 113)', () => {
     expect(sameStamp(undefined, { size: 10, mtimeMs: 5 })).toBe(false);
     expect(sameStamp({ size: 10, mtimeMs: 5 }, null)).toBe(false);
     expect(sameStamp({ size: 10, mtimeMs: 0 }, { size: 10, mtimeMs: 0 })).toBe(false);
+  });
+
+  it('sans date d’un côté, l’exécutant tient pourtant le fichier de même taille pour celui qu’il a listé', () => {
+    expect(sameFileStat({ size: 10, mtimeMs: 5 }, { size: 10, mtimeMs: 5 })).toBe(true);
+    expect(sameFileStat({ size: 10, mtimeMs: 0 }, { size: 10, mtimeMs: 5 })).toBe(true);
+    expect(sameFileStat({ size: 10, mtimeMs: 0 }, { size: 10, mtimeMs: 0 })).toBe(true);
+    expect(sameFileStat({ size: 10, mtimeMs: 5 }, { size: 10, mtimeMs: 4 })).toBe(false);
+    expect(sameFileStat({ size: 10, mtimeMs: 0 }, { size: 11, mtimeMs: 0 })).toBe(false);
   });
 });

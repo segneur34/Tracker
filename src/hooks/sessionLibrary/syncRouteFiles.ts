@@ -1,5 +1,6 @@
-import { errorMessage } from '../../core/basics';
+import { errorMessage, sameBytes } from '../../core/basics';
 import { ROUTES_DIR, routePath } from '../../library/folderLayout';
+import { sameFileStat } from '../../library/recordMerge';
 import { routeDisplayName } from '../../library/routeName';
 import {
   SYNC_SIDES, hasRouteMemory, otherSyncSide, phoneDepositPaths, withRouteHeld, withRouteLine, withoutRouteLine, withoutRouteMemory,
@@ -15,7 +16,8 @@ import {
 } from '../../library/trash';
 import { copyFromTrash, dropTrashEntries, readTrashIndex, stashFilesInTrash, trashHoldsCopies, trashLeftoversIn } from '../../library/trashFolder';
 import { isWritableRouteRecord, parseRouteRecord } from '../../planning/routeRecord';
-import type { FileStat, MemoryFolder } from '../../platform/memoryFolder';
+import type { MemoryFolder } from '../../platform/memoryFolder';
+import { trackedFiles } from './syncFiles';
 
 /**
  * Exécutant de la synchronisation des itinéraires (`itineraires/`) entre l'ordinateur et le téléphone, appelé par celui
@@ -230,11 +232,6 @@ export interface RouteRunContext {
   onFiles: (files: number) => void;
 }
 
-/** Même fichier : même taille, et même date quand les deux en ont une. */
-const sameFileStat = (a: FileStat, b: FileStat): boolean => a.size === b.size && (a.mtimeMs === 0 || b.mtimeMs === 0 || a.mtimeMs === b.mtimeMs);
-
-const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.byteLength === b.byteLength && a.every((byte, k) => byte === b[k]);
-
 /**
  * Fait le plan des itinéraires (déjà réduit à ce qui est permis), itinéraire par itinéraire, et range le sort de
  * chacun dans `outcome`. `input` : ce qui a servi au plan, dont les tampons sont ceux qu'on attend des fichiers.
@@ -244,20 +241,12 @@ export const executeRoutePlan = async (
   plan: RouteSyncPlan, input: Omit<RouteSyncInput, 'heldOnPhone'>, ctx: RouteRunContext, outcome: SyncRoutesOutcome,
 ): Promise<void> => {
   const { folders } = ctx;
-  /** Tampon attendu de chaque fichier de `itineraires/` : celui du listage, puis celui de nos propres écritures. */
-  const expected: Record<SyncSideName, Map<string, FileStat>> = { computer: new Map(), phone: new Map() };
-  for (const side of SYNC_SIDES) {
-    const stamps = [...input[side].routes.flatMap((r) => [r.json, r.gpx]), ...input[side].orphans];
-    for (const stamp of stamps) if (stamp) expected[side].set(stamp.name, { size: stamp.size, mtimeMs: stamp.mtimeMs });
-  }
+  /** Les fichiers de `itineraires/`, chacun avec son tampon attendu. */
+  const { expected, follow, statOf, expect, bytesOf, write, stampOf } = trackedFiles({
+    folders, pathOf: routePath, stale: (name) => new StaleRouteError(name), onPhoneWrite: ctx.onPhoneChange,
+  });
+  for (const side of SYNC_SIDES) follow(side, [...input[side].routes.flatMap((r) => [r.json, r.gpx]), ...input[side].orphans]);
 
-  const statOf = (side: SyncSideName, name: string): Promise<FileStat | null> => folders[side].stat(routePath(name));
-  /** Renonce si le fichier n'est plus celui du plan. */
-  const expect = async (side: SyncSideName, file: SyncStamp | null): Promise<void> => {
-    if (!file) return;
-    const at = await statOf(side, file.name);
-    if (!at || !sameFileStat(at, file)) throw new StaleRouteError(file.name);
-  };
   /** Renonce si ce qui est sous ce nom n'est pas ce que le plan remplace (`null` : rien ne doit y être). */
   const expectReplaced = async (side: SyncSideName, name: string, replaced: SyncStamp | null): Promise<void> => {
     const at = await statOf(side, name);
@@ -274,18 +263,6 @@ export const executeRoutePlan = async (
     const text = await folders[side].readText(routePath(name));
     const record = text === null ? null : parseRouteRecord(text);
     if (!record || syncRouteId(record.createdAt, name.replace(/\.json$/i, '')) === id) throw new StaleRouteError(name);
-  };
-  const bytesOf = async (side: SyncSideName, name: string): Promise<Uint8Array> => {
-    const bytes = await folders[side].readBytes(routePath(name));
-    if (!bytes) throw new StaleRouteError(name);
-    return bytes;
-  };
-  const write = async (side: SyncSideName, name: string, bytes: Uint8Array): Promise<void> => {
-    if (side === 'phone') ctx.onPhoneChange();
-    await folders[side].writeBytes(routePath(name), bytes);
-    const at = await statOf(side, name);
-    if (at) expected[side].set(name, at);
-    else expected[side].delete(name);
   };
   /** Retire un fichier de l'ordinateur, s'il est encore celui du plan ; sa copie est déjà dans la corbeille. */
   const removeFromComputer = async (file: SyncStamp): Promise<void> => {
@@ -393,15 +370,6 @@ export const executeRoutePlan = async (
     }
   };
 
-  /** Tampon relu d'un fichier, pour la base : il doit être celui que la synchronisation a lu ou écrit. */
-  const stampFor = async (side: SyncSideName, name: string): Promise<SyncStamp | null> => {
-    const at = await statOf(side, name);
-    if (!at) return null;
-    const wanted = expected[side].get(name);
-    if (!wanted || !sameFileStat(at, wanted)) throw new StaleRouteError(name);
-    return { name, size: at.size, mtimeMs: at.mtimeMs };
-  };
-
   for (const item of plan.items) {
     try {
       for (const op of item.ops) {
@@ -411,7 +379,7 @@ export const executeRoutePlan = async (
       const step = item.base;
       if (step.kind === 'set') {
         const stamps = async (side: SyncSideName) => ({
-          json: await stampFor(side, `${step[side].base}.json`), gpx: await stampFor(side, `${step[side].base}.gpx`),
+          json: await stampOf(side, `${step[side].base}.json`), gpx: await stampOf(side, `${step[side].base}.gpx`),
         });
         const line = syncRouteLineOf(item.id, step, { computer: await stamps('computer'), phone: await stamps('phone') });
         if (line) await ctx.setBase(withRouteLine(ctx.base(), line));

@@ -252,6 +252,16 @@ export const conflictLabels = (conflicts: readonly string[]): string[] => [...ne
  * Mêmes taille et date, connues : le fichier n'a pas changé. Une date nulle (téléphone : fournisseur qui
  * ne la donne pas), un tampon ou une date absents ne prouvent rien : la fiche est relue. Reste un trou
  * accepté : même taille et même date, ou changement entre cette vérification et l'écriture.
+ *
+ * Elle décide de relire ou non : dans le doute, une lecture de plus. À ne pas confondre avec `sameFileStat`.
  */
 export const sameStamp = (a: FileStat | undefined, b: FileStat | null): boolean =>
   a !== undefined && b !== null && a.mtimeMs > 0 && b.mtimeMs > 0 && a.size === b.size && a.mtimeMs === b.mtimeMs;
+
+/**
+ * Même fichier qu'au moment du plan : même taille, et même date quand les deux en ont une. Elle décide si l'exécutant de
+ * la synchronisation peut continuer : une date nulle y est tolérée, à l'inverse de `sameStamp`. Stricte, elle ferait
+ * laisser toutes les sessions d'un téléphone qui ne donne pas de dates, à chaque fois : il ne se synchroniserait jamais.
+ */
+export const sameFileStat = (a: FileStat, b: FileStat): boolean =>
+  a.size === b.size && (a.mtimeMs === 0 || b.mtimeMs === 0 || a.mtimeMs === b.mtimeMs);

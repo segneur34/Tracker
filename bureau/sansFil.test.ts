@@ -10,6 +10,7 @@ import { enHex } from './appairage'
 import { fabriquerCertificat } from './certificat'
 import { copieSecurite } from './copieSecurite'
 import { estTemporaire } from './disque'
+import { CAS_MISE_DE_COTE, jouerMiseDeCote } from './essais/miseDeCote'
 import { appairer, faux, lectures, nettoyer, preparer, quand, secrets, serveur, telephone, tmp } from './essais/sansFil'
 import { FauxTelephone, RefusPc, sonder } from './fauxTelephone'
 import type { Reponse } from './pont'
@@ -586,6 +587,11 @@ describe('écriture sans fil', () => {
     expect(await readFile(path.join(telephone, DEPOT_TELEPHONE, DEPOT, 'a.gpx'), 'utf8')).toBe('autre')
     // Un fichier qui n'est plus là : sans effet.
     await dossier.mettreDeCote({ chemin: 'sessions/parti.gpx', taille: 1, dateMs: 0 }, `${DEPOT_TELEPHONE}/${DEPOT}/parti.gpx`)
+  })
+
+  it.each(CAS_MISE_DE_COTE)('mise de côté, comme par le câble : $nom', async (cas) => {
+    const { dossier } = await relieEtListe()
+    await jouerMiseDeCote(cas, dossier, telephone, path.join(tmp, 'envoi'), true)
   })
 
   it('liste tout le dossier, provisoires et corbeille compris, et relit un fichier brut du dernier listage complet', async () => {

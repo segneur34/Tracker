@@ -30,16 +30,16 @@ Copie relue : `C:\Users\segne\tracker-relecture-1512\` (commit `929d836`, versio
 |---|---|
 | 308 · outils contre les doublons, tests plus courts | fait (commit 20aebe4), à valider sur lecture ; durée des tests à relever au calme (35 à 37 s poste chargé, visé 20 s) |
 | 309 A · pertes de synchronisation, fichier de réglages | fait (commit d132372, version 1.1.11), essai 262 à la prochaine version |
-| 309 B · essais sur le vrai moteur, aides communes | à faire, plan `docs/backlog/309-plan.md` (livraison B et « À reprendre en livraison B ») |
+| 309 B · essais sur le vrai moteur, aides communes | fait (commit « Lot 309, livraison B »), rien de visible |
 | 310 · trace lue en entier, vitesse max | fait (commit « Lot 310 »), à valider sur lecture ; `SUMMARY_CALC_VERSION` 29 posé, les 319 et 320 y ajoutent leur motif sans augmenter |
 | 319 · vitesse perdue sur l'eau | prêt après le 310, même plan ; les décisions du 20/12, en bas du plan, priment |
 | 312 · écrans | prêt, réponses données ; pas de plan encore |
 | 320 · vagues du SUP foil | après le 319, même APK que lui ; pas de plan encore |
 | 311, 313 | prêts, pas de plan encore |
-| 314, 315 | après le 309 B (mêmes fichiers) |
+| 314, 315 | prêts, pas de plan encore |
 | 316 | paquet calme, après le 313 ; Q85 sans réponse |
 
-Duos proposés, fichiers à revérifier avant chaque lancement : 310 avec 309 B ; 319 avec 312 ; 320 avec 311 ; 313 avec 314 (le 313 après le 319, qui touche aussi `RecordingService.java`) ; puis 315, puis 316 seul.
+Duos proposés, fichiers à revérifier avant chaque lancement (Fable inutilisable depuis le 21/12 : le 319 passe sur Opus/high) : 319 avec 312 ; 320 avec 311 ; 313 avec 314 (le 313 après le 319, qui touche aussi `RecordingService.java`) ; puis 315, puis 316 seul.
 
 Prochaine APK et prochain installeur : une fois les 310, 319 et 320 faits, avec un seul `SUMMARY_CALC_VERSION` (28 → 29) pour les trois ; rien d'installé ni d'envoyé sur GitHub depuis la 1.1.10. La copie figée `C:\Users\segne\tracker-relecture-1512\` reste jusqu'à la fin du 311 (sonde `C-calculs.test.ts`, que citent les lots 310 et 311).
 

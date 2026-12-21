@@ -1,4 +1,4 @@
-import { errorMessage, newId, stringifyJson } from '../../core/basics';
+import { errorMessage, newId, sameBytes, stringifyJson } from '../../core/basics';
 import { JOURNALS_DIR, MARKER_FILE, RESTING_HR_FILE, SESSIONS_DIR, SETTINGS_DIR, sessionPath, settingsPath } from '../../library/folderLayout';
 import { isCompleteGpxText } from '../../library/pendingTemps';
 import type { SessionRecord } from '../../library/record';
@@ -24,7 +24,7 @@ import {
   addFilesToTrashEntry, copyFromTrash, dropTrashEntries, readTrashIndex, rewriteTrashText, stashFilesInTrash, trashHoldsCopies, trashLeftoversIn,
 } from '../../library/trashFolder';
 import { planRouteSync, restrictRouteSyncPlan, type RouteSyncInput, type RouteSyncItem, type RouteSyncPlan } from '../../library/syncRoutes';
-import type { FileStat, MemoryFolder } from '../../platform/memoryFolder';
+import type { MemoryFolder } from '../../platform/memoryFolder';
 import { isPhoneRecordingError } from '../../platform/phoneCable';
 import { sessionDraftStore } from '../sessionDraftStore';
 import { readStoredActivities } from '../useSportSettings';
@@ -34,6 +34,7 @@ import { canImportSessions } from './importer';
 import { rereadLibrary } from './lifecycle';
 import { lib } from './memory';
 import { libraryState, setState } from './store';
+import { trackedFiles } from './syncFiles';
 import {
   depositOnPhone, executeRoutePlan, keepRoutes, readRouteSyncInput, routeDeletionKeysOf, routeOpWritesPhone, routePlanFiles, routeRemovalsOf, trashedRouteIds,
   type RouteKeepAnswer, type SyncRemote, type SyncRouteDeletionKey,
@@ -307,11 +308,7 @@ const linkedFolder = (folder: SyncRemote): SyncRemote => {
 };
 
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
-const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.byteLength === b.byteLength && a.every((byte, k) => byte === b[k]);
 const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
-
-/** Même fichier : même taille, et même date quand les deux en ont une. */
-const sameFileStat = (a: FileStat, b: FileStat): boolean => a.size === b.size && (a.mtimeMs === 0 || b.mtimeMs === 0 || a.mtimeMs === b.mtimeMs);
 
 /** Nom du GPX d'une session d'après ses fichiers : le sien, ou celui que nomme une fiche ou des capteurs restés seuls. */
 const mainOf = (files: readonly SyncStamp[]): string =>
@@ -511,8 +508,13 @@ export const executeSync = async (computer: MemoryFolder, remote: SyncRemote, op
     }
 
     let listings: Record<SyncSideName, SyncListing> = { computer: syncListing([]), phone: syncListing([]) };
-    /** Tampon attendu de chaque fichier de `sessions/` : celui du listage, puis celui de nos propres écritures. */
-    const expected: Record<SyncSideName, Map<string, FileStat>> = { computer: new Map(), phone: new Map() };
+    /** Les fichiers de `sessions/`, chacun avec son tampon attendu. */
+    const { expected, follow, statOf, expect, bytesOf, write, stampOf } = trackedFiles({
+      folders, pathOf: sessionPath, stale: (name) => new StaleError(name),
+      onPhoneWrite: () => {
+        phoneChanged = true;
+      },
+    });
     const ancestors = new Map<number, SyncAncestors>();
     const sideOf = async (side: SyncSideName) => {
       const texts = new Map<string, string | null>();
@@ -537,11 +539,7 @@ export const executeSync = async (computer: MemoryFolder, remote: SyncRemote, op
      */
     const readInput = async () => {
       listings = { computer: syncListing(await computer.list(SESSIONS_DIR)), phone: syncListing(await phone.list(SESSIONS_DIR)) };
-      for (const side of SYNC_SIDES) {
-        expected[side].clear();
-        const stamps = [...listings[side].sessions.flatMap((s) => [s.gpx, s.record, s.imu]), ...listings[side].orphans];
-        for (const stamp of stamps) if (stamp) expected[side].set(stamp.name, { size: stamp.size, mtimeMs: stamp.mtimeMs });
-      }
+      for (const side of SYNC_SIDES) follow(side, [...listings[side].sessions.flatMap((s) => [s.gpx, s.record, s.imu]), ...listings[side].orphans]);
       ancestors.clear();
       for (const line of pair.base?.sessions ?? []) {
         ancestors.set(line.startMs, {
@@ -758,27 +756,9 @@ export const executeSync = async (computer: MemoryFolder, remote: SyncRemote, op
       if (plan.saveBase) await computer.writeText(syncBasePath(base.phoneId), serializeSyncBase(base));
     };
 
-    /** Renonce si le fichier n'est plus celui du plan. */
-    const expect = async (side: SyncSideName, file: SyncStamp | null): Promise<void> => {
-      if (!file) return;
-      const at = await folders[side].stat(sessionPath(file.name));
-      if (!at || !sameFileStat(at, file)) throw new StaleError(file.name);
-    };
-    const bytesOf = async (side: SyncSideName, name: string): Promise<Uint8Array> => {
-      const bytes = await folders[side].readBytes(sessionPath(name));
-      if (!bytes) throw new StaleError(name);
-      return bytes;
-    };
-    const write = async (side: SyncSideName, name: string, bytes: Uint8Array): Promise<void> => {
-      if (side === 'phone') phoneChanged = true;
-      await folders[side].writeBytes(sessionPath(name), bytes);
-      const at = await folders[side].stat(sessionPath(name));
-      if (at) expected[side].set(name, at);
-      else expected[side].delete(name);
-    };
     /** Écrit un fichier qui ne doit pas exister, sinon seulement sous la forme d'un reste de même taille d'une copie coupée. */
     const writeNew = async (side: SyncSideName, name: string, bytes: Uint8Array): Promise<void> => {
-      const at = await folders[side].stat(sessionPath(name));
+      const at = await statOf(side, name);
       if (at && at.size !== bytes.byteLength) throw new StaleError(name);
       await write(side, name, bytes);
     };
@@ -806,10 +786,9 @@ export const executeSync = async (computer: MemoryFolder, remote: SyncRemote, op
     const filesOf = async (side: SyncSideName, names: SyncTargetNames): Promise<SyncFiles> => {
       const stamp = async (name: string | null): Promise<SyncStamp | null> => {
         if (name === null) return null;
-        const at = await folders[side].stat(sessionPath(name));
-        const wanted = expected[side].get(name);
-        if (!at || !wanted || !sameFileStat(at, wanted)) throw new StaleError(name);
-        return { name, size: at.size, mtimeMs: at.mtimeMs };
+        const found = await stampOf(side, name);
+        if (!found) throw new StaleError(name);
+        return found;
       };
       const gpx = await stamp(names.gpx);
       return { gpx: gpx as SyncStamp, record: await stamp(names.record), imu: await stamp(names.imu) };

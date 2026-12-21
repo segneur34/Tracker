@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { parseRecordWithRaw } from '../library/record';
+import { parseRecordWithRaw, serializeRecord } from '../library/record';
 import type { FolderEntry, MemoryFolder } from '../platform/memoryFolder';
 import { gpxAtTime, settle, tick, trackTestTimers } from '../test/library.fixture';
+import { sessionRecord } from '../test/record.fixture';
 
 /**
  * Courses de la mémoire (lot 309) : une relecture du dossier (« Mettre à jour », fin d'une synchronisation) qui croise
@@ -17,6 +18,10 @@ const pendingFiles = new Map<string, string>();
 const written: string[] = [];
 /** Chemins dont l'écriture ou l'effacement lève. */
 const refused = new Set<string>();
+/** Chemins dont l'écriture seule lève, d'emblée ou en route : coupée, le début du texte reste sous le nom. */
+const failingWrites = new Map<string, 'refusée' | 'coupée'>();
+/** Fichiers d'un autre dossier mémoire, qu'on désigne à la place du premier (`chooseFolder`). */
+const otherFiles = new Map<string, string>();
 let clock = 1000;
 
 /** Écrit un fichier comme le ferait un autre appareil, ou l'application : la date avance toujours. */
@@ -79,6 +84,9 @@ const fakeFolder: MemoryFolder = {
   writeText: async (path, text) => {
     await pass(`write ${path}`);
     if (refused.has(path)) throw new Error('écriture refusée');
+    const failure = failingWrites.get(path);
+    if (failure === 'coupée') put(path, text.slice(0, 20));
+    if (failure) throw new Error(`écriture ${failure}`);
     written.push(path);
     put(path, text);
   },
@@ -101,6 +109,17 @@ const fakePending: MemoryFolder = {
   remove: async (path) => void pendingFiles.delete(path),
 };
 
+const otherFolder: MemoryFolder = {
+  ...fakeFolder,
+  label: 'Autre dossier',
+  list: async (dir) => entriesOf(otherFiles, dir, (path) => ({ size: otherFiles.get(path)!.length, mtimeMs: 1 })),
+  readText: async (path) => otherFiles.get(path) ?? null,
+  stat: async (path) => (otherFiles.has(path) ? { size: otherFiles.get(path)!.length, mtimeMs: 1 } : null),
+  writeText: async (path, text) => void otherFiles.set(path, text),
+  writeBytes: async (path) => void otherFiles.set(path, 'imu'),
+  remove: async (path) => void otherFiles.delete(path),
+};
+
 /** Stockage de l'appareil, gardé d'une ouverture à l'autre : le cache des fiches y survit. */
 const stored = new Map<string, string>();
 
@@ -119,6 +138,7 @@ const openFresh = async () => {
   vi.doMock('../platform/memoryFolder', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../platform/memoryFolder')>()),
     openMemoryFolder: async () => ({ state: 'ready', folder: fakeFolder }),
+    chooseMemoryFolder: async () => otherFolder,
     pendingFolder: () => fakePending,
   }));
   const library = await import('./useSessionLibrary');
@@ -153,9 +173,10 @@ const RECORDING = { sport: 'running' as const, activityId: 'a-marche', marks: MA
 
 let stopTestTimers: () => void = () => undefined;
 beforeEach(() => {
-  for (const map of [files, mtimes, pendingFiles, stored]) map.clear();
+  for (const map of [files, mtimes, pendingFiles, otherFiles, stored]) map.clear();
   written.length = 0;
   refused.clear();
+  failingWrites.clear();
   gates.clear();
   stopTestTimers = trackTestTimers();
   vi.stubGlobal('localStorage', { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => stored.set(k, v) });
@@ -278,7 +299,7 @@ describe('relecture qui croise un enregistrement qu’on range (M-2)', () => {
     await refreshing;
     expect(shown()).toEqual(['a.gpx']);
     expect(memory.lib.knownNames.has(gpx)).toBe(false);
-    expect(memory.arriving.size).toBe(0);
+    expect(memory.isArriving(gpx)).toBe(false);
     refused.clear();
     expect(await addGpx(gpxAtTime('10:30'), 'enregistrement', RECORDING)).toEqual({ status: 'added', file: gpx });
   });
@@ -344,6 +365,70 @@ describe('relecture qui croise un enregistrement qu’on range (M-2)', () => {
     await ranging;
     expect([...pendingFiles.keys()].sort()).toEqual(['attente.gpx', 'reste.gpx.tmp']);
     expect([...files.keys()].filter((path) => path.endsWith('.gpx'))).toEqual(['sessions/a.gpx']);
+  });
+});
+
+describe('dossier changé pendant l’écriture lente d’un enregistrement', () => {
+  for (const withRecord of [true, false]) {
+    it(`la session de même nom du nouveau dossier est dans la liste, ${withRecord ? 'avec sa fiche' : 'sa fiche encore à faire'}`, async () => {
+      const { library, addGpx, shown } = await openOn({ 'a.gpx': gpxAtTime('10:00') });
+      const { sessionFileName } = await import('../recording/session');
+      const gpx = sessionFileName(Date.parse('2026-10-27T10:30:00Z'), 'running');
+      const record = `sessions/${gpx.replace(/\.gpx$/, '.json')}`;
+      const recordWrite = hold(`write ${record}`);
+      const adding = addGpx(gpxAtTime('10:30'), 'enregistrement', RECORDING);
+      await recordWrite.reached;
+      otherFiles.set(`sessions/${gpx}`, gpxAtTime('10:30'));
+      if (withRecord) otherFiles.set(record, serializeRecord(sessionRecord({ gpx, name: 'de l’autre dossier' }, { startMs: Date.parse('2026-10-27T10:30:00Z') })));
+      await library.chooseFolder();
+      await settle(library);
+      expect(library.readLibraryState().folderLabel).toBe('Autre dossier');
+      expect(shown()).toEqual([gpx]);
+      recordWrite.open();
+      await adding;
+      expect(shown()).toEqual([gpx]);
+      if (withRecord) expect(library.librarySession(gpx)?.record.name).toBe('de l’autre dossier');
+      // L'enregistrement est entier dans le dossier où il a commencé.
+      expect(diskRecord(gpx)).toMatchObject({ activityId: 'a-marche', marks: MARKS });
+    });
+  }
+});
+
+describe('ajout qui échoue en route : seul ce qu’il a créé est retiré', () => {
+  /** GPX, fiche et leur nom, tels que l'ajout de `gpxAtTime('10:30')` les écrirait. */
+  const target = async () => {
+    const { sessionFileName } = await import('../recording/session');
+    const gpx = sessionFileName(Date.parse('2026-10-27T10:30:00Z'), 'running');
+    return { gpx, gpxPath: `sessions/${gpx}`, recordPath: `sessions/${gpx.replace(/\.gpx$/, '.json')}` };
+  };
+
+  it('une session de même nom arrivée sans avoir été listée reste entière sur le disque, et revient à la relecture', async () => {
+    const { library, addGpx } = await openOn({ 'a.gpx': gpxAtTime('10:00') });
+    const { gpx, gpxPath, recordPath } = await target();
+    const text = serializeRecord(sessionRecord({ gpx, name: 'venue d’ailleurs' }, { startMs: Date.parse('2026-10-27T10:30:00Z') }));
+    put(gpxPath, gpxAtTime('10:30'));
+    put(recordPath, text);
+    failingWrites.set(recordPath, 'refusée');
+    await expect(addGpx(gpxAtTime('10:30'), 'enregistrement', RECORDING)).rejects.toThrow('écriture refusée');
+    failingWrites.clear();
+    expect(files.get(recordPath)).toBe(text);
+    expect(files.get(gpxPath)).toBe(gpxAtTime('10:30'));
+    await library.refreshLibrary();
+    expect(library.librarySession(gpx)?.record.name).toBe('venue d’ailleurs');
+  });
+
+  it('une écriture coupée ne laisse rien, et rend ses noms', async () => {
+    const { memory, addGpx, shown } = await openOn({ 'a.gpx': gpxAtTime('10:00') });
+    const { gpx, gpxPath, recordPath } = await target();
+    for (const path of [gpxPath, recordPath]) {
+      failingWrites.set(path, 'coupée');
+      await expect(addGpx(gpxAtTime('10:30'), 'enregistrement', RECORDING)).rejects.toThrow('écriture coupée');
+      failingWrites.clear();
+      expect(files.has(gpxPath) || files.has(recordPath)).toBe(false);
+      expect(memory.lib.knownNames.has(gpx)).toBe(false);
+    }
+    expect(shown()).toEqual(['a.gpx']);
+    expect(await addGpx(gpxAtTime('10:30'), 'enregistrement', RECORDING)).toEqual({ status: 'added', file: gpx });
   });
 });
 

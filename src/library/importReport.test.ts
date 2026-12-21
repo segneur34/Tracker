@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeImport, describeRefresh, type ImportReport } from './importReport';
+import { describeImport, describeRefresh, singleFileOutcome, type ImportReport, type SingleFileOutcome } from './importReport';
 
 const report = (patch: Partial<ImportReport> = {}): ImportReport => ({
   added: [], existing: [], duplicates: 0, invalid: [], ignored: [], notActivities: [], unsaved: 0, failed: [], retryable: [], motionAdded: 0, motionFailed: [], recordCompleted: 0, recordNotRead: 0, ...patch,
@@ -42,6 +42,25 @@ describe("compte rendu d'un import (lot 72)", () => {
     expect(describeImport(report({ duplicates: 2, recordNotRead: 2 }))).toBe(
       '0 sessions ajoutées, 2 déjà présentes, fiche non relue pour 2 sessions déjà présentes : non complétées.',
     );
+  });
+});
+
+describe('sort d’un seul fichier importé', () => {
+  it.each<[string, Partial<ImportReport>, SingleFileOutcome]>([
+    ['rangé', { added: ['s.gpx'] }, { kind: 'added', file: 's.gpx' }],
+    ['déjà présent', { duplicates: 1, existing: ['s.gpx'] }, { kind: 'duplicate', file: 's.gpx' }],
+    ['déjà présent, sans qu’on sache sous quel nom', { duplicates: 1 }, { kind: 'duplicate', file: null }],
+    ['en échec : la raison, sans le nom du fichier', { failed: ['r.fit : trop court'] }, { kind: 'failed', reason: 'trop court', retryable: false }],
+    ['en échec : raison qui ne le nomme pas', { failed: ['disque plein'] }, { kind: 'failed', reason: 'disque plein', retryable: false }],
+    ['en échec à retenter', { failed: ['r.fit : disque plein'], retryable: ['r.fit'] }, { kind: 'failed', reason: 'disque plein', retryable: true }],
+    ['à retenter, sans raison', { retryable: ['r.fit'] }, { kind: 'failed', reason: null, retryable: true }],
+    ['illisible', { invalid: ['r.fit'] }, { kind: 'invalid' }],
+    ['pas une activité', { notActivities: ['r.fit'] }, { kind: 'notActivity' }],
+    ['vide', { ignored: ['r.fit'] }, { kind: 'ignored' }],
+    ['sans mémoire où ranger', { unsaved: 1 }, { kind: 'unsaved' }],
+    ['rien de dit', {}, { kind: 'nothing' }],
+  ])('%s', (_label, patch, outcome) => {
+    expect(singleFileOutcome(report(patch), 'r.fit')).toEqual(outcome);
   });
 });
 

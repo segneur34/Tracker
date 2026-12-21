@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   afterBoth, bandIndex, clamp, errorMessage, finiteOr, inRange, isFiniteNumber, isObject, meanOf, median, medianOfSorted, parseJson, plural, readCommands, roundTo,
-  stringifyJson, toFixedNumber, upperMedianOfSorted,
+  sameBytes, stringifyJson, toFixedNumber, upperMedianOfSorted,
 } from './basics';
 
 // Copies gelées des anciennes écritures : les briques doivent rendre la même chose.
@@ -24,6 +24,14 @@ describe('basics', () => {
     expect(clamp(5, 0, 3)).toBe(3);
     expect(clamp(-1, 0, 3)).toBe(0);
     expect(clamp(2, 0, 3)).toBe(2);
+  });
+
+  it('compare deux suites d’octets', () => {
+    const bytes = (...values: number[]): Uint8Array => new Uint8Array(values);
+    expect(sameBytes(bytes(1, 2, 3), bytes(1, 2, 3))).toBe(true);
+    expect(sameBytes(bytes(), bytes())).toBe(true);
+    expect(sameBytes(bytes(1, 2, 3), bytes(1, 2, 4))).toBe(false);
+    expect(sameBytes(bytes(1, 2), bytes(1, 2, 3))).toBe(false);
   });
 
   it('reconnaît un objet simple', () => {

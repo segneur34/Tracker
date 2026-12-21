@@ -1,22 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import { MARKER_FILE, MEMORY_VERSION, markerText, sessionPath } from './folderLayout';
 import { RECORD_VERSION, imuFileName, recordFileName, type StoredSessionNotes } from './record';
-import { SYNC_DIR, emptySyncBase, readMarkerId, syncAncestorPath } from './syncBase';
+import { SYNC_DIR, emptySyncBase, readMarkerId, readMarkerPass, syncAncestorPath } from './syncBase';
 import {
   SYNC_GUARD_MAX_REMOVALS, planSync, restrictSyncPlan, syncDeletionSide, syncListing, syncPair, syncRecordsToRead, syncSide, syncTrashedFrom,
-  type SyncItem,
+  type SyncAncestors, type SyncInput, type SyncItem, type SyncPlan,
 } from './syncPlan';
-import type { TrashEntry } from './trash';
+import { TRASH_DIR, TRASH_INDEX_PATH, sessionTrashEntries, trashFilePath, type TrashEntry } from './trash';
+import { dropTrashEntries, emptyTrash, purgeTrash } from './trashFolder';
+import { executeSync, type SyncOptions, type SyncOutcome } from '../hooks/sessionLibrary/sync';
 import { serializeRecord } from './record';
 import { ROUTE_FORMAT, ROUTE_VERSION, serializeRouteRecord } from '../planning/routeRecord';
 import { planRouteSync, restrictRouteSyncPlan, syncRouteListing, syncRouteSide } from './syncRoutes';
 import type { SyncFirstReason } from './syncPlan';
 import { sessionRecord } from '../test/record.fixture';
 import {
-  SYNC_TRASH_DIR, deleteSyncSession, editSyncRecord, hasSyncFiles, putSyncSession, readFixtureBase, readSyncRecord, restoreSyncSession,
-  SYNC_NOW_MS, runFixtureSync, syncGpxName, syncMemoryFolder, syncSessionFiles, trashSyncSession,
-  type SyncFolder, type SyncRun, type SyncRunOptions, type SyncSessionSetup,
+  SYNC_NOW_MS, deleteSyncSession, editSyncRecord, hasSyncFiles, putSyncSession, readFixtureBase, readSyncRecord, restoreSyncSession,
+  syncGpxName, syncMemoryFolder, syncSessionFiles, syncTrashEntries, trashSyncSession, type SyncFolder, type SyncSessionSetup,
 } from '../test/syncFolder.fixture';
+
+/**
+ * Plan de la synchronisation des sessions, éprouvé de bout en bout par l'exécutant de l'application (`executeSync`) :
+ * les propriétés tenues ici valent pour ce qui tourne vraiment, pas pour une copie écrite pour le test.
+ */
 
 const T0 = Date.UTC(2026, 10, 1, 10, 0, 0);
 const HOUR = 3_600_000;
@@ -37,7 +43,55 @@ interface Pair {
 /** Deux dossiers mémoire jamais synchronisés, aux horloges décalées. */
 const pairOf = (): Pair => ({ computer: syncMemoryFolder({ clockMs: 1_800_000_000_000 }), phone: syncMemoryFolder({ phone: true, clockMs: 1_800_000_417_000 }) });
 
-const sync = (pair: Pair, options?: SyncRunOptions): Promise<SyncRun> => runFixtureSync(pair.computer, pair.phone, options);
+/** L'issue de l'exécutant, avec ce que ces essais demandent le plus. */
+interface SyncRun extends SyncOutcome {
+  /** Vrai si le garde-fou a retenu les suppressions. */
+  held: boolean;
+  /** Vrai si une coupure ou une erreur, d'un côté ou de l'autre, a empêché quelque chose. */
+  stopped: boolean;
+}
+
+let ids = 0;
+const sync = async (pair: Pair, options: SyncOptions = {}): Promise<SyncRun> => {
+  const outcome = await executeSync(pair.computer, pair.phone, {
+    now: () => SYNC_NOW_MS, newFolderId: () => `dossier-essai-${String(++ids).padStart(4, '0')}`, ...options,
+  });
+  return {
+    ...outcome,
+    held: outcome.deletions === 'awaitingConfirmation',
+    stopped: outcome.linkLost !== null || outcome.error !== null || outcome.failed.length > 0,
+  };
+};
+
+/**
+ * Opérations élémentaires d'une écriture du marqueur du téléphone (`.tracker-new`, puis `mv -f`) : toute synchronisation
+ * y pose un passage neuf à son départ, et son instant à sa fin si elle a changé quelque chose sur le téléphone.
+ */
+const MARKER_STEPS = 2;
+
+/**
+ * Le plan du moment, lu sur les deux dossiers et pas exécuté : `keep` et `guardLimits` sont des entrées du plan que
+ * l'exécutant ne prend pas telles quelles (il en tire les siennes des réponses de l'utilisateur).
+ */
+const planOf = async ({ computer, phone }: Pair, choices: Pick<SyncInput, 'keep' | 'guardLimits' | 'heldOnPhone'>): Promise<{ plan: SyncPlan }> => {
+  const phoneMarker = phone.text(MARKER_FILE);
+  const phoneId = readMarkerId(phoneMarker);
+  const pair = syncPair(readMarkerId(computer.text(MARKER_FILE)), phoneId, null, readFixtureBase(computer, phone), readMarkerPass(phoneMarker));
+  const ancestors = new Map((pair.base?.sessions ?? []).map(({ startMs }): [number, SyncAncestors] => {
+    const kept = (side: 'computer' | 'phone') => computer.text(syncAncestorPath(phoneId as string, startMs, side));
+    return [startMs, { computer: kept('computer'), phone: kept('phone') }];
+  }));
+  const read = async (side: 'computer' | 'phone', folder: SyncFolder) => {
+    const listing = syncListing(await folder.list('sessions'));
+    const names = syncRecordsToRead(listing, pair.base, side, (startMs, of) => (ancestors.get(startMs)?.[of] ?? null) !== null);
+    return syncSide(listing, new Map(names.map((name) => [name, folder.text(sessionPath(name))])));
+  };
+  return {
+    plan: planSync({
+      ...choices, pair, ancestors, computer: await read('computer', computer), phone: await read('phone', phone), trash: syncTrashedFrom(syncTrashEntries(computer)),
+    }),
+  };
+};
 
 /** La même session des deux côtés, sans base : comme après une récupération par le câble. */
 const putBoth = (pair: Pair, k: number, setup: SyncSessionSetup = {}, phoneSetup: SyncSessionSetup = setup): void => {
@@ -54,8 +108,15 @@ const syncedPair = async (count: number, setup: SyncSessionSetup = {}): Promise<
 };
 
 const opKinds = (run: SyncRun): string[] => (run.plan?.items ?? []).flatMap((item) => item.ops.map((op) => op.kind));
-const itemAt = (run: SyncRun, k: number): SyncItem | undefined => run.plan?.items.find((item) => item.startMs === at(k));
-const trashFiles = (pair: Pair): string[] => pair.computer.paths().filter((p) => p.startsWith(`${SYNC_TRASH_DIR}/`));
+const itemAt = (run: { plan: SyncPlan | null }, k: number): SyncItem | undefined => run.plan?.items.find((item) => item.startMs === at(k));
+/** Fichiers que tient la corbeille de l'ordinateur, d'après son index, chacun encore sur le disque : sous-dossier et nom. */
+const trashFiles = (pair: Pair): string[] =>
+  syncTrashEntries(pair.computer).flatMap((entry) => entry.files.map((file) => trashFilePath(entry.dir, file.name)))
+    .filter((path) => pair.computer.text(path) !== null).sort();
+/** Ce que la corbeille tient de la session `k` venu du téléphone, par nom de fichier. */
+const fromPhone = (pair: Pair, k: number): Record<string, string | null> =>
+  Object.fromEntries(sessionTrashEntries(syncTrashEntries(pair.computer), at(k)).filter((entry) => entry.origin === 'telephone')
+    .flatMap((entry) => entry.files.map((file) => [file.name, pair.computer.text(trashFilePath(entry.dir, file.name))])));
 const baseStarts = (pair: Pair): number[] | undefined => readFixtureBase(pair.computer, pair.phone)?.sessions.map((s) => s.startMs);
 
 describe('listage et paire', () => {
@@ -125,7 +186,7 @@ describe.each([1, 5])('réunion de deux dossiers jamais synchronisés, traces à
     const again = await sync(pair);
     expect(again.plan?.pair.first).toBeNull();
     expect(again.plan?.items).toEqual([]);
-    expect(pair.phone.steps()).toBe(phoneSteps);
+    expect(pair.phone.steps()).toBe(phoneSteps + MARKER_STEPS);
   });
 });
 
@@ -176,7 +237,7 @@ describe('fiches modifiées', () => {
     const run = await sync(pair);
     expect(itemAt(run, 0)).toMatchObject({ case: 'followed', conflicts: [] });
     expect(run.plan?.items[0].ops.map((op) => [op.kind, 'on' in op && op.on])).toEqual([['writeRecord', 'computer']]);
-    expect(pair.phone.steps()).toBe(phoneSteps);
+    expect(pair.phone.steps()).toBe(phoneSteps + MARKER_STEPS);
     expect(readSyncRecord(pair.computer, fileOf(0))).toMatchObject({ name: 'Mistral', futur: { a: 1 }, mapBase: 'relief', summary: { distanceM: 25_100 } });
     expect((await sync(pair)).plan?.items).toEqual([]);
   });
@@ -201,7 +262,7 @@ describe('fiches modifiées', () => {
 
     const run = await sync(pair);
     expect(opKinds(run)).toEqual([]);
-    expect(pair.phone.steps()).toBe(phoneSteps);
+    expect(pair.phone.steps()).toBe(phoneSteps + MARKER_STEPS);
     expect(pair.phone.text(sessionPath(recordFileName(fileOf(0))))).toBe(phoneText);
     expect(readSyncRecord(pair.computer, fileOf(0))?.summary.distanceM).toBe(26_000);
     // La nouvelle date de la fiche est entrée dans la base : elle n'est même plus relue.
@@ -260,7 +321,8 @@ describe('suppressions', () => {
     const run = await sync(pair);
     expect(itemAt(run, 1)?.case).toBe('deletedOnPhone');
     expect(await syncSessionFiles(pair.computer)).toEqual([fileOf(0), fileOf(2), fileOf(3)]);
-    expect(trashFiles(pair)).toEqual([fileOf(1), imuFileName(fileOf(1)), recordFileName(fileOf(1))].map((name) => `${SYNC_TRASH_DIR}/${at(1)}/${name}`).sort());
+    const dir = `${SYNC_NOW_MS}-${at(1)}`;
+    expect(trashFiles(pair)).toEqual([fileOf(1), imuFileName(fileOf(1)), recordFileName(fileOf(1))].map((name) => trashFilePath(dir, name)).sort());
     expect(pair.computer.text(sessionPath(recordFileName(fileOf(1))))).toBeNull();
     expect(baseStarts(pair)).toEqual([at(0), at(2), at(3)]);
     expect((await sync(pair)).plan?.items).toEqual([]);
@@ -268,7 +330,7 @@ describe('suppressions', () => {
 
   it('supprimée sur l’ordinateur : retirée du téléphone, GPX, fiche et capteurs', async () => {
     const pair = await syncedPair(4, { imuBytes: 8 });
-    trashSyncSession(pair.computer, at(1), fileOf(1));
+    await trashSyncSession(pair.computer, at(1), fileOf(1));
     const run = await sync(pair);
     expect(itemAt(run, 1)).toMatchObject({ case: 'deletedOnComputer', ops: [{ kind: 'removeFromPhone', keep: 'none', moveTo: String(at(1)) }] });
     expect(pair.phone.paths().filter((p) => p.startsWith('sessions/') && p.includes(fileOf(1).replace('.gpx', '')))).toEqual([]);
@@ -297,7 +359,7 @@ describe('suppressions', () => {
 
   it('supprimée sur l’ordinateur mais modifiée sur le téléphone depuis : gardée, elle revient sur l’ordinateur', async () => {
     const pair = await syncedPair(4);
-    trashSyncSession(pair.computer, at(1), fileOf(1));
+    await trashSyncSession(pair.computer, at(1), fileOf(1));
     editSyncRecord(pair.phone, fileOf(1), (record) => ({ ...record, notes: notes({ comment: 'écrit après coup' }) }));
     const run = await sync(pair);
     expect(itemAt(run, 1)).toMatchObject({ case: 'deletedOnComputer', revived: true, ops: [{ kind: 'copy', to: 'computer' }] });
@@ -328,9 +390,9 @@ describe('suppressions', () => {
 
   it('restaurée depuis la corbeille après la synchronisation : elle revient sur le téléphone', async () => {
     const pair = await syncedPair(4);
-    trashSyncSession(pair.computer, at(1), fileOf(1));
+    await trashSyncSession(pair.computer, at(1), fileOf(1));
     await sync(pair);
-    restoreSyncSession(pair.computer, at(1));
+    await restoreSyncSession(pair.computer, at(1));
     const run = await sync(pair);
     expect(itemAt(run, 1)).toMatchObject({ case: 'newOnComputer', restored: true });
     expect(await syncSessionFiles(pair.phone)).toEqual([fileOf(0), fileOf(1), fileOf(2), fileOf(3)]);
@@ -339,8 +401,8 @@ describe('suppressions', () => {
 
   it('restaurée avant toute synchronisation : rien ne bouge', async () => {
     const pair = await syncedPair(4);
-    trashSyncSession(pair.computer, at(1), fileOf(1));
-    restoreSyncSession(pair.computer, at(1));
+    await trashSyncSession(pair.computer, at(1), fileOf(1));
+    await restoreSyncSession(pair.computer, at(1));
     const run = await sync(pair);
     expect(opKinds(run)).toEqual([]);
     expect(await syncSessionFiles(pair.phone)).toHaveLength(4);
@@ -350,7 +412,7 @@ describe('suppressions', () => {
     const pair = await syncedPair(4);
     deleteSyncSession(pair.phone, fileOf(1));
     await sync(pair);
-    restoreSyncSession(pair.computer, at(1));
+    await restoreSyncSession(pair.computer, at(1));
     await sync(pair);
     expect(await syncSessionFiles(pair.phone)).toHaveLength(4);
     expect(await syncSessionFiles(pair.computer)).toHaveLength(4);
@@ -358,7 +420,7 @@ describe('suppressions', () => {
 
   it('remise exprès sur le téléphone après une suppression synchronisée : elle revient sur l’ordinateur', async () => {
     const pair = await syncedPair(4);
-    trashSyncSession(pair.computer, at(1), fileOf(1));
+    await trashSyncSession(pair.computer, at(1), fileOf(1));
     await sync(pair);
     putSyncSession(pair.phone, at(1));
     const run = await sync(pair);
@@ -380,7 +442,7 @@ describe('suppressions', () => {
     const pair = pairOf();
     putBoth(pair, 0);
     putBoth(pair, 1);
-    trashSyncSession(pair.computer, at(1), fileOf(1));
+    await trashSyncSession(pair.computer, at(1), fileOf(1));
     for (let pass = 0; pass < 2; pass++) {
       const run = await sync(pair);
       expect(itemAt(run, 1)).toMatchObject({ case: 'newOnPhone', left: 'inTrash', ops: [] });
@@ -391,7 +453,7 @@ describe('suppressions', () => {
     expect(readFixtureBase(pair.computer, pair.phone)?.held).toEqual([at(1)]);
 
     // La corbeille la purge : la base s'en souvient, elle ne revient pas en silence.
-    for (const path of trashFiles(pair)) pair.computer.drop(path);
+    await emptyTrash(pair.computer);
     const purged = await sync(pair);
     expect(itemAt(purged, 1)).toMatchObject({ case: 'newOnPhone', left: 'inTrash', ops: [] });
     expect(await syncSessionFiles(pair.computer)).toEqual([fileOf(0)]);
@@ -406,15 +468,18 @@ describe('suppressions', () => {
   it('la même, si l’on choisit de la retirer du téléphone : retirée, et gardée d’abord à la corbeille quand celle-ci ne la tient plus', async () => {
     const pair = pairOf();
     for (let k = 0; k < 10; k++) putBoth(pair, k);
-    trashSyncSession(pair.computer, at(1), fileOf(1));
-    trashSyncSession(pair.computer, at(2), fileOf(2));
+    await trashSyncSession(pair.computer, at(1), fileOf(1));
+    await trashSyncSession(pair.computer, at(2), fileOf(2));
     await sync(pair);
-    for (const path of trashFiles(pair).filter((p) => p.includes(`/${at(2)}/`))) pair.computer.drop(path);
+    await dropTrashEntries(pair.computer, sessionTrashEntries(syncTrashEntries(pair.computer), at(2)).map((entry) => entry.dir));
+    const phoneGpx = pair.phone.text(sessionPath(fileOf(2)));
     const run = await sync(pair, { heldOnPhone: 'remove' });
     expect(itemAt(run, 1)).toMatchObject({ case: 'deletedOnComputer', ops: [{ kind: 'removeFromPhone', keep: 'all' }] });
     expect(itemAt(run, 2)).toMatchObject({ case: 'deletedOnComputer', ops: [{ kind: 'removeFromPhone', keep: 'all' }] });
     expect(await syncSessionFiles(pair.phone)).toHaveLength(8);
-    expect(trashFiles(pair).filter((p) => p.endsWith(`du-telephone/${fileOf(2)}`))).toHaveLength(1);
+    expect(fromPhone(pair, 2)[fileOf(2)]).toBe(phoneGpx);
+    // Celle que la corbeille tenait déjà, à l'octet près, n'y entre pas une seconde fois.
+    expect(fromPhone(pair, 1)).toEqual({});
     expect(readFixtureBase(pair.computer, pair.phone)?.held).toEqual([]);
     expect((await sync(pair)).plan?.items).toEqual([]);
   });
@@ -426,12 +491,15 @@ describe('suppressions', () => {
     putSyncSession(pair.phone, at(9), { seconds: 20 });
     await sync(pair);
     const phoneGpx = pair.phone.text(sessionPath(fileOf(9)));
-    trashSyncSession(pair.computer, at(9), fileOf(9));
+    const computerGpx = pair.computer.text(sessionPath(fileOf(9)));
+    expect(computerGpx).not.toBe(phoneGpx);
+    await trashSyncSession(pair.computer, at(9), fileOf(9));
     const run = await sync(pair);
     expect(itemAt(run, 9)?.ops).toMatchObject([{ kind: 'removeFromPhone', keep: 'all' }]);
     expect(await syncSessionFiles(pair.phone)).toHaveLength(4);
-    expect(pair.computer.text(`${SYNC_TRASH_DIR}/${at(9)}/du-telephone/${fileOf(9)}`)).toBe(phoneGpx);
-    expect(pair.computer.text(`${SYNC_TRASH_DIR}/${at(9)}/${fileOf(9)}`)).not.toBe(phoneGpx);
+    expect(fromPhone(pair, 9)[fileOf(9)]).toBe(phoneGpx);
+    const own = sessionTrashEntries(syncTrashEntries(pair.computer), at(9)).find((entry) => entry.origin === 'ordinateur') as TrashEntry;
+    expect(pair.computer.text(trashFilePath(own.dir, fileOf(9)))).toBe(computerGpx);
   });
 
   it('capteurs que seul le téléphone avait (deux traces) : ils passent par la corbeille avant d’être retirés', async () => {
@@ -441,11 +509,11 @@ describe('suppressions', () => {
     putSyncSession(pair.phone, at(9), { seconds: 20, imuBytes: 24 });
     await sync(pair);
     // La corbeille tient déjà un GPX de la taille de celui du téléphone, mais pas ses capteurs.
-    trashSyncSession(pair.computer, at(9), fileOf(9));
-    pair.computer.put(`${SYNC_TRASH_DIR}/${at(9)}/${fileOf(9)}`, pair.phone.text(sessionPath(fileOf(9))) as string);
+    pair.computer.put(sessionPath(fileOf(9)), pair.phone.text(sessionPath(fileOf(9))) as string);
+    await trashSyncSession(pair.computer, at(9), fileOf(9));
     const run = await sync(pair);
     expect(itemAt(run, 9)?.ops).toMatchObject([{ kind: 'removeFromPhone', keep: 'all' }]);
-    expect(pair.computer.text(`${SYNC_TRASH_DIR}/${at(9)}/du-telephone/${imuFileName(fileOf(9))}`)).toHaveLength(24);
+    expect(fromPhone(pair, 9)[imuFileName(fileOf(9))]).toHaveLength(24);
   });
 
   it('deux fichiers de la même session sur le téléphone, supprimée sur l’ordinateur : les deux partent, rien ne revient', async () => {
@@ -454,12 +522,12 @@ describe('suppressions', () => {
     putSyncSession(pair.phone, at(9), { file: 'a.gpx' });
     putSyncSession(pair.phone, at(9), { file: 'b.gpx', record: { notes: notes({ comment: 'celle qui compte' }) } });
     await sync(pair);
-    trashSyncSession(pair.computer, at(9), 'b.gpx');
+    await trashSyncSession(pair.computer, at(9), 'b.gpx');
     const run = await sync(pair);
     expect(itemAt(run, 9)?.ops.map((op) => op.kind === 'removeFromPhone' && [op.files[0].name, op.keep])).toEqual([['a.gpx', 'all'], ['b.gpx', 'none']]);
     expect(run.plan?.guard).toMatchObject({ fromPhone: 1, tripped: false });
     expect((await syncSessionFiles(pair.phone)).filter((name) => name.length < 6)).toEqual([]);
-    expect(pair.computer.text(`${SYNC_TRASH_DIR}/${at(9)}/du-telephone/a.json`)).not.toBeNull();
+    expect(fromPhone(pair, 9)['a.json']).toBeTruthy();
     const again = await sync(pair);
     expect(again.plan?.items).toEqual([]);
     expect(await syncSessionFiles(pair.computer)).toHaveLength(6);
@@ -505,10 +573,12 @@ describe('suppressions', () => {
 
   it('suppression coupée sur le téléphone après le GPX : la reprise retire la fiche et les capteurs restés', async () => {
     const pair = await syncedPair(6, { imuBytes: 8 });
-    trashSyncSession(pair.computer, at(1), fileOf(1));
-    // La fiche du dépôt (deux pas : provisoire, puis renommage), puis un pas par fichier : le GPX part, puis la liaison tombe.
-    pair.phone.cutAfter(3);
-    expect((await sync(pair)).cut).toBe(true);
+    await trashSyncSession(pair.computer, at(1), fileOf(1));
+    // Le passage du marqueur et la fiche du dépôt (deux pas chacun : provisoire, puis renommage), puis un pas par
+    // fichier : le GPX part, puis la liaison tombe.
+    pair.phone.cutAfter(MARKER_STEPS + 3);
+    expect((await sync(pair)).stopped).toBe(true);
+    expect(pair.phone.text(sessionPath(fileOf(1)))).toBeNull();
     expect(pair.phone.text(sessionPath(recordFileName(fileOf(1))))).not.toBeNull();
     pair.phone.cutAfter(null);
     const run = await sync(pair);
@@ -519,19 +589,29 @@ describe('suppressions', () => {
 
   it('une seule suppression sur deux sessions dépasse le quart : elle attend la confirmation', async () => {
     const pair = await syncedPair(2);
-    trashSyncSession(pair.computer, at(1), fileOf(1));
+    await trashSyncSession(pair.computer, at(1), fileOf(1));
     expect((await sync(pair)).held).toBe(true);
     expect(await syncSessionFiles(pair.phone)).toHaveLength(2);
   });
 });
 
 describe('suppressions refusées (`keep`)', () => {
+  /** « Tout garder » : la suppression de ces sessions, qui les retirerait de ce côté, est refusée. */
+  const refusing = (side: 'computer' | 'phone', ...ranks: number[]): SyncOptions => ({ keepRefused: { sessions: ranks.map((k) => ({ startMs: at(k), side })) } });
+
   it('supprimée sur le téléphone, refusée : recopiée sur le téléphone, sa ligne reposée, rien à la corbeille', async () => {
     const pair = await syncedPair(8, { imuBytes: 8 });
     deleteSyncSession(pair.phone, fileOf(1));
-    const run = await sync(pair, { keep: [at(1)] });
-    expect(itemAt(run, 1)).toMatchObject({ case: 'newOnComputer', left: null, ops: [{ kind: 'copy', to: 'phone' }], base: { kind: 'set' } });
-    expect(run.plan?.guard).toMatchObject({ tripped: false, toTrash: 0, fromPhone: 0 });
+    expect(itemAt(await planOf(pair, {}), 1)).toMatchObject({ case: 'deletedOnPhone', ops: [{ kind: 'trash' }] });
+    const planned = await planOf(pair, { keep: [at(1)] });
+    const run = await sync(pair, refusing('computer', 1));
+    for (const { plan } of [planned, run]) {
+      expect(itemAt({ plan }, 1)).toMatchObject({
+        case: 'newOnComputer', left: null, base: { kind: 'set' }, ops: [{ kind: 'copy', to: 'phone', target: { gpx: fileOf(1), imu: imuFileName(fileOf(1)) } }],
+      });
+      expect(plan?.items).toHaveLength(1);
+      expect(plan?.guard).toMatchObject({ tripped: false, toTrash: 0, fromPhone: 0 });
+    }
     expect(await syncSessionFiles(pair.phone)).toHaveLength(8);
     expect(await syncSessionFiles(pair.computer)).toHaveLength(8);
     expect(pair.phone.text(sessionPath(imuFileName(fileOf(1))))).not.toBeNull();
@@ -543,10 +623,14 @@ describe('suppressions refusées (`keep`)', () => {
 
   it('supprimée sur l’ordinateur, refusée : recopiée du téléphone sur l’ordinateur, même si la corbeille la tient', async () => {
     const pair = await syncedPair(8);
-    trashSyncSession(pair.computer, at(1), fileOf(1));
+    await trashSyncSession(pair.computer, at(1), fileOf(1));
     editSyncRecord(pair.phone, fileOf(1), (record) => ({ ...record, notes: notes({ comment: 'écrit après coup' }) }));
-    const run = await sync(pair, { keep: [at(1)] });
-    expect(itemAt(run, 1)).toMatchObject({ case: 'newOnPhone', left: null, ops: [{ kind: 'copy', to: 'computer' }], base: { kind: 'set' } });
+    const planned = await planOf(pair, { keep: [at(1)] });
+    expect(itemAt(planned, 1)).toMatchObject({ case: 'newOnPhone', left: null, ops: [{ kind: 'copy', to: 'computer', recordText: null }], base: { kind: 'set' } });
+    expect(planned.plan.items).toHaveLength(1);
+    // Sur l'exécutant, seul l'état final se compare : la note la fait revenir d'elle-même (`revived`), et le refus, qui ne
+    // vaut que pour une suppression, n'a rien à y faire. Le plan ne porte donc pas l'étiquette de celui d'au-dessus.
+    await sync(pair, refusing('phone', 1));
     expect(await syncSessionFiles(pair.phone)).toHaveLength(8);
     expect(await syncSessionFiles(pair.computer)).toHaveLength(8);
     expect(readSyncRecord(pair.computer, fileOf(1))?.notes?.comment).toBe('écrit après coup');
@@ -558,25 +642,44 @@ describe('suppressions refusées (`keep`)', () => {
     const pair = pairOf();
     putBoth(pair, 0);
     putBoth(pair, 1);
-    trashSyncSession(pair.computer, at(1), fileOf(1));
+    await trashSyncSession(pair.computer, at(1), fileOf(1));
     await sync(pair);
     expect(readFixtureBase(pair.computer, pair.phone)?.held).toEqual([at(1)]);
-    const run = await sync(pair, { keep: [at(1)] });
-    expect(itemAt(run, 1)).toMatchObject({ case: 'newOnPhone', left: null, ops: [{ kind: 'copy', to: 'computer' }] });
+    const planned = await planOf(pair, { keep: [at(1)] });
+    expect(itemAt(planned, 1)).toMatchObject({ case: 'newOnPhone', left: null, ops: [{ kind: 'copy', to: 'computer' }], base: { kind: 'set' } });
+    // L'exécutant la sort de la corbeille avant de faire son plan, au lieu de la recopier du téléphone : même état final.
+    await sync(pair, refusing('phone', 1));
     expect(await syncSessionFiles(pair.computer)).toEqual([fileOf(0), fileOf(1)]);
     expect(readFixtureBase(pair.computer, pair.phone)).toMatchObject({ held: [], removed: [] });
     expect(baseStarts(pair)).toEqual([at(0), at(1)]);
+    expect((await sync(pair)).plan?.items).toEqual([]);
     // Même avec « retirer du téléphone » demandé pour les autres, celle-là n'est pas retirée.
     const other = pairOf();
     for (let k = 0; k < 10; k++) putBoth(other, k);
-    trashSyncSession(other.computer, at(1), fileOf(1));
-    trashSyncSession(other.computer, at(2), fileOf(2));
+    for (const k of [1, 2]) await trashSyncSession(other.computer, at(k), fileOf(k));
     await sync(other);
-    const mixed = await sync(other, { heldOnPhone: 'remove', keep: [at(1)] });
-    expect(itemAt(mixed, 1)?.case).toBe('newOnPhone');
+    const plannedMixed = await planOf(other, { heldOnPhone: 'remove', keep: [at(1)] });
+    expect(itemAt(plannedMixed, 1)).toMatchObject({ case: 'newOnPhone', ops: [{ kind: 'copy', to: 'computer' }] });
+    expect(itemAt(plannedMixed, 2)).toMatchObject({ case: 'deletedOnComputer', ops: [{ kind: 'removeFromPhone' }] });
+    const mixed = await sync(other, { heldOnPhone: 'remove', ...refusing('phone', 1) });
     expect(itemAt(mixed, 2)?.case).toBe('deletedOnComputer');
     expect(await syncSessionFiles(other.phone)).toHaveLength(9);
+    expect(await syncSessionFiles(other.phone)).toContain(fileOf(1));
     expect(await syncSessionFiles(other.computer)).toContain(fileOf(1));
+  });
+
+  it('retenue, gardée une fois la corbeille vidée : l’exécutant n’a plus que le téléphone, et la recopie de là', async () => {
+    const pair = pairOf();
+    putBoth(pair, 0);
+    putBoth(pair, 1);
+    await trashSyncSession(pair.computer, at(1), fileOf(1));
+    await sync(pair);
+    await emptyTrash(pair.computer);
+    const run = await sync(pair, refusing('phone', 1));
+    expect(itemAt(run, 1)).toMatchObject({ case: 'newOnPhone', left: null, ops: [{ kind: 'copy', to: 'computer' }], base: { kind: 'set' } });
+    expect(await syncSessionFiles(pair.computer)).toEqual([fileOf(0), fileOf(1)]);
+    expect(readFixtureBase(pair.computer, pair.phone)).toMatchObject({ held: [], removed: [] });
+    expect((await sync(pair)).plan?.items).toEqual([]);
   });
 
   it('`keep` n’agit que sur une suppression : une session suivie, neuve ou inconnue suit le plan ordinaire, et une autre suppression reste comptée', async () => {
@@ -585,13 +688,16 @@ describe('suppressions refusées (`keep`)', () => {
     editSyncRecord(pair.phone, fileOf(3), (record) => ({ ...record, name: 'Renommée' }));
     deleteSyncSession(pair.phone, fileOf(1));
     deleteSyncSession(pair.phone, fileOf(2));
-    const run = await sync(pair, { keep: [at(1), at(3), at(20), at(99)] });
-    expect(itemAt(run, 1)?.case).toBe('newOnComputer');
-    expect(itemAt(run, 2)?.case).toBe('deletedOnPhone');
-    expect(itemAt(run, 3)?.case).toBe('followed');
-    expect(itemAt(run, 20)?.case).toBe('newOnComputer');
-    expect(itemAt(run, 99)).toBeUndefined();
-    expect(run.plan?.guard).toMatchObject({ toTrash: 1, fromPhone: 0 });
+    const planned = await planOf(pair, { keep: [at(1), at(3), at(20), at(99)] });
+    const run = await sync(pair, refusing('computer', 1, 3, 20, 99));
+    for (const { plan } of [planned, run]) {
+      expect(itemAt({ plan }, 1)?.case).toBe('newOnComputer');
+      expect(itemAt({ plan }, 2)).toMatchObject({ case: 'deletedOnPhone', ops: [{ kind: 'trash' }] });
+      expect(itemAt({ plan }, 3)?.case).toBe('followed');
+      expect(itemAt({ plan }, 20)?.case).toBe('newOnComputer');
+      expect(itemAt({ plan }, 99)).toBeUndefined();
+      expect(plan?.guard).toMatchObject({ toTrash: 1, fromPhone: 0 });
+    }
     expect(await syncSessionFiles(pair.computer)).not.toContain(fileOf(2));
     expect(await syncSessionFiles(pair.phone)).toContain(fileOf(1));
   });
@@ -601,7 +707,7 @@ describe('suppressions refusées (`keep`)', () => {
     // Supprimée sur le téléphone, et sur l'ordinateur à la main, GPX seul : sa fiche et ses capteurs sont restés.
     deleteSyncSession(pair.phone, fileOf(1));
     pair.computer.drop(sessionPath(fileOf(1)));
-    const withheld = await sync(pair, { scope: { computer: true, phone: true, deletions: false } });
+    const withheld = await sync(pair, { withoutDeletions: true });
     expect(itemAt(withheld, 1)).toMatchObject({ case: 'deletedOnBoth', left: 'outOfScope' });
     const whole = await sync(pair);
     expect(itemAt(whole, 1)?.ops.map((op) => op.kind)).toEqual(['trash']);
@@ -757,7 +863,7 @@ describe('garde-fou de masse', () => {
   it(`${SYNC_GUARD_MAX_REMOVALS + 1} suppressions s’arrêtent, des deux côtés confondus`, async () => {
     const pair = await syncedPair(COUNT);
     for (let k = 0; k < 6; k++) deleteSyncSession(pair.phone, fileOf(k));
-    for (let k = 10; k < 15; k++) trashSyncSession(pair.computer, at(k), fileOf(k));
+    for (let k = 10; k < 15; k++) await trashSyncSession(pair.computer, at(k), fileOf(k));
     const run = await sync(pair);
     expect(run.held).toBe(true);
     expect(await syncSessionFiles(pair.computer)).toHaveLength(COUNT - 5);
@@ -856,19 +962,19 @@ describe.each([1, 5])('deux traces différentes du même instant, à %i Hz', (hz
 });
 
 describe('plan restreint à une moitié', () => {
-  const COMPUTER_ONLY = { computer: true, phone: false, deletions: false };
+  const COMPUTER_ONLY: SyncOptions = { phoneWritable: false, withoutDeletions: true };
 
   it('ordinateur seul : il reçoit ce qui est neuf sur le téléphone, rien ne s’écrit sur le téléphone, rien ne se supprime ni ne revient', async () => {
     const pair = await syncedPair(4);
     putSyncSession(pair.phone, at(10));
     putSyncSession(pair.computer, at(11));
-    trashSyncSession(pair.computer, at(1), fileOf(1));
+    await trashSyncSession(pair.computer, at(1), fileOf(1));
     deleteSyncSession(pair.phone, fileOf(2));
     editSyncRecord(pair.computer, fileOf(3), (record) => ({ ...record, name: 'Ordinateur' }));
     editSyncRecord(pair.phone, fileOf(3), (record) => ({ ...record, notes: notes({ comment: 'du téléphone' }) }));
     const phoneSteps = pair.phone.steps();
 
-    const run = await sync(pair, { scope: COMPUTER_ONLY });
+    const run = await sync(pair, COMPUTER_ONLY);
     expect(pair.phone.steps()).toBe(phoneSteps);
     expect(await syncSessionFiles(pair.computer)).toEqual([fileOf(0), fileOf(2), fileOf(3), fileOf(10), fileOf(11)].sort());
     expect(readSyncRecord(pair.computer, fileOf(3))).toMatchObject({ name: 'Ordinateur', notes: { comment: 'du téléphone' } });
@@ -893,8 +999,8 @@ describe('plan restreint à une moitié', () => {
     const pair = pairOf();
     putSyncSession(pair.phone, at(0));
     putBoth(pair, 1);
-    trashSyncSession(pair.computer, at(1), fileOf(1));
-    const run = await sync(pair, { scope: COMPUTER_ONLY });
+    await trashSyncSession(pair.computer, at(1), fileOf(1));
+    const run = await sync(pair, COMPUTER_ONLY);
     expect(run.plan?.saveBase).toBe(false);
     expect(hasSyncFiles(pair.computer)).toBe(false);
     expect(pair.phone.steps()).toBe(0);
@@ -935,7 +1041,7 @@ describe('coupure à chaque pas, puis reprise', () => {
     putSyncSession(pair.phone, at(12), { file: fileOf(10), imuBytes: 24, record: { name: 'homonyme' } });
     editSyncRecord(pair.computer, fileOf(0), (record) => ({ ...record, name: 'Ordinateur' }));
     editSyncRecord(pair.phone, fileOf(0), (record) => ({ ...record, notes: notes({ comment: 'du téléphone' }) }));
-    trashSyncSession(pair.computer, at(1), fileOf(1));
+    await trashSyncSession(pair.computer, at(1), fileOf(1));
     deleteSyncSession(pair.phone, fileOf(2));
     return pair;
   };
@@ -952,7 +1058,10 @@ describe('coupure à chaque pas, puis reprise', () => {
     // Tous les noms de `sessions/` aussi : aucun reste (fiche ou capteurs seuls, nom « -3 ») ne doit traîner.
     const names = async (folder: SyncFolder) => (await folder.list('sessions')).map((e) => e.name).sort();
     return {
-      computer: await side(pair.computer), phone: await side(pair.phone), trash: trashFiles(pair), base: baseStarts(pair),
+      computer: await side(pair.computer), phone: await side(pair.phone), base: baseStarts(pair),
+      // Entrée par entrée, sans le nom de leur sous-dossier : celui d'une copie coupée reste pris (`-2`), hors de l'index.
+      trash: syncTrashEntries(pair.computer).map((entry) => [entry.startMs, entry.kind, entry.origin, entry.files]).sort(),
+      trashFiles: trashFiles(pair).length,
       names: { computer: await names(pair.computer), phone: await names(pair.phone) },
       // Ce qui a quitté le téléphone, et sous quel nom : rien de déplacé deux fois, rien de perdu.
       // Un dépôt coupé avant ses fichiers est refait sous un nom neuf (`-2`) : seul compte ce qui y est arrivé.
@@ -975,18 +1084,24 @@ describe('coupure à chaque pas, puis reprise', () => {
     const total = reference[side].steps() - before;
     const expected = await snapshot(reference);
     expect(total).toBeGreaterThan(10);
+    // Les derniers pas du téléphone posent dans son marqueur l'instant de la synchronisation, une fois tout fait : coupés,
+    // ils ne sont pas un échec (`notifyPhone`), et le téléphone verra les changements à sa prochaine relecture.
+    const failing = side === 'phone' ? total - MARKER_STEPS : total;
 
     for (let n = 0; n < total; n++) {
       const pair = await scenario();
       pair[side].cutAfter(n);
       const run = await sync(pair);
-      expect(run.cut, `coupure après ${n} pas`).toBe(true);
+      expect(run.stopped, `coupure après ${n} pas`).toBe(n < failing);
       await expectNoBareGpx(pair.computer);
       await expectNoBareGpx(pair.phone);
       pair[side].cutAfter(null);
       await sync(pair);
       expect(await snapshot(pair), `reprise après ${n} pas`).toEqual(expected);
       expect((await sync(pair)).plan?.items, `repos après ${n} pas`).toEqual([]);
+      // Ce qu'une copie coupée a laissé hors de l'index part à la purge, et rien d'autre.
+      await purgeTrash(pair.computer, SYNC_NOW_MS);
+      expect(pair.computer.paths().filter((p) => p.startsWith(`${TRASH_DIR}/`) && p !== TRASH_INDEX_PATH), `corbeille après ${n} pas`).toEqual(trashFiles(pair));
     }
   });
 });
@@ -1019,11 +1134,11 @@ describe('ce que Tracker range de plus', () => {
   it('les seuils du garde-fou sont des paramètres : abaissés, il s’arrête plus tôt', async () => {
     const pair = await syncedPair(20);
     for (let k = 0; k < 2; k++) deleteSyncSession(pair.phone, fileOf(k));
-    const run = await sync(pair, { guardLimits: { maxRemovals: 1, maxShare: 1 } });
-    expect(run.held).toBe(true);
-    // Le plan rendu est déjà restreint : il ne compte plus les suppressions retenues, mais garde les seuils.
-    expect(run.plan?.guard).toMatchObject({ tripped: false, limits: { maxRemovals: 1, maxShare: 1 }, toTrash: 0 });
-    expect(await syncSessionFiles(pair.computer)).toHaveLength(20);
+    const guardLimits = { maxRemovals: 1, maxShare: 1 };
+    const { plan } = await planOf(pair, { guardLimits });
+    expect(plan.guard).toMatchObject({ tripped: true, limits: guardLimits, toTrash: 2 });
+    // Restreint, le plan ne compte plus les suppressions retenues, mais garde les seuils.
+    expect(restrictSyncPlan(plan, { computer: true, phone: true, deletions: false }).guard).toMatchObject({ tripped: false, limits: guardLimits, toTrash: 0 });
     expect((await sync(pair)).held).toBe(false);
     expect(await syncSessionFiles(pair.computer)).toHaveLength(18);
   });
@@ -1081,7 +1196,7 @@ describe('première rencontre : rien ne se retire, d’aucun côté, quel que so
     putBoth(pair, 0);
     putSyncSession(pair.computer, at(1));
     putSyncSession(pair.phone, at(1));
-    trashSyncSession(pair.computer, at(1), fileOf(1));
+    await trashSyncSession(pair.computer, at(1), fileOf(1));
     const run = await sync(pair, { heldOnPhone: 'remove' });
     expect(run.plan?.pair.first).not.toBeNull();
     expect(opKinds(run).filter((k) => k === 'removeFromPhone' || k === 'trash')).toEqual([]);

@@ -446,6 +446,8 @@ export type OptionsDossierLocal = {
   enregistrement?: boolean
   /** Vrai : après la première écriture réussie, le listage suivant, une seule fois, est partiel. */
   panneListage?: boolean
+  /** Ce que fait l'application du téléphone juste après un déplacement, avant sa relecture (une réécriture de session). */
+  apresDeplacement?: () => Promise<void>
   /** Refus imposé à toute installation, au lieu de la copie de l'APK. */
   refusInstallation?: RaisonRefus | null
 }
@@ -680,7 +682,9 @@ export function dossierLocal(stockage: string | null, options: OptionsDossierLoc
       if (s.size !== fichier.taille || alaSeconde(s.mtimeMs) !== fichier.dateMs) throw changeDepuisListage(fichier.chemin)
       // Le remplacement interrompu caché à côté part aussi, et d'abord : seul, le téléphone lui rendrait le nom de l'original.
       const cache = reel === fichier.chemin ? source + SUFFIXE_REMPLACEMENT : null
-      const avecCache = cache !== null && (await sorteDe(cache)) === 'fichier'
+      const sorteCache = cache === null ? null : await sorteDe(cache)
+      if (sorteCache !== null && sorteCache !== 'fichier') throw new ErreurDisque('PERMISSION', `« ${fichier.chemin} » a à côté autre chose qu'un fichier.`)
+      const avecCache = sorteCache === 'fichier'
       const cible = absolu(r, vers)
       for (const d of [absolu(r, DEPOT_TELEPHONE), path.dirname(cible)]) await exigerDossier(d)
       // Le dépôt doit être ouvert : sa fiche, écrite avant tout déplacement, le garde de la purge du téléphone.
@@ -690,6 +694,13 @@ export function dossierLocal(stockage: string | null, options: OptionsDossierLoc
       await rename(source, cible)
       vus.delete(fichier.chemin)
       operations++
+      await options.apresDeplacement?.()
+      // Relu : le fichier est dans la corbeille, et plus rien sous son nom ne le ferait revenir.
+      const arrive = (await sorteDe(cible)) === 'fichier' ? await stat(cible) : null
+      if (arrive === null || arrive.size !== s.size) throw new ErreurDisque('UNKNOWN', `« ${fichier.chemin} » n'est pas arrivé dans la corbeille du téléphone.`)
+      for (const reste of cache === null ? [source] : [source, cache]) {
+        if ((await sorteDe(reste)) !== null) throw changeDepuisListage(fichier.chemin)
+      }
     },
 
     async listerCorbeille() {

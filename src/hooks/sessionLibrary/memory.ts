@@ -145,9 +145,24 @@ export const removing = new Set<string>();
 /**
  * Pendant de `removing` : GPX dont l'arrivée est en cours (`addGpx`), de leur nom réservé à leur entrée dans la liste.
  * Un listage pris entre le GPX et sa fiche ne montre que le premier : la relecture et la file des résumés le laissent
- * à `addGpx`, au lieu d'en créer une fiche neuve par-dessus la sienne (lot 309).
+ * à `addGpx`, au lieu d'en créer une fiche neuve par-dessus la sienne. Rangés par dossier (`folderId`) : une
+ * écriture lente qui finit dans un dossier quitté ne cache pas la session de même nom du suivant.
  */
-export const arriving = new Set<string>();
+const arriving = new Map<string, Set<string>>();
+
+/** GPX qui arrivent dans le dossier en service. */
+const arrivingHere = (): ReadonlySet<string> => (lib.folder && arriving.get(folderId(lib.folder))) || new Set<string>();
+
+/** Vrai si ce GPX arrive dans le dossier en service, sans être encore dans la liste. */
+export const isArriving = (file: string): boolean => arrivingHere().has(file);
+
+/** L'arrivée de `file` dans `f` commence ; à finir par `endArrival`, réussie ou non. */
+export const startArrival = (f: MemoryFolder, file: string): void => {
+  const id = folderId(f);
+  arriving.set(id, (arriving.get(id) ?? new Set<string>()).add(file));
+};
+
+export const endArrival = (f: MemoryFolder, file: string): void => void arriving.get(folderId(f))?.delete(file);
 
 /** Dernier changement de chaque nom de `sessions/` fait par l'application, daté par `fileClock` : écrit ou retiré. */
 const fileJournal = new Map<string, { at: number; present: boolean }>();
@@ -172,7 +187,7 @@ const changeSince = (name: string, since: number): { present: boolean } | undefi
 
 /** Vrai si un listage pris au repère `since` ne dit plus vrai de ce GPX : il arrive, s'en va, ou l'a fait depuis. */
 export const movedSince = (file: string, since: number): boolean =>
-  removing.has(file) || arriving.has(file) || changeSince(file, since) !== undefined;
+  removing.has(file) || isArriving(file) || changeSince(file, since) !== undefined;
 
 /** Taille et date de la fiche que la mémoire tient, `undefined` si on ne les connaît pas. */
 export const heldStamp = (file: string): FileStat | undefined => lib.diskStamps.get(file);
@@ -370,7 +385,7 @@ const takeFound = (reading: FoundSessions): void => {
   for (const read of found) {
     const { file } = read;
     listed.add(file);
-    if (removing.has(file) || arriving.has(file) || changeSince(file, since)?.present === false) continue;
+    if (removing.has(file) || isArriving(file) || changeSince(file, since)?.present === false) continue;
     const kept = keptInMemory(read, reading);
     take(kept ?? read, kept ? heldStamp(file) : stamps.get(file));
   }
@@ -393,7 +408,7 @@ export const publishFound = (read: FoundSessions): void => {
  * écrit ou retiré depuis, et des noms réservés par les arrivées en cours.
  */
 export const takeListedNames = (names: Iterable<string>, since: number): void => {
-  const reserved = [...arriving].flatMap((file) => [file, recordFileName(file), imuFileName(file)]).filter((name) => lib.knownNames.has(name));
+  const reserved = [...arrivingHere()].flatMap((file) => [file, recordFileName(file), imuFileName(file)]).filter((name) => lib.knownNames.has(name));
   lib.knownNames = new Set([...names].filter((name) => changeSince(name, since)?.present !== false).concat(reserved));
   for (const [name, { at, present }] of fileJournal) if (present && at > since) lib.knownNames.add(name);
 };

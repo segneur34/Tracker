@@ -1,3 +1,4 @@
+import { sameBytes } from '../../core/basics';
 import { ROUTES_DIR, routePath, sessionPath } from '../../library/folderLayout';
 import { imuFileName, recordFileName } from '../../library/record';
 import { isBlankRecordText } from '../../library/recordText';
@@ -19,8 +20,6 @@ import { holdTrashDuring, recordOptionsFromText, reloadTrash, trashFolderOf } fr
  * même verrou que les gestes de la corbeille et la synchronisation (`holdTrashDuring`) ; `completeFromTrash` est aussi la
  * pièce commune à « Restaurer » (`trashRestore.ts`).
  */
-
-const sameBytes = (a: Uint8Array | null, b: Uint8Array): boolean => a !== null && a.byteLength === b.byteLength && a.every((byte, k) => byte === b[k]);
 
 /** Ce qu'une copie de la corbeille a fait pour une session déjà dans la mémoire. */
 export interface TrashCompletion {
@@ -64,7 +63,8 @@ export const completeFromTrash = async (f: MemoryFolder, entry: TrashEntry, { sa
     || (options.record !== null && Object.keys(options.unreadable ?? {}).length === 0);
   const recordTaken = recordWhole && !result.recordNotRead && !result.recordReadOnly && (!result.recordCompleted || (await writeRecordNow(file)));
   const sameTrack = (await f.readText(sessionPath(file))) === gpx;
-  const motionHeld = motion === null || result.motionAdded === true || sameBytes(await f.readBytes(sessionPath(imuFileName(file))), motion);
+  const motionHere = motion === null || result.motionAdded === true ? null : await f.readBytes(sessionPath(imuFileName(file)));
+  const motionHeld = motion === null || result.motionAdded === true || (motionHere !== null && sameBytes(motionHere, motion));
   const message = result.recordCompleted || result.motionAdded
     ? `« ${entry.name} » était déjà dans la mémoire : sa fiche a reçu ce qui lui manquait.`
     : `« ${entry.name} » était déjà dans la mémoire : rien à reprendre de la corbeille.`;

@@ -9,7 +9,7 @@ import type { MemoryFolder } from '../../platform/memoryFolder';
 import { errorMessage } from '../../core/basics';
 import { libraryState, pause, reportError, setState } from './store';
 import {
-  arriving, findSession, hydrateSession, lib, noteFile, publish, publishedFields, rememberUnreadable, removing,
+  findSession, hydrateSession, isArriving, lib, noteFile, publish, publishedFields, rememberUnreadable, removing,
   replaceSession, unreadableOf, unwritten,
 } from './memory';
 import {
@@ -62,10 +62,10 @@ const summaryInputsChanged = (before: RecordWithoutSummary, after: RecordWithout
   || before.test !== after.test;
 
 /**
- * Vrai si la fiche d'un GPX n'est plus à créer : la session arrive avec la sienne (`arriving`), s'en va, ou est déjà
+ * Vrai si la fiche d'un GPX n'est plus à créer : la session arrive avec la sienne (`isArriving`), s'en va, ou est déjà
  * dans la liste. Une fiche neuve écraserait son activité, ses repères et ses séances (lot 309).
  */
-const recordNotNeeded = (file: string): boolean => arriving.has(file) || removing.has(file) || findSession(file) !== undefined;
+const recordNotNeeded = (file: string): boolean => isArriving(file) ||removing.has(file) || findSession(file) !== undefined;
 
 /**
  * Crée une fiche, ou refait le résumé d'une fiche existante. Pour celle-ci,

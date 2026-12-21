@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { cableTempName, phoneVisibleNames } from '../src/library/remoteTemps'
 import { phoneDepositPaths } from '../src/library/syncBase'
 import { DEPOSIT_FILE, TRASH_DIR, isTrashDirName, trashDirName } from '../src/library/trash'
+import { CAS_MISE_DE_COTE, jouerMiseDeCote } from './essais/miseDeCote'
 import type { Reponse } from './pont'
 import type { DossierDistant, FichierTelephone } from './telephone'
 import {
@@ -695,6 +696,27 @@ describe('dépôt dans la corbeille du téléphone d’essai', () => {
     await poser('sessions/a.gpx', 'plus long maintenant')
     expect(await c.deCote('sessions/a.gpx', `${DEPOT}/a.gpx`)).toMatchObject({ ok: false, message: expect.stringContaining('changé') })
     expect(await readFile(path.join(racine, 'sessions', 'a.gpx'), 'utf8')).toBe('plus long maintenant')
+  })
+
+  it.each(CAS_MISE_DE_COTE)('mise de côté, comme par le Wi-Fi : $nom', async (cas) => {
+    await jouerMiseDeCote(cas, dossierLocal(stockage), racine, path.join(tmp, 'envoi'), false)
+  })
+
+  it('relit après le déplacement : un fichier revenu sous son nom, à côté de lui, ou mal arrivé, se dit', async () => {
+    const cas: [apres: () => Promise<void>, message: string][] = [
+      [() => poser('sessions/a.gpx', 'réécrit'), 'a changé'],
+      [() => poser('sessions/a.gpx.tracker-tmp', 'réécrit'), 'a changé'],
+      [() => writeFile(dansCorbeille(`${D}/a.gpx`), ''), "n'est pas arrivé"],
+      [() => rm(dansCorbeille(`${D}/a.gpx`)), "n'est pas arrivé"],
+    ]
+    for (const [apresDeplacement, message] of cas) {
+      await rm(racine, { recursive: true })
+      await poser('sessions/a.gpx', 'original')
+      await poser(`corbeille/${D}/depose.json`, '{}')
+      const c = canaux(dossierLocal(stockage, { apresDeplacement }))
+      valeur(await c.lister())
+      expect(await c.deCote('sessions/a.gpx', `${DEPOT}/a.gpx`), message).toMatchObject({ ok: false, message: expect.stringContaining(message) })
+    }
   })
 
   it('emporte le remplacement interrompu caché, d’abord, et un .tracker-tmp montré sous son nom : rien ne revient', async () => {

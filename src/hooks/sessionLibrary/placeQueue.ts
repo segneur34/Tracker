@@ -1,3 +1,4 @@
+import { singleFlight } from '../../core/singleFlight';
 import { applyRecordPatch, type LibrarySession } from '../../library/record';
 import {
   PLACE_DEFAULTS, choosePlace, learnedPlace, learnedPlaceTargets, localPlace, needsArrival, needsPlaceSearch, placeRenames, placeSearchOf,
@@ -44,10 +45,6 @@ let stopWatching: (() => void) | null = null;
 
 /** Instant de la dernière requête. */
 let lastRequestAt = -Infinity;
-
-/** Passage en cours, et s'il faut repartir à sa fin (un ajout pendant qu'il finissait). */
-let running: Promise<void> | null = null;
-let again = false;
 
 /** Départs (`startMs`) dont la réponse n'a pas pu être lue pendant ce lancement : pas retentés avant le suivant. */
 const failed = new Set<number>();
@@ -117,8 +114,11 @@ const nextSession = (skipped: ReadonlySet<number>): LibrarySession | null => {
   return best;
 };
 
-/** Un passage : une session après l'autre, jusqu'à ce qu'il n'y en ait plus, que la mémoire change ou qu'une requête échoue. */
-const runPass = async (search: PlaceFetcher): Promise<void> => {
+/**
+ * Un passage : une session après l'autre, jusqu'à ce qu'il n'y en ait plus, que la mémoire change ou qu'une requête
+ * échoue ; dans ce dernier cas, un autre passage demandé entre-temps est oublié (`takeAgain`), la file s'arrête.
+ */
+const runPass = async (search: PlaceFetcher, takeAgain: () => boolean): Promise<void> => {
   const gen = lib.generation;
   let unpublished = false;
   /** Recherche coupée : sessions sans lieu repris tout près, laissées pour ce passage. */
@@ -165,7 +165,7 @@ const runPass = async (search: PlaceFetcher): Promise<void> => {
       } catch (err) {
         // Pas de réseau, serveur occupé : retenté à la prochaine occasion ; réponse illisible ou refusée : au lancement suivant.
         if (!isPlaceNetworkError(err)) failed.add(record.summary.startMs);
-        again = false;
+        takeAgain();
         return;
       }
       if (gen !== lib.generation) return;
@@ -180,28 +180,19 @@ const runPass = async (search: PlaceFetcher): Promise<void> => {
   }
 };
 
+const queue = singleFlight(async (takeAgain) => {
+  do {
+    takeAgain();
+    if (fetcher) await runPass(fetcher, takeAgain);
+  } while (takeAgain());
+}, () => undefined);
+
 /**
  * Cherche le lieu des sessions qui n'en ont pas, en fond (voir l'en-tête). Sans effet tant que
  * `startPlaceSearch` n'a pas été appelé. Appelée pendant un passage, elle le prolonge.
  */
 export const queuePlaces = (): void => {
-  const search = fetcher;
-  if (!search) return;
-  if (running) {
-    again = true;
-    return;
-  }
-  const run = (async () => {
-    do {
-      again = false;
-      await runPass(search);
-    } while (again);
-  })()
-    .catch(() => undefined)
-    .finally(() => {
-      running = null;
-    });
-  running = run;
+  if (fetcher) void queue.request();
 };
 
 /**
@@ -218,7 +209,7 @@ export const startPlaceSearch = (search: PlaceFetcher = fetchPlaceSearch): void 
 };
 
 /** Passage en cours, pour les tests ; `null` s'il n'y en a pas. */
-export const placePass = (): Promise<void> | null => running;
+export const placePass = (): Promise<void> | null => queue.running();
 
 /** Arrête la recherche et oublie l'état du lancement (tests). */
 export const resetPlaceSearch = (): void => {
@@ -226,6 +217,5 @@ export const resetPlaceSearch = (): void => {
   stopWatching?.();
   stopWatching = null;
   lastRequestAt = -Infinity;
-  again = false;
   failed.clear();
 };

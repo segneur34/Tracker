@@ -1,5 +1,6 @@
 import { errorMessage } from '../../core/basics';
-import { describeImport, type ImportReport } from '../../library/importReport';
+import { singleFlight } from '../../core/singleFlight';
+import { describeImport, singleFileOutcome, type ImportReport } from '../../library/importReport';
 import { MAX_LISTED_FILE_BYTES } from '../../library/reconcile';
 import { incomingFiles, type IncomingFile, type IncomingFilesPort, type IncomingRefusal } from '../../platform/incomingFile';
 import { NO_FOLDER_IMPORT_MESSAGE, READ_ONLY_MEMORY_MESSAGE, type ImportEntry } from '../../platform/memoryFolder';
@@ -47,8 +48,6 @@ export type IncomingVerdict =
   | { kind: 'retry'; reason: string | null }
   | { kind: 'refused'; text: string };
 
-const reasonOf = (name: string, failed: string): string => (failed.startsWith(`${name} : `) ? failed.slice(name.length + 3) : failed);
-
 const quoted = (name: string): string => `« ${name} »`;
 
 /** Refus sans mémoire ou en lecture seule : la phrase de l'import, et de quoi recommencer. */
@@ -57,15 +56,25 @@ const refusedForMemory = (name: string, readOnly: boolean): string =>
 
 /** Ce que `importEntries` a fait d'un seul fichier. Rien dit : prudence, la copie reste. */
 export const incomingVerdict = (report: ImportReport, name: string): IncomingVerdict => {
-  if (report.added.length > 0) return { kind: 'added', file: report.added[0] };
-  if (report.duplicates > 0) return { kind: 'duplicate', file: report.existing[0] ?? null };
-  if (report.retryable.length > 0) return { kind: 'retry', reason: report.failed.length > 0 ? reasonOf(name, report.failed[0]) : null };
-  if (report.failed.length > 0) return { kind: 'refused', text: `${quoted(name)} n'a pas été rangé : ${sentence(reasonOf(name, report.failed[0]))}` };
-  if (report.invalid.length > 0) return { kind: 'refused', text: `${quoted(name)} n'a pas été rangé : fichier illisible.` };
-  if (report.notActivities.length > 0) return { kind: 'refused', text: describeImport(report) };
-  if (report.ignored.length > 0) return { kind: 'refused', text: `${quoted(name)} n'a pas été rangé : fichier vide.` };
-  if (report.unsaved > 0) return { kind: 'refused', text: refusedForMemory(name, false) };
-  return { kind: 'retry', reason: null };
+  const outcome = singleFileOutcome(report, name);
+  const refused = (text: string): IncomingVerdict => ({ kind: 'refused', text });
+  switch (outcome.kind) {
+    case 'added':
+    case 'duplicate':
+      return outcome;
+    case 'failed':
+      return outcome.retryable ? { kind: 'retry', reason: outcome.reason } : refused(`${quoted(name)} n'a pas été rangé : ${sentence(outcome.reason ?? '')}`);
+    case 'invalid':
+      return refused(`${quoted(name)} n'a pas été rangé : fichier illisible.`);
+    case 'notActivity':
+      return refused(describeImport(report));
+    case 'ignored':
+      return refused(`${quoted(name)} n'a pas été rangé : fichier vide.`);
+    case 'unsaved':
+      return refused(refusedForMemory(name, false));
+    case 'nothing':
+      return { kind: 'retry', reason: null };
+  }
 };
 
 /** Refus du greffon, à la réception. */
@@ -92,9 +101,6 @@ const handled = new Set<string>();
 /** La file a reculé devant un enregistrement, ou devant un autre import : reprise quand il finit. */
 let waitingForRecording = false;
 let waitingForImport = false;
-/** Passage en cours de la file, et demande reçue pendant lui. */
-let running: Promise<void> | null = null;
-let again = false;
 
 /** La copie privée, lue seulement au moment de la ranger (`ImportEntry`) ; `read` : son contenu, déjà lu une fois. */
 const entryOf = (file: IncomingFile, read?: Uint8Array): ImportEntry => {
@@ -228,17 +234,20 @@ const handle = async (file: IncomingFile): Promise<void> => {
   await forget(file);
 };
 
-/** Un passage : les fichiers un par un, jusqu'à la fin de la file ou jusqu'à ce qu'il faille attendre. */
-const run = async (): Promise<void> => {
+/**
+ * Un passage : les fichiers un par un, jusqu'à la fin de la file ou jusqu'à ce qu'il faille attendre. Une demande reçue
+ * pendant qu'il listait la file vide la fait relister.
+ */
+const run = async (takeAgain: () => boolean): Promise<void> => {
   for (;;) {
-    again = false;
+    takeAgain();
     if (isRecording()) {
       waitingForRecording = true;
       return;
     }
     const next = (await port.list()).find((file) => !handled.has(file.id));
     if (!next) {
-      if (again) continue;
+      if (takeAgain()) continue;
       return;
     }
     await lib.opening.catch(() => undefined);
@@ -252,19 +261,10 @@ const run = async (): Promise<void> => {
   }
 };
 
+const drain = singleFlight(run, (err) => console.warn(`Fichiers reçus : ${errorMessage(err, 'erreur inconnue')}`));
+
 /** Vide la file autant qu'il se peut ; pendant un passage, en demande un autre après lui. */
-export const drainIncomingFiles = (): Promise<void> => {
-  if (running) {
-    again = true;
-    return running;
-  }
-  running = run()
-    .catch((err: unknown) => console.warn(`Fichiers reçus : ${errorMessage(err, 'erreur inconnue')}`))
-    .finally(() => {
-      running = null;
-    });
-  return running;
-};
+export const drainIncomingFiles = (): Promise<void> => drain.request();
 
 /**
  * Lance la file, une fois l'enregistrement interrompu tranché (`main.tsx`). `isRecordingActive` et

@@ -24,8 +24,8 @@ import { effectivePumping } from '../useSportSettings';
 import { errorMessage } from '../../core/basics';
 import { setState } from './store';
 import {
-  arriving, findSession, findSessionAt, hasSessionMotion, hydrateSession, isServedFolder, lib, noteFile,
-  rememberUnreadable, removing, replaceSession, writableFolder,
+  endArrival, findSession, findSessionAt, hasSessionMotion, hydrateSession, isServedFolder, lib, noteFile,
+  rememberUnreadable, removing, replaceSession, startArrival, writableFolder,
 } from './memory';
 import { activityOfSession, activitySummarySettings, newRecord, recordFor, sessionSummarySettings } from './summarySettings';
 import { noteRecordEdits, resummarize, scheduleRecordWrite, writeRecordFile } from './recordWrites';
@@ -289,7 +289,17 @@ export const addGpx = async (text: string, source: SessionSource, options: AddOp
   // Dite en route et son nom réservé avant la première écriture (lot 309) : une relecture qui liste entre le GPX et sa
   // fiche n'en crée pas une neuve, et aucune autre arrivée ne prend ce nom.
   const names = [gpx, recordFileName(gpx)];
-  arriving.add(gpx);
+  /** Fichiers que cet ajout crée : absents du disque juste avant qu'il les écrive. */
+  const created: string[] = [];
+  /** Fichiers arrivés sous ces noms sans avoir été listés (autre appareil, copie à chaud), ou dont on ne sait rien. */
+  const foreign: string[] = [];
+  const create = async (name: string, write: (path: string) => Promise<void>): Promise<void> => {
+    const path = sessionPath(name);
+    const before = await f.stat(path).catch(() => undefined);
+    (before === null ? created : foreign).push(name);
+    await write(path);
+  };
+  startArrival(f, gpx);
   try {
     let record: SessionRecord;
     try {
@@ -303,21 +313,24 @@ export const addGpx = async (text: string, source: SessionSource, options: AddOp
         ? await prunedMotion(options.motion, analyzed.sport, text, from?.analysis, options.activityId ?? from?.activityId)
         : options.motion;
       if (motion) names.push(imuFileName(gpx));
-      await f.writeText(sessionPath(gpx), text);
-      await writeRecordFile(f, gpx, kept ? kept.text : serializeRecord(record, options.record ? options.unreadable : undefined));
-      if (motion) await f.writeBytes(sessionPath(imuFileName(gpx)), motion);
+      const recordText = kept ? kept.text : serializeRecord(record, options.record ? options.unreadable : undefined);
+      await create(gpx, (path) => f.writeText(path, text));
+      await create(recordFileName(gpx), () => writeRecordFile(f, gpx, recordText));
+      if (motion) await create(imuFileName(gpx), (path) => f.writeBytes(path, motion));
     } catch (err) {
       // Rangée à moitié, la session reparaîtrait sans sa fiche ou ses capteurs, et un nouvel essai ferait un doublon :
-      // ce qui a été écrit est retiré, et l'appelant garde de quoi recommencer (journal de l'enregistreur, fichiers choisis).
-      for (const n of names) await f.remove(sessionPath(n)).catch(() => undefined);
-      note(names, false);
+      // ce que l'ajout a créé est retiré, écriture coupée comprise, et l'appelant garde de quoi recommencer (journal de
+      // l'enregistreur, fichiers choisis). Un fichier qui était déjà là reste, et son nom reste pris : la mémoire le
+      // croyait libre, mais il peut être la seule copie d'une session.
+      for (const n of created) await f.remove(sessionPath(n)).catch(() => undefined);
+      note(names.filter((n) => !foreign.includes(n)), false);
       throw err;
     }
     note(names, true);
     rememberUnreadable(f, gpx, options.record && !kept ? options.unreadable : undefined);
     if (isServedFolder(f)) replaceSession({ file: gpx, record, readOnly: kept !== undefined, warning: kept?.warning ?? null });
   } finally {
-    arriving.delete(gpx);
+    endArrival(f, gpx);
   }
   // Son lieu, cherché en fond (lot 215).
   queuePlaces();

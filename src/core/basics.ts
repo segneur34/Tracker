@@ -1,6 +1,6 @@
 /**
  * Petites briques sans domaine, communes à tout le code : borne d'un nombre,
- * gardes de type et lectures de fichiers, arrondis, moyenne, médianes, message d'une
+ * gardes de type et lectures de fichiers, arrondis, moyenne, médianes, contenus comparés, message d'une
  * erreur, pluriel d'un compte, deux attentes menées ensemble, identifiant tiré au hasard. Pur, hors `newId`.
  */
 
@@ -107,6 +107,13 @@ export const roundTo = (x: number, decimals: number): number => {
 
 /** Arrondi à `decimals` décimales par `toFixed` (2,675 donne 2,67) : pas la même formule que `roundTo`. */
 export const toFixedNumber = (x: number, decimals: number): number => parseFloat(x.toFixed(decimals));
+
+/** Vrai si deux contenus de fichier sont identiques, octet pour octet. */
+export const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => {
+  if (a.byteLength !== b.byteLength) return false;
+  for (let k = 0; k < a.byteLength; k++) if (a[k] !== b[k]) return false;
+  return true;
+};
 
 /** Message d'une erreur attrapée ; `fallback` si ce n'est pas une `Error` ou si son message est vide. */
 export const errorMessage = (err: unknown, fallback = 'erreur inconnue'): string =>

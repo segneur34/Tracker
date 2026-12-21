@@ -3,7 +3,7 @@ import { sessionPath } from '../../library/folderLayout';
 import { restingHrFileText, type StoredRestingResult } from '../../library/restingHrStore';
 import { buildSettingsFile, serializeSettingsFile } from '../../library/settingsFile';
 import { imuFileName, recordFileName, type SessionRecord, type StoredSessionNotes } from '../../library/record';
-import { parseSyncBase, readMarkerId, readMarkerPass, readMarkerSync, syncBasePath } from '../../library/syncBase';
+import { readMarkerId, readMarkerPass, readMarkerSync, syncBasePath } from '../../library/syncBase';
 import { describeSync, describeSyncQuestion } from '../../library/syncReport';
 import {
   DEPOSIT_FILE, TRASH_DIR, TRASH_INDEX_PATH, parseDeposit, parseTrashIndex, returnedTrashGroups, sessionRestorePlan, sessionTrashEntries,
@@ -12,8 +12,8 @@ import {
 import { adoptDeposits, copyFromTrash, dropTrashEntries, emptyTrash, stashInTrash, type TrashFolder } from '../../library/trashFolder';
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import {
-  SyncCutError, deleteSyncSession, editSyncRecord, putSyncSession, readSyncRecord, syncGpxName, syncMemoryFolder, syncSessionFiles,
-  type SyncFolder,
+  SyncCutError, deleteSyncSession, editSyncRecord, putSyncSession, readFixtureBase, readSyncRecord, restoreSyncSession, syncGpxName, syncMemoryFolder,
+  syncSessionFiles, syncTrashEntries, trashSyncSession, type SyncFolder,
 } from '../../test/syncFolder.fixture';
 import { SYNC_RUNNING_PATH, executeSync, type SyncDeletionKey, type SyncOptions, type SyncOutcome, type SyncRemote } from './sync';
 
@@ -56,28 +56,10 @@ const syncedPair = async (count: number): Promise<Pair> => {
   return pair;
 };
 
-const trashOf = (pair: Pair): TrashEntry[] => parseTrashIndex(pair.computer.text(TRASH_INDEX_PATH)).entries;
-
-/** Supprime une session sur l'ordinateur comme l'application : copie à la corbeille, puis retrait, GPX d'abord. */
-const trashOnComputer = async (pair: Pair, k: number): Promise<void> => {
-  const names = [fileOf(k), recordFileName(fileOf(k)), imuFileName(fileOf(k))].map(sessionPath);
-  await stashInTrash(pair.computer, { kind: 'session', paths: names, main: names[0], startMs: at(k), name: `session ${k}` }, NOW - 1000);
-  for (const path of names) pair.computer.drop(path);
-};
-
-/** « Restaurer » comme Réglages › Mémoire : les fichiers reviennent dans `sessions/`, puis les entrées quittent la corbeille. */
-const restoreOnComputer = async (pair: Pair, k: number): Promise<void> => {
-  const entries = sessionTrashEntries(trashOf(pair), at(k));
-  const plan = sessionRestorePlan(entries[0], await syncSessionFiles(pair.computer));
-  await copyFromTrash(pair.computer, plan.copies);
-  await dropTrashEntries(pair.computer, entries.map((e) => e.dir));
-};
-
-const baseOf = (pair: Pair) => {
-  const id = readMarkerId(pair.phone.text('tracker.json'));
-  const read = id ? parseSyncBase(pair.computer.text(syncBasePath(id))) : null;
-  return read?.state === 'ok' ? read.base : null;
-};
+const trashOf = (pair: Pair): TrashEntry[] => syncTrashEntries(pair.computer);
+const trashOnComputer = (pair: Pair, k: number): Promise<void> => trashSyncSession(pair.computer, at(k), fileOf(k), NOW - 1000);
+const restoreOnComputer = (pair: Pair, k: number): Promise<void> => restoreSyncSession(pair.computer, at(k));
+const baseOf = (pair: Pair) => readFixtureBase(pair.computer, pair.phone);
 
 /** Chaque GPX que l'application d'un côté verrait a sa fiche : rien qui recevrait une fiche neuve. */
 const everyGpxHasRecord = async (folder: SyncFolder): Promise<void> => {
@@ -1611,6 +1593,101 @@ describe('corbeille relue avant toute mise de côté (relecture du 217)', () => 
     expect(await syncSessionFiles(pair.phone)).toContain(fileOf(1));
     expect(pair.phone.aside().size).toBe(0);
     expect(describeSync(outcome)).toMatchObject({ title: 'Synchronisation terminée', action: 'restart' });
+  });
+});
+
+describe('un fichier qui change entre le plan et la copie', () => {
+  const NAMES = (k: number): string[] => [fileOf(k), recordFileName(fileOf(k)), imuFileName(fileOf(k))];
+  /** Fichiers de la session `k` dans `sessions/` d'un côté, avec leur texte. */
+  const filesAt = (folder: SyncFolder, k: number): Record<string, string> =>
+    Object.fromEntries(NAMES(k).flatMap((name) => {
+      const text = folder.text(sessionPath(name));
+      return text === null ? [] : [[name, text]];
+    }));
+
+  // `cable: false` : au câble, le téléphone ne voit ce qui apparaît chez lui qu'à son listage suivant.
+  for (const [to, from] of [['computer', 'phone'], ['phone', 'computer']] as const) {
+    it(`des capteurs d’une autre taille apparus sous le nom visé (${to}) : la session est laissée, ils restent intacts, aucun GPX n’arrive`, async () => {
+      const pair = pairOf(false);
+      putBoth(pair, 0);
+      putSyncSession(pair[from], at(1), { imuBytes: 30 });
+      const outcome = await run(pair, { onPlanned: () => pair[to].put(sessionPath(imuFileName(fileOf(1))), 'autres') });
+      expect(outcome.plan?.items.find((i) => i.startMs === at(1))?.ops).toMatchObject([{ kind: 'copy', to }]);
+      expect(outcome.skipped.map((i) => i.startMs)).toEqual([at(1)]);
+      expect(outcome).toMatchObject({ complete: false, linkLost: null, error: null, failed: [] });
+      expect(filesAt(pair[to], 1)).toEqual({ [imuFileName(fileOf(1))]: 'autres' });
+      expect(baseOf(pair)?.sessions.map((s) => s.startMs)).toEqual([at(0)]);
+    });
+
+    it(`un GPX apparu sous le nom visé (${to}) : la session est laissée, il n’est pas remplacé`, async () => {
+      const pair = pairOf(false);
+      putBoth(pair, 0);
+      putSyncSession(pair[from], at(1));
+      const outcome = await run(pair, { onPlanned: () => pair[to].put(sessionPath(fileOf(1)), '<gpx>une autre trace</gpx>') });
+      expect(outcome.skipped.map((i) => i.startMs)).toEqual([at(1)]);
+      expect(outcome).toMatchObject({ complete: false, failed: [] });
+      expect(filesAt(pair[to], 1)).toEqual({ [fileOf(1)]: '<gpx>une autre trace</gpx>' });
+    });
+  }
+
+  it('un GPX du téléphone récrit à la même taille, sans sa fin : rien n’en est copié', async () => {
+    const pair = pairOf(true);
+    putBoth(pair, 0);
+    putSyncSession(pair.phone, at(1), { imuBytes: 30 });
+    const path = sessionPath(fileOf(1));
+    const whole = pair.phone.text(path) as string;
+    const torn = whole.slice(0, whole.length / 2).padEnd(whole.length, ' ');
+    const outcome = await run(pair, { onPlanned: () => pair.phone.put(path, torn) });
+    expect(outcome.plan?.items.find((i) => i.startMs === at(1))?.ops).toMatchObject([{ kind: 'copy', to: 'computer' }]);
+    expect(outcome.skipped.map((i) => i.startMs)).toEqual([at(1)]);
+    expect(filesAt(pair.computer, 1)).toEqual({});
+    // Fini de s'écrire, il arrive à la fois suivante.
+    pair.phone.put(path, whole);
+    expect((await run(pair)).complete).toBe(true);
+    expect(Object.keys(filesAt(pair.computer, 1))).toEqual(NAMES(1));
+  });
+});
+
+describe('deux GPX de la même session au téléphone, la base suivant celui que la liste ne montre pas', () => {
+  /** Nom d'un second GPX de la session `k`, rangé avant le premier : c'est lui que la liste montre. */
+  const shownCopy = (k: number): string => syncGpxName(at(k), -3);
+  /** Fiches de la session 1 que tient la corbeille de l'ordinateur, relues, par origine. */
+  const trashedRecords = (pair: Pair, origin: TrashEntry['origin']): SessionRecord[] =>
+    sessionTrashEntries(trashOf(pair), at(1)).filter((e) => e.origin === origin)
+      .map((e) => JSON.parse(pair.computer.text(`corbeille/${e.dir}/${recordFileName(e.main)}`) as string) as SessionRecord);
+
+  /** Session 1 suivie, doublée au téléphone, changée des deux côtés, puis supprimée sur l'ordinateur. */
+  const doubled = async (onComputer: Partial<SessionRecord>, onPhone: Partial<SessionRecord>): Promise<Pair> => {
+    const pair = await syncedPair(8);
+    // Des notes des deux côtés à la dernière synchronisation : entre deux copies qui en ont, la liste montre le premier nom.
+    const noted = { notes: notes({ comment: 'Commun' }) };
+    editSyncRecord(pair.computer, fileOf(1), (r) => ({ ...r, ...noted }));
+    expect((await run(pair)).complete).toBe(true);
+    putSyncSession(pair.phone, at(1), { file: shownCopy(1), record: noted });
+    editSyncRecord(pair.computer, fileOf(1), (r) => ({ ...r, ...onComputer }));
+    editSyncRecord(pair.phone, fileOf(1), (r) => ({ ...r, ...onPhone }));
+    await trashOnComputer(pair, 1);
+    return pair;
+  };
+  const keepsOf = (outcome: SyncOutcome) =>
+    outcome.plan?.items.find((i) => i.startMs === at(1))?.ops.map((op) => (op.kind === 'removeFromPhone' ? [op.files[0].name, op.keep] : op.kind));
+
+  it('même champ changé des deux côtés : la copie du téléphone entre entière à la corbeille, les deux valeurs s’y retrouvent', async () => {
+    const pair = await doubled({ name: 'Nom de l’ordinateur' }, { name: 'Nom du téléphone' });
+    const outcome = await run(pair);
+    expect(keepsOf(outcome)).toEqual([[fileOf(1), 'record'], [shownCopy(1), 'all']]);
+    expect(outcome.done.map((i) => i.startMs)).toContain(at(1));
+    expect(trashedRecords(pair, 'ordinateur').map((r) => r.name)).toEqual(['Nom de l’ordinateur']);
+    expect(trashedRecords(pair, 'telephone').map((r) => r.name)).toContain('Nom du téléphone');
+    expect(await syncSessionFiles(pair.phone)).not.toContain(fileOf(1));
+  });
+
+  it('champs différents : la fiche du téléphone se fond dans celle de la corbeille, sans copie de plus', async () => {
+    const pair = await doubled({ name: 'Nom de l’ordinateur' }, { notes: notes({ comment: 'Note du téléphone', savedAt: 200 }) });
+    const outcome = await run(pair);
+    expect(keepsOf(outcome)).toEqual([[fileOf(1), 'record'], [shownCopy(1), 'all']]);
+    expect(trashedRecords(pair, 'ordinateur').map((r) => [r.name, r.notes?.comment])).toEqual([['Nom de l’ordinateur', 'Note du téléphone']]);
+    expect(sessionTrashEntries(trashOf(pair), at(1)).filter((e) => e.origin === 'telephone').map((e) => e.main)).toEqual([shownCopy(1)]);
   });
 });
 

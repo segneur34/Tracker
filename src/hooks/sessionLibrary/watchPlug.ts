@@ -1,7 +1,9 @@
 import { errorMessage } from '../../core/basics';
 import { STORAGE_KEYS } from '../../core/storageKeys';
 import { sportFamily } from '../../core/sportProfiles';
+import { singleFlight } from '../../core/singleFlight';
 import { fitToGpx, type FitConversion } from '../../library/fitToGpx';
+import { singleFileOutcome } from '../../library/importReport';
 import { isFitFileName } from '../../library/record';
 import { MAX_LISTED_FILE_BYTES, MAX_LISTED_FILE_MB } from '../../library/reconcile';
 import {
@@ -45,8 +47,6 @@ const handled = new Set<number>();
 let waitingForMemory = false;
 /** Le bandeau « pas de mémoire » n'est dit qu'une fois par lancement. */
 let memoryWarned = false;
-let running: Promise<void> | null = null;
-let again = false;
 
 /** Réponse attendue à la question `watchQuestion`. */
 let watchAnswer: ((answer: WatchAnswer) => void) | null = null;
@@ -140,9 +140,6 @@ const classifyFile = async (file: WatchCableFile, memory: readonly WatchMemorySp
   return { name, cls: classifyWatchFile(conversion, memory), span: conversion.kind === 'session' ? watchSpanOf(conversion) : null, lost: null };
 };
 
-/** Raison d'un rangement en échec, sans le nom du fichier en tête. */
-const reasonOf = (name: string, failed: string): string => (failed.startsWith(`${name} : `) ? failed.slice(name.length + 3) : failed);
-
 type Marks = Record<WatchMark, string[]>;
 
 /** Range un fichier à importer ; rend sa marque, et porte au bilan ce qui en est fait. */
@@ -164,24 +161,34 @@ const importItem = async (item: WatchItem, family: WatchIntakeOutcome['imported'
   } catch (err) {
     return failed(errorMessage(err, 'erreur inconnue'));
   }
-  if (report.added.length > 0) {
-    const record = lib.all.find((s) => s.file === report.added[0])?.record;
-    outcome.imported.push(record?.sport ? sportFamily(record.sport) : family);
-    if (record) keepWatchImports([...watchImports(), record.summary.startMs]);
+  const refused = (reason: string): WatchMark => {
+    outcome.refused.push({ name: item.name, reason });
     return 'seen';
+  };
+  const sort = singleFileOutcome(report, item.name);
+  switch (sort.kind) {
+    case 'added': {
+      const record = lib.all.find((s) => s.file === sort.file)?.record;
+      outcome.imported.push(record?.sport ? sportFamily(record.sport) : family);
+      if (record) keepWatchImports([...watchImports(), record.summary.startMs]);
+      return 'seen';
+    }
+    case 'duplicate':
+    case 'notActivity':
+      return 'seen';
+    case 'unsaved':
+      return failed('aucune mémoire accessible');
+    case 'failed': {
+      const reason = sort.reason ?? 'erreur inconnue';
+      // Un nouvel essai peut réussir : le fichier revient au branchement suivant, comme quand le rangement lève.
+      return sort.retryable ? failed(reason) : refused(reason);
+    }
+    case 'invalid':
+      return refused('fichier illisible');
+    case 'ignored':
+    case 'nothing':
+      return failed('rien n\'a été rangé');
   }
-  if (report.duplicates > 0) return 'seen';
-  if (report.unsaved > 0) return failed('aucune mémoire accessible');
-  if (report.failed.length > 0) {
-    outcome.refused.push({ name: item.name, reason: reasonOf(item.name, report.failed[0]) });
-    return 'seen';
-  }
-  if (report.invalid.length > 0) {
-    outcome.refused.push({ name: item.name, reason: 'fichier illisible' });
-    return 'seen';
-  }
-  if (report.notActivities.length > 0) return 'seen';
-  return failed('rien n\'a été rangé');
 };
 
 /** Attend la mémoire ouverte et la création de ses fiches : les sessions qu'elle n'a pas encore publiées compteraient nouvelles. */
@@ -309,32 +316,26 @@ const handle = async (announce: WatchAnnounce): Promise<boolean> => {
   return true;
 };
 
-/** Les branchements en attente, un par un, jusqu'à ce qu'il n'y en ait plus ou qu'il faille attendre la mémoire. */
-const run = async (): Promise<void> => {
+/**
+ * Les branchements en attente, un par un, jusqu'à ce qu'il n'y en ait plus ou qu'il faille attendre la mémoire. Un
+ * branchement annoncé pendant qu'il demandait s'il en reste le fait redemander.
+ */
+const run = async (takeAgain: () => boolean): Promise<void> => {
   for (;;) {
-    again = false;
+    takeAgain();
     const announce = await port.pending();
     if (announce === null || handled.has(announce.id)) {
-      if (again) continue;
+      if (takeAgain()) continue;
       return;
     }
     if (!(await handle(announce))) return;
   }
 };
 
+const plug = singleFlight(run, (err) => console.warn(`Montre : ${errorMessage(err, 'erreur inconnue')}`));
+
 /** Traite le branchement en attente ; pendant un passage, en demande un autre après lui. */
-export const drainWatchPlug = (): Promise<void> => {
-  if (running) {
-    again = true;
-    return running;
-  }
-  running = run()
-    .catch((err: unknown) => console.warn(`Montre : ${errorMessage(err, 'erreur inconnue')}`))
-    .finally(() => {
-      running = null;
-    });
-  return running;
-};
+export const drainWatchPlug = (): Promise<void> => plug.request();
 
 /** Ce qu'a donné une relecture demandée ; `busy` : un branchement était en cours de traitement, la montre n'a pas été relue. */
 export type WatchRereadOutcome = WatchReread | { kind: 'busy' };
@@ -347,8 +348,9 @@ export type WatchRereadOutcome = WatchReread | { kind: 'busy' };
  * n'est pas relue (ses copies seraient remplacées sous la page) : `busy`, rendu à la fin de ce traitement.
  */
 export const rereadWatchNow = async (): Promise<WatchRereadOutcome> => {
-  if (running) {
-    await running;
+  const handling = plug.running();
+  if (handling) {
+    await handling;
     return { kind: 'busy' };
   }
   let reading: WatchReread;
