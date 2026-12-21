@@ -23,9 +23,11 @@ import {
   type DeviceSpeedUnit,
   type KinematicsOptions,
 } from './kinematics';
+import type { LostSpeedOptions } from './lostSpeed';
 import { DEFAULT_MAX_ACCELERATION } from './speedFilter';
 import { MAX_GAP_S, SAILING_SPORTS, type SportProfile } from './sportProfiles';
 import type { RawTrackPoint } from './types';
+import { fromDisplaySpeed } from './units';
 
 /**
  * Part de la session qui doit être plus lente que la vitesse de référence.
@@ -257,7 +259,18 @@ export const sessionFilterThresholds = (
 };
 
 /** Ce que les filtres de la cinématique lisent du profil d'un calcul. */
-export type KinematicsProfile = Pick<SportProfile, 'id' | 'medianWindowSeconds' | 'maxDetourRatio' | 'maxPlausibleSpeedMs' | 'maxGapS' | 'falseStart'>;
+export type KinematicsProfile = Pick<
+  SportProfile,
+  'id' | 'medianWindowSeconds' | 'maxDetourRatio' | 'maxPlausibleSpeedMs' | 'maxGapS' | 'falseStart' | 'lostSpeed' | 'stillThreshold' | 'thresholdUnit'
+>;
+
+/**
+ * Vitesse perdue reprise des positions (`recoverLostSpeeds`), tirée du profil :
+ * l'avance demandée est son plancher d'arrêt. Lue par l'analyse, le résumé et
+ * le direct de l'enregistrement ; `undefined` là où un 0 est un arrêt.
+ */
+export const lostSpeedOptionsOf = (profile: Pick<SportProfile, 'lostSpeed' | 'stillThreshold' | 'thresholdUnit'>): LostSpeedOptions | undefined =>
+  profile.lostSpeed ? { ...profile.lostSpeed, minSpeedMs: fromDisplaySpeed(profile.stillThreshold, profile.thresholdUnit) } : undefined;
 
 /**
  * Filtres accordés à l'allure de la session : en voile seulement, bateau
@@ -288,5 +301,6 @@ export const kinematicsOptionsOf = (
     maxSpeedMs: filters.maxSpeedMs,
     maxGapS: profile.maxGapS,
     falseStart: profile.falseStart,
+    lostSpeed: lostSpeedOptionsOf(profile),
   };
 };

@@ -196,9 +196,9 @@ describe('journal des positions : ce que le Java écrit, la page le relit', () =
   // Chaque ligne ci-dessous est attendue telle quelle par `FixLogTest.java`, qui la compare à ce que `FixLog` écrit.
   const HEADER = '{"format":"tracker-positions","version":1,"session":1794819600000}\n';
   const LINES = [
-    '[1794819601000,48.123456789,-4.5,3.9,12.25,5.14,271.5]\n',
-    '[1000,48.0,-4.0,null,null,null,null]\n',
-    '[1,1.0E-5,0.0,1.0E10,-0.0,1.0E-4,0.0]\n',
+    '[1794819601000,48.123456789,-4.5,3.9,12.25,5.14,271.5,true,0.35]\n',
+    '[1000,48.0,-4.0,null,null,null,null,false,null]\n',
+    '[1,1.0E-5,0.0,1.0E10,-0.0,1.0E-4,0.0,true,0.0]\n',
     '["pause",1794819700000]\n',
     '["resume",1794819760000]\n',
     '\n["start",1794819800000]\n',

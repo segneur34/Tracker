@@ -488,6 +488,42 @@ describe('computeLiveStats : faux départ du GPS, comme l\'analyse (lot 298)', (
   }
 });
 
+describe('computeLiveStats : vitesse perdue sur l\'eau', () => {
+  const surf = SPORT_PROFILES.surf;
+  /** Rame à 2 m/s ; vitesse perdue de 60 à 85 s, reprise, puis de 120 à 180 s, trop longue. */
+  const isLost = (t: number) => (t >= 60 && t < 85) || (t >= 120 && t < 180);
+  const chart = (hz: number) => {
+    const fixes = trace(0, 240, hz, () => 2).map((f) => (isLost((f.timeMs - T0) / 1000) ? { ...f, speedMs: 0 } : { ...f, speedMs: 2 }));
+    const memory = createLiveStatsMemory();
+    return fixes.map((f, i) => ({
+      t: (f.timeMs - T0) / 1000,
+      stats: computeLiveStats([fixes.slice(0, i + 1)], surf, LIVE_STATS_DEFAULTS, memory),
+    }));
+  };
+
+  for (const hz of [1, 5]) {
+    it(`la distance attend la fin du passage, le rattrape d'un coup, et ne recule jamais, à ${hz} Hz`, () => {
+      const rows = chart(hz);
+      const at = (s: number) => rows.find((r) => r.t >= s - 1e-9)!.stats;
+      for (let i = 1; i < rows.length; i++) expect(rows[i].stats.distanceM).toBeGreaterThanOrEqual(rows[i - 1].stats.distanceM - 1e-6);
+      // Pendant le passage : ni distance ni vitesse, comme avant la reprise.
+      expect(at(83).distanceM - at(65).distanceM).toBeCloseTo(0, 6);
+      expect(at(75).currentSpeedMs).toBe(0);
+      // La vitesse revient : 3 s plus tard, les 25 s perdues sont comptées, d'un coup.
+      expect(Math.abs(at(90).distanceM - 180)).toBeLessThan(2.1);
+      expect(at(90).currentSpeedMs).toBeCloseTo(2, 6);
+      // Un passage de 60 s ne compte pas, ni pendant, ni après.
+      expect(at(178).distanceM - at(125).distanceM).toBeCloseTo(0, 6);
+      expect(Math.abs(at(240).distanceM - (480 - 120))).toBeLessThan(2.1);
+    });
+  }
+
+  it('à pied, un 0 reste un arrêt', () => {
+    const fixes = trace(0, 240, 1, () => 2).map((f) => ({ ...f, speedMs: isLost((f.timeMs - T0) / 1000) ? 0 : 2 }));
+    expect(computeLiveStats([fixes], running).distanceM).toBeLessThan(320);
+  });
+});
+
 describe('heartOnlyLiveStats (muscu, lot I du 25/10)', () => {
   it('FC moyenne pondérée par le temps et temps hors pauses, à 1 Hz comme à 5 Hz ; ni distance ni vitesse', () => {
     const T = Date.UTC(2026, 9, 28, 18, 0, 0);

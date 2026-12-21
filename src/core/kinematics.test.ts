@@ -9,7 +9,8 @@ import { kinematicsOptionsOf } from './sessionSpeed';
 import { SPORT_PROFILES } from './sportProfiles';
 import type { RawTrackPoint } from './types';
 import { haversineDistance, initialBearing } from './geo';
-import { M_PER_DEG_LAT, mPerDegLon } from '../test/geo.fixture';
+import { M_PER_DEG_LAT, T0 as T0_MS, mPerDegLon } from '../test/geo.fixture';
+import { pointAt, sampled, type Sample } from '../test/sampled.fixture';
 
 /** Construit une trace rectiligne vers l'est, à vitesse et cadence constantes. */
 const buildEastwardTrack = (
@@ -341,6 +342,10 @@ describe('resumeKinematics', () => {
       resumesLikeWhole(sampled(90, hz, zigzagFalseStart), { ...options, falseStart });
     });
 
+    it(`vitesse perdue reprise des positions, à ${hz} Hz : chaque reprise tombe avant, dans ou après une suite`, () => {
+      resumesLikeWhole(lostSpeedOuting(hz), { ...options, ...kinematicsOptionsOf(SPORT_PROFILES.surf, { scaleToSession: false, referenceMs: 0 }) });
+    });
+
     it(`saut de position suivi d'un recalage, à ${hz} Hz : chaque reprise tombe avant, dans ou après lui`, () => {
       for (const at of [spikeThenShift, spikeThenStop]) {
         for (const doppler of [false, true]) {
@@ -514,15 +519,6 @@ describe('computeKinematics, saut de position suivi d\'un recalage du GPS', () =
   });
 });
 
-/** Point brut à `eastM` mètres à l'est et `northM` au nord du départ, `s` secondes après lui. */
-const T0_MS = Date.parse('2026-01-01T10:00:00Z');
-const M_PER_DEG_LON_43 = mPerDegLon(43.6);
-const pointAt = (eastM: number, s: number, northM = 0): RawTrackPoint => ({
-  lat: 43.6 + northM / M_PER_DEG_LAT,
-  lon: 3.8 + eastM / M_PER_DEG_LON_43,
-  time: new Date(T0_MS + s * 1000).toISOString(),
-});
-
 describe('spreadEqualTimes et points d\'une même seconde (A-B5)', () => {
   it('répartit des points à 5 Hz datés à la seconde : distance et vitesse justes', () => {
     // 600 s à 5 m/s, 5 Hz, heures tronquées à la seconde, sans vitesse de l'appareil.
@@ -640,20 +636,6 @@ describe('computeKinematics, cap du point qui suit un trou de la trace (lot 149,
   });
 });
 
-/** Position (mètres à l'est et au nord du départ) et vitesse de l'appareil d'un instant, en secondes depuis le départ. */
-type Sample = { eastM: number; northM?: number; speedMs?: number };
-
-/** Trace de `seconds` s à `hz`, chaque point tiré de `at` à son instant : la même trace à toute cadence. */
-const sampled = (seconds: number, hz: number, at: (t: number) => Sample): RawTrackPoint[] => {
-  const raw: RawTrackPoint[] = [];
-  for (let k = 0; k <= seconds * hz; k++) {
-    const t = k / hz;
-    const { eastM, northM = 0, speedMs } = at(t);
-    raw.push({ ...pointAt(eastM, t, northM), ...(speedMs !== undefined ? { speedMs } : {}) });
-  }
-  return raw;
-};
-
 /**
  * Montre qui s'amorce mal (sortie de paddle foil du 07/12, 14 h 23) : 5,9 m/s annoncés au premier point, puis
  * 5,3, 4,6, 4,3 et l'arrêt, alors que la position ne bouge que de 4 m ; immobile jusqu'à 60 s, puis rame à 1,3 m/s.
@@ -673,6 +655,24 @@ const longFalseStart = (t: number): Sample =>
 /** Téléphone sans vitesse de l'appareil : la position oscille en se calant pendant 6 s, puis immobile, puis rame à 1,2 m/s. */
 const zigzagFalseStart = (t: number): Sample =>
   t < 6 ? { eastM: 10 * Math.cos((Math.PI * t) / 2) * (1 - t / 6) } : t < 60 ? { eastM: 0 } : { eastM: 1.2 * (t - 60) };
+
+/**
+ * Sortie de 6 min dont le téléphone perd la vitesse (0 pile) par passages de 2 à 100 s, positions qui avancent à une
+ * allure changeante ; un arrêt vrai, un silence de 14 s dans un passage perdu, une pause, un saut de position isolé.
+ */
+const lostSpeedOuting = (hz: number): RawTrackPoint[] => {
+  const lost: [number, number][] = [[20, 22], [30, 40], [50, 80], [90, 125], [130, 150], [185, 200], [205, 226], [230, 330], [345, 360]];
+  let eastM = 0;
+  const raw = sampled(360, hz, (t) => {
+    const speedMs = t >= 160 && t < 170 ? 0 : 2 + Math.sin(t / 7);
+    eastM += speedMs / hz;
+    return { eastM: eastM + (Math.round(t * hz) === 75 * hz ? 60 : 0), speedMs: lost.some(([from, to]) => t >= from && t < to) ? 0 : speedMs };
+  });
+  const seconds = (p: RawTrackPoint) => (pointTimeMs(p.time) - T0_MS) / 1000;
+  const kept = raw.filter((p) => seconds(p) < 138 || seconds(p) > 152);
+  const resume = kept.findIndex((p) => seconds(p) >= 215);
+  return kept.map((p, k) => (k === resume ? { ...p, segmentStart: true } : p));
+};
 
 describe('faux départ du GPS (lot 298)', () => {
   const falseStart = SPORT_PROFILES.surf.falseStart;
@@ -744,6 +744,17 @@ describe('faux départ du GPS (lot 298)', () => {
       });
     }
   }
+
+  it('la vitesse perdue reprise des positions ne change rien au faux départ, ni à l\'immobilité qui le suit', () => {
+    const { lostSpeed } = kinematicsOptionsOf(SPORT_PROFILES.surf, { scaleToSession: false, referenceMs: 0 });
+    expect(lostSpeed).toBeDefined();
+    for (const hz of [1, 5]) {
+      for (const at of [watchFalseStart, longFalseStart, zigzagFalseStart]) {
+        const raw = sampled(120, hz, at);
+        expect(computeKinematics(raw, { ...options, lostSpeed })).toEqual(computeKinematics(raw, options));
+      }
+    }
+  });
 
   it('ne décide rien sur une trace plus courte que les deux fenêtres, sans planter', () => {
     for (const seconds of [0.2, 1, 10, 19, 34]) {

@@ -379,7 +379,8 @@ export const buildBaseSessionStats = (
     inMotionTimeS: inMotionTimeMs / 1000,
     avgSpeedMs: totalTimeMs > 0 ? totalDistanceM / (totalTimeMs / 1000) : null,
     activeAvgSpeedMs: activeTimeMs > 0 ? activeDistanceM / (activeTimeMs / 1000) : null,
-    speedSource: track[0]?.speedSource ?? 'derived',
+    // Une trace à vitesse de l'appareil peut en avoir perdu des passages, repris des positions (`recoverLostSpeeds`).
+    speedSource: track.some((p) => p.speedSource === 'doppler') ? 'doppler' : 'derived',
     elevationGain: hasElevation ? Math.round(elevation.gainM).toString() : MISSING,
     elevationLoss: hasElevation ? Math.round(elevation.lossM).toString() : MISSING,
     elevationMin: hasElevation ? Math.round(elevation.minEleM).toString() : MISSING,

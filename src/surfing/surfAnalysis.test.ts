@@ -26,7 +26,7 @@ interface Phase {
   heading?: number;
   /** Rampe du cap : de `heading` à `headingTo`, linéairement pendant la phase. */
   headingTo?: number;
-  /** Phase sans aucun point : le téléphone sous l'eau. */
+  /** Phase sans aucun point : le corps cache le signal GPS. */
   gap?: boolean;
 }
 
@@ -209,6 +209,41 @@ describe('analyzeSurf, sans foil', () => {
     expect(summary.glisseS + summary.rameS + summary.attenteS + summary.trouS).toBeCloseTo(summary.totalS, 6);
     expect(summary.paddleSpeedMs).toBeGreaterThan(0.9);
     expect(summary.paddleSpeedMs).toBeLessThan(1.3);
+  });
+});
+
+describe('analyzeSurf, part de la glisse mesurée par le GPS', () => {
+  /** La matinée, dont la vitesse de la deuxième vague n'est mesurée que sur ses `share` premiers, le reste repris des positions. */
+  const withMeasured = (share: number, cadenceS: number, doppler = true) => {
+    const track = buildSurfSession(MORNING, cadenceS, { doppler });
+    const { start, end } = analyze(track).analysis.waves[1];
+    const from = start + Math.round((end - start) * share);
+    return { track, marked: track.map((p, i) => (i > from && i <= end ? { ...p, speedSource: 'derived' as const } : p)) };
+  };
+
+  it.each([1, 0.2])('sans mesure, la glisse est écartée et compte en rame ; mesurée en partie, elle reste (pas de %d s)', (cadenceS) => {
+    const { track, marked } = withMeasured(0, cadenceS);
+    const whole = analyze(track);
+    const cut = analyze(marked);
+    expect(cut.analysis.waves.map((w) => w.startMs)).toEqual([whole.analysis.waves[0].startMs, whole.analysis.waves[2].startMs]);
+    expect(cut.summary.glisseS + cut.summary.rameS).toBeCloseTo(whole.summary.glisseS + whole.summary.rameS, 6);
+    expect(analyze(withMeasured(0.4, cadenceS).marked).analysis.waves).toEqual(whole.analysis.waves);
+  });
+
+  it('sur foil, un vol sans mesure est écarté de même', () => {
+    const track = buildSurfSession(MORNING);
+    const whole = analyze(track, true).analysis.flights;
+    expect(whole).toHaveLength(3);
+    const [, second] = whole;
+    const marked = track.map((p, i) => (i > second.start && i <= second.end ? { ...p, speedSource: 'derived' as const } : p));
+    expect(analyze(marked, true).analysis.flights).toHaveLength(2);
+  });
+
+  it('une trace qui n\'a jamais de vitesse de l\'appareil garde toutes ses glisses', () => {
+    const track = buildSurfSession(MORNING, 1, { doppler: false });
+    expect(track.every((p) => p.speedSource === 'derived')).toBe(true);
+    expect(analyze(track).analysis.waves).toHaveLength(3);
+    expect(analyze(track).analysis).toEqual(analyze(track, false, { minMeasuredShare: 0 }).analysis);
   });
 });
 

@@ -237,6 +237,13 @@ describe('parseNativeLog', () => {
     });
   });
 
+  it('vitesse connue et sa précision en fin de ligne : la même position qu\'un journal d\'avant elles', () => {
+    const read = (end: string) => parseNativeLog(`${headerLine(SESSION)}\n[${at(1)},47.1,-3.1,4.25,null,0.0,null${end}]\n`);
+    expect(read('')?.entries).toHaveLength(1);
+    expect(read(',true,1.5')).toEqual(read(''));
+    expect(read(',false,null')).toEqual(read(''));
+  });
+
   it('ignore la dernière ligne tronquée, une ligne illisible ou inconnue, et garde le reste', () => {
     const text = [
       headerLine(SESSION),

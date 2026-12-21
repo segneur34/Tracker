@@ -14,6 +14,8 @@
 //  4. une session de surf foil (un vol de trois vagues reliées en pompant, puis un vol court) : case Foil de la
 //     session, onglet « vols », plus long vol, ligne de la bibliothèque ;
 //  5. la vitesse max (lot 150) : celle de la page et celle de la fiche, une vague ; une rame sans vague n'en a pas (« — », 0 dans la fiche) ;
+//  5 quater. la vitesse perdue par le téléphone (0 écrit pendant que les positions avancent) : un passage de 20 s compté dans la
+//     distance, un de 60 s laissé à 0, une glisse vue par les seules positions écartée, la vraie vague gardée ;
 //  5 bis. une vague molle (lot 233) : montée en marches depuis une rame à 1,2 m/s, début remonté à la borne basse, départ compris ;
 //  5 ter. le départ des vagues (sans foil, lot 233) : deux vagues à vraie mise en vitesse, l'une depuis 1 km/h, l'autre après une
 //     rame plate à 4 km/h ; durée et heure de début avec le départ, vitesse max et nombre de vagues inchangés, carte (vague
@@ -42,17 +44,18 @@ const buildGpx = (name, startMs, phases) => {
   const push = (speed, heading) => pts.push(`<trkpt lat="${lat.toFixed(7)}" lon="${lon.toFixed(7)}"><time>${new Date(startMs + t * 1000).toISOString()}</time>`
     + `<extensions><speed>${speed}</speed>${speed > 0 ? `<course>${heading}</course>` : ''}</extensions></trkpt>`);
   push(0, 0);
-  for (const [s, speed, heading = 0] of phases) {
+  // `ecrite` : vitesse écrite dans le fichier, celle du déplacement par défaut (0 : perdue par le téléphone).
+  for (const [s, speed, heading = 0, ecrite = speed] of phases) {
     for (let k = 0; k < s; k++) {
       lat += (speed * Math.cos((heading * Math.PI) / 180)) / M_PER_DEG_LAT;
       lon += (speed * Math.sin((heading * Math.PI) / 180)) / (M_PER_DEG_LAT * Math.cos((lat * Math.PI) / 180));
       t += 1;
-      push(speed, heading);
+      push(ecrite, heading);
     }
   }
   return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="banc" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${name}</name><type>surf</type><trkseg>\n${pts.join('\n')}\n</trkseg></trk></gpx>\n`;
 };
-// [durée en s, vitesse en m/s, cap]
+// [durée en s, vitesse en m/s, cap, vitesse écrite]
 const MORNING = [
   [60, 0], [60, 1.2], [50, 1], [4, 0.1], [40, 1], [4, 0.1], [26, 1], [90, 0.1],
   [6, 1.6, 180], [12, 5, 200], [100, 1], [60, 0.1],
@@ -86,6 +89,14 @@ const DEPART = [
 // 35 s après la minute : le début de la vague 1 (t = 96 s) tombe à 2 min 11 s, celui de la vague 2 (t = 219 s) à 4 min 14 s ;
 // une rame plate de 15 s avalée avant la vague 2 la ferait partir à 3 min 59 s, minute d'avant.
 const T_DEPART = Date.UTC(2026, 9, 6, 15, 0, 35);
+// Vitesse perdue par le téléphone (le corps cache le signal GPS), écrite 0 pendant que les positions avancent : 20 s de rame,
+// reprises ; 60 s, trop longues, qui restent à 0 ; 10 s à 5 m/s vues par les seules positions, une fausse vague ; puis une vraie.
+const PERDUE = [
+  [60, 0], [40, 2], [20, 2, 0, 0], [40, 2], [60, 2, 0, 0], [20, 2], [30, 0],
+  [20, 1], [10, 5, 180, 0], [20, 1], [30, 0.1],
+  [5, 1.6, 180], [12, 5, 200], [40, 1],
+];
+const T_PERDUE = Date.UTC(2026, 9, 5, 15, 0, 0);
 
 // --- Protocole (lib/cdp.mjs) ---
 const { send, evaluate, go, settle, waitFor, wait, blockNetwork, importGpx, records, shoot, mouse, check, finish, logs } = await connect({ port, width: 1400, height: 1000, shotDir });
@@ -484,6 +495,25 @@ await go(`/surf/analyse?session=${encodeURIComponent(paddle?.gpx ?? '')}`, 5000)
 await openTab('général');
 await wait(300);
 check('rame sans vague : « — » sur la page', (await panel('Général')).includes('Vitesse max / —'), (await panel('Général')).slice(0, 400));
+
+// 5 quater. Vitesse perdue : ce que la fiche et la page en comptent.
+await go('/surf');
+console.log('import vitesse perdue :', await importGpx(buildGpx('Vitesse perdue', T_PERDUE, PERDUE), 'perdue.gpx'));
+const perdue = await waitFor(() => recordAt(T_PERDUE), { timeout: 6000, label: 'fiche vitesse perdue' });
+await settle({ max: 2000, label: 'import vitesse perdue' });
+// Par construction (PERDUE), hors du passage de 60 s : 240 m de rame (20 s reprises comprises), 40 m à 1 m/s et 3 m d'attente autour
+// de la fausse vague, dont au plus 50 m, puis 108 m. Sans la reprise : 351 m ; avec le passage trop long : 120 m de plus.
+const perdueM = perdue?.summary?.distanceM ?? 0;
+console.log(`vitesse perdue : ${Math.round(perdueM)} m, ${perdue?.summary?.waveCount} vague`);
+check('vitesse perdue, fiche : 20 s reprises, 60 s laissées à 0 (400 à 445 m)', perdueM >= 400 && perdueM <= 445, perdueM);
+check('vitesse perdue, fiche : la vraie vague seule, 5 m/s', perdue?.summary?.waveCount === 1 && Math.abs(perdue.summary.maxSpeedMs - 5) < 0.05, JSON.stringify(perdue?.summary));
+await go(`/surf/analyse?session=${encodeURIComponent(perdue?.gpx ?? '')}`, 5000);
+await openTab('général');
+await wait(300);
+const generalPerdue = await panel('Général');
+console.log('vitesse perdue, général :', generalPerdue);
+contient('vitesse perdue, page : 1 vague', generalPerdue, 'Vagues / 1 ');
+contient('vitesse perdue, page : vitesse max 18,0 km/h', generalPerdue, 'Vitesse max / 18,0 km/h');
 
 // 5 bis. Vague molle : montée en marches de 2 s, le début remonte jusqu'à la borne basse du seuil (9 km/h : sortie sous 7 km/h = 1,94 m/s).
 await go('/surf');

@@ -48,8 +48,18 @@ final class FixLog implements Closeable {
         final double altitudeM;
         final double speedMs;
         final double bearingDeg;
+        /**
+         * Le téléphone dit connaître la vitesse (`Location.hasSpeed`). Quand le corps cache le signal GPS, il peut le
+         * dire tout en donnant 0 : avec la précision qui suit, de quoi reconnaître plus tard une vitesse perdue.
+         */
+        final boolean hasSpeed;
+        /** Précision de la vitesse annoncée par le téléphone, en m/s ; `Double.NaN` s'il ne la donne pas. */
+        final double speedAccuracyMs;
 
-        Fix(long timeMs, double lat, double lon, double accuracyM, double altitudeM, double speedMs, double bearingDeg) {
+        Fix(
+            long timeMs, double lat, double lon, double accuracyM, double altitudeM, double speedMs, double bearingDeg,
+            boolean hasSpeed, double speedAccuracyMs
+        ) {
             this.timeMs = timeMs;
             this.lat = lat;
             this.lon = lon;
@@ -57,6 +67,8 @@ final class FixLog implements Closeable {
             this.altitudeM = altitudeM;
             this.speedMs = speedMs;
             this.bearingDeg = bearingDeg;
+            this.hasSpeed = hasSpeed;
+            this.speedAccuracyMs = speedAccuracyMs;
         }
     }
 
@@ -90,6 +102,8 @@ final class FixLog implements Closeable {
             + "," + number(fix.altitudeM)
             + "," + number(fix.speedMs)
             + "," + number(fix.bearingDeg)
+            + "," + fix.hasSpeed
+            + "," + number(fix.speedAccuracyMs)
             + "]\n";
     }
 

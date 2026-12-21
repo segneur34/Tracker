@@ -15,12 +15,14 @@ import { alignedWaveSense, enteredWaveSense, estimateWaveSense, isAgainstWaveSen
  * La session se découpe pas à pas (le pas `i` va du point `i − 1` au point `i`) :
  * - **glisse** : dans une vague, ou dans un vol sur foil. C'est une suite du
  *   masque d'activité (le seuil de vague, ou le seuil de vol sur foil),
- *   gardée si elle dure `minWaveS` et couvre `minWaveM` ;
+ *   gardée si elle dure `minWaveS`, couvre `minWaveM`, et si le GPS a mesuré
+ *   sa vitesse sur au moins `minMeasuredShare` de sa durée ; écartée, elle
+ *   compte en rame ;
  * - **attente** : immobile (vitesse lissée sous `stillMs`, le plancher d'arrêt
  *   du profil, `stillThreshold`) pendant au moins `minWaitS` d'affilée, au pic
  *   le plus souvent ;
  * - **rame** : le reste, arrêts courts compris (canard, série qui passe) ;
- * - **sans signal** : un pas plus long que `maxGapS`, le téléphone sous l'eau,
+ * - **sans signal** : un pas plus long que `maxGapS`, le GPS caché par le corps,
  *   ou le pas de reprise d'une pause manuelle (`segmentStart`). Il n'est jamais
  *   interpolé (règle 10) : il borne la phase en cours.
  *
@@ -73,7 +75,7 @@ import { alignedWaveSense, enteredWaveSense, estimateWaveSense, isAgainstWaveSen
  * départs (le sens mesuré seul, pour les tests) ; vrai par défaut.
  */
 export type SurfParams = Pick<
-  SurfProfile, 'minWaitS' | 'minWaveS' | 'minWaveM' | 'takeoffSearchS' | 'turnMinDeg' | 'rise' | 'depart' | 'turnRules' | 'waveSense' | 'peakZone'
+  SurfProfile, 'minWaitS' | 'minWaveS' | 'minWaveM' | 'minMeasuredShare' | 'takeoffSearchS' | 'turnMinDeg' | 'rise' | 'depart' | 'turnRules' | 'waveSense' | 'peakZone'
 > & Pick<SportProfile, 'maxGapS' | 'maxSpeedWindowS'> & {
   stillMs: number;
   rideExitMs: number;
@@ -274,10 +276,28 @@ export const departStartOf = (
 const risenRuns = (track: TrackPoint[], runs: ActiveRun[], floor: number, lowMs: number, p: SurfParams): ActiveRun[] =>
   runs.map((r, k) => ({ start: riseStartOf(track, r.start, k > 0 ? runs[k - 1].end : floor, lowMs, p), end: r.end }));
 
-const keptRuns = (track: TrackPoint[], cum: CumulativeTrack, runs: ActiveRun[], p: SurfParams): ActiveRun[] =>
+/**
+ * Part de la durée d'un passage dont le GPS a mesuré la vitesse, le reste étant
+ * repris des positions (`recoverLostSpeeds`) ; les trous de la trace ne
+ * comptent ni d'un côté ni de l'autre. 1 sans aucun pas à juger.
+ */
+const measuredShare = (track: TrackPoint[], { start, end }: ActiveRun, maxGapS: number): number => {
+  let measuredS = 0;
+  let totalS = 0;
+  for (let i = start + 1; i <= end; i++) {
+    const dt = stepS(track, i);
+    if (dt > maxGapS || track[i].segmentStart) continue;
+    totalS += dt;
+    if (track[i].speedSource === 'doppler') measuredS += dt;
+  }
+  return totalS > 0 ? measuredS / totalS : 1;
+};
+
+/** Passages assez longs, assez grands, et assez mesurés par le GPS (`minShare`, 0 pour ne pas le demander). */
+const keptRuns = (track: TrackPoint[], cum: CumulativeTrack, runs: ActiveRun[], p: SurfParams, minShare: number): ActiveRun[] =>
   runs.filter((r) => {
     const { durationS, distanceM } = spanOfRun(track, cum, r);
-    return durationS >= p.minWaveS && distanceM >= p.minWaveM;
+    return durationS >= p.minWaveS && distanceM >= p.minWaveM && (minShare <= 0 || measuredShare(track, r, p.maxGapS) >= minShare);
   });
 
 /** Phase de chaque pas, glisses données. */
@@ -372,7 +392,9 @@ export const analyzeSurf = (
     return { phases: track.map(() => 'trou'), waves: [], flights: [], returns: [], waveSense: null, estimatedWaveSense: null, peakZone: null };
   }
   // Début remonté avant le filtre de durée et de distance : une vague molle, rognée de sa mise en vitesse, était écartée.
-  const rides = keptRuns(track, cum, risenRuns(track, activeRuns(track, rideMask), 0, p.rideExitMs, p), p);
+  // Une trace sans aucune vitesse de l'appareil n'a rien de mesuré : rien n'y est demandé.
+  const minShare = track.some((q) => q.speedSource === 'doppler') ? p.minMeasuredShare : 0;
+  const rides = keptRuns(track, cum, risenRuns(track, activeRuns(track, rideMask), 0, p.rideExitMs, p), p, minShare);
   // Sans foil, le départ de chaque vague, après le filtre : il ne fait jamais compter une vague. Ses pas sont de la
   // glisse ; la rame de départ, les remontées et la première sortie s'arrêtent à son début. Sur foil, aucun départ.
   const departs = waveMask === null
@@ -385,7 +407,7 @@ export const analyzeSurf = (
   const candidates = waveMask === null
     ? null
     : rides.map((r) => keptRuns(
-      track, cum, risenRuns(track, activeRuns(track, waveMask, r.start + 1, r.end), r.start, p.waveExitMs ?? p.rideExitMs, p), p
+      track, cum, risenRuns(track, activeRuns(track, waveMask, r.start + 1, r.end), r.start, p.waveExitMs ?? p.rideExitMs, p), p, minShare
     ));
   // Sens des vagues : celui saisi pour la session, sinon estimé ; sans foil, sur toutes les vagues ; sur foil, sur la
   // vague qui lance chaque vol (les remontées pompées tireraient la moyenne vers zéro). Le sens estimé se recale sur la

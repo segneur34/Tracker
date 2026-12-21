@@ -1,6 +1,7 @@
 import { firstIndexAfter, firstIndexAtOrAfter } from './search';
 import { median } from './basics';
 import { haversineDistance, initialBearing } from './geo';
+import { recoverLostSpeeds, type LostSpeedCursor, type LostSpeedOptions } from './lostSpeed';
 import {
   DEFAULT_MAX_ACCELERATION,
   DEFAULT_MEDIAN_WINDOW_S,
@@ -299,6 +300,11 @@ const sameFalseStart = (a: FalseStartOptions | undefined, b: FalseStartOptions |
   a === b || (a !== undefined && b !== undefined && a.windowS === b.windowS && a.referenceS === b.referenceS
     && a.minExcessMs === b.minExcessMs && a.minRatio === b.minRatio && a.maxChordRatio === b.maxChordRatio);
 
+/** Mêmes réglages de la vitesse perdue, champ à champ (absents des deux côtés compris). */
+const sameLostSpeed = (a: LostSpeedOptions | undefined, b: LostSpeedOptions | undefined): boolean =>
+  a === b || (a !== undefined && b !== undefined && a.sideS === b.sideS && a.minRunS === b.minRunS
+    && a.maxRunS === b.maxRunS && a.minSpeedMs === b.minSpeedMs);
+
 export interface KinematicsOptions {
   /** Largeur du filtre médian appliqué à la vitesse, en secondes. */
   medianWindowSeconds?: number;
@@ -317,6 +323,8 @@ export interface KinematicsOptions {
   maxGapS?: number;
   /** Faux départ du GPS écarté (`findFalseStart`, `SportProfile.falseStart`) ; absent : rien n'est cherché. */
   falseStart?: FalseStartOptions;
+  /** Vitesse perdue (0 pile du fichier) reprise des positions (`recoverLostSpeeds`, `SportProfile.lostSpeed`) ; absent : un 0 reste un 0. */
+  lostSpeed?: LostSpeedOptions;
 }
 
 /**
@@ -362,6 +370,10 @@ export interface KinematicsRun {
   falseStart: FalseStart | null;
   /** La décision du faux départ ne lit que des points que la prochaine reprise garde tels quels (vrai sans réglage). */
   falseStartSettled: boolean;
+  /** D'où reprendre la recherche des vitesses perdues (`recoverLostSpeeds`), sur les points figés. */
+  lostSpeedCursor: LostSpeedCursor;
+  /** Premier indice dont la vitesse brute est à refaire à la reprise : celui des vitesses de la trace, ou plus tôt une vitesse perdue pas encore jugée. */
+  rawRestart: number;
   clamped: number[];
   smoothed: number[];
   unit: DeviceSpeedUnit;
@@ -387,7 +399,8 @@ export interface KinematicsRun {
 const sameOptions = (a: KinematicsOptions, b: KinematicsOptions): boolean =>
   a.medianWindowSeconds === b.medianWindowSeconds && a.maxDetourRatio === b.maxDetourRatio
   && a.maxAcceleration === b.maxAcceleration && a.maxSpeedMs === b.maxSpeedMs
-  && a.forceDerivedSpeed === b.forceDerivedSpeed && a.maxGapS === b.maxGapS && sameFalseStart(a.falseStart, b.falseStart);
+  && a.forceDerivedSpeed === b.forceDerivedSpeed && a.maxGapS === b.maxGapS && sameFalseStart(a.falseStart, b.falseStart)
+  && sameLostSpeed(a.lostSpeed, b.lostSpeed);
 
 /**
  * Les points du calcul précédent sont les mêmes objets, au début de `points`.
@@ -507,7 +520,8 @@ const unitRatio = (device: number | undefined, derived: number): number | null =
  * position) ne sont refaites qu'à partir de `previous.resumeFrom`, quatre
  * points avant la dernière suite de dates égales ; reprise de pause, trous
  * et pas nuls depuis `adjustStart`, vitesses et caps de la trace un point
- * plus tôt (`finalStart`), d'où la vitesse brute aussi ; l'unité de la
+ * plus tôt (`finalStart`), d'où la vitesse brute aussi, ou de plus tôt encore
+ * quand des vitesses perdues attendent d'être jugées (`rawRestart`) ; l'unité de la
  * vitesse appareil est relue sur toutes les mesures (les rapports des points
  * figés restent triés, la médiane est lue sans fusionner) ; l'écrêtage
  * reprend à `previous.clampRestart`, dernier passage de sa boucle dont la
@@ -523,6 +537,7 @@ const runKinematics = (points: RawTrackPoint[], options: KinematicsOptions, prev
   const medianWindowSeconds = options.medianWindowSeconds ?? DEFAULT_MEDIAN_WINDOW_S;
   const maxAcceleration = options.maxAcceleration ?? DEFAULT_MAX_ACCELERATION;
   const maxGapS = options.maxGapS ?? Infinity;
+  const maxDetourRatio = options.maxDetourRatio ?? DEFAULT_MAX_DETOUR_RATIO;
 
   // Mêmes réglages et mêmes premiers points : la vitesse appareil n'est cherchée que dans les points neufs.
   // Tant que la décision du faux départ peut changer (début de la trace), tout est refait.
@@ -633,7 +648,7 @@ const runKinematics = (points: RawTrackPoint[], options: KinematicsOptions, prev
   while (resumed && spikes.length > 0 && spikes[spikes.length - 1] >= R - 1) spikes.pop();
   const spikeFrom = resumed ? R - 1 : 1;
   const skipFirst = resumed !== null && spikes.length > 0 && spikes[spikes.length - 1] === R - 2;
-  for (const i of detourSpikesFrom(points, timesMs, options.maxDetourRatio ?? DEFAULT_MAX_DETOUR_RATIO, maxAcceleration, spikeFrom, skipFirst, chordsM)) {
+  for (const i of detourSpikesFrom(points, timesMs, maxDetourRatio, maxAcceleration, spikeFrom, skipFirst, chordsM)) {
     spikes.push(i);
   }
   const derivedSpeeds = resumed ? truncated(resumed.derivedSpeeds, F) : [];
@@ -688,9 +703,11 @@ const runKinematics = (points: RawTrackPoint[], options: KinematicsOptions, prev
   }
   const deviceFactor = DEVICE_SPEED_FACTOR[unit];
 
-  // Vitesse brute : celle de l'appareil, sinon la dérivée ; reprise avec les vitesses dérivées.
-  const rawSpeeds = resumed ? truncated(resumed.rawSpeeds, F) : [];
-  for (let i = F; i < n; i++) {
+  // Vitesse brute : celle de l'appareil, sinon la dérivée ; reprise avec les vitesses dérivées, ou d'avant elles si une
+  // vitesse perdue y attendait d'être jugée (les dérivées, elles, n'en dépendent pas).
+  const V = resumed ? Math.min(F, resumed.rawRestart) : 0;
+  const rawSpeeds = resumed ? truncated(resumed.rawSpeeds, V) : [];
+  for (let i = V; i < n; i++) {
     const p = points[i];
     // Repli sur la vitesse dérivée pour les points où l'appareil n'a rien fourni.
     rawSpeeds.push(!useDeviceSpeed || p.speedMs === undefined ? derivedSpeeds[i] : p.speedMs * deviceFactor);
@@ -714,13 +731,28 @@ const runKinematics = (points: RawTrackPoint[], options: KinematicsOptions, prev
   const falseStartSettled = !options.falseStart || resumed !== null
     || (falseStartDecidedBy >= 0 && falseStartDecidedBy <= nextFinalStart);
 
+  // Vitesse perdue (0 pile alors que les positions avancent) : reprise des positions, après le faux départ (jugé sur les
+  // vitesses du fichier) et hors de ses points, avant l'écrêtage. La même recherche, arrêtée au premier point que la
+  // prochaine reprise refera, dit d'où elle repartira : une suite encore ouverte s'y refait depuis son début.
+  let lostSpeedCursor: LostSpeedCursor = resumed ? resumed.lostSpeedCursor : { next: falseStart?.end ?? 0, runStart: -1 };
+  let rawRestart = nextFinalStart;
+  if (options.lostSpeed && useDeviceSpeed) {
+    const search = { from: lostSpeedCursor, maxGapS, maxDetourRatio, spikes };
+    for (const { index, speedMs } of recoverLostSpeeds(points, timesMs, options.lostSpeed, { ...search, end: n }).recovered) {
+      rawSpeeds[index] = speedMs;
+    }
+    const known = recoverLostSpeeds(points, timesMs, options.lostSpeed, { ...search, end: nextFinalStart });
+    lostSpeedCursor = known.cursor;
+    rawRestart = Math.min(nextFinalStart, known.settled);
+  }
+
   // Le premier point n'a pas de cap propre non plus. Un nord arbitraire
   // ferait, sur une trace qui démarre en route, un virage de premier point
   // que l'analyse des manœuvres prenait pour un virement : on lui prête le
   // cap du second.
   bearings[0] = bearings[1];
 
-  const clampFrom = resumed && resumed.clampRestart >= 1 && resumed.clampRestart <= F
+  const clampFrom = resumed && resumed.clampRestart >= 1 && resumed.clampRestart <= V
     ? { from: resumed.clampRestart, previous: resumed.clamped[resumed.clampRestart - 1], prefix: resumed.clamped }
     : null;
   const { out: clamped, restart: clampRestart } = clampByAccelerationFrom(
@@ -728,7 +760,7 @@ const runKinematics = (points: RawTrackPoint[], options: KinematicsOptions, prev
     timesMs,
     { maxAccel: maxAcceleration, maxSpeedMs: options.maxSpeedMs },
     clampFrom,
-    nextFinalStart
+    rawRestart
   );
   // La médiane est centrée : elle reprend une demi-fenêtre avant l'écrêtage.
   const halfWindowMs = (medianWindowSeconds * 1000) / 2;
@@ -761,7 +793,8 @@ const runKinematics = (points: RawTrackPoint[], options: KinematicsOptions, prev
       smoothedSpeedMs: smoothed[i],
       bearing: bearings[i],
       ...(p.courseDeg !== undefined ? { courseDeg: p.courseDeg } : {}),
-      speedSource,
+      // Un 0 du fichier devenu une vitesse a été repris des positions (celui d'un faux départ prend sa référence, de l'appareil).
+      speedSource: useDeviceSpeed && p.speedMs === 0 && rawSpeeds[i] > 0 && i >= (falseStart?.end ?? 0) ? 'derived' : speedSource,
       ...(p.segmentStart ? { segmentStart: true as const } : {}),
       ...(gapDistanceM !== undefined ? { gapDistanceM } : {}),
     });
@@ -769,14 +802,14 @@ const runKinematics = (points: RawTrackPoint[], options: KinematicsOptions, prev
 
   // Le `Q` de la prochaine reprise, lu sur des dates qu'elle reprendra telles quelles (indices avant `tailStart - 1`).
   let frozenUpTo = 0;
-  if (resumeFrom >= 3 && clampRestart >= 1 && clampRestart <= nextFinalStart) {
+  if (resumeFrom >= 3 && clampRestart >= 1 && clampRestart <= rawRestart) {
     frozenUpTo = clampRestart;
     while (frozenUpTo > 0 && timesMs[frozenUpTo - 1] >= timesMs[clampRestart] - halfWindowMs) frozenUpTo--;
   }
 
   return {
     points, track, options, useDeviceSpeed, rawTimesMs, timesMs, chordsM, derivedRaw, bearingsRaw, derivedAdjusted, bearingsAdjusted,
-    firstBearingAt, derivedSpeeds, bearings, spikes, rawSpeeds, falseStart, falseStartSettled, clamped, smoothed,
+    firstBearingAt, derivedSpeeds, bearings, spikes, rawSpeeds, falseStart, falseStartSettled, lostSpeedCursor, rawRestart, clamped, smoothed,
     unit, sortedRatios, ratiosUpTo, tailStart, resumeFrom, clampRestart, frozenUpTo,
   };
 };

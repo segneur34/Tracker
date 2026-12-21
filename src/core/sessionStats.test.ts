@@ -97,6 +97,16 @@ describe('buildBaseSessionStats, dénominateur du ratio', () => {
   });
 });
 
+describe('buildBaseSessionStats, source de la vitesse', () => {
+  it('se lit sur toute la trace : un point repris des positions ne fait pas oublier l\'appareil', () => {
+    const track = computeKinematics(buildRaw([{ durationS: 60, speedMs: 3 }], 1, true));
+    const sourceOf = (points: TrackPoint[]) => buildBaseSessionStats(points, { enterThresholdMs: 1, exitThresholdMs: 1 }).speedSource;
+    expect(sourceOf(track.map((p, i) => (i < 5 ? { ...p, speedSource: 'derived' as const } : p)))).toBe('doppler');
+    expect(sourceOf(track.map((p) => ({ ...p, speedSource: 'derived' as const })))).toBe('derived');
+    expect(sourceOf([])).toBe('derived');
+  });
+});
+
 describe('activeRuns', () => {
   const track = analyzed(buildRaw([{ durationS: 120, speedMs: WALK_MS }]), RUNNING);
   // Deux suites : 10 à 30, 50 à 80.

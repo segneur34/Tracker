@@ -39,7 +39,7 @@ export const runSurfSession = (
   track: TrackPoint[], cum: CumulativeTrack, profile: SportProfile & { surf: SurfProfile }, settings: SurfSessionSettings
 ): SurfSessionResult => {
   // Masques au seuil, comme partout (`thresholdActivityMask`) : un seuil à 0 tombe au plancher d'arrêt,
-  // un trou de la trace (téléphone sous l'eau) n'est en glisse que s'il avance à la détente basse.
+  // un trou de la trace (GPS caché par le corps) n'est en glisse que s'il avance à la détente basse.
   const waveThreshold = settings.foil ? effectiveWaveThreshold(profile.surf, settings.waveThreshold) : null;
   const rideMask = thresholdActivityMask(track, profile, settings.threshold);
   const waveMask = waveThreshold === null ? null : thresholdActivityMask(track, profile, waveThreshold);

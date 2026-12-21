@@ -34,10 +34,13 @@ import { evaluateAutoPause, isNewerFix, roundFix } from './session';
  *    `session` : l'identifiant de la session, le `startedAtMs` de l'en-tête du journal de la page, que la page donne
  *    au service au départ. Un fichier laissé par une autre session est remplacé, jamais complété.
  * 2. Position, une ligne par position reçue du téléphone, pause comprise, sans tri ni filtre :
- *    `[heure, latitude, longitude, précision, altitude, vitesse, cap]`
+ *    `[heure, latitude, longitude, précision, altitude, vitesse, cap, vitesse connue, précision de la vitesse]`
  *    heure de la position en millisecondes depuis 1970 (celle de la position, pas celle de sa réception), latitude et
  *    longitude en degrés, précision et altitude en mètres, vitesse en m/s, cap en degrés. Les trois premiers sont
  *    obligatoires, les quatre autres valent `null` quand le téléphone ne les donne pas. Pas de fréquence cardiaque.
+ *    Les deux derniers ne servent qu'à comprendre une sortie après coup, la page ne les lit pas : `true` si le
+ *    téléphone dit connaître la vitesse (il peut le dire et donner 0 quand le corps lui cache le signal GPS), et sa
+ *    précision en m/s, ou `null`. Un journal d'avant eux, qui s'arrête au cap, se lit de même.
  * 3. Pause manuelle ouverte : `["pause", heure]` ; fermée : `["resume", heure]`. Une ligne à chaque ordre reçu de la
  *    page, même répété. L'heure est celle que la page donne avec l'ordre, la même que celle de sa propre ligne
  *    `pause` ou `resume` : c'est ce qui fait reconnaître un ordre déjà connu de son journal. À défaut, l'horloge du

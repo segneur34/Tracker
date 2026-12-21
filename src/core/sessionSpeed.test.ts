@@ -6,6 +6,7 @@ import type { RawTrackPoint } from './types';
 import { computeKinematics, DEVICE_SPEED_FACTOR, detectTrackDeviceSpeedUnit, pointTimeMs, spreadEqualTimes } from './kinematics';
 import { sameData } from '../test/sameData';
 import { haversineDistance } from './geo';
+import { knotsToMs } from './units';
 import { mPerDegLon } from '../test/geo.fixture';
 
 const START_MS = Date.parse('2026-01-01T10:00:00Z');
@@ -273,6 +274,8 @@ describe('options de la cinématique tirées du profil (lot 72)', () => {
       ...sessionFilterThresholds(4, wing.maxPlausibleSpeedMs),
       maxGapS: wing.maxGapS,
       falseStart: wing.falseStart,
+      // L'avance demandée est le plancher d'arrêt, 1 nœud, jamais accordé à l'allure.
+      lostSpeed: { sideS: 3, minRunS: 3, maxRunS: 30, minSpeedMs: knotsToMs(1) },
     });
   });
 

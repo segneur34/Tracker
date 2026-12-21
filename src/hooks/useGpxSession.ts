@@ -160,21 +160,30 @@ export const useGpxSession = (kinematicsOptions: GpxSessionOptions = {}) => {
   const falseStartMinExcessMs = profile?.falseStart.minExcessMs;
   const falseStartMinRatio = profile?.falseStart.minRatio;
   const falseStartMaxChordRatio = profile?.falseStart.maxChordRatio;
+  // Vitesse perdue sur l'eau : de même ; `null` à pied et à vélo.
+  const recoversLostSpeed = !!profile?.lostSpeed;
+  const lostSpeedSideS = profile?.lostSpeed?.sideS ?? 0;
+  const lostSpeedMinRunS = profile?.lostSpeed?.minRunS ?? 0;
+  const lostSpeedMaxRunS = profile?.lostSpeed?.maxRunS ?? 0;
+  const stillThreshold = profile?.stillThreshold;
+  const thresholdUnit = profile?.thresholdUnit;
   const filters = useMemo(
     () => (profileId === undefined || medianWindowSeconds === undefined || maxDetourRatio === undefined
       || maxPlausibleSpeedMs === undefined || maxGapS === undefined || falseStartWindowS === undefined
       || falseStartReferenceS === undefined || falseStartMinExcessMs === undefined || falseStartMinRatio === undefined
-      || falseStartMaxChordRatio === undefined
+      || falseStartMaxChordRatio === undefined || stillThreshold === undefined || thresholdUnit === undefined
       ? undefined
       : kinematicsProfileOf({
-        id: profileId, medianWindowSeconds, maxDetourRatio, maxPlausibleSpeedMs, maxGapS,
+        id: profileId, medianWindowSeconds, maxDetourRatio, maxPlausibleSpeedMs, maxGapS, stillThreshold, thresholdUnit,
+        lostSpeed: recoversLostSpeed ? { sideS: lostSpeedSideS, minRunS: lostSpeedMinRunS, maxRunS: lostSpeedMaxRunS } : null,
         falseStart: {
           windowS: falseStartWindowS, referenceS: falseStartReferenceS, minExcessMs: falseStartMinExcessMs,
           minRatio: falseStartMinRatio, maxChordRatio: falseStartMaxChordRatio,
         },
       })),
     [profileId, medianWindowSeconds, maxDetourRatio, maxPlausibleSpeedMs, maxGapS,
-      falseStartWindowS, falseStartReferenceS, falseStartMinExcessMs, falseStartMinRatio, falseStartMaxChordRatio]
+      falseStartWindowS, falseStartReferenceS, falseStartMinExcessMs, falseStartMinRatio, falseStartMaxChordRatio,
+      stillThreshold, thresholdUnit, recoversLostSpeed, lostSpeedSideS, lostSpeedMinRunS, lostSpeedMaxRunS]
   );
 
   /** Clé de la session dans la mémoire du calcul : la trace lue y est gardée pour l'analyse qui suit (`useTrackAnalysis`). */

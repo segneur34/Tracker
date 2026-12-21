@@ -120,6 +120,8 @@ const prepareSignature = ({ fileName, profile, referenceSpeedOverrideMs }: Prepa
         profile.id, profile.medianWindowSeconds, profile.maxDetourRatio, profile.maxPlausibleSpeedMs, profile.maxGapS,
         [profile.falseStart.windowS, profile.falseStart.referenceS, profile.falseStart.minExcessMs,
           profile.falseStart.minRatio, profile.falseStart.maxChordRatio],
+        profile.lostSpeed ? [profile.lostSpeed.sideS, profile.lostSpeed.minRunS, profile.lostSpeed.maxRunS] : null,
+        profile.stillThreshold, profile.thresholdUnit,
       ]
       : null,
     referenceSpeedOverrideMs ?? null,

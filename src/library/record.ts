@@ -189,6 +189,11 @@ export const RECORD_VERSION = 1;
  *   qui en portaient un changent.
  * - Un saut de position suivi d'un recalage du GPS n'écrit plus une vitesse
  *   impossible (`runKinematics`) : vitesse max et distance baissent.
+ * - En voile et en surf, la vitesse perdue par le téléphone, un 0 écrit alors
+ *   que les positions avancent (le corps cache le signal GPS), est reprise des
+ *   positions par suites de 30 s au plus (`recoverLostSpeeds`) : distance et
+ *   temps en mouvement des sorties sur l'eau montent. En surf, une glisse que
+ *   le GPS n'a presque pas mesurée ne compte pas (`minMeasuredShare`).
  */
 export const SUMMARY_CALC_VERSION = 29;
 

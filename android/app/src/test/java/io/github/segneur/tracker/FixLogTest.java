@@ -37,30 +37,37 @@ public class FixLogTest {
 
     @Test
     public void positionCompleteSansArrondi() {
-        FixLog.Fix fix = new FixLog.Fix(1794819601000L, 48.123456789, -4.5, FixLog.exact(3.9f), 12.25, FixLog.exact(5.14f), FixLog.exact(271.5f));
-        assertEquals("[1794819601000,48.123456789,-4.5,3.9,12.25,5.14,271.5]\n", FixLog.fixLine(fix));
+        FixLog.Fix fix = new FixLog.Fix(1794819601000L, 48.123456789, -4.5, FixLog.exact(3.9f), 12.25, FixLog.exact(5.14f), FixLog.exact(271.5f), true, FixLog.exact(0.35f));
+        assertEquals("[1794819601000,48.123456789,-4.5,3.9,12.25,5.14,271.5,true,0.35]\n", FixLog.fixLine(fix));
+    }
+
+    @Test
+    public void vitesseAZeroDitSiLeTelephoneLaConnait() {
+        // Signal caché par le corps : 0 annoncé comme connu ; à côté, une position sans vitesse du tout.
+        assertEquals("[1000,48.0,-4.0,3.0,null,0.0,null,true,1.5]\n", FixLog.fixLine(new FixLog.Fix(1000L, 48.0, -4.0, 3, NONE, 0, NONE, true, 1.5)));
+        assertEquals("[1000,48.0,-4.0,3.0,null,null,null,false,null]\n", FixLog.fixLine(new FixLog.Fix(1000L, 48.0, -4.0, 3, NONE, NONE, NONE, false, NONE)));
     }
 
     @Test
     public void valeurAbsenteOuNonFinieEcriteNull() {
-        FixLog.Fix absent = new FixLog.Fix(1000L, 48.0, -4.0, NONE, NONE, NONE, NONE);
-        assertEquals("[1000,48.0,-4.0,null,null,null,null]\n", FixLog.fixLine(absent));
-        FixLog.Fix infinite = new FixLog.Fix(1000L, 48.0, -4.0, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 2.5, FixLog.exact(Float.NaN));
-        assertEquals("[1000,48.0,-4.0,null,null,2.5,null]\n", FixLog.fixLine(infinite));
+        FixLog.Fix absent = new FixLog.Fix(1000L, 48.0, -4.0, NONE, NONE, NONE, NONE, false, NONE);
+        assertEquals("[1000,48.0,-4.0,null,null,null,null,false,null]\n", FixLog.fixLine(absent));
+        FixLog.Fix infinite = new FixLog.Fix(1000L, 48.0, -4.0, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 2.5, FixLog.exact(Float.NaN), true, Double.POSITIVE_INFINITY);
+        assertEquals("[1000,48.0,-4.0,null,null,2.5,null,true,null]\n", FixLog.fixLine(infinite));
         assertTrue(Double.isNaN(FixLog.exact(Float.POSITIVE_INFINITY)));
     }
 
     @Test
     public void positionSansLatitudeOuLongitudeNonEcrite() {
-        assertNull(FixLog.fixLine(new FixLog.Fix(1000L, NONE, -4.0, 3, 0, 0, 0)));
-        assertNull(FixLog.fixLine(new FixLog.Fix(1000L, 48.0, Double.POSITIVE_INFINITY, 3, 0, 0, 0)));
+        assertNull(FixLog.fixLine(new FixLog.Fix(1000L, NONE, -4.0, 3, 0, 0, 0, true, 0)));
+        assertNull(FixLog.fixLine(new FixLog.Fix(1000L, 48.0, Double.POSITIVE_INFINITY, 3, 0, 0, 0, true, 0)));
     }
 
     @Test
     public void nombresTresPetitsOuTresGrandsRestentDuJson() {
         // L'écriture à exposant de Java (« 1.0E-5 ») est du JSON valide ; ni NaN ni Infinity n'y passent jamais.
-        String line = FixLog.fixLine(new FixLog.Fix(1L, 1.0E-5, 0.0, 1.0E10, -0.0, FixLog.exact(1.0E-4f), 0));
-        assertEquals("[1,1.0E-5,0.0,1.0E10,-0.0,1.0E-4,0.0]\n", line);
+        String line = FixLog.fixLine(new FixLog.Fix(1L, 1.0E-5, 0.0, 1.0E10, -0.0, FixLog.exact(1.0E-4f), 0, true, 0));
+        assertEquals("[1,1.0E-5,0.0,1.0E10,-0.0,1.0E-4,0.0,true,0.0]\n", line);
         assertFalse(line.contains("NaN"));
         assertFalse(line.contains("Infinity"));
     }
@@ -233,7 +240,7 @@ public class FixLogTest {
 
     /** Ligne d'une position à l'heure `timeMs`, sans cap. */
     private static String fix(long timeMs) {
-        return FixLog.fixLine(new FixLog.Fix(timeMs, 48.0 + timeMs * 1e-7, -4.0, 3.5, NONE, 4.25, NONE));
+        return FixLog.fixLine(new FixLog.Fix(timeMs, 48.0 + timeMs * 1e-7, -4.0, 3.5, NONE, 4.25, NONE, true, 0.5));
     }
 
     private static String text(File file) throws IOException {

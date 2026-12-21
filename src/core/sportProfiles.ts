@@ -6,6 +6,7 @@ import type { CadenceDetection } from './domainTypes';
 import type { SpeedRangeMs } from './speedGradient';
 import type { SportType, TopTarget } from './types';
 import { DEFAULT_MAX_DETOUR_RATIO, type FalseStartOptions } from './kinematics';
+import type { LostSpeedOptions } from './lostSpeed';
 import { fromDisplaySpeed, J_PER_KCAL, kmhToMs, knotsToMs, METERS_PER_DISTANCE_UNIT, type SpeedUnit } from './units';
 
 /**
@@ -527,6 +528,13 @@ export interface SurfProfile {
   minWaveS: number;
   /** …ou plus courte que cette distance, en mètres. */
   minWaveM: number;
+  /**
+   * Glisse ou vague dont le GPS a mesuré la vitesse sur moins que cette part de
+   * sa durée, écartée : là où la vitesse est reprise des positions, leur bruit
+   * dessine des glisses qui n'ont pas eu lieu. Sans dimension ; sans objet sur
+   * une trace qui n'a jamais de vitesse de l'appareil.
+   */
+  minMeasuredShare: number;
   /** Rame de départ : le mouvement continu qui précède la vague, cherché au plus cette durée, en secondes. */
   takeoffSearchS: number;
   /** Seuil de vol sur foil, dans `thresholdUnit` : le seuil d'activité par défaut d'une session sur foil. */
@@ -750,6 +758,13 @@ export interface SportProfile {
    * sur distance annoncée. Les mêmes pour tous les calculs.
    */
   falseStart: FalseStartOptions;
+  /**
+   * Vitesse perdue par le téléphone, un 0 pile du fichier alors que les
+   * positions avancent (`recoverLostSpeeds`) : durées des côtés et de la suite
+   * reprise ; l'avance minimale est le plancher d'arrêt (`stillThreshold`).
+   * `null` hors voile et surf : un 0 y est un arrêt.
+   */
+  lostSpeed: Omit<LostSpeedOptions, 'minSpeedMs'> | null;
   /** Vitesse minimale, dans `thresholdUnit`, pour qu'un point alimente le diagramme polaire. */
   defaultPolarMinSpeed: number;
   /**
@@ -899,6 +914,7 @@ const COMMON_DEFAULTS = {
   // des 20 s qui suivent ; très loin : plus de 2 fois la référence et plus de 1 m/s au-dessus ; écarté seulement si
   // les positions ont avancé de moins de la moitié de ce que la vitesse annonce (0,2 et 0,4 sur les traces du 07/12).
   falseStart: { windowS: 15, referenceS: 20, minExcessMs: 1, minRatio: 2, maxChordRatio: 0.5 },
+  lostSpeed: null,
   withoutActiveThreshold: null,
   speedRangeFollowsPace: false,
   elevation: ELEVATION_PRESETS.route,
@@ -919,9 +935,16 @@ export const UNCLASSIFIED_PROFILE: Pick<SportProfile, 'elevation' | 'maxSpeedWin
   heartRate: HEART_RATE,
 };
 
+/**
+ * Sur l'eau, le corps cache le signal GPS (téléphone sur la poitrine) : la vitesse perdue se reprend des positions
+ * (20/12). 30 s au plus de suite, choix de l'utilisateur : au-delà, on n'invente rien et tout le passage reste à 0.
+ */
+const WATER_LOST_SPEED: SportProfile['lostSpeed'] = { sideS: 3, minRunS: 3, maxRunS: 30 };
+
 /** Réglages communs aux supports à voile, surchargés au cas par cas. */
 const SAILING_DEFAULTS = {
   ...COMMON_DEFAULTS,
+  lostSpeed: WATER_LOST_SPEED,
   // Gris sous 8 nœuds, rouge à 28, puis violet et noir au-dessus (noir dès 38) ; en voile, la suggestion tirée de l'allure prime.
   speedRange: { minMs: knotsToMs(8), maxMs: knotsToMs(28) },
   speedRangeFollowsPace: true,
@@ -1021,6 +1044,7 @@ const SURF_PROFILE: SportProfile = {
   ...COMMON_DEFAULTS,
   id: 'surf',
   label: 'Surf',
+  lostSpeed: WATER_LOST_SPEED,
   // 5 à 30 km/h : la rame, sous 5 km/h, reste grise ; la vague ressort en couleur.
   speedRange: { minMs: kmhToMs(5), maxMs: kmhToMs(30) },
   speedUnit: 'kmh',
@@ -1044,7 +1068,8 @@ const SURF_PROFILE: SportProfile = {
   hrEnergy: HR_ENERGY,
   cadence: null,
   surf: {
-    minWaitS: 10, minWaveS: 3, minWaveM: 15, takeoffSearchS: 15,
+    // Part mesurée : 0 sur les fausses glisses de la sortie de paddle foil du 20/12, 0,23 et plus sur les vraies.
+    minWaitS: 10, minWaveS: 3, minWaveM: 15, minMeasuredShare: 0.15, takeoffSearchS: 15,
     foilActiveThreshold: 10, foilWaveThreshold: 18, turnMinDeg: 60,
     // Valeurs provisoires, à régler sur une vraie sortie avec des vagues (essai 46).
     gyroTurns: { ...ATTITUDE, minDeg: 60, minRateDegS: 30, smoothingS: 0.3, leadS: 2 },

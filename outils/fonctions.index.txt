@@ -661,6 +661,7 @@ parseLicenseList | src/core/licenses.ts | Corps d'une réponse en liste de licen
 productionPackages | src/core/licenses.ts | Paquets de production d'un `package-lock.json` : ni `dev` ni `devOptional`, sans la racine du proje…
 refusedLicenses | src/core/licenses.ts | Paquets dont la licence n'est pas admise, ou absente, les exceptions nommées mises à part.
 uselessExceptions | src/core/licenses.ts | Exceptions devenues inutiles : le paquet a disparu, ou sa licence est désormais admise.
+recoverLostSpeeds | src/core/lostSpeed.ts | Points dont la vitesse perdue se reprend des positions, de `from.next` à
 baseOfTileKey | src/core/mapBase.ts | Fond d'une tuile gardée, d'après sa clé.
 isMapBase | src/core/mapBase.ts
 isTileTemplate | src/core/mapBase.ts | Vrai pour une adresse web qui porte `{z}`, `{x}` et `{y}` une fois chacun, et aucun autre repère en…
@@ -738,6 +739,7 @@ readSessionMark | src/core/sessionMarks.ts | Un repère relu, `null` s'il est ma
 readSessionMarks | src/core/sessionMarks.ts | Repères relus, dans l'ordre du temps ; les mal formés sont écartés, et `null` s'il n'en reste aucun.
 sortMarks | src/core/sessionMarks.ts
 kinematicsOptionsOf | src/core/sessionSpeed.ts | Options de la cinématique tirées du profil d'un calcul (lot 72) : fenêtre
+lostSpeedOptionsOf | src/core/sessionSpeed.ts | Vitesse perdue reprise des positions (`recoverLostSpeeds`), tirée du profil :
 referenceSpeedMs | src/core/sessionSpeed.ts | Vitesse de référence de la session, en m/s : le neuvième décile des vitesses
 samplingIntervalS | src/core/sessionSpeed.ts | Intervalle médian entre deux points, en secondes, ou 0 si la trace est trop
 scalesFiltersToSession | src/core/sessionSpeed.ts | Filtres accordés à l'allure de la session : en voile seulement, bateau
@@ -2791,6 +2793,8 @@ upDownLegs | src/test/sailing.fixture.ts | `count` bords de près alternés (±4
 upwindDownwindLegs | src/test/sailing.fixture.ts | `count` bords de près alternés (count - 1 virements), puis une abattée sur
 wingPolar | src/test/sailing.fixture.ts | Polaire simplifiée d'un wingfoil (vitesse en nœuds par angle au vent), celle de `maneuvers.test.ts`.
 sameData | src/test/sameData.ts | Égalité stricte de données simples, pour les tests qui comparent beaucoup de
+pointAt | src/test/sampled.fixture.ts | Point brut à `eastM` mètres à l'est et `northM` au nord du départ, `s` secondes après lui.
+sampled | src/test/sampled.fixture.ts | Trace de `seconds` s à `hz`, chaque point tiré de `sampleAt` à son instant : la même trace à toute…
 settings0461 | src/test/settings0461.fixture.ts | Les réglages, tels que `tracker.sportSettings` les gardait ; `presetsVersion` à 3.
 surfRaw | src/test/surf.fixture.ts | Session de surf par phases (`[durée en s, vitesse en m/s]`), vers l'est, `hz` points par seconde,
 createSyncFolder | src/test/syncFolder.fixture.ts | Faux dossier mémoire fidèle, en mémoire vive : octets gardés, date qui avance d'une seconde à chaqu…

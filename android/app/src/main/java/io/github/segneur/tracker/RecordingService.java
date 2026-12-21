@@ -338,6 +338,7 @@ public class RecordingService extends Service {
     /** La position d'Android dans les termes du journal ; ce que le téléphone ne donne pas reste absent. */
     static FixLog.Fix toFix(Location location) {
         long timeMs = location.getTime() > 0 ? location.getTime() : System.currentTimeMillis();
+        boolean hasSpeedAccuracy = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasSpeedAccuracy();
         return new FixLog.Fix(
             timeMs,
             location.getLatitude(),
@@ -345,7 +346,9 @@ public class RecordingService extends Service {
             location.hasAccuracy() ? FixLog.exact(location.getAccuracy()) : Double.NaN,
             location.hasAltitude() ? location.getAltitude() : Double.NaN,
             location.hasSpeed() ? FixLog.exact(location.getSpeed()) : Double.NaN,
-            location.hasBearing() ? FixLog.exact(location.getBearing()) : Double.NaN
+            location.hasBearing() ? FixLog.exact(location.getBearing()) : Double.NaN,
+            location.hasSpeed(),
+            hasSpeedAccuracy ? FixLog.exact(location.getSpeedAccuracyMetersPerSecond()) : Double.NaN
         );
     }
 
