@@ -68,7 +68,7 @@ Une ligne par fichier : son rôle et ses points d'entrée principaux. Les signat
 
 ## `land/` : course, vélo et Entraînement, en SI ; n'importe que `core/` (lot 187)
 
-Ce que la version voile et surf n'emporte pas, sorti de `core/` sans rien changer ; le transverse ne l'importe que par les fils de couture nommés dans `src/architecture.test.ts` (`LAND_FILES`, `SEAM`).
+Ce qui est commun à la course, au vélo et à l'Entraînement, sorti de `core/` sans rien changer. La couture nommée dans `src/architecture.test.ts` (`LAND_FILES`, `SEAM`) date de la vente, abandonnée le 21/12 ; elle part au lot 316.
 
 - `grade.ts` : pente (`computeGrades`, `classifyGrade`, `GradeRange`), zones de pente, couleurs et dégradés de pente (`DEFAULT_GRADE_RANGE`, `gradeGradientColor`, `gradeGradientStops`, `GRADE_COLOR_STEPS`, §10 points 57 et 85), sortis de `running/runningAnalytics.ts` (point 209).
 - `energy.ts` : `integrateEnergy` (une seule boucle d'énergie : trace, pentes, masque, repos, coût d'un pas, zones) ; la course et le vélo ne gardent que le coût d'un pas ; copies gelées en test, traces dans `energyTestTracks.ts` (point 209).
@@ -481,7 +481,7 @@ Même interface interne que `react-leaflet` pour les pièces employées ; écrit
 
 ## Racine de `src/`
 
-- `architecture.test.ts` : lit les `import` de `src/` et garde le sens des dépendances (§3 de l'état), avec le domaine `land` ; ses exceptions nommées ne doivent que diminuer : `LAND_FILES` (15 fichiers de la terre encore rangés dans le transverse) et `SEAM` (34 fils par lesquels le transverse lit `running/`, `cycling/` ou `land/`), règle 13 (lot 187).
+- `architecture.test.ts` : lit les `import` de `src/` et garde le sens des dépendances (§3 de l'état), avec le domaine `land` ; ses exceptions nommées ne doivent que diminuer : `LAND_FILES` (15 fichiers de la terre encore rangés dans le transverse) et `SEAM` (34 fils par lesquels le transverse lit `running/`, `cycling/` ou `land/`), règle 13 (lot 187), levée le 21/12, contrôle retiré au lot 316.
 
 ## `tutorials/` : leçons, pur (point 277)
 

@@ -1,5 +1,7 @@
 # 217 · Tracker en programme Windows (.exe) et synchronisation avec le téléphone par le câble
 
+> Vente abandonnée par l'utilisateur le 21/12/2026 (si l'idée revenait, on repartirait de Gtracker) : ce qui ne sert que la version vendue est sans objet ici.
+
 Étude du 12/11/2026, à la demande de l'utilisateur. Rien n'est codé. Recherches documentaires à côté : `docs/backlog/217-exe-recherche-coquilles-mtp.md` et `docs/backlog/217-exe-recherche-diffusion.md` (agents Sonnet ; plusieurs chiffres viennent de pages résumées, à revérifier avant de s'y fier).
 
 ## Ce que veut l'utilisateur

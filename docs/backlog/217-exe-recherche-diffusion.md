@@ -1,5 +1,7 @@
 # Signature et diffusion d'un .exe Electron / Tauri 2 : état au 12/11/2026
 
+> Vente abandonnée par l'utilisateur le 21/12/2026 (si l'idée revenait, on repartirait de Gtracker) : ce qui ne sert que la version vendue est sans objet ici.
+
 Méthode : pages officielles lues le 12/11/2026 (Microsoft Learn, Certum, Android, Tauri, electron-builder, itch.io), complétées par recherches web. Les blogs tiers sont marqués comme tels. « Non confirmé » = je n'ai pas pu le lire sur une source fiable.
 
 ## 1. SmartScreen : ce que voit l'acheteur

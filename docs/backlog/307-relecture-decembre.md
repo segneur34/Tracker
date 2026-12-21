@@ -33,11 +33,11 @@ Copie relue : `C:\Users\segne\tracker-relecture-1512\` (commit `929d836`, versio
 | 309 B · essais sur le vrai moteur, aides communes | fait (commit « Lot 309, livraison B »), rien de visible |
 | 310 · trace lue en entier, vitesse max | fait (commit « Lot 310 »), à valider sur lecture ; `SUMMARY_CALC_VERSION` 29 posé, les 319 et 320 y ajoutent leur motif sans augmenter |
 | 319 · vitesse perdue sur l'eau | fait (commit « Lot 319 »), essai 263 |
-| 312 · écrans | fait (commit « Lot 312 »), essai 264, question Q89 |
+| 312 · écrans | fait (commit « Lot 312 »), essai 264 ; réponse à Q89 : lot 321 |
 | 320 · vagues du SUP foil | prêt, premier à faire, même APK que le 319 ; pas de plan encore, notes en bas de `docs/backlog/319-vitesse-perdue-sur-l-eau.md` |
 | 311, 313 | prêts, pas de plan encore |
 | 314, 315 | prêts, pas de plan encore |
-| 316 | paquet calme, après le 313 ; Q85 sans réponse |
+| 316 | paquet calme, après le 313 ; Q85 répondue le 21/12 : vente abandonnée, règle 13 levée, le contrôle de la couture se retire dans ce lot, plus de « lot N » dans le code neuf |
 
 Duos proposés, fichiers à revérifier avant chaque lancement (Fable inutilisable depuis le 21/12 : Opus/high à sa place) : 320 avec 311 ; 313 avec 314 (le 313 après le 319, qui touche aussi `RecordingService.java`) ; puis 315, puis 316 seul.
 
