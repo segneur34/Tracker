@@ -55,6 +55,7 @@ import {
 import { useTimeChartAxis } from '../hooks/useTimeChartAxis';
 import { useGpxSession } from '../hooks/useGpxSession';
 import { useAnalysisSession } from '../hooks/useAnalysisSession';
+import { defaultWaveThresholdOf } from '../settings/activitySettings';
 import { carriedSettings } from '../library/record';
 import { carriedThresholdNote, sessionActivitySettings } from '../library/summaryOptions';
 import { useAnalysisTabs } from '../hooks/useAnalysisTabs';
@@ -137,6 +138,9 @@ const tdStyle = { padding: '0.35em 0.5em', textAlign: 'center', whiteSpace: 'now
 
 const orDash = (value: number | null, format: (v: number) => string): string => (value === null ? '—' : format(value));
 
+/** « le vol 2 », « la vague 3 » : sur foil, une remontée suit un vol, ou une vague prise sans décoller. */
+const rideText = ({ kind, n }: NonNullable<SurfReturn['afterRide']>): string => `${kind === 'vol' ? 'le vol' : 'la vague'} ${n}`;
+
 /** Colonnes des vols propres au surf : vagues du vol, temps de vol hors des vagues vu par le GPS (lot 50 : ce n'est pas du pumping). */
 const SURF_FLIGHT_PODIUM_COLUMNS: FlightColumn<SurfFlight>[] = [
   { header: 'Vagues', cell: (f) => f.waveCount },
@@ -202,7 +206,10 @@ function SurfModule() {
   const sessionDefaultThreshold = carried.thresholdOverride ?? defaultThreshold;
   const threshold = draft.edits.activeThreshold ?? sessionDefaultThreshold;
   const surfProfile = surfProfileOf(profile);
-  const waveThreshold = surfProfile ? effectiveWaveThreshold(surfProfile.surf, draft.edits.waveThreshold) : 0;
+  /** Seuil de vague en foil : celui de la session, sinon du pré-réglage de l'activité, sinon du calcul (`null`). */
+  const activityWaveThreshold = defaultWaveThresholdOf(activity);
+  const chosenWaveThreshold = draft.edits.waveThreshold ?? activityWaveThreshold;
+  const waveThreshold = surfProfile ? effectiveWaveThreshold(surfProfile.surf, chosenWaveThreshold) : 0;
 
   // Onglets de l'activité, rangée « avancé », surbrillance unique de la carte, point survolé effacé à chaque session.
   const { open, toggle, toggleOf, closeAll, openAll, toggleFromGeneral, advanced, shown, highlight } = useAnalysisTabs({
@@ -241,10 +248,10 @@ function SurfModule() {
   const result = useMemo(
     () => (surfProfile && track.length > 1
       ? runSurfSession(track, cumulative, surfProfile, {
-        threshold, foil, waveThreshold: draft.edits.waveThreshold, waveDirectionDeg: draft.edits.waveDirectionDeg,
+        threshold, foil, waveThreshold: chosenWaveThreshold, waveDirectionDeg: draft.edits.waveDirectionDeg,
       })
       : null),
-    [surfProfile, track, cumulative, threshold, foil, draft.edits.waveThreshold, draft.edits.waveDirectionDeg]
+    [surfProfile, track, cumulative, threshold, foil, chosenWaveThreshold, draft.edits.waveDirectionDeg]
   );
   const summary = result?.summary ?? null;
   const analysis = result?.analysis ?? null;
@@ -368,12 +375,11 @@ function SurfModule() {
       const r = returns.find((x) => String(x.after) === returnShown);
       if (!r) return [];
       const start = nearestIndexAtTime(track, r.startMs);
-      // Sur foil, les remontées suivent les vols, numérotés comme eux.
-      const label = r.after === 0 ? 'Première sortie' : `Remontée après ${foil ? 'le vol' : 'la vague'} ${r.after}`;
+      const label = r.afterRide === null ? 'Première sortie' : `Remontée après ${rideText(r.afterRide)}`;
       return [{ key: `remontee-${r.after}`, start, end: returnEnd(r), color: HIGHLIGHT_SHOWN_COLOR, label: `${label} · ${formatTimeOfDay(r.startMs)}` }];
     }
     return [];
-  }, [waveShown, flightShown, pumpingShown, returnShown, waves, flights, podiumFlights, pumpSeriesList, seriesPodium, returns, track, returnEnd, speedUnit, foil]);
+  }, [waveShown, flightShown, pumpingShown, returnShown, waves, flights, podiumFlights, pumpSeriesList, seriesPodium, returns, track, returnEnd, speedUnit]);
 
   const sortedWaves = useMemo(() => {
     const list = [...waves];
@@ -551,7 +557,6 @@ function SurfModule() {
   );
 
   const unitLabel = SPEED_UNIT_LABEL[speedUnit];
-  const rideWord = foil ? 'vol' : 'vague';
   const measuredReturns = returns.filter((r) => r.after > 0);
   const firstOut = returns.find((r) => r.after === 0) ?? null;
 
@@ -616,9 +621,9 @@ function SurfModule() {
                       {(Object.keys(PHASE_COLORS) as SurfPhase[]).map((phase) => {
                         const s = phase === 'glisse' ? summary.glisseS : phase === 'rame' ? summary.rameS : phase === 'attente' ? summary.attenteS : summary.trouS;
                         if (s <= 0) return null;
-                        const label = phase === 'glisse' && foil ? 'en vol' : PHASE_LABELS[phase];
+                        const label = phase === 'glisse' && foil ? 'en vol ou sur la vague' : PHASE_LABELS[phase];
                         // Sans foil, la glisse est faite des vagues : son temps est déjà « Sur la vague » au-dessus,
-                        // la légende ne le redit pas (demande du 19/10). Sur foil, « en vol » est une autre durée.
+                        // la légende ne le redit pas (demande du 19/10). Sur foil, vols et vagues réunis sont une autre durée.
                         const repeated = phase === 'glisse' && !foil;
                         return (
                           <span key={phase} className="ui-inline-row-4 ui-center">
@@ -655,7 +660,7 @@ function SurfModule() {
                 </div>
                 <HelpText helpKey="surf:vagues" note>
                   {foil
-                    ? `Vague : un passage d'au moins ${surfProfile.surf.minWaveS} s au-dessus du seuil de vague en foil, pendant un vol.`
+                    ? `Vague : au moins ${surfProfile.surf.minWaveS} s et ${surfProfile.surf.minWaveM} m au-dessus du seuil de vague en foil, que la planche décolle ou non ; la vitesse doit avoir été mesurée par le GPS lui-même.`
                     : `Vague : au moins ${surfProfile.surf.minWaveS} s et ${surfProfile.surf.minWaveM} m au-dessus du seuil de vague.`}
                   {!foil && <>{' '}Départ : la mise en vitesse qui précède la vague, depuis presque l'arrêt, en orange sur la carte (vague montrée seule) et sur la courbe de vitesse. Il compte dans la durée, la distance et la moyenne de la vague, pas dans sa vitesse max.</>}
                   {gyroTurns.size > 0
@@ -721,7 +726,7 @@ function SurfModule() {
                 <PanelHeading label="Rame et retour au pic" open={open.rame} onToggle={toggleOf('rame')} helpKey="surf:rame" />
                 <HelpText helpKey="surf:rame" note>
                   {foil
-                    ? "Retour au pic : de la fin d'un vol à l'entrée dans la zone du pic, l'endroit d'où partent les vols, allongé en travers des vagues. Un vol pris sans être revenu dans cette zone est enchaîné."
+                    ? "Retour au pic : de la fin d'un vol, ou d'une vague prise sans décoller, à l'entrée dans la zone du pic, l'endroit d'où ils partent, allongé en travers des vagues. Une glisse prise sans être revenu dans cette zone est enchaînée."
                     : "Retour au pic : de la fin d'une vague à l'entrée dans la zone du pic, l'endroit d'où partent les vagues, allongé en travers des vagues. Une vague prise sans être revenu dans cette zone (une vague de l'intérieur) est enchaînée."}
                   {' '}Attente : immobile au moins {surfProfile.surf.minWaitS} s ; un arrêt plus court (canard, série) compte dans la rame.
                   {' '}Remontée : distance à vol d'oiseau jusqu'à l'entrée dans la zone, divisée par ce temps. Rame : vitesse en mouvement.
@@ -732,7 +737,7 @@ function SurfModule() {
                   <StatTile label="Retour au pic (moyen)" value={orDash(summary.avgReturnS, formatShortDuration)} />
                   <StatTile label="Meilleur retour" value={orDash(summary.bestReturnS, formatShortDuration)} />
                   <StatTile label="Première sortie" value={orDash(summary.firstOutS, formatShortDuration)} title="Du premier mouvement à l'entrée dans la zone du pic, marche sur la plage comprise" />
-                  <StatTile label={`${foil ? 'Vols' : 'Vagues'} enchaîné${foil ? 's' : 'es'}`} value={summary.chainedCount} title="Prise sans être revenu dans la zone du pic depuis la précédente : pas de retour mesuré" />
+                  <StatTile label={`${foil ? 'Glisses' : 'Vagues'} enchaînées`} value={summary.chainedCount} title="Prise sans être revenu dans la zone du pic depuis la précédente : pas de retour mesuré" />
                   <StatTile label="Temps de rame" value={formatShortDuration(summary.rameS)} />
                   <StatTile label="Temps d'attente" value={formatShortDuration(summary.attenteS)} />
                 </div>
@@ -758,8 +763,8 @@ function SurfModule() {
                           return (
                             <tr key={r.after} className="ui-table__row">
                               <td className="ui-cell-tight ui-cell--bold an-cadre__titre">
-                                <span className="an-cadre-long">{r.after === 0 ? 'départ' : `${rideWord} ${r.after}`}</span>
-                                <span className="an-cadre-court">{r.after === 0 ? 'Départ' : `Après ${foil ? 'le vol' : 'la vague'} ${r.after}`}</span>
+                                <span className="an-cadre-long">{r.afterRide === null ? 'départ' : `${r.afterRide.kind} ${r.afterRide.n}`}</span>
+                                <span className="an-cadre-court">{r.afterRide === null ? 'Départ' : `Après ${rideText(r.afterRide)}`}</span>
                               </td>
                               <td style={tdStyle} data-label="Retour">{r.returnS === null ? 'enchaîné' : formatShortDuration(r.returnS)}</td>
                               <td style={tdStyle} data-label="Dist.">{r.straightM === null ? '—' : `${Math.round(r.straightM)} m`}</td>
@@ -791,7 +796,7 @@ function SurfModule() {
                 <FlightsPanel
                   helpKey="surf:vols" open={open.vols} onToggle={toggleOf('vols')}
                   help={<>
-                    Vol : au-dessus du seuil de vol, d'une traite ; ses vagues sont ses passages au-dessus du seuil de vague en foil.
+                    Vol : au-dessus du seuil de vol, d'une traite ; ses vagues sont celles de l'onglet vagues qu'il a portées, même en partie.
                     {flightPumping
                       ? " Décollage : vitesse GPS quand les chocs de la planche sur l'eau cessent (expérimental) ; séries et temps pompé : ceux de l'onglet pumping."
                       : " Hors vague : le temps du vol passé hors des vagues, vu par le GPS ; sans les capteurs, rien ne dit s'il est pompé."}
@@ -926,9 +931,9 @@ function SurfModule() {
                   {foil && (
                     <SessionThresholdField
                       label="Seuil de vague en foil"
-                      title="Pendant un vol, au-dessus : porté par une vague ; en dessous : pompé."
+                      title="Au-dessus, une vague est prise, que la planche décolle ou non ; hors des vagues, un vol est pompé."
                       value={waveThreshold}
-                      defaultValue={surfProfile.surf.foilWaveThreshold}
+                      defaultValue={effectiveWaveThreshold(surfProfile.surf, activityWaveThreshold)}
                       isOverridden={draft.edits.waveThreshold !== null}
                       unit={speedUnit}
                       thresholdUnit={profile.thresholdUnit}

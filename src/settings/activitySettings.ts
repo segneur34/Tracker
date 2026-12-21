@@ -82,6 +82,12 @@ export const defaultGradeRange = (activity: Activity): GradeRange =>
 export const defaultThresholdOf = (activity: Activity, foil: boolean): number =>
   presetOf(activity).threshold ?? defaultActiveThresholdOf(getSportProfile(activity.base), foil);
 
+/**
+ * Seuil de vague sur foil d'une activité, dans l'unité du profil : celui de son pré-réglage ; `null` : celui du calcul
+ * (`foilWaveThreshold`). Il n'a pas de réglage par activité ; une session le surcharge dans sa fiche.
+ */
+export const defaultWaveThresholdOf = (activity: Activity): number | null => presetOf(activity).waveThreshold ?? null;
+
 /** Unité de vitesse à défaut de réglage. */
 export const defaultSpeedUnitOf = (activity: Activity): SpeedUnit =>
   presetOf(activity).speedUnit ?? getSportProfile(activity.base).speedUnit;

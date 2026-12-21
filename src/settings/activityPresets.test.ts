@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_ACTIVITIES, GRAVEL_ACTIVITY, MARCHE_ACTIVITY, SURF_ACTIVITY, SURF_FOIL_ACTIVITY, VTT_ACTIVITY, baseActivity } from '../core/activities';
+import { DEFAULT_ACTIVITIES, GRAVEL_ACTIVITY, MARCHE_ACTIVITY, SURF_ACTIVITY, SURF_FOIL_ACTIVITY, VTT_ACTIVITY, baseActivity, newActivityId } from '../core/activities';
 import { DEFAULT_INTERVAL_PRESETS, PRESET_BASES, presetOf } from './activityPresets';
 import { kmhToMs, knotsToMs } from '../core/units';
 
@@ -48,6 +48,13 @@ describe('presetOf', () => {
     expect(presetOf(SURF_ACTIVITY)).toEqual({ pumping: true, turns: true });
     expect(presetOf(SURF_FOIL_ACTIVITY)).toEqual({ pumping: true, turns: true });
     expect(DEFAULT_ACTIVITIES.filter((a) => presetOf(a).pumping).map((a) => a.id)).toEqual([SURF_ACTIVITY.id, SURF_FOIL_ACTIVITY.id]);
+  });
+
+  it('« Sup foil », créée par l\'utilisateur, a son seuil de vague ; elle garde le seuil de vol du calcul et le reste du surf', () => {
+    const supFoil = { id: newActivityId('Sup foil', []), base: 'surf' as const };
+    expect(presetOf(supFoil)).toEqual({ pumping: true, waveThreshold: 10 });
+    expect(presetOf(supFoil).threshold).toBeUndefined();
+    for (const other of [SURF_ACTIVITY, SURF_FOIL_ACTIVITY, { id: 'a-paddle', base: 'surf' as const }]) expect(presetOf(other).waveThreshold).toBeUndefined();
   });
 
   it("sauts mesurés d'office en voile (wing, planche, kite) et au VTT, pas ailleurs (05/11)", () => {

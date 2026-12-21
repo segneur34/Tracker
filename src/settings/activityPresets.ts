@@ -21,6 +21,8 @@ import type { GradeRange } from '../land/grade';
 export interface ActivityPreset {
   /** Seuil d'activité, dans l'unité du profil du calcul (nœuds en voile, km/h ailleurs) ; 0 : aucun seuil réglé, arrêts complets ôtés d'office (`stillThreshold`). */
   threshold?: number;
+  /** Seuil de vague sur foil (calcul surf), dans l'unité du profil ; absent : celui du calcul. Celui d'une session prime. */
+  waveThreshold?: number;
   speedUnit?: SpeedUnit;
   /** Bornes de couleur de la trace, fixes : en voile, elles remplacent la suggestion tirée de l'allure. */
   speedRangeMs?: SpeedRangeMs;
@@ -149,11 +151,17 @@ const BASE_PRESETS: Partial<Record<SportType, ActivityPreset>> = {
   'night-hr': NIGHT_HR_PRESET,
 };
 
-/** Par activité de départ (`core/activities.ts`) : remplace en entier celui de son calcul. */
+/**
+ * Par activité de départ (`core/activities.ts`), ou créée sous ce nom (`newActivityId` tire l'identifiant du nom) :
+ * remplace en entier celui de son calcul.
+ */
 const ACTIVITY_PRESETS: Partial<Record<string, ActivityPreset>> = {
   // Virages mesurés d'office en surf (lot 40) ; le paddle, le kayak, le downwind, créés sur le même calcul, non.
   surf: { ...BASE_PRESETS.surf, turns: true },
   'a-surf-foil': { ...BASE_PRESETS.surf, turns: true },
+  // Vague à 10 km/h, comptée quand le GPS a mesuré 11 (3 m/s) : sur la sortie du 20/12, les trois vraies vagues passent
+  // 11,8 et la rame 9,4 au plus ; à plat, un départ poussé à la rame monte à 10,2. Le vol garde le seuil du calcul.
+  'a-sup-foil': { ...BASE_PRESETS.surf, waveThreshold: 10 },
   'a-marche': {
     // Aucun seuil (28/10) : le plancher d'arrêt ôte déjà les arrêts complets, comme en course.
     threshold: 0,
@@ -197,7 +205,7 @@ const ACTIVITY_PRESETS: Partial<Record<string, ActivityPreset>> = {
 
 const NO_PRESET: ActivityPreset = {};
 
-/** Pré-réglage d'une activité : le sien si c'est une activité de départ qui en a un, sinon celui de son calcul. */
+/** Pré-réglage d'une activité : le sien (`ACTIVITY_PRESETS`) si elle en a un, sinon celui de son calcul. */
 export const presetOf = (activity: { id: string; base: SportType }): ActivityPreset =>
   ACTIVITY_PRESETS[activity.id] ?? BASE_PRESETS[activity.base] ?? NO_PRESET;
 

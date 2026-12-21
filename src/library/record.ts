@@ -197,6 +197,9 @@ export const RECORD_VERSION = 1;
  * - À pied, une FC aberrante (sous 25 bpm ou au-dessus de 250, ceinture ou
  *   montre qui décroche) n'entre plus dans les cases de la VO2max (`aerobic`,
  *   `validBpm`) ; les autres sessions ne bougent pas.
+ * - En surf sur foil, une vague prise compte même sans décoller, dès que le
+ *   GPS a mesuré le seuil de vague (`foilWaveRuns`), et « Sup foil » a le sien
+ *   (`ActivityPreset.waveThreshold`) : nombre de vagues et temps en glisse montent.
  */
 export const SUMMARY_CALC_VERSION = 29;
 
@@ -474,7 +477,7 @@ export interface SessionAnalysis {
   pumping: boolean | null;
   /**
    * Seuil de vague sur foil (surf, point 97), dans l'unité du profil : au-dessus,
-   * un vol est porté par une vague ; `null` : celui du profil. Absent des fiches plus anciennes.
+   * une vague est prise ; `null` : celui de l'activité ou du profil. Absent des fiches plus anciennes.
    */
   waveThreshold: number | null;
   /**

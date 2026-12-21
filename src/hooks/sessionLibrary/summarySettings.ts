@@ -17,6 +17,7 @@ import {
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import { jsonStore, storageStartupFailure } from '../../platform/storage';
 import { sportTreatment } from '../../core/sportProfiles';
+import { defaultWaveThresholdOf } from '../../settings/activitySettings';
 import { readRunnerProfile } from '../useRunnerProfile';
 import { effectiveBikeSetup, effectiveFoil, effectiveThresholdOverride, readStoredActivities } from '../useSportSettings';
 import { lib } from './memory';
@@ -31,13 +32,16 @@ export const activityOfSession = (sport: SportType, activityId: string | null | 
   sessionActivity(readStoredActivities(), activityId, sport) ?? baseActivity(sport);
 
 /**
- * Réglages de l'activité d'une session qui changent son résumé (seuil, foil),
+ * Réglages de l'activité d'une session qui changent son résumé (seuil, foil, seuil de vague pré-réglé),
  * lus dans Réglages pour le calcul retenu (`analyzeGpx`, `summaryOptions`) ;
  * à vélo, son vélo et le poids du pratiquant (meilleurs 20 min, lot 146).
  */
 export const activitySummarySettings = (activityId: string | null | undefined) => (sport: SportType): ActivitySummarySettings => {
   const activity = activityOfSession(sport, activityId);
-  const settings: ActivitySummarySettings = { thresholdOverride: effectiveThresholdOverride(activity), foil: effectiveFoil(activity) };
+  const waveThreshold = defaultWaveThresholdOf(activity);
+  const settings: ActivitySummarySettings = {
+    thresholdOverride: effectiveThresholdOverride(activity), foil: effectiveFoil(activity), ...(waveThreshold !== null ? { waveThreshold } : {}),
+  };
   if (sportTreatment(sport) !== 'velo') return settings;
   const { bikeType, bikeKg } = effectiveBikeSetup(activity);
   return { ...settings, cycling: { bikeType, bikeKg, riderKg: readRunnerProfile().weightKg } };

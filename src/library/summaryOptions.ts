@@ -24,6 +24,11 @@ export interface ActivitySummarySettings {
   /** Foil de l'activité (voile, surf) ; `null` ailleurs. */
   foil: boolean | null;
   /**
+   * Seuil de vague sur foil pré-réglé pour l'activité (surf), dans l'unité du profil ; absent : celui du calcul. Ce n'est
+   * pas un réglage de l'appareil : il entre dans l'empreinte, mais la fiche ne le porte pas comme le seuil et le foil.
+   */
+  waveThreshold?: number;
+  /**
    * Vélo (lot 146) : type et poids du vélo de l'activité, poids du pratiquant (`null` s'il n'est pas renseigné),
    * pour la meilleure puissance estimée sur 20 min du résumé ; absent hors vélo. Le type et le poids du vélo
    * entrent dans l'empreinte, comme le seuil (§8 : les changer dans Réglages refait les sessions de l'activité) ;
@@ -56,6 +61,7 @@ export const sessionActivitySettings = (
   return {
     thresholdOverride: threshold === undefined ? device.thresholdOverride : threshold ?? undefined,
     foil: foil === undefined ? device.foil : foil,
+    ...(device.waveThreshold !== undefined ? { waveThreshold: device.waveThreshold } : {}),
     ...(device.cycling !== undefined ? { cycling: device.cycling } : {}),
   };
 };
@@ -77,8 +83,8 @@ export type SessionElevation = Pick<SessionRecord, 'terrainElevation' | 'elevati
  * de la session (`analysis`, dans sa fiche). Le seuil de la session prime sur
  * celui de l'activité ; l'allure imposée n'existe que pour une session, et
  * qu'en voile. L'altitude du terrain de la fiche remplace celle du GPS en
- * course et à vélo, sauf si l'utilisateur a gardé le GPS. En surf, le foil
- * de la session (sinon de son activité) et son seuil de vague en foil. À vélo,
+ * course et à vélo, sauf si l'utilisateur a gardé le GPS. En surf, le foil et
+ * le seuil de vague en foil de la session (sinon de son activité). À vélo,
  * le vélo de l'activité et le poids du pratiquant (le poids du vélo de la
  * session s'il est saisi), pour la puissance des meilleurs 20 min (lot 146).
  */
@@ -95,9 +101,9 @@ export const summaryOptions = (
     referenceSpeedOverrideMs: SAILING_SPORTS.includes(sport) ? analysis?.referenceSpeedMs ?? undefined : undefined,
     terrainElevation:
       isLandTreatment(sportTreatment(sport)) && elevation?.elevationSource !== 'gps' ? elevation?.terrainElevation : undefined,
-    // Surf : le foil de la session, sinon celui de son activité ; son seuil de vague en foil ; son sens des vagues saisi.
+    // Surf : le foil et le seuil de vague en foil de la session, sinon ceux de son activité ; son sens des vagues saisi.
     foil: analysis?.foil ?? activity.foil ?? undefined,
-    waveThreshold: analysis?.waveThreshold ?? undefined,
+    waveThreshold: analysis?.waveThreshold ?? activity.waveThreshold,
     waveDirectionDeg: getSportProfile(sport).surf ? analysis?.waveDirectionDeg ?? undefined : undefined,
     test: elevation?.test,
     // Fractionné à pied : la VO2max d'après la FC ne lit que les répétitions du compteur (lot 263, Q79).

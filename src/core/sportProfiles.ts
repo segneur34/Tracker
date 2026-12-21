@@ -539,7 +539,10 @@ export interface SurfProfile {
   takeoffSearchS: number;
   /** Seuil de vol sur foil, dans `thresholdUnit` : le seuil d'activité par défaut d'une session sur foil. */
   foilActiveThreshold: number;
-  /** Seuil de vague sur foil, dans `thresholdUnit` : au-dessus, le vol est porté par une vague ; en dessous, il est pompé. */
+  /**
+   * Seuil de vague sur foil, dans `thresholdUnit` : au-dessus, mesuré par le GPS, une vague est prise, que la planche
+   * décolle ou non ; hors des vagues, un vol est pompé. Une activité peut avoir le sien (`ActivityPreset.waveThreshold`).
+   */
   foilWaveThreshold: number;
   /** Changement de direction compté par le GPS : rotation d'au moins cette valeur depuis l'extrême précédent, en degrés. */
   turnMinDeg: number;
@@ -1037,8 +1040,8 @@ const CYCLING_PROFILE: SportProfile = {
  * Surf : pause automatique coupée, l'attente au pic est immobile. Seuil de
  * vague à 9 km/h (entrée à 10, sortie à 7) : la rame la plus vive reste sous
  * 7 km/h, une vague se surfe au-dessus de 10. Sur foil, le vol commence à
- * 11 km/h et finit sous 8 ; il est porté par une vague au-dessus de 18 km/h,
- * pompé en dessous. Valeurs de départ, à valider sur des sessions réelles.
+ * 11 km/h et finit sous 8 ; une vague y est prise au-dessus de 18 km/h, le
+ * reste du vol est pompé. Valeurs de départ, à valider sur des sessions réelles.
  */
 const SURF_PROFILE: SportProfile = {
   ...COMMON_DEFAULTS,

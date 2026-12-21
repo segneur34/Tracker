@@ -13,8 +13,8 @@ import { alignedWaveSense, enteredWaveSense, estimateWaveSense, isAgainstWaveSen
  * Analyse d'une session de surf (§10, point 97), en SI, sur la trace du noyau.
  *
  * La session se découpe pas à pas (le pas `i` va du point `i − 1` au point `i`) :
- * - **glisse** : dans une vague, ou dans un vol sur foil. C'est une suite du
- *   masque d'activité (le seuil de vague, ou le seuil de vol sur foil),
+ * - **glisse** : dans une vague, ou dans un vol sur foil. C'est une suite d'un
+ *   masque au seuil (de vague ; sur foil, de vol ou de vague en foil),
  *   gardée si elle dure `minWaveS`, couvre `minWaveM`, et si le GPS a mesuré
  *   sa vitesse sur au moins `minMeasuredShare` de sa durée ; écartée, elle
  *   compte en rame ;
@@ -35,10 +35,16 @@ import { alignedWaveSense, enteredWaveSense, estimateWaveSense, isAgainstWaveSen
  * premier coup de rame à la première entrée dans la zone : la marche sur la
  * plage y est comprise. L'attente reste l'immobilité, mesurée à part.
  *
- * Sur foil, les glisses sont des vols : une suite au seuil de vol, qui peut
- * relier plusieurs vagues en pompant entre elles. Les vagues d'un vol sont ses
- * passages au-dessus du seuil de vague en foil (`waveMask`) ; le reste du vol
- * est pompé. Sans foil, les glisses sont les vagues.
+ * Sur foil, une vague prise compte, que la planche décolle ou non : elle se
+ * cherche sur toute la trace, sans regarder les vols (`foilWaveRuns`). C'est un
+ * passage au-dessus de la détente basse du seuil de vague en foil (`waveMask`),
+ * qui commence et finit donc à la même vitesse, et dont le GPS a lui-même
+ * mesuré la vitesse à la détente haute : plus vite que la rame ne va. Une
+ * pointe reprise des positions, là où le GPS se taisait, ne la fait pas
+ * compter. Un vol est une suite au seuil de vol, qui peut relier plusieurs
+ * vagues en pompant entre elles ; hors des vagues, il est pompé. Les glisses
+ * sont les vols et les vagues, ceux qui se chevauchent n'en font qu'une
+ * (`joinedRuns`). Sans foil, les glisses sont les vagues.
  *
  * Le masque n'entre en glisse qu'à sa détente haute et n'en sort qu'à sa
  * détente basse : le début de chaque glisse retenue remonte donc à la détente
@@ -52,7 +58,8 @@ import { alignedWaveSense, enteredWaveSense, estimateWaveSense, isAgainstWaveSen
  * Le sens des vagues (`waveSense.ts`) s'estime sur la première vague de chaque
  * glisse. Sur foil, une vague candidate qui va contre lui est une remontée
  * pompée vers le large : elle sort des vagues et reste dans le vol, comptée
- * pompée. Tant que le sens n'est pas fiable (`reliable`), rien n'est écarté :
+ * pompée (hors d'un vol, elle compte en rame). Tant que le sens n'est pas
+ * fiable (`reliable`), rien n'est écarté :
  * une erreur y coûterait des vagues. La zone du pic le reçoit dès la première
  * mesure, s'il est assez concentré (`waveSense.minR`) : il l'oriente en travers
  * des vagues et dit de quel côté est la plage, sans rien retirer au décompte.
@@ -68,7 +75,9 @@ import { alignedWaveSense, enteredWaveSense, estimateWaveSense, isAgainstWaveSen
  * (`stillThreshold`) en m/s : un seul plancher pour le masque et l'attente (Q43).
  * `rideExitMs` et `waveExitMs` : détentes basses, en m/s, du masque de la
  * glisse et de celui des vagues sur foil (`null` sans foil), celles où une
- * glisse finit ; le début d'une glisse remonte jusqu'à elles (`riseStartOf`).
+ * glisse finit ; le début d'une glisse remonte jusqu'à elles (`riseStartOf`,
+ * `foilWaveRuns`). `waveEnterMs` : détente haute du masque des vagues sur foil,
+ * la vitesse que le GPS doit avoir mesurée (`null` sans foil).
  * `waveDirectionDeg` : sens des vagues saisi pour la session, cap vers lequel
  * elles vont, en degrés ; absent ou `null`, le sens est estimé sur la trace.
  * `waveSenseOnLine` : à faux, le sens estimé n'est pas recalé sur la ligne des
@@ -79,6 +88,7 @@ export type SurfParams = Pick<
 > & Pick<SportProfile, 'maxGapS' | 'maxSpeedWindowS'> & {
   stillMs: number;
   rideExitMs: number;
+  waveEnterMs: number | null;
   waveExitMs: number | null;
   waveDirectionDeg?: number | null;
   waveSenseOnLine?: boolean;
@@ -108,8 +118,8 @@ export interface SurfWave extends SurfSpan {
   departS: number;
   /**
    * Rame de départ : le mouvement continu qui précède la vague et son départ,
-   * au plus `takeoffSearchS`, en secondes ; `null` pour une vague prise en vol
-   * (foil).
+   * au plus `takeoffSearchS`, en secondes ; `null` sur foil, où elle se lit
+   * sur le vol.
    */
   takeoffS: number | null;
   takeoffSpeedMs: number | null;
@@ -117,12 +127,11 @@ export interface SurfWave extends SurfSpan {
   turns: number;
   /**
    * Fin de glisse pour les virages, en ms : le dernier instant de la vague
-   * au-dessus du plancher de lecture du cap ; sur foil, la fin de la vague,
-   * qui s'achève en vol. Un virage ne compte que suivi d'assez de glisse
-   * jusqu'à elle, au GPS comme au gyroscope (`gyroTurns.ts`).
+   * au-dessus du plancher de lecture du cap. Un virage ne compte que suivi
+   * d'assez de glisse jusqu'à elle, au GPS comme au gyroscope (`gyroTurns.ts`).
    */
   turnRideEndMs: number;
-  /** Numéro du vol qui la porte, sur foil ; `null` sans foil. */
+  /** Numéro du (premier) vol qui la porte, sur foil ; `null` sans foil, ou pour une vague prise sans décoller. */
   flight: number | null;
 }
 
@@ -141,6 +150,8 @@ export interface SurfFlight extends SurfSpan {
 /** Remontée après une glisse (`after` ≥ 1), ou première sortie (`after` = 0). */
 export interface SurfReturn {
   after: number;
+  /** La glisse d'avant telle que la page la nomme : son dernier vol s'il y en a un, sinon sa vague ; `null` pour la première sortie. */
+  afterRide: { kind: 'vol' | 'vague'; n: number } | null;
   startMs: number;
   /** Début de la glisse suivante (celui de son départ, sans foil), sinon fin de la session. */
   endMs: number;
@@ -300,6 +311,43 @@ const keptRuns = (track: TrackPoint[], cum: CumulativeTrack, runs: ActiveRun[], 
     return durationS >= p.minWaveS && distanceM >= p.minWaveM && (minShare <= 0 || measuredShare(track, r, p.maxGapS) >= minShare);
   });
 
+/** Recul sans autre borne que la vitesse, les trous et les pauses : jusqu'à la détente basse. */
+const TO_LOW = { maxS: Infinity, windowS: 0, maxRatio: Infinity, minGainMs: -Infinity };
+
+/**
+ * Vagues candidates sur foil : les suites du masque de vague, chacune remontée
+ * jusqu'à la détente basse même si la vitesse n'y monte pas d'un trait (une
+ * vague molle, planche à l'eau, hésite avant sa pointe), et gardée si le GPS a
+ * mesuré la détente haute (`minShare` à 0 : rien de mesuré n'est demandé). Sur
+ * la sortie de paddle foil du 20/12, la rame et le bruit des positions restent
+ * à 9,4 km/h mesurés au plus, les trois vraies vagues passent 11,8.
+ */
+const foilWaveRuns = (track: TrackPoint[], cum: CumulativeTrack, waveMask: boolean[], p: SurfParams, minShare: number): ActiveRun[] => {
+  const { waveEnterMs, waveExitMs } = p;
+  if (waveEnterMs === null || waveExitMs === null) return [];
+  const runs = activeRuns(track, waveMask);
+  const whole = runs.map((r, k) => ({ start: climbStartOf(track, r.start, k > 0 ? runs[k - 1].end : 0, waveExitMs, { ...TO_LOW, maxGapS: p.maxGapS }), end: r.end }));
+  const measured = ({ start, end }: ActiveRun): boolean => {
+    for (let i = start + 1; i <= end; i++) if (track[i].speedSource === 'doppler' && track[i].smoothedSpeedMs >= waveEnterMs) return true;
+    return false;
+  };
+  return keptRuns(track, cum, whole, p, minShare).filter((r) => minShare <= 0 || measured(r));
+};
+
+/** Vrai si les deux passages ont au moins un pas en commun. */
+const overlaps = (a: ActiveRun, b: ActiveRun): boolean => Math.min(a.end, b.end) > Math.max(a.start, b.start);
+
+/** Réunion de passages, dans l'ordre : ceux qui se chevauchent n'en font qu'un, ceux qui se touchent restent deux. */
+const joinedRuns = (runs: readonly ActiveRun[]): ActiveRun[] => {
+  const out: ActiveRun[] = [];
+  for (const r of [...runs].sort((a, b) => a.start - b.start)) {
+    const last = out[out.length - 1];
+    if (last && overlaps(last, r)) last.end = Math.max(last.end, r.end);
+    else out.push({ start: r.start, end: r.end });
+  }
+  return out;
+};
+
 /** Phase de chaque pas, glisses données. */
 const stepPhases = (track: TrackPoint[], rides: ActiveRun[], p: SurfParams): SurfPhase[] => {
   const phases = new Array<SurfPhase>(track.length).fill('rame');
@@ -355,7 +403,7 @@ const isPaddling = (track: TrackPoint[], phases: SurfPhase[], i: number, stillMs
  */
 const returnOf = (
   track: TrackPoint[], cum: CumulativeTrack, phases: SurfPhase[], p: SurfParams, zone: PeakZone | null,
-  after: number, from: number, to: number, origin: number, entryTo: number = to
+  { after, afterRide }: Pick<SurfReturn, 'after' | 'afterRide'>, from: number, to: number, origin: number, entryTo: number = to
 ): SurfReturn => {
   let paddleS = 0;
   let paddleDistanceM = 0;
@@ -372,7 +420,7 @@ const returnOf = (
   const returnS = entry === null ? null : (entry.timeMs - track[origin].timeMs) / 1000;
   const straightM = entry === null ? null : haversineDistance(track[origin].lat, track[origin].lon, entry.lat, entry.lon);
   return {
-    after, startMs: track[from].timeMs, endMs: track[to].timeMs,
+    after, afterRide, startMs: track[from].timeMs, endMs: track[to].timeMs,
     returnS, entryMs: entry?.timeMs ?? null, straightM, returnSpeedMs: returnS && straightM !== null ? straightM / returnS : null,
     paddleS, paddleDistanceM, paddleSpeedMs: paddleS > 0 ? paddleDistanceM / paddleS : null, waitS,
   };
@@ -383,7 +431,8 @@ const returnOf = (
  * session (vague, ou vol sur foil) ; `waveMask` : sur foil, le masque au seuil
  * de vague en foil, `null` sans foil. Une glisse qui traverse un trou de la
  * trace parcouru en mouvement reste une glisse (Q56, `activeRuns`) ; le pas du
- * trou garde sa phase « trou » dans la frise (`stepPhases`).
+ * trou garde sa phase « trou » dans la frise (`stepPhases`). Les glisses `rides`
+ * sont, sans foil, celles du masque ; sur foil, ses vols et les vagues réunis.
  */
 export const analyzeSurf = (
   track: TrackPoint[], cum: CumulativeTrack, rideMask: boolean[], waveMask: boolean[] | null, p: SurfParams
@@ -394,7 +443,27 @@ export const analyzeSurf = (
   // Début remonté avant le filtre de durée et de distance : une vague molle, rognée de sa mise en vitesse, était écartée.
   // Une trace sans aucune vitesse de l'appareil n'a rien de mesuré : rien n'y est demandé.
   const minShare = track.some((q) => q.speedSource === 'doppler') ? p.minMeasuredShare : 0;
-  const rides = keptRuns(track, cum, risenRuns(track, activeRuns(track, rideMask), 0, p.rideExitMs, p), p, minShare);
+  const maskRides = keptRuns(track, cum, risenRuns(track, activeRuns(track, rideMask), 0, p.rideExitMs, p), p, minShare);
+
+  // Sur foil, vagues candidates, cherchées sans regarder les vols.
+  const candidates = waveMask === null ? null : foilWaveRuns(track, cum, waveMask, p, minShare);
+  // Sens des vagues : celui saisi pour la session, sinon estimé ; sans foil, sur toutes les vagues ; sur foil, sur la
+  // première vague de chaque glisse (les remontées pompées tireraient la moyenne vers zéro). Le sens estimé se recale sur
+  // la ligne des départs de toutes les glisses, celle de la zone du pic, quand elle suit la plage ; la garde se juge sur
+  // le sens mesuré, qui oriente la zone.
+  const candidateRides = candidates === null ? maskRides : joinedRuns([...maskRides, ...candidates]);
+  const launches = candidates === null ? maskRides : candidateRides.flatMap((r) => candidates.find((w) => overlaps(w, r)) ?? []);
+  const measuredWaveSense = estimateWaveSense(track, launches, p.waveSense);
+  const estimatedWaveSense = alignedWaveSense(
+    track, candidateRides.map((r) => r.start), measuredWaveSense, p.waveSense, p.peakZone, p.waveSenseOnLine ?? true
+  );
+  const waveSense = p.waveDirectionDeg != null ? enteredWaveSense(p.waveDirectionDeg) : estimatedWaveSense;
+  // Une candidate qui va contre le sens des vagues est une remontée pompée : elle reste dans le vol, comptée pompée.
+  const foilWaves = candidates === null || waveSense === null || !waveSense.reliable
+    ? candidates
+    : candidates.filter((w) => !isAgainstWaveSense(track, w, waveSense, p.waveSense.againstDeg));
+
+  const rides = foilWaves === null ? maskRides : joinedRuns([...maskRides, ...foilWaves]);
   // Sans foil, le départ de chaque vague, après le filtre : il ne fait jamais compter une vague. Ses pas sont de la
   // glisse ; la rame de départ, les remontées et la première sortie s'arrêtent à son début. Sur foil, aucun départ.
   const departs = waveMask === null
@@ -402,32 +471,19 @@ export const analyzeSurf = (
     : rides.map((r) => r.start);
   const phases = stepPhases(track, rides.map((r, k) => ({ start: departs[k], end: r.end })), p);
 
-  // Sur foil, vagues candidates de chaque vol : les suites du masque de vague entre ses bornes, sans reparcourir la trace
-  // (27/10). Leur début remonte comme celui des vols, à la détente basse des vagues, jamais avant le début du vol.
-  const candidates = waveMask === null
-    ? null
-    : rides.map((r) => keptRuns(
-      track, cum, risenRuns(track, activeRuns(track, waveMask, r.start + 1, r.end), r.start, p.waveExitMs ?? p.rideExitMs, p), p, minShare
-    ));
-  // Sens des vagues : celui saisi pour la session, sinon estimé ; sans foil, sur toutes les vagues ; sur foil, sur la
-  // vague qui lance chaque vol (les remontées pompées tireraient la moyenne vers zéro). Le sens estimé se recale sur la
-  // ligne des départs de toutes les glisses (décollages des vols sur foil), celle de la zone du pic, quand elle suit la
-  // plage ; la garde se juge sur le sens mesuré, qui oriente la zone.
-  const departures = rides.map((r) => r.start);
-  const measuredWaveSense = estimateWaveSense(track, candidates === null ? rides : candidates.flatMap((c) => c.slice(0, 1)), p.waveSense);
-  const estimatedWaveSense = alignedWaveSense(track, departures, measuredWaveSense, p.waveSense, p.peakZone, p.waveSenseOnLine ?? true);
-  const waveSense = p.waveDirectionDeg != null ? enteredWaveSense(p.waveDirectionDeg) : estimatedWaveSense;
-
   // Virages d'une vague, lus depuis son début compté, avec sa fin de glisse : un changement de direction ne compte
   // que suivi d'assez de glisse.
-  const turnsOf = (w: ActiveRun, turnRideEndMs: number): Pick<SurfWave, 'turns' | 'turnRideEndMs'> => ({
-    turns: countDirectionChanges(track, w.start, w.end, p.turnMinDeg, { ...p.turnRules, rideEndMs: turnRideEndMs, maxGapS: p.maxGapS }),
-    turnRideEndMs,
-  });
+  const turnsOf = (w: ActiveRun): Pick<SurfWave, 'turns' | 'turnRideEndMs'> => {
+    const turnRideEndMs = rideEndMsOf(track, w.start, w.end, p.turnRules.courseMinSpeedMs, p.maxGapS);
+    return {
+      turns: countDirectionChanges(track, w.start, w.end, p.turnMinDeg, { ...p.turnRules, rideEndMs: turnRideEndMs, maxGapS: p.maxGapS }),
+      turnRideEndMs,
+    };
+  };
 
   const waves: SurfWave[] = [];
   const flights: SurfFlight[] = [];
-  if (candidates === null) {
+  if (foilWaves === null) {
     rides.forEach((r, k) => {
       // Durée, distance et moyenne du départ à la fin ; vitesse max sur la partie comptée, que le départ ne change pas.
       const counted = spanOf(track, cum, k + 1, r, p.maxSpeedWindowS);
@@ -436,43 +492,51 @@ export const analyzeSurf = (
         ...span, maxSpeedMs: counted.maxSpeedMs,
         rideStart: r.start, rideStartMs: counted.startMs, departS: (counted.startMs - span.startMs) / 1000,
         ...takeoffOf(track, cum, phases, departs[k], p),
-        ...turnsOf(r, rideEndMsOf(track, r.start, r.end, p.turnRules.courseMinSpeedMs, p.maxGapS)), flight: null,
+        ...turnsOf(r), flight: null,
       });
     });
   } else {
-    rides.forEach((r, k) => {
-      // Une candidate qui va contre le sens des vagues est une remontée pompée : elle reste dans le vol, comptée pompée.
-      const flightWaves = waveSense === null || !waveSense.reliable
-        ? candidates[k]
-        : candidates[k].filter((w) => !isAgainstWaveSense(track, w, waveSense, p.waveSense.againstDeg));
+    foilWaves.forEach((w, k) => {
+      const span = spanOf(track, cum, k + 1, w, p.maxSpeedWindowS);
+      const flight = maskRides.findIndex((r) => overlaps(w, r));
+      waves.push({
+        ...span, rideStart: w.start, rideStartMs: span.startMs, departS: 0, takeoffS: null, takeoffSpeedMs: null,
+        ...turnsOf(w), flight: flight < 0 ? null : flight + 1,
+      });
+    });
+    maskRides.forEach((r, k) => {
+      // Une vague peut commencer avant le décollage ou finir après le posé : seule sa part dans le vol est portée.
+      const carried = foilWaves.filter((w) => overlaps(w, r));
       let waveS = 0;
       let waveDistanceM = 0;
-      for (const w of flightWaves) {
-        const span = spanOf(track, cum, waves.length + 1, w, p.maxSpeedWindowS);
-        waveS += span.durationS;
-        waveDistanceM += span.distanceM;
-        waves.push({
-          ...span, rideStart: w.start, rideStartMs: span.startMs, departS: 0, takeoffS: null, takeoffSpeedMs: null,
-          // Sur foil, la vague finit en vol, bien au-dessus du plancher : sa fin de glisse est sa fin.
-          ...turnsOf(w, track[w.end].timeMs), flight: k + 1,
-        });
+      for (const w of carried) {
+        const part = spanOfRun(track, cum, { start: Math.max(w.start, r.start), end: Math.min(w.end, r.end) });
+        waveS += part.durationS;
+        waveDistanceM += part.distanceM;
       }
       const span = spanOf(track, cum, k + 1, r, p.maxSpeedWindowS);
       const pumpS = span.durationS - waveS;
       const pumpDistanceM = span.distanceM - waveDistanceM;
       flights.push({
-        ...span, ...takeoffOf(track, cum, phases, r.start, p),
-        waveCount: flightWaves.length, waveS, pumpS, pumpDistanceM, pumpSpeedMs: pumpS > 0 ? pumpDistanceM / pumpS : null,
+        // Rame de départ : devant la glisse entière, une vague prise avant le décollage n'en est pas.
+        ...span, ...takeoffOf(track, cum, phases, rides.find((ride) => overlaps(ride, r))?.start ?? r.start, p),
+        waveCount: carried.length, waveS, pumpS, pumpDistanceM, pumpSpeedMs: pumpS > 0 ? pumpDistanceM / pumpS : null,
       });
     });
   }
+  /** Glisse `k` telle que la page la nomme (`SurfReturn.afterRide`). */
+  const namedRide = (k: number): SurfReturn['afterRide'] => {
+    const lastIn = (spans: SurfSpan[]): number | undefined => spans.filter((s) => overlaps(s, rides[k])).pop()?.n;
+    const flight = lastIn(flights);
+    return flight !== undefined ? { kind: 'vol', n: flight } : { kind: 'vague', n: lastIn(waves) ?? k + 1 };
+  };
 
-  // Zone du pic : les départs de toutes les glisses, décollages des vols sur foil, orientée par le sens des vagues
+  // Zone du pic : les départs de toutes les glisses (sur foil, vols et vagues), orientée par le sens des vagues
   // dès qu'il est utilisable (une mesure suffit), fiable ou non : le saisi, sinon le mesuré, jamais le recalé (la zone
   // ne répond pas au sens qu'elle a recalé).
   const zoneSource = p.waveDirectionDeg != null ? waveSense : measuredWaveSense;
   const zoneSense = zoneSource !== null && zoneSource.R >= p.waveSense.minR ? zoneSource : null;
-  const peakZone = buildPeakZone(track, departures, zoneSense, p.peakZone);
+  const peakZone = buildPeakZone(track, rides.map((r) => r.start), zoneSense, p.peakZone);
 
   const returns: SurfReturn[] = [];
   // Première sortie : du premier coup de rame à la première entrée dans la zone, avant la première glisse. Partie de la
@@ -483,11 +547,12 @@ export const analyzeSurf = (
   let firstMove = -1;
   for (let i = 1; i <= firstRideStart && firstMove < 0; i++) if (isPaddling(track, phases, i, p.stillMs)) firstMove = i - 1;
   if (firstMove >= 0 && peakZone !== null && !isInZone(peakZone, track[firstMove])) {
-    const out = returnOf(track, cum, phases, p, peakZone, 0, 0, firstRideStart, firstMove, firstEntryTo);
+    const out = returnOf(track, cum, phases, p, peakZone, { after: 0, afterRide: null }, 0, firstRideStart, firstMove, firstEntryTo);
     if (out.returnS !== null) returns.push(out);
   }
   for (let k = 0; k + 1 < rides.length; k++) {
-    returns.push(returnOf(track, cum, phases, p, peakZone, k + 1, rides[k].end, departs[k + 1], rides[k].end, rides[k + 1].start));
+    const ride = { after: k + 1, afterRide: namedRide(k) };
+    returns.push(returnOf(track, cum, phases, p, peakZone, ride, rides[k].end, departs[k + 1], rides[k].end, rides[k + 1].start));
   }
   return { phases, waves, flights, returns, waveSense, estimatedWaveSense, peakZone };
 };

@@ -68,6 +68,14 @@ describe('empreinte du résumé et sens des vagues (lot 233)', () => {
     expect(summaryOptionsKey('surf', summaryOptions('surf', analysis({ waveDirectionDeg: 200 }), activity))).toBe('[null,null,true,null,200]');
   });
 
+  it("seuil de vague : celui de la session, sinon le pré-réglage de l'activité, porté par l'empreinte", () => {
+    const supFoil: ActivitySummarySettings = { ...activity, waveThreshold: 10 };
+    expect(summaryOptions('surf', null, supFoil).waveThreshold).toBe(10);
+    expect(summaryOptions('surf', analysis({ waveThreshold: 16 }), supFoil).waveThreshold).toBe(16);
+    expect(summaryOptions('surf', null, activity).waveThreshold).toBeUndefined();
+    expect(summaryOptionsKey('surf', summaryOptions('surf', null, sessionActivitySettings(null, supFoil)))).toBe('[null,null,true,10]');
+  });
+
   it('un sens saisi, changé ou effacé rend le résumé de cette session périmé', () => {
     const of = () => activity;
     const keyedWith = (waveDirectionDeg: number | null): SessionRecord => {

@@ -73,7 +73,7 @@ export interface SummaryOptions {
   terrainElevation?: TerrainSamples;
   /** Support sur foil de la session (surf : il change le seuil par défaut et l'analyse). */
   foil?: boolean;
-  /** Seuil de vague en foil de la session, dans l'unité du profil (surf). */
+  /** Seuil de vague en foil de la session, sinon pré-réglé pour son activité, dans l'unité du profil (surf). Absent : celui du profil. */
   waveThreshold?: number;
   /** Sens des vagues saisi pour la session, cap vers lequel elles vont, en degrés (surf). Absent : estimé sur la trace. */
   waveDirectionDeg?: number;
@@ -109,7 +109,8 @@ export const analysisTrack = (
 
 /**
  * Glisses d'une session de surf telles que le module d'analyse les découpe :
- * les vols sur foil, les vagues sinon. L'élagage de ses capteurs les entoure
+ * les vagues, et sur foil les vols (dans l'ordre du temps, une vague et son vol
+ * se chevauchent). L'élagage de ses capteurs les entoure
  * (`surfing/imuPrune.ts`). `null` hors surf.
  */
 export const surfRides = (
@@ -127,7 +128,7 @@ export const surfRides = (
     threshold: options.activeThreshold ?? defaultActiveThresholdOf(profile, foil), foil, waveThreshold: options.waveThreshold ?? null,
     waveDirectionDeg: options.waveDirectionDeg ?? null,
   });
-  return (foil ? analysis.flights : analysis.waves).map((r) => ({ startMs: r.startMs, endMs: r.endMs }));
+  return [...analysis.flights, ...analysis.waves].map((r) => ({ startMs: r.startMs, endMs: r.endMs })).sort((a, b) => a.startMs - b.startMs);
 };
 
 /** Trace enrichie, temps et distance en action, selon le support. */

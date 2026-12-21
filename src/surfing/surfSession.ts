@@ -1,4 +1,4 @@
-import { thresholdActivityMask, thresholdExitMs } from '../core/sessionStats';
+import { thresholdActivityMask, thresholdExitMs, thresholdMaskOptions } from '../core/sessionStats';
 import type { SportProfile, SurfProfile } from '../core/sportProfiles';
 import type { CumulativeTrack, TrackPoint } from '../core/types';
 import { fromDisplaySpeed } from '../core/units';
@@ -15,7 +15,7 @@ export interface SurfSessionSettings {
   /** Seuil de la glisse : de vague sans foil, de vol sur foil. */
   threshold: number;
   foil: boolean;
-  /** Seuil de vague sur foil ; `null` : celui du profil. Ignoré sans foil. */
+  /** Seuil de vague sur foil, de la session ou du pré-réglage de son activité ; `null` : celui du profil. Ignoré sans foil. */
   waveThreshold: number | null;
   /**
    * Sens des vagues saisi, cap vers lequel elles vont, en degrés ; `null` ou
@@ -49,6 +49,7 @@ export const runSurfSession = (
   const analysis = analyzeSurf(track, cum, rideMask, waveMask, {
     ...profile.surf, maxGapS: profile.maxGapS, maxSpeedWindowS: profile.maxSpeedWindowS, stillMs,
     rideExitMs: thresholdExitMs(profile, settings.threshold),
+    waveEnterMs: waveThreshold === null ? null : thresholdMaskOptions(profile, waveThreshold).enterThresholdMs,
     waveExitMs: waveThreshold === null ? null : thresholdExitMs(profile, waveThreshold),
     waveDirectionDeg: settings.waveDirectionDeg ?? null,
   });

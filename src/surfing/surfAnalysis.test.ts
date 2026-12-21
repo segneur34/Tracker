@@ -90,18 +90,23 @@ const surf = SPORT_PROFILES.surf.surf!;
 
 /** Détente basse du masque au seuil donné, en km/h, en m/s. */
 const exitMsAt = (thresholdKmh: number): number => fromDisplaySpeed(getActiveThresholds(SPORT_PROFILES.surf, thresholdKmh).exit, 'kmh');
+/** Détente haute, de même. */
+const enterMsAt = (thresholdKmh: number): number => fromDisplaySpeed(getActiveThresholds(SPORT_PROFILES.surf, thresholdKmh).enter, 'kmh');
 
 const params: SurfParams = {
   ...surf, maxGapS: SPORT_PROFILES.surf.maxGapS, maxSpeedWindowS: SPORT_PROFILES.surf.maxSpeedWindowS,
   // Un seul plancher d'arrêt (Q43, lot 81) : celui du profil, 2 km/h.
   stillMs: fromDisplaySpeed(SPORT_PROFILES.surf.stillThreshold, 'kmh'),
   rideExitMs: exitMsAt(SPORT_PROFILES.surf.defaultActiveThreshold),
+  waveEnterMs: null,
   waveExitMs: null,
 };
 
 /** Réglages de l'analyse sans foil, ou sur foil (détentes basses du vol et des vagues). */
 const paramsOf = (foil: boolean): SurfParams =>
-  foil ? { ...params, rideExitMs: exitMsAt(surf.foilActiveThreshold), waveExitMs: exitMsAt(surf.foilWaveThreshold) } : params;
+  foil
+    ? { ...params, rideExitMs: exitMsAt(surf.foilActiveThreshold), waveEnterMs: enterMsAt(surf.foilWaveThreshold), waveExitMs: exitMsAt(surf.foilWaveThreshold) }
+    : params;
 
 /** Masque au seuil donné, en km/h, avec l'hystérésis du profil. */
 const maskAt = (track: TrackPoint[], thresholdKmh: number): boolean[] => {
