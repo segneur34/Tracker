@@ -58,7 +58,7 @@ import { useAnalysisSession } from '../hooks/useAnalysisSession';
 import { carriedSettings } from '../library/record';
 import { carriedThresholdNote, sessionActivitySettings } from '../library/summaryOptions';
 import { useAnalysisTabs } from '../hooks/useAnalysisTabs';
-import { useZoomOnMap } from '../hooks/useZoomOnMap';
+import { useExpandedAnalysisMap } from '../hooks/useExpandedAnalysisMap';
 import { shownMarkOf, useSessionMarks } from '../hooks/useSessionMarks';
 import { useNarrowScreen } from '../hooks/useNarrowScreen';
 import { useOpenSections } from '../hooks/useOpenSections';
@@ -210,7 +210,7 @@ function SurfModule() {
   });
   const graphFolds = useOpenSections(`${STORAGE_ID}.graphes`, GRAPH_FOLDS_DEFAULT);
   /** FC de la session (ceinture, montre) et zones du pratiquant : l'onglet « cardio » et sa courbe sous la vitesse. */
-  const { runner, retainHr, heart, hrZones } = useAnalysisHeart(gpx.track, profile.heartRate, hrOffsetBpm);
+  const { runner, retainSessionHrMax, heart, hrZones } = useAnalysisHeart(gpx.track, profile.heartRate, hrOffsetBpm);
   // Pumping des vols, par les capteurs de la session : il suit les vols, donc le seuil du brouillon.
   // Capteurs lus à l'ouverture de l'onglet « vols » ou « pumping », Pumping coché, comme en voile : une capture entière pèse plusieurs Mo ;
   // et à celle de l'onglet « vagues », pour les virages du gyroscope (lot 40). Lus aussi avec « général », pour ses tuiles
@@ -431,12 +431,13 @@ function SurfModule() {
     ? speedReadout(formatSpeed(track[i].smoothedSpeedMs, speedUnit), readAt(i))
     : null);
   const readHeart = (z: ChartZoom) => (i: number): Readout | null => (timeChart.readable(z, i) ? heartRateReadout(heart.smoothed[i], readAt(i)) : null);
-  /** Carte en plein écran (téléphone), seule ou avec les graphes d'un onglet. */
-  const [mapExpanded, setMapExpanded] = useState(false);
-  /** Réglage du sens des vagues ouvert sur la carte. */
-  const [waveAdjust, setWaveAdjust] = useState(false);
-  /** « +carte » des graphes zoomés : tronçon en violet, cadrage, plein écran carte + graphes au téléphone. */
-  const zoomOnMap = useZoomOnMap({
+  /**
+   * Carte en plein écran (téléphone), réglage du sens des vagues posé sur la carte, et « +carte » des graphes zoomés :
+   * tronçon en violet, cadrage, plein écran carte + graphes au téléphone.
+   */
+  const {
+    mapExpanded, setMapExpanded, adjusting: waveAdjust, startAdjust: startWaveAdjust, endAdjust: endWaveAdjust, zoomOnMap,
+  } = useExpandedAnalysisMap({
     highlight,
     points: track,
     charts: {
@@ -445,12 +446,8 @@ function SurfModule() {
     },
     narrow,
     mapAnchorId: ANALYSIS_MAP_ANCHOR,
-    mapExpanded,
-    openMap: () => setMapExpanded(true),
   });
-  /** Rappels de l'onglet « cardio », stables : le panneau, mémoïsé, ne se redessine pas au zoom d'un autre graphe. */
-  const firstMs = track[0]?.timeMs ?? null;
-  const retainSessionHrMax = useCallback((bpm: number) => retainHr('hrMax', bpm, { kind: 'seance', atMs: firstMs }), [retainHr, firstMs]);
+  /** Rappels des onglets, stables : un panneau mémoïsé ne se redessine pas au zoom d'un autre graphe. */
   const { show: showZoomOnMap } = zoomOnMap;
   const showCardioOnMap = useCallback(() => showZoomOnMap('cardio'), [showZoomOnMap]);
   const showGraphsOnMap = useCallback(() => showZoomOnMap('graphiques'), [showZoomOnMap]);
@@ -554,18 +551,6 @@ function SurfModule() {
   );
 
   const unitLabel = SPEED_UNIT_LABEL[speedUnit];
-  /** Ouvre le réglage du sens des vagues : carte en plein écran sur téléphone, ramenée à l'écran sinon. */
-  const startWaveAdjust = () => {
-    setWaveAdjust(true);
-    if (narrow) setMapExpanded(true);
-    else zoomOnMap.scrollToMap();
-  };
-  const endWaveAdjust = () => {
-    setWaveAdjust(false);
-    setMapExpanded(false);
-    // Le plein écran se ferme ici sans passer par `onExpandedChange`.
-    zoomOnMap.closeCompanion();
-  };
   const rideWord = foil ? 'vol' : 'vague';
   const measuredReturns = returns.filter((r) => r.after > 0);
   const firstOut = returns.find((r) => r.after === 0) ?? null;
@@ -578,12 +563,7 @@ function SurfModule() {
       map={{
         panelId: panelId('carte'),
         expanded: mapExpanded,
-        onExpandedChange: (next) => {
-          setMapExpanded(next);
-          if (!next) zoomOnMap.closeCompanion();
-          // Fermer la carte agrandie termine le réglage commencé dedans.
-          if (!next) setWaveAdjust(false);
-        },
+        onExpandedChange: setMapExpanded,
         overlay: waveAdjust && track.length > 0 ? (
           <WaveSenseOverlay directionDeg={shownWaveDeg} autoDeg={autoWaveDeg} manual={waveManual} reliable={waveReliable}
             onChange={(deg) => draft.update({ waveDirectionDeg: deg })} onClose={endWaveAdjust} />

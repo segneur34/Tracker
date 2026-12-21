@@ -108,7 +108,7 @@ function MuscuModule() {
   const intervals = record?.intervals ?? NO_INTERVALS;
   const sessionKey = shownFile;
 
-  const { runner, retainHr, heart, hrZones: zones } = useAnalysisHeart(points, profile.heartRate, hrOffsetBpm);
+  const { runner, retainSessionHrMax, heart, hrZones: zones } = useAnalysisHeart(points, profile.heartRate, hrOffsetBpm);
   // Nuit du test « FC de nuit » : ses chiffres, avec la FC repos de Pratiquant pour l'écart.
   const isNight = isTestSport(profile.id);
   const night = useMemo(
@@ -239,7 +239,7 @@ function MuscuModule() {
 
             {open.cardio && (heart.present ? (
               <CardioTab id={panelId('cardio')} track={points} minutes={minutes} heart={heart} params={profile.heartRate} hrEnergy={profile.hrEnergy} zones={zones} runner={runner}
-                onRetainHrMax={(bpm) => retainHr('hrMax', bpm, { kind: 'seance', atMs: points[0]?.timeMs ?? null })}
+                onRetainHrMax={retainSessionHrMax}
                 zoom={cardioZoom} mapless inTotals={countsInTotals(profile.id)} open={open.cardio} onToggle={toggleOf('cardio')} />
             ) : (
               <EmptyTabPanel id={panelId('cardio.vide')} label="Cardio" open={open.cardio} onToggle={toggleOf('cardio')}>

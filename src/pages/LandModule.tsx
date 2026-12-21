@@ -80,7 +80,8 @@ import { useAnalysisSession } from '../hooks/useAnalysisSession';
 import { sessionActivitySettings } from '../library/summaryOptions';
 import { useAnalysisTabs } from '../hooks/useAnalysisTabs';
 import { useOpenSections } from '../hooks/useOpenSections';
-import { useZoomOnMap } from '../hooks/useZoomOnMap';
+import { useExpandedAnalysisMap } from '../hooks/useExpandedAnalysisMap';
+import { traceColorToggles } from '../hooks/useMapHighlight';
 import { useAnalysisHeart, useHeartRateZoneHighlight } from '../hooks/useAnalysisHeart';
 import { updateSessionRecord, useLibrarySession } from '../hooks/useSessionLibrary';
 import { shareExtraStats } from '../library/shareStats';
@@ -166,9 +167,6 @@ const ENERGY_FIGURES_DEFAULT = { chiffres: true, zones: true };
 
 /** Clés de surbrillance typées par onglet : une zone de pente, un revêtement. */
 type LandHighlightKeys = { zones: GradeZoneKey; surface: SurfaceCategory };
-/** Cases « Voir sur la carte » du revêtement et de la pente, rattachées à leur onglet (`useMapHighlight`, `toggled`). */
-const SURFACE_ON_MAP = 'revetement';
-const GRADE_ON_MAP = 'pente';
 /** Onglets dont le graphe d'altitude porte la case de la pente. */
 const GRADE_TABS = ['graphiques', 'zones'] as const;
 
@@ -232,7 +230,7 @@ function LandModule({ family }: { family: LandFamily }) {
   const model = LAND_TREATMENTS[sportTreatment(sport) === 'velo' ? 'velo' : 'course'];
   const gpx = useGpxSession({ profile });
   /** FC de la session (ceinture, montre) et zones du pratiquant : l'onglet « cardio » et sa courbe dans les graphes. */
-  const { runner, age, retainHr, heart, hrZones } = useAnalysisHeart(gpx.track, profile.heartRate, hrOffsetBpm);
+  const { runner, age, retainHr, retainSessionHrMax, heart, hrZones } = useAnalysisHeart(gpx.track, profile.heartRate, hrOffsetBpm);
   /** Charge (TRIMP, lot 301) de l'encart de l'onglet « énergie » : la base du pratiquant pour l'activité. */
   const trimpBase = useMemo(() => trimpBasis(runner, hrZones, profile.heartRate.trimp), [runner, hrZones, profile.heartRate.trimp]);
   /** Case « Zones » de l'onglet cardio : limites des zones sur ses courbes de FC, rangée pour l'activité (05/11). */
@@ -366,27 +364,10 @@ function LandModule({ family }: { family: LandFamily }) {
    * « Voir sur la carte » de l'onglet surface, et celui de la pente sous le
    * graphe d'altitude : la trace prend les couleurs du revêtement ou de la
    * pente. Un seul à la fois : en allumer un éteint l'autre. Cases rattachées
-   * à leur onglet (`useMapHighlight`) : fermer l'onglet les éteint, le rouvrir
-   * ne les rallume pas. La pente, montrée par « graphiques » et « zones de
-   * pente », est rattachée aux deux s'ils sont ouverts, et reste tant que l'un l'est.
+   * à leur onglet (`traceColorToggles`) : la pente, montrée par « graphiques » et
+   * « zones de pente », reste tant que l'un l'est.
    */
-  const surfaceOnMap = highlight.toggled('surface', SURFACE_ON_MAP);
-  const gradeOnMap = GRADE_TABS.some((panel) => highlight.toggled(panel, GRADE_ON_MAP));
-  const clearGradeOnMap = () => {
-    for (const panel of GRADE_TABS) if (highlight.toggled(panel, GRADE_ON_MAP)) highlight.toggle(panel, GRADE_ON_MAP);
-  };
-  const toggleSurfaceOnMap = () => {
-    if (!surfaceOnMap) clearGradeOnMap();
-    highlight.toggle('surface', SURFACE_ON_MAP);
-  };
-  const toggleGradeOnMap = () => {
-    if (gradeOnMap) {
-      clearGradeOnMap();
-      return;
-    }
-    if (surfaceOnMap) highlight.toggle('surface', SURFACE_ON_MAP);
-    for (const panel of GRADE_TABS) if (open[panel]) highlight.toggle(panel, GRADE_ON_MAP);
-  };
+  const { surfaceOnMap, gradeOnMap, toggleSurfaceOnMap, toggleGradeOnMap } = traceColorToggles(highlight, open, GRADE_TABS);
   /** Graphes dépliés de l'onglet « graphiques », et celui de l'onglet « zones de pente ». */
   const graphFolds = useOpenSections(`${page.storageId}.graphes`, GRAPH_FOLDS_DEFAULT);
   const zonesFold = useOpenSections(`${page.storageId}.zones`, ZONES_FOLDS_DEFAULT);
@@ -609,10 +590,11 @@ function LandModule({ family }: { family: LandFamily }) {
   const profileZoom = useChartZoomSource(trackDist.length > 1 ? { min: trackDist[0], max: trackDist[trackDist.length - 1] } : null, gpx.sessionKey);
   /** Zoom des courbes de l'onglet « test », sur le temps. */
   const testZoom = useChartZoomSource(timeRange, gpx.sessionKey);
-  /** Carte en plein écran (téléphone), seule ou avec les graphes d'un onglet. */
-  const [mapExpanded, setMapExpanded] = useState(false);
-  /** « +carte » des graphes zoomés : tronçon en violet, cadrage, plein écran carte + graphes au téléphone. */
-  const zoomOnMap = useZoomOnMap({
+  /**
+   * Carte en plein écran (téléphone), seule ou avec les graphes d'un onglet, et « +carte » des graphes zoomés : tronçon
+   * en violet, cadrage, plein écran carte + graphes au téléphone.
+   */
+  const { mapExpanded, setMapExpanded, zoomOnMap } = useExpandedAnalysisMap({
     highlight,
     points: gpx.track,
     charts: {
@@ -625,8 +607,6 @@ function LandModule({ family }: { family: LandFamily }) {
     },
     narrow,
     mapAnchorId: ANALYSIS_MAP_ANCHOR,
-    mapExpanded,
-    openMap: () => setMapExpanded(true),
   });
 
   /**
@@ -652,12 +632,10 @@ function LandModule({ family }: { family: LandFamily }) {
    * (`visibleIndexRange` prend un voisin de chaque côté). Lu hors des blocs du zoom : les panneaux ne dépendent pas de la plage.
    */
   const chartRowsShown = chartRowsNeeded && gpx.track.length > 1 && trackDist.length > 1;
-  /** Dérive et nuage FC / vitesse de l'onglet « cardio » : vitesse des graphes, temps en mouvement. */
-  /** Rappels de l'onglet « cardio », stables : le panneau, mémoïsé, ne se redessine pas au zoom d'un autre graphe. */
-  const firstMs = gpx.track[0]?.timeMs ?? null;
-  const retainSessionHrMax = useCallback((bpm: number) => retainHr('hrMax', bpm, { kind: 'seance', atMs: firstMs }), [retainHr, firstMs]);
+  /** Rappel de l'onglet « cardio », stable : le panneau, mémoïsé, ne se redessine pas au zoom d'un autre graphe. */
   const { show: showZoomOnMap } = zoomOnMap;
   const showCardioOnMap = useCallback(() => showZoomOnMap('cardio'), [showZoomOnMap]);
+  /** Dérive et nuage FC / vitesse de l'onglet « cardio » : vitesse des graphes, temps en mouvement. */
   const heartEfficiency = useMemo((): HeartRateEfficiency => ({ speedsMs: chartSpeed, active: activityMask, speedUnit }), [chartSpeed, activityMask, speedUnit]);
 
   /** Thème sombre : le bout du dégradé de pente des graphes passe du noir au blanc cassé (la carte garde le noir). */
@@ -1066,10 +1044,7 @@ function LandModule({ family }: { family: LandFamily }) {
       map={{
         panelId: panelId('carte'),
         expanded: mapExpanded,
-        onExpandedChange: (next) => {
-          setMapExpanded(next);
-          if (!next) zoomOnMap.closeCompanion();
-        },
+        onExpandedChange: setMapExpanded,
         focus: zoomOnMap.focus,
         companion: companionCharts(zoomOnMap.companionPanel),
         sessionKey: gpx.sessionKey,

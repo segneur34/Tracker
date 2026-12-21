@@ -123,7 +123,9 @@ export const SCRIPTS = [
   { nom: 'reduire', args: ['{port}', '{captures?}'], pages: ['reglages', 'profil'] },
   { nom: 'rendus', args: ['{port}', '{travail}'], pages: ['enregistrer'], solo: true,
     manuel: "une mesure, pas une preuve de neutralité : les comptes de rendus varient de quelques unités d'un passage à l'autre" },
-  { nom: 'reglages-aide', args: ['{port}', '{captures?}'], pages: ['reglages', 'planification'] },
+  // Rien de perdu en quittant (éditeur des séances, champ tapé, itinéraire en cours), carte jamais vide, Échap, sans réseau.
+  { nom: 'rien-perdu', args: ['{port}', '{captures?}'], pages: ['course', 'fractionne', 'profil', 'planification'] },
+  { nom: 'reglages-aide',args: ['{port}', '{captures?}'], pages: ['reglages', 'planification'] },
   { nom: 'reglages', args: ['{port}', '{captures?}'], pages: ['reglages'] },
   // Remise à zéro de Réglages › Mémoire (lot 252) : « Réglages d'usine » et « Tout supprimer », à verdict.
   { nom: 'remise-zero', args: ['{port}', '{captures?}'], pages: ['reglages', 'bibliotheque'] },

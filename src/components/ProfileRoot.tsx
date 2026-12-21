@@ -2,8 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { buildRootModel, layoutKey, rootVisibility, ROOT_STYLE, ROOTLET_MINUTES, MAX_ROOTLETS, type Box, type RootLayout, type RootModel } from '../core/rootPath';
 import { useStoredRecord, readStoredRecord } from '../hooks/useStoredRecord';
 import { usePrefersReducedMotion } from '../hooks/useNarrowScreen';
+import { useCloseOnEscapeOrBack } from '../hooks/useDismiss';
 import { useAppliedTheme } from '../hooks/useTheme';
-import { pushBackLayer } from '../platform/backButton';
 import { levelText, type RootGrowth } from '../library/rootGrowth';
 import { BLOOM_BESIDE, BLOOM_MAX, BLOOM_STEPS, drawRoot, readRootColors, type RootColors, type RootFrame } from './drawRoot';
 import './ProfileRoot.css';
@@ -117,17 +117,11 @@ function RootBubble({ growth, goalMin, top, right, onClose }: {
       if (ref.current?.contains(target as Node) || target?.closest(`.${SLOT_CLASS}`)) return;
       onClose();
     };
-    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('pointerdown', away);
-    document.addEventListener('keydown', escape);
-    // Le retour d'Android ferme la bulle, sans quitter le Profil.
-    const removeLayer = pushBackLayer(onClose);
-    return () => {
-      document.removeEventListener('pointerdown', away);
-      document.removeEventListener('keydown', escape);
-      removeLayer();
-    };
+    return () => document.removeEventListener('pointerdown', away);
   }, [onClose]);
+  // Échap et le retour d'Android aussi, sans quitter le Profil.
+  useCloseOnEscapeOrBack(onClose);
 
   const left = growth.growthSteps - growth.level;
   const rootlets = Math.min(MAX_ROOTLETS, Math.floor(growth.minutes / ROOTLET_MINUTES));

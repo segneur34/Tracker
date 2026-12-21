@@ -11,6 +11,7 @@ import { isDesktopApp } from '../../platform/runtime';
 import {
   jsonStore, removeStoredKeys, resumeWrites, settleStoredWrites, storedKeys, suspendWrites,
 } from '../../platform/storage';
+import { routeDraftStore } from '../routeDraftStore';
 import { sessionDraftStore } from '../sessionDraftStore';
 import { libraryState, setState } from './store';
 import { lib, writableFolder } from './memory';
@@ -61,6 +62,7 @@ export const countErasable = async (): Promise<EraseCounts> => {
 const flushBeforeReset = async (): Promise<void> => {
   try {
     sessionDraftStore.flush();
+    routeDraftStore.flush();
   } catch {
     // Un brouillon non écrit n'arrête pas la remise à zéro.
   }

@@ -894,14 +894,17 @@ createStore | src/hooks/createStore.ts | Magasin d'un état, lu par `useSyncExte
 createTickingStore | src/hooks/createStore.ts | Magasin d'une vue qui avance avec l'horloge (compteur d'intervalles, chrono).
 sameJson | src/hooks/createStore.ts | Même valeur au sens du texte JSON : la comparaison par défaut des lectures du magasin.
 confirmLeave | src/hooks/leaveGuard.ts | Vrai si l'on peut partir : rien en attente, ou l'utilisateur l'accepte.
+confirmLeaveByBack | src/hooks/leaveGuard.ts | Le même, pour la touche retour d'Android, qui ne fait pas sortir du champ où l'on tape : un champ é…
 createHistoryGuard | src/hooks/leaveGuard.ts | Retour arrière du navigateur : tant qu'un avertissement est posé, une entrée
 installLeaveGuard | src/hooks/leaveGuard.ts | À appeler une fois, au démarrage.
+leaveWithoutAsking | src/hooks/leaveGuard.ts | Départ choisi sur la page même (« Enregistrer », « Ne pas enregistrer ») : l'avertissement est levé…
 useLeaveWarning | src/hooks/leaveGuard.ts | Pose l'avertissement tant que `warning` n'est pas `null` et que la page est affichée.
 createLoadedListStore | src/hooks/loadedListStore.ts | Magasin partagé d'une liste lue dans la mémoire (lot 158), au lieu d'une
 startRecordingNotification | src/hooks/recordingNotification.ts | Branche la notification sur l'enregistreur ; à appeler une fois au
 readDeviceRestingResults | src/hooks/restingHrFile.ts | Liste de l'appareil, relue de sa clé.
 saveRestingHrFile | src/hooks/restingHrFile.ts | Écrit `results` dans le dossier, sauf en lecture seule ou si le fichier en place ne se lit pas ou v…
 syncRestingHrFile | src/hooks/restingHrFile.ts | À l'ouverture du dossier : fusionne le fichier et la liste de l'appareil. La clé de l'appareil et l…
+createRouteDraftStore | src/hooks/routeDraftStore.ts
 importRouteGpx | src/hooks/routeFiles.ts | Range dans `itineraires/` l'itinéraire d'un GPX (`importedRouteRecord`),
 removeRoute | src/hooks/routeFiles.ts | Supprime un itinéraire : sa fiche, puis son GPX. Dans le programme Windows, une copie part d'abord…
 routeShareFile | src/hooks/routeFiles.ts | Fichier partagé d'un itinéraire : le GPX tel que rangé (`routeGpxOf`), refait
@@ -1124,10 +1127,10 @@ keepLinking | src/hooks/useComputerLink.ts | Tente la liaison tout de suite, à 
 useComputerLink | src/hooks/useComputerLink.ts
 useComputerLinkLauncher | src/hooks/useComputerLink.ts | À monter une fois, dans l'application : tente la liaison à l'ouverture, à chaque retour au premier…
 useLinkFolder | src/hooks/useComputerLink.ts | Le dossier mémoire désigné, tel que la liaison le lit ; relu quand la mémoire change d'état.
-useCloseOnEscapeOrBack | src/hooks/useDismiss.ts | Ferme une liste posée par-dessus la page : Échap ou le retour d'Android.
-useCloseOnOutsideOrEscape | src/hooks/useDismiss.ts | Ferme un menu ouvert en touchant hors de `root` ou par Échap.
+useCloseOnEscapeOrBack | src/hooks/useDismiss.ts | Ferme une vue posée par-dessus la page (fenêtre, liste, carte agrandie) : Échap ou le retour d'Andr…
+useCloseOnOutsideOrEscape | src/hooks/useDismiss.ts | Ferme un menu ouvert en touchant hors de `root`, par Échap ou par le retour d'Android.
 useElementSize | src/hooks/useElementSize.ts | Taille intérieure de `frame` en pixels de la page (`clientWidth`,
-useExclusiveToggles | src/hooks/useExclusiveToggles.ts | Deux interrupteurs dont un seul est allumé à la fois : en allumer un éteint
+useExpandedAnalysisMap | src/hooks/useExpandedAnalysisMap.ts | Carte agrandie en plein écran d'une page (`AnalysisMap`, `MapExpandedOverlay`), le même état dans l…
 useFavoriteBackdrop | src/hooks/useFavoriteBackdrop.ts | Fond des pages hors sport (accueil, Profil, Réglages, Statistiques dans
 armFitnessTest | src/hooks/useFitnessTest.ts | Test à guider au prochain départ d'une activité de test (rangée « Test » d'Enregistrer).
 finishFitnessRamp | src/hooks/useFitnessTest.ts | « Finir la rampe », à l'heure de la dernière position ; sans effet hors de la rampe.
@@ -1181,6 +1184,7 @@ useLiveRecording | src/hooks/useLiveRecording.ts | Trace et statistiques de l'en
 useLongPress | src/hooks/useLongPress.ts | Appui long sur un élément : `onLongPress` part quand le doigt est resté
 readMapBase | src/hooks/useMapBase.ts
 useMapBase | src/hooks/useMapBase.ts | Fond de `family` et son changement ; sans famille (vignettes de la bibliothèque), le plan, qui ne c…
+traceColorToggles | src/hooks/useMapHighlight.ts | « Voir sur la carte » du revêtement (onglet `surface`) et de la pente (onglets
 useMapHighlight | src/hooks/useMapHighlight.ts | Rendue stable tant que la surbrillance ne change pas : ses rappels peuvent passer à un panneau mémo…
 readMapOriented | src/hooks/useMapOrientation.ts
 useMapOrientation | src/hooks/useMapOrientation.ts
@@ -1204,7 +1208,7 @@ isPlaceSearchOn | src/hooks/usePlaceSearch.ts | Vrai sauf si l'utilisateur l'a c
 setPlaceSearch | src/hooks/usePlaceSearch.ts
 subscribePlaceSearch | src/hooks/usePlaceSearch.ts | Prévient `listener` à chaque changement du choix.
 usePlaceSearch | src/hooks/usePlaceSearch.ts | La recherche du lieu est-elle active, et son changement.
-usePlannedRoute | src/hooks/usePlannedRoute.ts | `initialMode` : types de voie cochés à l'ouverture de la page ; `initialLoop` : mode « Boucle » à l…
+usePlannedRoute | src/hooks/usePlannedRoute.ts
 useProfileRoot | src/hooks/useProfileRoot.ts | Racine du Profil : son niveau, rejoué sur les sessions du Profil (classées,
 useRecentActivities | src/hooks/useRecentActivities.ts | Activités récentes (lots 285 et 285b) : les `RECENT_ACTIVITIES_MAX` dernières sessions et itinérair…
 acknowledgeRecordingLanding | src/hooks/useRecorder.ts | L'application est revenue sur Enregistrer après une reprise silencieuse.
@@ -1995,6 +1999,9 @@ withReturnError | src/planning/route.ts | Échec du calcul du retour : la ligne 
 withReturnResult | src/planning/route.ts | Retour calculé, posé s'il est toujours attendu pour cet aller et cette variante ; itinéraire inchan…
 profileDistances | src/planning/routeChartRows.ts | Distance de chaque ligne du profil, dans l'unité affichée : l'axe des graphes et de leur zoom.
 routeChartRows | src/planning/routeChartRows.ts | Lignes de la plage zoomée : au plus `CHART_MAX_POINTS` à pas régulier,
+parseRouteDraft | src/planning/routeDraft.ts | Itinéraire en cours relu du document de l'appareil ; `null` s'il n'y en a pas de lisible.
+routeDraftDocument | src/planning/routeDraft.ts | Document à ranger sur l'appareil.
+sameRouteDraft | src/planning/routeDraft.ts | Vrai si les deux portent le même itinéraire en cours : rien à écrire. L'itinéraire se compare par s…
 buildRouteGpx | src/planning/routeGpx.ts | `label` : nom de chaque point, des lettres par défaut, des numéros pour un parcours de balises (`ma…
 embeddedRouteRecord | src/planning/routeGpx.ts | Fiche portée par le GPX d'un itinéraire (`buildRouteGpx` avec `record`) ; `null` sans bloc, ou bloc…
 markLabel | src/planning/routeGpx.ts | Nom d'une balise d'un parcours de balises (voile, surf) : 1, 2, 3…
@@ -2012,6 +2019,7 @@ sortRoutes | src/planning/routeList.ts | Itinéraires dans l'ordre demandé, san
 routePreviewShape | src/planning/routePreview.ts | Vignette d'un itinéraire ; `null` sans tronçon (moins de deux points posés).
 isWritableRouteRecord | src/planning/routeRecord.ts | Faux pour une fiche écrite par une version plus récente : on la lit sans jamais la réécrire.
 parseRouteRecord | src/planning/routeRecord.ts | Lit une fiche ; `null` si le texte n'en est pas une lisible. Les champs inconnus sont gardés. Un no…
+readRouteRecord | src/planning/routeRecord.ts | La même lecture, sur une fiche déjà sortie de son texte (itinéraire en cours, `routeDraft.ts`).
 recordToRoute | src/planning/routeRecord.ts | Itinéraire d'une fiche. Un tronçon illisible, ou des tronçons qui ne
 routeFileBase | src/planning/routeRecord.ts | Nom de fichier (sans extension) d'un nouvel itinéraire, tiré de son nom :
 routeMarkGuide | src/planning/routeRecord.ts | Bips d'approche propres au parcours, s'ils sont lisibles ; `null` : ceux de l'activité.
@@ -2048,6 +2056,7 @@ sanitizeWayTypes | src/planning/wayTypes.ts | Types de voie d'un réglage : conn
 wayTypesOf | src/planning/wayTypes.ts | Types de voie d'un mode, dans l'ordre de `WAY_TYPES`.
 waysMode | src/planning/wayTypes.ts | Mode des types donnés, remis dans l'ordre et sans doublon ; `null` sans aucun type.
 clearDeviceFiles | src/platform/appReset.ts | Efface les fichiers de l'application hors du dossier mémoire. Ne lève jamais.
+closeTopLayer | src/platform/backButton.ts | Demande à la vue du dessus de se fermer (Échap), et à elle seule ; faux s'il n'y en a pas. Elle qui…
 dispatchBack | src/platform/backButton.ts | Un retour : la vue du dessus se ferme d'abord, sans demander pour le
 exitAfter | src/platform/backButton.ts | Ferme l'application par `exit`, après `beforeExit` (écritures en attente vidées), au plus `maxMs` d…
 installBackButton | src/platform/backButton.ts | Touche retour d'Android, et geste du bord de l'écran : elle ferme la vue

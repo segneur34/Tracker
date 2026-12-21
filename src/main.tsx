@@ -7,7 +7,7 @@ import './theme/tokens.css';
 import './theme/base.css';
 import './components/ui/ui.css';
 import './components/AppShell.css';
-import { confirmLeave, installLeaveGuard } from './hooks/leaveGuard';
+import { confirmLeaveByBack, installLeaveGuard } from './hooks/leaveGuard';
 import { isIntervalTimerActive, startIntervalTimer } from './hooks/useIntervalTimer';
 import { startLiveRecording } from './hooks/useLiveRecording';
 import { startMarkGuide } from './hooks/useMarkGuide';
@@ -100,7 +100,7 @@ void initStorage()
     // Pendant un enregistrement, une séance du compteur ou un chrono en marche, la touche retour met l'application en
     // arrière-plan ; sinon, elle la ferme une fois les écritures en attente sur le disque, comme la croix du programme
     // Windows (lot 232).
-    void installBackButton(() => isRecordingActive() || isIntervalTimerActive() || isStopwatchRunning(), confirmLeave, flushBeforeExit);
+    void installBackButton(() => isRecordingActive() || isIntervalTimerActive() || isStopwatchRunning(), confirmLeaveByBack, flushBeforeExit);
     onDesktopClose(flushBeforeExit);
     // Un enregistrement coupé reprend seul si son service a survécu à la page ; sinon il est rangé, ou attend « Continuer » s'il est frais.
     const recovered = recoverInterruptedRecording();

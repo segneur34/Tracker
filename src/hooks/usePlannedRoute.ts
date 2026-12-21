@@ -3,10 +3,10 @@ import { STORAGE_KEYS } from '../core/storageKeys';
 import { jsonStore } from '../platform/storage';
 import { fetchLeg, type ProfileIdStore } from '../planning/brouter';
 import { fetchIgnElevations } from '../planning/ignAltimetry';
-import { applyImportedElevation, importedSamplePoints } from '../planning/importedElevation';
+import { applyImportedElevation, importedSamplePoints, type ImportedElevationStatus } from '../planning/importedElevation';
 import { computeLeg, computeReturn, type LegFetcher, type LegResult, type ReturnResult } from '../planning/legCalculation';
 import { LOOP_RETURN_DEFAULTS, type LoopReturnParams } from '../planning/loopReturn';
-import { plannedRouteReducer, type Edit, type PlannedRouteState } from '../planning/plannedRouteReducer';
+import { plannedRouteReducer, type Edit, type PlannedRouteState, type Snapshot } from '../planning/plannedRouteReducer';
 import {
   DEFAULT_MAX_SNAP_M, EMPTY_ROUTE, addBeforeReturn, addWaypoint, closeLoop, insertWaypoint, isLooped,
   moveWaypoint, nextReturnVariant, pendingLegRequests, recomputeLegsWithoutSurfaces, removeLoopStart, removeWaypoint, reorderWaypoint,
@@ -61,14 +61,6 @@ const store = <T,>(cache: Map<string, T>, key: string, value: T): void => {
   cache.set(key, value);
 };
 
-/**
- * Altitude d'une trace chargée : `searching` : demande à l'IGN en cours ;
- * `ign` : altitude de l'IGN posée ; `outside` : aucun point couvert par l'IGN ;
- * `error` : demande échouée. Dans les deux derniers cas, la trace garde
- * l'altitude lissée du GPS.
- */
-export type ImportedElevationStatus = 'searching' | 'ign' | 'outside' | 'error';
-
 export interface PlannedRouteOptions {
   /** Écart au-delà duquel un point est jugé hors de tout chemin, en mètres. */
   maxSnapM?: number;
@@ -78,17 +70,18 @@ export interface PlannedRouteOptions {
   loopParams?: LoopReturnParams;
 }
 
-/** `initialMode` : types de voie cochés à l'ouverture de la page ; `initialLoop` : mode « Boucle » à l'ouverture. */
+/** État à l'ouverture de la page : l'itinéraire (vide, ou celui gardé en cours), ses types de voie, le mode « Boucle », son altitude. */
+export type InitialPlannedRoute = Snapshot & { importedElevation: ImportedElevationStatus | null };
+
 export const usePlannedRoute = (
   vehicle: RouteVehicle,
-  initialMode: RouteMode,
-  initialLoop: boolean,
+  initial: InitialPlannedRoute,
   { maxSnapM = DEFAULT_MAX_SNAP_M, maxReturnRatio, loopParams = LOOP_RETURN_DEFAULTS }: PlannedRouteOptions
 ) => {
   const [{ route, mode, loop, history }, dispatch] = useReducer(
     plannedRouteReducer,
     null,
-    (): PlannedRouteState => ({ route: EMPTY_ROUTE, mode: initialMode, loop: initialLoop, history: [] })
+    (): PlannedRouteState => ({ route: initial.route, mode: initial.mode, loop: initial.loop, history: [] })
   );
   const inFlight = useRef<{ key: string; controller: AbortController } | null>(null);
   const cache = useRef(new Map<string, LegResult>());
@@ -164,7 +157,7 @@ export const usePlannedRoute = (
   useEffect(() => () => inFlight.current?.controller.abort(), []);
 
   // Altitude de l'IGN d'une trace chargée : une demande au plus, abandonnée si un autre itinéraire prend la place.
-  const [importedElevation, setImportedElevation] = useState<ImportedElevationStatus | null>(null);
+  const [importedElevation, setImportedElevation] = useState<ImportedElevationStatus | null>(initial.importedElevation);
   const elevationRequest = useRef<AbortController | null>(null);
   useEffect(() => () => elevationRequest.current?.abort(), []);
 

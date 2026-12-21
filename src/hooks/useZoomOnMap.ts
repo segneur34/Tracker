@@ -44,6 +44,19 @@ export interface ZoomOnMap<P extends string> {
   scrollToMap: () => void;
 }
 
+export interface ZoomOnMapOptions<P extends string, T extends HighlightKeys<P>> {
+  highlight: MapHighlight<P, T>;
+  points: ReadonlyArray<{ lat: number; lon: number }>;
+  /** Graphe zoomable de chaque onglet qui a « Afficher ». */
+  charts: Partial<Record<P, ZoomedChart>>;
+  narrow: boolean;
+  /** Ancre du bloc de la carte (`AnalysisMap`, `anchorId`). */
+  mapAnchorId: string;
+  mapExpanded: boolean;
+  /** Ouvre la carte en plein écran. */
+  openMap: () => void;
+}
+
 /**
  * Partie d'un graphe vue sur la carte, dans les trois modules (HISTORIQUE,
  * points 142 et 156). « Afficher » (ordinateur, et plein écran carte + graphes du
@@ -65,18 +78,7 @@ export interface ZoomOnMap<P extends string> {
  */
 export const useZoomOnMap = <P extends string, T extends HighlightKeys<P> = Record<never, never>>({
   highlight, points, charts, narrow, mapAnchorId, mapExpanded, openMap,
-}: {
-  highlight: MapHighlight<P, T>;
-  points: ReadonlyArray<{ lat: number; lon: number }>;
-  /** Graphe zoomable de chaque onglet qui a « Afficher ». */
-  charts: Partial<Record<P, ZoomedChart>>;
-  narrow: boolean;
-  /** Ancre du bloc de la carte (`AnalysisMap`, `anchorId`). */
-  mapAnchorId: string;
-  mapExpanded: boolean;
-  /** Ouvre la carte en plein écran. */
-  openMap: () => void;
-}): ZoomOnMap<P> => {
+}: ZoomOnMapOptions<P, T>): ZoomOnMap<P> => {
   /** Dernier cadrage, avec la plage montrée et si elle était le graphe entier. */
   const [focus, setFocus] = useState<(MapFocus & { range: XRange; whole: boolean }) | null>(null);
   const [companionPanel, setCompanionPanel] = useState<P | null>(null);

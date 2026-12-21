@@ -68,6 +68,7 @@ export const KEY_CLASSES: Record<StorageKeyName, KeyClass> = {
   rechercheLieu: 'reglage',
   zoneAlertTarget: 'donnee',
   brouillons: 'donnee',
+  itineraireEnCours: 'donnee',
   montreImports: 'donnee',
 };
 

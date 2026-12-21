@@ -163,8 +163,10 @@ export const recordToRoute = (record: RouteRecord): PlannedRoute => {
  * Lit une fiche ; `null` si le texte n'en est pas une lisible. Les champs inconnus sont gardés. Un nom absent,
  * vide ou donné d'office par une version d'avant le lot 236 est relu vide.
  */
-export const parseRouteRecord = (text: string): RouteRecord | null => {
-  const raw = parseJson(text);
+export const parseRouteRecord = (text: string): RouteRecord | null => readRouteRecord(parseJson(text));
+
+/** La même lecture, sur une fiche déjà sortie de son texte (itinéraire en cours, `routeDraft.ts`). */
+export const readRouteRecord = (raw: unknown): RouteRecord | null => {
   if (!isObject(raw) || raw.format !== ROUTE_FORMAT || !isFiniteNumber(raw.version)) return null;
   if (!Array.isArray(raw.waypoints)) return null;
   const waypoints = raw.waypoints.map(readWaypoint);

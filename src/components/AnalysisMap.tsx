@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import MapContainer from './map/MapContainer';
 import { initialMapView, type TrackBounds } from '../core/displayConfig';
 import { useNarrowScreen, usePhoneLandscape } from '../hooks/useNarrowScreen';
@@ -34,9 +34,9 @@ export interface AnalysisMapProps {
    * `an-map-tool` pour qu'un toucher sur elles n'agrandisse pas la carte.
    */
   overlay?: ReactNode;
-  /** Vue agrandie pilotée par le module (téléphone) ; sinon, la carte la tient seule. */
-  expanded?: boolean;
-  onExpandedChange?: (expanded: boolean) => void;
+  /** Vue agrandie ouverte (téléphone), et de quoi l'ouvrir ou la fermer : `useExpandedAnalysisMap`. */
+  expanded: boolean;
+  onExpandedChange: (expanded: boolean) => void;
   /**
    * Cadrage demandé par le module (« +carte » d'un graphe zoomé,
    * `useZoomOnMap`) : chaque nouvelle demande cadre la carte et sa vue
@@ -64,16 +64,9 @@ export interface AnalysisMapProps {
  * (`docs/MISE_EN_PAGE.md`).
  */
 function AnalysisMap({
-  panelId, anchorId, sessionKey, bounds, layers, legend, defaultHeight, style, overlay, expanded: expandedProp, onExpandedChange,
+  panelId, anchorId, sessionKey, bounds, layers, legend, defaultHeight, style, overlay, expanded, onExpandedChange: setExpanded,
   focus = null, companion, saveBar,
 }: AnalysisMapProps) {
-  /** Carte agrandie en plein écran (toucher sur la carte compacte, écran étroit seulement). */
-  const [ownExpanded, setOwnExpanded] = useState(false);
-  const expanded = expandedProp ?? ownExpanded;
-  const setExpanded = (next: boolean) => {
-    if (expandedProp === undefined) setOwnExpanded(next);
-    onExpandedChange?.(next);
-  };
   // Téléphone tourné : la carte en plein écran, à l'ouverture comme à chaque rotation ; remis droit, elle se referme.
   const landscape = usePhoneLandscape();
   const narrow = useNarrowScreen();

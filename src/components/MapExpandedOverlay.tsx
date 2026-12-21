@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import L from 'leaflet';
 import MapContainer from './map/MapContainer';
 import { useMap } from './map/mapContext';
 import { MAP_FIT_OPTIONS, initialMapView, type TrackBounds } from '../core/displayConfig';
+import { useCloseOnEscapeOrBack } from '../hooks/useDismiss';
 import type { MapFocus } from '../hooks/useZoomOnMap';
-import { pushBackLayer } from '../platform/backButton';
 import MapAutoResize from './MapAutoResize';
 import { MapOverlayContext } from './mapOverlayContext';
 import './MapExpandedOverlay.css';
@@ -44,7 +44,7 @@ export function MapCornerControl({ children }: { children: ReactNode }) {
  * fermeture, carte agrandie avec ses couches et sa légende, outils posés
  * dessus, et, s'il y en a, les graphes d'un panneau dessous (« +carte »,
  * `companion`, qui y montrent « Afficher » par `MapOverlayContext`). Le
- * retour d'Android la referme (`pushBackLayer`), comme un toucher sur le
+ * retour d'Android et Échap la referment, comme un toucher sur le
  * fond ou le ×. Sortie d'`AnalysisMap`, commune aux analyses et à la
  * planification (`docs/MISE_EN_PAGE.md`).
  */
@@ -65,12 +65,8 @@ export default function MapExpandedOverlay({ mapKey, bounds, focus, layers, lege
   companion?: ReactNode;
   onClose: () => void;
 }) {
-  // Retour d'Android : il referme la vue agrandie, on retrouve la page telle qu'avant (onglet, défilement, zoom).
-  const onCloseRef = useRef(onClose);
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  });
-  useEffect(() => pushBackLayer(() => onCloseRef.current()), []);
+  // Vue refermée, on retrouve la page telle qu'avant (onglet, défilement, zoom).
+  useCloseOnEscapeOrBack(onClose);
 
   return (
     <div className={companion ? 'an-map-overlay an-map-overlay--charts' : 'an-map-overlay'} onClick={onClose}>

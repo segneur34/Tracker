@@ -40,6 +40,55 @@ export interface MapHighlight<P extends string, T extends HighlightKeys<P> = Rec
   toggle: (panel: P, key: string) => void;
 }
 
+/** Cases « Voir sur la carte » du revêtement et de la pente, qui donnent leurs couleurs à la trace. */
+const SURFACE_COLORS_KEY = 'revetement';
+const GRADE_COLORS_KEY = 'pente';
+
+/**
+ * « Voir sur la carte » du revêtement (onglet `surface`) et de la pente (onglets
+ * `gradeTabs`, ceux dont un graphe la porte), à pied, à vélo et en
+ * planification : la trace prend leurs couleurs, un seul des deux à la fois.
+ * Cases rattachées à leur onglet : le fermer les éteint, le rouvrir ne les
+ * rallume pas. La pente l'est à tous ses onglets ouverts, et reste tant que
+ * l'un d'eux l'est.
+ */
+export const traceColorToggles = <G extends string>(
+  highlight: { toggled: (panel: G | 'surface', key: string) => boolean; toggle: (panel: G | 'surface', key: string) => void },
+  open: Record<G, boolean>,
+  gradeTabs: readonly G[]
+) => {
+  const surfaceOnMap = highlight.toggled('surface', SURFACE_COLORS_KEY);
+  const gradeShown = gradeTabs.filter((panel) => highlight.toggled(panel, GRADE_COLORS_KEY));
+  const gradeOnMap = gradeShown.length > 0;
+  const clearSurface = () => {
+    if (surfaceOnMap) highlight.toggle('surface', SURFACE_COLORS_KEY);
+  };
+  const clearGrade = () => {
+    for (const panel of gradeShown) highlight.toggle(panel, GRADE_COLORS_KEY);
+  };
+  return {
+    surfaceOnMap,
+    gradeOnMap,
+    toggleSurfaceOnMap: () => {
+      clearGrade();
+      highlight.toggle('surface', SURFACE_COLORS_KEY);
+    },
+    toggleGradeOnMap: () => {
+      if (gradeOnMap) {
+        clearGrade();
+        return;
+      }
+      clearSurface();
+      for (const panel of gradeTabs) if (open[panel]) highlight.toggle(panel, GRADE_COLORS_KEY);
+    },
+    /** Rend sa couleur à la trace. */
+    clearColors: () => {
+      clearSurface();
+      clearGrade();
+    },
+  };
+};
+
 /** Clé réservée au tronçon d'un graphe zoomé : aucune autre surbrillance ne la prend. */
 const ZOOM_KEY = 'zoom:graphe';
 

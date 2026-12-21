@@ -41,6 +41,7 @@ describe('clés du stockage de l’appareil', () => {
       rechercheLieu: 'tracker.rechercheLieu',
       zoneAlertTarget: 'tracker.zoneAlertTarget',
       brouillons: 'tracker.brouillons',
+      itineraireEnCours: 'tracker.itineraireEnCours',
       montreImports: 'tracker.montreImports',
     });
   });

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { EXIT_FLUSH_MAX_MS, dispatchBack, exitAfter, pushBackLayer, setBackNavigator } from './backButton';
+import { EXIT_FLUSH_MAX_MS, closeTopLayer, dispatchBack, exitAfter, pushBackLayer, setBackNavigator } from './backButton';
 
 describe('exitAfter (lot 232)', () => {
   afterEach(() => {
@@ -76,6 +76,22 @@ describe('dispatchBack', () => {
     expect(navigate).toHaveBeenCalledTimes(1);
     removeNavigator();
     expect(dispatchBack()).toBe('none');
+  });
+
+  it('Échap ne ferme que la vue du dessus, et rien sans vue', () => {
+    const below = vi.fn();
+    const above = vi.fn();
+    const removeBelow = pushBackLayer(below);
+    const removeAbove = pushBackLayer(above);
+    expect(closeTopLayer()).toBe(true);
+    expect(above).toHaveBeenCalledTimes(1);
+    expect(below).not.toHaveBeenCalled();
+    // La vue se retire elle-même en se fermant ; celle de dessous vient ensuite.
+    removeAbove();
+    expect(closeTopLayer()).toBe(true);
+    expect(below).toHaveBeenCalledTimes(1);
+    removeBelow();
+    expect(closeTopLayer()).toBe(false);
   });
 
   it('oublie une vue retirée (fermée autrement)', () => {

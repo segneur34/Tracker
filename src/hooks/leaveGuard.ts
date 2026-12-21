@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { flushSync } from 'react-dom';
 import { isNativeApp } from '../platform/runtime';
 
 /**
@@ -30,6 +31,17 @@ export const confirmLeave = (): boolean => {
   return true;
 };
 
+/**
+ * Le même, pour la touche retour d'Android, qui ne fait pas sortir du champ où l'on tape : un champ écrit en le quittant
+ * (borne de couleur, seuil, allure) l'est d'abord, sinon sa valeur partirait avec la page sans question. `flushSync` : le
+ * brouillon et son avertissement sont en place avant la question.
+ */
+export const confirmLeaveByBack = (): boolean => {
+  const field = document.activeElement;
+  if (field instanceof HTMLElement) flushSync(() => field.blur());
+  return confirmLeave();
+};
+
 /** Ce que la garde de l'historique demande au navigateur (injecté pour le test). */
 export interface HistoryPort {
   /** Empile une entrée « garde » sur l'adresse courante (même état de routeur, marque en plus). */
@@ -57,6 +69,8 @@ export const createHistoryGuard = (port: HistoryPort, canLeave: () => boolean) =
   let armedAt: string | null = null;
   /** Retours que nous avons demandés et dont le `popstate` n'est pas encore arrivé. */
   let pending = 0;
+  /** À faire une fois la garde retirée. */
+  let afterRemoval: (() => void) | null = null;
 
   return {
     /** Pose la garde (une seule à la fois). */
@@ -65,13 +79,16 @@ export const createHistoryGuard = (port: HistoryPort, canLeave: () => boolean) =
       armedAt = port.href();
       if (!port.onGuard()) port.pushGuard();
     },
-    /** Retire la garde si elle est en tête. */
-    disarm: (): void => {
-      if (armedAt === null) return;
+    /** Retire la garde si elle est en tête, puis fait `then` : aussitôt s'il n'y avait rien à retirer. */
+    disarm: (then?: () => void): void => {
+      const removes = armedAt !== null && port.onGuard();
       armedAt = null;
-      if (port.onGuard()) {
+      if (removes) {
         pending += 1;
+        afterRemoval = then ?? null;
         port.back();
+      } else {
+        then?.();
       }
     },
     /** À appeler sur chaque `popstate`. */
@@ -80,6 +97,9 @@ export const createHistoryGuard = (port: HistoryPort, canLeave: () => boolean) =
         pending -= 1;
         // Garde reposée pendant que son retrait était en route : la remettre.
         if (armedAt !== null && !port.onGuard()) port.pushGuard();
+        const then = afterRemoval;
+        afterRemoval = null;
+        then?.();
         return;
       }
       if (armedAt !== null && port.href() === armedAt) {
@@ -158,6 +178,16 @@ const releaseHistory = (): void => {
   setTimeout(() => {
     if (current === null) historyGuard.disarm();
   }, 0);
+};
+
+/**
+ * Départ choisi sur la page même (« Enregistrer », « Ne pas enregistrer ») : l'avertissement est levé, et sa garde
+ * retirée avant `go`, qui peut alors remplacer la page dans l'historique sans la laisser dessous.
+ */
+export const leaveWithoutAsking = (go: () => void): void => {
+  current = null;
+  if (isNativeApp()) go();
+  else historyGuard.disarm(go);
 };
 
 /** Pose l'avertissement tant que `warning` n'est pas `null` et que la page est affichée. */

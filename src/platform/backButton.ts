@@ -27,6 +27,16 @@ export const pushBackLayer = (close: () => void): (() => void) => {
   };
 };
 
+/**
+ * Demande à la vue du dessus de se fermer (Échap), et à elle seule ; faux s'il n'y en a pas. Elle quitte la pile en se
+ * fermant : une vue qui refuse (suppression en cours) y reste.
+ */
+export const closeTopLayer = (): boolean => {
+  const layer = backLayers.at(-1);
+  layer?.();
+  return layer !== undefined;
+};
+
 /** Ce qu'a fait un retour : vue fermée, page retenue (brouillon), page au-dessus, ou rien (Profil, la page de base). */
 export type BackOutcome = 'layer' | 'held' | 'page' | 'none';
 

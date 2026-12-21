@@ -19,6 +19,15 @@ import { routePoints, type PlannedRoute, type RouteLeg, type RoutePoint } from '
  */
 
 /**
+ * Altitude d'une trace chargée : `searching` : demande à l'IGN en cours ;
+ * `ign` : altitude de l'IGN posée ; `outside` : aucun point couvert par l'IGN ;
+ * `error` : demande échouée. Dans les deux derniers cas, la trace garde
+ * l'altitude lissée du GPS.
+ */
+export const IMPORTED_ELEVATION_STATUSES = ['searching', 'ign', 'outside', 'error'] as const;
+export type ImportedElevationStatus = (typeof IMPORTED_ELEVATION_STATUSES)[number];
+
+/**
  * Au-delà de cet écart à la ligne des échantillons, un point garde son altitude : il n'est pas sur la trace
  * chargée. Trente mètres : très au-dessus de l'écart d'un point de la trace à la corde de ses échantillons
  * (quelques mètres au pas de 20 m), très en dessous de l'écart entre deux voies voisines.

@@ -16,7 +16,7 @@ import { useFlightPumping, useSessionPumping } from '../hooks/useSessionPumping'
 import { shownMarkOf, useSessionMarks } from '../hooks/useSessionMarks';
 import { useAnalysisHeart, useHeartRateZoneHighlight } from '../hooks/useAnalysisHeart';
 import { useOpenSections } from '../hooks/useOpenSections';
-import { useZoomOnMap } from '../hooks/useZoomOnMap';
+import { useExpandedAnalysisMap } from '../hooks/useExpandedAnalysisMap';
 import { trackBounds } from '../core/displayConfig';
 import { FLIGHT_TILE_TABS, SAILING_TABS, SAILING_TILE_TABS, tabAnchorId, tabDefaults, tileTab } from '../core/analysisTabs';
 import { nearestIndexAtTime } from '../core/search';
@@ -219,7 +219,7 @@ function SailingModule() {
   /** Pumping de la session (brouillon, puis fiche), sinon celui de l'activité ; sur foil seulement (lot 22). */
   const pumping = foil && profile.pump !== null && (edits.pumping ?? activityPumping);
   /** FC de la session (ceinture, montre) et zones du pratiquant : l'onglet « cardio » et sa courbe dans « graphiques ». */
-  const { runner, retainHr, heart, hrZones } = useAnalysisHeart(track, profile.heartRate, effectiveHrOffset(activity));
+  const { runner, retainSessionHrMax, heart, hrZones } = useAnalysisHeart(track, profile.heartRate, effectiveHrOffset(activity));
   // Onglets de l'activité, rangée « avancé », point survolé effacé à chaque session ; une seule surbrillance
   // sur la carte et les cases cumulables des onglets, effacées quand leur onglet se ferme (`useMapHighlight`).
   const { open, toggle, toggleOf, closeAll, openAll, toggleFromGeneral, advanced, shown, highlight } = useAnalysisTabs({
@@ -311,9 +311,6 @@ function SailingModule() {
     tack: showTacksOnMap, jibe: showJibesOnMap, undecided: showUndecidedOnMap,
     toggle: (type) => highlight.toggle('manoeuvres', type),
   };
-  /** Réglage du vent sur la carte, ouvert par « Régler » ; sur téléphone, dans la carte en plein écran. */
-  const [windAdjust, setWindAdjust] = useState(false);
-  const [mapExpanded, setMapExpanded] = useState(false);
 
   /** Vent saisi loin du vent calculé fiable, qui écarte les manœuvres (C1-3) : une phrase sous le tableau. */
   const windWarning = useMemo(
@@ -491,8 +488,13 @@ function SailingModule() {
   const markLines = markReferenceLines(marks.located, (m) => (trackData.length > 0 ? (m.mark.timeMs - trackData[0].timeMs) / 60000 : 0), shownMark);
   /** Les mêmes, sur l'axe de la FC. */
   const hrMarkLines = markReferenceLines(marks.located, (m) => (trackData.length > 0 ? (m.mark.timeMs - trackData[0].timeMs) / 60000 : 0), shownMark, 'hr');
-  /** « +carte » des graphes zoomés : tronçon en violet, cadrage, plein écran carte + graphes au téléphone. */
-  const zoomOnMap = useZoomOnMap({
+  /**
+   * Carte en plein écran (téléphone), réglage du vent posé sur la carte (« Régler »), et « +carte » des graphes zoomés :
+   * tronçon en violet, cadrage, plein écran carte + graphes au téléphone.
+   */
+  const {
+    mapExpanded, setMapExpanded, adjusting: windAdjust, startAdjust: startWindAdjust, endAdjust: endWindAdjust, zoomOnMap,
+  } = useExpandedAnalysisMap({
     highlight,
     points: trackData,
     charts: {
@@ -503,12 +505,8 @@ function SailingModule() {
     },
     narrow,
     mapAnchorId: ANALYSIS_MAP_ANCHOR,
-    mapExpanded,
-    openMap: () => setMapExpanded(true),
   });
-  /** Rappels de l'onglet « cardio », stables : le panneau, mémoïsé, ne se redessine pas au zoom d'un autre graphe. */
-  const firstMs = track[0]?.timeMs ?? null;
-  const retainSessionHrMax = useCallback((bpm: number) => retainHr('hrMax', bpm, { kind: 'seance', atMs: firstMs }), [retainHr, firstMs]);
+  /** Rappel de l'onglet « cardio », stable : le panneau, mémoïsé, ne se redessine pas au zoom d'un autre graphe. */
   const { show: showZoomOnMap } = zoomOnMap;
   const showCardioOnMap = useCallback(() => showZoomOnMap('cardio'), [showZoomOnMap]);
   const zoomText = zoomHint(narrow);
@@ -517,18 +515,6 @@ function SailingModule() {
   const companionShown = companionPanel === 'graphiques' || companionPanel === 'cardio'
     || (companionPanel === 'vent' && windStats !== null) || (companionPanel === 'vmg' && vmgChartShown);
 
-  /** Ouvre le réglage du vent sur la carte : en plein écran sur téléphone, la carte ramenée à l'écran sinon. */
-  const startWindAdjust = () => {
-    setWindAdjust(true);
-    if (narrow) setMapExpanded(true);
-    else zoomOnMap.scrollToMap();
-  };
-  const endWindAdjust = () => {
-    setWindAdjust(false);
-    setMapExpanded(false);
-    // Le plein écran se ferme ici sans passer par `onExpandedChange` : le tronçon violet part avec lui.
-    zoomOnMap.closeCompanion();
-  };
   /** Polaire à un vent donné, dans l'unité : elle suit la flèche pendant qu'on règle le vent. */
   const polarMinSpeedKn = maneuverThresholds.polarMinSpeedKn;
   const polarAt = useCallback((deg: number): PolarBin[] => {
@@ -607,12 +593,7 @@ function SailingModule() {
             markLines={markLines} hrMarkLines={hrMarkLines} folds={graphFolds.open} heartChartShown={heartChartShown} windShown={windStats !== null}
             zones={hrZones} minutes={trackMinutes} heart={heart} cardioZoom={cardioZoom} onShowOnMap={zoomOnMap.show} />
         ) : null,
-        onExpandedChange: (next) => {
-          setMapExpanded(next);
-          if (!next) zoomOnMap.closeCompanion();
-          // Fermer la carte agrandie termine le réglage commencé dedans.
-          if (!next) setWindAdjust(false);
-        },
+        onExpandedChange: setMapExpanded,
         overlay: windAdjust && trackData.length > 0 ? (
           <WindAdjustOverlay windDeg={shownWind} autoWind={autoWind} confidence={windEstimate?.confidence ?? null}
             manual={edits.windDeg !== null} onChange={(deg) => draft.update({ windDeg: deg })} onClose={endWindAdjust}

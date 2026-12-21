@@ -99,6 +99,21 @@ describe('createHistoryGuard', () => {
     expect(b.asked).toHaveLength(0);
   });
 
+  it('départ choisi sur la page (« Enregistrer ») : fait une fois la garde retirée, la page ne reste pas dessous', () => {
+    const b = makeBrowser([]);
+    const steps: string[] = [];
+    b.guard.arm();
+    b.guard.disarm(() => steps.push(`${b.here().href}, garde ${b.here().guard}`));
+    expect(steps).toEqual([]);
+    b.flush();
+    expect(steps).toEqual(['/s, garde false']);
+    // Une seule fois, et aussitôt sans garde posée.
+    b.userBack();
+    expect(steps).toHaveLength(1);
+    b.guard.disarm(() => steps.push('direct'));
+    expect(steps).toEqual(['/s, garde false', 'direct']);
+  });
+
   it('levée puis reposée avant le retrait : la garde est remise en tête', () => {
     const b = makeBrowser([false]);
     b.guard.arm();

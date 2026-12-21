@@ -7,6 +7,7 @@ import PageHeader from '../components/ui/PageHeader';
 import WorkoutBlocksEditor from '../components/WorkoutBlocksEditor';
 import { IconClose } from '../components/icons';
 import { FAMILY_ACCENT } from '../core/activities';
+import { leaveWithoutAsking, useLeaveWarning } from '../hooks/leaveGuard';
 import { saveIntervalPreset, updateIntervalPreset, useIntervalSettings } from '../hooks/useSportSettings';
 import {
   MAX_INTERVAL_PRESETS, workoutBlocks, workoutFromBlocks, workoutLabel,
@@ -19,11 +20,15 @@ import './TrainingPages.css';
  * Seconde page des séances du Fractionné et du Timer (25/10) : le détail
  * d'une séance, nouvelle (sans `?id=`) ou gardée (`?id=`), bloc par bloc.
  * « Enregistrer » garde et ramène à la liste ; la croix et le retour
- * d'Android y renvoient aussi, la croix demandant d'abord s'il y a des
- * changements à perdre.
+ * d'Android y renvoient aussi. S'il y a des changements à perdre, tout départ
+ * demande d'abord : la croix par sa fenêtre, le retour et les liens comme les
+ * autres brouillons (`useLeaveWarning`).
  */
 
 const snapshot = (name: string, blocks: IntervalBlock[]) => JSON.stringify([name, blocks]);
+
+/** Rien à défaire en quittant : la séance non enregistrée ne vit que dans la page. */
+const noop = () => {};
 
 interface EditorProps {
   kind: WorkoutKind;
@@ -42,7 +47,10 @@ function Editor({ kind, id, initialName, initialBlocks }: EditorProps) {
   const workout = workoutFromBlocks(blocks);
   const accent = FAMILY_ACCENT.fractionne;
 
-  const leave = () => navigate(list.listPath, { replace: true });
+  const changed = snapshot(name, blocks) !== initial;
+  useLeaveWarning(changed ? { message: 'La séance a des changements non enregistrés. Quitter sans les enregistrer ?', discard: noop } : null);
+
+  const leave = () => leaveWithoutAsking(() => navigate(list.listPath, { replace: true }));
   const save = () => {
     if (!workout) return;
     if (id) updateIntervalPreset(kind, id, name, workout);
@@ -51,7 +59,7 @@ function Editor({ kind, id, initialName, initialBlocks }: EditorProps) {
   };
   // La croix ferme tout de suite s'il n'y a rien à perdre, sinon demande.
   const requestClose = () => {
-    if (snapshot(name, blocks) !== initial) setAskClose(true);
+    if (changed) setAskClose(true);
     else leave();
   };
 

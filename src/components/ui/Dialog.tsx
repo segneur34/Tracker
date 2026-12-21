@@ -1,6 +1,6 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { pushBackLayer } from '../../platform/backButton';
+import { useCloseOnEscapeOrBack } from '../../hooks/useDismiss';
 import './Dialog.css';
 
 /**
@@ -15,21 +15,7 @@ function Dialog({ title, onClose, className, children }: {
   className?: string;
   children: ReactNode;
 }) {
-  const closeRef = useRef(onClose);
-  useEffect(() => {
-    closeRef.current = onClose;
-  });
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeRef.current();
-    };
-    window.addEventListener('keydown', onKey);
-    const removeLayer = pushBackLayer(() => closeRef.current());
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      removeLayer();
-    };
-  }, []);
+  useCloseOnEscapeOrBack(onClose);
 
   return createPortal(
     <div className="ui-modal-backdrop ui-dialog__backdrop" onClick={onClose}>

@@ -7,14 +7,18 @@ import { useSessionHeartRate, type SessionHeartRate } from './useSessionHeartRat
 
 /**
  * FC d'une analyse, la même dans les quatre modules : le pratiquant (`runner`,
- * son âge, `retainHr` pour garder une FC max lue dans la séance), la FC de la
- * session (`heart`) et ses zones, décalées de celui de l'activité (`hrZones`).
+ * son âge, `retainHr` pour garder une FC), la FC de la session (`heart`) et ses
+ * zones, décalées de celui de l'activité (`hrZones`). `retainSessionHrMax`
+ * garde la FC max lue dans la séance, datée de son début ; stable, il peut
+ * passer à un panneau mémoïsé.
  */
 export const useAnalysisHeart = (track: readonly HeartRatePoint[], params: HeartRateProfile, hrOffsetBpm: number) => {
   const { profile: runner, age, retainHr } = useRunnerProfile();
   const heart = useSessionHeartRate(track, params);
   const hrZones = useMemo(() => runnerHeartRateZones(runner, params, hrOffsetBpm), [runner, params, hrOffsetBpm]);
-  return { runner, age, retainHr, heart, hrZones };
+  const firstMs = track[0]?.timeMs ?? null;
+  const retainSessionHrMax = useCallback((bpm: number) => retainHr('hrMax', bpm, { kind: 'seance', atMs: firstMs }), [retainHr, firstMs]);
+  return { runner, age, retainHr, retainSessionHrMax, heart, hrZones };
 };
 
 /** Surbrillance de l'onglet « cardio » : la zone montrée, par son numéro en chaîne. */

@@ -61,13 +61,13 @@ describe("clés de l'appareil", () => {
     }
   });
 
-  it("réglages d'usine : profil, tests de FC repos, appareil, brouillons et séance en cours gardés", () => {
+  it("réglages d'usine : profil, tests de FC repos, appareil, brouillons, itinéraire et séance en cours gardés", () => {
     const { remove, write } = factoryKeyPlan(1);
     const touched = [...remove, ...Object.keys(write)];
     for (const key of [
       STORAGE_KEYS.runnerProfile, STORAGE_KEYS.restingHr, STORAGE_KEYS.deviceId, STORAGE_KEYS.deviceName, STORAGE_KEYS.summaryGestures,
       STORAGE_KEYS.followedTrace, STORAGE_KEYS.libraryCache, STORAGE_KEYS.permissionsSeenVersion, STORAGE_KEYS.autostartOpened,
-      STORAGE_KEYS.brouillons, STORAGE_KEYS.intervalRun, STORAGE_KEYS.stopwatch, STORAGE_KEYS.memoryFolder,
+      STORAGE_KEYS.brouillons, STORAGE_KEYS.itineraireEnCours, STORAGE_KEYS.intervalRun, STORAGE_KEYS.stopwatch, STORAGE_KEYS.memoryFolder,
     ]) {
       expect(touched).not.toContain(key);
     }

@@ -28,6 +28,7 @@ import { addGpx, countPending } from './addSession';
 import { flushPending } from './pending';
 import { recordToCopy } from './sessionRecords';
 import { queuePlaces } from './placeQueue';
+import { routeDraftStore } from '../routeDraftStore';
 import { sessionDraftStore } from '../sessionDraftStore';
 import { reloadTrash, startTrash } from './trash';
 import { settleReturnedTrash } from './trashSettle';
@@ -455,13 +456,14 @@ export const rereadLibrary = async (): Promise<void> => {
 
 /**
  * Juste avant que l'application se ferme (touche retour, croix du programme Windows ; lot 232) : écrit tout de suite
- * ce qui attendait son délai (fiches, réglages, cache, brouillons des analyses gardés sur l'appareil, lot 234),
+ * ce qui attendait son délai (fiches, réglages, cache, brouillons des analyses et itinéraire en cours gardés sur l'appareil),
  * attend les écritures de fiche déjà en vol, puis celles du stockage de l'appareil. Ne lève pas : un échec est déjà
  * dit, et la fermeture continue.
  */
 export const flushBeforeExit = async (): Promise<void> => {
   try {
     sessionDraftStore.flush();
+    routeDraftStore.flush();
   } catch {
     // Un brouillon non écrit ne retient pas la fermeture.
   }
