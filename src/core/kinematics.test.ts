@@ -5,6 +5,7 @@ import {
 } from './kinematics';
 import { sameData } from '../test/sameData';
 import { buildCumulativeTrack, segmentDistanceM } from './sessionStats';
+import { kinematicsOptionsOf } from './sessionSpeed';
 import { SPORT_PROFILES } from './sportProfiles';
 import type { RawTrackPoint } from './types';
 import { haversineDistance, initialBearing } from './geo';
@@ -339,6 +340,19 @@ describe('resumeKinematics', () => {
       resumesLikeWhole(sampled(90, hz, watchFalseStart), { ...options, falseStart });
       resumesLikeWhole(sampled(90, hz, zigzagFalseStart), { ...options, falseStart });
     });
+
+    it(`saut de position suivi d'un recalage, à ${hz} Hz : chaque reprise tombe avant, dans ou après lui`, () => {
+      for (const at of [spikeThenShift, spikeThenStop]) {
+        for (const doppler of [false, true]) {
+          // Plusieurs sauts, dont un juste après une pause et un juste après un autre : la vitesse d'avant de l'un est
+          // celle que l'autre a réparée. Vitesse de l'appareil sur un point sur trois avec `doppler`.
+          const points = [...sampled(70, hz, at(20, 3, 30)), ...sampled(70, hz, at(1, 3, 30)).map((p, k) => ({ ...p, ...(k === 0 ? { segmentStart: true as const } : {}) }))]
+            .map((p, k) => ({ ...p, time: new Date(startTime + (k * 1000) / hz + (k > 70 * hz ? 60_000 : 0)).toISOString(), ...(doppler && k % 3 === 0 ? { speedMs: 3 } : {}) }));
+          for (const k of [40 * hz, 40 * hz + 2]) points[k] = { ...points[k], lat: points[k].lat + 200 / M_PER_DEG_LAT };
+          resumesLikeWhole(points, { ...options, maxSpeedMs: 25, maxAcceleration: 10 });
+        }
+      }
+    });
   }
 
   it('refait tout si les points, les réglages ou la vitesse appareil changent', () => {
@@ -438,6 +452,65 @@ describe('detourSpikes', () => {
     const track = computeKinematics(points);
     const unfiltered = computeKinematics(points, { maxDetourRatio: Infinity });
     expect(track.map((p) => [p.speedMs, p.bearing])).toEqual(unfiltered.map((p) => [p.speedMs, p.bearing]));
+  });
+});
+
+/** Saut de position à `atS`, 200 m en arrière, puis recalage du GPS de `shiftM` mètres en avant, à `speedMs` tout du long. */
+const spikeThenShift = (atS: number, speedMs: number, shiftM: number) => (t: number): Sample =>
+  ({ eastM: speedMs * t + (Math.abs(t - atS) < 1e-9 ? -200 : t > atS ? shiftM : 0) });
+
+/** Le même saut, puis un arrêt de 30 s à la position recalée ; à la reprise, le recalage disparaît. */
+const spikeThenStop = (atS: number, speedMs: number, shiftM: number) => (t: number): Sample => {
+  if (Math.abs(t - atS) < 1e-9) return { eastM: speedMs * atS - 200 };
+  if (t < atS) return { eastM: speedMs * t };
+  return { eastM: speedMs * atS + (t < atS + 30 ? shiftM : speedMs * (t - atS - 30)) };
+};
+
+describe('computeKinematics, saut de position suivi d\'un recalage du GPS', () => {
+  const cycling = kinematicsOptionsOf(SPORT_PROFILES.cycling, { scaleToSession: false, referenceMs: 0 });
+  const measured = (points: RawTrackPoint[], options: KinematicsOptions = cycling) => {
+    const track = computeKinematics(points, options);
+    return {
+      max: Math.max(...track.map((p) => p.speedMs)),
+      distanceM: buildCumulativeTrack(track).cumDist.at(-1)!,
+    };
+  };
+  const SECONDS = 1200;
+
+  for (const hz of [1, 5]) {
+    it(`garde la vitesse d'avant sur le saut, à vélo, à ${hz} Hz`, () => {
+      const { max, distanceM } = measured(sampled(SECONDS, hz, spikeThenShift(600, 3, 30)));
+      expect(max).toBeCloseTo(3, 1);
+      expect(Math.abs(distanceM - 3 * SECONDS)).toBeLessThan(5);
+    });
+
+    it(`même chose à 8 m/s, recalé de 25 m, et sur un arrêt recalé, à ${hz} Hz`, () => {
+      expect(measured(sampled(SECONDS, hz, spikeThenShift(600, 8, 25))).max).toBeCloseTo(8, 1);
+      expect(measured(sampled(SECONDS, hz, spikeThenStop(600, 3, 30))).max).toBeCloseTo(3, 1);
+    });
+
+    it(`un saut seul et un recalage seul restent écartés comme avant, à ${hz} Hz`, () => {
+      expect(measured(sampled(SECONDS, hz, spikeThenShift(600, 3, 0))).max).toBeCloseTo(3, 1);
+      expect(measured(sampled(SECONDS, hz, (t) => ({ eastM: 3 * t + (t >= 600 ? 30 : 0) }))).max).toBeCloseTo(3, 1);
+    });
+
+    it(`un saut au tout début, sans vitesse d'avant à laquelle se comparer, garde l'allure, à ${hz} Hz`, () => {
+      // Départ lancé à 12 m/s : comparer à la vitesse nulle du premier point mettrait le départ à l'arrêt.
+      const track = computeKinematics(sampled(60, hz, spikeThenShift(1 / hz, 12, 0)), cycling);
+      for (const p of track) expect(p.speedMs).toBeCloseTo(12, 1);
+    });
+
+    it(`un saut juste après une reprise de pause garde l'allure, à ${hz} Hz`, () => {
+      const points = sampled(60, hz, spikeThenShift(30 + 1 / hz, 12, 0)).map((p, k) => (k === 30 * hz ? { ...p, segmentStart: true as const } : p));
+      for (const p of computeKinematics(points, cycling)) expect(p.speedMs).toBeCloseTo(12, 1);
+    });
+  }
+
+  it('le point garde sa place et le cap du chemin direct', () => {
+    const points = sampled(60, 1, spikeThenShift(30, 3, 30));
+    const track = computeKinematics(points, cycling);
+    expect([track[30].lat, track[30].lon]).toEqual([points[30].lat, points[30].lon]);
+    expect([track[30].bearing, track[31].bearing].every((b) => Math.abs(b - 90) < 0.1)).toBe(true);
   });
 });
 

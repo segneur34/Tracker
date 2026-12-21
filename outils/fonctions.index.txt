@@ -814,6 +814,7 @@ tileKey | src/core/tiles.ts | Nom de fichier d'une tuile, sans extension, préc�
 tileViewOf | src/core/tiles.ts | Cases touchées par le rectangle de pixels donné, au zoom `z`, pour des tuiles de `tileSize` pixels.
 tilesToEvict | src/core/tiles.ts | Tuiles à effacer, les plus anciennes d'abord, pour repasser sous `capBytes`.
 tilesToRetry | src/core/tiles.ts | Cases à redemander parmi `entries`, les manquantes d'une carte : seulement celles de la vue, au zoo…
+indicesInTimeOrder | src/core/timeOrder.ts | Rangs à garder, croissants, pour que les dates ne reculent jamais ; deux
 bestWindowSpeedMs | src/core/topSegments.ts | Vitesse max d'une trace ou d'un passage, en m/s : la meilleure moyenne sur
 computeAllTopSegments | src/core/topSegments.ts | Applique `computeTopSegments` à une liste de cibles et indexe le résultat par clé.
 computeTopSegments | src/core/topSegments.ts | Recherche les meilleurs segments d'une trace, sur une cible de temps ou de

@@ -24,14 +24,14 @@ Correspondance des lots provisoires de la synthèse avec le reste à faire (insc
 
 Copie relue : `C:\Users\segne\tracker-relecture-1512\` (commit `929d836`, version 1.1.10). Rapports : `angle-A.md` (architecture), `angle-D.md` (doublons), `angle-O.md` (optimisations), `angle-M.md` (mémoire et synchronisation), `angle-B.md` (programme Windows), `angle-E.md` (enregistrement), `angle-C.md` et `angle-C2.md` (calculs), `angle-N.md` (écrans). Les lignes citées sont celles de `929d836`.
 
-## Avancement des lots (tenu à jour à chaque lot, dernier point le 20/12 au soir)
+## Avancement des lots (tenu à jour à chaque lot, dernier point le 21/12)
 
-| Lot | État au 20/12 |
+| Lot | État au 21/12 |
 |---|---|
 | 308 · outils contre les doublons, tests plus courts | fait (commit 20aebe4), à valider sur lecture ; durée des tests à relever au calme (35 à 37 s poste chargé, visé 20 s) |
 | 309 A · pertes de synchronisation, fichier de réglages | fait (commit d132372, version 1.1.11), essai 262 à la prochaine version |
 | 309 B · essais sur le vrai moteur, aides communes | à faire, plan `docs/backlog/309-plan.md` (livraison B et « À reprendre en livraison B ») |
-| 310 · trace lue en entier, vitesse max | prêt à coder, plan `docs/backlog/310-319-plan.md` |
+| 310 · trace lue en entier, vitesse max | fait (commit « Lot 310 »), à valider sur lecture ; `SUMMARY_CALC_VERSION` 29 posé, les 319 et 320 y ajoutent leur motif sans augmenter |
 | 319 · vitesse perdue sur l'eau | prêt après le 310, même plan ; les décisions du 20/12, en bas du plan, priment |
 | 312 · écrans | prêt, réponses données ; pas de plan encore |
 | 320 · vagues du SUP foil | après le 319, même APK que lui ; pas de plan encore |

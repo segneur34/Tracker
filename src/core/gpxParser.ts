@@ -1,4 +1,5 @@
 import { isTrackPosition } from './geo';
+import { indicesInTimeOrder } from './timeOrder';
 import type { RawTrackPoint, TimedTrackPoint } from './types';
 import { INVALID_XML_CHARS } from './xml';
 
@@ -21,8 +22,8 @@ import { INVALID_XML_CHARS } from './xml';
 export interface ParsedGpx {
   /**
    * Points bruts de la trace, dans l'ordre du fichier ; un point sans heure,
-   * à l'heure illisible ou datée avant le point gardé qui le précède est
-   * écarté (une date égale est gardée).
+   * à l'heure illisible ou hors de l'ordre du temps (daté trop tôt ou trop
+   * tard, `indicesInTimeOrder`) est écarté (une date égale est gardée).
    */
   rawPoints: RawTrackPoint[];
   /**
@@ -569,6 +570,33 @@ const readCourse = (doc: GpxDocument, span: number): number | undefined => {
 const positionFilter = (records: readonly PointRecord[], usable: (record: PointRecord) => boolean): ((lat: number, lon: number) => boolean) =>
   records.some((r) => usable(r) && isTrackPosition(parseFloat(r.lat ?? ''), parseFloat(r.lon ?? ''))) ? isTrackPosition : () => true;
 
+/** Point du fichier à l'heure lisible, position et date déjà lues. */
+interface DatedRecord {
+  record: PointRecord;
+  lat: number;
+  lon: number;
+  time: string;
+  timeMs: number;
+}
+
+/**
+ * Points de la trace, chacun fait par `toPoint` : ceux qu'on garde pour qu'elle ne remonte jamais le temps
+ * (`indicesInTimeOrder`), un point d'un autre `<trkseg>` que le point gardé d'avant portant `segmentStart` (il
+ * reprend après une pause de l'enregistrement, un `<trkseg>` par pause, `gpxWriter.ts`). La reprise se pose après
+ * le tri : un point écarté en tête d'un segment ne la fait pas perdre, elle passe au suivant gardé. Rien ne reprend
+ * après un point sans parent.
+ */
+const pointsInTimeOrder = <T extends { segmentStart?: true }>(records: readonly DatedRecord[], toPoint: (dated: DatedRecord) => T): T[] => {
+  let lastSegment: number | null = null;
+  return indicesInTimeOrder(records.map((r) => r.timeMs)).map((i) => {
+    const point = toPoint(records[i]);
+    const segment = records[i].record.parent;
+    if (lastSegment !== null && segment !== lastSegment) point.segmentStart = true;
+    lastSegment = segment;
+    return point;
+  });
+};
+
 export const parseGpx = (gpxContent: string): ParsedGpx => {
   const doc = readGpxDocument(gpxContent);
   // Points qui comptent : à l'heure lisible (les autres sont écartés plus bas de toute façon).
@@ -576,19 +604,8 @@ export const parseGpx = (gpxContent: string): ParsedGpx => {
     const time = textOf(doc, fieldSpan(r, 'time'));
     return !!time && isFinite(new Date(time).getTime());
   });
-  const rawPoints: RawTrackPoint[] = [];
-  const timedPoints: TimedTrackPoint[] = [];
-  let hasDeviceSpeed = false;
-  // Segment du dernier point retenu : un point d'un autre `<trkseg>` reprend
-  // après une pause de l'enregistrement (un `<trkseg>` par pause, `gpxWriter.ts`).
-  // Un point écarté en tête d'un segment ne fait pas perdre la reprise, qui
-  // passe au suivant gardé.
-  let lastSegment: number | null = null;
-  let lastTimedSegment: number | null = null;
-  // Date du dernier point gardé de chaque liste : la trace ne remonte jamais le temps.
-  let lastRawTimeMs = -Infinity;
-  let lastTimedMs = -Infinity;
-
+  const positioned: DatedRecord[] = [];
+  const unpositioned: DatedRecord[] = [];
   for (const trkpt of doc.trkpt) {
     const lat = parseFloat(trkpt.lat ?? '');
     const lon = parseFloat(trkpt.lon ?? '');
@@ -598,54 +615,35 @@ export const parseGpx = (gpxContent: string): ParsedGpx => {
     // sur la différence de temps entre deux points.
     if (!time) continue;
     // Date lue une fois (lot 56), comme `pointTimeMs` la relirait. Une date
-    // illisible (`NaN`), ou qui recule sous le dernier point gardé, écarte le
-    // point ici, la seule place (lot 149, C2-1 et C2-2) : en aval, un recul
-    // allongeait le pas suivant et fabriquait de faux tops, un `NaN` mettait
-    // « NaN min » en temps actif et amputait les tops de toute la suite. Une
-    // date égale est gardée : `spreadEqualTimes` la répartit.
+    // illisible (`NaN`), ou hors de l'ordre du temps (`pointsInTimeOrder`),
+    // écarte le point ici, la seule place (lot 149, C2-1 et C2-2) : en aval,
+    // un recul allongeait le pas suivant et fabriquait de faux tops, un `NaN`
+    // mettait « NaN min » en temps actif et amputait les tops de toute la
+    // suite. Une date égale est gardée : `spreadEqualTimes` la répartit.
     const timeMs = new Date(time).getTime();
     if (!isFinite(timeMs)) continue;
     // Sans position, mais à l'heure : un point d'une session sans trace (muscu),
     // à part, jamais dans la cinématique.
-    if (!isFinite(lat) || !isFinite(lon)) {
-      if (timeMs < lastTimedMs) continue;
-      lastTimedMs = timeMs;
-      const segment = trkpt.parent;
-      const resumes = lastTimedSegment !== null && segment !== lastTimedSegment;
-      lastTimedSegment = segment;
-      const hr = numberOf(doc, fieldSpan(trkpt, 'hr'));
-      timedPoints.push({
-        time,
-        ...(hr !== undefined ? { hr } : {}),
-        ...(resumes ? { segmentStart: true as const } : {}),
-      });
-      continue;
-    }
+    if (!isFinite(lat) || !isFinite(lon)) unpositioned.push({ record: trkpt, lat, lon, time, timeMs });
     // Position hors du globe ou en (0, 0) d'une trace qui en a de vraies : écartée (`positionFilter`).
-    if (!keepsPosition(lat, lon)) continue;
-    if (timeMs < lastRawTimeMs) continue;
-    lastRawTimeMs = timeMs;
-
-    const speedMs = readDeviceSpeed(doc, fieldSpan(trkpt, 'speed'));
-    if (speedMs !== undefined) hasDeviceSpeed = true;
-
-    const segment = trkpt.parent;
-    const resumes = lastSegment !== null && segment !== lastSegment;
-    lastSegment = segment;
-
-    rawPoints.push({
-      lat,
-      lon,
-      time,
-      rawTimeMs: timeMs,
-      ele: numberOf(doc, fieldSpan(trkpt, 'ele')),
-      speedMs,
-      courseDeg: readCourse(doc, fieldSpan(trkpt, 'course')),
-      hr: numberOf(doc, fieldSpan(trkpt, 'hr')),
-      cadence: numberOf(doc, fieldSpan(trkpt, 'cad')),
-      ...(resumes ? { segmentStart: true as const } : {}),
-    });
+    else if (keepsPosition(lat, lon)) positioned.push({ record: trkpt, lat, lon, time, timeMs });
   }
+
+  const timedPoints = pointsInTimeOrder(unpositioned, ({ record, time }): TimedTrackPoint => {
+    const hr = numberOf(doc, fieldSpan(record, 'hr'));
+    return { time, ...(hr !== undefined ? { hr } : {}) };
+  });
+  const rawPoints = pointsInTimeOrder(positioned, ({ record, lat, lon, time, timeMs }): RawTrackPoint => ({
+    lat,
+    lon,
+    time,
+    rawTimeMs: timeMs,
+    ele: numberOf(doc, fieldSpan(record, 'ele')),
+    speedMs: readDeviceSpeed(doc, fieldSpan(record, 'speed')),
+    courseDeg: readCourse(doc, fieldSpan(record, 'course')),
+    hr: numberOf(doc, fieldSpan(record, 'hr')),
+    cadence: numberOf(doc, fieldSpan(record, 'cad')),
+  }));
 
   return {
     rawPoints,
@@ -653,7 +651,8 @@ export const parseGpx = (gpxContent: string): ParsedGpx => {
     // Nom et type : premier enfant direct de ce nom local (une extension de point du même nom ne répond pas).
     trackName: doc.trk ? textOf(doc, doc.trk.name) : undefined,
     trackType: doc.trk ? textOf(doc, doc.trk.type) : undefined,
-    hasDeviceSpeed,
+    // Lue sur les seuls points gardés.
+    hasDeviceSpeed: rawPoints.some((p) => p.speedMs !== undefined),
   };
 };
 

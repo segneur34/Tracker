@@ -181,8 +181,16 @@ export const RECORD_VERSION = 1;
  * au-dessus de celle qui suit et que les positions ne confirment pas, prend
  * celle qui suit ; distance, temps en mouvement et vitesse max des sessions
  * qui en portaient un baissent.
+ * 29 (21 décembre 2026) : une seule hausse pour les corrections de calcul
+ * livrées dans la même version de l'application, chacune son motif ici ; en
+ * ajouter un sans augmenter tant que cette version n'est pas diffusée.
+ * - Trace lue en entier : un point daté trop tard n'efface plus tout ce qui le
+ *   suit (`indicesInTimeOrder`) ; distance, durée, début et fin des sessions
+ *   qui en portaient un changent.
+ * - Un saut de position suivi d'un recalage du GPS n'écrit plus une vitesse
+ *   impossible (`runKinematics`) : vitesse max et distance baissent.
  */
-export const SUMMARY_CALC_VERSION = 28;
+export const SUMMARY_CALC_VERSION = 29;
 
 export type SessionSource = 'enregistrement' | 'import';
 

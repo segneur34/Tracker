@@ -177,6 +177,62 @@ describe('parseGpx : la trace ne remonte jamais le temps (lot 149, C2-1, C1-4)',
   });
 });
 
+describe('parseGpx : un point daté trop tard n’efface pas la suite', () => {
+  const LATE = '2026-10-01T22:00:00Z';
+  /** Date du point `t`, en secondes depuis 10 h. */
+  const at = (t: number) => new Date(Date.parse('2026-10-01T10:00:00Z') + t * 1000).toISOString();
+  const lons = (from: number, to: number) => Array.from({ length: to - from }, (_, k) => 5 + (from + k) / 1000);
+  const run = (from: number, to: number) => lons(from, to).map((lon, k) => pt(45, lon, at(from + k))).join('');
+
+  it('au milieu : tous les autres points sont lus, sans fausse reprise', () => {
+    const r = parseGpx(gpx(`<trk><trkseg>${run(0, 30)}${pt(45, 6, LATE, '<speed>9</speed>')}${run(31, 60)}</trkseg></trk>`));
+    expect(r.rawPoints.map((p) => p.lon)).toEqual([...lons(0, 30), ...lons(31, 60)]);
+    expect(r.rawPoints.some((p) => p.segmentStart)).toBe(false);
+    // La vitesse de l'appareil se cherche sur les seuls points gardés.
+    expect(r.hasDeviceSpeed).toBe(false);
+  });
+
+  it('en tête de segment : la reprise passe au suivant gardé', () => {
+    const r = parseGpx(gpx(`<trk><trkseg>${run(0, 30)}</trkseg><trkseg>${pt(45, 6, LATE)}${run(300, 330)}</trkseg></trk>`));
+    expect(r.rawPoints.map((p) => p.lon)).toEqual([...lons(0, 30), ...lons(300, 330)]);
+    expect(r.rawPoints.flatMap((p, k) => (p.segmentStart ? [k] : []))).toEqual([30]);
+  });
+
+  it('en fin de segment, ou seul dans le sien : une seule reprise, au segment suivant', () => {
+    for (const between of [`${pt(45, 6, LATE)}</trkseg><trkseg>`, `</trkseg><trkseg>${pt(45, 6, LATE)}</trkseg><trkseg>`]) {
+      const r = parseGpx(gpx(`<trk><trkseg>${run(0, 30)}${between}${run(300, 330)}</trkseg></trk>`));
+      expect(r.rawPoints.map((p) => p.lon)).toEqual([...lons(0, 30), ...lons(300, 330)]);
+      expect(r.rawPoints.flatMap((p, k) => (p.segmentStart ? [k] : []))).toEqual([30]);
+    }
+  });
+
+  it('en tête du fichier : le premier point gardé ouvre la trace, sans reprise', () => {
+    const r = parseGpx(gpx(`<trk><trkseg>${pt(45, 6, LATE)}</trkseg><trkseg>${run(0, 30)}</trkseg></trk>`));
+    expect(r.rawPoints.map((p) => p.lon)).toEqual(lons(0, 30));
+    expect(r.rawPoints.some((p) => p.segmentStart)).toBe(false);
+  });
+
+  it('un point écarté pour sa position ne compte pas dans l’ordre du temps', () => {
+    const zeros = Array.from({ length: 5 }, () => pt(0, 0, at(1))).join('');
+    const r = parseGpx(gpx(`<trk><trkseg>${run(0, 4)}${zeros}${run(4, 8)}</trkseg></trk>`));
+    expect(r.rawPoints.map((p) => p.lon)).toEqual(lons(0, 8));
+  });
+
+  it('points sans position (muscu) : même règle, reprise comprise', () => {
+    const timed = (from: number, to: number) => Array.from({ length: to - from }, (_, k) => `<trkpt><time>${at(from + k)}</time></trkpt>`).join('');
+    const late = `<trkpt><time>${LATE}</time></trkpt>`;
+    const r = parseGpx(gpx(`<trk><trkseg>${timed(0, 10)}${late}${timed(11, 20)}</trkseg><trkseg>${late}${timed(60, 70)}</trkseg></trk>`));
+    expect(r.timedPoints.map((p) => p.time)).toEqual([...Array.from({ length: 10 }, (_, k) => at(k)), ...Array.from({ length: 9 }, (_, k) => at(11 + k)), ...Array.from({ length: 10 }, (_, k) => at(60 + k))]);
+    expect(r.timedPoints.flatMap((p, k) => (p.segmentStart ? [k] : []))).toEqual([19]);
+  });
+
+  it('une trace avec et sans position : un intrus d’une liste ne touche pas l’autre', () => {
+    const r = parseGpx(gpx(`<trk><trkseg>${run(0, 10)}<trkpt><time>${LATE}</time></trkpt>${run(10, 20)}</trkseg></trk>`));
+    expect(r.rawPoints).toHaveLength(20);
+    expect(r.timedPoints).toHaveLength(1);
+  });
+});
+
 describe('parseGpx : un seul parcours des descendants par point (lot 56)', () => {
   /** Copie gelée de la recherche d'avant le lot 56 : nom qualifié, sinon premier descendant de ce nom local, champ par champ. */
   const frozenFind = (element: Element, localName: string): Element | null => {

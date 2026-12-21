@@ -140,6 +140,12 @@ export const DEFAULT_MAX_DETOUR_RATIO = 3;
 const DETOUR_FLOOR_M = 1;
 
 /**
+ * Durée sur laquelle se juge l'accélération qui mène à la vitesse directe d'un saut de position, en secondes : une
+ * seconde de référence, comme le premier point dans l'écrêtage, et non la durée du pas, qui dépend de la cadence.
+ */
+const SPIKE_REFERENCE_S = 1;
+
+/**
  * Indices des points dont la position a sauté puis est revenue : le détour par
  * le point dépasse `maxDetourRatio` fois le chemin direct entre ses voisins, et
  * la vitesse d'entrée ou de sortie s'écarte de la vitesse directe de plus que
@@ -618,7 +624,11 @@ const runKinematics = (points: RawTrackPoint[], options: KinematicsOptions, prev
   // la vitesse et le cap du chemin direct entre ses voisins. Le point reste
   // sur la carte ; seule sa vitesse tirée des positions change. Un point qui a
   // sa vitesse Doppler n'est pas touché, son cap non plus. À la reprise, les
-  // sauts d'avant `R - 1` sont ceux du calcul précédent.
+  // sauts d'avant `R - 1` sont ceux du calcul précédent. Quand le GPS se
+  // recale juste après le saut, le chemin direct porte le recalage : une
+  // vitesse directe impossible depuis celle d'avant, ou au-delà du plafond du
+  // support, n'est pas écrite (à 1 Hz, l'écrêtage la prenait pour vraie : deux
+  // points de suite, jugés sur 2 s), les deux pas gardent la vitesse d'avant.
   const spikes = resumed ? resumed.spikes : [];
   while (resumed && spikes.length > 0 && spikes[spikes.length - 1] >= R - 1) spikes.pop();
   const spikeFrom = resumed ? R - 1 : 1;
@@ -643,7 +653,11 @@ const runKinematics = (points: RawTrackPoint[], options: KinematicsOptions, prev
     const directMs =
       haversineDistance(p0.lat, p0.lon, p2.lat, p2.lon) / ((timesMs[i + 1] - timesMs[i - 1]) / 1000);
     const bearing = initialBearing(p0.lat, p0.lon, p2.lat, p2.lon);
-    derivedSpeeds[i] = derivedSpeeds[i + 1] = directMs;
+    // Le premier point de la trace et une reprise n'ont pas de vitesse à eux : rien à quoi comparer, l'écrêtage juge.
+    // Le `min` : une vitesse d'avant elle-même aberrante ne remplace pas une vitesse directe plus basse.
+    const beforeMs = i === 1 || p0.segmentStart ? directMs : derivedSpeeds[i - 1];
+    const impossible = directMs > beforeMs + maxAcceleration * SPIKE_REFERENCE_S || directMs > (options.maxSpeedMs ?? Infinity);
+    derivedSpeeds[i] = derivedSpeeds[i + 1] = impossible ? Math.min(beforeMs, directMs) : directMs;
     bearings[i] = bearings[i + 1] = bearing;
   }
 
