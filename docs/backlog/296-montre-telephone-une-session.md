@@ -11,7 +11,7 @@ Décision du 04/12 : une sortie enregistrée des deux côtés est une session, c
 
 ## Étape 1 : ranger les traces de la montre (sans rien montrer)
 
-- Trace : `montre/<debutMs>-<finMs>.gpx` à la racine de la mémoire de l'ordinateur, hors de `sessions/`. Lien avec les sessions calculé par recouvrement des heures, aucune référence dans la fiche. Ne voyage pas : `syncFileRole` (`src/library/syncBase.ts`) ignore un dossier inconnu, à garder par un test. Jamais un nom que l'ancienne version prendrait pour une session.
+- Trace : `montre/<debutMs>-<finMs>.gpx-montre` (extension changée en codant : « Ajouter les sessions d'un dossier » d'une ancienne version prend tout `.gpx`, sous-dossiers compris) à la racine de la mémoire de l'ordinateur, hors de `sessions/`. Lien avec les sessions calculé par recouvrement des heures, aucune référence dans la fiche. Ne voyage pas : `syncFileRole` (`src/library/syncBase.ts`) ignore un dossier inconnu, à garder par un test. Jamais un nom que l'ancienne version prendrait pour une session.
 - Neufs : `src/library/watchTraces.ts` (pur : noms, traces d'une session, purge) et `src/hooks/sessionLibrary/watchTraces.ts` (déclaré dans `couches.test.ts`, avant `watchPlug`).
 - `bureau/montre.ts`, `preload.ts`, `src/platform/desktopBridge.ts`, `watchCable.ts` : lister, lire et solder l'attente. Solder déplace le FIT vers `montre/rangees/` du profil et le marque `vu`, sans l'effacer.
 - `watchPlug.ts` : une sortie déjà couverte est convertie (`fitToGpx`) et rangée tout de suite ; les FIT en attente passent au premier lancement.
@@ -33,3 +33,11 @@ Décision du 04/12 : une sortie enregistrée des deux côtés est une session, c
 ## Étape 3 : comparaison à l'écran, sur ordinateur
 
 Trace de la montre sur la carte, vitesse et FC superposées, écarts, distances (après le 327). Maquette avant tout code.
+
+## État de l'étape 1 au 22/12 au soir (branche `lot-296-etape-1`, pas dans `main`)
+
+Codée, vérification complète passée (7 048 tests), relue, banc `synchroniser`, `synchroniser-sansfil` et `memoire` sans raté. Reste à corriger avant de la rapatrier :
+
+1. **Régression au banc**, reproduite seule : `exe-tous.mjs montre`, cas H2 et H3 (7 ratés sur 112). Après « Pas maintenant », « Montre seulement » ne repose pas la question ; une seule relecture au journal au lieu de deux. Piste : `rereadWatchNow` (`watchPlug.ts`) voit un passage encore en route et rend `busy`. À confirmer sur `main`, où le script passait au lot 314.
+2. `src/hooks/sessionLibrary/watchTraces.ts` (vers la ligne 133) : la corbeille est marquée lue même si une entrée ou une session du téléphone n'a pas pu se lire ; la trace du 13/12 pourrait être perdue vers le 12/01. Attendu : nouvel essai.
+3. Même ligne : une corbeille sans session n'est jamais marquée lue ; plus tard, un GPX d'une autre origine supprimé à la main serait pris pour une trace de la montre. Attendu : reprise faite une seule fois.
