@@ -11,7 +11,8 @@ import type { SyncSideName } from './syncBase';
  * Chaque côté garde ce qui lui est propre : le nom de son GPX, sa date d'entrée, et son résumé, qui dépend des
  * réglages de l'appareil. Si le résumé voyageait, chaque appareil le referait avec ses seuils, réécrirait sa fiche,
  * et les deux se la renverraient sans fin : une fiche dont seul le résumé a changé n'est donc pas « changée ».
- * Seuls voyagent, du résumé, les champs que l'analyse y pose (manœuvres, vent, puissance).
+ * Seuls voyagent, du résumé, les chiffres que l'analyse y pose (part du vol pompée, puissance), avec leur sceau
+ * (`summarySeals.ts`), même seul changé : le même chiffre, refait à d'autres réglages, vaut pour eux.
  *
  * Avec la fiche de chaque côté à la dernière synchronisation (son ancêtre), c'est une fusion à trois : ce qu'un côté
  * a changé depuis passe à l'autre. Même champ changé des deux côtés : c'est un conflit, dit, et la version écrite en
@@ -133,11 +134,15 @@ const ancestorOf = (text: string | null, current: SessionRecord): SessionRecord 
   return read && read.record.addedAt === current.addedAt ? read.record : null;
 };
 
-/** Vrai si la fiche a changé depuis son ancêtre, hors résumé ; vrai aussi sans ancêtre valable, ou si elle ne se lit pas. */
+/**
+ * Vrai si la fiche a changé depuis son ancêtre, hors résumé ; vrai aussi sans ancêtre valable, ou si elle ne se lit pas.
+ * Les chiffres que l'analyse pose dans le résumé et leur sceau n'y comptent pas : calculés, ils ne retiennent pas une
+ * session supprimée de l'autre côté.
+ */
 export const syncRecordChanged = (ancestorText: string | null, text: string): boolean => {
   const read = readRecord(text);
   const before = read && ancestorOf(ancestorText, read.record);
-  return !read || !before || editsSince(before, read.record, false).size > 0;
+  return !read || !before || [...editsSince(before, read.record, false).keys()].some((path) => !path.startsWith('summary.'));
 };
 
 export interface SyncRecordTexts {

@@ -37,3 +37,13 @@ Trouvé le 22/12 en vérifiant la 1.1.11 sur une copie des vraies sorties. Inscr
 6. `SUMMARY_CALC_VERSION` 30, motif dans le commentaire ; `summaryFrozen.test.ts` relevé : seules la version et, en voile, les trois champs neufs changent.
 
 Mesure : durée ajoutée au résumé d'une voile de 2 h à 1 Hz, et d'une longue trace à 5 Hz, sur le poste.
+
+## Fait (22/12)
+
+- Résumé et analyse passent par les mêmes fonctions (`sailingWindAndManeuvers`, sorties des étapes de `sailing/sailingSession.ts`). Sceaux dans `library/summarySeals.ts` : ils contiennent les valeurs qu'ils garantissent, parce qu'une version ancienne de l'application réécrit les valeurs sans toucher au sceau. Vent et manœuvres démentis par leur sceau : résumé à refaire ; pumping et puissance démentis : ni montrés, ni gardés.
+- Correction après relecture, entre deux appareils : le sceau du pumping et de la puissance ne contient que ce dont ils dépendent (seuil, allure imposée, vélo ; pas le vent saisi, qui faisait tomber un pumping encore bon), et il voyage avec sa valeur, même quand elle est restée la même. Un réglage changé (poids du vélo, seuil, foil, charge) emporte la valeur refaite avec lui : l'autre appareil la refusait, puis perdait la sienne à son recalcul. Reste voulu : si les deux appareils n'ont pas le même seuil d'activité, la valeur reçue y est « — » jusqu'à l'ouverture de l'analyse, jamais fausse.
+- Ajout au plan : un poids du vélo changé refait aussi le résumé (la puissance scellée aux nouveaux réglages serait sinon restée « — » jusqu'au lancement suivant).
+- Mesure sur le poste, vent et manœuvres seuls : 26 ms pour 2 h à 1 Hz (résumé entier 49 ms), 275 ms pour 2 h à 5 Hz (400 ms), 552 ms pour 4 h à 5 Hz (796 ms) ; vraies sorties : 2 à 34 ms.
+- Contrôle sur une copie des 19 vraies sorties de voile : résumé et analyse égaux partout ; 12 fiches portaient un vent absent ou périmé, ou d'anciennes manœuvres.
+- Reste à trancher par l'utilisateur : la phrase « Réussite connue des sessions rouvertes dans l'analyse depuis la version 0.3.5 : n sessions à rouvrir » (Statistiques), devenue fausse ; ce qui manque maintenant est un vent.
+- Gtracker (lecture seule, commit 373023a) : même défaut, `ANALYSIS_SUMMARY_FIELDS` (`src/library/record.ts:214`) et `withSummary` (`src/library/summaryOptions.ts:209`) y gardent aussi vent, manœuvres et pumping d'un ancien calcul (calcul 23).

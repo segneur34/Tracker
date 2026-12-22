@@ -181,7 +181,7 @@ export const useSailingSession = ({
     shown.colors ? segmentsFromColorCodes(base.track, shown.colors) : []
   );
   const {
-    stats, flights, windEstimate, autoWind, currentWindValue, windInputRequired, maneuverStats, maneuverSummary, windStats,
+    stats, flights, windEstimate, autoWind, windInputRequired, maneuverStats, maneuverSummary, windStats,
     vmgStats, vmgSeries, polarGraphData, suggestedSpeedRangeMs, maneuverThresholds,
   } = analysis;
   /** Vue en nœuds de la trace montrée, attendue par les analyses voile (règle 5) : une fois par trace. */
@@ -196,12 +196,10 @@ export const useSailingSession = ({
     stats,
     /** Vols de la session au seuil d'activité (pumping sur foil) ; vide si le calcul ne mesure pas le pumping. */
     flights,
-    /** Vent retenu par l'analyse montrée : celui des chiffres calculés (manœuvres, VMG, polaire) et de la fiche. */
-    currentWindValue,
     /**
      * Vent retenu à montrer, et d'où part un réglage (boussole, flèche, image de partage) : le vent saisi dès qu'il
-     * l'est, sans attendre le recalcul, sinon l'estimation fiable de l'analyse montrée ; la même valeur que
-     * `currentWindValue` une fois l'analyse à jour.
+     * l'est, sans attendre le recalcul, sinon l'estimation fiable de l'analyse montrée ; celui des chiffres calculés
+     * (manœuvres, VMG, polaire) une fois l'analyse à jour.
      */
     shownWind: retainedWind(windDeg, windEstimate),
     autoWind,

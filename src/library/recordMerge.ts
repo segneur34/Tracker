@@ -1,8 +1,7 @@
 import type { FileStat } from '../platform/memoryFolder';
-import {
-  ANALYSIS_SUMMARY_FIELDS, sameJson, type RecordEditTimes, type RecordWithoutSummary, type SessionRecord, type SessionSummary,
-} from './record';
+import { sameJson, type RecordEditTimes, type RecordWithoutSummary, type SessionRecord, type SessionSummary } from './record';
 import type { SessionPlace } from './sessionPlace';
+import { SEALED_ANALYSIS_FIELDS, analysisValuesFit, areAnalysisValuesSealed } from './summarySeals';
 
 /**
  * Fiche changée sur le disque pendant qu'on la tenait en mémoire (lot 148) : deux appareils sur un
@@ -13,7 +12,7 @@ import type { SessionPlace } from './sessionPlace';
 /**
  * Chemins changés ici depuis la dernière écriture, avec leur valeur d'avant le premier changement.
  * Un chemin : un champ de premier niveau (`name`, `marks`, `summary`), ou un champ de `notes`, d'`analysis`
- * (`notes.comment`), ou le nombre et la réussite des manœuvres (`summary.maneuverCount`).
+ * (`notes.comment`), ou un chiffre que l'analyse pose dans le résumé (`summary.avgPowerW`).
  */
 export type RecordEdits = ReadonlyMap<string, unknown>;
 
@@ -21,16 +20,14 @@ export type RecordEdits = ReadonlyMap<string, unknown>;
 const DATED_BLOCKS = ['notes', 'analysis'] as const;
 type DatedBlock = (typeof DATED_BLOCKS)[number];
 
-/** Le résumé, tiré du GPX, ne se fond pas : seuls ces champs, posés à part par l'analyse, le font. */
-const MANEUVER_FIELDS = ANALYSIS_SUMMARY_FIELDS;
-
 type Loose = Record<string, unknown>;
 
 const loose = (value: unknown): Loose => value as Loose;
 
-const summaryWithoutManeuvers = (summary: SessionSummary): Loose => {
+/** Le résumé tiré du GPX, vent et manœuvres compris, d'un bloc : seuls les chiffres posés à part par l'analyse se fondent. */
+const summaryWithoutAnalysisValues = (summary: SessionSummary): Loose => {
   const others: Loose = { ...summary };
-  for (const field of MANEUVER_FIELDS) delete others[field];
+  for (const field of SEALED_ANALYSIS_FIELDS) delete others[field];
   return others;
 };
 
@@ -63,8 +60,8 @@ export const addRecordEdits = (edits: Map<string, unknown>, before: SessionRecor
       if (field !== 'savedAt' && !sameJson(x[field], y[field])) note(`${block}.${field}`, x[field]);
     }
   }
-  if (!sameJson(summaryWithoutManeuvers(before.summary), summaryWithoutManeuvers(after.summary))) note('summary', before.summary);
-  for (const field of MANEUVER_FIELDS) {
+  if (!sameJson(summaryWithoutAnalysisValues(before.summary), summaryWithoutAnalysisValues(after.summary))) note('summary', before.summary);
+  for (const field of SEALED_ANALYSIS_FIELDS) {
     if (!sameJson(before.summary[field], after.summary[field])) note(`summary.${field}`, before.summary[field]);
   }
 };
@@ -77,14 +74,30 @@ const valueAt = (record: Pick<RecordWithoutSummary, DatedBlock>, path: string): 
   return parent ? loose(parent)[path.slice(dot + 1)] : undefined;
 };
 
-/** Résumé fondu : celui de la mémoire s'il a été refait ici, sauf si le disque vient d'un calcul plus récent ; sinon celui du disque. */
-const mergedSummary = (disk: SessionSummary | null, mine: SessionSummary, edits: RecordEdits): SessionSummary => {
+/** Réglages d'une fiche dont dépendent les chiffres posés par l'analyse (part du vol pompée, puissance). */
+const ANALYSIS_VALUE_SETTINGS = [
+  'sport', 'activityId', 'analysis.activeThreshold', 'analysis.referenceSpeedMs', 'analysis.foil', 'analysis.pumping', 'analysis.bikeWeightKg', 'analysis.loadKg',
+] as const;
+
+/**
+ * Résumé fondu : celui de la mémoire s'il a été refait ici, sauf si le disque vient d'un calcul plus récent ; sinon celui
+ * du disque. Les chiffres posés par l'analyse et leur sceau vont ensemble : ceux du disque, sauf si l'analyse vient de
+ * les changer ici. Venus d'une version qui ne les scelle pas, ils ne remplacent pas ceux qui valent pour le résumé fondu.
+ * Entre deux appareils (`otherDevice`), ceux de l'autre, faits à d'autres réglages ou retirés, ne les remplacent pas non
+ * plus, sauf si la fonte apporte aussi un réglage dont ils dépendent (`settingsMoved`) : ceux du disque sont alors périmés.
+ */
+const mergedSummary = (
+  disk: SessionSummary | null, mine: SessionSummary, edits: RecordEdits, otherDevice: { settingsMoved: boolean } | null,
+): SessionSummary => {
   const ours = edits.has('summary') && (!disk || mine.calcVersion >= disk.calcVersion);
-  const out: Loose = { ...(ours || !disk ? mine : disk) };
-  for (const field of MANEUVER_FIELDS) {
-    // Pas plus de manœuvres inventées : celles du disque, sauf si cette analyse vient de les compter.
-    const from = edits.has(`summary.${field}`) ? mine : disk;
-    if (!from) continue;
+  const base = ours || !disk ? mine : disk;
+  if (!disk) return base;
+  const changedHere = SEALED_ANALYSIS_FIELDS.some((field) => edits.has(`summary.${field}`));
+  const [wanted, other] = changedHere ? [mine, disk] : [disk, mine];
+  const trusted = otherDevice ? !changedHere || otherDevice.settingsMoved || analysisValuesFit(mine, base) : areAnalysisValuesSealed(wanted);
+  const from = !trusted && analysisValuesFit(other, base) ? other : wanted;
+  const out: Loose = { ...base };
+  for (const field of SEALED_ANALYSIS_FIELDS) {
     if (from[field] === undefined) delete out[field];
     else out[field] = from[field];
   }
@@ -184,8 +197,10 @@ export const mergeChangedRecord = (
     else out[path] = fromMine[path];
   }
   for (const block of DATED_BLOCKS) out[block] = mergedBlock(block, disk, mine, edits, conflicts, datedByClock);
-  out.summary = mergedSummary(disk.summary, mine.summary, edits);
-  const editedAt = mergedEditTimes(disk, mine.editedAt, out as unknown as RecordWithoutSummary);
+  const fused = out as unknown as RecordWithoutSummary;
+  const settingsMoved = ANALYSIS_VALUE_SETTINGS.some((path) => !sameJson(valueAt(disk, path) ?? null, valueAt(fused, path) ?? null));
+  out.summary = mergedSummary(disk.summary, mine.summary, edits, datedByClock ? null : { settingsMoved });
+  const editedAt = mergedEditTimes(disk, mine.editedAt, fused);
   if (editedAt) out.editedAt = editedAt;
   else delete out.editedAt;
   return { record: out as unknown as SessionRecord, conflicts: conflicts.filter(isSaisie) };

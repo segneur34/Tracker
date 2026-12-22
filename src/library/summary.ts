@@ -1,3 +1,4 @@
+import { normalizeDeg } from '../core/angles';
 import { roundTo } from '../core/basics';
 import { computeElevationStats } from '../core/elevation';
 import { heartRateHistogram, heartRateStats, smoothHeartRate, type HeartRatePoint } from '../core/heartRate';
@@ -28,7 +29,8 @@ import type { BikeType, IntervalSeries } from '../core/domainTypes';
 import { computeCyclingEnergy, cyclingEnergyParams } from '../cycling/energy';
 import { applyTerrainElevation, type TerrainSamples } from '../land/terrainElevation';
 import { msToKnots } from '../core/units';
-import { suggestActiveThresholdKn } from '../sailing/sailingConfig';
+import { resolveSailingThresholds } from '../sailing/sailingConfig';
+import { sailingWindAndManeuvers, type SailingWindManeuvers } from '../sailing/sailingSession';
 import { runSurfSession, surfProfileOf } from '../surfing/surfSession';
 import { FITNESS_TESTS, type SessionTest } from '../recording/fitnessTest';
 import { NIGHT_HR_TEST } from '../recording/nightHrTest';
@@ -40,6 +42,7 @@ import {
 } from './record';
 import { analyzeCadence, sessionCadence, type CadenceDetection } from '../running/cadence';
 import { summaryPoint } from './sessionPlace';
+import { sailingSealOf } from './summarySeals';
 import { VO2_RULES, aerobicBins, flatBests, flatEquivalentCum, repSpansS, vo2ReadingOf } from './vo2Summary';
 
 /**
@@ -49,7 +52,8 @@ import { VO2_RULES, aerobicBins, flatBests, flatEquivalentCum, repSpansS, vo2Rea
  * Le calcul reprend celui du module qui analysera la session, pour que la
  * liste et l'analyse donnent les mêmes chiffres :
  * - en voile, filtres et seuil d'activité accordés à l'allure de la session
- *   (`useSailingSession`, règle 4), sauf surcharge de l'utilisateur ;
+ *   (`useSailingSession`, règle 4), sauf surcharge de l'utilisateur ; vent
+ *   retenu et manœuvres par les fonctions de l'analyse (`sailingWindAndManeuvers`) ;
  * - en course, filtres et seuil du profil, sauf surcharge ;
  * - en surf, les vagues de la page d'analyse (`runSurfSession`) : le temps et
  *   la distance en action sont ceux de la glisse, le résumé compte les vagues,
@@ -64,6 +68,8 @@ export interface SummaryOptions {
   activeThreshold?: number;
   /** Allure de session imposée, en m/s (voile). */
   referenceSpeedOverrideMs?: number;
+  /** Vent saisi pour la session, en degrés (voile). Absent : estimé sur la trace. */
+  windDeg?: number;
   /** Réglage du dénivelé. Absent : celui du profil. */
   elevation?: ElevationProfile;
   /**
@@ -144,6 +150,8 @@ const analyze = (
   mask?: boolean[];
   /** Voile : temps en mouvement, dénominateur du ratio à seuil (`SessionSummary.inMotionS`). */
   inMotionS?: number;
+  /** Voile : vent retenu et manœuvres, ceux de l'analyse. */
+  wind?: SummaryWind;
   surf?: Pick<SessionSummary, 'waveCount' | 'longestWaveM' | 'longestFlightS' | 'flightS' | 'maxSpeedMs' | 'waterTimeS'>;
 } => {
   if (sport === null) return { track: computeKinematics(rawPoints), movingTimeS: null, movingDistanceM: null };
@@ -153,9 +161,11 @@ const analyze = (
   const referenceMs = options.referenceSpeedOverrideMs ?? referenceSpeedMs(rawPoints);
   const track = analysisTrack(rawPoints, sport, referenceMs);
 
-  const threshold =
-    options.activeThreshold ??
-    (isSailing ? suggestActiveThresholdKn(sport, msToKnots(referenceMs)) : defaultActiveThresholdOf(profile, options.foil ?? false));
+  // En voile, le seuil de l'analyse : `options.activeThreshold` porte déjà celui de la session, sinon de son activité ;
+  // le bateau garde son seuil fixe de réussite, qui ne change rien à son masque d'activité.
+  const threshold = isSailing
+    ? resolveSailingThresholds(profile, options.activeThreshold ?? null, null, msToKnots(referenceMs)).activeKn
+    : options.activeThreshold ?? defaultActiveThresholdOf(profile, options.foil ?? false);
   const surfProfile = surfProfileOf(profile);
   if (surfProfile) {
     const foil = options.foil ?? false;
@@ -181,13 +191,35 @@ const analyze = (
   // Voile : temps en mouvement, arrêts complets ôtés, comme dans l'analyse (`buildSailingSessionStats`) ;
   // dénominateur du ratio à seuil, ligne « Temps en mouvement » du bateau (lot 208).
   const inMotionS = isSailing ? computeActiveTimeMs(track, inMotionMask(track, profile)) / 1000 : undefined;
+  const wind = isSailing
+    ? summaryWind(sailingWindAndManeuvers(track, { sport, profile, referenceSpeedMs: referenceMs }, threshold, options.windDeg ?? null))
+    : undefined;
   return {
     track,
     movingTimeS: computeActiveTimeMs(track, mask) / 1000,
     movingDistanceM: computeActiveDistanceM(track, mask),
     mask,
     ...(inMotionS !== undefined ? { inMotionS } : {}),
+    ...(wind ? { wind } : {}),
   };
+};
+
+/** Vent et manœuvres d'une session de voile dans son résumé, sous leur sceau. */
+type SummaryWind = Pick<SessionSummary, 'windDirDeg' | 'maneuverCount' | 'maneuverResults' | 'sailingSeal'>;
+
+/**
+ * Vent retenu, arrondi dans [0 ; 360[, nombre et réussite des manœuvres ; rien des trois sans vent retenu, les manœuvres
+ * ne se classant pas. Celles de sens incertain comptent dans le total, pas dans la réussite.
+ */
+const summaryWind = ({ currentWindValue, maneuverStats }: SailingWindManeuvers): SummaryWind => {
+  if (currentWindValue === null || !maneuverStats) return { sailingSeal: sailingSealOf({}) };
+  const { tackSuccess, tackFail, jibeSuccess, jibeFail, undecided } = maneuverStats;
+  const values = {
+    windDirDeg: normalizeDeg(Math.round(currentWindValue)),
+    maneuverCount: tackSuccess + tackFail + jibeSuccess + jibeFail + undecided,
+    maneuverResults: { tackSuccess, tackFail, jibeSuccess, jibeFail },
+  };
+  return { ...values, sailingSeal: sailingSealOf(values) };
 };
 
 /** Plus haute vitesse lissée d'une trace, 0 si elle est vide : la vitesse max quand aucune fenêtre ne tient. */
@@ -251,6 +283,7 @@ export const summarizeSession = (
     pointCount: track.length,
     samplingS: samplingIntervalS(rawPoints),
     ...analyzed.surf,
+    ...analyzed.wind,
     ...(heartRate ? { heartRate } : {}),
     ...(cadence ? { cadence } : {}),
     ...(test ? { test } : {}),

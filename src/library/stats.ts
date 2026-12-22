@@ -58,9 +58,9 @@ export interface StatSession {
   treatment: Treatment;
   /** Session à positions ; faux sans trace (muscu) : ni distance ni vitesse, sa durée et sa FC comptent. */
   positions: boolean;
-  /** Voile : manœuvres classées à la dernière analyse, `null` si la session n'a jamais été ouverte. */
+  /** Voile : manœuvres classées, `null` sans vent retenu (ni saisi, ni estimé fiable). */
   maneuverCount: number | null;
-  /** Voile : leur réussite, `null` si la session n'a pas été ouverte depuis qu'elle est retenue. */
+  /** Voile : leur réussite, `null` de même. */
   maneuverResults: ManeuverResults | null;
   /** Support sur foil (voile, surf) : celui de la session, sinon de son activité. */
   foil: boolean;

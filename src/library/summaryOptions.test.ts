@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SportType } from '../core/types';
 import { SUMMARY_CALC_VERSION, type SessionAnalysis, type SessionRecord } from './record';
 import { sessionRecord } from '../test/record.fixture';
+import { sailRaw, upDownLegs } from '../test/sailing.fixture';
 import { phasesTrack } from '../test/track.fixture';
 import {
   analyzeGpx, carriedThresholdNote, isSummaryOutdated, outdatedRefreshFiles, sessionActivitySettings, sessionFoil, summaryOptions, summaryOptionsKey, withSummary,
@@ -92,20 +93,80 @@ describe('empreinte du résumé et sens des vagues (lot 233)', () => {
   });
 });
 
-describe('nouveau résumé gardé avec ses manœuvres', () => {
-  it('garde le nombre et la réussite des manœuvres de la dernière analyse', () => {
-    const record = sessionRecord({}, { maneuverCount: 12, maneuverResults: { success: 10 } as never });
-    const fresh = sessionRecord({}, { distanceM: 30_000 }).summary;
-    const next = withSummary(record, fresh);
-    expect(next.summary.distanceM).toBe(30_000);
-    expect(next.summary.maneuverCount).toBe(12);
-    expect(next.summary.maneuverResults).toEqual({ success: 10 });
-    expect(withSummary({ ...record, summary: null }, fresh).summary).toEqual(fresh);
+describe('empreinte du résumé et vent saisi', () => {
+  const activity: ActivitySummarySettings = { thresholdOverride: 8, foil: true };
+  const keyOf = (sport: SportType, windDeg: number | null): string => summaryOptionsKey(sport, summaryOptions(sport, analysis({ windDeg }), activity));
+
+  it("en voile seulement, et seulement s'il est saisi : les autres empreintes sont celles d'avant", () => {
+    expect(keyOf('wingfoil', null)).toBe('[8,null,null,null]');
+    expect(keyOf('wingfoil', 200)).toBe('[8,null,null,null,200]');
+    // Un vent plein nord est un vent saisi.
+    expect(keyOf('bateau', 0)).toBe('[8,null,null,null,0]');
+    expect(keyOf('running', 200)).toBe(keyOf('running', null));
+    expect(keyOf('surf', 200)).toBe(keyOf('surf', null));
   });
-  it('garde aussi le pumping, le vent et la puissance posés par l’analyse (lot 145)', () => {
-    const record = sessionRecord({}, { pumpingShare: 0.3, windDirDeg: 200, avgPowerW: 150 });
-    const next = withSummary(record, sessionRecord({}, { distanceM: 30_000 }).summary);
-    expect(next.summary).toMatchObject({ distanceM: 30_000, pumpingShare: 0.3, windDirDeg: 200, avgPowerW: 150 });
+
+  it('saisi, changé ou effacé sur un autre appareil : le résumé est à refaire', () => {
+    const record = sessionRecord({ analysis: analysis({ windDeg: 200 }) }, { optionsKey: keyOf('wingfoil', 200) });
+    const of = () => activity;
+    expect(isSummaryOutdated(record, of)).toBe(false);
+    expect(isSummaryOutdated({ ...record, analysis: analysis({ windDeg: 210 }) }, of)).toBe(true);
+    expect(isSummaryOutdated({ ...record, analysis: analysis({ windDeg: null }) }, of)).toBe(true);
+  });
+});
+
+describe('résumé refait : rien de périmé n’y reste', () => {
+  const activity: ActivitySummarySettings = { thresholdOverride: 8, foil: true };
+  /** Vent et manœuvres d'un ancien calcul, que la dernière analyse avait recopiés. */
+  const STALE = { windDirDeg: 123, maneuverCount: 99, maneuverResults: { tackSuccess: 40, tackFail: 9, jibeSuccess: 41, jibeFail: 9 } };
+  const old = (patch: Partial<SessionRecord> = {}, summary: Partial<SessionRecord['summary']> = {}): SessionRecord =>
+    sessionRecord(patch, { calcVersion: 29, optionsKey: '[8,null,null,null]', ...summary });
+
+  it.each([1, 5])('voile : le vent et les manœuvres neufs, jamais les anciens (%s Hz)', (hz) => {
+    const raw = sailRaw({ windDeg: 20, legs: upDownLegs(4, 60), hz });
+    const analyzed = analyzeGpx(JSON.stringify(raw), 'wingfoil', null, () => activity)!;
+    const { summary } = withSummary(old({}, STALE), analyzed.summary);
+    expect(Math.abs(summary.windDirDeg! - 20)).toBeLessThanOrEqual(5);
+    expect(summary.maneuverCount).toBeGreaterThan(0);
+    expect(summary.maneuverCount).toBeLessThan(10);
+    expect(summary.maneuverResults).not.toEqual(STALE.maneuverResults);
+  });
+
+  it('voile sans vent retenu, ou session passée à pied : ni vent ni manœuvres, pas les anciens', () => {
+    for (const sport of ['wingfoil', 'running'] as const) {
+      const analyzed = analyzeGpx(JSON.stringify(phasesTrack([[600, 6]])), sport, null, () => activity)!;
+      const { summary } = withSummary(old({ sport }, STALE), analyzed.summary);
+      expect(summary.windDirDeg).toBeUndefined();
+      expect(summary.maneuverCount).toBeUndefined();
+      expect(summary.maneuverResults).toBeUndefined();
+    }
+  });
+
+  it('fiche d’avant : la part du vol pompée tombe, le vol se compte autrement depuis', () => {
+    const fresh = sessionRecord({}, { distanceM: 30_000, optionsKey: '[8,null,null,null]' }).summary;
+    expect(withSummary(old({}, { pumpingShare: 0.3 }), fresh).summary).toEqual(fresh);
+    expect(withSummary({ ...old(), summary: null }, fresh).summary).toEqual(fresh);
+  });
+
+  it('fiche d’avant, à vélo : la puissance reste à réglages égaux, tombe s’ils ont changé', () => {
+    const key = (kg: number): string => `[null,null,null,null,["route",${kg}]]`;
+    const before = old({ sport: 'cycling' }, { avgPowerW: 150, optionsKey: key(9) });
+    const fresh = (kg: number) => sessionRecord({}, { distanceM: 30_000, optionsKey: key(kg) }).summary;
+    expect(withSummary(before, fresh(9)).summary).toMatchObject({ distanceM: 30_000, avgPowerW: 150 });
+    expect(withSummary(before, fresh(14)).summary.avgPowerW).toBeUndefined();
+    // Sans empreinte, rien ne dit à quels réglages elle a été faite.
+    expect(withSummary(old({ sport: 'cycling' }, { avgPowerW: 150, optionsKey: undefined }), fresh(9)).summary.avgPowerW).toBeUndefined();
+  });
+
+  it('vent ou manœuvres remis par une version ancienne dans un résumé à jour : à refaire', () => {
+    const analyzed = analyzeGpx(JSON.stringify(sailRaw({ windDeg: 20, legs: upDownLegs(4, 60) })), 'wingfoil', null, () => activity)!;
+    const record = withSummary(sessionRecord(), analyzed.summary);
+    const outdated = (patch: Partial<SessionRecord['summary']>): boolean => isSummaryOutdated({ ...record, summary: { ...record.summary, ...patch } }, () => activity);
+    expect(outdated({})).toBe(false);
+    expect(outdated({ windDirDeg: 123 })).toBe(true);
+    expect(outdated({ maneuverCount: 99 })).toBe(true);
+    expect(outdated({ maneuverResults: STALE.maneuverResults })).toBe(true);
+    expect(outdated({ windDirDeg: undefined })).toBe(true);
   });
 });
 

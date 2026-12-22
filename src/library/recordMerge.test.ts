@@ -30,10 +30,11 @@ describe('chemins changés ici', () => {
     expect(edits.get('name')).toBe('A');
   });
 
-  it('résumé refait ; manœuvres à part ; rien pour la même fiche', () => {
+  it('résumé refait, vent et manœuvres compris ; chiffres de l’analyse à part ; rien pour la même fiche', () => {
     const a = sessionRecord();
     expect([...editsOf(a, { ...a, summary: { ...a.summary, distanceM: 1 } }).keys()]).toEqual(['summary']);
-    expect([...editsOf(a, { ...a, summary: { ...a.summary, maneuverCount: 3 } }).keys()]).toEqual(['summary.maneuverCount']);
+    expect([...editsOf(a, { ...a, summary: { ...a.summary, maneuverCount: 3, windDirDeg: 40 } }).keys()]).toEqual(['summary']);
+    expect([...editsOf(a, { ...a, summary: { ...a.summary, avgPowerW: 180 } }).keys()]).toEqual(['summary.avgPowerW']);
     expect(editsOf(a, { ...a }).size).toBe(0);
   });
 });
@@ -188,12 +189,16 @@ describe('fiche changée sur le disque', () => {
   });
 
   describe('résumé', () => {
-    it('refait ici : le nôtre, avec les manœuvres du disque', () => {
-      const mine = { ...read, summary: { ...read.summary, distanceM: 2000 } };
-      const disk = { ...read, summary: { ...read.summary, maneuverCount: 9 } };
-      const { summary } = mergeChangedRecord(disk, mine, editsOf(read, mine)).record;
-      expect(summary.distanceM).toBe(2000);
-      expect(summary.maneuverCount).toBe(9);
+    it('refait ici : le nôtre, vent et manœuvres compris, même si le disque en a reçu d’un ancien calcul', () => {
+      const mine = { ...read, summary: { ...read.summary, distanceM: 2000, windDirDeg: 131 } };
+      const disk = { ...read, summary: { ...read.summary, calcVersion: 29, maneuverCount: 9, windDirDeg: 123 } };
+      expect(mergeChangedRecord(disk, mine, editsOf(read, mine)).record.summary).toEqual(mine.summary);
+    });
+
+    it('chiffre posé ici par l’analyse : le nôtre, sur le résumé du disque', () => {
+      const mine = { ...read, summary: { ...read.summary, avgPowerW: 180 } };
+      const disk = { ...read, summary: { ...read.summary, distanceM: 3000 } };
+      expect(mergeChangedRecord(disk, mine, editsOf(read, mine)).record.summary).toEqual({ ...disk.summary, avgPowerW: 180 });
     });
 
     it('refait ici, mais le disque vient d\'un calcul plus récent : le disque', () => {
@@ -206,14 +211,6 @@ describe('fiche changée sur le disque', () => {
       const mine = { ...read, name: 'Ici' };
       const disk = { ...read, summary: { ...read.summary, distanceM: 3000 } };
       expect(mergeChangedRecord(disk, mine, editsOf(read, mine)).record.summary.distanceM).toBe(3000);
-    });
-
-    it('manœuvres comptées ici : les nôtres, sur le résumé du disque', () => {
-      const mine = { ...read, summary: { ...read.summary, maneuverCount: 8 } };
-      const disk = { ...read, summary: { ...read.summary, distanceM: 3000 } };
-      const { summary } = mergeChangedRecord(disk, mine, editsOf(read, mine)).record;
-      expect(summary.maneuverCount).toBe(8);
-      expect(summary.distanceM).toBe(3000);
     });
 
     it('résumé du disque illisible : celui de la mémoire', () => {

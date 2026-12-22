@@ -5,6 +5,7 @@ import {
   applyRecordPatch, imuFileName, mergeLightRecord, parseRecordWithRaw, recordFileName, type LibrarySession,
   type RecordPatch, type RecordUnreadable, type SessionRecord,
 } from '../../library/record';
+import { ANALYSIS_SUMMARY_FIELDS } from '../../library/summarySeals';
 import { READ_ONLY_MEMORY_MESSAGE, type MemoryFolder } from '../../platform/memoryFolder';
 import { afterBoth, errorMessage } from '../../core/basics';
 import { reportError, setState } from './store';
@@ -15,6 +16,7 @@ import {
 import {
   cancelRecordWrite, noteRecordEdits, recordEdits, recordTimers, resummarize, scheduleRecordWrite, writeRecordNow,
 } from './recordWrites';
+import { withSealedAnalysis } from './summarySettings';
 import { scheduleCacheUpdate } from './cache';
 import type { AddOptions } from './addSession';
 import { spreadLearnedPlace } from './placeQueue';
@@ -86,15 +88,17 @@ export const readSessionMotion = async (file: string): Promise<Uint8Array | null
 
 /**
  * Modifie la fiche d'une session (`applyRecordPatch`) : support, activité,
- * nom, notes, réglages d'analyse, nombre de manœuvres. La liste suit tout de
+ * nom, notes, réglages d'analyse, pumping et puissance. La liste suit tout de
  * suite ; le fichier est écrit un instant plus tard, et le résumé recalculé
  * si le changement le demande. Chaque champ saisi changé est daté de maintenant (`withEditTimes`) : la
- * synchronisation y lit quelle saisie est la plus récente.
+ * synchronisation y lit quelle saisie est la plus récente. Les chiffres posés par l'analyse sont scellés pour les
+ * réglages de la fiche (`withSealedAnalysis`).
  */
 export const updateSessionRecord = (file: string, patch: RecordPatch): void => {
   const session = findSession(file);
   if (!session || session.readOnly) return;
-  const { record: patched, resummarize: stale } = applyRecordPatch(session.record, patch);
+  const { record: applied, resummarize: stale } = applyRecordPatch(session.record, patch);
+  const patched = ANALYSIS_SUMMARY_FIELDS.some((field) => patch[field] !== undefined) ? withSealedAnalysis(applied) : applied;
   if (patched === session.record) return;
   const record = withEditTimes(session.record, patched, Date.now());
   noteRecordEdits(file, session.record, record);

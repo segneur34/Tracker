@@ -48,3 +48,7 @@ Essai au téléphone, un seul, avec la 1.1.12 : une sortie de 20 min, fermer Tra
 > 5. Mets à jour le tableau de docs/backlog/307-relecture-decembre.md. Quand le 316 est fait, propose-moi de clore le 307 et de retirer la copie figée C:\Users\segne\tracker-relecture-1512 (elle contient des essais non suivis par git) et les copies de travail lot-311, lot-320, lot-321 et maquettes-279, après avoir dit ce qu'elles contiennent d'unique.
 >
 > Version 1.1.12 déjà posée, ne la change pas. Pas d'APK, pas d'envoi sur GitHub sans mon accord. Décide seul des détails techniques ; demande-moi seulement pour un choix visible à l'écran ou une donnée qui pourrait être perdue. Compte rendu en français simple.
+
+## Reprise (22/12, après-midi)
+
+Point 2 de la consigne fait (points 395 à 406), point 3 fait (lot 323 commité ; reste sa passe doc, point 407, et la réponse à Q90). Point 1 : essai 262 pas encore fait à 13 h 25 d'après le journal du programme, à redemander. Le 316 n'est pas commencé, ni son plan : reprendre au point 4 de la consigne, puis au 5.

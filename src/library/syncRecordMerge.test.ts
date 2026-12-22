@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { RECORD_VERSION, serializeRecord, type SessionRecord, type StoredSessionNotes } from './record';
+import type { SportType } from '../core/types';
+import {
+  RECORD_VERSION, SUMMARY_CALC_VERSION, applyRecordPatch, serializeRecord, withoutCarriedSettings, type SessionAnalysis, type SessionRecord,
+  type StoredSessionNotes,
+} from './record';
+import { recordOptionsKey, withSummary, type ActivitySummarySettings } from './summaryOptions';
+import { shownAnalysisValues, withAnalysisSeal, type AnalysisSummaryValues } from './summarySeals';
 import {
   FUTURE_SKEW_MS, inspectSyncRecord, mergeSyncRecords, renamedSyncRecord, syncRecordChanged, type SyncRecordMerge,
 } from './syncRecordMerge';
@@ -207,6 +213,15 @@ describe('fusion à trois : ce qu’un côté a changé passe à l’autre', () 
     expect(syncRecordChanged(text(before.computer), text(now.computer))).toBe(false);
   });
 
+  it('un chiffre de l’analyse scellé, posé ou retiré par un recalcul n’est pas un changement : une suppression de l’autre côté tient', () => {
+    const { summary } = before.computer;
+    const legacy = onComputer({ summary: { ...summary, avgPowerW: 180, pumpingShare: 0.2 } });
+    const sealed = onComputer({ summary: { ...summary, avgPowerW: 180, analysisSeal: '30||[null,180]' } });
+    expect(syncRecordChanged(text(legacy), text(sealed))).toBe(false);
+    expect(syncRecordChanged(text(before.computer), text(legacy))).toBe(false);
+    expect(syncRecordChanged(text(legacy), text({ ...sealed, name: 'Mistral' }))).toBe(true);
+  });
+
   it('nom changé sur le téléphone : l’ordinateur le reçoit, et garde son GPX, sa date d’entrée et son résumé', () => {
     const now = { ...before, phone: onPhone({ name: 'Mistral', futur: { a: 1 } }) };
     const merged = merge(now, before);
@@ -317,10 +332,19 @@ describe('fusion à trois : ce qu’un côté a changé passe à l’autre', () 
     expect(computer.summary.distanceM).toBe(start.computer.summary.distanceM);
   });
 
-  it('les manœuvres comptées par une analyse voyagent, pas le reste du résumé', () => {
-    const now = { ...before, phone: onPhone({ summary: { ...before.phone.summary, maneuverCount: 12, distanceM: 1 } }) };
+  it('un chiffre posé par l’analyse voyage, pas le reste du résumé', () => {
+    const now = { ...before, phone: onPhone({ summary: { ...before.phone.summary, avgPowerW: 180, distanceM: 1 } }) };
     const computer = after(now, merge(now, before)).computer;
-    expect(computer.summary).toEqual({ ...before.computer.summary, maneuverCount: 12 });
+    expect(computer.summary).toEqual({ ...before.computer.summary, avgPowerW: 180 });
+  });
+
+  it('vent et manœuvres d’un appareil resté à l’ancien calcul : ils ne passent pas dans le résumé de l’autre', () => {
+    const old = { ...before.phone.summary, calcVersion: 29 };
+    const start = { ...before, phone: onPhone({ summary: old }) };
+    const now = { ...before, phone: onPhone({ name: 'Mistral', summary: { ...old, windDirDeg: 123, maneuverCount: 22 } }) };
+    const computer = after(now, merge(now, start)).computer;
+    expect(computer.name).toBe('Mistral');
+    expect(computer.summary).toEqual(before.computer.summary);
   });
 
   it('une fois les deux fiches écrites et gardées, la fusion suivante n’a plus rien à faire', () => {
@@ -484,6 +508,83 @@ describe('matériel des notes : remplacé en entier, jamais mis bout à bout', (
     expect(both.computer.notes?.gear).toEqual(fixed);
     expect(both.phone.notes?.gear).toEqual(fixed);
     expect(merge(both, both)).toMatchObject({ computer: null, phone: null });
+  });
+});
+
+describe('chiffre de l’analyse et réglage dont il sort, d’un appareil à l’autre', () => {
+  const activity: ActivitySummarySettings = { thresholdOverride: 8, foil: true, cycling: { bikeType: 'route', bikeKg: 9, riderKg: 75 } };
+  const noSettings: SessionAnalysis = {
+    windDeg: null, activeThreshold: null, referenceSpeedMs: null, speedRange: null, effortThresholdMs: null, foil: null,
+    pumping: null, waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, savedAt: 100,
+  };
+  const keyOf = (record: SessionRecord): string | undefined => recordOptionsKey(record, () => activity);
+
+  /** Le résumé refait en fond aux réglages de la fiche, comme à l'ouverture de la bibliothèque. */
+  const redone = (record: Loose): Loose => {
+    const { pumpingShare: _share, avgPowerW: _power, analysisSeal: _seal, ...fresh } = record.summary;
+    return withSummary(record, { ...fresh, optionsKey: keyOf(record) }) as Loose;
+  };
+  /** « Enregistrer » dans l'analyse : réglages et chiffres écrits et scellés ensemble, avant que le résumé ne soit refait. */
+  const saved = (record: Loose, settings: Partial<SessionAnalysis>, values: AnalysisSummaryValues = {}): Loose => {
+    const next = applyRecordPatch(record, { analysis: { ...noSettings, ...settings, savedAt: 200 }, ...values }).record;
+    return { ...next, summary: withAnalysisSeal(next.summary, { calcVersion: SUMMARY_CALC_VERSION, optionsKey: keyOf(next) }) } as Loose;
+  };
+  /** Les deux appareils à jour, aux mêmes réglages d'activité, le même chiffre scellé sur chacun. */
+  const agreed = (sport: SportType, values: AnalysisSummaryValues): Sides => {
+    const ready = (record: Loose): Loose => redone(saved(withoutCarriedSettings({ ...record, sport }), {}, values));
+    return { computer: ready(onComputer()), phone: ready(onPhone()) };
+  };
+
+  const CASES: { what: string; sport: SportType; values: AnalysisSummaryValues; settings: Partial<SessionAnalysis>; next: AnalysisSummaryValues }[] = [
+    { what: 'poids du vélo changé, puissance refaite', sport: 'cycling', values: { avgPowerW: 150 }, settings: { bikeWeightKg: 14 }, next: { avgPowerW: 180 } },
+    { what: 'seuil changé, part pompée refaite', sport: 'wingfoil', values: { pumpingShare: 0.3 }, settings: { activeThreshold: 7 }, next: { pumpingShare: 0.4 } },
+    { what: 'seuil changé, part pompée refaite et restée la même', sport: 'wingfoil', values: { pumpingShare: 0.3 }, settings: { activeThreshold: 7 }, next: { pumpingShare: 0.3 } },
+    { what: 'vent saisi, part pompée inchangée', sport: 'wingfoil', values: { pumpingShare: 0.3 }, settings: { windDeg: 40 }, next: {} },
+  ];
+  const sides = ['computer', 'phone'] as const;
+  for (const { what, sport, values, settings, next } of CASES) {
+    for (const side of sides) {
+      it(`${what} sur ${side === 'computer' ? 'l’ordinateur' : 'le téléphone'} : le chiffre vaut des deux côtés, résumés refaits`, () => {
+        const start = agreed(sport, values);
+        for (const edited of [saved(start[side], settings, next), redone(saved(start[side], settings, next))]) {
+          const now: Sides = { ...start, [side]: edited };
+          const both = after(now, merge(now, start));
+          const last: Sides = { computer: redone(both.computer), phone: redone(both.phone) };
+          for (const s of sides) {
+            expect(last[s].analysis).toMatchObject(settings);
+            expect(shownAnalysisValues(last[s].summary), s).toEqual({ pumpingShare: undefined, avgPowerW: undefined, ...values, ...next });
+          }
+          expect(merge(last, both)).toMatchObject({ computer: null, phone: null });
+        }
+      });
+    }
+  }
+
+  it('foil décoché sur l’ordinateur : la part pompée s’en va aussi du téléphone', () => {
+    const start = agreed('wingfoil', { pumpingShare: 0.3 });
+    const { pumpingShare: _share, ...without } = saved(start.computer, { foil: false }).summary;
+    const now: Sides = { ...start, computer: { ...saved(start.computer, { foil: false }), summary: withAnalysisSeal(without, without) } };
+    expect(after(now, merge(now, start)).phone.summary.pumpingShare).toBeUndefined();
+  });
+
+  it('poids changé, seuils d’activité différents sur les deux appareils : rien de faux chez l’autre, et aucun renvoi sans fin', () => {
+    const ready = (record: Loose): Loose => redone(saved({ ...record, sport: 'cycling' }, {}, { avgPowerW: 150 }));
+    const start: Sides = { computer: ready(onComputer()), phone: ready(onPhone()) };
+    const now: Sides = { ...start, computer: redone(saved(start.computer, { bikeWeightKg: 14 }, { avgPowerW: 180 })) };
+    const both = after(now, merge(now, start));
+    const last: Sides = { computer: redone(both.computer), phone: redone(both.phone) };
+    expect(shownAnalysisValues(last.computer.summary).avgPowerW).toBe(180);
+    expect(shownAnalysisValues(last.phone.summary).avgPowerW).toBeUndefined();
+    const again = after(last, merge(last, both));
+    expect(shownAnalysisValues(again.computer.summary).avgPowerW).toBe(180);
+    expect(merge(again, again)).toMatchObject({ computer: null, phone: null });
+  });
+
+  it('chiffre refait à un autre seuil d’activité, propre à l’appareil : l’autre garde le sien', () => {
+    const start = agreed('wingfoil', { pumpingShare: 0.3 });
+    const values = { ...start.computer.summary, pumpingShare: 0.6 };
+    const now: Sides = { ...start, computer: { ...start.computer, summary: withAnalysisSeal(values, { calcVersion: SUMMARY_CALC_VERSION, optionsKey: '[5,null,null,null]' }) } };
+    expect(after(now, merge(now, start)).phone.summary.pumpingShare).toBe(0.3);
   });
 });
 

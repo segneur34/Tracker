@@ -5,10 +5,11 @@ import type { SportType } from '../core/types';
 import { isValidBikeWeight } from '../cycling/energy';
 import { guessSport } from './naming';
 import {
-  ANALYSIS_SUMMARY_FIELDS, carriedSettings, isSummaryStale, type LibrarySession, type RecordWithoutSummary, type SessionAnalysis, type SessionRecord, type SessionSummary,
+  SUMMARY_CALC_VERSION, carriedSettings, isSummaryStale, type LibrarySession, type RecordWithoutSummary, type SessionAnalysis, type SessionRecord, type SessionSummary,
   type SummaryActivitySettings,
 } from './record';
 import { summarizeHeartRateSession, summarizeSession, type SummaryOptions } from './summary';
+import { isSailingSealBroken, withKeptAnalysisValues } from './summarySeals';
 
 /**
  * Préparation du résumé d'une fiche (lot 72) : les réglages qui le changent,
@@ -81,8 +82,8 @@ export type SessionElevation = Pick<SessionRecord, 'terrainElevation' | 'elevati
 /**
  * Réglages qui changent le résumé : ceux de l'activité de la session, et ceux
  * de la session (`analysis`, dans sa fiche). Le seuil de la session prime sur
- * celui de l'activité ; l'allure imposée n'existe que pour une session, et
- * qu'en voile. L'altitude du terrain de la fiche remplace celle du GPS en
+ * celui de l'activité ; l'allure imposée et le vent saisi n'existent que pour
+ * une session, et qu'en voile. L'altitude du terrain de la fiche remplace celle du GPS en
  * course et à vélo, sauf si l'utilisateur a gardé le GPS. En surf, le foil et
  * le seuil de vague en foil de la session (sinon de son activité). À vélo,
  * le vélo de l'activité et le poids du pratiquant (le poids du vélo de la
@@ -99,6 +100,7 @@ export const summaryOptions = (
     // Le seuil de la session, sinon celui réglé ou pré-réglé pour son activité (0 : aucun seuil réglé, arrêts complets ôtés d'office).
     activeThreshold: analysis?.activeThreshold ?? activity.thresholdOverride,
     referenceSpeedOverrideMs: SAILING_SPORTS.includes(sport) ? analysis?.referenceSpeedMs ?? undefined : undefined,
+    windDeg: SAILING_SPORTS.includes(sport) ? analysis?.windDeg ?? undefined : undefined,
     terrainElevation:
       isLandTreatment(sportTreatment(sport)) && elevation?.elevationSource !== 'gps' ? elevation?.terrainElevation : undefined,
     // Surf : le foil et le seuil de vague en foil de la session, sinon ceux de son activité ; son sens des vagues saisi.
@@ -126,7 +128,7 @@ export const summaryOptions = (
  * vague ; à vélo, depuis le lot 146, le type et le poids du vélo (cinquième place, absente ailleurs :
  * les empreintes des autres calculs ne changent pas) ; en surf, depuis le lot 233, le sens des vagues
  * saisi, en cinquième place seulement s'il l'est : l'empreinte d'une session sans sens saisi reste
- * celle d'avant ce réglage. L'altitude du terrain et le test guidé n'y sont pas :
+ * celle d'avant ce réglage ; en voile, de même, le vent saisi, qui classe les manœuvres. L'altitude du terrain et le test guidé n'y sont pas :
  * ils sont dans la fiche, et leur changement refait déjà le résumé (`applyRecordPatch`).
  */
 export const summaryOptionsKey = (sport: SportType, options: SummaryOptions): string =>
@@ -137,12 +139,25 @@ export const summaryOptionsKey = (sport: SportType, options: SummaryOptions): st
     options.waveThreshold ?? null,
     ...(options.cyclingPower ? [[options.cyclingPower.bikeType, options.cyclingPower.bikeKg]] : []),
     ...(options.waveDirectionDeg === undefined ? [] : [options.waveDirectionDeg]),
+    ...(options.windDeg === undefined ? [] : [options.windDeg]),
   ]);
+
+/**
+ * Empreinte qu'aurait le résumé d'une fiche refait maintenant, hors geste en attente dans Réglages ; `undefined` sans
+ * calcul connu ou sans positions. `activityOf` : les réglages de l'appareil, qui ne valent que pour ce que la fiche ne porte pas.
+ */
+export const recordOptionsKey = (record: SessionRecord, activityOf: (sport: SportType) => ActivitySummarySettings): string | undefined => {
+  const { sport } = record;
+  return sport === null || !isSportType(sport) || !hasPositions(sport)
+    ? undefined
+    : summaryOptionsKey(sport, summaryOptions(sport, record.analysis, sessionActivitySettings(record, activityOf(sport))));
+};
 
 /**
  * Vrai si le résumé est à refaire : calculé par une version antérieure du calcul, ou d'avant
  * l'empreinte, ou avec d'autres réglages que ceux de sa fiche (allure imposée de la session changée,
  * fiche changée sur un autre appareil : le test est le même sur les deux, donc pas de renvoi), ou si
+ * une version ancienne y a remis son vent ou ses manœuvres (`isSailingSealBroken`), ou si
  * un geste dans Réglages attend d'être appliqué à son activité (`pendingOf`). Des réglages différents
  * sur cet appareil, seuls, ne rendent rien à refaire (Q57) : `activityOf` ne vaut que pour ce que la fiche
  * ne porte pas. Ne lit que la fiche allégée et les réglages, jamais le GPX. Sans calcul connu ou sans
@@ -156,8 +171,8 @@ export const isSummaryOutdated = (
   if (isSummaryStale(record)) return true;
   const { sport } = record;
   if (sport === null || !isSportType(sport) || !hasPositions(sport)) return false;
-  const expected = summaryOptionsKey(sport, summaryOptions(sport, record.analysis, sessionActivitySettings(record, activityOf(sport))));
-  if (record.summary.optionsKey !== expected) return true;
+  if (record.summary.optionsKey !== recordOptionsKey(record, activityOf)) return true;
+  if (record.summary.calcVersion === SUMMARY_CALC_VERSION && isSailingSealBroken(record.summary)) return true;
   // Vélo : puissance des meilleurs 20 min cherchée sans poids du pratiquant, qui est connu maintenant (lot 146).
   if (sportTreatment(sport) === 'velo' && (activityOf(sport).cycling?.riderKg ?? null) !== null && record.summary.bests?.powerRiderKg === undefined) return true;
   const pending = pendingOf?.(sport);
@@ -242,12 +257,6 @@ export const analyzeGpx = (
   };
 };
 
-/** Nouveau résumé, en gardant les chiffres posés par la dernière analyse (manœuvres, pumping, vent, puissance). */
-export const withSummary = (record: RecordWithoutSummary, summary: SessionSummary): SessionRecord => {
-  const kept: Partial<SessionSummary> = {};
-  for (const field of ANALYSIS_SUMMARY_FIELDS) {
-    const value = record.summary?.[field];
-    if (value !== undefined) (kept as Record<string, unknown>)[field] = value;
-  }
-  return { ...record, summary: { ...summary, ...kept } };
-};
+/** Fiche au résumé refait, avec les chiffres posés par la dernière analyse (pumping, puissance) s'ils valent encore pour lui. */
+export const withSummary = (record: RecordWithoutSummary, summary: SessionSummary): SessionRecord =>
+  ({ ...record, summary: withKeptAnalysisValues(summary, record.summary) });

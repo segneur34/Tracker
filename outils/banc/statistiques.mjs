@@ -18,8 +18,8 @@
 //     tracée ; le choix retenu après rechargement, la vitesse max à sa place là où il n'existe pas ; les fiches
 //     en version 5 du résumé (distance en action) ;
 //  5. une famille cachée (Surf) : absente des pastilles et des totaux, sa page ouverte par l'adresse le dit ;
-//  5b. une session de voile de `make-gpx.mjs`, ouverte dans son analyse : la réussite de ses manœuvres rangée
-//     dans sa fiche, et « % de manœuvres réussies » tracé en deux séries, avec sa légende (empannage en rond,
+//  5b. une session de voile de `make-gpx.mjs` : la réussite de ses manœuvres rangée dans sa fiche dès l'import, la
+//     même que dans son analyse, qui n'y écrit rien, et « % de manœuvres réussies » tracé en deux séries, avec sa légende (empannage en rond,
 //     virement en triangle, 23/10) ;
 //  5c. l'onglet « niveau » (lot 146), après « records », à pied et à vélo seulement (ni voile, ni surf, ni
 //     Entraînement, ni Marche) : sans profil, la phrase d'invite ; sans poids, « Poids à renseigner » à vélo ;
@@ -350,7 +350,7 @@ await evaluate(`(() => {
   localStorage.setItem('tracker.sportSettings', JSON.stringify(s));
 })()`);
 
-// 5b. Réussite des manœuvres : une session de voile ouverte dans son analyse.
+// 5b. Réussite des manœuvres : une session de voile importée, puis ouverte dans son analyse.
 const voilePath = join(tmpdir(), 'statistiques-voile.gpx');
 execFileSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'make-gpx.mjs'), voilePath]);
 const voileRaw = readFileSync(voilePath, 'utf8');
@@ -363,14 +363,20 @@ await importGpx(voileGpx, 'voile.gpx');
 await waitFor(async () => (await sessionRecords())?.some((r) => Math.abs(r.summary.startMs - (firstTime + shift)) < 2000), { timeout: 8000, label: 'fiche voile' });
 await settle({ max: 1500, label: 'import voile' });
 const voileRec = (await sessionRecords()).find((r) => Math.abs(r.summary.startMs - (firstTime + shift)) < 2000);
-check('voile rangée, sans réussite avant l\'analyse', Boolean(voileRec) && voileRec.summary.maneuverResults === undefined);
+const results = voileRec?.summary.maneuverResults;
+check('réussite rangée dès l\'import, sans ouvrir l\'analyse', results && results.tackSuccess + results.tackFail > 0 && results.jibeSuccess + results.jibeFail > 0, JSON.stringify(results));
 await go('/statistiques?famille=voile');
 await openTab('graphique');
-check('pas de réussite tant que la session n\'est pas ouverte', !(await chips('Donnée'))?.includes('réussies'), await chips('Donnée'));
+check('réussite proposée sans ouvrir la session', Boolean((await chips('Donnée'))?.includes('réussies')), await chips('Donnée'));
+// L'analyse ouverte montre les mêmes virements et n'écrit ni vent ni manœuvres dans la fiche.
 await go(`/voile/analyse?session=${encodeURIComponent(voileRec?.gpx ?? '')}`, 8000);
-await waitFor(async () => (await sessionRecords()).find((r) => r.gpx === voileRec?.gpx)?.summary.maneuverResults, { timeout: 4000, label: 'réussite rangée' });
-const results = (await sessionRecords()).find((r) => r.gpx === voileRec?.gpx)?.summary.maneuverResults;
-check('réussite rangée dans la fiche par l\'analyse', results && results.tackSuccess + results.tackFail > 0 && results.jibeSuccess + results.jibeFail > 0, JSON.stringify(results));
+const tacksShown = `Virements réussis ${results?.tackSuccess} / ${(results?.tackSuccess ?? 0) + (results?.tackFail ?? 0)}`;
+const analysisText = await evaluate(`document.querySelector('.shell-main').innerText.replace(/\\s+/g, ' ')`);
+// Sans casse : les libellés des tuiles s'affichent en capitales.
+check('analyse ouverte : les virements du résumé', analysisText.toLowerCase().includes(tacksShown.toLowerCase()), tacksShown);
+const reread = (await sessionRecords()).find((r) => r.gpx === voileRec?.gpx)?.summary;
+check('analyse ouverte : vent et manœuvres de la fiche inchangés', JSON.stringify([reread?.windDirDeg, reread?.maneuverCount, reread?.maneuverResults])
+  === JSON.stringify([voileRec?.summary.windDirDeg, voileRec?.summary.maneuverCount, results]), JSON.stringify(reread?.maneuverResults));
 await go('/statistiques?famille=voile');
 await click('.stats-chips[aria-label="Donnée"] .ui-tab', '% de manœuvres réussies');
 await wait(600);

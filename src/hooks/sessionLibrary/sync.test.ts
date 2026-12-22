@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { sessionPath } from '../../library/folderLayout';
 import { restingHrFileText, type StoredRestingResult } from '../../library/restingHrStore';
 import { buildSettingsFile, serializeSettingsFile } from '../../library/settingsFile';
-import { imuFileName, recordFileName, type SessionRecord, type StoredSessionNotes } from '../../library/record';
+import {
+  SUMMARY_CALC_VERSION, imuFileName, recordFileName, type SessionAnalysis, type SessionRecord, type StoredSessionNotes,
+} from '../../library/record';
+import { recordOptionsKey, withSummary, type ActivitySummarySettings } from '../../library/summaryOptions';
+import { withAnalysisSeal } from '../../library/summarySeals';
 import { readMarkerId, readMarkerPass, readMarkerSync, syncBasePath } from '../../library/syncBase';
 import { describeSync, describeSyncQuestion } from '../../library/syncReport';
 import {
@@ -259,6 +263,36 @@ describe('exécutant de la synchronisation', () => {
     for (const folder of [pair.computer, pair.phone]) expect(readSyncRecord(folder, fileOf(1))?.name).toBe('Ordinateur');
     expect(trashOf(pair)).toEqual([]);
     expect(describeSync(outcome).notes.some((n) => n.text.includes("La version de l'ordinateur a été gardée sur les deux."))).toBe(true);
+  });
+
+  it('poids du vélo changé sur l’ordinateur : le téléphone reçoit la puissance refaite, elle survit à son recalcul, et la passe suivante n’écrit rien', async () => {
+    const activity: ActivitySummarySettings = { thresholdOverride: undefined, foil: null, cycling: { bikeType: 'route', bikeKg: 9, riderKg: 75 } };
+    const keyOf = (r: SessionRecord): string | undefined => recordOptionsKey(r, () => activity);
+    const withPower = (r: SessionRecord, avgPowerW: number): SessionRecord =>
+      ({ ...r, summary: withAnalysisSeal({ ...r.summary, avgPowerW }, { calcVersion: SUMMARY_CALC_VERSION, optionsKey: keyOf(r) }) });
+    const redone = (r: SessionRecord): SessionRecord => {
+      const { avgPowerW: _power, analysisSeal: _seal, ...fresh } = r.summary;
+      return withSummary(r, { ...fresh, optionsKey: keyOf(r) });
+    };
+    const analysis: SessionAnalysis = {
+      windDeg: null, activeThreshold: null, referenceSpeedMs: null, speedRange: null, effortThresholdMs: null, foil: null,
+      pumping: null, waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, savedAt: 100,
+    };
+    const pair = pairOf();
+    putBoth(pair, 0);
+    for (const folder of [pair.computer, pair.phone]) editSyncRecord(folder, fileOf(0), (r) => redone(withPower({ ...r, sport: 'cycling', analysis }, 150)));
+    await run(pair);
+    editSyncRecord(pair.computer, fileOf(0), (r) => withPower({ ...r, analysis: { ...analysis, bikeWeightKg: 14, savedAt: 200 } }, 180));
+    expect((await run(pair)).complete).toBe(true);
+    for (const folder of [pair.computer, pair.phone]) {
+      editSyncRecord(folder, fileOf(0), redone);
+      expect(readSyncRecord(folder, fileOf(0))).toMatchObject({ analysis: { bikeWeightKg: 14 }, summary: { avgPowerW: 180 } });
+    }
+    const texts = [pair.computer, pair.phone].map((folder) => folder.text(sessionPath(recordFileName(fileOf(0)))));
+    const last = await run(pair);
+    expect(last.complete).toBe(true);
+    expect(last.phoneChanged).toBe(false);
+    expect([pair.computer, pair.phone].map((folder) => folder.text(sessionPath(recordFileName(fileOf(0)))))).toEqual(texts);
   });
 
   it('même champ changé des deux côtés, le téléphone en dernier : sa version passe aux deux, et c’est dit (lot 242-3)', async () => {

@@ -124,7 +124,6 @@ function SailingModule() {
     trackData,
     track,
     stats,
-    currentWindValue,
     shownWind,
     autoWind,
     loadGpxContent,
@@ -184,27 +183,9 @@ function SailingModule() {
     loadTrack.current = loadGpxContent;
   }, [loadGpxContent]);
 
-  // Nombre et réussite des manœuvres recopiés dans la fiche, pour la liste des sessions et les
-  // statistiques. Seulement quand un vent est connu (sinon l'analyse des manœuvres est suspendue),
-  // et pour la trace de ce fichier.
-  const tackSuccess = maneuverStats?.tackSuccess ?? null;
-  const tackFail = maneuverStats?.tackFail ?? null;
-  const jibeSuccess = maneuverStats?.jibeSuccess ?? null;
-  const jibeFail = maneuverStats?.jibeFail ?? null;
-  // Les manœuvres de sens incertain comptent dans le total, pas dans la réussite des virements et empannages.
-  const undecided = maneuverStats?.undecided ?? null;
-  // Pas pendant un brouillon : la liste doit refléter l'état enregistré ; ni avant que l'analyse
-  // montrée n'ait rejoint le seuil (Q40), le vent et la trace demandés (`analysisPending`, lot 235).
+  /** La trace montrée est celle de la session de la mémoire : ses chiffres peuvent aller dans sa fiche. */
   const loadedFromMemory = sessionFile !== null && fileName === sessionFile && trackData.length > 0;
   const { dirty } = draft;
-  useEffect(() => {
-    if (!loadedFromMemory || !sessionFile || dirty || analysisPending || currentWindValue === null) return;
-    if (tackSuccess === null || tackFail === null || jibeSuccess === null || jibeFail === null || undecided === null) return;
-    updateSessionRecord(sessionFile, {
-      maneuverCount: tackSuccess + tackFail + jibeSuccess + jibeFail + undecided,
-      maneuverResults: { tackSuccess, tackFail, jibeSuccess, jibeFail },
-    });
-  }, [loadedFromMemory, sessionFile, dirty, analysisPending, currentWindValue, tackSuccess, tackFail, jibeSuccess, jibeFail, undecided]);
 
   /** Support sur foil de la session : le sien s'il est réglé, sinon celui de l'activité. */
   const foil = edits.foil ?? activityFoil;
@@ -266,15 +247,13 @@ function SailingModule() {
   } = useFlightPumping(pumpSensors.recording, pumpDetection, track, cumulative, flights, jumps.allJumps);
   /** Part du vol pompée (capteurs du `.imu`), sur foil avec le pumping mesuré : image de partage et résumé de la fiche (lot 145). */
   const sharedPumpingShare = foil && pumpSummary ? pumpSummary.pumpShare : null;
-  // Part du vol pompée et vent retenu recopiés dans le résumé, pour le partage d'une session dont l'analyse n'est pas
-  // ouverte ; mêmes conditions que les manœuvres (fiche de ce fichier, pas de brouillon, analyse à jour).
+  // Part du vol pompée recopiée dans le résumé, pour le partage d'une session dont l'analyse n'est pas ouverte : le résumé
+  // ne lit pas les capteurs, alors qu'il calcule lui-même le vent et les manœuvres. Pas pendant un brouillon : la fiche
+  // doit refléter l'état enregistré ; ni avant que l'analyse montrée n'ait rejoint le seuil (Q40) et la trace demandés.
   useEffect(() => {
     if (!loadedFromMemory || !sessionFile || dirty || analysisPending) return;
-    updateSessionRecord(sessionFile, {
-      pumpingShare: sharedPumpingShare === null ? null : Math.round(sharedPumpingShare * 1000) / 1000,
-      windDirDeg: currentWindValue === null ? null : Math.round(normalizeDeg(currentWindValue)),
-    });
-  }, [loadedFromMemory, sessionFile, dirty, analysisPending, sharedPumpingShare, currentWindValue]);
+    updateSessionRecord(sessionFile, { pumpingShare: sharedPumpingShare === null ? null : Math.round(sharedPumpingShare * 1000) / 1000 });
+  }, [loadedFromMemory, sessionFile, dirty, analysisPending, sharedPumpingShare]);
   /** Vol ou série montrés sur la carte (onglets « vols » et « pumping »), ou l'un des deux podiums (`PumpingHighlightKey`). */
   const flightShown = highlight.shownIn('vols');
   const pumpingShown = highlight.shownIn('pumping');

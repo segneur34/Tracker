@@ -5,7 +5,7 @@ import { isValidBikeWeight } from '../cycling/energy';
 import { JUMP_DOUBTS, type JumpDoubt, type SessionJump } from '../core/jumps';
 import { readSessionMarks, type SessionMark } from '../core/sessionMarks';
 import { isValidSpeedRange, type SpeedRangeMs } from '../core/speedGradient';
-import { getSportProfile, sportFamily, sportTreatment } from '../core/sportProfiles';
+import { getSportProfile, sportFamily, sportTreatment, type Treatment } from '../core/sportProfiles';
 import type { SportType } from '../core/types';
 import type { TerrainSamples } from '../land/terrainElevation';
 import { readSurfaceRuns, type SurfaceRuns } from '../planning/surface';
@@ -16,6 +16,7 @@ import { isSportType } from '../core/sportProfiles';
 import { isValidCarriedLoad } from '../running/energy';
 import { EMPTY_NOTES, type GearChoice, type SailingSessionNotes } from './notes';
 import { readSessionPlace, readSummaryPoint, type SessionPlace, type SummaryPoint } from './sessionPlace';
+import { ANALYSIS_SUMMARY_FIELDS } from './summarySeals';
 import { finiteOr, isFiniteNumber, isObject, parseJson, stringifyJson } from '../core/basics';
 
 /**
@@ -200,8 +201,15 @@ export const RECORD_VERSION = 1;
  * - En surf sur foil, une vague prise compte même sans décoller, dès que le
  *   GPS a mesuré le seuil de vague (`foilWaveRuns`), et « Sup foil » a le sien
  *   (`ActivityPreset.waveThreshold`) : nombre de vagues et temps en glisse montent.
+ * 30 (22 décembre 2026) : en voile, le vent retenu, le nombre et la réussite des
+ * manœuvres sont calculés avec le résumé, par les fonctions de l'analyse
+ * (`sailingWindAndManeuvers`), au lieu d'être recopiés de la dernière analyse
+ * ouverte : ils suivent le calcul et les réglages, et une session jamais ouverte
+ * les a. La part du vol pompée et la puissance moyenne, toujours posées par
+ * l'analyse, portent un sceau et tombent une fois périmées (`summarySeals.ts`).
+ * Les autres chiffres ne bougent pas.
  */
-export const SUMMARY_CALC_VERSION = 29;
+export const SUMMARY_CALC_VERSION = 30;
 
 export type SessionSource = 'enregistrement' | 'import';
 
@@ -235,10 +243,14 @@ export interface SessionSummary {
   pointCount: number;
   /** Intervalle médian entre deux points : la cadence d'enregistrement. */
   samplingS: number;
-  /** Virements et empannages classés à la dernière analyse, s'il y en a eu une. */
+  /** Voile : direction du vent retenue (saisie, sinon estimée fiable), en degrés ; absente sans vent retenu (calculée depuis la version 30). */
+  windDirDeg?: number;
+  /** Voile : manœuvres classées sur ce vent, celles de sens incertain comprises ; absent sans vent retenu (version 30). */
   maneuverCount?: number;
-  /** Réussite des virements et empannages à cette même analyse (Vmin au seuil de la session). */
+  /** Voile : réussite de leurs virements et empannages (Vmin au seuil de la session). */
   maneuverResults?: ManeuverResults;
+  /** Voile : sceau de ces trois champs (`sailingSealOf`), qui trahit une version ancienne les ayant réécrits. */
+  sailingSeal?: string;
   /** Surf : vagues, plus longue vague, et plus long vol sur foil (`null` sans foil ou sans vague). */
   waveCount?: number;
   longestWaveM?: number | null;
@@ -259,12 +271,15 @@ export interface SessionSummary {
   best1kmS?: number;
   /** À vélo : vitesse des meilleures 5 min, en m/s (tops, `t5min`) ; absente si la session est plus courte (version 17). */
   best5minMs?: number;
-  /** Voile sur foil, posé par l'analyse (capteurs du `.imu`) : part du vol pompée, de 0 à 1 (lot 145). */
+  /** Voile sur foil, posé par l'analyse (capteurs du `.imu`) : part du vol pompée, de 0 à 1 (lot 145). Se lit par `shownAnalysisValues`. */
   pumpingShare?: number;
-  /** Voile, posé par l'analyse : direction du vent retenue (saisie, sinon estimée fiable), en degrés (lot 145). */
-  windDirDeg?: number;
-  /** Vélo, posé par l'analyse : puissance mécanique moyenne en mouvement, en watts, d'après le poids du pratiquant (lot 145). */
+  /**
+   * Vélo, posé par l'analyse : puissance mécanique moyenne en mouvement, en watts, d'après le poids du pratiquant (lot 145).
+   * Se lit par `shownAnalysisValues`.
+   */
   avgPowerW?: number;
+  /** Sceau de ces deux chiffres (`summarySeals.ts`) : le calcul et les réglages dont ils sortent ; périmés, ils ne se montrent plus. */
+  analysisSeal?: string;
   /** Meilleurs efforts à pied et à vélo (lot 146, version 18), pour l'onglet « niveau » des statistiques. */
   bests?: SummaryBests;
   /** À pied : cases de la VO2max d'après la FC et la vitesse (lot 263, version 27) ; absentes sans ceinture ni allure stable. */
@@ -398,22 +413,12 @@ const readManeuverResults = (raw: unknown): ManeuverResults | null => {
 };
 
 /**
- * Chiffres du résumé posés par l'analyse ouverte, pas par le calcul du GPX : ils
- * survivent à un résumé refait (`withSummary`) et se fondent à part (`recordMerge`).
- */
-export const ANALYSIS_SUMMARY_FIELDS = ['maneuverCount', 'maneuverResults', 'pumpingShare', 'windDirDeg', 'avgPowerW'] as const;
-
-/**
  * Chiffres du partage contrôlés à la relecture, posés par l'analyse ou par le calcul (version 17) : hors de sa
  * plage, le champ est écarté. Meilleur kilomètre de 1 min à 1 h ; meilleures 5 min de 0,5 à 40 m/s.
  */
 const SHARE_NUMBER_RANGES = {
   pumpingShare: [0, 1], windDirDeg: [0, 360], avgPowerW: [0, 3000], best1kmS: [60, 3600], best5minMs: [0.5, 40],
 } as const;
-
-export const sameManeuverResults = (a: ManeuverResults | undefined, b: ManeuverResults | undefined): boolean =>
-  a === b || (a !== undefined && b !== undefined && a.tackSuccess === b.tackSuccess && a.tackFail === b.tackFail
-    && a.jibeSuccess === b.jibeSuccess && a.jibeFail === b.jibeFail);
 
 /** FC d'une session dans son résumé : zones et charge s'en recalculent avec le profil du moment. */
 export interface SummaryHeartRate {
@@ -766,7 +771,7 @@ const readSummary = (raw: unknown): SessionSummary | null => {
     if (point) summary[field] = point;
     else delete summary[field];
   }
-  if (typeof raw.optionsKey !== 'string') delete summary.optionsKey;
+  for (const field of ['optionsKey', 'sailingSeal', 'analysisSeal'] as const) if (typeof raw[field] !== 'string') delete summary[field];
   const activitySettings = readActivitySettings(raw.activitySettings);
   if (activitySettings) summary.activitySettings = activitySettings;
   else delete summary.activitySettings;
@@ -1391,12 +1396,8 @@ export interface RecordPatch {
   name?: string | null;
   notes?: StoredSessionNotes | null;
   analysis?: SessionAnalysis | null;
-  maneuverCount?: number;
-  maneuverResults?: ManeuverResults;
-  /** Part du vol pompée (voile sur foil), posée par l'analyse ; `null` la retire. */
+  /** Part du vol pompée (voile sur foil), posée par l'analyse ; `null` la retire. Scellée par l'appelant (`withAnalysisSeal`). */
   pumpingShare?: number | null;
-  /** Vent retenu par l'analyse (voile), en degrés ; `null` le retire. */
-  windDirDeg?: number | null;
   /** Puissance moyenne en mouvement (vélo), posée par l'analyse ; `null` la retire. */
   avgPowerW?: number | null;
   /** Voies trouvées pour la trace ; `null` les retire. */
@@ -1415,12 +1416,16 @@ export interface RecordPatch {
   place?: SessionPlace | null;
 }
 
+/** Vrai si le calcul de la session est connu et de ce traitement. */
+const isTreatedAs = (sport: SessionRecord['sport'], treatment: Treatment): boolean =>
+  sport !== null && isSportType(sport) && sportTreatment(sport) === treatment;
+
 /**
  * Fiche après un changement : support, activité, nom, notes, réglages
- * d'analyse, nombre et réussite des manœuvres, voies suivies, altitude du terrain et sa
+ * d'analyse, pumping et puissance, voies suivies, altitude du terrain et sa
  * source, sauts, repères. Rend la fiche d'origine, à l'identique, si rien ne change.
  * `resummarize` : le résumé est à recalculer (support, activité, seuil, allure
- * imposée, altitude ou source de l'altitude changés).
+ * imposée, vent saisi en voile, poids du vélo, altitude ou source de l'altitude changés).
  *
  * Un changement de support efface le seuil propre à la session, exprimé dans
  * l'unité de l'ancien support ; un changement de traitement (voile ↔ course ↔
@@ -1475,18 +1480,15 @@ export const applyRecordPatch = (record: SessionRecord, patch: RecordPatch): { r
   const foilBefore = next.analysis?.foil ?? null;
   const waveBefore = next.analysis?.waveThreshold ?? null;
   const waveDirectionBefore = next.analysis?.waveDirectionDeg ?? null;
+  // En voile, le vent saisi classe les manœuvres ; à vélo, le poids du vélo change la puissance.
+  const windBefore = next.analysis?.windDeg ?? null;
+  const bikeBefore = next.analysis?.bikeWeightKg ?? null;
   if (patch.analysis !== undefined) {
     // Seuil ou foil propres changés sur une ancienne fiche : ce qu'elle portait est figé d'abord (`carriedSettings`).
     if ((patch.analysis?.activeThreshold ?? null) !== thresholdBefore || (patch.analysis?.foil ?? null) !== foilBefore) next = withCarriedSettingsFixed(next);
     next = { ...next, analysis: patch.analysis };
   }
-  if (patch.maneuverCount !== undefined && patch.maneuverCount !== next.summary.maneuverCount) {
-    next = { ...next, summary: { ...next.summary, maneuverCount: patch.maneuverCount } };
-  }
-  if (patch.maneuverResults !== undefined && !sameManeuverResults(patch.maneuverResults, next.summary.maneuverResults)) {
-    next = { ...next, summary: { ...next.summary, maneuverResults: patch.maneuverResults } };
-  }
-  for (const field of ['pumpingShare', 'windDirDeg', 'avgPowerW'] as const) {
+  for (const field of ANALYSIS_SUMMARY_FIELDS) {
     const value = patch[field];
     if (value === undefined || value === (next.summary[field] ?? null)) continue;
     const { [field]: _previous, ...others } = next.summary;
@@ -1527,6 +1529,8 @@ export const applyRecordPatch = (record: SessionRecord, patch: RecordPatch): { r
     (next.analysis?.referenceSpeedMs ?? null) !== referenceBefore ||
     (next.analysis?.foil ?? null) !== foilBefore ||
     (next.analysis?.waveThreshold ?? null) !== waveBefore ||
-    (next.analysis?.waveDirectionDeg ?? null) !== waveDirectionBefore;
+    (next.analysis?.waveDirectionDeg ?? null) !== waveDirectionBefore ||
+    (isTreatedAs(next.sport, 'voile') && (next.analysis?.windDeg ?? null) !== windBefore) ||
+    (isTreatedAs(next.sport, 'velo') && (next.analysis?.bikeWeightKg ?? null) !== bikeBefore);
   return { record: next, resummarize: sportChanged || activityChanged || analysisChanged || elevationChanged };
 };

@@ -8,6 +8,7 @@ import { RATINGS, WIND_LEVELS, type Rating, type WindLevel } from './notes';
 import type { SessionSummary } from './record';
 import { computedSessionName, placeLabel } from './sessionName';
 import type { SessionPlace } from './sessionPlace';
+import { shownAnalysisValues } from './summarySeals';
 
 /**
  * Lignes ajoutées à l'image de partage le 05/11 (lot 145), à la fin de la liste,
@@ -143,15 +144,16 @@ export const summaryShareStats = (
 ): ShareStat[] => {
   const results = summary.maneuverResults;
   const success = results ? results.tackSuccess + results.jibeSuccess : 0;
+  const { pumpingShare, avgPowerW } = shownAnalysisValues(summary);
   const extras = shareExtraStats(treatment, {
     maneuvers: results ? { success, total: success + results.tackFail + results.jibeFail } : null,
-    pumpingShare: summary.pumpingShare,
-    // Le vent saisi dans la fiche, sinon celui que l'analyse a retenu.
+    pumpingShare,
+    // Le vent saisi dans la fiche, sinon celui que le résumé a retenu.
     windDeg: notes.windDeg ?? summary.windDirDeg,
     windLevel: notes.windLevel,
     best1kmS: summary.best1kmS,
     best5minMs: summary.best5minMs,
-    avgPowerW: summary.avgPowerW,
+    avgPowerW,
     rating: notes.rating,
   }, { foil, units });
   return [...summaryBaseStats(summary, treatment, units, withActiveThreshold, foil), ...extras];

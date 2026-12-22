@@ -156,3 +156,63 @@ describe('resummarize : la fiche relue quand le résumé revient', () => {
     expect(diskRecord()?.analysis?.activeThreshold).toBe(3);
   });
 });
+
+describe('« Enregistrer la session » : vent, manœuvres et part du vol pompée dans le résumé refait', () => {
+  /** Mémoire ouverte, la part du vol pompée déjà posée par l'analyse au seuil d'avant ; les calculs suivants sont retenus. */
+  const opened = async () => {
+    const app = await openFresh();
+    app.library.updateSessionRecord('a.gpx', { pumpingShare: 0.3 });
+    hold = true;
+    const summary = () => app.library.readLibraryState().sessions[0].record.summary;
+    expect(summary().pumpingShare).toBe(0.3);
+    /** Rend le vrai résumé du calcul retenu, et attend qu'il soit posé. */
+    const answer = async (): Promise<void> => {
+      await waitFor('un calcul demandé', () => held.length === 1);
+      const { record } = app.library.readLibraryState().sessions[0];
+      const analyzed = app.options.analyzeGpx(text, record.sport, held[0].options.analysis, app.settings.sessionSummarySettings(record), record);
+      held[0].resolve(analyzed);
+      await waitFor('résumé posé', () => summary().optionsKey === analyzed?.summary.optionsKey);
+    };
+    return { ...app, summary, answer };
+  };
+
+  it('seuil enregistré, l’analyse écrit sa valeur neuve avant que le résumé refait n’arrive : elle survit', async () => {
+    const { library, summary, answer } = await opened();
+    library.updateSessionRecord('a.gpx', { analysis: analysis({ activeThreshold: 7 }) });
+    library.updateSessionRecord('a.gpx', { pumpingShare: 0.5 });
+    await answer();
+    expect(summary().pumpingShare).toBe(0.5);
+    await waitFor('fiche écrite', () => diskRecord()?.summary?.optionsKey === summary().optionsKey);
+    expect(diskRecord()?.summary).toEqual(summary());
+  });
+
+  it('de même si la valeur neuve est égale à l’ancienne, ou si elle vient après le résumé', async () => {
+    const { library, summary, answer } = await opened();
+    library.updateSessionRecord('a.gpx', { analysis: analysis({ activeThreshold: 7 }) });
+    library.updateSessionRecord('a.gpx', { pumpingShare: 0.3 });
+    await answer();
+    expect(summary().pumpingShare).toBe(0.3);
+    held.length = 0;
+    library.updateSessionRecord('a.gpx', { analysis: analysis({ activeThreshold: 5 }) });
+    await answer();
+    library.updateSessionRecord('a.gpx', { pumpingShare: 0.6 });
+    expect(summary().pumpingShare).toBe(0.6);
+  });
+
+  it('seuil enregistré, l’analyse fermée avant d’écrire : la valeur de l’ancien seuil ne reste pas', async () => {
+    const { library, summary, answer } = await opened();
+    library.updateSessionRecord('a.gpx', { analysis: analysis({ activeThreshold: 7 }) });
+    await answer();
+    expect(summary().pumpingShare).toBeUndefined();
+  });
+
+  it('vent enregistré : le résumé se refait, avec ce vent et ses manœuvres, sans l’analyse', async () => {
+    const { library, summary, answer } = await opened();
+    const before = summary();
+    library.updateSessionRecord('a.gpx', { analysis: analysis({ windDeg: 200 }) });
+    await answer();
+    expect(summary().windDirDeg).toBe(200);
+    expect(summary().maneuverResults).toBeDefined();
+    expect(summary().maneuverResults).not.toEqual(before.maneuverResults);
+  });
+});

@@ -5,7 +5,7 @@ import {
   newRecord as buildNewRecord, recordFor as buildRecordFor, type NewRecordContext, type NewRecordOptions,
 } from '../../library/newRecord';
 import {
-  sameJson, type RecordWithoutSummary, type SessionRecord, type SessionSource, type SessionSummary,
+  SUMMARY_CALC_VERSION, sameJson, type RecordWithoutSummary, type SessionRecord, type SessionSource, type SessionSummary,
   type SummaryActivitySettings,
 } from '../../library/record';
 import {
@@ -13,8 +13,9 @@ import {
 } from '../../library/summaryGestures';
 import { summarizeGpxOptions } from '../../library/summarizeGpx';
 import {
-  isSummaryOutdated, sessionActivitySettings, type ActivitySummarySettings, type AnalyzedGpx,
+  isSummaryOutdated, recordOptionsKey, sessionActivitySettings, type ActivitySummarySettings, type AnalyzedGpx,
 } from '../../library/summaryOptions';
+import { withAnalysisSeal } from '../../library/summarySeals';
 import { runInWorker } from '../../library/trackWorkerClient';
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import { jsonStore, storageStartupFailure } from '../../platform/storage';
@@ -155,6 +156,18 @@ export const summaryOutdatedTest = (): ((record: SessionRecord) => boolean) => {
     (sport) => reader(record.activityId, sport).device,
     (sport) => reader(record.activityId, sport).pending
   );
+};
+
+/**
+ * Fiche dont l'analyse ouverte vient de poser des chiffres, scellés (`library/summarySeals.ts`) pour le calcul du jour et
+ * les réglages avec lesquels elle les a faits : ceux de la fiche et de son activité. C'est l'empreinte qu'aura le résumé
+ * une fois refait, pas celle qu'il a : après un seuil enregistré, l'analyse écrit avant que le résumé refait n'arrive. Un
+ * geste en attente dans Réglages n'y entre pas : l'analyse ne le suit qu'une fois la session refaite.
+ */
+export const withSealedAnalysis = (record: SessionRecord): SessionRecord => {
+  const optionsKey = recordOptionsKey(record, activitySummarySettings(record.activityId));
+  const summary = withAnalysisSeal(record.summary, { calcVersion: SUMMARY_CALC_VERSION, optionsKey });
+  return summary === record.summary ? record : { ...record, summary };
 };
 
 /**

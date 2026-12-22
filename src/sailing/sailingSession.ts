@@ -56,6 +56,8 @@ import { buildWindTimeline, polarExcludedPoints, prepareWindPolar, speedPolar, t
  * part, au seuil déjà résolu (`resolveSailingThresholds`) ; la lecture de la
  * fiche (seuil de l'activité qu'elle porte, `library/`) reste au hook. Il rend
  * à la page `sailingAnalysisResult`, qu'elle relit par `sailingAnalysisShown`.
+ * Le résumé de la fiche n'en prend que le vent et les manœuvres
+ * (`sailingWindAndManeuvers`), par les mêmes fonctions.
  * Les tests enchaînent les mêmes étapes, seuils résolus compris, par
  * `analyzeSailingSession` (`test/sailing.fixture.ts`, lot 253).
  */
@@ -71,21 +73,13 @@ export interface SailingTrackInput {
   cumulative?: CumulativeTrack;
 }
 
-export interface PreparedSailingTrack {
-  /** Trace en unités SI, après `computeKinematics`. */
-  track: TrackPoint[];
-  cumulative: CumulativeTrack;
-  sport: SportType;
+/** Ce que le vent et les manœuvres lisent d'une trace : seul préparé pour le résumé de la fiche (`sailingWindAndManeuvers`). */
+interface PreparedSailingWind {
   profile: SportProfile;
   /** Allure de la session, en nœuds. */
   referenceSpeedKn: number;
   /** Vue en nœuds de la trace, attendue par les analyses voile (règle 5). */
   trackData: PointData[];
-  tops: SessionStats['tops'];
-  /** Masque du dénominateur du ratio de vol ; aucun en bateau. */
-  ratioMask: boolean[] | undefined;
-  /** Bornes de couleur suggérées à partir de l'allure de la session et du pic de vitesse. */
-  suggestedSpeedRangeMs: SpeedRangeMs;
   /** Seuils de manœuvre accordés à l'allure de la session (règle 4). */
   maneuverThresholds: { minEntrySpeedKn: number; polarMinSpeedKn: number };
   /** Détection des virages, une fois par trace ; `null` sur une trace vide. */
@@ -94,17 +88,28 @@ export interface PreparedSailingTrack {
   polarStage: WindPolarStage | null;
 }
 
+export interface PreparedSailingTrack extends PreparedSailingWind {
+  /** Trace en unités SI, après `computeKinematics`. */
+  track: TrackPoint[];
+  cumulative: CumulativeTrack;
+  sport: SportType;
+  tops: SessionStats['tops'];
+  /** Masque du dénominateur du ratio de vol ; aucun en bateau. */
+  ratioMask: boolean[] | undefined;
+  /** Bornes de couleur suggérées à partir de l'allure de la session et du pic de vitesse. */
+  suggestedSpeedRangeMs: SpeedRangeMs;
+}
+
 /**
- * Étape 1 : ce qui ne dépend pas du seuil d'activité. Une vitesse d'entrée de
- * 4 nœuds est une valeur de wingfoil : sur une session de planche qui navigue
- * à 4,4 nœuds, elle écarterait tous les demi-tours, d'où les seuils de
- * manœuvre accordés à l'allure. Les virages qui orientent l'axe du vent sont
- * lus à la vitesse d'entrée de la détection (HISTORIQUE, point 267).
+ * Préparation du vent et des manœuvres. Une vitesse d'entrée de 4 nœuds est une
+ * valeur de wingfoil : sur une session de planche qui navigue à 4,4 nœuds, elle
+ * écarterait tous les demi-tours, d'où les seuils de manœuvre accordés à
+ * l'allure. Les virages qui orientent l'axe du vent sont lus à la vitesse
+ * d'entrée de la détection (HISTORIQUE, point 267).
  */
-export const prepareSailingTrack = (track: TrackPoint[], input: SailingTrackInput): PreparedSailingTrack => {
+const prepareSailingWind = (track: TrackPoint[], input: SailingTrackInput): PreparedSailingWind => {
   const { sport } = input;
   const profile = input.profile ?? getSportProfile(sport);
-  const cumulative = input.cumulative ?? buildCumulativeTrack(track);
   const referenceSpeedKn = msToKnots(input.referenceSpeedMs);
   const trackData = trackToPointData(track);
   const maneuverThresholds = sessionManeuverThresholds(sport, referenceSpeedKn);
@@ -113,15 +118,9 @@ export const prepareSailingTrack = (track: TrackPoint[], input: SailingTrackInpu
   const stillSpeedKn = profile.stillThreshold;
   const detection = trackData.length > 0 ? prepareManeuverDetection(trackData, { minEntrySpeedKn, stillSpeedKn }) : null;
   return {
-    track,
-    cumulative,
-    sport,
     profile,
     referenceSpeedKn,
     trackData,
-    tops: computeSailingTops(track, cumulative),
-    ratioMask: sailingRatioMask(track, profile),
-    suggestedSpeedRangeMs: suggestSpeedRangeMs(sport, referenceSpeedKn, track, cumulative),
     maneuverThresholds,
     detection,
     // Les virages qui orientent le vent, aux réglages de la détection (lot 253) : vus des deux côtés ou d'aucun.
@@ -129,33 +128,35 @@ export const prepareSailingTrack = (track: TrackPoint[], input: SailingTrackInpu
   };
 };
 
-export interface SailingThresholdAnalysis {
+/** Étape 1 : ce qui ne dépend pas du seuil d'activité. */
+export const prepareSailingTrack = (track: TrackPoint[], input: SailingTrackInput): PreparedSailingTrack => {
+  const { sport } = input;
+  const cumulative = input.cumulative ?? buildCumulativeTrack(track);
+  const wind = prepareSailingWind(track, input);
+  return {
+    ...wind,
+    track,
+    cumulative,
+    sport,
+    tops: computeSailingTops(track, cumulative),
+    ratioMask: sailingRatioMask(track, wind.profile),
+    suggestedSpeedRangeMs: suggestSpeedRangeMs(sport, wind.referenceSpeedKn, track, cumulative),
+  };
+};
+
+/** Estimation du vent au seuil d'activité, et les seuils qui classent les manœuvres. */
+interface SailingWindEstimation {
   /** Seuil d'activité des calculs, en nœuds. */
   computeThresholdKn: number;
   /** Seuil de vol des manœuvres : le même, `undefined` sans seuil (bateau). */
   flightThresholdKn: number | undefined;
-  activityMask: boolean[];
-  /** `null` sur une trace vide. */
-  stats: SessionStats | null;
-  /** Vols au seuil d'activité (pumping sur foil) ; vide si le calcul ne mesure pas le pumping. */
-  flights: FlightSpan[];
   /** `null` sur une trace vide. */
   windEstimate: WindEstimate | null;
 }
 
-/**
- * Étape 2 : ce qui dépend du seuil d'activité. Le seuil reclasse les
- * manœuvres candidates du vent : c'est le prix d'une seule notion de
- * « réussite » dans toute l'application, la même pour l'estimation que pour
- * les manœuvres affichées.
- */
-export const analyzeSailingAtThreshold = (prepared: PreparedSailingTrack, computeThresholdKn: number): SailingThresholdAnalysis => {
-  const { track, cumulative, sport, profile, tops, ratioMask, trackData, detection, polarStage, maneuverThresholds } = prepared;
+const estimateSailingWind = (prepared: PreparedSailingWind, computeThresholdKn: number): SailingWindEstimation => {
+  const { profile, trackData, detection, polarStage, maneuverThresholds } = prepared;
   const flightThresholdKn = hasActiveThreshold(profile) ? computeThresholdKn : undefined;
-  const activityMask = sailingActivityMask(track, profile, computeThresholdKn);
-  const stats = buildSailingSessionStats(track, { sport, activeThresholdKn: computeThresholdKn, cumulative, tops, activityMask, ratioMask });
-  const minFlightS = profile.pump?.minFlightS ?? null;
-  const flights = minFlightS === null ? [] : sailingFlights(track, cumulative, profile, activityMask, minFlightS);
   const windEstimate =
     detection && polarStage
       ? estimateWind(trackData, {
@@ -168,7 +169,30 @@ export const analyzeSailingAtThreshold = (prepared: PreparedSailingTrack, comput
           polarStage,
         })
       : null;
-  return { computeThresholdKn, flightThresholdKn, activityMask, stats, flights, windEstimate };
+  return { computeThresholdKn, flightThresholdKn, windEstimate };
+};
+
+export interface SailingThresholdAnalysis extends SailingWindEstimation {
+  activityMask: boolean[];
+  /** `null` sur une trace vide. */
+  stats: SessionStats | null;
+  /** Vols au seuil d'activité (pumping sur foil) ; vide si le calcul ne mesure pas le pumping. */
+  flights: FlightSpan[];
+}
+
+/**
+ * Étape 2 : ce qui dépend du seuil d'activité. Le seuil reclasse les
+ * manœuvres candidates du vent : c'est le prix d'une seule notion de
+ * « réussite » dans toute l'application, la même pour l'estimation que pour
+ * les manœuvres affichées.
+ */
+export const analyzeSailingAtThreshold = (prepared: PreparedSailingTrack, computeThresholdKn: number): SailingThresholdAnalysis => {
+  const { track, cumulative, sport, profile, tops, ratioMask } = prepared;
+  const activityMask = sailingActivityMask(track, profile, computeThresholdKn);
+  const stats = buildSailingSessionStats(track, { sport, activeThresholdKn: computeThresholdKn, cumulative, tops, activityMask, ratioMask });
+  const minFlightS = profile.pump?.minFlightS ?? null;
+  const flights = minFlightS === null ? [] : sailingFlights(track, cumulative, profile, activityMask, minFlightS);
+  return { ...estimateSailingWind(prepared, computeThresholdKn), activityMask, stats, flights };
 };
 
 export interface SailingWindAnalysis {
@@ -199,6 +223,51 @@ export const retainedWind = (
   windEstimate: WindEstimate | null
 ): number | null => (windDeg === null ? null : normalizeDeg(windDeg)) ?? (windEstimate && windEstimate.reliable ? windEstimate.direction : null);
 
+/** Vent retenu d'une session et ses manœuvres classées, `null` sans vent retenu. */
+export interface SailingWindManeuvers {
+  currentWindValue: number | null;
+  maneuverStats: ManeuverStats | null;
+}
+
+/** Vent retenu et manœuvres classées dessus, en deux passes : les mêmes pour l'analyse et pour le résumé de la fiche. */
+const classifyAtRetainedWind = (
+  { detection }: PreparedSailingWind,
+  { windEstimate, computeThresholdKn, flightThresholdKn }: SailingWindEstimation,
+  /** Vent saisi, en degrés ; `null` : vent estimé. */
+  windDeg: number | null
+): SailingWindManeuvers => {
+  const currentWindValue = retainedWind(windDeg, windEstimate);
+  if (!detection || currentWindValue === null) return { currentWindValue, maneuverStats: null };
+  const options = { successThresholdKn: computeThresholdKn, flightThresholdKn };
+  // Deux passes : la première classe avec le vent global, la seconde avec
+  // le vent local interpolé entre les manœuvres de la première, pour rester
+  // juste quand le vent a tourné au cours de la session.
+  const firstPass = classifyManeuvers(detection, currentWindValue, options);
+  const timeline = buildWindTimeline(
+    windSamplesFrom(firstPass).map((m) => ({ timeMs: m.timeMs, direction: m.localWind })),
+    currentWindValue,
+    WIND_LOCAL_MAX_GAP_MIN * 60 * 1000
+  );
+  return { currentWindValue, maneuverStats: classifyManeuvers(detection, timeline, options) };
+};
+
+/**
+ * Vent retenu et manœuvres d'une session, seuls : ce que le résumé de la fiche
+ * en garde (`library/summary.ts`). Les étapes de l'analyse, sans ses
+ * statistiques, ses tops, sa VMG, sa polaire ni ses couleurs.
+ */
+export const sailingWindAndManeuvers = (
+  track: TrackPoint[],
+  input: SailingTrackInput,
+  /** Seuil des calculs, en nœuds, déjà résolu (`resolveSailingThresholds`). */
+  computeThresholdKn: number,
+  /** Vent saisi, en degrés ; `null` : vent estimé. */
+  windDeg: number | null
+): SailingWindManeuvers => {
+  const prepared = prepareSailingWind(track, input);
+  return classifyAtRetainedWind(prepared, estimateSailingWind(prepared, computeThresholdKn), windDeg);
+};
+
 /**
  * Étape 3 : ce qui dépend du vent retenu. Sans vent saisi ni estimation
  * fiable, les analyses qui en dépendent sont suspendues plutôt que calculées
@@ -210,24 +279,9 @@ export const analyzeSailingWind = (
   /** Vent saisi, en degrés ; `null` : vent estimé. */
   windDeg: number | null
 ): SailingWindAnalysis => {
-  const { trackData, detection } = prepared;
-  const { windEstimate, computeThresholdKn, flightThresholdKn } = atThreshold;
-  const currentWindValue = retainedWind(windDeg, windEstimate);
-
-  let maneuverStats: ManeuverStats | null = null;
-  if (detection && currentWindValue !== null) {
-    const options = { successThresholdKn: computeThresholdKn, flightThresholdKn };
-    // Deux passes : la première classe avec le vent global, la seconde avec
-    // le vent local interpolé entre les manœuvres de la première, pour rester
-    // juste quand le vent a tourné au cours de la session.
-    const firstPass = classifyManeuvers(detection, currentWindValue, options);
-    const timeline = buildWindTimeline(
-      windSamplesFrom(firstPass).map((m) => ({ timeMs: m.timeMs, direction: m.localWind })),
-      currentWindValue,
-      WIND_LOCAL_MAX_GAP_MIN * 60 * 1000
-    );
-    maneuverStats = classifyManeuvers(detection, timeline, options);
-  }
+  const { trackData } = prepared;
+  const { windEstimate, computeThresholdKn } = atThreshold;
+  const { currentWindValue, maneuverStats } = classifyAtRetainedWind(prepared, atThreshold, windDeg);
 
   // Variations du vent, mesurées aux manœuvres : la source retenue, la plus juste pour les angles.
   const windStats = calculateWindStats(maneuverStats, currentWindValue);

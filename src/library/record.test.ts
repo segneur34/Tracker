@@ -674,30 +674,30 @@ describe('applyRecordPatch', () => {
     expect(resummarize).toBe(true);
   });
 
-  it("un changement d'activité seule, de seuil ou d'allure demande un recalcul ; un nombre de manœuvres non", () => {
+  it("un changement d'activité seule, de seuil, d'allure ou de vent saisi en voile demande un recalcul", () => {
     expect(applyRecordPatch(record(), { activityId: 'a-moth' }).resummarize).toBe(true);
     expect(applyRecordPatch(withAnalysis, { analysis: { ...analysis, activeThreshold: 10 } }).resummarize).toBe(true);
     expect(applyRecordPatch(withAnalysis, { analysis: { ...analysis, referenceSpeedMs: 8 } }).resummarize).toBe(true);
-    expect(applyRecordPatch(withAnalysis, { analysis: { ...analysis, windDeg: 40 } }).resummarize).toBe(false);
-    const counted = applyRecordPatch(record(), { maneuverCount: 12 });
-    expect(counted.record.summary.maneuverCount).toBe(12);
-    expect(counted.resummarize).toBe(false);
-    const results = { tackSuccess: 5, tackFail: 2, jibeSuccess: 4, jibeFail: 1 };
-    const scored = applyRecordPatch(record(), { maneuverCount: 12, maneuverResults: results });
-    expect(scored.record.summary.maneuverResults).toEqual(results);
-    expect(scored.resummarize).toBe(false);
-    // Les mêmes nombres : la fiche d'origine, sans réécriture.
-    expect(applyRecordPatch(scored.record, { maneuverCount: 12, maneuverResults: { ...results } }).record).toBe(scored.record);
+    expect(applyRecordPatch(withAnalysis, { analysis: { ...analysis, windDeg: 40 } }).resummarize).toBe(true);
+    // Le même vent, ou un vent qui reste d'une ancienne vie en voile : rien à refaire.
+    expect(applyRecordPatch(withAnalysis, { analysis: { ...analysis } }).resummarize).toBe(false);
+    expect(applyRecordPatch(record({ sport: 'running', analysis }), { analysis: { ...analysis, windDeg: 40 } }).resummarize).toBe(false);
   });
 
-  it('pose et retire les chiffres du partage écrits par l’analyse, sans refaire le résumé', () => {
-    const posed = applyRecordPatch(record(), { pumpingShare: 0.4, windDirDeg: 230, avgPowerW: 180 });
-    expect(posed.record.summary).toMatchObject({ pumpingShare: 0.4, windDirDeg: 230, avgPowerW: 180 });
+  it('à vélo, un poids du vélo changé demande un recalcul : il change la puissance ; ailleurs, rien', () => {
+    const ride = record({ sport: 'cycling', analysis });
+    expect(applyRecordPatch(ride, { analysis: { ...analysis, bikeWeightKg: 14 } }).resummarize).toBe(true);
+    expect(applyRecordPatch(withAnalysis, { analysis: { ...analysis, bikeWeightKg: 14 } }).resummarize).toBe(false);
+  });
+
+  it('pose et retire les chiffres écrits par l’analyse, sans refaire le résumé', () => {
+    const posed = applyRecordPatch(record(), { pumpingShare: 0.4, avgPowerW: 180 });
+    expect(posed.record.summary).toMatchObject({ pumpingShare: 0.4, avgPowerW: 180 });
     expect(posed.resummarize).toBe(false);
-    expect(applyRecordPatch(posed.record, { pumpingShare: 0.4, windDirDeg: 230 }).record).toBe(posed.record);
+    expect(applyRecordPatch(posed.record, { pumpingShare: 0.4 }).record).toBe(posed.record);
     const removed = applyRecordPatch(posed.record, { avgPowerW: null }).record.summary;
     expect('avgPowerW' in removed).toBe(false);
-    expect(removed.windDirDeg).toBe(230);
+    expect(removed.pumpingShare).toBe(0.4);
   });
 });
 
