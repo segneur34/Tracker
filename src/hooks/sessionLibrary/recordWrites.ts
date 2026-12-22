@@ -5,7 +5,9 @@ import {
   type LibrarySession, type SessionRecord,
 } from '../../library/record';
 import { addRecordEdits, conflictLabels, mergeChangedRecord, sameStamp } from '../../library/recordMerge';
-import { analyzeGpx, withSummary } from '../../library/summaryOptions';
+import { summarizeGpxOptions } from '../../library/summarizeGpx';
+import { withSummary, type AnalyzedGpx } from '../../library/summaryOptions';
+import { runInWorker } from '../../library/trackWorkerClient';
 import type { FileStat, MemoryFolder } from '../../platform/memoryFolder';
 import { errorMessage } from '../../core/basics';
 import { libraryState, reportError } from './store';
@@ -13,7 +15,9 @@ import {
   cacheDirty, dateChange, findSession, findSessionAt, heldStamp, holdStamp, hydrateSession, lib, rememberUnreadable,
   removing, replaceSession, unreadableOf, unwritten,
 } from './memory';
-import { refreshFailed, sessionSummarySettings, summaryOutdatedTest } from './summarySettings';
+import {
+  MAX_SUMMARY_RETRIES, refreshFailed, sessionSummarySettings, summaryInputsChanged, summaryOutdatedTest,
+} from './summarySettings';
 
 /**
  * Écritures des fiches (lot 113) : différées et regroupées, une à la fois par fiche, fondues avec le disque si le
@@ -229,7 +233,10 @@ export const cancelRecordWrite = (file: string): void => {
  * Résumé recalculé avec les réglages de la fiche, pris après la lecture du
  * GPX : un second changement fait pendant ce temps n'est pas recouvert par un
  * résumé calculé avant lui. La fiche est relue en entier d'abord : l'altitude
- * du terrain entre dans le dénivelé.
+ * du terrain entre dans le dénivelé. Le calcul se fait hors du fil de l'affichage (worker des traces,
+ * en ligne sans worker, mêmes chiffres, comme la file des résumés) : une donnée du calcul changée pendant
+ * qu'il tourne le fait refaire (au plus `MAX_SUMMARY_RETRIES` fois), et la fiche est reprise telle qu'elle est
+ * au retour, pour que les saisies faites entre-temps (nom, notes) ne soient pas écrasées.
  */
 export const resummarize = async (file: string): Promise<void> => {
   const f = lib.folder;
@@ -237,10 +244,19 @@ export const resummarize = async (file: string): Promise<void> => {
   try {
     const text = await f.readText(sessionPath(file));
     await hydrateSession(f, file);
-    const session = findSession(file);
+    let session = findSession(file);
     if (text === null || !session || session.readOnly || session.partial || lib.folder !== f) return;
-    const analyzed = analyzeGpx(text, session.record.sport, session.record.analysis, sessionSummarySettings(session.record), session.record);
-    if (!analyzed) return;
+    let analyzed: AnalyzedGpx | null = null;
+    for (let attempt = 0; ; attempt++) {
+      analyzed = await runInWorker('summarize', text, summarizeGpxOptions(session.record, sessionSummarySettings(session.record)));
+      // Pendant le calcul : dossier quitté, session supprimée, passée en lecture seule ou changée de réglages.
+      const now = findSession(file);
+      if (lib.folder !== f || !now || now.readOnly || now.partial) return;
+      const changed = summaryInputsChanged(session.record, now.record);
+      session = now;
+      if (!changed || attempt >= MAX_SUMMARY_RETRIES) break;
+    }
+    if (!analyzed || removing.has(file)) return;
     const record = withSummary(session.record, analyzed.summary);
     noteRecordEdits(file, session.record, record);
     replaceSession({ ...session, record });

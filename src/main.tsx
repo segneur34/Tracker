@@ -32,6 +32,11 @@ import { appShell } from './platform/runtime';
 import { isRecordingSession } from './recording/session';
 import { clearStaleScreenOn, resetOrientationLock } from './platform/screen';
 import { initStorage } from './platform/storage';
+import { launchMark } from './core/launchTiming';
+
+// Les imports ci-dessus sont chargés et analysés avant cette ligne : le repère « script » sépare ce temps de celui de
+// l'ouverture du dossier (mesure au téléphone, `outils/banc/mesure-vignettes-tel.mjs`, lot 272a).
+launchMark('script');
 
 /**
  * Attente maximale de la mémoire avant le premier rendu. Au-delà, l'interface

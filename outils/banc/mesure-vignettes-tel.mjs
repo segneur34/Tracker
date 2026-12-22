@@ -138,7 +138,7 @@ const LIRE_REPERES = `(() => {
 })()`;
 
 const ORDRE = [
-  'dossier-ouvert', 'liste-publiee', 'liste-complete', 'ligne-montee', 'traces-lecture', 'traces-chargees',
+  'script', 'dossier-ouvert', 'liste-publiee', 'liste-complete', 'ligne-montee', 'traces-lecture', 'traces-chargees',
   'index-images-lecture', 'index-images-lu', 'vignette-trace', 'vignette-trace:dernier', 'vignette-trace-visible',
   'vignette-trace-visible:dernier', 'vignette-image', 'vignette-image:dernier', 'vignette-image-visible', 'vignette-image-visible:dernier',
 ];

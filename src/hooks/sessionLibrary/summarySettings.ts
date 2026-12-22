@@ -11,9 +11,11 @@ import {
 import {
   activityValues, noteGestures, readSummaryGestures, settleGestures, waitingGestureActivities, type SummaryGestures,
 } from '../../library/summaryGestures';
+import { summarizeGpxOptions } from '../../library/summarizeGpx';
 import {
-  analyzeGpx, isSummaryOutdated, sessionActivitySettings, type ActivitySummarySettings, type AnalyzedGpx,
+  isSummaryOutdated, sessionActivitySettings, type ActivitySummarySettings, type AnalyzedGpx,
 } from '../../library/summaryOptions';
+import { runInWorker } from '../../library/trackWorkerClient';
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import { jsonStore, storageStartupFailure } from '../../platform/storage';
 import { sportTreatment } from '../../core/sportProfiles';
@@ -50,10 +52,27 @@ export const activitySummarySettings = (activityId: string | null | undefined) =
 /**
  * Résumé d'un GPX hors de la mémoire (image de partage d'une session en
  * attente), avec les réglages de son activité, comme la fiche le calculerait.
- * `null` si la trace a moins de deux points ; lève si le XML est illisible.
+ * Calculé hors du fil de l'affichage (worker des traces, en ligne sans worker : mêmes chiffres qu'`analyzeGpx`).
+ * `null` si la trace a moins de deux points ; rejeté si le XML est illisible.
  */
-export const summarizeGpxText = (text: string, sport: SportType, activityId: string | null): SessionSummary | null =>
-  analyzeGpx(text, sport, null, activitySummarySettings(activityId))?.summary ?? null;
+export const summarizeGpxText = async (text: string, sport: SportType, activityId: string | null): Promise<SessionSummary | null> =>
+  (await runInWorker('summarize', text, summarizeGpxOptions({ sport, analysis: null }, activitySummarySettings(activityId))))?.summary ?? null;
+
+/** Un résumé calculé sur une fiche dont une donnée du calcul a changé pendant qu'il tournait est refait, au plus ce nombre de fois. */
+export const MAX_SUMMARY_RETRIES = 2;
+
+/**
+ * Vrai si une donnée de la fiche qui change son résumé a changé (calcul, activité, analyse, altitude, test),
+ * par identité : une saisie qui n'y touche pas (nom, notes) garde les mêmes objets.
+ */
+export const summaryInputsChanged = (before: RecordWithoutSummary, after: RecordWithoutSummary): boolean =>
+  before.sport !== after.sport
+  || before.activityId !== after.activityId
+  || before.analysis !== after.analysis
+  || before.terrainElevation !== after.terrainElevation
+  || before.elevationSource !== after.elevationSource
+  || before.test !== after.test
+  || before.intervals !== after.intervals;
 
 /** Gestes dans Réglages qui changent les résumés (`library/summaryGestures.ts`), rangés sur l'appareil : ils ne voyagent pas. */
 const GESTURES_KEY = STORAGE_KEYS.summaryGestures;

@@ -63,7 +63,7 @@ function SavedSessionShare({ gpx, activity, fileName, libraryFile }: SavedSessio
       const sport = record?.sport ?? activity.base;
       const family = sportFamily(sport);
       // Hors de la mémoire : calculé avec les réglages de l'activité, comme la fiche le sera (E-B12).
-      const summary = record?.summary ?? summarizeGpxText(gpx, sport, activity.id);
+      const summary = record?.summary ?? await summarizeGpxText(gpx, sport, activity.id);
       // Sans trace (muscu) : les chiffres seuls, sans carte.
       const withTrack = hasPositions(sport);
       // Hors du fil de l'affichage, sur la file du fond (lot 245).

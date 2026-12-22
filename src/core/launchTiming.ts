@@ -31,6 +31,8 @@ export const LAUNCH_MARK_LAST_SUFFIX = ':dernier';
  * « visible » : la vignette est dans l'écran au moment où elle est affichée.
  */
 export const LAUNCH_MARKS = {
+  /** Tout le JS du démarrage chargé et analysé : première instruction de `main.tsx`, après ses imports (lot 315 B). */
+  script: false,
   /** Dossier mémoire (ou mémoire du navigateur) rendu par `openMemoryFolder`. */
   'dossier-ouvert': false,
   /** Première liste de sessions publiée (non vide). */

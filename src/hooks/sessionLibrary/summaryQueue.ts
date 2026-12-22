@@ -1,7 +1,7 @@
 import { sessionPath } from '../../library/folderLayout';
 import { READ_ONLY_MEMORY_WARNING } from '../../library/recordText';
 import { isBlankGpxText, recordFileName, serializeRecord } from '../../library/record';
-import type { LibrarySession, RecordWithoutSummary } from '../../library/record';
+import type { LibrarySession } from '../../library/record';
 import { summarizeGpxOptions, type SummarizeGpxOptions } from '../../library/summarizeGpx';
 import { outdatedRefreshFiles, withSummary, type AnalyzedGpx } from '../../library/summaryOptions';
 import { runInWorker } from '../../library/trackWorkerClient';
@@ -13,7 +13,8 @@ import {
   replaceSession, unreadableOf, unwritten,
 } from './memory';
 import {
-  newRecord, noteSettingsGestures, refreshFailed, sessionSummarySettings, settleSettingsGestures, summaryOutdatedTest,
+  MAX_SUMMARY_RETRIES, newRecord, noteSettingsGestures, refreshFailed, sessionSummarySettings, settleSettingsGestures,
+  summaryInputsChanged, summaryOutdatedTest,
 } from './summarySettings';
 import { cancelRecordWrite, noteRecordEdits, writeRecordFile, writeRecordNow } from './recordWrites';
 import { rebuildCache } from './cache';
@@ -45,21 +46,6 @@ let summaryRunner: SummaryRunner = workerRunner;
 export const setSummaryRunner = (run: SummaryRunner | null): void => {
   summaryRunner = run ?? workerRunner;
 };
-
-/** Un résumé calculé sur une fiche dont une donnée du calcul a changé pendant qu'il tournait est refait, au plus ce nombre de fois. */
-const MAX_SUMMARY_RETRIES = 2;
-
-/**
- * Vrai si une donnée de la fiche qui change son résumé a changé (calcul, activité, analyse, altitude, test),
- * par identité : une saisie qui n'y touche pas (nom, notes) garde les mêmes objets.
- */
-const summaryInputsChanged = (before: RecordWithoutSummary, after: RecordWithoutSummary): boolean =>
-  before.sport !== after.sport
-  || before.activityId !== after.activityId
-  || before.analysis !== after.analysis
-  || before.terrainElevation !== after.terrainElevation
-  || before.elevationSource !== after.elevationSource
-  || before.test !== after.test;
 
 /**
  * Vrai si la fiche d'un GPX n'est plus à créer : la session arrive avec la sienne (`isArriving`), s'en va, ou est déjà

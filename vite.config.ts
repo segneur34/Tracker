@@ -1,13 +1,31 @@
 import react from '@vitejs/plugin-react'
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
 import { configDefaults, defineConfig } from 'vitest/config'
 
 // Version unique de l'application, lue dans package.json (Gradle lit la même).
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf-8')) as { version: string }
 
+// React Router en version de production, au build seulement (lot 315 B) : les `exports` de son paquet ne mènent qu'à
+// `dist/development/` (avertissements de développement, `ENABLE_DEV_WARNINGS`), que le paquet de l'application
+// embarquait. Les deux entrées que `react-router-dom` importe sont redirigées vers leur jumelle de `dist/production/` ;
+// un seul exemplaire de React Router doit rester dans le paquet (deux auraient chacun leurs contextes). Chemins
+// INTERNES du paquet, à revoir à chaque mise à jour de `react-router` (vérifier que `dist/production/index.mjs` et
+// `dist/production/dom-export.mjs` existent, et que le paquet construit ne garde plus `ENABLE_DEV_WARNINGS = true`).
+// Ni vitest ni le serveur de développement n'en sont touchés : ils gardent la version de développement.
+const reactRouterProduction = () => {
+  const root = dirname(createRequire(import.meta.url).resolve('react-router/package.json'))
+  return [
+    { find: /^react-router$/, replacement: join(root, 'dist', 'production', 'index.mjs') },
+    { find: /^react-router\/dom$/, replacement: join(root, 'dist', 'production', 'dom-export.mjs') },
+  ]
+}
+
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [react()],
+  resolve: command === 'build' ? { alias: reactRouterProduction() } : {},
   define: {
     __APP_VERSION__: JSON.stringify(version),
   },
@@ -64,4 +82,4 @@ export default defineConfig({
       },
     },
   },
-})
+}))
