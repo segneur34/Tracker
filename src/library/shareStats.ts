@@ -159,6 +159,16 @@ export const summaryShareStats = (
   return [...summaryBaseStats(summary, treatment, units, withActiveThreshold, foil), ...extras];
 };
 
+/**
+ * Moyenne en mouvement d'un résumé, en m/s, la même dans les listes, l'image
+ * de partage et l'analyse : la distance en mouvement sur le temps en
+ * mouvement ; la distance totale pour une fiche d'avant la version 5.
+ */
+export const summaryMovingSpeedMs = (summary: SessionSummary): number | null =>
+  summary.movingTimeS !== null && summary.movingTimeS > 0
+    ? (summary.movingDistanceM ?? summary.distanceM) / summary.movingTimeS
+    : null;
+
 const summaryBaseStats = (
   summary: SessionSummary,
   treatment: Treatment,
@@ -221,7 +231,7 @@ const summaryBaseStats = (
     { key: 'activeDistance', label: 'Distance en mouvement', value: movingM === null ? '—' : formatDistance(movingM, units.distance) },
     { key: 'totalTime', label: 'Temps de parcours', value: formatDuration(totalS * 1000) },
     { key: 'activeTime', label: 'Temps en mouvement', value: movingS === null ? '—' : formatDuration(movingS * 1000) },
-    { key: 'movingAverage', label: 'Moyenne en mouvement', value: speed(per(movingM ?? summary.distanceM, movingS)) },
+    { key: 'movingAverage', label: 'Moyenne en mouvement', value: speed(summaryMovingSpeedMs(summary)) },
     { key: 'overallAverage', label: 'Moyenne sur le temps total', value: speed(per(summary.distanceM, totalS)) },
     { key: 'elevationGain', label: 'Dénivelé', value: summary.elevationGainM === null ? '—' : `+${Math.round(summary.elevationGainM)} m` },
     { key: 'maxSpeed', label: 'Vitesse max', value: speed(summary.maxSpeedMs) },

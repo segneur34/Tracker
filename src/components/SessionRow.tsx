@@ -25,6 +25,7 @@ import { previewStore } from '../library/previewStore';
 import { previewFingerprint, previewKey, roundPreviewPoints, type PreviewTrack } from '../library/previewTracks';
 import type { LibrarySession } from '../library/record';
 import { readRenameDraft, sessionDisplayName } from '../library/sessionName';
+import { summaryMovingSpeedMs } from '../library/shareStats';
 import { sessionSpeedRange, type SessionColorTrack } from '../library/sessionTrack';
 import { runInWorker } from '../library/trackWorkerClient';
 import { trashDeleteButton } from '../library/trash';
@@ -82,8 +83,9 @@ const rowStats = (session: LibrarySession, activity: Activity | null): string[] 
     if (summary.test.hrMaxBpm !== null) stats.push(`FC max ${summary.test.hrMaxBpm}`);
     if (summary.test.lastStepSpeedMs !== null) stats.push(formatLandSpeed(summary.test.lastStepSpeedMs, effectiveSpeedUnit(activity), distanceUnit));
   } else {
-    if (summary.movingTimeS && summary.distanceM > 0) {
-      stats.push(formatLandSpeed(summary.distanceM / summary.movingTimeS, effectiveSpeedUnit(activity), distanceUnit));
+    const movingSpeedMs = summaryMovingSpeedMs(summary);
+    if (movingSpeedMs !== null && movingSpeedMs > 0) {
+      stats.push(formatLandSpeed(movingSpeedMs, effectiveSpeedUnit(activity), distanceUnit));
     }
     if (summary.elevationGainM !== null) stats.push(`D+ ${Math.round(summary.elevationGainM)} m`);
   }

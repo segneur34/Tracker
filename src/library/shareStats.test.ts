@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { shareableStats } from '../core/shareImage';
 import type { SessionSummary } from './record';
-import { SHARE_EXTRA_KEYS, shareExtraStats, summaryShareStats, jumpTiles, pumpingTiles } from './shareStats';
+import { SHARE_EXTRA_KEYS, shareExtraStats, summaryMovingSpeedMs, summaryShareStats, jumpTiles, pumpingTiles } from './shareStats';
 
 const summary = (patch: Partial<SessionSummary> = {}): SessionSummary => ({
   calcVersion: 6,
@@ -18,6 +18,22 @@ const summary = (patch: Partial<SessionSummary> = {}): SessionSummary => ({
 });
 
 const values = (stats: ReturnType<typeof summaryShareStats>) => Object.fromEntries(stats.map((s) => [s.key, s.value]));
+
+describe('summaryMovingSpeedMs', () => {
+  it('divise la distance en mouvement, pas la distance totale, par le temps en mouvement', () => {
+    expect(summaryMovingSpeedMs(summary())).toBe(3);
+  });
+
+  it("prend la distance totale d'une fiche sans distance en mouvement", () => {
+    expect(summaryMovingSpeedMs(summary({ movingDistanceM: undefined }))).toBeCloseTo(10_000 / 3000, 9);
+    expect(summaryMovingSpeedMs(summary({ movingDistanceM: null }))).toBeCloseTo(10_000 / 3000, 9);
+  });
+
+  it('ne donne rien sans temps en mouvement', () => {
+    expect(summaryMovingSpeedMs(summary({ movingTimeS: null }))).toBeNull();
+    expect(summaryMovingSpeedMs(summary({ movingTimeS: 0 }))).toBeNull();
+  });
+});
 
 describe('summaryShareStats', () => {
   it('donne à pied les chiffres de l\'onglet « général », sous les mêmes clés', () => {

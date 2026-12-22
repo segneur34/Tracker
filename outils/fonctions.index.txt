@@ -1594,6 +1594,7 @@ pumpingTiles | src/library/shareStats.ts | Tuiles du pumping de « général » 
 ratingLabel | src/library/shareStats.ts | Libellé de l'appréciation, sans icône ni emoji (« Bien ») ; `null` sans appréciation.
 shareExtraStats | src/library/shareStats.ts | Lignes ajoutées de l'image de partage (`SHARE_EXTRA_KEYS`), dans leur ordre ;
 shareLabels | src/library/shareStats.ts | Titre de l'image de partage (nom saisi de la session, sinon « Activité · Lieu »
+summaryMovingSpeedMs | src/library/shareStats.ts | Moyenne en mouvement d'un résumé, en m/s, la même dans les listes, l'image
 summaryShareStats | src/library/shareStats.ts | Chiffres de l'image de partage tirés du résumé d'une fiche, là où l'analyse
 windShareValue | src/library/shareStats.ts | « 230° · moyen », « 230° », « Moyen » : le vent dit en clair, « — » sans rien.
 formeScale | src/library/sportLevel.ts | La barre d'une source, d'après son rang déjà calculé par sa table : `betterThan` et le nom de la tr…
