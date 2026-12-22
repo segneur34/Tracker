@@ -41,7 +41,7 @@ Copie relue : `C:\Users\segne\tracker-relecture-1512\` (commit `929d836`, versio
 | 314 · liaison et montre du programme Windows | fait (commit « Lot 314 »), essai 267 ; fiche `docs/backlog/314-liaison-montre-windows.md` |
 | 315 · ménage, en deux parties | clos le 22/12 (HISTORIQUE, point 405) ; écriture différée commune (D-6) laissée pour après le 272 ; fiche `docs/backlog/315-menage.md` |
 | 322 · garde-fou des suppressions, trouvé au 315 A | clos le 22/12 (HISTORIQUE, point 403) ; même défaut dans Gtracker |
-| 323 · vent et manœuvres périmés dans le résumé, trouvé en vérifiant la 1.1.11 | fait le 22/12 (commit « Lot 323 », version 1.1.12), passe doc à faire, question Q90 |
+| 323 · vent et manœuvres périmés dans le résumé, trouvé en vérifiant la 1.1.11 | fait le 22/12 (commit « Lot 323 », version 1.1.12 ; HISTORIQUE, point 407), reste la question Q90 |
 | 316 | **le seul qui reste**, dans Ensuite depuis le 22/12, à coder dans la 1.1.12 (la 1.1.11 est construite et étiquetée sans lui) ; Q85 répondue le 21/12 : vente abandonnée, règle 13 levée, le contrôle de la couture se retire dans ce lot, plus de « lot N » dans le code neuf |
 
 Suite (Fable inutilisable depuis le 21/12 : Opus/high à sa place) : 313 et 314 faits le 22/12 en parallèle ; 315 et 322 faits le 22/12 ; reste le 316 seul.

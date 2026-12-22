@@ -1965,3 +1965,8 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Décision** (05/11, redite le 09/12) : un bouton glissant par groupe de matériel, sur la page et dans « Sélection » ; famille, activité et période gardent leurs gros boutons.
     - **Pourquoi** : « la taille des boutons pour sélectionner le matériel est trop grosse ».
     - **Piège** : les gros boutons des lots 251 et 302 contredisaient la décision du 05/11, restée dans `DECISIONS.md`.
+
+407. Voile : vent et manœuvres calculés avec le résumé (lot 323 ; 22/12 ; version 1.1.12, calcul 30 ; clos sans essai, tests, deux relectures, banc, copie de 19 vraies sorties : 12 fiches corrigées).
+    - **Décision** : vent retenu, nombre et réussite des manœuvres se calculent avec le résumé, par les fonctions de l'analyse ; la part du vol pompée et la puissance, que seule l'analyse sait calculer, portent un sceau et, périmées, ne sont ni montrées ni gardées.
+    - **Pourquoi** : recopiés de la dernière analyse ouverte, ces chiffres restaient ceux d'un ancien calcul dans un résumé dit à jour (09/11 : vent à 123° dans le résumé, 131° dans l'analyse).
+    - **Piège** : une version ancienne réécrit les valeurs sans toucher au sceau, qui doit donc les contenir. L'analyse écrit sa valeur avant que le résumé refait n'arrive : elle se scelle pour les réglages à venir. Entre deux appareils, le sceau ne contient que ce dont la valeur dépend (pas le vent saisi), voyage avec elle et avec le réglage qui la change, et un simple recalcul ne doit pas faire revenir une session supprimée de l'autre côté.

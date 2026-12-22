@@ -51,4 +51,4 @@ Essai au téléphone, un seul, avec la 1.1.12 : une sortie de 20 min, fermer Tra
 
 ## Reprise (22/12, après-midi)
 
-Point 2 de la consigne fait (points 395 à 406), point 3 fait (lot 323 commité ; reste sa passe doc, point 407, et la réponse à Q90). Point 1 : essai 262 pas encore fait à 13 h 25 d'après le journal du programme, à redemander. Le 316 n'est pas commencé, ni son plan : reprendre au point 4 de la consigne, puis au 5.
+Point 2 de la consigne fait (points 395 à 406), point 3 fait (lot 323 commité et documenté, point 407 ; reste la réponse à Q90). Point 1 : essai 262 pas encore fait à 13 h 25 d'après le journal du programme, à redemander. Le 316 n'est pas commencé, ni son plan : reprendre au point 4 de la consigne, puis au 5.
