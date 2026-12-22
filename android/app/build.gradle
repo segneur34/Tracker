@@ -76,6 +76,14 @@ def requireReleaseKey = tasks.register('requireReleaseKey') {
 // Le plugin Android de Gradle crée preReleaseBuild après la lecture de ce fichier : `matching`, pas `named`.
 tasks.matching { it.name == 'preReleaseBuild' }.configureEach { task -> task.dependsOn requireReleaseKey }
 
+// Scénarios communs à la page et au téléphone, lus dans le dépôt par les tests Java : sans cette ligne, Gradle croirait
+// les tests à jour quand un de ces fichiers change seul.
+tasks.withType(Test).configureEach {
+    inputs.files(rootProject.file('../bureau/sansFil.vecteurs.json'), rootProject.file('../src/recording/gpsWatch.vecteurs.json'))
+        .withPropertyName('scenariosCommuns')
+        .withPathSensitivity(PathSensitivity.NONE)
+}
+
 repositories {
     flatDir{
         dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'

@@ -6,7 +6,7 @@ import { findMotionCapture, readMotionCapture, removeMotionCapture } from '../pl
 import { journalSessionActivity, parseJournal, type ParsedJournal } from '../recording/journal';
 import { sessionFromJournal, type JournalSession } from '../recording/resume';
 import { currentMemoryFolder, reportStartupError, saveRecordedSession } from './useSessionLibrary';
-import { effectiveFoil, effectiveRecordingProfile, readStoredActivities } from './useSportSettings';
+import { effectiveFoil, effectiveRecordingProfile, readStoredActivities } from '../settings/storedSettings';
 
 /**
  * Journaux d'enregistrement mis de côté par la reprise au lancement (illisibles, ou session impossible à

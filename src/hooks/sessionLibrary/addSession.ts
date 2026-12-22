@@ -20,7 +20,7 @@ import { summaryOptions, withSummary, type AnalyzedGpx } from '../../library/sum
 import { isTrackJobTimeout, runInWorker } from '../../library/trackWorkerClient';
 import { pendingFolder, type MemoryFolder } from '../../platform/memoryFolder';
 import { sessionFileName } from '../../recording/session';
-import { effectivePumping } from '../useSportSettings';
+import { effectivePumping } from '../../settings/storedSettings';
 import { errorMessage } from '../../core/basics';
 import { setState } from './store';
 import {

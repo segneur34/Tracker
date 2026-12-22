@@ -65,7 +65,7 @@ vi.mock('./useSessionLibrary', () => ({
   reportStartupError: (text: string) => library.reports.push(text),
 }));
 
-vi.mock('./useSportSettings', () => ({
+vi.mock('../settings/storedSettings', () => ({
   readStoredActivities: () => [],
   effectiveFoil: () => null,
   effectiveRecordingProfile: () => DEFAULT_RECORDING,

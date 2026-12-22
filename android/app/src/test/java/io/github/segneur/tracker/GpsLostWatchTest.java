@@ -4,6 +4,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import java.util.List;
+import java.util.Map;
 import org.junit.Test;
 
 /**
@@ -25,6 +27,73 @@ public class GpsLostWatchTest {
         GpsLostWatch.Step last = null;
         for (long t = fromMs; t <= toMs; t += stepMs) last = watch.onFix(t);
         return last;
+    }
+
+    private static String phaseName(GpsLostWatch watch) {
+        switch (watch.phase()) {
+            case GpsLostWatch.WAITING:
+                return "waiting";
+            case GpsLostWatch.WATCHING:
+                return "watching";
+            case GpsLostWatch.LOST:
+                return "lost";
+            default:
+                return "rearming";
+        }
+    }
+
+    private static GpsLostWatch.Step play(GpsLostWatch watch, String what, long ms) {
+        switch (what) {
+            case "position":
+            case "positions":
+                return watch.onFix(ms);
+            case "echeance":
+                return watch.onExpired(ms);
+            case "pause":
+                return watch.onPause();
+            case "reprise":
+                return watch.onResume(ms);
+            default:
+                throw new AssertionError("Étape inconnue : " + what);
+        }
+    }
+
+    private static long number(Map<String, Object> from, String key, long absent) {
+        Object value = from.get(key);
+        return value == null ? absent : ((Double) value).longValue();
+    }
+
+    /**
+     * Parité avec la veille de la page (src/recording/gpsWatch.ts) : les mêmes scénarios, joués ici et par
+     * gpsWatch.test.ts, lus dans le dépôt sans copie. Une règle changée d'un seul côté fait échouer l'un des deux.
+     */
+    @Test
+    public void scenariosCommunsALaPageEtAuService() throws Exception {
+        Map<String, Object> vectors = ComputerLinkProtocolTest.repoJson("src/recording/gpsWatch.vecteurs.json");
+        assertEquals(DELAY_MS, number(vectors, "delayMs", -1));
+        assertEquals(REARM_MS, number(vectors, "rearmMs", -1));
+        List<Object> scenarios = ComputerLinkProtocolTest.list(vectors.get("scenarios"));
+        assertTrue(scenarios.size() > 10);
+        for (Object s : scenarios) {
+            Map<String, Object> scenario = ComputerLinkProtocolTest.map(s);
+            GpsLostWatch watch = watch();
+            for (Object e : ComputerLinkProtocolTest.list(scenario.get("etapes"))) {
+                Map<String, Object> event = ComputerLinkProtocolTest.map(e);
+                Map<String, Object> expected = ComputerLinkProtocolTest.map(event.get("attendu"));
+                String what = (String) event.get("quoi");
+                long from = number(event, "deMs", number(event, "ms", -1));
+                long to = number(event, "aMs", from);
+                for (long t = from; t <= to; t += number(event, "pasMs", 1)) {
+                    GpsLostWatch.Step step = play(watch, what, t);
+                    String where = scenario.get("nom") + " · " + what + " à " + t + " ms";
+                    assertEquals(where, expected.get("phase"), phaseName(watch));
+                    assertEquals(where, number(expected, "armMs", -1), step.armMs);
+                    assertEquals(where, Boolean.TRUE.equals(expected.get("disarm")), step.disarm);
+                    assertEquals(where, Boolean.TRUE.equals(expected.get("lost")), step.lost);
+                    assertEquals(where, Boolean.TRUE.equals(expected.get("cleared")), step.cleared);
+                }
+            }
+        }
     }
 
     @Test

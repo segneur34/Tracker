@@ -21,8 +21,8 @@ import type { MemoryFolder } from '../../platform/memoryFolder';
 import { jsonStore, storageStartupFailure } from '../../platform/storage';
 import { sportTreatment } from '../../core/sportProfiles';
 import { defaultWaveThresholdOf } from '../../settings/activitySettings';
-import { readRunnerProfile } from '../useRunnerProfile';
-import { effectiveBikeSetup, effectiveFoil, effectiveThresholdOverride, readStoredActivities } from '../useSportSettings';
+import { readRunnerProfile } from '../../settings/storedProfile';
+import { effectiveBikeSetup, effectiveFoil, effectiveThresholdOverride, readStoredActivities } from '../../settings/storedSettings';
 import { lib } from './memory';
 
 /**

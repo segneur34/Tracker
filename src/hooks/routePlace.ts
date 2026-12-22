@@ -7,9 +7,9 @@ import {
 import { fetchPlaceSearch, type PlaceSearchResult } from '../planning/placeQuery';
 import type { Waypoint } from '../planning/route';
 import { saveRoutePlace, type SavedRoute } from './routeFiles';
-import { isPlaceSearchOn } from './usePlaceSearch';
+import { isPlaceSearchOn } from '../settings/placeSearch';
 import { readLibraryState } from './useSessionLibrary';
-import { readStoredActivities } from './useSportSettings';
+import { readStoredActivities } from '../settings/storedSettings';
 
 /**
  * Lieu d'un itinéraire planifié sans nom saisi (lot 236), qui compose son nom donné d'office

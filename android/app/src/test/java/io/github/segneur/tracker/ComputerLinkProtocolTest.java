@@ -39,26 +39,30 @@ public class ComputerLinkProtocolTest {
 
     private static Map<String, Object> vectors;
 
-    /** Le fichier des jeux d'essai, cherché en remontant depuis le dossier où Gradle lance les tests (android/app). */
     @BeforeClass
     public static void readVectors() throws Exception {
+        vectors = repoJson("bureau/sansFil.vecteurs.json");
+    }
+
+    /** Un fichier JSON du dépôt, cherché en remontant depuis le dossier où Gradle lance les tests (android/app). */
+    static Map<String, Object> repoJson(String path) throws Exception {
         File dir = new File(System.getProperty("user.dir")).getAbsoluteFile();
         File found = null;
         for (File d = dir; d != null && found == null; d = d.getParentFile()) {
-            File candidate = new File(d, "bureau/sansFil.vecteurs.json");
+            File candidate = new File(d, path);
             if (candidate.isFile()) found = candidate;
         }
-        assertNotNull("bureau/sansFil.vecteurs.json introuvable au-dessus de " + dir, found);
-        vectors = map(Json.parse(new String(Files.readAllBytes(found.toPath()), StandardCharsets.UTF_8)));
+        assertNotNull(path + " introuvable au-dessus de " + dir, found);
+        return map(Json.parse(new String(Files.readAllBytes(found.toPath()), StandardCharsets.UTF_8)));
     }
 
     @SuppressWarnings("unchecked")
-    private static Map<String, Object> map(Object v) {
+    static Map<String, Object> map(Object v) {
         return (Map<String, Object>) v;
     }
 
     @SuppressWarnings("unchecked")
-    private static List<Object> list(Object v) {
+    static List<Object> list(Object v) {
         return (List<Object>) v;
     }
 

@@ -35,20 +35,17 @@ Essai au téléphone, un seul, avec la 1.1.12 : une sortie de 20 min, fermer Tra
 
 **La 1.1.12 ne s'installe pas sur le téléphone avant que la 1.1.11 ait fait au moins une vraie sortie enregistrée sans défaut.**
 
+## Reprise (22/12, 16 h)
+
+Étape 1 faite (commit « Lot 316, étape 1 »). Étape 3 abandonnée, remplacée par les scénarios communs `src/recording/gpsWatch.vecteurs.json` ; confirmé par l'utilisateur le 22/12, l'alarme du 20/12 était juste (trous de 76 et 93 s). **Reste l'étape 2 seule**, d'après `docs/backlog/316-plan.md`, « Étape 2 ».
+
 ## Consigne du prochain agent (à coller dans une conversation neuve, Opus, effort high)
 
-> Termine la relecture de décembre de Tracker (C:\Users\segne\tracker). Lis d'abord CLAUDE.md, lance `node outils/backlog.mjs`, puis lis docs/backlog/316-enregistreur-en-morceaux.md, docs/backlog/323-resume-manoeuvres-vent-perimes.md et le tableau d'avancement de docs/backlog/307-relecture-decembre.md. Les règles de travail ont changé le 22/12 (HISTORIQUE, point 394).
+> Termine la relecture de décembre de Tracker (C:\Users\segne\tracker). Lance `node outils/backlog.mjs`, puis lis docs/backlog/316-enregistreur-en-morceaux.md et docs/backlog/316-plan.md.
 >
-> Dans cet ordre, un sujet à la fois :
+> 1. Lot 324 d'abord : une ligne dans `src/components/SessionRow.tsx` (la vitesse moyenne prend `movingDistanceM`, à défaut `distanceM`), son test, vérification, commit, clos sans essai.
+> 2. Lot 316, étape 2 : l'agent `lot` (opus, high) suit le plan, tests de preuve d'abord ; puis `npm run verif`, l'agent `relecture`, le banc `node outils/banc/passe.mjs direct-long gps-perdu notification muscu fc-nuit trace-suivie carte-direct --avant HEAD` en arrière-plan (ne pas toucher à `src/` pendant ce temps), un commit. Rien ne doit changer à l'écran ni dans les fichiers écrits.
+> 3. Passe doc par l'agent `doc` : glossaire d'une page (famille, traitement, calcul, activité, support), carte d'INVENTAIRE, HISTORIQUE ; tableau de docs/backlog/307-relecture-decembre.md.
+> 4. Propose-moi de clore le 307 et de retirer la copie figée C:\Users\segne\tracker-relecture-1512 et les copies de travail lot-311, lot-320, lot-321 et maquettes-279, après avoir dit ce qu'elles contiennent d'unique.
 >
-> 1. Téléphone : demande-moi si l'essai 262 est fait (« Synchroniser » par le Wi-Fi, puis une session renommée sur le PC). Si oui, téléphone branché et aucun enregistrement en cours, installe livraison\Tracker-1.1.11.apk par `adb install -r`, note-le dans la première ligne de Maintenant, puis fais toi-même les essais 259, 264 et 265 avec des captures d'écran (accord donné le 22/12). Si non, continue sans attendre.
-> 2. Clos les lots sans essai que le tableau de bord range sous « À clore » : contrôle que vérification, relecture due et banc sont passés d'après leur ligne, puis passe de doc par l'agent `doc`, groupée par domaine (synchronisation et programme Windows ; calculs et voile ; ménage et outils ; Statistiques), un point d'HISTORIQUE par lot à partir du 395. Relis le tableau de bord après chaque passe, supprime les lignes, un commit.
-> 3. Lot 323 : plan court, agent `lot` (opus, high), `npm run verif`, relecture, banc cité par la fiche, contrôle sur une COPIE de mes sorties de voile (D:\memoire Tracker\Tracker exe, jamais modifié), commit.
-> 4. Lot 316 : plan par l'agent `Plan`, puis les trois étapes de la fiche, un commit chacune, vérification complète, relecture et banc avant/après à chaque fois. Rien ne doit changer à l'écran.
-> 5. Mets à jour le tableau de docs/backlog/307-relecture-decembre.md. Quand le 316 est fait, propose-moi de clore le 307 et de retirer la copie figée C:\Users\segne\tracker-relecture-1512 (elle contient des essais non suivis par git) et les copies de travail lot-311, lot-320, lot-321 et maquettes-279, après avoir dit ce qu'elles contiennent d'unique.
->
-> Version 1.1.12 déjà posée, ne la change pas. Pas d'APK, pas d'envoi sur GitHub sans mon accord. Décide seul des détails techniques ; demande-moi seulement pour un choix visible à l'écran ou une donnée qui pourrait être perdue. Compte rendu en français simple.
-
-## Reprise (22/12, après-midi)
-
-Point 2 de la consigne fait (points 395 à 406), point 3 fait (lot 323 commité et documenté, point 407 ; reste la réponse à Q90). Point 1 : essai 262 pas encore fait à 13 h 25 d'après le journal du programme, à redemander. Le 316 n'est pas commencé, ni son plan : reprendre au point 4 de la consigne, puis au 5.
+> Version 1.1.12 déjà posée, ne la change pas. Pas d'APK ni d'envoi sur GitHub sans mon accord. Pas d'essai au téléphone hors de docs/ESSAIS_REFERENCE.md. Compte rendu court, en français simple.

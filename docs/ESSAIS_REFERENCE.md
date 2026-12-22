@@ -12,6 +12,10 @@ Règle (demande de l'utilisateur, 22/12) : **un essai réussi ici n'est pas refa
 | Planifier : itinéraire en cours, Tracker fermé de force puis rouvert | 1.1.11, 22/12 | points et tracé revenus | `planning/routeDraft.ts` |
 | Planifier : garder, supprimer, rester ; corbeille puis « Précédent » | 1.1.11, 22/12 | les cinq gestes corrects, retour d'Android compris | `hooks/leaveGuard.ts`, départ de `pages/PlanningPage.tsx` |
 | Profil sur 6 mois, spot préféré | 1.1.11, 22/12 | 37 sessions au médaillon et dans la liste, familles mêlées ; retours corrects par le bouton et par Android | `core/parentPage.ts`, filtre par lieu de la page des récentes |
+| Graphes zoomés, deux doigts qui glissent (par l'utilisateur) | 1.1.11, 22/12 | la plage défile, pincer zoome, un doigt lit | `components/ZoomView.tsx`, `useChartZoom` |
+| Planifier, onglet « graphiques » et « +carte », droit et tourné (par l'utilisateur) | 1.1.11, 22/12 | correct, un toucher sur la carte agrandie ne pose pas de point | carte agrandie de Planifier, `ZoomView` |
+| Bandeau « Les réglages de … sont différents » (par l'utilisateur) | 1.1.11, 22/12 | pas revenu en deux synchronisations | comparaison des réglages entre appareils |
+| « GPS perdu » en vraie sortie (SUP foil du 20/12) | 1.1.10, 20/12 | alarme juste : 29 trous de 12 à 93 s dans la trace, dont deux de plus de 60 s (14 h 49, 15 h 33) | `recording/gpsWatch.ts`, `GpsLostWatch.java` |
 
 ## Mesures de référence (Xiaomi 2412DPC0AG, 1220 × 2712, 86 sessions sur 6 mois, 1.1.11)
 

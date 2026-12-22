@@ -892,10 +892,8 @@ rollingCoefficient | src/cycling/energy.ts | Roulement sur un revêtement : celu
 cyclingEnergyView | src/cycling/energyView.ts | Vélo : modèle physique en valeurs absolues (`cycling/energy.ts`), sur la
 powerLevel | src/cycling/powerLevels.ts | Niveau d'une puissance au seuil de `wkg` W/kg : le plus haut dont elle atteint la borne basse.
 thresholdWkg | src/cycling/powerLevels.ts | Puissance au seuil, en W/kg, d'après la meilleure puissance moyenne sur 20 minutes ; `null` sans po…
-createJsonSelector | src/hooks/createStore.ts | Lecture d'une partie d'une clé du magasin JSON (lot 72), une seule façon de
 createStore | src/hooks/createStore.ts | Magasin d'un état, lu par `useSyncExternalStore(store.subscribe, store.get)`.
 createTickingStore | src/hooks/createStore.ts | Magasin d'une vue qui avance avec l'horloge (compteur d'intervalles, chrono).
-sameJson | src/hooks/createStore.ts | Même valeur au sens du texte JSON : la comparaison par défaut des lectures du magasin.
 askToLeave | src/hooks/leaveGuard.ts | Départ voulu par un bouton (session reçue, bibliothèque, autre module) : `go` part tout de suite s'…
 confirmLeaveByBack | src/hooks/leaveGuard.ts | Pour la touche retour d'Android, qui ne fait pas sortir du champ où l'on tape : un champ écrit en l…
 createHistoryGuard | src/hooks/leaveGuard.ts | Retour arrière du navigateur : tant qu'un avertissement est posé, une entrée
@@ -1209,9 +1207,6 @@ useOpenSections | src/hooks/useOpenSections.ts | Sections ouvertes d'un module, 
 choiceFor | src/hooks/usePerActivityChoice.ts | Valeur d'un choix : celui fait sur la page pour cette activité, sinon `fallback` (Réglages).
 usePerActivityChoice | src/hooks/usePerActivityChoice.ts | Choix d'Enregistrer qui vaut pour cet enregistrement (sauts, pumping,
 usePermissions | src/hooks/usePermissions.ts | État des autorisations du téléphone, relu au retour au premier plan (après un écran système), et pr…
-isPlaceSearchOn | src/hooks/usePlaceSearch.ts | Vrai sauf si l'utilisateur l'a coupée sur cet appareil.
-setPlaceSearch | src/hooks/usePlaceSearch.ts
-subscribePlaceSearch | src/hooks/usePlaceSearch.ts | Prévient `listener` à chaque changement du choix.
 usePlaceSearch | src/hooks/usePlaceSearch.ts | La recherche du lieu est-elle active, et son changement.
 usePlannedRoute | src/hooks/usePlannedRoute.ts
 useProfileRoot | src/hooks/useProfileRoot.ts | Racine du Profil : son niveau, rejoué sur les sessions du Profil (classées,
@@ -1256,9 +1251,6 @@ useRestingHrTest | src/hooks/useRestingHrTest.ts
 useRetainedScroll | src/hooks/useRetainedScroll.ts | Défilement d'une liste retenu entre deux visites (lot 158) : la bibliothèque
 useScrollToTopOnMount | src/hooks/useRetainedScroll.ts | Ouvre la page en haut (une analyse ouverte depuis le bas d'une liste ne démarre pas au milieu).
 useRouteLibrary | src/hooks/useRouteLibrary.ts
-readHeartRateZoneBounds | src/hooks/useRunnerProfile.ts | Bornes des zones cardiaques du pratiquant pour une activité, hors composant (chiffres du direct).
-readHeartRateZones | src/hooks/useRunnerProfile.ts | Zones et seuils cardiaques du pratiquant pour une activité (décalage compris), hors composant.
-readRunnerProfile | src/hooks/useRunnerProfile.ts | Profil du pratiquant, hors composant (statistiques du direct).
 useRunnerProfile | src/hooks/useRunnerProfile.ts
 useSailingChartRows | src/hooks/useSailingChartRows.ts | Lignes des graphes de la voile (vitesse, FC, vent, VMG) ; les lectures du point survolé sont dans
 sailingActivityThresholds | src/hooks/useSailingSession.ts | Seuil d'activité de l'appareil et celui de l'activité pour la session : le
@@ -1280,50 +1272,7 @@ useFlightPumping | src/hooks/useSessionPumping.ts | Pumping des vols (voile, sur
 useSessionPumping | src/hooks/useSessionPumping.ts
 useSessionSurfaces | src/hooks/useSessionSurfaces.ts
 useSportLevel | src/hooks/useSportLevel.ts | Note de niveau sportif du Profil (lot 230, `library/sportLevel.ts`) : les
-activitySpeedRanges | src/hooks/useSportSettings.ts | Bornes de couleur d'une activité, hors composant (vignettes, partage) : réglées ou pré-réglées, et…
-addGearItem | src/hooks/useSportSettings.ts | Ajoute une pièce au matériel enregistré d'une activité, tout de suite, hors
-effectiveBikeSetup | src/hooks/useSportSettings.ts | Type et poids du vélo d'une activité : ceux de Réglages, sinon le type par défaut et son poids. Uti…
-effectiveCadence | src/hooks/useSportSettings.ts | Cadence d'une activité à pied, `null` ailleurs. Utilisable hors composant.
-effectiveDistanceUnit | src/hooks/useSportSettings.ts | Unité de distance effective d'une activité : celle choisie dans Réglages, sinon le kilomètre.
-effectiveDurationSettings | src/hooks/useSportSettings.ts | Réglage du temps estimé d'un itinéraire pour une activité (`durationSettingsOf`), `null` en voile.
-effectiveEnergyModel | src/hooks/useSportSettings.ts | Modèle de dépense d'une activité, réglé ou par défaut. Utilisable hors composant (direct).
-effectiveFoil | src/hooks/useSportSettings.ts | Support sur foil d'une activité de voile ou de surf, `null` ailleurs. Utilisable hors composant.
-effectiveGradeRange | src/hooks/useSportSettings.ts | Bornes de la couleur de pente d'une activité : celles de Réglages, sinon le défaut. Utilisable hors…
-effectiveHeartRate | src/hooks/useSportSettings.ts | Ceinture cardio d'une activité. Utilisable hors composant.
-effectiveHrOffset | src/hooks/useSportSettings.ts | Décalage des seuils cardio d'une activité, hors composant (direct, test guidé).
-effectiveJumpSettings | src/hooks/useSportSettings.ts | Réglages des sauts d'une activité, `null` si son calcul ne les mesure pas. Utilisable hors composan…
-effectiveLiveFields | src/hooks/useSportSettings.ts | Chiffres en grand de l'enregistrement, carte réduite : ceux choisis dans Réglages, sinon ceux du ca…
-effectiveLongPressMs | src/hooks/useSportSettings.ts | Durée effective de l'appui long, lue à chaque appui.
-effectiveLoopReturnRatio | src/hooks/useSportSettings.ts | Retour de boucle d'une activité en planification, en fois l'aller ; `null` en voile. Utilisable hor…
-effectiveMarkGuide | src/hooks/useSportSettings.ts | Bips d'approche des balises d'un parcours : ceux réglés pour l'activité, sinon le défaut.
-effectiveNotificationFields | src/hooks/useSportSettings.ts | Chiffres de la notification de l'enregistrement : ceux choisis dans Réglages, sinon ceux du calcul.
-effectivePace | src/hooks/useSportSettings.ts | Niveau effectif d'une activité de course ou de vélo, `null` en voile. Utilisable hors composant.
-effectivePumping | src/hooks/useSportSettings.ts | Pumping foil d'une activité de surf ou de voile (bateau excepté), `null` ailleurs. Utilisable hors…
-effectiveRecordingProfile | src/hooks/useSportSettings.ts | Réglage d'enregistrement effectif d'une activité (`resolveRecordingProfile`). Utilisable hors compo…
-effectiveSpeedUnit | src/hooks/useSportSettings.ts | Unité de vitesse effective d'une activité : celle choisie dans Réglages, sinon celle du profil. Uti…
-effectiveStopHoldMs | src/hooks/useSportSettings.ts | Durée effective de l'appui long qui arrête l'enregistrement, lue à chaque appui ; 0 : un simple app…
-effectiveTabChoices | src/hooks/useSportSettings.ts | Onglets choisis pour les analyses d'une activité, `null` sans choix. Utilisable hors composant.
-effectiveThresholdOverride | src/hooks/useSportSettings.ts | Seuil fixé pour une activité, hors composant (résumés de la bibliothèque) ; `undefined` sans réglag…
-effectiveTurns | src/hooks/useSportSettings.ts | Virages du surf mesurés par le gyroscope, `null` hors surf. Utilisable hors composant.
-effectiveWayTypes | src/hooks/useSportSettings.ts | Types de voie cochés d'office en planification ; aucun en voile. Utilisable hors composant.
-lastRecordActivity | src/hooks/useSportSettings.ts | Dernière activité enregistrée, si elle existe encore.
-lastRecordedOrFirst | src/hooks/useSportSettings.ts | Parmi `candidates`, la dernière activité enregistrée si elle y est, sinon la première ; `null` si l…
-readFitnessTestSettings | src/hooks/useSportSettings.ts | Réglages d'un test, hors composant (guidage du direct).
-readHeartBandPicks | src/hooks/useSportSettings.ts | Dernières bornes de la course à bornes de l'activité (choix retenu), `null` sans elles.
-readStoredActivities | src/hooks/useSportSettings.ts
-readStoredSettings | src/hooks/useSportSettings.ts | Réglages enregistrés, pour qui calcule hors d'un composant : les résumés de
-rememberHeartBandPicks | src/hooks/useSportSettings.ts | Retient les bornes de la course à bornes de l'activité, proposées pré-remplies la fois suivante.
-rememberIntervalWorkout | src/hooks/useSportSettings.ts | Retient la séance lancée, proposée au prochain lancement de son genre.
-rememberRecordActivity | src/hooks/useSportSettings.ts
-removeIntervalPreset | src/hooks/useSportSettings.ts | Retire une séance gardée.
-saveFitnessTestSettings | src/hooks/useSportSettings.ts | Change les réglages d'un test ; une valeur égale à celle du protocole n'est pas écrite.
-saveIntervalPreset | src/hooks/useSportSettings.ts | Garde une séance, sous le nom donné (vide : son libellé) ; sans effet au-delà de `MAX_INTERVAL_PRES…
 startBeepSound | src/hooks/useSportSettings.ts | Son des bips, branché une fois au démarrage : appliqué tout de suite, puis
-subscribeStoredSettings | src/hooks/useSportSettings.ts | Abonnement aux seules écritures des réglages : les autres clés du stockage ne réveillent personne.
-updateIntervalPreset | src/hooks/useSportSettings.ts | Modifie une séance gardée : son nom (vide : son libellé) et ses blocs ; sans effet si elle n'existe…
-updateStoredSettings | src/hooks/useSportSettings.ts | Réécrit les réglages à partir de ceux du moment, relus à l'instant et non
-upgradeStoredActivities | src/hooks/useSportSettings.ts | Met à jour, une fois, une liste d'activités d'une version d'avant
-upgradeStoredPresets | src/hooks/useSportSettings.ts | Efface, une fois, les réglages des calculs dont les pré-réglages ont été
 useAllSportSettings | src/hooks/useSportSettings.ts | Accès à toutes les activités à la fois, pour la page Réglages : leurs
 useFitnessTestSettings | src/hooks/useSportSettings.ts | Réglages d'un test, suivis en direct.
 useGearGroups | src/hooks/useSportSettings.ts | Matériel enregistré d'une activité, suivi en direct (Statistiques) ; `null`
@@ -1340,8 +1289,7 @@ startStopwatchStore | src/hooks/useStopwatch.ts | Reprend, une fois au démarrag
 useStopwatch | src/hooks/useStopwatch.ts | Le chrono, relu à chaque commande et, en marche, au dixième de seconde.
 useStopwatchOpen | src/hooks/useStopwatch.ts | Vrai tant qu'un chrono est lancé, en pause comprise ; ne redessine qu'à ce changement.
 useStopwatchRunning | src/hooks/useStopwatch.ts | Vrai tant que le chrono est en marche, pas en pause : l'écran reste allumé ; ne redessine qu'à ce c…
-readStoredRecord | src/hooks/useStoredRecord.ts | Valeur rangée sous `key`, complétée par `defaults` : la même que le hook, hors composant.
-useStoredRecord | src/hooks/useStoredRecord.ts
+useStoredRecord | src/hooks/useStoredRecord.ts | Enregistrement persistant de l'appareil, rangé par espace de noms et par
 useTerrainElevation | src/hooks/useTerrainElevation.ts
 startTheme | src/hooks/useTheme.ts | Pose le thème tout de suite, de façon synchrone, puis le suit. À appeler
 useAppliedTheme | src/hooks/useTheme.ts | Thème posé (clair ou sombre, économe ou non), suivi en direct : pour ce qui se dessine en JavaScrip…
@@ -2153,6 +2101,8 @@ stopBeltScan | src/platform/heartRate.ts | Arrête la recherche de `scanBelts` a
 subscribeBeltState | src/platform/heartRate.ts | Chaque changement d'état de la connexion ; rend le désabonnement.
 subscribeHeartRate | src/platform/heartRate.ts | Chaque mesure reçue ; rend le désabonnement.
 triesOf | src/platform/incomingFile.ts | Lectures commencées d'après le greffon : un compte absent ou mal formé vaut 0 (fichier jamais lu).
+createJsonSelector | src/platform/jsonSelector.ts | Lecture d'une partie d'une clé du magasin JSON, une seule façon de la garder
+sameJson | src/platform/jsonSelector.ts | Même valeur au sens du texte JSON : la comparaison par défaut des lectures du magasin.
 attachDeviceLocation | src/platform/location.ts | Rebranche la page, rechargée ou rouverte, sur le service de position resté en route, sans jamais le…
 clearLoggedFixes | src/platform/location.ts | Efface le journal des positions du service, et la notification laissée par sa garde : à appeler une…
 createReplaySource | src/platform/location.ts | Rejeu d'une trace : chaque position est émise quand le temps écoulé depuis
@@ -2711,6 +2661,60 @@ resolveGearLabels | src/settings/gear.ts | Intitulés effectifs : ceux réglés,
 sanitizeGearGroups | src/settings/gear.ts | Matériel enregistré relu : noms rognés et tronqués, groupes et pièces sans
 sanitizeGearLabels | src/settings/gear.ts | Intitulés de matériel rognés et tronqués ; `null` s'ils sont mal formés ou tous deux vides (intitul…
 withGearItem | src/settings/gear.ts | Liste avec une pièce de plus dans un groupe ; une pièce du même nom déjà
+isPlaceSearchOn | src/settings/placeSearch.ts | Vrai sauf si l'utilisateur l'a coupée sur cet appareil.
+setPlaceSearch | src/settings/placeSearch.ts
+subscribePlaceSearch | src/settings/placeSearch.ts | Prévient `listener` à chaque changement du choix.
+checkedRunnerProfile | src/settings/storedProfile.ts | Relecture contrôlée du profil rangé : il voyage par le fichier de réglages, d'où il peut revenir ab…
+readHeartRateZoneBounds | src/settings/storedProfile.ts | Bornes des zones cardiaques du pratiquant pour une activité, hors composant (chiffres du direct).
+readHeartRateZones | src/settings/storedProfile.ts | Zones et seuils cardiaques du pratiquant pour une activité (décalage compris), hors composant.
+readRunnerProfile | src/settings/storedProfile.ts | Profil du pratiquant, hors composant (statistiques du direct).
+readStoredRecord | src/settings/storedRecord.ts | Valeur rangée sous `key`, complétée par `defaults` : la même que le hook, hors composant.
+readStoredRecords | src/settings/storedRecord.ts | Tous les enregistrements d'un espace de noms : l'objet du cache du stockage, à ne jamais modifier.
+writeStoredRecords | src/settings/storedRecord.ts
+activitySpeedRanges | src/settings/storedSettings.ts | Bornes de couleur d'une activité, hors composant (vignettes, partage) : réglées ou pré-réglées, et…
+addGearItem | src/settings/storedSettings.ts | Ajoute une pièce au matériel enregistré d'une activité, tout de suite, hors
+effectiveBikeSetup | src/settings/storedSettings.ts | Type et poids du vélo d'une activité : ceux de Réglages, sinon le type par défaut et son poids. Uti…
+effectiveCadence | src/settings/storedSettings.ts | Cadence d'une activité à pied, `null` ailleurs. Utilisable hors composant.
+effectiveDistanceUnit | src/settings/storedSettings.ts | Unité de distance effective d'une activité : celle choisie dans Réglages, sinon le kilomètre.
+effectiveDurationSettings | src/settings/storedSettings.ts | Réglage du temps estimé d'un itinéraire pour une activité (`durationSettingsOf`), `null` en voile.
+effectiveEnergyModel | src/settings/storedSettings.ts | Modèle de dépense d'une activité, réglé ou par défaut. Utilisable hors composant (direct).
+effectiveFoil | src/settings/storedSettings.ts | Support sur foil d'une activité de voile ou de surf, `null` ailleurs. Utilisable hors composant.
+effectiveGradeRange | src/settings/storedSettings.ts | Bornes de la couleur de pente d'une activité : celles de Réglages, sinon le défaut. Utilisable hors…
+effectiveHeartRate | src/settings/storedSettings.ts | Ceinture cardio d'une activité. Utilisable hors composant.
+effectiveHrOffset | src/settings/storedSettings.ts | Décalage des seuils cardio d'une activité, hors composant (direct, test guidé).
+effectiveJumpSettings | src/settings/storedSettings.ts | Réglages des sauts d'une activité, `null` si son calcul ne les mesure pas. Utilisable hors composan…
+effectiveLiveFields | src/settings/storedSettings.ts | Chiffres en grand de l'enregistrement, carte réduite : ceux choisis dans Réglages, sinon ceux du ca…
+effectiveLongPressMs | src/settings/storedSettings.ts | Durée effective de l'appui long, lue à chaque appui.
+effectiveLoopReturnRatio | src/settings/storedSettings.ts | Retour de boucle d'une activité en planification, en fois l'aller ; `null` en voile. Utilisable hor…
+effectiveMarkGuide | src/settings/storedSettings.ts | Bips d'approche des balises d'un parcours : ceux réglés pour l'activité, sinon le défaut.
+effectiveNotificationFields | src/settings/storedSettings.ts | Chiffres de la notification de l'enregistrement : ceux choisis dans Réglages, sinon ceux du calcul.
+effectivePace | src/settings/storedSettings.ts | Niveau effectif d'une activité de course ou de vélo, `null` en voile. Utilisable hors composant.
+effectivePumping | src/settings/storedSettings.ts | Pumping foil d'une activité de surf ou de voile (bateau excepté), `null` ailleurs. Utilisable hors…
+effectiveRecordingProfile | src/settings/storedSettings.ts | Réglage d'enregistrement effectif d'une activité (`resolveRecordingProfile`). Utilisable hors compo…
+effectiveSpeedUnit | src/settings/storedSettings.ts | Unité de vitesse effective d'une activité : celle choisie dans Réglages, sinon celle du profil. Uti…
+effectiveStopHoldMs | src/settings/storedSettings.ts | Durée effective de l'appui long qui arrête l'enregistrement, lue à chaque appui ; 0 : un simple app…
+effectiveTabChoices | src/settings/storedSettings.ts | Onglets choisis pour les analyses d'une activité, `null` sans choix. Utilisable hors composant.
+effectiveThresholdOverride | src/settings/storedSettings.ts | Seuil fixé pour une activité, hors composant (résumés de la bibliothèque) ; `undefined` sans réglag…
+effectiveTurns | src/settings/storedSettings.ts | Virages du surf mesurés par le gyroscope, `null` hors surf. Utilisable hors composant.
+effectiveWayTypes | src/settings/storedSettings.ts | Types de voie cochés d'office en planification ; aucun en voile. Utilisable hors composant.
+lastRecordActivity | src/settings/storedSettings.ts | Dernière activité enregistrée, si elle existe encore.
+lastRecordedOrFirst | src/settings/storedSettings.ts | Parmi `candidates`, la dernière activité enregistrée si elle y est, sinon la première ; `null` si l…
+readFitnessTestSettings | src/settings/storedSettings.ts | Réglages d'un test, hors composant (guidage du direct).
+readHeartBandPicks | src/settings/storedSettings.ts | Dernières bornes de la course à bornes de l'activité (choix retenu), `null` sans elles.
+readStoredActivities | src/settings/storedSettings.ts
+readStoredSettings | src/settings/storedSettings.ts | Réglages enregistrés, pour qui calcule hors d'un composant : les résumés de
+rememberHeartBandPicks | src/settings/storedSettings.ts | Retient les bornes de la course à bornes de l'activité, proposées pré-remplies la fois suivante.
+rememberIntervalWorkout | src/settings/storedSettings.ts | Retient la séance lancée, proposée au prochain lancement de son genre.
+rememberRecordActivity | src/settings/storedSettings.ts
+removeIntervalPreset | src/settings/storedSettings.ts | Retire une séance gardée.
+saveFitnessTestSettings | src/settings/storedSettings.ts | Change les réglages d'un test ; une valeur égale à celle du protocole n'est pas écrite.
+saveIntervalPreset | src/settings/storedSettings.ts | Garde une séance, sous le nom donné (vide : son libellé) ; sans effet au-delà de `MAX_INTERVAL_PRES…
+storedActivities | src/settings/storedSettings.ts | Activités des réglages, même tableau tant que leur texte ne change pas :
+subscribeStoredSettings | src/settings/storedSettings.ts | Abonnement aux seules écritures des réglages : les autres clés du stockage ne réveillent personne.
+updateIntervalPreset | src/settings/storedSettings.ts | Modifie une séance gardée : son nom (vide : son libellé) et ses blocs ; sans effet si elle n'existe…
+updateStoredSettings | src/settings/storedSettings.ts | Réécrit les réglages à partir de ceux du moment, relus à l'instant et non
+upgradeStoredActivities | src/settings/storedSettings.ts | Met à jour, une fois, une liste d'activités d'une version d'avant
+upgradeStoredPresets | src/settings/storedSettings.ts | Efface, une fois, les réglages des calculs dont les pré-réglages ont été
 countDirectionChanges | src/surfing/gpsTurns.ts | Nombre de virages du GPS entre les points `start` et `end` : les changements de direction comptés d…
 directionChanges | src/surfing/gpsTurns.ts | Changements de direction d'au moins `minDeg` d'un cap déroulé (en degrés,
 gpsTurnsOf | src/surfing/gpsTurns.ts | Changements de direction d'au moins `minDeg` entre les points `start` et

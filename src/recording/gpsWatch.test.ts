@@ -4,6 +4,7 @@ import {
   START_GPS_WATCH, gpsWatchOnExpired, gpsWatchOnFix, gpsWatchOnPause, gpsWatchOnResume, watchesGps,
   type GpsWatchState, type GpsWatchStep,
 } from './gpsWatch';
+import vectors from './gpsWatch.vecteurs.json';
 
 const settings = { gpsLostDelayS: 60, gpsLostRearmS: 120 };
 const T0 = 1_700_000_000_000;
@@ -175,5 +176,57 @@ describe('veille du GPS', () => {
     expect(watchesGps(DEFAULT_RECORDING, true)).toBe(true);
     expect(watchesGps(DEFAULT_RECORDING, false)).toBe(false);
     expect(watchesGps({ distanceFilterM: 5 }, true)).toBe(false);
+  });
+});
+
+/** Une étape d'un scénario commun : un événement à `ms`, ou des positions de `deMs` à `aMs` compris, tous les `pasMs`. */
+interface VectorStep {
+  quoi: string;
+  ms?: number;
+  deMs?: number;
+  aMs?: number;
+  pasMs?: number;
+  attendu: { phase: string; armMs?: number; disarm?: boolean; lost?: boolean; cleared?: boolean };
+}
+
+/**
+ * Parité avec la veille du service (`GpsLostWatch.java`), qui prend le relais quand la page n'est plus là : les mêmes
+ * scénarios, joués ici et par `GpsLostWatchTest.java`. Une règle changée d'un seul côté fait échouer l'un des deux.
+ */
+describe('veille du GPS : scénarios communs à la page et au service du téléphone', () => {
+  const shared = { gpsLostDelayS: vectors.delayMs / 1000, gpsLostRearmS: vectors.rearmMs / 1000 };
+
+  const play = (state: GpsWatchState, quoi: string, ms: number): GpsWatchStep => {
+    switch (quoi) {
+      case 'position':
+      case 'positions':
+        return gpsWatchOnFix(state, ms, shared);
+      case 'echeance':
+        return gpsWatchOnExpired(state, ms);
+      case 'pause':
+        return gpsWatchOnPause(state);
+      case 'reprise':
+        return gpsWatchOnResume(state, ms, shared);
+      default:
+        throw new Error(`Étape inconnue : ${quoi}`);
+    }
+  };
+
+  it('aux délais de l’enregistrement', () => {
+    expect(shared).toEqual({ gpsLostDelayS: DEFAULT_RECORDING.gpsLostDelayS, gpsLostRearmS: DEFAULT_RECORDING.gpsLostRearmS });
+    expect(vectors.scenarios.length).toBeGreaterThan(10);
+  });
+
+  it.each(vectors.scenarios.map((s) => [s.nom, s.etapes as VectorStep[]] as const))('%s', (_nom, etapes) => {
+    let state: GpsWatchState = START_GPS_WATCH;
+    for (const { quoi, ms, deMs, aMs, pasMs, attendu } of etapes) {
+      const from = deMs ?? ms!;
+      for (let t = from; t <= (aMs ?? from); t += pasMs ?? 1) {
+        const { state: next, armMs, disarm, lost, cleared } = play(state, quoi, t);
+        expect({ phase: next.phase, armMs, disarm, lost, cleared }, `${quoi} à ${t} ms`)
+          .toEqual({ armMs: null, disarm: false, lost: false, cleared: false, ...attendu });
+        state = next;
+      }
+    }
   });
 });

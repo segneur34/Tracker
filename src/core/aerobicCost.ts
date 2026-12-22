@@ -3,8 +3,8 @@ import type { CumulativeTrack } from './types';
 /**
  * Coût aérobie de la course à pied, partagé par la dépense (`running/energy.ts`), la VO2max d'après une course
  * (`running/vdot.ts`), la VO2max du résumé (`library/vo2Summary.ts`, lot 263) et le test guidé de VO2max
- * (`running/fitnessTestResults.ts`, 263b) : un seul endroit, dans le noyau, pour que le résumé, qui ne lit pas
- * `running/` (règle 13), parle du même coût. Pur, unités SI.
+ * (`running/fitnessTestResults.ts`, 263b) : un seul endroit, dans le noyau, que tous peuvent lire, pour que le
+ * résumé parle du même coût. Pur, unités SI.
  *
  * - Pente : courbe de Minetti et al. (2002), J Appl Physiol 93:1039-1046, mesurée sur tapis de −45 % à +45 %, en
  *   J/kg/m ; sa forme seule sert à ramener une vitesse en pente à la vitesse qui coûte autant sur le plat.

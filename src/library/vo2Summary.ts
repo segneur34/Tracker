@@ -24,8 +24,8 @@ import type { SummaryAerobic, SummaryBests } from './record';
  *   `repSkipS` premières secondes (`vo2ReadingOf`, `repSpansS`).
  *
  * Tout en temps (règle 2 : une trace à 1 Hz et à 5 Hz donne les mêmes cases), aucun repère dans les fonctions
- * (règle 3 : `VO2_RULES`, surchargeable), une cadence clairsemée écartée (règle 10). Pur, n'importe que le noyau
- * (règle 13) : la pente arrive calculée (`land/grade`, par `library/summary.ts`).
+ * (règle 3 : `VO2_RULES`, surchargeable), une cadence clairsemée écartée (règle 10). Pur, n'importe que le noyau : la
+ * pente arrive déjà calculée (`land/grade`, par `library/summary.ts`).
  */
 
 export interface Vo2Rules {

@@ -27,7 +27,7 @@ import { planRouteSync, restrictRouteSyncPlan, syncWholeGuard, type RouteSyncInp
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import { isPhoneRecordingError } from '../../platform/phoneCable';
 import { sessionDraftStore } from '../sessionDraftStore';
-import { readStoredActivities } from '../useSportSettings';
+import { readStoredActivities } from '../../settings/storedSettings';
 import { deviceId, flushWrites } from './deviceSettings';
 import { holdSummaryPasses } from './summaryQueue';
 import { canImportSessions } from './importer';

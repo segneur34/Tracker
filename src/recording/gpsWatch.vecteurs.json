@@ -1,0 +1,175 @@
+{
+  "lecture": "Scénarios communs de la veille « GPS perdu », joués par src/recording/gpsWatch.test.ts (la page) et par GpsLostWatchTest.java (le service du téléphone) : les deux machines suivent les mêmes règles. Heures en ms sur une horloge quelconque. Une étape « positions » en envoie une tous les pasMs, de deMs à aMs compris, et chacune doit rendre le même attendu. Dans attendu : phase après l'étape (waiting, watching, lost, rearming) ; armMs, le minuteur à armer (absent : ne pas y toucher) ; disarm, lost et cleared, faux si absents.",
+  "delayMs": 60000,
+  "rearmMs": 120000,
+  "scenarios": [
+    {
+      "nom": "rien avant la première position",
+      "etapes": [
+        { "quoi": "echeance", "ms": 600000, "attendu": { "phase": "waiting" } },
+        { "quoi": "position", "ms": 700000, "attendu": { "phase": "watching", "armMs": 60000 } }
+      ]
+    },
+    {
+      "nom": "perdu après 1 min, une seule fois, échéance périmée ignorée, à 1 Hz",
+      "etapes": [
+        { "quoi": "positions", "deMs": 0, "aMs": 20000, "pasMs": 1000, "attendu": { "phase": "watching", "armMs": 60000 } },
+        { "quoi": "echeance", "ms": 60000, "attendu": { "phase": "watching" } },
+        { "quoi": "echeance", "ms": 79999, "attendu": { "phase": "watching" } },
+        { "quoi": "echeance", "ms": 80000, "attendu": { "phase": "lost", "lost": true } },
+        { "quoi": "echeance", "ms": 300000, "attendu": { "phase": "lost" } }
+      ]
+    },
+    {
+      "nom": "perdu après 1 min, une seule fois, échéance périmée ignorée, à 5 Hz",
+      "etapes": [
+        { "quoi": "positions", "deMs": 0, "aMs": 20000, "pasMs": 200, "attendu": { "phase": "watching", "armMs": 60000 } },
+        { "quoi": "echeance", "ms": 60000, "attendu": { "phase": "watching" } },
+        { "quoi": "echeance", "ms": 79999, "attendu": { "phase": "watching" } },
+        { "quoi": "echeance", "ms": 80000, "attendu": { "phase": "lost", "lost": true } },
+        { "quoi": "echeance", "ms": 300000, "attendu": { "phase": "lost" } }
+      ]
+    },
+    {
+      "nom": "une position toutes les 59 s ne dit jamais rien",
+      "etapes": [
+        { "quoi": "positions", "deMs": 0, "aMs": 590000, "pasMs": 59000, "attendu": { "phase": "watching", "armMs": 60000 } }
+      ]
+    },
+    {
+      "nom": "retour du GPS, trou de 30 s muet, réarmé après 2 min, nouvelle perte signalée, à 1 Hz",
+      "etapes": [
+        { "quoi": "position", "ms": 20000, "attendu": { "phase": "watching", "armMs": 60000 } },
+        { "quoi": "echeance", "ms": 80000, "attendu": { "phase": "lost", "lost": true } },
+        { "quoi": "position", "ms": 110000, "attendu": { "phase": "rearming", "cleared": true } },
+        { "quoi": "positions", "deMs": 111000, "aMs": 140000, "pasMs": 1000, "attendu": { "phase": "rearming" } },
+        { "quoi": "echeance", "ms": 169000, "attendu": { "phase": "rearming" } },
+        { "quoi": "positions", "deMs": 170000, "aMs": 229000, "pasMs": 1000, "attendu": { "phase": "rearming" } },
+        { "quoi": "position", "ms": 230000, "attendu": { "phase": "watching", "armMs": 60000 } },
+        { "quoi": "echeance", "ms": 289999, "attendu": { "phase": "watching" } },
+        { "quoi": "echeance", "ms": 290000, "attendu": { "phase": "lost", "lost": true } }
+      ]
+    },
+    {
+      "nom": "retour du GPS, trou de 30 s muet, réarmé après 2 min, nouvelle perte signalée, à 5 Hz",
+      "etapes": [
+        { "quoi": "position", "ms": 20000, "attendu": { "phase": "watching", "armMs": 60000 } },
+        { "quoi": "echeance", "ms": 80000, "attendu": { "phase": "lost", "lost": true } },
+        { "quoi": "position", "ms": 110000, "attendu": { "phase": "rearming", "cleared": true } },
+        { "quoi": "positions", "deMs": 110200, "aMs": 140000, "pasMs": 200, "attendu": { "phase": "rearming" } },
+        { "quoi": "echeance", "ms": 169000, "attendu": { "phase": "rearming" } },
+        { "quoi": "positions", "deMs": 170000, "aMs": 229800, "pasMs": 200, "attendu": { "phase": "rearming" } },
+        { "quoi": "position", "ms": 230000, "attendu": { "phase": "watching", "armMs": 60000 } },
+        { "quoi": "echeance", "ms": 289999, "attendu": { "phase": "watching" } },
+        { "quoi": "echeance", "ms": 290000, "attendu": { "phase": "lost", "lost": true } }
+      ]
+    },
+    {
+      "nom": "pendant le retour, un trou d'1 min juste le fait recommencer",
+      "etapes": [
+        { "quoi": "position", "ms": 0, "attendu": { "phase": "watching", "armMs": 60000 } },
+        { "quoi": "echeance", "ms": 60000, "attendu": { "phase": "lost", "lost": true } },
+        { "quoi": "position", "ms": 200000, "attendu": { "phase": "rearming", "cleared": true } },
+        { "quoi": "positions", "deMs": 201000, "aMs": 290000, "pasMs": 1000, "attendu": { "phase": "rearming" } },
+        { "quoi": "positions", "deMs": 350000, "aMs": 469000, "pasMs": 1000, "attendu": { "phase": "rearming" } },
+        { "quoi": "position", "ms": 470000, "attendu": { "phase": "watching", "armMs": 60000 } }
+      ]
+    },
+    {
+      "nom": "pendant le retour, un trou d'un peu moins d'1 min ne l'interrompt pas",
+      "etapes": [
+        { "quoi": "position", "ms": 0, "attendu": { "phase": "watching", "armMs": 60000 } },
+        { "quoi": "echeance", "ms": 60000, "attendu": { "phase": "lost", "lost": true } },
+        { "quoi": "position", "ms": 200000, "attendu": { "phase": "rearming", "cleared": true } },
+        { "quoi": "positions", "deMs": 201000, "aMs": 290000, "pasMs": 1000, "attendu": { "phase": "rearming" } },
+        { "quoi": "position", "ms": 349999, "attendu": { "phase": "watching", "armMs": 60000 } }
+      ]
+    },
+    {
+      "nom": "pause manuelle muette, minuteur reparti de la reprise",
+      "etapes": [
+        { "quoi": "positions", "deMs": 0, "aMs": 10000, "pasMs": 1000, "attendu": { "phase": "watching", "armMs": 60000 } },
+        { "quoi": "reprise", "ms": 10500, "attendu": { "phase": "watching" } },
+        { "quoi": "pause", "ms": 11000, "attendu": { "phase": "watching", "disarm": true } },
+        { "quoi": "position", "ms": 12000, "attendu": { "phase": "watching" } },
+        { "quoi": "echeance", "ms": 70000, "attendu": { "phase": "watching" } },
+        { "quoi": "pause", "ms": 80000, "attendu": { "phase": "watching" } },
+        { "quoi": "reprise", "ms": 500000, "attendu": { "phase": "watching", "armMs": 60000 } },
+        { "quoi": "echeance", "ms": 559999, "attendu": { "phase": "watching" } },
+        { "quoi": "echeance", "ms": 560000, "attendu": { "phase": "lost", "lost": true } },
+        { "quoi": "reprise", "ms": 600000, "attendu": { "phase": "lost" } }
+      ]
+    },
+    {
+      "nom": "une échéance d'avant une courte pause est périmée à la reprise",
+      "etapes": [
+        { "quoi": "position", "ms": 0, "attendu": { "phase": "watching", "armMs": 60000 } },
+        { "quoi": "pause", "ms": 10000, "attendu": { "phase": "watching", "disarm": true } },
+        { "quoi": "reprise", "ms": 30000, "attendu": { "phase": "watching", "armMs": 60000 } },
+        { "quoi": "echeance", "ms": 60000, "attendu": { "phase": "watching" } },
+        { "quoi": "echeance", "ms": 90000, "attendu": { "phase": "lost", "lost": true } }
+      ]
+    },
+    {
+      "nom": "une pause pendant une perte efface l'alerte, sans nouvelle alerte avant 2 min de retour",
+      "etapes": [
+        { "quoi": "position", "ms": 0, "attendu": { "phase": "watching", "armMs": 60000 } },
+        { "quoi": "echeance", "ms": 60000, "attendu": { "phase": "lost", "lost": true } },
+        { "quoi": "pause", "ms": 100000, "attendu": { "phase": "rearming", "disarm": true, "cleared": true } },
+        { "quoi": "reprise", "ms": 110000, "attendu": { "phase": "rearming" } },
+        { "quoi": "echeance", "ms": 300000, "attendu": { "phase": "rearming" } },
+        { "quoi": "positions", "deMs": 400000, "aMs": 519000, "pasMs": 1000, "attendu": { "phase": "rearming" } },
+        { "quoi": "position", "ms": 520000, "attendu": { "phase": "watching", "armMs": 60000 } }
+      ]
+    },
+    {
+      "nom": "une pause pendant une perte, GPS revenu dans la minute : le retour se compte à la première position d'après",
+      "etapes": [
+        { "quoi": "position", "ms": 0, "attendu": { "phase": "watching", "armMs": 60000 } },
+        { "quoi": "echeance", "ms": 60000, "attendu": { "phase": "lost", "lost": true } },
+        { "quoi": "position", "ms": 70000, "attendu": { "phase": "rearming", "cleared": true } },
+        { "quoi": "positions", "deMs": 71000, "aMs": 189000, "pasMs": 1000, "attendu": { "phase": "rearming" } },
+        { "quoi": "position", "ms": 190000, "attendu": { "phase": "watching", "armMs": 60000 } },
+        { "quoi": "echeance", "ms": 250000, "attendu": { "phase": "lost", "lost": true } },
+        { "quoi": "pause", "ms": 250500, "attendu": { "phase": "rearming", "disarm": true, "cleared": true } },
+        { "quoi": "reprise", "ms": 251000, "attendu": { "phase": "rearming" } },
+        { "quoi": "positions", "deMs": 252000, "aMs": 371000, "pasMs": 1000, "attendu": { "phase": "rearming" } },
+        { "quoi": "position", "ms": 372000, "attendu": { "phase": "watching", "armMs": 60000 } }
+      ]
+    },
+    {
+      "nom": "une courte pause pendant le retour ne l'interrompt pas",
+      "etapes": [
+        { "quoi": "position", "ms": 0, "attendu": { "phase": "watching", "armMs": 60000 } },
+        { "quoi": "echeance", "ms": 60000, "attendu": { "phase": "lost", "lost": true } },
+        { "quoi": "position", "ms": 200000, "attendu": { "phase": "rearming", "cleared": true } },
+        { "quoi": "positions", "deMs": 201000, "aMs": 250000, "pasMs": 1000, "attendu": { "phase": "rearming" } },
+        { "quoi": "pause", "ms": 251000, "attendu": { "phase": "rearming", "disarm": true } },
+        { "quoi": "reprise", "ms": 260000, "attendu": { "phase": "rearming" } },
+        { "quoi": "positions", "deMs": 270000, "aMs": 319000, "pasMs": 1000, "attendu": { "phase": "rearming" } },
+        { "quoi": "position", "ms": 320000, "attendu": { "phase": "watching", "armMs": 60000 } }
+      ]
+    },
+    {
+      "nom": "une longue pause pendant le retour le fait recommencer",
+      "etapes": [
+        { "quoi": "position", "ms": 0, "attendu": { "phase": "watching", "armMs": 60000 } },
+        { "quoi": "echeance", "ms": 60000, "attendu": { "phase": "lost", "lost": true } },
+        { "quoi": "position", "ms": 200000, "attendu": { "phase": "rearming", "cleared": true } },
+        { "quoi": "positions", "deMs": 201000, "aMs": 250000, "pasMs": 1000, "attendu": { "phase": "rearming" } },
+        { "quoi": "pause", "ms": 251000, "attendu": { "phase": "rearming", "disarm": true } },
+        { "quoi": "reprise", "ms": 390000, "attendu": { "phase": "rearming" } },
+        { "quoi": "positions", "deMs": 400000, "aMs": 519000, "pasMs": 1000, "attendu": { "phase": "rearming" } },
+        { "quoi": "position", "ms": 520000, "attendu": { "phase": "watching", "armMs": 60000 } }
+      ]
+    },
+    {
+      "nom": "une pause avant la première position n'arme rien à la reprise",
+      "etapes": [
+        { "quoi": "pause", "ms": 1000, "attendu": { "phase": "waiting", "disarm": true } },
+        { "quoi": "reprise", "ms": 5000, "attendu": { "phase": "waiting" } },
+        { "quoi": "position", "ms": 6000, "attendu": { "phase": "watching", "armMs": 60000 } }
+      ]
+    }
+  ]
+}

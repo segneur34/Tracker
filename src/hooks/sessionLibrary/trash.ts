@@ -11,7 +11,7 @@ import {
 import { isBlankRecordText, recordToKeep, type KeptRecordText } from '../../library/recordText';
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import { createStore } from '../createStore';
-import { readStoredActivities } from '../useSportSettings';
+import { readStoredActivities } from '../../settings/storedSettings';
 import { lib } from './memory';
 
 /**

@@ -881,8 +881,8 @@ export type { GradeRange };
 
 /**
  * Arrêts du dégradé de pente d'un profil (`gradeGradientStops`), pour la pièce
- * commune du profil, qui n'a pas à lire la terre (règle 13). `rows` : lignes du
- * graphe, `dist` dans l'unité affichée.
+ * commune du profil : elle prend tout d'un itinéraire ici, sans connaître le
+ * calcul de pente. `rows` : lignes du graphe, `dist` dans l'unité affichée.
  */
 export const profileGradeStops = (rows: { dist: number; grade: number | null }[], range: GradeRange): GradientStop[] =>
   gradeGradientStops(rows, range);

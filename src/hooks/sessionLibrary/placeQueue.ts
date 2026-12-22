@@ -6,7 +6,7 @@ import {
 } from '../../library/sessionPlace';
 import { fetchPlaceSearch, isPlaceNetworkError, type PlaceSearchResult } from '../../planning/placeQuery';
 import type { Waypoint } from '../../planning/route';
-import { isPlaceSearchOn, subscribePlaceSearch } from '../usePlaceSearch';
+import { isPlaceSearchOn, subscribePlaceSearch } from '../../settings/placeSearch';
 import { findSession, lib, publish, replaceSession, writableFolder } from './memory';
 import { noteRecordEdits, scheduleRecordWrite } from './recordWrites';
 

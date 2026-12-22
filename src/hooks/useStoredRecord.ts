@@ -1,5 +1,9 @@
 import { useCallback, useRef, useSyncExternalStore } from 'react';
 import { jsonStore } from '../platform/storage';
+import { readStoredRecord, readStoredRecords, writeStoredRecords } from '../settings/storedRecord';
+
+// La lecture hors composant vit dans `settings/storedRecord.ts` ; réexportée ici pour les hooks.
+export { readStoredRecord };
 
 /**
  * Enregistrement persistant de l'appareil, rangé par espace de noms et par
@@ -10,18 +14,6 @@ import { jsonStore } from '../platform/storage';
  * `read` : relecture contrôlée de la valeur rangée (`raw`, de n'importe quelle
  * forme : elle peut venir d'un fichier), à la place de la fusion aux défauts.
  */
-
-const readAll = <T,>(namespace: string): Record<string, T> =>
-  jsonStore.read<Record<string, T>>(namespace) ?? {};
-
-const writeAll = <T,>(namespace: string, all: Record<string, T>): void => jsonStore.write(namespace, all);
-
-/** Valeur rangée sous `key`, complétée par `defaults` : la même que le hook, hors composant. */
-export const readStoredRecord = <T extends object>(namespace: string, key: string, defaults: T, read?: (raw: unknown) => T): T => {
-  const stored = readAll<T>(namespace)[key];
-  return !stored ? defaults : read ? read(stored) : { ...defaults, ...stored };
-};
-
 export const useStoredRecord = <T extends object>(
   namespace: string,
   key: string | null,
@@ -35,7 +27,7 @@ export const useStoredRecord = <T extends object>(
    */
   const snapshot = useRef<{ namespace: string; key: string | null; stored: T | undefined; value: T } | null>(null);
   const getValue = (): T => {
-    const stored = key === null ? undefined : readAll<T>(namespace)[key];
+    const stored = key === null ? undefined : readStoredRecords<T>(namespace)[key];
     const last = snapshot.current;
     if (last && last.namespace === namespace && last.key === key && last.stored === stored) return last.value;
     const value = !stored ? defaults : read ? read(stored) : { ...defaults, ...stored };
@@ -53,7 +45,7 @@ export const useStoredRecord = <T extends object>(
       const current = readStoredRecord(namespace, key, defaults, read);
       const next = { ...current, ...(typeof patch === 'function' ? patch(current) : patch) };
       // Copie : l'objet lu est celui du cache du stockage, partagé.
-      writeAll(namespace, { ...readAll<T>(namespace), [key]: next });
+      writeStoredRecords(namespace, { ...readStoredRecords<T>(namespace), [key]: next });
     },
     // `defaults` et `read` sont des constantes de module chez tous les appelants.
     // eslint-disable-next-line react-hooks/exhaustive-deps

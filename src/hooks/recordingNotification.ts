@@ -10,8 +10,8 @@ import { getIntervalRun, subscribeToIntervalCommands } from './useIntervalTimer'
 import { getLiveRecording, liveStatsOptionsFor, subscribeToLiveRecording } from './useLiveRecording';
 import { getMarkGuideView } from './useMarkGuide';
 import { getLiveFixes, getRecorderState, subscribeToFixes, subscribeToRecorder } from './useRecorder';
-import { readHeartRateZoneBounds } from './useRunnerProfile';
-import { effectiveDistanceUnit, effectiveNotificationFields, effectiveSpeedUnit } from './useSportSettings';
+import { readHeartRateZoneBounds } from '../settings/storedProfile';
+import { effectiveDistanceUnit, effectiveNotificationFields, effectiveSpeedUnit } from '../settings/storedSettings';
 
 /**
  * Notification de l'enregistrement, tenue hors des composants : elle vit

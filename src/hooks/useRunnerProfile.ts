@@ -1,43 +1,28 @@
 import { useCallback } from 'react';
-import { STORAGE_KEYS } from '../core/storageKeys';
-import type { Activity } from '../core/activities';
-import { isValidThresholds, type HeartRateZones } from '../core/heartRate';
-import { getSportProfile } from '../core/sportProfiles';
+import { isValidThresholds } from '../core/heartRate';
 import { validProfileNumber } from '../library/profilePrompt';
-import { ROOT_GOAL } from '../library/rootGrowth';
 import {
-  EMPTY_RUNNER_PROFILE, RUNNER_NAME_MAX, runnerAge, runnerAvatar, runnerHeartRateZones, storedRunnerProfile,
+  EMPTY_RUNNER_PROFILE, RUNNER_NAME_MAX, runnerAge, runnerAvatar,
   type HrSource, type RunnerAvatar, type RunnerNumberField, type RunnerProfile,
 } from '../library/athleteProfile';
-import { effectiveHrOffset } from './useSportSettings';
-import { readStoredRecord, useStoredRecord } from './useStoredRecord';
+import {
+  RUNNER_PROFILE_KEY, RUNNER_PROFILE_NAMESPACE, checkedRunnerProfile, readHeartRateZoneBounds, readHeartRateZones, readRunnerProfile,
+} from '../settings/storedProfile';
+import { useStoredRecord } from './useStoredRecord';
+
+// La lecture hors composant vit dans `settings/storedProfile.ts` ; réexportée ici pour les hooks, les composants et les pages.
+export { readHeartRateZoneBounds, readHeartRateZones, readRunnerProfile };
 
 /**
- * Profil du pratiquant, persistant (`tracker.runnerProfile`) : sa lecture et
- * ses écritures. Sa forme et ses règles pures sont dans `library/athleteProfile.ts`
- * et `library/profile.ts` (lot 72).
+ * Profil du pratiquant, persistant (`tracker.runnerProfile`) : sa lecture
+ * suivie et ses écritures. Sa forme et ses règles pures sont dans
+ * `library/athleteProfile.ts` et `library/profile.ts`.
  */
 
 type NumberField = RunnerNumberField;
 
-const NAMESPACE = STORAGE_KEYS.runnerProfile;
-const KEY = 'me';
-
-/** Relecture contrôlée du profil rangé : il voyage par le fichier de réglages, d'où il peut revenir abîmé. */
-const readStored = (raw: unknown): RunnerProfile => storedRunnerProfile(raw, ROOT_GOAL);
-
-/** Profil du pratiquant, hors composant (statistiques du direct). */
-export const readRunnerProfile = (): RunnerProfile => readStoredRecord(NAMESPACE, KEY, EMPTY_RUNNER_PROFILE, readStored);
-
-/** Zones et seuils cardiaques du pratiquant pour une activité (décalage compris), hors composant. */
-export const readHeartRateZones = (activity: Activity): HeartRateZones | null =>
-  runnerHeartRateZones(readRunnerProfile(), getSportProfile(activity.base).heartRate, effectiveHrOffset(activity));
-
-/** Bornes des zones cardiaques du pratiquant pour une activité, hors composant (chiffres du direct). */
-export const readHeartRateZoneBounds = (activity: Activity): number[] | null => readHeartRateZones(activity)?.bounds ?? null;
-
 export const useRunnerProfile = () => {
-  const { value, update } = useStoredRecord<RunnerProfile>(NAMESPACE, KEY, EMPTY_RUNNER_PROFILE, readStored);
+  const { value, update } = useStoredRecord<RunnerProfile>(RUNNER_PROFILE_NAMESPACE, RUNNER_PROFILE_KEY, EMPTY_RUNNER_PROFILE, checkedRunnerProfile);
 
   /** Écrit un champ numérique, `null` pour l'effacer ; les valeurs hors plage sont ignorées. Une FC tapée est dite saisie. */
   const setNumber = useCallback(

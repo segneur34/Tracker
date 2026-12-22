@@ -11,7 +11,7 @@ import type { MemoryFolder } from '../../platform/memoryFolder';
 import { isNativeApp } from '../../platform/runtime';
 import { jsonStore, settleStoredWrites, storageStartupFailure } from '../../platform/storage';
 import { upgradedStoredSettings, type StoredSettings } from '../../settings/activitySettings';
-import { subscribeStoredSettings } from '../useSportSettings';
+import { subscribeStoredSettings } from '../../settings/storedSettings';
 import { syncRestingHrFile } from '../restingHrFile';
 import { errorMessage, finiteOr, isObject, newId } from '../../core/basics';
 import { STORAGE_KEYS } from '../../core/storageKeys';

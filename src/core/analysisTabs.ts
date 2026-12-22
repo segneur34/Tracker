@@ -336,8 +336,8 @@ export const toggleTabFromTile = <K extends string>(state: AnalysisTabsState<K>,
 
 /**
  * Onglet que chaque tuile de « général » ouvre, par clé de chiffre (`ShareStat.key`), par module (lot 234). Une
- * tuile absente n'en a pas (distances, temps, moyennes) : elle reste un simple bloc. Clés en chaînes : le code
- * commun n'importe rien de la course ni du vélo (règle 13).
+ * tuile absente n'en a pas (distances, temps, moyennes) : elle reste un simple bloc. Clés en chaînes : le noyau
+ * n'importe rien de la course ni du vélo.
  */
 export type TileTabs = Readonly<Record<string, string>>;
 

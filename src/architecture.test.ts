@@ -14,7 +14,13 @@ import { describe, expect, it } from 'vitest';
  * altitude du terrain, lignes des graphes, séance cardio ; lot 187), running,
  * cycling, planning, recording, library. Un domaine importe `core/` et les
  * domaines plus bas que lui, jamais l'inverse ; seuls `recording/` et
- * `library/` lisent `platform/` (position, capteurs, dossier mémoire).
+ * `library/` lisent `platform/` (position, capteurs, dossier mémoire). Au-dessus
+ * d'eux, `settings/` le lit aussi : les réglages rangés sur l'appareil s'y
+ * lisent hors de tout composant.
+ *
+ * S'y ajoutent, plus bas : les paquets permis par dossier, l'absence de cycle à
+ * l'exécution entre fichiers, et la frontière des hooks (un fichier sans React
+ * n'importe pas un hook).
  *
  * Les fichiers de test, les fixtures et `src/test/` ne sont pas contrôlés ;
  * les feuilles de style non plus (seuls les modules `.ts` et `.tsx` comptent).
@@ -47,7 +53,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   planning: ['core', 'land', 'running', 'cycling'],
   recording: ['core', 'platform', 'sailing', 'surfing', 'land', 'running', 'cycling', 'planning'],
   library: ['core', 'platform', ...DOMAINS],
-  settings: ['core', ...DOMAINS],
+  settings: ['core', 'platform', ...DOMAINS],
   // Programme des tutoriels (lot 147), calcul pur : le noyau seul ; lu par les hooks, les composants et les pages.
   tutorials: ['core'],
   platform: ['core'],
@@ -85,17 +91,27 @@ const sourceFiles = (dir: URL, prefix = ''): string[] =>
     return isSource ? [`${prefix}${e.name}`] : [];
   });
 
-/** Spécificateurs relatifs d'un fichier : `import … from`, `import '…'`, `export … from`, `import('…')`. */
-const specifiersOf = (text: string): string[] => {
-  const found: string[] = [];
-  const patterns = [
-    /^import\s[^'";]*?from\s*['"]([^'"]+)['"]/gm,
-    /^import\s*['"]([^'"]+)['"]/gm,
-    /^export\s+(?:type\s+)?(?:\{[^}]*\}|\*(?:\s+as\s+\w+)?)\s*from\s*['"]([^'"]+)['"]/gm,
-    /\bimport\(\s*['"]([^'"]+)['"]\s*\)/g,
+/** Un import : ce qu'il nomme (`../core/geo`, `react`), et s'il disparaît à la compilation. */
+interface Specifier {
+  spec: string;
+  /** Vrai pour `import type`, `export type … from` et le type d'un `import('…')` : rien à l'exécution. */
+  typeOnly: boolean;
+}
+
+/**
+ * Imports d'un fichier, chemins relatifs et paquets : `import … from`, `import '…'`, `export … from`, `import('…')`.
+ * Avec `verbatimModuleSyntax`, `import { type A } from` reste un import à l'exécution : il compte comme une valeur.
+ */
+const specifiersOf = (text: string): Specifier[] => {
+  const statement = (re: RegExp): Specifier[] => [...text.matchAll(re)].map((m) => ({ spec: m[2], typeOnly: Boolean(m[1]) }));
+  return [
+    ...statement(/^import\s+(type\s+(?!from\b))?[^'";]*?from\s*['"]([^'"]+)['"]/gm),
+    ...statement(/^import\s*()['"]([^'"]+)['"]/gm),
+    ...statement(/^export\s+(type\s+)?(?:\{[^}]*\}|\*(?:\s+as\s+\w+)?)\s*from\s*['"]([^'"]+)['"]/gm),
+    // `typeof import('…')` et `import('…').Nom` (un type prend une majuscule) ne chargent rien ; `import('…')` seul, si.
+    ...[...text.matchAll(/(\btypeof\s+)?\bimport\(\s*['"]([^'"]+)['"]\s*\)(\s*\.\s*[A-Z])?/g)]
+      .map((m) => ({ spec: m[2], typeOnly: Boolean(m[1] ?? m[3]) })),
   ];
-  for (const re of patterns) for (const m of text.matchAll(re)) found.push(m[1]);
-  return found.filter((s) => s.startsWith('.'));
 };
 
 /** Chemin de la cible depuis `src/`, sans extension (`../core/geo` depuis `sailing/wind.ts` → `core/geo`). */
@@ -110,17 +126,28 @@ const resolveTarget = (fromFile: string, spec: string): string => {
 
 const groupOf = (path: string): string => (path.includes('/') ? path.split('/')[0] : ROOT);
 
+const withoutExtension = (file: string): string => file.replace(/\.(ts|tsx)$/, '');
+
 interface Edge {
   from: string;
   to: string;
+  typeOnly: boolean;
 }
 
+/** Imports d'un fichier de `src/` vers un autre. */
 const edges = (): Edge[] =>
   sourceFiles(SRC).flatMap((file) =>
     specifiersOf(fs.readFileSync(new URL(file, SRC), 'utf8'))
       // Une feuille de style ou une image : ni module, ni sens à garder.
-      .filter((spec) => !/\.(css|svg|png|jpg|webp|json)$/.test(spec))
-      .map((spec) => ({ from: file.replace(/\.(ts|tsx)$/, ''), to: resolveTarget(file, spec) })));
+      .filter(({ spec }) => spec.startsWith('.') && !/\.(css|svg|png|jpg|webp|json)$/.test(spec))
+      .map(({ spec, typeOnly }) => ({ from: withoutExtension(file), to: resolveTarget(file, spec), typeOnly })));
+
+/** Paquets importés par les fichiers de `src/`, types compris : `leaflet`, `@capacitor/core`. */
+const packageUses = (): { file: string; name: string; typeOnly: boolean }[] =>
+  sourceFiles(SRC).flatMap((file) =>
+    specifiersOf(fs.readFileSync(new URL(file, SRC), 'utf8'))
+      .filter(({ spec }) => !spec.startsWith('.'))
+      .map(({ spec, typeOnly }) => ({ file, name: spec.split('/').slice(0, spec.startsWith('@') ? 2 : 1).join('/'), typeOnly })));
 
 const isForbidden = ({ from, to }: Edge): boolean => {
   const source = groupOf(from);
@@ -167,71 +194,135 @@ describe("sens des dépendances entre dossiers de src/", () => {
 });
 
 /**
- * Couture de la version voile et surf (lot 187, fiche `docs/backlog/154-vente-extraction-voile-surf.md`) : le
- * transverse (`core/`, `platform/`, `theme/`, `tutorials/`, `library/`, `settings/`, `hooks/`, `components/`, `pages/`,
- * `recording/`, `planning/`) n'importe ni `running/`, ni `cycling/`, ni `land/`, ce qui part de la version vendue,
- * sauf deux listes nommées, qui ne font que diminuer : les fichiers de la terre encore rangés dans le transverse
- * (`LAND_FILES`, ils partiront avec les lots E3 à E5) et la couture des fichiers gardés (`SEAM` : réglages, résumé,
- * fiche, direct, à découdre un fil à la fois). Une entrée sans objet fait échouer le test : il faut alors la retirer.
+ * Paquets que chaque dossier a le droit d'importer, types compris ; un dossier absent n'en importe aucun (calcul pur).
+ * `@capacitor/*` : tous ceux de cette famille. La racine, qui assemble l'application, n'est pas contrôlée.
  */
-const TRANSVERSE = ['core', 'platform', 'theme', 'tutorials', 'library', 'settings', 'hooks', 'components', 'pages', 'recording', 'planning'];
-const LAND_TARGETS = ['running', 'cycling', 'land'];
+const REACT_PACKAGES = ['react', 'react-dom', 'react-router-dom'];
+const PACKAGES: Record<string, readonly string[]> = {
+  platform: ['@capacitor/*'],
+  library: ['@noble/hashes'],
+  hooks: REACT_PACKAGES,
+  components: [...REACT_PACKAGES, 'leaflet', 'recharts'],
+  pages: ['react', 'react-router-dom', 'leaflet', 'recharts'],
+};
 
-/** Fichiers de la terre rangés dans le transverse (sans extension) : tout ce qu'ils importent de la terre est admis. */
-const LAND_FILES = [
-  'components/CadencePanel', 'components/FitnessTestPanel', 'components/IntervalAnalysis', 'components/KilometerSplitsTable',
-  'components/StatsLevelPanel', 'components/GradeGradientLegend',
-  'hooks/useRestingHrTest', 'hooks/useTerrainElevation',
-  'library/restingHrStore', 'library/statsLevel',
-  'pages/LandModule', 'pages/landModules', 'pages/MuscuModule', 'pages/RestingHrTestPage',
-  'planning/duration',
+const isPackageAllowed = (file: string, name: string): boolean =>
+  (PACKAGES[groupOf(file)] ?? []).some((allowed) => (allowed.endsWith('/*') ? name.startsWith(allowed.slice(0, -1)) : name === allowed));
+
+describe('paquets permis par dossier de src/', () => {
+  const uses = packageUses().filter(({ file }) => groupOf(file) !== ROOT);
+
+  it('lit bien les paquets, types et imports dynamiques compris (garde-fou du test lui-même)', () => {
+    expect(uses).toContainEqual({ file: 'hooks/useRecorder.ts', name: 'react', typeOnly: false });
+    expect(uses).toContainEqual({ file: 'platform/storage.ts', name: '@capacitor/preferences', typeOnly: true });
+    expect(uses).toContainEqual({ file: 'platform/storage.ts', name: '@capacitor/preferences', typeOnly: false });
+    expect(uses).toContainEqual({ file: 'library/computerPairing.ts', name: '@noble/hashes', typeOnly: false });
+  });
+
+  it('aucun paquet hors de ceux du dossier', () => {
+    expect(uses.filter(({ file, name }) => !isPackageAllowed(file, name)).map(({ file, name }) => `${file} : ${name}`)).toEqual([]);
+  });
+
+  it('chaque paquet permis sert encore (la liste ne fait que diminuer)', () => {
+    const stale = Object.entries(PACKAGES).flatMap(([group, names]) =>
+      names.filter((allowed) => !uses.some(({ file, name }) => groupOf(file) === group && (allowed.endsWith('/*') ? name.startsWith(allowed.slice(0, -1)) : name === allowed)))
+        .map((allowed) => `${group} : ${allowed}`));
+    expect(stale).toEqual([]);
+  });
+});
+
+/**
+ * Groupes de fichiers qui s'importent en rond (composantes fortement connexes, algorithme de Tarjan), chacun trié ;
+ * un fichier qui s'importe lui-même en est un.
+ */
+const cyclesOf = (links: readonly { from: string; to: string }[]): string[][] => {
+  const targets = new Map<string, string[]>();
+  for (const { from, to } of links) targets.set(from, [...(targets.get(from) ?? []), to]);
+  const rank = new Map<string, number>();
+  const low = new Map<string, number>();
+  const stack: string[] = [];
+  const onStack = new Set<string>();
+  const cycles: string[][] = [];
+  const visit = (node: string): void => {
+    rank.set(node, rank.size);
+    low.set(node, rank.get(node)!);
+    stack.push(node);
+    onStack.add(node);
+    for (const next of targets.get(node) ?? []) {
+      if (!rank.has(next)) visit(next);
+      if (onStack.has(next)) low.set(node, Math.min(low.get(node)!, low.get(next)!));
+    }
+    if (low.get(node) !== rank.get(node)) return;
+    const group = stack.splice(stack.indexOf(node));
+    for (const member of group) onStack.delete(member);
+    if (group.length > 1 || targets.get(node)?.includes(node)) cycles.push(group.sort());
+  };
+  for (const node of targets.keys()) if (!rank.has(node)) visit(node);
+  return cycles;
+};
+
+/**
+ * Deux fichiers qui s'importent en rond à l'exécution : l'un des deux lit l'autre avant qu'il soit prêt, selon la page
+ * ouverte en premier. Un cycle fermé par un type seul disparaît à la compilation, il est admis ; un import dynamique
+ * compte.
+ */
+describe('aucun cycle à l’exécution entre fichiers de src/', () => {
+  const links = (...names: string[]) => names.map((name) => ({ from: name[0], to: name[1] }));
+
+  it('reconnaît un cycle, court, long ou sur soi-même, et rien d’autre (garde-fou du test lui-même)', () => {
+    expect(cyclesOf(links('ab', 'ac', 'bd', 'cd'))).toEqual([]);
+    expect(cyclesOf(links('ab', 'ba'))).toEqual([['a', 'b']]);
+    expect(cyclesOf(links('ab', 'bc', 'cd', 'db', 'ae'))).toEqual([['b', 'c', 'd']]);
+    expect(cyclesOf(links('ab', 'ba', 'bc', 'cd', 'dc'))).toEqual([['c', 'd'], ['a', 'b']]);
+    expect(cyclesOf(links('aa', 'ab'))).toEqual([['a']]);
+  });
+
+  it('distingue un import de type d’un import de valeur (garde-fou du test lui-même)', () => {
+    const read = (text: string) => specifiersOf(text).map(({ spec, typeOnly }) => `${spec} ${typeOnly ? 'type' : 'valeur'}`);
+    expect(read("import type { A } from './a';\nimport { type B } from './b';\nimport { C } from './c';")).toEqual(['./a type', './b valeur', './c valeur']);
+    expect(read("import type from './a';\nimport './b';\nexport type { C } from './c';\nexport * from './d';")).toEqual(['./a valeur', './b valeur', './c type', './d valeur']);
+    expect(read("let a: typeof import('./a');\nlet b: import('./b').B;\nconst c = await import('./c');\nimport('./d').then(f);")).toEqual([
+      './a type', './b type', './c valeur', './d valeur',
+    ]);
+  });
+
+  it('chaque import mène à un fichier lu, sans quoi un cycle passerait inaperçu', () => {
+    const files = new Set(sourceFiles(SRC).map(withoutExtension));
+    expect(edges().filter((e) => !files.has(e.to) && !(edgeName(e) in EXCEPTIONS)).map(edgeName)).toEqual([]);
+  });
+
+  it('aucun cycle de valeur', () => {
+    expect(cyclesOf(edges().filter((e) => !e.typeOnly))).toEqual([]);
+  });
+});
+
+/**
+ * Points d'entrée de `hooks/` qui tiennent un magasin de module à côté de leurs hooks : un fichier sans React les lit
+ * par leurs fonctions (`getRecorderState`, `readLibraryState`…). La liste ne fait que diminuer.
+ */
+const STORE_ENTRIES = [
+  'hooks/useFitnessTest', 'hooks/useIntervalTimer', 'hooks/useLiveRecording', 'hooks/useMarkGuide', 'hooks/useRecorder', 'hooks/useSessionLibrary',
 ];
 
-/** La couture : imports « fichier → cible » des fichiers gardés dans la version vendue. */
-const SEAM = [
-  'hooks/useLiveRecording → running/energy', 'hooks/useLiveRecording → cycling/energy',
-  'hooks/useRecorder → running/cadence',
-  'hooks/useSportSettings → running/energy', 'hooks/useSportSettings → cycling/energy', 'hooks/useSportSettings → land/grade',
-  'library/record → running/fitnessTestResults', 'library/record → running/energy', 'library/record → cycling/energy', 'library/record → land/terrainElevation',
-  'library/summary → running/fitnessTestResults', 'library/summary → running/cadence', 'library/summary → cycling/energy', 'library/summary → land/grade',
-  'library/summary → land/terrainElevation',
-  'library/summaryOptions → cycling/energy',
-  'library/stats → land/heartRateSession',
-  // Ligne d'une session, sortie de la bibliothèque (lot 285) : le même fil, déplacé.
-  'components/SessionRow → land/heartRateSession',
-  'pages/SettingsPage → running/energy', 'pages/SettingsPage → cycling/energy', 'pages/SettingsPage → land/grade',
-  'pages/PlanningPage → land/grade',
-  'planning/route → land/grade',
-  'planning/importedElevation → land/terrainElevation',
-  'recording/gpxWriter → running/cadence',
-  'recording/liveStats → running/energy', 'recording/liveStats → cycling/energy', 'recording/liveStats → land/grade',
-  'settings/activityPresets → running/energy', 'settings/activityPresets → land/grade',
-  'settings/activitySettings → running/energy', 'settings/activitySettings → cycling/energy', 'settings/activitySettings → cycling/cyclingConfig',
-  'settings/activitySettings → land/grade',
-];
+/**
+ * `hooks/` mêle des hooks et des fichiers sans React (magasins, écritures, notification). Ceux-ci tournent hors de tout
+ * composant : ils lisent les réglages dans `settings/`, jamais à travers un hook.
+ */
+describe('un fichier sans React de hooks/ n’importe pas un hook', () => {
+  const withReact = new Set(packageUses().filter(({ name, typeOnly }) => !typeOnly && REACT_PACKAGES.includes(name)).map(({ file }) => withoutExtension(file)));
+  const crossings = edges().filter((e) => groupOf(e.from) === 'hooks' && !withReact.has(e.from) && groupOf(e.to) === 'hooks' && withReact.has(e.to));
 
-describe('couture de la version voile et surf : le transverse n’importe ni running/, ni cycling/, ni land/ (lot 187)', () => {
-  const seams = edges().filter((e) => TRANSVERSE.includes(groupOf(e.from)) && LAND_TARGETS.includes(groupOf(e.to)));
-  const names = seams.map(edgeName);
-
-  it('lit bien la couture (garde-fou du test lui-même)', () => {
-    expect(names).toContain('library/summary → land/grade');
-    expect(LAND_FILES.every((f) => !f.includes('.'))).toBe(true);
+  it('sépare bien les deux sortes de fichiers (garde-fou du test lui-même)', () => {
+    expect(withReact.has('hooks/useSportSettings')).toBe(true);
+    expect(withReact.has('hooks/recordingNotification')).toBe(false);
   });
 
-  it('aucun import de la terre hors des fichiers de la terre et de la couture nommée', () => {
-    const unexpected = seams.filter((e) => !LAND_FILES.includes(e.from)).map(edgeName).filter((name) => !SEAM.includes(name));
-    expect(unexpected).toEqual([]);
+  it('aucun import d’un hook, hors des magasins nommés', () => {
+    expect(crossings.filter((e) => !STORE_ENTRIES.includes(e.to)).map(edgeName)).toEqual([]);
   });
 
-  it('chaque fichier de la terre listé importe encore la terre (la liste ne fait que diminuer)', () => {
-    const importing = new Set(seams.map((e) => e.from));
-    expect(LAND_FILES.filter((f) => !importing.has(f))).toEqual([]);
-  });
-
-  it('chaque fil de la couture existe encore (la liste ne fait que diminuer)', () => {
-    const present = new Set(names);
-    expect(SEAM.filter((name) => !present.has(name))).toEqual([]);
+  it('chaque magasin nommé est encore lu par un fichier sans React (la liste ne fait que diminuer)', () => {
+    expect(STORE_ENTRIES.filter((entry) => !crossings.some((e) => e.to === entry))).toEqual([]);
   });
 });
 
@@ -239,17 +330,23 @@ describe('couture de la version voile et surf : le transverse n’importe ni run
  * Règle 12 de `CLAUDE.md` : stockage, fichiers, position, son, vibreur, capteurs, ceinture, notification, écran allumé
  * et orientation passent par `src/platform/`. Hors de ce dossier, aucune de ces API du navigateur ni aucun paquet
  * natif (`@capacitor/*`, `@capgo/*`, importé de façon statique ou dynamique, ou en type seul) : chacun a sa version
- * navigateur et téléphone dans `platform/`, choisie par `isNativeApp()`. Les commentaires ne comptent pas.
+ * navigateur et téléphone dans `platform/`, choisie par `isNativeApp()`. Tout `navigator` y est compris (position,
+ * vibreur, partage, presse-papiers, réseau…), comme les bases et les caches du navigateur, une fenêtre ouverte et le
+ * plein écran. Les commentaires ne comptent pas.
  */
 const PLATFORM_ONLY: readonly [string, RegExp][] = [
   ['localStorage', /\blocalStorage\b/],
   ['sessionStorage', /\bsessionStorage\b/],
-  ['navigator.geolocation, vibrate, wakeLock, bluetooth ou storage', /\bnavigator\s*\.\s*(?:geolocation|vibrate|wakeLock|bluetooth|storage)\b/],
+  ['indexedDB', /\bindexedDB\b/],
+  ['caches', /\bcaches\s*\./],
+  ['navigator', /\bnavigator\b/],
+  ['window.open', /\bwindow\s*\.\s*open\b/],
+  ['requestFullscreen', /\brequestFullscreen\b/],
   ['screen.orientation', /\bscreen\s*\.\s*orientation\b/],
   ['DeviceMotionEvent ou DeviceOrientationEvent', /\bDevice(?:Motion|Orientation)Event\b/],
   ['AudioContext (Web Audio)', /\b(?:webkit)?AudioContext\b/],
   ['showDirectoryPicker', /\bshowDirectoryPicker\b/],
-  ['new Notification', /\bnew\s+Notification\b/],
+  ['Notification', /\bnew\s+Notification\b|\bNotification\s*\./],
   ['paquet @capacitor ou @capgo', /['"`]@(?:capacitor|capgo)\//],
   ['pont du programme Windows (trackerBureau)', /\btrackerBureau\b/],
 ];
@@ -276,7 +373,9 @@ describe('règle 12 : les API de l’appareil seulement dans platform/', () => {
 
   it('lit bien platform/ (garde-fou du test lui-même)', () => {
     const uses = platformUses(inPlatform);
-    expect(uses.some((u) => u.startsWith('platform/location.ts:') && u.includes('navigator.geolocation'))).toBe(true);
+    expect(uses.some((u) => u.startsWith('platform/location.ts:') && u.endsWith('navigator'))).toBe(true);
+    expect(uses.some((u) => u.startsWith('platform/memoryFolder.ts:') && u.endsWith('indexedDB'))).toBe(true);
+    expect(uses.some((u) => u.startsWith('platform/previewStore.ts:') && u.endsWith('caches'))).toBe(true);
     expect(uses.some((u) => u.startsWith('platform/storage.ts:') && u.endsWith('localStorage'))).toBe(true);
     expect(uses.some((u) => u.includes('@capacitor'))).toBe(true);
     expect(outside.length).toBeGreaterThan(200);
@@ -286,7 +385,12 @@ describe('règle 12 : les API de l’appareil seulement dans platform/', () => {
     const probe = '/** localStorage */\n// navigator.vibrate(1)\nconst a = 1; // new Notification\nconst b = window.localStorage;';
     const lines = withoutComments(probe).split('\n');
     expect(lines.map((line) => PLATFORM_ONLY.some(([, re]) => re.test(line)))).toEqual([false, false, false, true]);
-    expect(PLATFORM_ONLY.some(([, re]) => re.test("await import('@capgo/background-geolocation')"))).toBe(true);
+    const caught = (line: string): boolean => PLATFORM_ONLY.some(([, re]) => re.test(line));
+    expect(caught("await import('@capgo/background-geolocation')")).toBe(true);
+    for (const line of ['void navigator.share(data)', 'const { clipboard } = navigator', 'await caches.open(NAME)', 'Notification.requestPermission()', 'window.open(url)', 'el.requestFullscreen()']) {
+      expect(caught(line), line).toBe(true);
+    }
+    for (const line of ['const recordingNotification = 1', "openWindow('a')", 'const navigation = 2', 'tileCaches.size']) expect(caught(line), line).toBe(false);
   });
 
   it('aucun usage hors de platform/', () => {

@@ -14,7 +14,7 @@ import {
 } from '../planning/routeRecord';
 import { createLoadedListStore } from './loadedListStore';
 import { currentMemoryFolder, stashRoute } from './useSessionLibrary';
-import { readStoredActivities } from './useSportSettings';
+import { readStoredActivities } from '../settings/storedSettings';
 
 /**
  * Itinéraires rangés dans `itineraires/` du dossier mémoire, à côté des

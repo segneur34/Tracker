@@ -22,8 +22,8 @@
  *
  * Fenêtres fixes, en jours du calendrier finissant aujourd'hui (règle 2),
  * comptées depuis la première session si elle est plus récente. Tout repère
- * vient de `LEVEL_RULES`, passé en paramètre (règle 3). Neutre : n'importe ni
- * `running/`, ni `cycling/`, ni `land/` (règle 13). Pur.
+ * vient de `LEVEL_RULES`, passé en paramètre (règle 3). Neutre : ne lit que des
+ * résumés, aucun calcul propre à un sport. Pur.
  */
 
 import { plural } from '../core/basics';
