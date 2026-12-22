@@ -2,6 +2,7 @@ import { firstIndexAfter, firstIndexAtOrAfter } from './search';
 import { median } from './basics';
 import { haversineDistance, initialBearing } from './geo';
 import { recoverLostSpeeds, type LostSpeedCursor, type LostSpeedOptions } from './lostSpeed';
+import { positionSpeedReachS, positionSpeedsFrom, type PositionSpeedOptions } from './positionSpeed';
 import {
   DEFAULT_MAX_ACCELERATION,
   DEFAULT_MEDIAN_WINDOW_S,
@@ -305,6 +306,12 @@ const sameLostSpeed = (a: LostSpeedOptions | undefined, b: LostSpeedOptions | un
   a === b || (a !== undefined && b !== undefined && a.sideS === b.sideS && a.minRunS === b.minRunS
     && a.maxRunS === b.maxRunS && a.minSpeedMs === b.minSpeedMs);
 
+/** Mêmes réglages de la vitesse des positions, champ à champ (absents des deux côtés compris). */
+const samePositionSpeed = (a: PositionSpeedOptions | undefined, b: PositionSpeedOptions | undefined): boolean =>
+  a === b || (a !== undefined && b !== undefined && a.chordS === b.chordS && a.jumpSpanS === b.jumpSpanS && a.jumpRatio === b.jumpRatio
+    && a.jumpMarginMs === b.jumpMarginMs && a.jumpBeforeS === b.jumpBeforeS && a.jumpAfterS === b.jumpAfterS
+    && a.stopHalfS === b.stopHalfS && a.stillMs === b.stillMs && a.resumeMs === b.resumeMs);
+
 export interface KinematicsOptions {
   /** Largeur du filtre médian appliqué à la vitesse, en secondes. */
   medianWindowSeconds?: number;
@@ -325,6 +332,11 @@ export interface KinematicsOptions {
   falseStart?: FalseStartOptions;
   /** Vitesse perdue (0 pile du fichier) reprise des positions (`recoverLostSpeeds`, `SportProfile.lostSpeed`) ; absent : un 0 reste un 0. */
   lostSpeed?: LostSpeedOptions;
+  /**
+   * À pied, vitesse retenue tirée des positions quand le fichier en porte une (`positionSpeedsFrom`,
+   * `SportProfile.positionSpeed`) ; absent : celle de l'appareil.
+   */
+  positionSpeed?: PositionSpeedOptions;
 }
 
 /**
@@ -374,7 +386,10 @@ export interface KinematicsRun {
   lostSpeedCursor: LostSpeedCursor;
   /** Premier indice dont la vitesse brute est à refaire à la reprise : celui des vitesses de la trace, ou plus tôt une vitesse perdue pas encore jugée. */
   rawRestart: number;
+  /** Vitesse écrite par l'appareil (dérivée sans elle), aberrations écrêtées. */
   clamped: number[];
+  /** Vitesse retenue, celle de la trace : `clamped` même, ou celle des positions (`positionSpeedsFrom`). */
+  retained: number[];
   smoothed: number[];
   unit: DeviceSpeedUnit;
   /** Rapports vitesse appareil / dérivée des points figés (indices < `ratiosUpTo`), triés. */
@@ -400,7 +415,7 @@ const sameOptions = (a: KinematicsOptions, b: KinematicsOptions): boolean =>
   a.medianWindowSeconds === b.medianWindowSeconds && a.maxDetourRatio === b.maxDetourRatio
   && a.maxAcceleration === b.maxAcceleration && a.maxSpeedMs === b.maxSpeedMs
   && a.forceDerivedSpeed === b.forceDerivedSpeed && a.maxGapS === b.maxGapS && sameFalseStart(a.falseStart, b.falseStart)
-  && sameLostSpeed(a.lostSpeed, b.lostSpeed);
+  && sameLostSpeed(a.lostSpeed, b.lostSpeed) && samePositionSpeed(a.positionSpeed, b.positionSpeed);
 
 /**
  * Les points du calcul précédent sont les mêmes objets, au début de `points`.
@@ -444,6 +459,13 @@ const adjustStart = (points: RawTrackPoint[], timesMs: number[], maxGapS: number
 
 /** Premier indice d'où vitesses et caps de la trace (sauts de position compris) sont refaits : un saut touche aussi le point suivant. */
 const finalStart = (adjustFrom: number): number => Math.max(1, adjustFrom - 1);
+
+/** Premier indice, au plus `index`, daté d'au plus `ms` avant lui : d'où refaire un calcul qui lit `ms` après chaque point. */
+const startWithin = (timesMs: number[], index: number, ms: number): number => {
+  let start = index;
+  while (start > 0 && timesMs[start - 1] >= timesMs[index] - ms) start--;
+  return start;
+};
 
 /** Début de la dernière suite de dates brutes égales. */
 const lastEqualRunStart = (rawTimesMs: number[]): number => {
@@ -526,8 +548,9 @@ const unitRatio = (device: number | undefined, derived: number): number | null =
  * figés restent triés, la médiane est lue sans fusionner) ; l'écrêtage
  * reprend à `previous.clampRestart`, dernier passage de sa boucle dont la
  * fenêtre de retour de 3 s ne touchait aucun point qui pouvait changer, avec
- * la valeur retenue juste avant ; la médiane reprend une demi-fenêtre plus
- * tôt. Tout ce qui précède est repris tel quel, points de la trace compris.
+ * la valeur retenue juste avant ; la vitesse des positions, à pied, reprend
+ * de ce qu'elle lit après un point plus tôt (`positionSpeedReachS`) ; la
+ * médiane reprend une demi-fenêtre plus tôt encore. Tout ce qui précède est repris tel quel, points de la trace compris.
  * Si l'unité change, ou si la vitesse appareil apparaît, tout est refait. Le
  * résultat est celui du calcul entier (`kinematics.test.ts`), départ immobile
  * et longue suite de trous compris (lot 247, repris de Gtracker).
@@ -762,14 +785,22 @@ const runKinematics = (points: RawTrackPoint[], options: KinematicsOptions, prev
     clampFrom,
     rawRestart
   );
-  // La médiane est centrée : elle reprend une demi-fenêtre avant l'écrêtage.
+  // À pied (lots 327 et 329), la vitesse retenue vient des positions, la vitesse écrite ne sert plus qu'aux gardes. Celle
+  // d'un point lit la trace jusqu'à `positionSpeedReachS` après lui : elle est refaite d'autant avant l'écrêtage, qui
+  // reprend lui-même avant tout ce dont positions, dates et sauts peuvent changer (`clampRestart <= rawRestart < resumeFrom`).
+  const positionSpeed = useDeviceSpeed ? options.positionSpeed : undefined;
+  /** Premier indice dont la vitesse retenue est à refaire quand l'écrêtage reprend à `from`. */
+  const retainedStart = (from: number): number =>
+    positionSpeed ? startWithin(timesMs, from, positionSpeedReachS(positionSpeed, maxGapS) * 1000) : from;
+  const P = clampFrom ? retainedStart(clampFrom.from) : 0;
+  const retained = positionSpeed
+    ? positionSpeedsFrom({ points, timesMs, writtenMs: clamped, spikes, maxGapS }, positionSpeed, P, resumed ? resumed.retained : null)
+    : clamped;
+
+  // La médiane est centrée : elle reprend une demi-fenêtre avant la vitesse retenue.
   const halfWindowMs = (medianWindowSeconds * 1000) / 2;
-  let Q = 0;
-  if (clampFrom) {
-    Q = clampFrom.from;
-    while (Q > 0 && timesMs[Q - 1] >= timesMs[clampFrom.from] - halfWindowMs) Q--;
-  }
-  const smoothed = medianFilterByTimeFrom(clamped, timesMs, medianWindowSeconds, Q, resumed ? resumed.smoothed : null);
+  const Q = startWithin(timesMs, P, halfWindowMs);
+  const smoothed = medianFilterByTimeFrom(retained, timesMs, medianWindowSeconds, Q, resumed ? resumed.smoothed : null);
 
   // Points de la trace : ceux d'avant `Q` sont repris tels quels ; `Q` ne dépasse pas `F`, d'où vitesses et caps sont refaits.
   const track: TrackPoint[] = resumed ? truncated(resumed.track, Q) : [];
@@ -789,27 +820,27 @@ const runKinematics = (points: RawTrackPoint[], options: KinematicsOptions, prev
       ele: p.ele,
       hr: p.hr,
       cadence: p.cadence,
-      speedMs: clamped[i],
+      speedMs: retained[i],
       smoothedSpeedMs: smoothed[i],
       bearing: bearings[i],
       ...(p.courseDeg !== undefined ? { courseDeg: p.courseDeg } : {}),
-      // Un 0 du fichier devenu une vitesse a été repris des positions (celui d'un faux départ prend sa référence, de l'appareil).
-      speedSource: useDeviceSpeed && p.speedMs === 0 && rawSpeeds[i] > 0 && i >= (falseStart?.end ?? 0) ? 'derived' : speedSource,
+      // Un 0 du fichier devenu une vitesse a été repris des positions (celui d'un faux départ prend sa référence, de
+      // l'appareil) ; à pied, une vitesse retenue autre que l'écrite aussi.
+      speedSource: (positionSpeed && retained[i] !== clamped[i])
+        || (useDeviceSpeed && p.speedMs === 0 && rawSpeeds[i] > 0 && i >= (falseStart?.end ?? 0)) ? 'derived' : speedSource,
       ...(p.segmentStart ? { segmentStart: true as const } : {}),
       ...(gapDistanceM !== undefined ? { gapDistanceM } : {}),
     });
   }
 
   // Le `Q` de la prochaine reprise, lu sur des dates qu'elle reprendra telles quelles (indices avant `tailStart - 1`).
-  let frozenUpTo = 0;
-  if (resumeFrom >= 3 && clampRestart >= 1 && clampRestart <= rawRestart) {
-    frozenUpTo = clampRestart;
-    while (frozenUpTo > 0 && timesMs[frozenUpTo - 1] >= timesMs[clampRestart] - halfWindowMs) frozenUpTo--;
-  }
+  const frozenUpTo = resumeFrom >= 3 && clampRestart >= 1 && clampRestart <= rawRestart
+    ? startWithin(timesMs, retainedStart(clampRestart), halfWindowMs)
+    : 0;
 
   return {
     points, track, options, useDeviceSpeed, rawTimesMs, timesMs, chordsM, derivedRaw, bearingsRaw, derivedAdjusted, bearingsAdjusted,
-    firstBearingAt, derivedSpeeds, bearings, spikes, rawSpeeds, falseStart, falseStartSettled, lostSpeedCursor, rawRestart, clamped, smoothed,
+    firstBearingAt, derivedSpeeds, bearings, spikes, rawSpeeds, falseStart, falseStartSettled, lostSpeedCursor, rawRestart, clamped, retained, smoothed,
     unit, sortedRatios, ratiosUpTo, tailStart, resumeFrom, clampRestart, frozenUpTo,
   };
 };
@@ -821,6 +852,12 @@ const runKinematics = (points: RawTrackPoint[], options: KinematicsOptions, prev
  * du décalage Doppler du signal satellite et ne souffre pas des sauts de
  * position. À défaut, elle est dérivée des positions successives, puis
  * écrêtée sur l'accélération et filtrée par médiane temporelle.
+ *
+ * À pied (`positionSpeed`, lots 327 et 329, 22/12), même quand l'appareil en
+ * écrit une, elle est tirée des positions (`positionSpeedsFrom`) : la vitesse
+ * écrite y est une moyenne de 10 à 12 s, en retard et trop basse au
+ * téléphone, trop haute à la montre. Elle ne sert plus qu'à écarter les sauts
+ * de position, à reconnaître les arrêts et à borner la distance d'un trou.
  *
  * Les points d'une même date sont d'abord répartis dans leur intervalle
  * (`spreadEqualTimes`) : les `timeMs` rendus sont ces dates réparties. Un pas

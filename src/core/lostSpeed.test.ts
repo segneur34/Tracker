@@ -41,8 +41,8 @@ describe.each([1, 5, 0.2])('vitesse perdue, à %d Hz', (hz) => {
     // Finie dans une tranche mesurée : une suite encore ouverte au dernier point n'est pas reprise.
     const raw = sampled(1215, hz, (t) => ({ eastM: 2 * t, speedMs: Math.floor(t / 20) % 2 === 1 ? 0 : 2 }));
     expect(Math.abs(distanceM(raw) - 2430)).toBeLessThan(1);
-    // Sans la reprise, comme à pied, la moitié du chemin manque.
-    expect(distanceM(raw, SPORT_PROFILES.running)).toBeLessThan(1300);
+    // Sans la reprise, comme à vélo, la moitié du chemin manque.
+    expect(distanceM(raw, SPORT_PROFILES.cycling)).toBeLessThan(1300);
   });
 
   it('30 s de suite sont reprises, 35 s restent à 0 tout entières', () => {
@@ -119,15 +119,18 @@ describe.each([1, 5, 0.2])('vitesse perdue, à %d Hz', (hz) => {
     expect(recoveredOf(raw).length * stepS).toBeCloseTo(20, 6);
   });
 
-  it('à pied et à vélo, un 0 reste un arrêt', () => {
-    const raw = sampled(200, hz, moving(2, 60, 90));
-    for (const profile of [SPORT_PROFILES.running, SPORT_PROFILES.cycling]) {
-      const track = trackOf(raw, profile);
-      track.forEach((p, i) => {
-        expect(p.speedSource).toBe('doppler');
-        if (i * stepS >= 65 && i * stepS < 85) expect(p.speedMs).toBe(0);
-      });
-    }
+  it('à vélo, un 0 reste un arrêt', () => {
+    trackOf(sampled(200, hz, moving(2, 60, 90)), SPORT_PROFILES.cycling).forEach((p, i) => {
+      expect(p.speedSource).toBe('doppler');
+      if (i * stepS >= 65 && i * stepS < 85) expect(p.speedMs).toBe(0);
+    });
+  });
+
+  it('à pied, la vitesse vient des positions (lots 327 et 329) : un 0 alors qu\'on avance n\'est plus un arrêt', () => {
+    trackOf(sampled(200, hz, moving(1.8, 60, 90)), SPORT_PROFILES.running).forEach((p, i) => {
+      expect(p.speedMs).toBeCloseTo(1.8, 6);
+      if (i * stepS >= 60 && i * stepS < 90) expect(p.speedSource).toBe('derived');
+    });
   });
 });
 

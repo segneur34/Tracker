@@ -1,7 +1,7 @@
 import { accumulateElevation, computeElevationStats, type ElevationStats } from '../core/elevation';
 import { heartRateStats, smoothHeartRate } from '../core/heartRate';
 import { resumeKinematics, type KinematicsRun } from '../core/kinematics';
-import { lostSpeedOptionsOf, referenceSpeedMs } from '../core/sessionSpeed';
+import { lostSpeedOptionsOf, positionSpeedOptionsOf, referenceSpeedMs } from '../core/sessionSpeed';
 import { MIN_ELEVATION_COVERAGE, buildCumulativeTrack, segmentDistanceM, thresholdMaskOptions } from '../core/sessionStats';
 import { SAILING_SPORTS, hasActiveThreshold, sportTreatment, type HeartRateProfile, type SportProfile } from '../core/sportProfiles';
 import { bestWindowSpeedMs } from '../core/topSegments';
@@ -395,6 +395,8 @@ export const computeLiveStats = (
     maxGapS: profile.maxGapS,
     // Vitesse perdue sur l'eau, comme l'analyse : une suite reprise n'entre dans la distance qu'une fois close, sans recul.
     lostSpeed: lostSpeedOptionsOf(profile),
+    // À pied, vitesse des positions, comme l'analyse : les dernières secondes, faute de suite, peuvent encore bouger.
+    positionSpeed: positionSpeedOptionsOf(profile),
   };
   const firstSegmentOptions = { ...kinematicsOptions, falseStart: profile.falseStart };
 

@@ -518,9 +518,11 @@ describe('computeLiveStats : vitesse perdue sur l\'eau', () => {
     });
   }
 
-  it('à pied, un 0 reste un arrêt', () => {
-    const fixes = trace(0, 240, 1, () => 2).map((f) => ({ ...f, speedMs: isLost((f.timeMs - T0) / 1000) ? 0 : 2 }));
-    expect(computeLiveStats([fixes], running).distanceM).toBeLessThan(320);
+  it('à pied, la vitesse vient des positions (lots 327 et 329) : un 0 alors qu\'on avance n\'est plus un arrêt', () => {
+    const fixes = trace(0, 240, 1, () => 1.8).map((f) => ({ ...f, speedMs: isLost((f.timeMs - T0) / 1000) ? 0 : 1.8 }));
+    expect(computeLiveStats([fixes], running).distanceM).toBeCloseTo(240 * 1.8, 3);
+    // À vélo, il en reste un.
+    expect(computeLiveStats([fixes], SPORT_PROFILES.cycling).distanceM).toBeLessThan(300);
   });
 });
 

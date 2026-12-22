@@ -103,7 +103,8 @@ describe('prepareTrack : mêmes sorties que l’enchaînement de useGpxSession',
     const text = sailGpx(5);
     const wing = profileOf('wingfoil');
     expect(Object.keys(wing).sort()).toEqual([
-      'falseStart', 'id', 'lostSpeed', 'maxDetourRatio', 'maxGapS', 'maxPlausibleSpeedMs', 'medianWindowSeconds', 'stillThreshold', 'thresholdUnit',
+      'activeHysteresis', 'falseStart', 'id', 'lostSpeed', 'maxDetourRatio', 'maxGapS', 'maxPlausibleSpeedMs', 'medianWindowSeconds',
+      'positionSpeed', 'stillThreshold', 'thresholdUnit',
     ]);
     const prepared = prepareTrack(text, structuredClone({ profile: wing }));
     expect(structuredClone(prepared)).toStrictEqual(prepared);

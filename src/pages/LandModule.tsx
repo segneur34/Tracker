@@ -1361,7 +1361,7 @@ function LandModule({ family }: { family: LandFamily }) {
             {stats && open.reglages && (
               <ResizablePanel id={panelId('reglages')} style={ANALYSIS_PANEL_STYLE}>
                 <SessionSettingsHeader helpKey="analyse:reglages" open={open.reglages} onToggle={toggleOf('reglages')}>
-                  Vitesse : {speedSourceText(gpx.hasDeviceSpeed, gpx.deviceSpeedUnit)}
+                  Vitesse : {speedSourceText(gpx.hasDeviceSpeed && model.treatment === 'velo', gpx.deviceSpeedUnit)}
                   {model.treatment === 'velo' && ` · Vélo : ${BIKE_TYPES[bikeType].noun} (Réglages)`}
                   {runner.weightKg !== null && ` · Poids : ${runner.weightKg} kg`}.
                 </SessionSettingsHeader>

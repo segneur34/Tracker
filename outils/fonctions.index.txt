@@ -694,6 +694,8 @@ autocorrelation | src/core/periodicity.ts | Autocorrélation normalisée de `x` 
 firstStrongPeak | src/core/periodicity.ts | Première crête des décalages [fromLag, toLag) assez haute au regard de la
 isPeak | src/core/periodicity.ts | Crête locale de l'autocorrélation.
 refinedPeak | src/core/periodicity.ts | Crête `k` affinée par une parabole sur ses deux voisines, décalée d'une demi-case au plus (fraction…
+positionSpeedReachS | src/core/positionSpeed.ts | Jusqu'à combien de secondes après un point sa vitesse peut dépendre de la trace (majorant).
+positionSpeedsFrom | src/core/positionSpeed.ts | Vitesse retenue de chaque point, en m/s, à partir de `from` : les valeurs
 kinematicsProfileOf | src/core/prepareTrack.ts | Champs des filtres de la cinématique, seuls lus d'un profil : un objet simple, qui traverse un mess…
 prepareRawTrack | src/core/prepareTrack.ts | Cinématique de points déjà lus : unité de la vitesse de l'appareil, allure
 prepareTrack | src/core/prepareTrack.ts | Lit un GPX et prépare sa trace (`prepareRawTrack`). Lève la même erreur que `parseGpx` sur un XML i…
@@ -745,6 +747,7 @@ readSessionMarks | src/core/sessionMarks.ts | Repères relus, dans l'ordre du te
 sortMarks | src/core/sessionMarks.ts
 kinematicsOptionsOf | src/core/sessionSpeed.ts | Options de la cinématique tirées du profil d'un calcul (lot 72) : fenêtre
 lostSpeedOptionsOf | src/core/sessionSpeed.ts | Vitesse perdue reprise des positions (`recoverLostSpeeds`), tirée du profil :
+positionSpeedOptionsOf | src/core/sessionSpeed.ts | Vitesse retenue tirée des positions à pied (`positionSpeedsFrom`), tirée du profil : le plancher et…
 referenceSpeedMs | src/core/sessionSpeed.ts | Vitesse de référence de la session, en m/s : le neuvième décile des vitesses
 samplingIntervalS | src/core/sessionSpeed.ts | Intervalle médian entre deux points, en secondes, ou 0 si la trace est trop
 scalesFiltersToSession | src/core/sessionSpeed.ts | Filtres accordés à l'allure de la session : en voile seulement, bateau

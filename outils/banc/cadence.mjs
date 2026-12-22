@@ -161,8 +161,9 @@ await shoot('cadence-course');
 // Course en km/h depuis les pré-réglages du 21/10.
 const speeds = await tableRows('Cadence', 'km/h');
 console.log('  selon la vitesse :', speeds?.join(' | '));
+// Pas de 0,975 m tout juste (2,6 m/s à 160 pas/min) : l'arrondi tombe d'un côté ou de l'autre selon la source de la vitesse.
 check('selon la vitesse : deux tranches, cadence et pas plus grands à la plus rapide',
-  speeds?.length === 2 && speeds[0].includes('160 pas/min') && speeds[1].includes('176 pas/min') && speeds[0].includes('0,97 m') && speeds[1].includes('1,23 m'));
+  speeds?.length === 2 && speeds[0].includes('160 pas/min') && speeds[1].includes('176 pas/min') && /0,9[78] m/.test(speeds[0]) && speeds[1].includes('1,23 m'));
 const grades = await tableRows('Cadence', 'Zone');
 console.log('  selon la pente :', grades?.join(' | '));
 check('selon la pente : la côte en « Montée », le reste à plat', grades?.some((r) => r.startsWith('Montée 3 à 10 % 5 min')) && grades?.some((r) => r.startsWith('À peu près plat')));

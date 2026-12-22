@@ -208,8 +208,12 @@ export const RECORD_VERSION = 1;
  * les a. La part du vol pompée et la puissance moyenne, toujours posées par
  * l'analyse, portent un sceau et tombent une fois périmées (`summarySeals.ts`).
  * Les autres chiffres ne bougent pas.
+ * 31 (22 décembre 2026, lots 327 et 329) : à pied, la vitesse retenue vient des
+ * positions, celle que l'appareil écrit y étant en retard et fausse
+ * (`positionSpeedsFrom`) : distance, temps en mouvement, vitesse max, meilleurs
+ * temps et VO2max des sorties à pied changent. Vélo, voile et surf ne bougent pas.
  */
-export const SUMMARY_CALC_VERSION = 30;
+export const SUMMARY_CALC_VERSION = 31;
 
 export type SessionSource = 'enregistrement' | 'import';
 

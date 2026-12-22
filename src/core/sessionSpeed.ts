@@ -24,8 +24,9 @@ import {
   type KinematicsOptions,
 } from './kinematics';
 import type { LostSpeedOptions } from './lostSpeed';
+import type { PositionSpeedOptions } from './positionSpeed';
 import { DEFAULT_MAX_ACCELERATION } from './speedFilter';
-import { MAX_GAP_S, SAILING_SPORTS, type SportProfile } from './sportProfiles';
+import { MAX_GAP_S, SAILING_SPORTS, guardMovingSpeedMs, type SportProfile } from './sportProfiles';
 import type { RawTrackPoint } from './types';
 import { fromDisplaySpeed } from './units';
 
@@ -261,7 +262,8 @@ export const sessionFilterThresholds = (
 /** Ce que les filtres de la cinématique lisent du profil d'un calcul. */
 export type KinematicsProfile = Pick<
   SportProfile,
-  'id' | 'medianWindowSeconds' | 'maxDetourRatio' | 'maxPlausibleSpeedMs' | 'maxGapS' | 'falseStart' | 'lostSpeed' | 'stillThreshold' | 'thresholdUnit'
+  'id' | 'medianWindowSeconds' | 'maxDetourRatio' | 'maxPlausibleSpeedMs' | 'maxGapS' | 'falseStart' | 'lostSpeed' | 'positionSpeed' | 'stillThreshold'
+  | 'activeHysteresis' | 'thresholdUnit'
 >;
 
 /**
@@ -271,6 +273,18 @@ export type KinematicsProfile = Pick<
  */
 export const lostSpeedOptionsOf = (profile: Pick<SportProfile, 'lostSpeed' | 'stillThreshold' | 'thresholdUnit'>): LostSpeedOptions | undefined =>
   profile.lostSpeed ? { ...profile.lostSpeed, minSpeedMs: fromDisplaySpeed(profile.stillThreshold, profile.thresholdUnit) } : undefined;
+
+/**
+ * Vitesse retenue tirée des positions à pied (`positionSpeedsFrom`), tirée du profil : le plancher et la reprise d'un
+ * arrêt sont ceux du masque d'activité. Lue par l'analyse, le résumé et le direct de l'enregistrement ; `undefined` là
+ * où la vitesse de l'appareil est retenue.
+ */
+export const positionSpeedOptionsOf = (
+  profile: Pick<SportProfile, 'positionSpeed' | 'stillThreshold' | 'activeHysteresis' | 'thresholdUnit'>
+): PositionSpeedOptions | undefined =>
+  profile.positionSpeed
+    ? { ...profile.positionSpeed, stillMs: fromDisplaySpeed(profile.stillThreshold, profile.thresholdUnit), resumeMs: guardMovingSpeedMs(profile) }
+    : undefined;
 
 /**
  * Filtres accordés à l'allure de la session : en voile seulement, bateau
@@ -302,5 +316,6 @@ export const kinematicsOptionsOf = (
     maxGapS: profile.maxGapS,
     falseStart: profile.falseStart,
     lostSpeed: lostSpeedOptionsOf(profile),
+    positionSpeed: positionSpeedOptionsOf(profile),
   };
 };

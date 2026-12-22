@@ -7,6 +7,7 @@ import type { SpeedRangeMs } from './speedGradient';
 import type { SportType, TopTarget } from './types';
 import { DEFAULT_MAX_DETOUR_RATIO, type FalseStartOptions } from './kinematics';
 import type { LostSpeedOptions } from './lostSpeed';
+import type { PositionSpeedOptions } from './positionSpeed';
 import { fromDisplaySpeed, J_PER_KCAL, kmhToMs, knotsToMs, METERS_PER_DISTANCE_UNIT, type SpeedUnit } from './units';
 
 /**
@@ -768,6 +769,13 @@ export interface SportProfile {
    * `null` hors voile et surf : un 0 y est un arrêt.
    */
   lostSpeed: Omit<LostSpeedOptions, 'minSpeedMs'> | null;
+  /**
+   * Vitesse retenue tirée des positions, même quand l'appareil en écrit une
+   * (`positionSpeedsFrom`, lots 327 et 329) : à pied seulement ; `null`
+   * ailleurs, où celle de l'appareil est juste. Le plancher et la reprise d'un
+   * arrêt sont ceux du profil (`positionSpeedOptionsOf`).
+   */
+  positionSpeed: Omit<PositionSpeedOptions, 'stillMs' | 'resumeMs'> | null;
   /** Vitesse minimale, dans `thresholdUnit`, pour qu'un point alimente le diagramme polaire. */
   defaultPolarMinSpeed: number;
   /**
@@ -918,6 +926,7 @@ const COMMON_DEFAULTS = {
   // les positions ont avancé de moins de la moitié de ce que la vitesse annonce (0,2 et 0,4 sur les traces du 07/12).
   falseStart: { windowS: 15, referenceS: 20, minExcessMs: 1, minRatio: 2, maxChordRatio: 0.5 },
   lostSpeed: null,
+  positionSpeed: null,
   withoutActiveThreshold: null,
   speedRangeFollowsPace: false,
   elevation: ELEVATION_PRESETS.route,
@@ -989,6 +998,9 @@ const RUNNING_PROFILE: SportProfile = {
   stillThreshold: 1,
   minStateDurationS: 3,
   medianWindowSeconds: 5,
+  // Réglé sur dix sorties faites avec le téléphone et la montre (étude du lot 327) : 11 s couvrent le retard de la
+  // vitesse écrite du téléphone, et 2 fois elle plus 2 m/s laisse passer tout départ réel.
+  positionSpeed: { chordS: 4, jumpSpanS: 1, jumpRatio: 2, jumpMarginMs: 2, jumpBeforeS: 2, jumpAfterS: 11, stopHalfS: 5 },
   // 12 m/s font 43 km/h, au-delà du sprint humain.
   maxPlausibleSpeedMs: 12,
   defaultPolarMinSpeed: 0,
@@ -1154,14 +1166,14 @@ export const SPORT_PROFILES: Record<SportType, SportProfile> = {
   // retrouvées. Décalage de S1 et S2 à 0, faute de référence, surchargeable par activité.
   muscu: {
     ...RUNNING_PROFILE, id: 'muscu', label: 'Muscu', loopReturnMaxRatio: null, recording: INTERVAL_RECORDING,
-    jumps: null, intervals: null, cadence: null, terrainElevationStepM: null, topTargets: [], heartRate: heartRateOffset(0),
+    positionSpeed: null, jumps: null, intervals: null, cadence: null, terrainElevationStepM: null, topTargets: [], heartRate: heartRateOffset(0),
   },
   // FC de nuit (lot 213) : un test sans position, la ceinture seule, comme la muscu ; silencieux
   // (`recording.silent`) et hors des cumuls (`inTotals`). Pas une activité qu'on crée : la session
   // prend l'activité de base de ce calcul (`baseActivity('night-hr')`).
   'night-hr': {
     ...RUNNING_PROFILE, id: 'night-hr', label: 'FC de nuit', loopReturnMaxRatio: null, recording: NIGHT_RECORDING,
-    jumps: null, intervals: null, cadence: null, terrainElevationStepM: null, topTargets: [], heartRate: heartRateOffset(0),
+    positionSpeed: null, jumps: null, intervals: null, cadence: null, terrainElevationStepM: null, topTargets: [], heartRate: heartRateOffset(0),
     inTotals: false,
   },
 };
@@ -1318,7 +1330,7 @@ export const EXIT_FLOOR_RATIO = 0.5;
  * `EXIT_FLOOR_RATIO` ; un seuil de 0 donne une détente basse nulle.
  */
 export const getActiveThresholds = (
-  profile: SportProfile,
+  profile: Pick<SportProfile, 'activeHysteresis'>,
   threshold: number
 ): { enter: number; exit: number } => {
   const exit = threshold + profile.activeHysteresis.exitOffset;
@@ -1331,7 +1343,8 @@ export const getActiveThresholds = (
 /**
  * Vraie vitesse de la garde d'un enregistrement application fermée, en m/s (lot 232) : la détente haute du plancher
  * d'arrêt (`stillThreshold`), là où le masque d'activité sort d'un arrêt complet (`thresholdActivityMask`). Au-dessus,
- * tenue `guardMovingHoldS`, le téléphone bouge, même sans s'éloigner de `guardStillRadiusM`.
+ * tenue `guardMovingHoldS`, le téléphone bouge, même sans s'éloigner de `guardStillRadiusM`. Aussi la reprise d'un arrêt
+ * dans la vitesse des positions (`positionSpeedOptionsOf`).
  */
-export const guardMovingSpeedMs = (profile: SportProfile): number =>
+export const guardMovingSpeedMs = (profile: Pick<SportProfile, 'activeHysteresis' | 'stillThreshold' | 'thresholdUnit'>): number =>
   fromDisplaySpeed(getActiveThresholds(profile, profile.stillThreshold).enter, profile.thresholdUnit);

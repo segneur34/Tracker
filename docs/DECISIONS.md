@@ -32,7 +32,7 @@ Les décisions transverses sont dans `CLAUDE.md`, celles de la disposition des p
 
 ## 2. Course et vélo
 
-- Vitesse et distance à pied (22/12, lots 327 et 329, à coder) : la vitesse retenue est tirée des positions du GPS (corde centrée de 4 s, gardes des sauts et des arrêts), celle du téléphone étant en retard et trop basse ; vélo, voile et surf inchangés. Les anciennes sorties à pied sont recalculées aussi (distances, records et VO2 max changent). Lève pour le pied la règle du 20/12 (§1).
+- Vitesse et distance à pied (22/12, lots 327 et 329) : la vitesse retenue est tirée des positions du GPS (corde centrée de 4 s, gardes des sauts et des arrêts), celle du téléphone étant en retard et trop basse ; vélo, voile et surf inchangés. Les anciennes sorties à pied sont recalculées aussi (distances, records et VO2 max changent). Lève pour le pied la règle du 20/12 (§1).
 - Onglets : « général » en tête, seul ouvert au départ avec « fractionné » quand il existe ; les graphes sous l'onglet « graphiques », à pied juste après « général », « cardio » derrière lui. « Général » porte distance, temps, moyenne en mouvement, D+, meilleur 1 km à pied, meilleures 5 min et 10 km à vélo, FC, cadence, dépense à vélo, profil d'altitude compact ; l'image de partage porte aussi la FC moyenne (30/10).
 - Couleurs de la trace par défaut (pré-réglages) : course 1 à 13 km/h, marche 1 à 8, route 8 à 45, gravel 5 à 40, VTT 10 à 40, fractionné à pied 4 à 20, à vélo 10 à 30.
 - Bornes de couleur d'une activité dont la vitesse s'affiche en allure (min/km) : saisies en km/h dans Réglages et dans l'onglet réglages de l'analyse, stockées en m/s comme les autres (décision du 27/10).

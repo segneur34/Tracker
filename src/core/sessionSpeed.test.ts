@@ -6,7 +6,7 @@ import type { RawTrackPoint } from './types';
 import { computeKinematics, DEVICE_SPEED_FACTOR, detectTrackDeviceSpeedUnit, pointTimeMs, spreadEqualTimes } from './kinematics';
 import { sameData } from '../test/sameData';
 import { haversineDistance } from './geo';
-import { knotsToMs } from './units';
+import { kmhToMs, knotsToMs } from './units';
 import { mPerDegLon } from '../test/geo.fixture';
 
 const START_MS = Date.parse('2026-01-01T10:00:00Z');
@@ -289,8 +289,10 @@ describe('options de la cinématique tirées du profil (lot 72)', () => {
       maxSpeedMs: run.maxPlausibleSpeedMs,
       maxGapS: run.maxGapS,
       falseStart: run.falseStart,
+      // À pied, vitesse des positions : plancher d'arrêt 1 km/h et reprise 2 km/h, ceux du masque d'activité.
+      positionSpeed: { ...run.positionSpeed, stillMs: kmhToMs(1), resumeMs: kmhToMs(2) },
     });
-    expect(kinematicsOptionsOf(run, { scaleToSession: false, referenceMs: 9 })).toEqual(options);
+    expect(kinematicsOptionsOf(run,{ scaleToSession: false, referenceMs: 9 })).toEqual(options);
   });
 });
 

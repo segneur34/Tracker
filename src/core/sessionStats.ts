@@ -11,7 +11,10 @@ import { MISSING, formatDuration, fromDisplaySpeed } from './units';
  * vitesse n'a pas été écrêtée, mais sur un point aberrant la version intégrée
  * utilise la vitesse corrigée au lieu de propager le saut de position. Quand
  * l'appareil fournit une vitesse Doppler, c'est elle qui est intégrée, ce qui
- * est la méthode la plus juste.
+ * est la méthode la plus juste à vélo, à la voile et en surf. À pied, elle est
+ * en retard et fausse (jusqu'à 18 % de moins au téléphone) : la vitesse retenue,
+ * donc intégrée, y vient des positions, sur une corde de 4 s qui efface leur
+ * bruit et sans leurs sauts (`positionSpeedsFrom`, lots 327 et 329).
  *
  * Conséquence voulue : une seule source de vérité pour la distance, cohérente
  * avec les vitesses affichées. La distance annoncée par le fichier GPX n'est

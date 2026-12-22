@@ -139,8 +139,10 @@ describe('départ décalé de 22 m, trace synthétique', () => {
       for (const [name, stepS] of steps.slice(0, 2)) {
         const label = `${profile.id} ${name}`;
         const withSpeed = measure(badStart(stepS, true), profile);
-        expect(withSpeed.maxSpeedMs, label).toBeCloseTo(SPEED_MS, 6);
-        expect(withSpeed.distanceM, label).toBeCloseTo(withSpeed.trueDistanceM, 6);
+        // À pied, la vitesse vient des positions (lots 327 et 329) : la garde des sauts en ôte le pic, à 0,3 m/s et 1 m près.
+        const onFoot = profile.positionSpeed !== null;
+        expect(Math.abs(withSpeed.maxSpeedMs - SPEED_MS), label).toBeLessThan(onFoot ? 0.3 : 5e-7);
+        expect(Math.abs(withSpeed.distanceM - withSpeed.trueDistanceM), label).toBeLessThan(onFoot ? 1 : 5e-7);
         expect(withSpeed.startOffM, label).toBeCloseTo(22, 3);
         const derived = measure(badStart(stepS, false), profile);
         expect(derived.topPointSpeedMs, label).toBeGreaterThan(8);

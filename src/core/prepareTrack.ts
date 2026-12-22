@@ -64,7 +64,9 @@ export const kinematicsProfileOf = (profile: KinematicsProfile): KinematicsProfi
   maxGapS: profile.maxGapS,
   falseStart: { ...profile.falseStart },
   lostSpeed: profile.lostSpeed && { ...profile.lostSpeed },
+  positionSpeed: profile.positionSpeed && { ...profile.positionSpeed },
   stillThreshold: profile.stillThreshold,
+  activeHysteresis: { ...profile.activeHysteresis },
   thresholdUnit: profile.thresholdUnit,
 });
 

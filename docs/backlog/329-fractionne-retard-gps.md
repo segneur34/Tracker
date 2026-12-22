@@ -45,4 +45,15 @@ Vraie distance : positions de la montre les 06/12 et 22/12, positions du télép
 
 **Décision proposée : (e), dans la cinématique.** Le plan, commun avec le lot 327, est en fin de `327-distance-telephone-montre.md`. Rien à coder dans l'onglet fractionné.
 
+## Codé le 22/12/2026, avec le lot 327
+
+Mesuré avec le vrai code sur les mêmes douze séries (moyennes) :
+
+| | Écart de distance d'une répétition | Dispersion | Lancé en | 5 premières s | 5 s après la fin | Régularité affichée |
+|---|---|---|---|---|---|---|
+| Avant | 27 % | 9,0 % | 6,7 s | −7,8 m | +6,3 m | 19,6 % |
+| Après | 2,2 % | 2,3 % | 3,0 s | +0,8 m | −0,5 m | 11,7 % |
+
+Les moyennes ne comptent que les répétitions menées à au moins 80 % de leur durée, rapportées à leur propre distance vraie (d'où 27 % au lieu de 29). Contre les positions de la montre, donc sans avantage : le 22/12, écart de 1 à 4 % (19 à 42 avant) ; le 06/12, 6 à 9 % (31 à 47 avant). Rien de changé dans l'onglet fractionné.
+
 Incertain : les séries du 06/12 sont irrégulières (écart de 8 à 10 % même avec (e), téléphone et montre ne s'y accordent pas) ; les positions pourraient avoir elles-mêmes jusqu'à une seconde de retard, confondue ici avec la vraie mise en vitesse.

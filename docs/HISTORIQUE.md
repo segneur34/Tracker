@@ -2051,3 +2051,10 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Pourquoi** : la liste des sorties vues de la montre s'oublie au bout de 60 jours ; trois tests auraient échoué à partir du 26/12.
     - **Constat** : toute la suite rejouée avec l'horloge avancée de 10, 70 et 400 jours ne montre aucune autre date en dur.
     - **Piège** : `bureau/disque.test.ts` échoue sous cette horloge avancée (il compare la date d'un vrai fichier à maintenant) : effet de l'outil, pas un défaut.
+
+424. À pied, vitesse et distance tirées des positions du GPS (lots 327 et 329 ; accord de l'utilisateur et code du 22/12/2026).
+    - **Décision** : la vitesse retenue à pied est la corde centrée de 4 s entre positions, avec une garde des sauts et une garde des arrêts ; les anciennes sorties sont recalculées. Vélo, voile et surf inchangés au bit près (32 vraies sorties).
+    - **Pourquoi** : à pied, la vitesse écrite par le téléphone est une moyenne de 10 à 12 s, en retard et trop basse ; celle de la montre est trop haute. Sur dix sorties enregistrées deux fois, l'écart passe de −11,5 à −0,4 %, et les répétitions d'un fractionné montent au signal (lancé en 3,0 s au lieu de 6,7) sans aucun calage.
+    - **Écarté** : un facteur fixe (l'écart varie de −37 à +4 % dans une même sortie), le recalage sur 60 s (il corrige le total, pas la forme), un décalage par séance ou par répétition.
+    - **Piège** : `kinematicsProfileOf` et `useGpxSession` recopient les champs du profil un à un ; un champ de cinématique oublié là donne un résumé et une analyse qui ne disent plus la même chose.
+    - **Limites** : une dérive du GPS peut laisser une vitesse max trop haute (19/12, 22,3 km/h) ; la pause automatique et le guidage des tests lisent encore la vitesse écrite, d'où une distance d'effort en direct plus basse que le résultat.

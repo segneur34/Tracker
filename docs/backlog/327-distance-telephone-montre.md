@@ -129,3 +129,68 @@ Direct : les derniers points se lisent sur une corde plus courte, d'un seul côt
 - Bruit fort : 6 m un point sur cinq, +9 % ; ± 3 m indépendants à chaque point, +4 %. Les vraies traces n'en montrent pas autant, mais forêt dense et rues étroites n'ont pas été isolées. Saut de 40 m ou 15 m tenu 8 s : 2 m ; saut de 8 m : 5 m, non vu par la garde.
 - Réglages choisis sur ces dix paires, un téléphone, une montre. Un autre téléphone peut écrire une vraie vitesse instantanée : la corde reste juste, sans gain.
 - Le test guidé (`recording/fitnessTest.ts`) et la pause automatique lisent la vitesse écrite : inchangés, avec leur retard.
+
+# Codé le 22/12/2026 (lots 327 et 329)
+
+Mesuré avec le vrai code, avant (version 1.1.13) contre après, sur des copies des vraies sorties.
+
+- **Vélo, voile, surf : identiques au bit près**, résumé et trace, sur 32 sorties (17 wing, 1 planche, 1 bateau, 7 surf, 6 vélo).
+- **Direct** : la reprise donne le calcul entier au bit près. Sur les 44 vraies sorties à pied, point par point et par paquets de 1 à 400 points, 13 106 comparaisons, aucun écart ; à l'arrêt, le direct et l'analyse donnent la même distance. Sur 2 h à 1 Hz, 30 points refaits au plus à chaque position (10 avant), 0,03 ms (0,01 avant), sans grandir avec la durée ; un calcul du direct entier reste à 2,1 ms.
+
+| Dix paires, période commune | Avant | Après | Étude |
+|---|---|---|---|
+| Distance tél. contre montre | −11,5 ± 9,2 % | −0,4 ± 0,6 % | |
+| Distance tél. / distance propre (neuf) | −7,7 ± 4,8 % | −1,0 ± 0,8 % | −0,9 ± 0,8 % |
+| Distance montre / distance propre (neuf) | +6,1 ± 8,7 % | −0,7 ± 0,4 % | −0,7 ± 0,4 % |
+| Meilleur 1 km, tél. − montre | +64 ± 82 s | 0 ± 3 s | 0 ± 3 s |
+| Temps en mouvement, tél. − montre | −153 ± 246 s | −5 ± 19 s | −6 ± 20 s |
+
+Sorties entières, avant → après. Celles du tableau de l'étude s'y retrouvent à 10 m, 9 s et 0,1 km/h près (28/11 : 11,56 au lieu de 11,57 km, 109:28 au lieu de 109:37). Les autres :
+
+| Sortie | Distance (km) | En mouvement | Meilleur 1 km | Vitesse max (km/h) |
+|---|---|---|---|---|
+| 26/09 11:40 | 0,66 → 0,74 | 14:54 → 16:11 | – | 3,9 → 5,8 |
+| 03/10 17:27 | 6,61 → 6,71 | 41:25 = | 5:38 → 5:29 | 12,9 → 14,1 |
+| 10/10 11:25 (fractionné) | 4,44 → 4,72 | 31:30 → 31:11 | 6:34 → 6:11 | 20,3 → 22,1 |
+| 16/10 07:33 | 0,93 → 1,07 | 11:29 → 12:02 | – → 11:10 | 9,6 → 13,8 |
+| 18/10 11:55 | 8,26 → 8,56 | 56:41 → 57:03 | 6:21 → 6:06 | 11,2 → 13,1 |
+| 21/10 16:26 | 6,38 → 6,77 | 69:26 = | 7:04 → 6:36 | 12,0 → 13,4 |
+| 24/10 12:51 (fractionné) | 3,65 → 3,78 | 23:41 = | 4:40 → 4:32 | 15,1 → 16,2 |
+| 24/10 13:17 | 1,01 → 1,07 | 8:36 = | 8:37 → 7:58 | 9,8 → 12,9 |
+| 25/10 12:32 | 4,95 → 5,13 | 41:04 → 40:59 | 6:30 → 6:05 | 10,6 → 12,0 |
+| 29/10 08:53 (test) | 1,80 → 1,85 | 13:06 = | 7:12 → 6:48 | 11,4 → 13,4 |
+| 29/10 09:11 (fractionné) | 4,75 → 4,95 | 32:10 → 32:16 | 6:03 → 5:54 | 17,9 → 20,3 |
+| 31/10 09:12 | 3,64 → 3,78 | 32:09 → 32:01 | 7:21 → 7:14 | 10,7 → 11,9 |
+| 04/11 14:58 | 3,41 → 3,55 | 23:38 → 23:48 | 6:01 → 5:49 | 10,8 → 14,2 |
+| 07/11 15:05 | 5,70 → 6,58 | 75:46 → 78:28 | 10:24 → 9:04 | 9,7 → 13,1 |
+| 08/11 18:38 (fractionné) | 0,81 → 0,84 | 12:54 → 12:51 | – | 5,3 → 6,7 |
+| 09/11 09:06 | 3,16 → 3,35 | 34:29 → 34:56 | 8:18 → 7:57 | 11,1 → 14,4 |
+| 09/11 11:44 | 2,65 → 2,82 | 23:10 → 23:11 | 8:15 → 7:22 | 10,0 → 11,3 |
+| 14/11 09:49 | 10,46 → 10,69 | 77:49 → 78:07 | 5:42 → 5:29 | 11,6 → 13,4 |
+| 21/11 13:28 | 1,84 → 2,15 | 20:01 → 20:48 | 11:02 → 9:11 | 8,9 → 10,0 |
+| 21/11 13:51 | 6,29 → 7,01 | 58:08 → 58:49 | 6:51 → 6:18 | 12,3 → 15,6 |
+| 23/11 11:59 | 2,64 → 2,69 | 22:43 → 22:39 | 8:15 → 8:03 | 9,8 → 10,6 |
+| 08/12 08:39 | 4,58 → 4,88 | 38:04 → 38:05 | 6:16 → 5:52 | 12,0 → 12,9 |
+| 16/12 15:49 | 4,13 → 4,37 | 36:07 → 36:12 | 6:33 → 6:18 | 25,5 → 14,9 |
+| 19/12 10:53 | 2,60 → 2,74 | 21:14 → 21:09 | 7:07 → 6:23 | 10,0 → 11,4 |
+| 19/12 18:20 | 1,02 → 1,37 | 9:40 → 9:46 | 9:12 → 6:41 | 10,3 → 22,3 |
+
+Non listées : trois sorties de moins de 400 m, une sans déplacement, deux de la corbeille. La sortie du 19/09, sans vitesse dans le fichier, est inchangée. VO2max des deux tests : 44 → 45,7 et 39,2 → 46,1.
+
+**Qui lit quoi, à pied**
+- Suivent la vitesse des positions, puisqu'ils partent de la trace calculée : l'écran d'enregistrement (distance, vitesse, moyennes, max, énergie, temps restant), l'analyse entière (graphes, kilomètres, tops, énergie, pente, foulée, FC contre vitesse), la couleur de la trace, le fractionné et la recherche des répétitions sans compteur, l'image de partage, les résumés, donc les statistiques, les records, la VO2max et la racine du Profil.
+- Gardent la vitesse écrite : la pause automatique et la garde application fermée (elles jugent chaque position à son arrivée, avant tout calcul de trace), le guidage d'un test (vitesse et distance de l'effort lues en direct, plus basses que le résultat donné après), l'unité de la vitesse, la distance d'un trou de la trace, le GPX et le journal.
+
+**Ce qui est gardé hors du résumé**
+- Vignettes : refaites, leur empreinte contient la version du calcul. Altitude du terrain et revêtement : rangés par instant, ils suivent.
+- Ne suit pas : la vitesse au décollage des sauts à pied déjà rangés dans une fiche, celle de l'ancienne trace (`JUMPS_CALC_VERSION` non touchée).
+- Effet de bord hors de la course : la part du vol pompée et la puissance à vélo de l'image de partage portent le numéro de version ; posées sous la version 30, elles manquent jusqu'à la prochaine ouverture de l'analyse (une fiche concernée dans la copie).
+
+**Écarts au plan**
+- `kinematicsProfileOf` et `useGpxSession` recopient les champs du profil un à un : oubliés du plan, l'analyse aurait gardé l'ancienne vitesse alors que le résumé changeait.
+- Horizon de la reprise : une seconde de plus que dans le plan (durée du saut). Muscu et FC de nuit, sans position, gardent `null`.
+- Premier point après une pause ou un trou : corde d'un seul côté, comme le premier de la trace, au lieu de la vitesse écrite. C'est ce qui rend le direct, calculé par segment, égal à l'analyse.
+
+**Limites vues**
+- Le 19/12 à 18 h 20, la position dérive d'un coup : 36 m écartés, mais une pointe à 22,3 km/h, sans doute fausse, passe sous la garde.
+- Vitesse écrite à 0 pendant plus de 13 s alors qu'on avance à plus de 2 m/s : prise pour un saut, elle reste à 0 comme avant (34 m au pire sur une sortie).

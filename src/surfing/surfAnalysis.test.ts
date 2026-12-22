@@ -581,7 +581,8 @@ describe('vitesse max des vagues, plancher d’arrêt unique, pause manuelle (lo
       { lat: 43.4, lon: 3.6, time: new Date(T0).toISOString(), speedMs: 3 },
       { lat: 43.40001, lon: 3.6, time: new Date(T0 + 1000).toISOString(), speedMs: 3 },
     ];
-    expect(summarizeSession(two, 'running')!.maxSpeedMs).toBeCloseTo(3, 6);
+    // À vélo : à pied, la vitesse viendrait des positions, que ces deux points contredisent (lots 327 et 329).
+    expect(summarizeSession(two, 'cycling')!.maxSpeedMs).toBeCloseTo(3, 6);
   });
 });
 
