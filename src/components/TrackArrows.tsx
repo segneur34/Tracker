@@ -2,12 +2,13 @@ import L from 'leaflet';
 import { memo, useMemo, useState } from 'react';
 import Marker from './map/Marker';
 import { useMap, useMapEvents } from './map/mapContext';
-import { ARROW_MAX, ARROW_SPACING_PX, arrowIndicesBySpacing, metersPerPixel } from '../core/displayConfig';
+import { normalizeDeg } from '../core/angles';
+import { ARROW_MAX,ARROW_SPACING_PX, arrowIndicesBySpacing, metersPerPixel } from '../core/displayConfig';
 
 /** Icônes de flèche de sens, une par degré, faites une fois pour toutes les traces. */
 const arrowIcons = new Map<number, L.DivIcon>();
 const arrowIcon = (bearing: number) => {
-  const deg = ((Math.round(bearing) % 360) + 360) % 360;
+  const deg = normalizeDeg(Math.round(bearing));
   let icon = arrowIcons.get(deg);
   if (!icon) {
     icon = L.divIcon({

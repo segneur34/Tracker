@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   authorizeWireless, onWirelessArrival, onWirelessDeparture, openWirelessPairing, phoneDeparture, removeWirelessPhone, setWirelessActive,
-  wirelessAuthorizable, wirelessAvailable, wirelessDeparturesNotified, wirelessPhones, wirelessState, type WirelessArrival, type WirelessDeparture,
+  wirelessAvailable, wirelessPhones, wirelessState, type WirelessArrival, type WirelessDeparture,
 } from './wirelessPhone';
 import type { DesktopWirelessBridge } from './desktopBridge';
 
@@ -60,21 +60,15 @@ let listeners: Set<(avis: unknown) => void>;
 /** Rappels abonnés à `surDepart`, appelés par le serveur à chaque téléphone relié qui s'en va. */
 let departureListeners: Set<(avis: unknown) => void>;
 
-/**
- * Branche le serveur comme pont de la page ; `withAuthorization` faux : une coquille qui ne sait pas l'autorisation ;
- * `withDepartures` faux : une coquille qui n'annonce pas les départs.
- */
-const plug = (withAuthorization = true, withDepartures = true): void => {
+/** Branche le serveur comme pont de la page. */
+const plug = (): void => {
   const g = shell.gestionnairesSansFil(server);
-  const departures = {
-    surDepart: (rappel: (avis: unknown) => void) => {
+  const sansFil: DesktopWirelessBridge = {
+    autoriser: () => g['sansfil:autoriser'](undefined) as ReturnType<DesktopWirelessBridge['autoriser']>,
+    surDepart: (rappel) => {
       departureListeners.add(rappel);
       return () => departureListeners.delete(rappel);
     },
-  };
-  const sansFil: DesktopWirelessBridge = {
-    ...(withAuthorization ? { autoriser: () => g['sansfil:autoriser'](undefined) as ReturnType<NonNullable<DesktopWirelessBridge['autoriser']>> } : {}),
-    ...(withDepartures ? departures : {}),
     etat: () => g['sansfil:etat'](undefined) as ReturnType<DesktopWirelessBridge['etat']>,
     activer: (argument) => g['sansfil:activer'](argument) as ReturnType<DesktopWirelessBridge['activer']>,
     ouvrirAppairage: () => g['sansfil:ouvrirAppairage'](undefined) as ReturnType<DesktopWirelessBridge['ouvrirAppairage']>,
@@ -174,23 +168,17 @@ describe('sans-fil du programme Windows, vu de la page', () => {
     expect((await setWirelessActive(false)).actif).toBe(false);
   });
 
-  it('pare-feu bloqué et réparable : l\'autorisation demandée par la page l\'ouvre ; une coquille ancienne ne la propose pas', async () => {
+  it('pare-feu bloqué et réparable : l\'autorisation demandée par la page l\'ouvre', async () => {
     await server.arreter();
     server = new shell.ServeurSansFil({ ...serverOptions(), ...shell.pareFeuFactice('bloque', 'accordee') });
     await server.activer(true, false);
     plug();
-    expect(wirelessAuthorizable()).toBe(true);
     expect(await wirelessState()).toMatchObject({ pareFeu: 'bloque', pareFeuReparable: true });
     expect(await authorizeWireless()).toMatchObject({ issue: 'accordee', etat: { pareFeu: 'ouvert', pareFeuReparable: false } });
-
-    plug(false);
-    expect(wirelessAuthorizable()).toBe(false);
-    expect(() => authorizeWireless()).toThrow();
   });
 
-  it('départ annoncé avec sa raison et son heure, lu aussi dans la liste ; une coquille ancienne ne l\'annonce pas', async () => {
+  it('départ annoncé avec sa raison et son heure, lu aussi dans la liste', async () => {
     plug();
-    expect(wirelessDeparturesNotified()).toBe(true);
     const departures: WirelessDeparture[] = [];
     const stop = onWirelessDeparture((d) => departures.push(d));
     const state = await setWirelessActive(true);
@@ -213,10 +201,7 @@ describe('sans-fil du programme Windows, vu de la page', () => {
     expect(departureListeners.size).toBe(0);
     expect(state.actif).toBe(true);
 
-    // Coquille plus ancienne : ni avis, ni heure dans la liste.
-    plug(true, false);
-    expect(wirelessDeparturesNotified()).toBe(false);
-    expect(onWirelessDeparture(() => undefined)()).toBeUndefined();
+    // Un téléphone qui n'est jamais parti : pas d'heure dans la liste.
     expect(phoneDeparture({ id: 'a', nom: 'Pixel', ajouteLe: 0, vuLe: null, relie: false })).toBeNull();
   });
 

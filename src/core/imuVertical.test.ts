@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { IMU_FORMAT, IMU_VERSION, PHONE_STREAMS, type ImuRecording, type ImuSeries } from './imuFile';
 import { synthImu } from './imuSynthetic.fixture';
-import { captureBounds, measuredPieces, mergeWindows, rangeOf, verticalAcceleration, type AttitudeParams } from './imuVertical';
+import { measuredPieces, mergeWindows, rangeOf, verticalAcceleration, type AttitudeParams } from './imuVertical';
 import { STANDARD_G } from './units';
 
 const P: AttitudeParams = {
@@ -47,18 +47,10 @@ describe('mergeWindows', () => {
   });
 });
 
-describe('captureBounds', () => {
-  it('prend le premier et le dernier instant de tous les flux, null sans mesure', () => {
-    const rec = recording(stream('accel', 10, 1, () => 0, 1_000_000), stream('gyro', 10, 2, () => 0, 0));
-    expect(captureBounds(rec)).toEqual([0, 1_900_000]);
-    expect(captureBounds(recording())).toBeNull();
-  });
-});
-
 describe('measuredPieces (lot 232)', () => {
-  it('sans trou, un seul morceau, celui de captureBounds ; aucun sans mesure', () => {
+  it('sans trou, un seul morceau, du premier au dernier instant de tous les flux ; aucun sans mesure', () => {
     const rec = recording(stream('accel', 10, 1, () => 0, 1_000_000), stream('gyro', 10, 2, () => 0, 0));
-    expect(measuredPieces(rec, 5)).toEqual([captureBounds(rec)]);
+    expect(measuredPieces(rec, 5)).toEqual([[0, 1_900_000]]);
     expect(measuredPieces(recording(), 5)).toEqual([]);
   });
 
@@ -72,7 +64,7 @@ describe('measuredPieces (lot 232)', () => {
     };
     const rec = recording(joined('accel'), joined('gyro'));
     expect(measuredPieces(rec, 5)).toEqual([[0, 2_990_000], [3e6 + holeUs, 3e6 + holeUs + 2_990_000]]);
-    expect(measuredPieces(rec, Infinity)).toEqual([captureBounds(rec)]);
+    expect(measuredPieces(rec, Infinity)).toEqual([[0, 3e6 + holeUs + 2_990_000]]);
     // Un silence d'une demi-seconde n'est pas une coupure à 5 s, l'est à 0,1 s.
     const shortA = stream('accel', 100, 2, () => 0);
     const shortB = stream('accel', 100, 2, () => 0, 2.5e6);

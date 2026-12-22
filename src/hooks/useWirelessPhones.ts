@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorMessage } from '../core/basics';
 import { authorizationOutcomeText, pairingDeadline, pairingStatus, type PairingStatus } from '../library/wirelessPhone';
 import {
-  authorizeWireless, onWirelessArrival, openWirelessPairing, removeWirelessPhone, setWirelessActive, wirelessAuthorizable, wirelessAvailable,
+  authorizeWireless, onWirelessArrival, openWirelessPairing, removeWirelessPhone, setWirelessActive, wirelessAvailable,
   wirelessPhones, wirelessState, type WirelessPairing, type WirelessPhone, type WirelessState,
 } from '../platform/wirelessPhone';
 
@@ -41,8 +41,6 @@ export interface WirelessPhonesView {
   nowMs: number;
   /** Un geste est en cours : les boutons sont grisés. */
   busy: boolean;
-  /** Vrai si la coquille sait demander l'autorisation au pare-feu de Windows. */
-  authorizable: boolean;
   /** Phrase de la dernière demande d'autorisation refusée ou en échec, `null` sinon. */
   authorizationMessage: string | null;
   setActive(active: boolean): Promise<void>;
@@ -54,7 +52,6 @@ export interface WirelessPhonesView {
 
 export function useWirelessPhones(): WirelessPhonesView {
   const [available] = useState(wirelessAvailable);
-  const [authorizable] = useState(wirelessAuthorizable);
   const [authorizationMessage, setAuthorizationMessage] = useState<string | null>(null);
   const [state, setState] = useState<WirelessState | null>(null);
   const [phones, setPhones] = useState<WirelessPhone[]>([]);
@@ -159,7 +156,7 @@ export function useWirelessPhones(): WirelessPhonesView {
   }), [act, read]);
 
   return {
-    available, state, phones, error, pairing, pairingStatus: status, nowMs, busy, authorizable, authorizationMessage,
+    available, state, phones, error, pairing, pairingStatus: status, nowMs, busy, authorizationMessage,
     setActive, startPairing, removePhone, authorize,
   };
 }

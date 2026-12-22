@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { M_PER_DEG_LAT, ORIGIN } from '../test/geo.fixture';
-import { simplifyAlongElevation, simplifyLatLon, simplifyPlane, thinToPixels } from './simplify';
+import { simplifyAlongElevation, simplifyPlane, thinToPixels } from './simplify';
 
 describe('simplifyPlane', () => {
   it('ne garde que les bouts d\'une ligne droite', () => {
@@ -20,16 +20,14 @@ describe('simplifyPlane', () => {
   });
 });
 
-describe('simplifyLatLon', () => {
-  it('rend les positions d\'origine, dans un plan en mètres', () => {
+describe('simplifyAlongElevation', () => {
+  it('sans altitude, rend les positions d\'origine, amincies dans un plan en mètres', () => {
     // 1e-4° de latitude vaut 11 m : un écart de 11 m au milieu est gardé à 5 m, pas à 20 m.
     const pts = [{ lat: 43.6, lon: 3.8, t: 0 }, { lat: 43.6001, lon: 3.805, t: 1 }, { lat: 43.6, lon: 3.81, t: 2 }];
-    expect(simplifyLatLon(pts, 5)).toEqual(pts);
-    expect(simplifyLatLon(pts, 20)).toEqual([pts[0], pts[2]]);
+    expect(simplifyAlongElevation(pts, 5, 1)).toEqual(pts);
+    expect(simplifyAlongElevation(pts, 20, 1)).toEqual([pts[0], pts[2]]);
   });
-});
 
-describe('simplifyAlongElevation', () => {
   /** Route droite vers le nord, un point tous les 10 m, altitude donnée par la distance. */
   const road = (count: number, eleM: (distM: number) => number | undefined) => Array.from({ length: count }, (_, i) => {
     const distM = i * 10;
@@ -39,14 +37,15 @@ describe('simplifyAlongElevation', () => {
   const hill = (distM: number) => 100 + 50 * (1 - Math.abs(distM - 500) / 500);
 
   it('garde le sommet d\'une route droite, que le plan seul perd', () => {
+    const flat = road(101, () => undefined);
+    expect(simplifyAlongElevation(flat, 2, 1)).toEqual([flat[0], flat[100]]);
     const pts = road(101, hill);
-    expect(simplifyLatLon(pts, 2)).toEqual([pts[0], pts[100]]);
     expect(simplifyAlongElevation(pts, 2, 1)).toEqual([pts[0], pts[50], pts[100]]);
   });
 
-  it('sans altitude, rend exactement ce que rend simplifyLatLon', () => {
+  it('sans altitude, ne garde que le plan : un écart de 80 m sur le côté', () => {
     const pts = road(101, () => undefined).map((p, i) => ({ ...p, lon: p.lon + (i === 40 ? 1e-3 : 0) }));
-    expect(simplifyAlongElevation(pts, 2, 1)).toEqual(simplifyLatLon(pts, 2));
+    expect(simplifyAlongElevation(pts, 2, 1)).toEqual([pts[0], pts[39], pts[40], pts[41], pts[100]]);
   });
 
   it('garde les bouts de chaque morceau d\'altitude, même sur le plat', () => {

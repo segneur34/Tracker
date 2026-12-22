@@ -12,6 +12,9 @@ import type { CumulativeTrack } from './types';
  *   ml/kg/min, v en m/min ; VO2 brute, repos compris.
  */
 
+/** 1 MET, en ml d'O2 par kg et par minute : le repos de référence de la dépense (`running/energy.ts`) et de la VO2 (`library/vo2Summary.ts`). */
+export const MET_ML_KG_MIN = 3.5;
+
 /** Pente, en fraction, au-delà de laquelle la courbe de Minetti est bornée (son domaine mesuré). */
 export const MINETTI_MAX_GRADE = 0.45;
 

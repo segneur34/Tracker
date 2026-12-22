@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { errorMessage } from '../core/basics';
 import { safetyFolderRefusedText } from '../library/syncReport';
-import { chooseSafetyCopyFolder, safetyCopyFolder, safetyCopyFolderChoosable } from '../platform/phoneCable';
+import { chooseSafetyCopyFolder, phoneCableAvailable, safetyCopyFolder } from '../platform/phoneCable';
 import { HelpText, HelpToggle } from './Help';
 import Button from './ui/Button';
 import './SafetyCopyFolderSetting.css';
@@ -13,7 +13,7 @@ import './SafetyCopyFolderSetting.css';
  * programme retient le dossier choisi et refuse un dossier de la mémoire, ce que la ligne sous le bouton dit.
  */
 function SafetyCopyFolderSetting() {
-  const [available] = useState(safetyCopyFolderChoosable);
+  const [available] = useState(phoneCableAvailable);
   const [folder, setFolder] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);

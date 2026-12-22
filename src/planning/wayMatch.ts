@@ -1,8 +1,7 @@
 import { pointSegmentDistanceM } from '../core/geoPlane';
 import type { PlanePoint } from '../core/geo';
 import { buildSegmentGrid } from './segmentGrid';
-import { toRad } from '../core/angles';
-import { EARTH_RADIUS_M, haversineDistance } from '../core/geo';
+import { haversineDistance, planeProjection } from '../core/geo';
 import type { Waypoint } from './route';
 import { buildSurfaceRuns, type SurfaceRuns } from './surface';
 
@@ -85,21 +84,14 @@ export const matchTrackToWays = (
   { radiusM, switchMarginM }: Pick<WayMatchOptions, 'radiusM' | 'switchMarginM'>
 ): number[] => {
   if (points.length === 0) return [];
-  const lat0 = points[0].lat;
-  const lon0 = points[0].lon;
-  const k = Math.cos(toRad(lat0)) * EARTH_RADIUS_M;
-  const px = (p: Waypoint) => toRad(p.lon - lon0) * k;
-  const py = (p: Waypoint) => toRad(p.lat - lat0) * EARTH_RADIUS_M;
+  const toPlane = planeProjection(points[0].lat, points[0]).to;
 
   // Segments des voies, à plat ; `wayOf[i]` : l'indice dans `ways` du segment `i`.
   const segments: [PlanePoint, PlanePoint][] = [];
   const wayOf: number[] = [];
   ways.forEach((way, w) => {
     for (let i = 1; i < way.geometry.length; i++) {
-      segments.push([
-        { x: px(way.geometry[i - 1]), y: py(way.geometry[i - 1]) },
-        { x: px(way.geometry[i]), y: py(way.geometry[i]) },
-      ]);
+      segments.push([toPlane(way.geometry[i - 1]), toPlane(way.geometry[i])]);
       wayOf.push(w);
     }
   });
@@ -109,7 +101,7 @@ export const matchTrackToWays = (
   const matched: number[] = [];
   let previous = -1;
   for (const p of points) {
-    const at: PlanePoint = { x: px(p), y: py(p) };
+    const at: PlanePoint = toPlane(p);
     const nearest = new Map<number, number>();
     for (const i of grid.near(at)) {
       const d = pointSegmentDistanceM(at, segments[i][0], segments[i][1]);

@@ -1,4 +1,4 @@
-import { escapeXmlAttr, escapeXmlText, gpxDocument } from '../core/xml';
+import { escapeXmlAttr, escapeXmlText, gpxDocument, unescapeXml } from '../core/xml';
 import { isLooped, routePoints, type PlannedRoute } from './route';
 import { parseRouteRecord, serializeRouteRecord, type RouteRecord } from './routeRecord';
 
@@ -21,8 +21,6 @@ import { parseRouteRecord, serializeRouteRecord, type RouteRecord } from './rout
 const NS = 'https://github.com/segneur34/Tracker/itineraire';
 const OPEN = `<extensions><tracker:itineraire xmlns:tracker="${NS}" version="1">`;
 const CLOSE = '</tracker:itineraire></extensions>';
-
-const unescapeXml = (text: string): string => text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
 /** Fiche portée par le GPX d'un itinéraire (`buildRouteGpx` avec `record`) ; `null` sans bloc, ou bloc illisible. */
 export const embeddedRouteRecord = (gpx: string): RouteRecord | null => {

@@ -131,6 +131,22 @@ export const worldPx = (lat: number, lon: number, zoom: number): { x: number; y:
   };
 };
 
+/** Emprise d'un nuage de points `[lat, lon]` en pixels du monde au zoom 0 ; les bornes sont infinies sans point. */
+const worldBounds = (points: ReadonlyArray<readonly [number, number]>): { minX: number; maxX: number; minY: number; maxY: number } => {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const [lat, lon] of points) {
+    const p = worldPx(lat, lon, 0);
+    minX = Math.min(minX, p.x);
+    maxX = Math.max(maxX, p.x);
+    minY = Math.min(minY, p.y);
+    maxY = Math.max(maxY, p.y);
+  }
+  return { minX, maxX, minY, maxY };
+};
+
 /**
  * Cadrage de la carte : un zoom entier pour les tuiles, agrandies `scale` fois
  * (de 1 à 2) pour que la trace remplisse le cadre, et le coin haut gauche du
@@ -154,18 +170,8 @@ export const fitView = (
   maxZoom: number = SHARE_IMAGE.maxZoom
 ): ShareView | null => {
   if (points.length === 0) return null;
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (const [lat, lon] of points) {
-    const p = worldPx(lat, lon, 0);
-    minX = Math.min(minX, p.x);
-    maxX = Math.max(maxX, p.x);
-    minY = Math.min(minY, p.y);
-    maxY = Math.max(maxY, p.y);
-  }
-  const room = (span: number, px: number) => (span > 0 ? Math.max(px - 2 * paddingPx, 1) / span : Infinity);
+  const { minX, maxX, minY, maxY } = worldBounds(points);
+  const room =(span: number, px: number) => (span > 0 ? Math.max(px - 2 * paddingPx, 1) / span : Infinity);
   const zoomF = Math.min(Math.log2(Math.min(room(maxX - minX, widthPx), room(maxY - minY, heightPx))), maxZoom);
   const zoom = Math.max(Math.floor(zoomF), 0);
   const scale = 2 ** (Math.max(zoomF, 0) - zoom);
@@ -196,17 +202,7 @@ export const fitBoundsView = (
   { paddingPx, maxZoom }: { paddingPx: number; maxZoom: number }
 ): ShareView | null => {
   if (points.length === 0) return null;
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (const [lat, lon] of points) {
-    const p = worldPx(lat, lon, 0);
-    minX = Math.min(minX, p.x);
-    maxX = Math.max(maxX, p.x);
-    minY = Math.min(minY, p.y);
-    maxY = Math.max(maxY, p.y);
-  }
+  const { minX, maxX, minY, maxY } = worldBounds(points);
   // Rapport entre la place offerte et l'emprise au zoom 0, comme `getBoundsZoom` ; sans résultat (emprise nulle,
   // cadre plus petit que ses marges), sans limite, comme Leaflet.
   const ratio = Math.min((widthPx - 2 * paddingPx) / (maxX - minX), (heightPx - 2 * paddingPx) / (maxY - minY));

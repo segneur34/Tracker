@@ -2,6 +2,7 @@ import { plainError } from '../platform/errorText';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { sessionActivity } from '../core/activities';
+import { dateNumeric } from '../core/calendar';
 import { parseGpx } from '../core/gpxParser';
 import { hasPositions, isLandTreatment, sportTreatment } from '../core/sportProfiles';
 import { useRouteLibrary, type SavedRoute } from '../hooks/useRouteLibrary';
@@ -48,7 +49,7 @@ const ROW_STYLE = {
 const DETAIL_STYLE = { color: 'var(--muted)', fontSize: 'var(--text-s)' } as const;
 const LIST_STYLE = { display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', margin: 0, padding: 0, listStyle: 'none' } as const;
 
-const formatDate = (ms: number | string) => new Date(ms).toLocaleDateString('fr-FR');
+const formatDate = (ms: number | string) => dateNumeric(new Date(ms));
 
 function FollowTracePicker({ onClose, onPicked }: { onClose: () => void; onPicked?: (trace: FollowedTrace) => void }) {
   const { status, sessions } = useLibraryFields('status', 'sessions');

@@ -3,6 +3,7 @@ import {
   BELT_LOST_NOTES, BELT_LOST_TOTAL_MS, BEEP_FINISH_GAP_MS, BEEP_LONG_MS, BEEP_SHORT_MS, GPS_LOST_GAP_MS, GPS_LOST_HIGH_MS, GPS_LOST_LOW_MS, GPS_LOST_NOTES, GPS_LOST_TOTAL_MS, TONE_MS,
   type ToneKind,
 } from '../core/beepDurations';
+import { createListeners } from '../core/listeners';
 import { isNativeApp } from './runtime';
 
 /**
@@ -267,7 +268,7 @@ export const getIntervalClock = (): IntervalClock => {
 /** Minuteur de la veille dans le navigateur ; `null` désarmé. */
 let gpsTimer: ReturnType<typeof setTimeout> | null = null;
 /** Abonnés à l'échéance, dans le navigateur. */
-const gpsLostListeners = new Set<() => void>();
+const gpsLostListeners = createListeners({ safe: true });
 
 /** Son « GPS perdu » du navigateur : deux notes descendantes, deux fois, avec vibration ; consigné une fois. */
 const playBrowserGpsLost = () => {
@@ -292,7 +293,7 @@ export const armGpsWatch = (delayMs: number): Promise<void> => {
   gpsTimer = setTimeout(() => {
     gpsTimer = null;
     playBrowserGpsLost();
-    gpsLostListeners.forEach((listener) => listener());
+    gpsLostListeners.notify();
   }, delayMs);
   return Promise.resolve();
 };
@@ -307,10 +308,7 @@ export const disarmGpsWatch = (): Promise<void> => {
 
 /** Échéance de la veille du GPS (le son est déjà parti) ; rend le désabonnement. */
 export const onGpsLost = (listener: () => void): (() => void) => {
-  if (!isNativeApp()) {
-    gpsLostListeners.add(listener);
-    return () => gpsLostListeners.delete(listener);
-  }
+  if (!isNativeApp()) return gpsLostListeners.subscribe(listener);
   let removed = false;
   let remove: (() => void) | null = null;
   void nativePlugin.addListener('gpsLost', listener).then((handle) => {
@@ -328,7 +326,7 @@ export const onGpsLost = (listener: () => void): (() => void) => {
 /** Minuteur de la veille de la ceinture dans le navigateur ; `null` désarmé. */
 let beltTimer: ReturnType<typeof setTimeout> | null = null;
 /** Abonnés à l'échéance, dans le navigateur. */
-const beltLostListeners = new Set<() => void>();
+const beltLostListeners = createListeners({ safe: true });
 
 /** Son « FC perdue » du navigateur : trois notes descendantes, avec vibration ; consigné une fois. */
 const playBrowserBeltLost = () => {
@@ -362,7 +360,7 @@ export const armBeltWatch = (delayMs: number, { silent = false }: BeltWatchOptio
     // Muette : consignée à part des « [bips] », pour que le banc vérifie qu'aucun son ne part.
     if (silent) console.debug(`[veille] fc perdue, sans son, à ${Date.now()}`);
     else playBrowserBeltLost();
-    beltLostListeners.forEach((listener) => listener());
+    beltLostListeners.notify();
   }, delayMs);
   return Promise.resolve();
 };
@@ -377,10 +375,7 @@ export const disarmBeltWatch = (): Promise<void> => {
 
 /** Échéance de la veille de la ceinture (le son est déjà parti) ; rend le désabonnement. */
 export const onBeltLost = (listener: () => void): (() => void) => {
-  if (!isNativeApp()) {
-    beltLostListeners.add(listener);
-    return () => beltLostListeners.delete(listener);
-  }
+  if (!isNativeApp()) return beltLostListeners.subscribe(listener);
   let removed = false;
   let remove: (() => void) | null = null;
   void nativePlugin.addListener('beltLost', listener).then((handle) => {

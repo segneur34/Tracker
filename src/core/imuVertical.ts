@@ -252,27 +252,15 @@ export const centredMean = (a: Float64Array, half: number): Float64Array => {
 
 // --- Fenêtres ---
 
-/** Premier et dernier instant mesurés, tous flux confondus ; `null` sans mesure. */
-export const captureBounds = (rec: ImuRecording): ImuWindow | null => {
-  let first = Infinity;
-  let last = -Infinity;
-  for (const s of rec.series) {
-    if (s.t.length === 0) continue;
-    first = Math.min(first, s.t[0]);
-    last = Math.max(last, s.t[s.t.length - 1]);
-  }
-  return first <= last ? [first, last] : null;
-};
-
 /**
  * Morceaux mesurés de la capture, triés : du premier au dernier instant,
  * coupés là où aucun flux ne mesure rien pendant plus de `breakS` secondes.
  * Une capture reprise après une coupure de l'application s'ajoute au même
  * fichier, et le trou entre les deux morceaux dure le temps de la coupure :
  * l'attitude du téléphone, la pesanteur et la moyenne de référence ne se
- * calculent pas à travers. Sans trou, un seul morceau, celui de
- * `captureBounds` ; un flux seul qui se tait ne coupe rien tant qu'un autre
- * mesure.
+ * calculent pas à travers. Sans trou, un seul morceau, du premier au dernier
+ * instant mesuré, tous flux confondus ; un flux seul qui se tait ne coupe rien
+ * tant qu'un autre mesure.
  */
 export const measuredPieces = (rec: ImuRecording, breakS: number): ImuWindow[] => {
   const breakUs = breakS * 1e6;

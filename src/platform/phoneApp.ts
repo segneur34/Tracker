@@ -1,11 +1,11 @@
-import { desktopBridge, type BridgeAnswer, type DesktopAppBridge, type DesktopAppInstall, type DesktopAppRefusal } from './desktopBridge';
+import { bridgePart } from './bridgePart';
+import type { BridgeAnswer, DesktopAppInstall, DesktopAppRefusal } from './desktopBridge';
 import { bridgeValue } from './diskMemory';
-import { isDesktopApp } from './runtime';
 
 /**
  * L'application du téléphone que le programme Windows emporte (lot 249, d'après Gtracker) : l'APK de la même version,
  * que l'utilisateur enregistre sur le disque pour la copier sur le téléphone, ou installe par le câble (débogage USB).
- * Ailleurs (navigateur, téléphone, coquille plus ancienne ou sans ce canal), rien de cela n'existe.
+ * Ailleurs (navigateur, téléphone), rien de cela n'existe.
  */
 
 export interface PhoneAppInfo {
@@ -21,23 +21,12 @@ export type PhoneAppRefusal = DesktopAppRefusal;
 /** Phrase quand le programme n'emporte pas l'APK. */
 export const NO_PHONE_APP = "Ce programme n'a pas l'application du téléphone.";
 
-/** Le canal de l'application, `null` hors du programme Windows ou dans une coquille qui ne l'a pas. */
-const appBridge = (): DesktopAppBridge | null => {
-  if (!isDesktopApp()) return null;
-  const app = desktopBridge()?.application;
-  return app && typeof app.etat === 'function' && typeof app.enregistrer === 'function' && typeof app.installer === 'function'
-    ? app
-    : null;
-};
+const app = bridgePart('application', NO_PHONE_APP);
 
-/** Vrai dans le programme Windows dont la coquille offre l'application du téléphone. */
-export const phoneAppAvailable = (): boolean => appBridge() !== null;
+/** Vrai dans le programme Windows, qui offre l'application du téléphone. */
+export const phoneAppAvailable = app.available;
 
-const requireApp = (): DesktopAppBridge => {
-  const app = appBridge();
-  if (!app) throw Object.assign(new Error(NO_PHONE_APP), { code: 'UNKNOWN' });
-  return app;
-};
+const requireApp = app.require;
 
 /** Valeur de la réponse ; l'APK absente lève avec sa propre phrase, plutôt que celle d'un fichier introuvable. */
 const appValue = async <T,>(call: Promise<BridgeAnswer<T>>): Promise<T> => {

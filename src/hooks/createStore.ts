@@ -1,3 +1,4 @@
+import { createListeners, type Listeners } from '../core/listeners';
 import { jsonStore } from '../platform/storage';
 
 /**
@@ -8,46 +9,8 @@ import { jsonStore } from '../platform/storage';
  * de l'abonnement, du désabonnement et de la minuterie d'affichage.
  */
 
-/**
- * Abonnés d'un magasin : `subscribe` rend le désabonnement, `notify` les
- * prévient tous, avec ses arguments (une position reçue, par exemple).
- */
-export interface Listeners<A extends unknown[] = []> {
-  subscribe: (listener: (...args: A) => void) => () => void;
-  notify: (...args: A) => void;
-  size: () => number;
-}
-
-/**
- * Ensemble d'abonnés, le seul de l'application (lot 72). `safe` : un abonné
- * qui lève n'empêche pas les suivants d'être prévenus, ni l'appelant de
- * poursuivre (enregistrement, direct, notification).
- */
-export const createListeners = <A extends unknown[] = []>({ safe = false }: { safe?: boolean } = {}): Listeners<A> => {
-  const listeners = new Set<(...args: A) => void>();
-  return {
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    notify: (...args) => {
-      for (const listener of listeners) {
-        if (!safe) {
-          listener(...args);
-          continue;
-        }
-        try {
-          listener(...args);
-        } catch {
-          // Un abonné en échec n'arrête ni les autres, ni l'appelant.
-        }
-      }
-    },
-    size: () => listeners.size,
-  };
-};
+// Les abonnés vivent dans `core/listeners.ts` (que `platform/` lit aussi) ; réexportés ici pour les hooks.
+export { createListeners, type Listeners };
 
 export interface Store<T> {
   get: () => T;

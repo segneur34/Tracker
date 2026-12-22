@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { createListeners } from '../core/listeners';
 import { plainError } from '../platform/errorText';
 import type { RecordPatch, SessionRecord } from '../library/record';
 import { librarySession, updateSessionRecord, useLibrarySession } from './useSessionLibrary';
@@ -30,7 +31,7 @@ export interface SessionAssetCache<V> {
 export const createSessionAssetCache = <V>(): SessionAssetCache<V> => {
   const found = new Map<string, V>();
   const searching = new Map<string, Promise<V>>();
-  const listeners = new Set<() => void>();
+  const listeners = createListeners();
   let count = 0;
   return {
     get: (key) => found.get(key),
@@ -42,7 +43,7 @@ export const createSessionAssetCache = <V>(): SessionAssetCache<V> => {
             found.set(key, value);
             onFound?.(value);
             count++;
-            for (const listener of listeners) listener();
+            listeners.notify();
             return value;
           })
           .finally(() => searching.delete(key));
@@ -50,12 +51,7 @@ export const createSessionAssetCache = <V>(): SessionAssetCache<V> => {
       }
       return pending;
     },
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     version: () => count,
   };
 };

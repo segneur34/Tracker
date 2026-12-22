@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GARMIN_TRACKPOINT_NAMESPACE, escapeXmlAttr, escapeXmlText, gpxDocument } from './xml';
+import { GARMIN_TRACKPOINT_NAMESPACE, escapeXmlAttr, escapeXmlText, gpxDocument, unescapeXml } from './xml';
 
 // Copies gelées des deux anciennes écritures.
 const oldBundleEscape = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -24,6 +24,13 @@ describe('xml', () => {
     expect(escapeXmlText('a\tb\nc\rd')).toBe('a\tb\nc\rd');
     expect(escapeXmlAttr('"x\u0001" & <y>')).toBe('&quot;x&quot; &amp; &lt;y&gt;');
     expect(escapeXmlText('é ß €')).toBe('é ß €');
+  });
+
+  it("relit ce que l'échappement a écrit : aller-retour, et `&amp;lt;` redonne `&lt;`", () => {
+    for (const t of TEXTS) expect(unescapeXml(escapeXmlText(t))).toBe(t);
+    expect(unescapeXml(escapeXmlText('&lt;'))).toBe('&lt;');
+    expect(unescapeXml('&amp;lt;')).toBe('&lt;');
+    expect(unescapeXml(escapeXmlText('x\u0001y'))).toBe('xy');
   });
 
   it("refait l'enveloppe de l'enregistreur (une ligne par espace de noms)", () => {

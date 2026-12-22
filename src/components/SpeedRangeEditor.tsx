@@ -125,8 +125,6 @@ function SpeedRangeEditor({ unit: activityUnit, range, isOverridden, commit = 'i
   );
 }
 
-export default SpeedRangeEditor;
-
 /**
  * Bornes de couleur de la trace dans l'onglet réglages d'une analyse : le
  * champ `SpeedRangeEditor`, qui ne passe au brouillon que des bornes valides

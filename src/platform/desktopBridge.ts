@@ -83,8 +83,8 @@ export interface DesktopMemoryBridge {
   ecrireTexte(argument: DesktopFileTarget & { texte: string }): Promise<BridgeAnswer<null>>;
   ecrireOctets(argument: DesktopFileTarget & { octets: Uint8Array }): Promise<BridgeAnswer<null>>;
   effacer(argument: DesktopFileTarget): Promise<BridgeAnswer<null>>;
-  /** Efface un sous-dossier vide ; refusé s'il contient encore quelque chose. Absent d'une coquille plus ancienne. */
-  effacerDossier?(argument: DesktopFileTarget): Promise<BridgeAnswer<null>>;
+  /** Efface un sous-dossier vide ; refusé s'il contient encore quelque chose. */
+  effacerDossier(argument: DesktopFileTarget): Promise<BridgeAnswer<null>>;
 }
 
 /** Par où le téléphone est lu : le Wi-Fi (`sansFil`) ou le câble. */
@@ -135,38 +135,38 @@ export interface DesktopPhoneBridge {
   /** Octets d'un fichier rendu par le dernier `lister` seulement ; `UNKNOWN` pour tout échec. */
   lireOctets(argument: { chemin: string }): Promise<BridgeAnswer<Uint8Array>>;
   /** Vrai si l'application du téléphone enregistre (rien n'y est alors écrit) ; après un `lister`. */
-  enregistrement?(): Promise<BridgeAnswer<boolean>>;
+  enregistrement():Promise<BridgeAnswer<boolean>>;
   /**
    * Écrit un fichier de la liste fermée de la coquille (`sessions/`, `itineraires/`, `reglages/`, `tracker.json`,
    * `fc-repos.json`, et le seul `corbeille/<dépôt>/depose.json`, jamais par-dessus un autre) après un `lister`, et rend
    * le fichier tel qu'il est sur le téléphone ; `PERMISSION` hors liste ou pendant un enregistrement.
    */
-  ecrireOctets?(argument: { chemin: string; octets: Uint8Array }): Promise<BridgeAnswer<DesktopPhoneFile>>;
+  ecrireOctets(argument: { chemin: string; octets: Uint8Array }): Promise<BridgeAnswer<DesktopPhoneFile>>;
   /** Noms des sous-dossiers de la corbeille du téléphone (`dossier` : `corbeille`, seule valeur admise). */
-  listerCorbeille?(argument: { dossier: string }): Promise<BridgeAnswer<string[]>>;
+  listerCorbeille(argument: { dossier: string }): Promise<BridgeAnswer<string[]>>;
   /**
    * Déplace un fichier du dernier `lister` (`sessions/` ou `itineraires/`) dans un dépôt de la corbeille du téléphone,
    * sous `vers` (`corbeille/<dépôt>/<même nom>`), sans jamais écraser ; refusé si le dépôt ne tient pas `depose.json`,
    * si le fichier a changé depuis le listage, ou pendant un enregistrement.
    */
-  mettreDeCote?(argument: { chemin: string; vers: string }): Promise<BridgeAnswer<null>>;
+  mettreDeCote(argument: { chemin: string; vers: string }): Promise<BridgeAnswer<null>>;
   /**
    * Copie de sécurité des deux dossiers (la mémoire retenue de l'ordinateur et ce que liste le téléphone) dans un
    * dossier neuf du dossier des copies (`<Documents>Tracker-copies` sans choix), avant la première synchronisation
    * d'un téléphone ; rend son chemin.
    */
-  copieSecurite?(): Promise<BridgeAnswer<string>>;
+  copieSecurite(): Promise<BridgeAnswer<string>>;
   /** Vrai si ce chemin est une copie de sécurité encore là, sous le dossier des copies, et non vide. */
-  copieExiste?(argument: { chemin: string }): Promise<BridgeAnswer<boolean>>;
-  /** Le dossier des copies de sécurité, chemin absolu (lot 242-3) ; absent d'une coquille plus ancienne. */
-  dossierCopies?(): Promise<BridgeAnswer<string>>;
+  copieExiste(argument: { chemin: string }): Promise<BridgeAnswer<boolean>>;
+  /** Le dossier des copies de sécurité, chemin absolu (lot 242-3). */
+  dossierCopies(): Promise<BridgeAnswer<string>>;
   /**
    * Ouvre la fenêtre de choix d'un dossier de Windows (`titre`) ; la coquille retient le dossier choisi, sauf s'il est
    * dans la mémoire ou la contient. Rend l'issue et le dossier des copies après le choix.
    */
-  choisirDossierCopies?(argument?: { titre?: string }): Promise<BridgeAnswer<DesktopCopiesChoice>>;
+  choisirDossierCopies(argument?: { titre?: string }): Promise<BridgeAnswer<DesktopCopiesChoice>>;
   /** Ouvre dans l'explorateur le dossier des copies ou l'une de ses copies ; tout autre chemin est refusé. */
-  ouvrirCopie?(argument: { chemin: string }): Promise<BridgeAnswer<null>>;
+  ouvrirCopie(argument: { chemin: string }): Promise<BridgeAnswer<null>>;
 }
 
 /** Issue du choix du dossier des copies, telle que la coquille la rend (`ChoixCopies` de `bureau/copieSecurite.ts`). */
@@ -258,12 +258,12 @@ export interface DesktopWirelessBridge {
   telephones(): Promise<BridgeAnswer<DesktopWirelessPhone[]>>;
   /** Vrai si le téléphone était relié. */
   retirer(argument: { id: string }): Promise<BridgeAnswer<boolean>>;
-  /** Demande à Windows d'autoriser Tracker sur le réseau ; absent d'une coquille plus ancienne. */
-  autoriser?(): Promise<BridgeAnswer<DesktopWirelessAuthorization>>;
+  /** Demande à Windows d'autoriser Tracker sur le réseau. */
+  autoriser(): Promise<BridgeAnswer<DesktopWirelessAuthorization>>;
   /** Le rappel reçoit l'avis de chaque arrivée ; rend la fonction qui se désabonne. */
   surArrivee(rappel: (avis: unknown) => void): () => void;
   /** Le rappel reçoit l'avis de chaque départ ; rend la fonction qui se désabonne. */
-  surDepart?(rappel: (avis: unknown) => void): () => void;
+  surDepart(rappel: (avis: unknown) => void): () => void;
 }
 
 /** L'application du téléphone que le programme emporte : sa version et la présence de l'APK (lot 249). */
@@ -325,39 +325,44 @@ export interface DesktopWatchBridge {
   marquer(argument: { noms: string[]; issue: DesktopWatchIssue }): Promise<BridgeAnswer<number>>;
   /**
    * La montre relue tout de suite, comme à un branchement (lot 304) : la montre branchée (`null` sans), `inconnu` si
-   * Windows n'a pas pu le dire, et l'annonce de cette relecture (`null` : rien de nouveau). Absent d'une coquille du lot 295.
+   * Windows n'a pas pu le dire, et l'annonce de cette relecture (`null` : rien de nouveau).
    */
-  relire?(): Promise<BridgeAnswer<{ montre: string | null; inconnu: boolean; annonce: DesktopWatchAnnounce | null }>>;
+  relire(): Promise<BridgeAnswer<{ montre: string | null; inconnu: boolean; annonce: DesktopWatchAnnounce | null }>>;
   /**
    * « Tout supprimer » (lot 252) : la coquille efface ce qu'elle a gardé de la montre (registre des fichiers vus, copies,
-   * FIT en attente), rien sur la montre. Absent d'une coquille plus ancienne.
+   * FIT en attente), rien sur la montre.
    */
-  oublier?(): Promise<BridgeAnswer<null>>;
+  oublier(): Promise<BridgeAnswer<null>>;
   /** Le rappel reçoit chaque annonce ; rend la fonction qui se désabonne. */
   surAnnonce(rappel: (avis: unknown) => void): () => void;
 }
 
+/**
+ * Tout ce que la coquille donne à la page. La page et la coquille sont livrées ensemble (la coquille ne sert que la page
+ * de son propre emballage) : aucun membre n'est facultatif, il n'y a pas de « coquille plus ancienne » (lot 315). Le seul
+ * test qui compte est `desktopBridge()` : un pont (programme Windows) ou `null` (navigateur, téléphone).
+ */
 export interface DesktopBridge {
   version: string;
-  /** La montre branchée au PC (lot 295) ; absente d'une coquille plus ancienne. */
-  montre?: DesktopWatchBridge;
+  /** La montre branchée au PC (lot 295). */
+  montre: DesktopWatchBridge;
   memoire: DesktopMemoryBridge;
-  /** Le téléphone, par le Wi-Fi ou par le câble ; absent d'une coquille plus ancienne, qui ne le lit pas. */
-  telephone?: DesktopPhoneBridge;
-  /** Le sans-fil du PC (lot 250-2) ; absent d'une coquille plus ancienne. */
-  sansFil?: DesktopWirelessBridge;
-  /** L'application du téléphone emportée (lot 249) ; absent d'une coquille plus ancienne. */
-  application?: DesktopAppBridge;
+  /** Le téléphone, par le Wi-Fi ou par le câble. */
+  telephone: DesktopPhoneBridge;
+  /** Le sans-fil du PC (lot 250-2). */
+  sansFil: DesktopWirelessBridge;
+  /** L'application du téléphone emportée (lot 249). */
+  application: DesktopAppBridge;
   /**
    * Pose la tâche que la coquille attend avant de fermer sa fenêtre (écritures en attente), échec compris ; elle ferme
-   * de toute façon après son propre plafond. Absent d'une coquille plus ancienne.
+   * de toute façon après son propre plafond.
    */
-  surFermeture?(rappel: () => Promise<void>): void;
+  surFermeture(rappel: () => Promise<void>): void;
   /**
    * Écrit une étape de la page dans le journal daté du programme (`journal.txt` de son profil), bornée à 300
-   * caractères. Absent d'une coquille plus ancienne.
+   * caractères.
    */
-  noter?(argument: { texte: string }): Promise<BridgeAnswer<null>>;
+  noter(argument: { texte: string }): Promise<BridgeAnswer<null>>;
 }
 
 /** Le pont du programme Windows, `null` ailleurs (navigateur, téléphone). */
@@ -372,34 +377,31 @@ export const desktopBridge = (): DesktopBridge | null => {
 
 /**
  * Programme Windows : `task` (écritures en attente) est attendue avant que la fenêtre se ferme par sa croix. Sans
- * effet ailleurs et dans une coquille plus ancienne, qui ferme sans attendre. Un appel au démarrage suffit.
+ * effet ailleurs. Un appel au démarrage suffit.
  */
 export const onDesktopClose = (task: () => Promise<void>): void => {
   const bridge = desktopBridge();
-  if (typeof bridge?.surFermeture !== 'function') return;
+  if (!bridge) return;
   try {
     bridge.surFermeture(() => task().catch(() => undefined));
   } catch {
-    // Pont refermé : la fenêtre se ferme sans attendre, comme avec une coquille plus ancienne.
+    // Pont refermé : la fenêtre se ferme sans attendre.
   }
 };
 
 /** Longueur d'une ligne du journal du programme Windows gardée par la coquille, en caractères. */
 export const DESKTOP_JOURNAL_LINE_MAX = 300;
 
-/** Vrai dans le programme Windows dont la coquille tient un journal daté (`noteJournal`). */
-export const desktopJournalAvailable = (): boolean => typeof desktopBridge()?.noter === 'function';
-
 /**
  * Note une étape de la page (attente du téléphone, départ d'une synchronisation, issue) dans le journal daté du
  * programme Windows (`journal.txt` de son profil), pour comprendre après coup ce que l'utilisateur a vu ; rien de
  * personnel n'y va (ni nom de session, ni contenu de fichier). Sans attendre ni jamais échouer : un refus ou un pont
- * refermé perdent la ligne, rien de plus. Sans effet ailleurs et dans une coquille plus ancienne. Une ligne vide n'est
+ * refermé perdent la ligne, rien de plus. Sans effet ailleurs. Une ligne vide n'est
  * pas envoyée ; une ligne trop longue est coupée avant l'envoi.
  */
 export const noteJournal = (text: string): void => {
   const bridge = desktopBridge();
-  if (typeof bridge?.noter !== 'function') return;
+  if (!bridge) return;
   const line = text.trim();
   if (line === '') return;
   const letters = [...line];

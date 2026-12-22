@@ -392,7 +392,7 @@ describe('detourSpikes', () => {
    * Ligne droite à 6 m/s jusqu'à 20 s, puis arrêt (une chute), un point
    * toutes les `stepS` secondes ; à 22 s, un point déplacé de 50 m sur le côté,
    * suivi d'un trou jusqu'à 29 s : le cas de la session Komoot à 41 nd, que la
-   * fenêtre de 3 s de `clampByAcceleration` laissait passer.
+   * fenêtre de 3 s de `clampByAccelerationFrom` laissait passer.
    */
   const spikeThenGap = (stepS = 2) => {
     const steps: { x: number; y: number; t: number }[] = [];

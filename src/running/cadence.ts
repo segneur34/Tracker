@@ -128,8 +128,9 @@ export interface StepPeriodDetail {
 }
 
 /**
- * Période d'un pas dans une fenêtre (`stepPeriod`), avec la corrélation de
- * sa crête et ce qui l'a décidée. Autocorrélation et crêtes :
+ * Période d'un pas dans une fenêtre, en cases de la grille (fractionnaire) ou
+ * `null` ; `rmsMs2` : écart type de la fenêtre. Avec la corrélation de sa
+ * crête et ce qui l'a décidée. Autocorrélation et crêtes :
  * `core/periodicity.ts`, communes au pumping sur foil.
  */
 export const stepPeriodDetail = (x: Float64Array, p: CadenceDetection, rmsMs2: number): StepPeriodDetail => {
@@ -169,13 +170,6 @@ export const stepPeriodDetail = (x: Float64Array, p: CadenceDetection, rmsMs2: n
   // Crête affinée par une parabole sur ses deux voisines.
   return { period: refinedPeak(r, chosen) / steps, correlation: r[chosen], reason };
 };
-
-/**
- * Période d'un pas dans une fenêtre, en cases de la grille (fractionnaire), ou
- * `null` ; `rmsMs2` : écart type de la fenêtre.
- */
-export const stepPeriod = (x: Float64Array, p: CadenceDetection, rmsMs2: number): number | null =>
-  stepPeriodDetail(x, p, rmsMs2).period;
 
 /** Une fenêtre de la cadence : sa mesure, et ce qui l'a décidée. */
 export interface CadenceWindow extends StepPeriodDetail {

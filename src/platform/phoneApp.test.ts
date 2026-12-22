@@ -8,7 +8,7 @@ const ok = <T,>(valeur: T): Promise<BridgeAnswer<T>> => Promise.resolve({ ok: tr
 const ko = (code: 'NOT_FOUND' | 'UNKNOWN', message: string): Promise<BridgeAnswer<never>> =>
   Promise.resolve({ ok: false, code, message });
 
-/** Le programme Windows ; `application` absent : une coquille plus ancienne. */
+/** Le programme Windows ; `application` absent : un pont sans ce canal. */
 const shell = (application?: Partial<DesktopAppBridge>): void => {
   vi.stubGlobal('window', {
     trackerBureau: {
@@ -31,15 +31,13 @@ afterEach(() => {
 });
 
 describe('phoneAppAvailable', () => {
-  it('est faux hors du programme Windows et dans une coquille sans le canal ou incomplète', () => {
+  it('est faux hors du programme Windows et dans un pont sans le canal', () => {
     expect(phoneAppAvailable()).toBe(false);
     shell();
     expect(phoneAppAvailable()).toBe(false);
-    shell({ etat: fullApp().etat });
-    expect(phoneAppAvailable()).toBe(false);
   });
 
-  it('est vrai quand la coquille offre les trois fonctions', () => {
+  it('est vrai quand la coquille offre le canal', () => {
     shell(fullApp());
     expect(phoneAppAvailable()).toBe(true);
   });

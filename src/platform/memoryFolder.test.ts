@@ -32,6 +32,15 @@ describe('isMemorySubfolder', () => {
     expect(isMemorySubfolder('journaux', new Set(['recording-journal-2026.jsonl']))).toBe(true);
   });
 
+  it('refuse aussi reglages, corbeille et synchro (lot 315)', () => {
+    expect(isMemorySubfolder('reglages', new Set(['pixel-8.json']))).toBe(true);
+    expect(isMemorySubfolder('Documents/Tracker/reglages', new Set())).toBe(true);
+    expect(isMemorySubfolder('corbeille', new Set(['corbeille.json']))).toBe(true);
+    expect(isMemorySubfolder('synchro', new Set(['abc.json']))).toBe(true);
+    // Un `tracker.json` dans le dossier en fait une mémoire, comme pour les trois premiers.
+    expect(isMemorySubfolder('reglages', new Set(['tracker.json']))).toBe(false);
+  });
+
   it('accepte un dossier marqué comme mémoire, quel que soit son nom, et tout autre dossier', () => {
     expect(isMemorySubfolder('sessions', new Set(['tracker.json', 'sessions']))).toBe(false);
     expect(isMemorySubfolder('Tracker', new Set(['sessions']))).toBe(false);

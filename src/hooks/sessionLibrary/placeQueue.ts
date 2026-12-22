@@ -210,12 +210,3 @@ export const startPlaceSearch = (search: PlaceFetcher = fetchPlaceSearch): void 
 
 /** Passage en cours, pour les tests ; `null` s'il n'y en a pas. */
 export const placePass = (): Promise<void> | null => queue.running();
-
-/** Arrête la recherche et oublie l'état du lancement (tests). */
-export const resetPlaceSearch = (): void => {
-  fetcher = null;
-  stopWatching?.();
-  stopWatching = null;
-  lastRequestAt = -Infinity;
-  failed.clear();
-};

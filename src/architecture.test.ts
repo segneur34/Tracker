@@ -297,22 +297,26 @@ describe('règle 12 : les API de l’appareil seulement dans platform/', () => {
     const uses = (re: RegExp) =>
       files.filter((file) => withoutComments(fs.readFileSync(new URL(file, SRC), 'utf8')).split('\n').some((line) => re.test(line)));
     expect(uses(/\btrackerBureau\b/)).toEqual(['platform/desktopBridge.ts']);
-    expect(uses(/\.telephone\b/)).toEqual(['platform/phoneCable.ts']);
+    // Chaque partie du pont s'ouvre par `bridgePart` (lot 315), dans un seul fichier ; nul ne lit `.telephone` en direct.
+    expect(uses(/bridgePart\('telephone'/)).toEqual(['platform/phoneCable.ts']);
+    expect(uses(/\.telephone\b/)).toEqual([]);
     // Le téléphone : la page lui demande son état, son listage, un fichier lu, s'il enregistre, une écriture, la
     // corbeille du jour et une mise de côté, le dossier des copies de sécurité (lot 242-3) ; jamais un effacement (élément 217, sous-lot 3c).
     const cable = withoutComments(fs.readFileSync(new URL('platform/phoneCable.ts', SRC), 'utf8'));
     expect([...new Set([...cable.matchAll(/\bphone\.([A-Za-z]+)\(/g)].map((m) => m[1]))].sort()).toEqual([
-      'choisirDossierCopies', 'copieExiste', 'copieSecurite', 'dossierCopies', 'ecrireOctets', 'enregistrement', 'etat', 'lireOctets',
+      'choisirDossierCopies', 'copieExiste', 'copieSecurite', 'dossierCopies', 'ecrireOctets', 'enregistrement', 'lireOctets',
       'listerCorbeille', 'mettreDeCote', 'ouvrirCopie',
     ]);
     expect(cable).toMatch(/requirePhone\(\)\.lister\(\)/);
+    expect(cable).toMatch(/requirePhone\(\)\.etat\(\)/);
     expect(cable).not.toMatch(/\b(effacer|effacerDossier|ecrireTexte|supprimer)\b/);
   });
 
   it('la montre branchée au PC ne se lit que dans watchCable.ts, et n\'y est que lue ; la coquille seule oublie ce qu\'elle en a gardé (lots 295, 252)', () => {
     const uses = (re: RegExp) =>
       files.filter((file) => withoutComments(fs.readFileSync(new URL(file, SRC), 'utf8')).split('\n').some((line) => re.test(line)));
-    expect(uses(/\.montre\b/)).toEqual(['platform/watchCable.ts']);
+    expect(uses(/bridgePart\('montre'/)).toEqual(['platform/watchCable.ts']);
+    expect(uses(/\.montre\b/)).toEqual([]);
     const watch = withoutComments(fs.readFileSync(new URL('platform/watchCable.ts', SRC), 'utf8'));
     expect([...new Set([...watch.matchAll(/(?:requireWatch\(\)|bridge)\.([A-Za-z]+)\(/g)].map((m) => m[1]))].sort()).toEqual([
       'etat', 'lireOctets', 'marquer', 'oublier', 'relire', 'surAnnonce',

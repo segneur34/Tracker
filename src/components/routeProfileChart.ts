@@ -3,10 +3,10 @@ import { toFixedNumber } from '../core/basics';
 import { lastByRange, sampledIndices, visibleIndexRange, type XRange } from '../core/chartZoom';
 import { CHART_MAX_POINTS } from '../core/displayConfig';
 import type { GradientStop } from '../core/speedGradient';
-import { DISTANCE_UNIT_SYMBOL, commaDecimal, toDisplayDistance, type DistanceUnit, type SpeedUnit } from '../core/units';
+import { DISTANCE_UNIT_SYMBOL, commaDecimal, type DistanceUnit, type SpeedUnit } from '../core/units';
 import { useChartZoomSource, useZoomState, type ChartZoom, type ChartZoomSource } from '../hooks/useChartZoom';
 import { profileGradeStops, type GradeRange, type ProfileRow } from '../planning/route';
-import { routeChartRows, type RouteChartRow } from '../planning/routeChartRows';
+import { profileDistances, routeChartRows, type RouteChartRow } from '../planning/routeChartRows';
 import type { Readout } from './ChartReadout';
 import { inChartView } from './chartHover';
 import { ALTITUDE_COLOR } from './chartStyle';
@@ -50,7 +50,7 @@ export const useRouteProfileChart = (
   resetKey?: unknown
 ): RouteProfileChart => {
   /** Distance de chaque ligne du profil, dans l'unité affichée : l'axe du graphe et de son zoom. */
-  const profileDist = useMemo(() => profile.map((row) => toDisplayDistance(row.distM, distanceUnit)), [profile, distanceUnit]);
+  const profileDist = useMemo(() => profileDistances(profile, distanceUnit), [profile, distanceUnit]);
   const zoomSource = useChartZoomSource(profileDist.length > 1 ? { min: profileDist[0], max: profileDist[profileDist.length - 1] } : null, resetKey);
   const zoom = useZoomState(zoomSource);
   const profileEle = useMemo(() => profile.map((row) => row.eleM), [profile]);

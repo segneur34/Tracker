@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { STORAGE_KEYS } from '../core/storageKeys';
-import { activityFamily } from '../core/activities';
+import { familyOfActivityId } from '../core/activities';
 import { libraryPath } from '../core/parentPage';
 import { SPORT_FAMILIES, type SportFamily } from '../core/sportProfiles';
 import { preferredFamily } from '../library/profile';
@@ -51,10 +51,7 @@ export function useLessonPath(lesson: Lesson | null): string | null {
   return useMemo(() => {
     if (!lesson) return null;
     if (lesson.target !== 'bibliotheque') return lesson.target;
-    const familyOf = (id: string) => {
-      const a = activities.find((x) => x.id === id);
-      return a ? activityFamily(a) : null;
-    };
+    const familyOf = (id: string) => familyOfActivityId(activities, id);
     const family = preferredFamily(choice, all, activities.map((a) => a.id), familyOf) ?? families[0] ?? 'course';
     return libraryPath(family);
   }, [lesson, all, activities, families, choice]);

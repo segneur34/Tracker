@@ -1,3 +1,4 @@
+import { createListeners } from '../core/listeners';
 import { isNativeApp } from './runtime';
 
 /**
@@ -86,8 +87,8 @@ const deepFreeze = (value: unknown): void => {
  * `localStorage`, et cette erreur doit tomber dans le `try`.
  */
 export const createJsonStore = (getBackend: () => StorageBackend): JsonStore => {
-  const listeners = new Set<(key: string) => void>();
-  const failureListeners = new Set<(key: string) => void>();
+  const listeners = createListeners<[string]>({ safe: true });
+  const failureListeners = createListeners<[string]>({ safe: true });
   /** Valeurs refusées par le stockage, relues à la place de l'ancienne valeur jusqu'à la fermeture. */
   const unsaved = new Map<string, string>();
   /**
@@ -115,7 +116,7 @@ export const createJsonStore = (getBackend: () => StorageBackend): JsonStore => 
   let suspended = false;
   const reportFailure = (key: string): void => {
     retry.add(key);
-    failureListeners.forEach((listener) => listener(key));
+    failureListeners.notify(key);
   };
   return {
     read: <T,>(key: string): T | null => {
@@ -141,30 +142,15 @@ export const createJsonStore = (getBackend: () => StorageBackend): JsonStore => 
         unsaved.set(key, raw);
         refused = true;
       }
-      listeners.forEach((listener) => listener(key));
+      listeners.notify(key);
       if (refused) reportFailure(key);
     },
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    subscribeKey: (key, listener) => {
-      const onWrite = (written: string): void => {
+    subscribe: (listener) => listeners.subscribe(listener),
+    subscribeKey: (key, listener) =>
+      listeners.subscribe((written) => {
         if (written === key) listener();
-      };
-      listeners.add(onWrite);
-      return () => {
-        listeners.delete(onWrite);
-      };
-    },
-    subscribeFailure: (listener) => {
-      failureListeners.add(listener);
-      return () => {
-        failureListeners.delete(listener);
-      };
-    },
+      }),
+    subscribeFailure: (listener) => failureListeners.subscribe(listener),
     reportFailure,
     remove: (key) => {
       unsaved.delete(key);

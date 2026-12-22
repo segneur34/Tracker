@@ -97,7 +97,7 @@ export const pairingStatus = (input: { deadlineMs: number; nowMs: number; open: 
 
 /**
  * Les codes faux reçus pendant la dernière fenêtre, avec l'adresse d'où venait le dernier : l'utilisateur voit si un
- * autre appareil que son téléphone a tenté sa chance. `null` sans code faux, ou d'une coquille plus ancienne.
+ * autre appareil que son téléphone a tenté sa chance. `null` sans code faux.
  */
 export const wrongCodesText = (state: Pick<WirelessState, 'codesFaux'>): string | null => {
   const wrong = state.codesFaux;

@@ -1,13 +1,13 @@
-import { desktopBridge, type DesktopWatchBridge, type DesktopWatchIssue } from './desktopBridge';
+import { bridgePart } from './bridgePart';
+import type { DesktopWatchIssue } from './desktopBridge';
 import { bridgeValue } from './diskMemory';
-import { isDesktopApp } from './runtime';
 
 /**
  * La montre Garmin branchée au programme Windows (lot 295), côté page : la coquille la guette, en recopie les fichiers
  * d'activité jamais vus et annonce chaque branchement ; la page lit ces copies, puis dit quoi en marquer ; elle peut
  * aussi la faire relire tout de suite (« Synchroniser » de la barre du haut, lot 304 : `rereadWatch`). Rien n'est
- * jamais écrit sur la montre. Seul lecteur de `desktopBridge().montre` ; rien n'existe ailleurs (navigateur, téléphone,
- * coquille plus ancienne) : `watchCableAvailable()` est faux.
+ * jamais écrit sur la montre. Seul lecteur de la partie `montre` du pont (`bridgePart`) ; rien n'existe ailleurs
+ * (navigateur, téléphone) : `watchCableAvailable()` est faux.
  */
 
 /** Un fichier de la montre recopié sur l'ordinateur : son nom sur la montre et sa taille. */
@@ -29,23 +29,12 @@ export type WatchMark = 'seen' | 'waiting' | 'later';
 
 const ISSUES: Record<WatchMark, DesktopWatchIssue> = { seen: 'vu', waiting: 'attente', later: 'plusTard' };
 
-const watchBridge = (): DesktopWatchBridge | null => {
-  if (!isDesktopApp()) return null;
-  const bridge = desktopBridge()?.montre;
-  return bridge && typeof bridge.etat === 'function' && typeof bridge.lireOctets === 'function'
-    && typeof bridge.marquer === 'function' && typeof bridge.surAnnonce === 'function'
-    ? bridge
-    : null;
-};
+const watch = bridgePart('montre', 'Ce programme ne sait pas lire une montre branchée.');
+const watchBridge = watch.part;
+const requireWatch = watch.require;
 
-const requireWatch = (): DesktopWatchBridge => {
-  const bridge = watchBridge();
-  if (!bridge) throw Object.assign(new Error('Ce programme ne sait pas lire une montre branchée.'), { code: 'UNKNOWN' });
-  return bridge;
-};
-
-/** Vrai dans le programme Windows dont la coquille guette la montre. */
-export const watchCableAvailable = (): boolean => watchBridge() !== null;
+/** Vrai dans le programme Windows (la coquille guette la montre). */
+export const watchCableAvailable = watch.available;
 
 /** Annonce lue avec méfiance : ce qui n'a pas la forme attendue est ignoré. */
 export const watchAnnounceOf = (notice: unknown): WatchAnnounce | null => {
@@ -87,14 +76,12 @@ export const markWatchFiles = (names: string[], mark: WatchMark): Promise<number
  */
 export type WatchReread = { kind: 'absent' } | { kind: 'unknown' } | { kind: 'read'; fresh: boolean };
 
-/** Vrai dans le programme Windows dont la coquille sait relire la montre à la demande (lot 304). */
-export const watchRereadAvailable = (): boolean => typeof watchBridge()?.relire === 'function';
+/** Vrai dans le programme Windows, qui sait relire la montre à la demande (lot 304). */
+export const watchRereadAvailable = watch.available;
 
 /** Relit la montre tout de suite, comme à un branchement ; l'annonce éventuelle arrive aussi par `onWatchAnnounce`. */
 export const rereadWatch = async (): Promise<WatchReread> => {
-  const bridge = requireWatch();
-  if (typeof bridge.relire !== 'function') return { kind: 'unknown' };
-  const answer = (await bridgeValue(bridge.relire())) as unknown;
+  const answer = (await bridgeValue(requireWatch().relire())) as unknown;
   const { montre, inconnu, annonce } = (typeof answer === 'object' && answer !== null ? answer : {}) as Record<string, unknown>;
   if (inconnu === true) return { kind: 'unknown' };
   if (typeof montre !== 'string') return { kind: 'absent' };
@@ -103,12 +90,12 @@ export const rereadWatch = async (): Promise<WatchReread> => {
 
 /**
  * « Tout supprimer » (lot 252) : la coquille oublie ce qu'elle a gardé de la montre (fichiers déjà vus, copies, FIT en
- * attente) ; ses fichiers redeviendront nouveaux au prochain branchement. Sans effet hors du programme Windows ou avec
- * une coquille plus ancienne, qui n'a pas ce canal ; lève si la coquille n'a pas pu effacer.
+ * attente) ; ses fichiers redeviendront nouveaux au prochain branchement. Sans effet hors du programme Windows ; lève
+ * si la coquille n'a pas pu effacer.
  */
 export const forgetWatchFiles = async (): Promise<void> => {
   const bridge = watchBridge();
-  if (!bridge || typeof bridge.oublier !== 'function') return;
+  if (!bridge) return;
   await bridgeValue(bridge.oublier());
 };
 

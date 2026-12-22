@@ -354,9 +354,6 @@ export const routesDifferOnlyByPlace = (a: string, b: string): boolean => {
   }
 };
 
-/** Vrai si cet itinéraire part d'un appareil : mis à la corbeille de l'ordinateur, ou retiré du téléphone. */
-export const isRouteDeletion = (item: RouteSyncItem): boolean => item.ops.some((op) => op.kind === 'trash' || op.kind === 'removeFromPhone');
-
 /** Le garde-fou de toute une synchronisation : sessions et itinéraires comptés ensemble. */
 export interface SyncWholeGuard {
   /** Vrai : trop de retraits pour les faire sans demander. */

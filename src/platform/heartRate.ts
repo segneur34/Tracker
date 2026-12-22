@@ -2,6 +2,7 @@ import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { isNativeApp } from './runtime';
 import { addBelt, beltEntry, forgetBelt, isBelt, learnBeltAddressType, readBeltList } from './beltList';
 import { jsonStore } from './storage';
+import { createListeners } from '../core/listeners';
 import { STORAGE_KEYS } from '../core/storageKeys';
 
 /**
@@ -230,15 +231,16 @@ let latest: HeartRateSample | null = null;
 const holders = new Set<string>();
 /** Adresse de l'appareil tenu ; `null` quand personne ne le tient, ou adresse inconnue d'une connexion reprise. */
 let heldAddress: string | null = null;
-const sampleListeners = new Set<(sample: HeartRateSample) => void>();
-const stateListeners = new Set<(state: BeltState) => void>();
+/** Mode sûr : un abonné qui lève ne coupe pas la distribution de la mesure ou de l'état aux suivants. */
+const sampleListeners = createListeners<[HeartRateSample]>({ safe: true });
+const stateListeners = createListeners<[BeltState]>({ safe: true });
 let listening: Promise<void> | null = null;
 
 const setState = (next: BeltState): void => {
   if (next === state) return;
   state = next;
   if (next !== 'connected') latest = null;
-  stateListeners.forEach((listener) => listener(next));
+  stateListeners.notify(next);
 };
 
 /**
@@ -255,7 +257,7 @@ const listen = (): Promise<void> => {
         latest = sample;
         // Une mesure prouve la connexion, même si son annonce s'est perdue.
         setState('connected');
-        sampleListeners.forEach((listener) => listener(sample));
+        sampleListeners.notify(sample);
       }),
       plugin.addListener('status', (data) => {
         learnAddressType(data.address, data.random);
@@ -358,7 +360,7 @@ const startExampleBelt = (): void => {
     const timeMs = Date.now();
     const sample: HeartRateSample = { bpm: exampleBpmOf((timeMs - startMs) / 1000), timeMs, contact: true };
     latest = sample;
-    sampleListeners.forEach((listener) => listener(sample));
+    sampleListeners.notify(sample);
   };
   emit();
   exampleTimer = setInterval(emit, 1000);
@@ -431,17 +433,7 @@ export const beltHeldBy = (holder: string): boolean => holders.has(holder);
 export const latestHeartRate = (): HeartRateSample | null => latest;
 
 /** Chaque mesure reçue ; rend le désabonnement. */
-export const subscribeHeartRate = (listener: (sample: HeartRateSample) => void): (() => void) => {
-  sampleListeners.add(listener);
-  return () => {
-    sampleListeners.delete(listener);
-  };
-};
+export const subscribeHeartRate = (listener: (sample: HeartRateSample) => void): (() => void) => sampleListeners.subscribe(listener);
 
 /** Chaque changement d'état de la connexion ; rend le désabonnement. */
-export const subscribeBeltState = (listener: (state: BeltState) => void): (() => void) => {
-  stateListeners.add(listener);
-  return () => {
-    stateListeners.delete(listener);
-  };
-};
+export const subscribeBeltState = (listener: (state: BeltState) => void): (() => void) => stateListeners.subscribe(listener);

@@ -1,4 +1,5 @@
 import { isFiniteNumber, isObject, parseJson, stringifyJson } from '../core/basics';
+import { JOURNALS_DIR, MARKER_FILE, ROUTES_DIR, SESSIONS_DIR, SETTINGS_DIR } from '../core/folderNames';
 
 /**
  * Disposition du dossier mémoire (`docs/ETAT_DU_PROJET.md` §6) :
@@ -21,12 +22,8 @@ import { isFiniteNumber, isObject, parseJson, stringifyJson } from '../core/basi
  *                        tels quels pour l'utilisateur (`hooks/setAsideJournals.ts`)
  */
 
-export const SESSIONS_DIR = 'sessions';
-export const ROUTES_DIR = 'itineraires';
-/** Journaux d'enregistrement illisibles, rendus à l'utilisateur (lot 232) ; l'application ne les relit pas. */
-export const JOURNALS_DIR = 'journaux';
-export const MARKER_FILE = 'tracker.json';
-export const SETTINGS_DIR = 'reglages';
+// Les noms bruts vivent dans `core/folderNames.ts` (que `platform/` lit aussi) ; ils restent exportés d'ici pour `library/`.
+export { JOURNALS_DIR, MARKER_FILE, ROUTES_DIR, SESSIONS_DIR, SETTINGS_DIR };
 /** Ancien fichier unique des réglages, à la racine : relu une fois, puis retiré. */
 export const SETTINGS_FILE = 'reglages.json';
 export const README_FILE = 'LISEZMOI.txt';

@@ -1,5 +1,5 @@
 import { median } from '../core/basics';
-import { cumulativeDistancesM } from '../core/geo';
+import { cumulativeDistancesM, planeProjection, type PlanePoint } from '../core/geo';
 import { terrainSamplePoints } from '../land/terrainElevation';
 import type { LatLon } from '../core/types';
 import { routePoints, type PlannedRoute, type RouteLeg, type RoutePoint } from './route';
@@ -40,8 +40,6 @@ const NEAR_M = 10;
 /** Segments cherchés de part et d'autre du dernier trouvé. Soixante : de quoi suivre un GPX espacé de plusieurs dizaines de mètres au pas de 5 m, sans balayer toute la trace. */
 const NEAR_SEGMENTS = 60;
 
-const EARTH_RADIUS_M = 6_371_000;
-
 /**
  * Positions à demander à l'IGN pour l'itinéraire qui vient d'être chargé :
  * toute sa trace, un point tous les `stepM` mètres, plus le premier et le
@@ -59,24 +57,18 @@ interface SampleLine {
   xs: Float64Array;
   ys: Float64Array;
   z: ReadonlyArray<number | null>;
-  lat0: number;
-  lon0: number;
-  cosLat0: number;
+  /** Un point en mètres dans ce plan, centré sur le premier échantillon (`planeProjection`). */
+  toPlane: (p: LatLon) => PlanePoint;
 }
 
-const toPlane = (line: { lat0: number; lon0: number; cosLat0: number }, lat: number, lon: number): [number, number] => [
-  ((lon - line.lon0) * Math.PI / 180) * line.cosLat0 * EARTH_RADIUS_M,
-  ((lat - line.lat0) * Math.PI / 180) * EARTH_RADIUS_M,
-];
-
 const buildLine = (samples: ReadonlyArray<LatLon>, z: ReadonlyArray<number | null>): SampleLine => {
-  const base = { lat0: samples[0].lat, lon0: samples[0].lon, cosLat0: Math.cos(samples[0].lat * Math.PI / 180) };
+  const toPlane = planeProjection(samples[0].lat, samples[0]).to;
   const xs = new Float64Array(samples.length);
   const ys = new Float64Array(samples.length);
   samples.forEach((s, i) => {
-    [xs[i], ys[i]] = toPlane(base, s.lat, s.lon);
+    ({ x: xs[i], y: ys[i] } = toPlane(s));
   });
-  return { ...base, xs, ys, z };
+  return { xs, ys, z, toPlane };
 };
 
 interface Nearest {
@@ -112,7 +104,7 @@ const legTerrain = (line: SampleLine, points: ReadonlyArray<RoutePoint>): (numbe
   const lastSegment = line.xs.length - 2;
   let cursor = -1;
   return points.map((p) => {
-    const [x, y] = toPlane(line, p.lat, p.lon);
+    const { x, y } = line.toPlane(p);
     let found = cursor < 0 ? null : nearestSegment(line, x, y, Math.max(0, cursor - NEAR_SEGMENTS), Math.min(lastSegment, cursor + NEAR_SEGMENTS));
     if (!found || found.distanceM > NEAR_M) found = nearestSegment(line, x, y, 0, lastSegment);
     if (found.distanceM > IMPORT_MAX_OFFSET_M) return null;

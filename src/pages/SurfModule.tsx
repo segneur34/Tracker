@@ -50,7 +50,7 @@ import { computeAllTopSegments } from '../core/topSegments';
 import { effectiveSpeedRange, trackColorSegments } from '../core/trackColor';
 import {
   SPEED_UNIT_LABEL, speedSourceText, formatDistance, formatDuration, formatShortDuration, formatSpeed, formatSpeedValue, formatTimeOfDay,
-  fromDisplaySpeed, toDisplaySpeed, formatDecimal
+  fromDisplaySpeed, toDisplaySpeed, formatDecimal, orDash
 } from '../core/units';
 import { useTimeChartAxis } from '../hooks/useTimeChartAxis';
 import { useGpxSession } from '../hooks/useGpxSession';
@@ -135,8 +135,6 @@ const WAVE_SORT_LABEL: Record<WaveSort, string> = { ordre: 'Ordre', distance: 'D
 
 const thStyle = { padding: '0.4em 0.5em', whiteSpace: 'nowrap' } as const;
 const tdStyle = { padding: '0.35em 0.5em', textAlign: 'center', whiteSpace: 'nowrap' } as const;
-
-const orDash = (value: number | null, format: (v: number) => string): string => (value === null ? '—' : format(value));
 
 /** « le vol 2 », « la vague 3 » : sur foil, une remontée suit un vol, ou une vague prise sans décoller. */
 const rideText = ({ kind, n }: NonNullable<SurfReturn['afterRide']>): string => `${kind === 'vol' ? 'le vol' : 'la vague'} ${n}`;

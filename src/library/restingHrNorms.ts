@@ -14,8 +14,9 @@
  * Neutre (aucun sport) et pur.
  */
 
-/** Sexe des tables : `h` hommes, `f` femmes. */
-export type NormSex = 'h' | 'f';
+import { bandForAge, rankAmong, type NormSex, type Standing } from '../core/normTables';
+
+export type { NormSex };
 
 /** Percentiles des colonnes des tables. */
 export const RESTING_HR_PERCENTILES = [1, 2.5, 5, 10, 25, 50, 75, 90, 95, 97.5, 99] as const;
@@ -83,10 +84,8 @@ export const RESTING_HR_NHANES: RestingHrTable = Object.freeze({
 });
 
 /** Tranche d'un âge : sous la première, la première ; au-delà de la dernière, la dernière. */
-export const restingHrBand = (sex: NormSex, age: number, table: RestingHrTable = RESTING_HR_NHANES): RestingHrBand => {
-  const bands = table.norms[sex];
-  return bands.find((b) => age >= b.fromAge && age <= b.toAge) ?? (age < bands[0].fromAge ? bands[0] : bands[bands.length - 1]);
-};
+export const restingHrBand = (sex: NormSex, age: number, table: RestingHrTable = RESTING_HR_NHANES): RestingHrBand =>
+  bandForAge(table.norms[sex], age);
 
 /**
  * Rang d'une FC de repos parmi la population de son âge et de son sexe : la
@@ -98,29 +97,9 @@ export const restingHrBand = (sex: NormSex, age: number, table: RestingHrTable =
  * au dernier : rien n'est extrapolé hors des tables. `offsetBpm` est ajouté à la
  * FC avant de la situer (écart entre la mesure et celle des tables).
  */
-export type RestingHrStanding =
-  | { kind: 'below'; percentile: number; band: RestingHrBand }
-  | { kind: 'above'; percentile: number; band: RestingHrBand }
-  | { kind: 'within'; percentile: number; band: RestingHrBand };
+export type RestingHrStanding = Standing<RestingHrBand>;
 
 export const restingHrRank = (sex: NormSex, age: number, bpm: number, offsetBpm = 0, table: RestingHrTable = RESTING_HR_NHANES): RestingHrStanding => {
   const band = restingHrBand(sex, age, table);
-  const columns = table.percentiles.flatMap((percentile, k) => {
-    const value = band.values[k];
-    return value === null || value === undefined ? [] : [{ percentile, value }];
-  });
-  const hr = bpm + offsetBpm;
-  const first = columns[0];
-  const last = columns[columns.length - 1];
-  if (hr < first.value) return { kind: 'below', percentile: first.percentile, band };
-  if (hr > last.value) return { kind: 'above', percentile: last.percentile, band };
-  for (let k = 1; k < columns.length; k++) {
-    const lo = columns[k - 1];
-    const hi = columns[k];
-    if (hr > hi.value) continue;
-    // Deux colonnes égales : le milieu de leurs percentiles (aucune table publiée ne le fait, garde-fou).
-    const t = hi.value > lo.value ? (hr - lo.value) / (hi.value - lo.value) : 1 / 2;
-    return { kind: 'within', percentile: lo.percentile + t * (hi.percentile - lo.percentile), band };
-  }
-  return { kind: 'within', percentile: first.percentile, band };
+  return { ...rankAmong(table.percentiles, band.values, bpm + offsetBpm), band };
 };

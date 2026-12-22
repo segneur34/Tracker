@@ -1,4 +1,5 @@
 import { plural } from '../core/basics';
+import { tempSuffixOf } from '../core/folderNames';
 import { STORAGE_KEY_PREFIX, STORAGE_KEYS, type StorageKeyName } from '../core/storageKeys';
 import type { FolderEntry, MemoryFolder } from '../platform/memoryFolder';
 import {
@@ -114,11 +115,9 @@ const DIR_FILES: Readonly<Record<string, RegExp>> = {
   [JOURNALS_DIR]: /^recording-journal(-[\w-]+)?\.jsonl$/i,
 };
 
-/** Suffixes d'une écriture interrompue : le fichier qu'elle remplaçait ou créait, puis ce suffixe (`remoteTemps.ts`, `pendingTemps.ts`). */
-const TEMP_SUFFIXES = ['.tracker-tmp', '.tracker-new', '.tmp'];
-
+/** Le fichier qu'une écriture interrompue remplaçait ou créait, puis son suffixe (`core/folderNames.ts`). */
 const withoutTempSuffix = (name: string): string => {
-  const suffix = TEMP_SUFFIXES.find((s) => name.toLowerCase().endsWith(s) && name.length > s.length);
+  const suffix = tempSuffixOf(name);
   return suffix ? name.slice(0, name.length - suffix.length) : name;
 };
 

@@ -145,5 +145,3 @@ export function OpeningPrompts({ memoryNeedsAction, memoryReady, onPermissionsDe
     </>
   );
 }
-
-export default ProfilePrompt;

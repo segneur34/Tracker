@@ -1,4 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import {
+  BELT_LOST_NOTES, BELT_LOST_NOTE_MS, GPS_LOST_GAP_MS, GPS_LOST_HIGH_MS, GPS_LOST_LOW_MS, GPS_LOST_LOW_RATIO, TONE_MS,
+} from '../core/beepDurations';
+import { MARKER_FILE, MEMORY_SUBFOLDERS, NEW_SUFFIX, REPLACE_SUFFIX, TEMP_SUFFIXES, TRASH_DIR } from '../core/folderNames';
+import { NEW_SUFFIX as REMOTE_NEW_SUFFIX, REPLACE_SUFFIX as REMOTE_REPLACE_SUFFIX } from '../library/remoteTemps';
 import { MAX_LISTED_FILE_BYTES } from '../library/reconcile';
 import { NATIVE_LOG_FORMAT, NATIVE_LOG_VERSION, parseNativeLog } from '../recording/nativeLog';
 
@@ -377,6 +382,42 @@ describe('greffons maison : ce que la page appelle, le Java le porte (lot 232)',
   });
 });
 
+/**
+ * Les sons du service d'Android (`TonePlayer.java`) et ceux de la page (`core/beepDurations.ts`) sont deux écritures des
+ * mêmes durées et des mêmes rapports de hauteur (lot 315) : changés d'un seul côté, un bip ou une alerte « GPS perdu »
+ * sonnerait autrement écran éteint et écran allumé, sans qu'aucun autre test ne casse.
+ */
+describe('sons : mêmes durées et mêmes hauteurs en TypeScript et en Java (lot 315)', () => {
+  const TONE_PLAYER = appJava('TonePlayer.java');
+  const javaInt = (name: string): number => Number(captured(TONE_PLAYER, new RegExp(`\\bstatic final int ${name} = (\\d+);`)));
+  /** Un rapport écrit « 5.0 / 6.0 » en Java. */
+  const javaRatio = (text: string): number => {
+    const [a, b] = text.split('/').map((part) => Number(part.trim()));
+    return b === undefined ? a : a / b;
+  };
+
+  it('bips : bref, court, long, long double', () => {
+    expect(javaInt('BRIEF_MS')).toBe(TONE_MS.bref);
+    expect(javaInt('SHORT_MS')).toBe(TONE_MS.court);
+    expect(javaInt('LONG_MS')).toBe(TONE_MS.long);
+    expect(javaInt('FINAL_MS')).toBe(TONE_MS.final);
+  });
+
+  it('« GPS perdu » : durées, écart et rapport de la seconde note', () => {
+    expect(javaInt('GPS_LOST_HIGH_MS')).toBe(GPS_LOST_HIGH_MS);
+    expect(javaInt('GPS_LOST_LOW_MS')).toBe(GPS_LOST_LOW_MS);
+    expect(javaInt('GPS_LOST_GAP_MS')).toBe(GPS_LOST_GAP_MS);
+    expect(javaRatio(captured(TONE_PLAYER, /\bGPS_LOST_LOW_RATIO = ([\d.\s/]+);/))).toBeCloseTo(GPS_LOST_LOW_RATIO, 12);
+  });
+
+  it('« FC perdue » : durée d’une note et rapports des trois hauteurs', () => {
+    expect(javaInt('BELT_LOST_NOTE_MS')).toBe(BELT_LOST_NOTE_MS);
+    const ratios = captured(TONE_PLAYER, /\bBELT_LOST_RATIOS = \{([^}]*)\}/).split(',').map(javaRatio);
+    expect(ratios).toHaveLength(BELT_LOST_NOTES.length);
+    ratios.forEach((ratio, k) => expect(ratio).toBeCloseTo(BELT_LOST_NOTES[k].ratio, 12));
+  });
+});
+
 /** Méthodes du greffon de la liaison sans fil : l'appairage en quatre étapes, menées par la page (lot 250-4). */
 const COMPUTER_LINK_METHODS = ['connect', 'forget', 'pairConfirm', 'pairFinish', 'pairOffer', 'pairSearch', 'status'];
 
@@ -439,6 +480,24 @@ describe('liaison sans fil : mêmes constantes au PC et au téléphone (lot 250-
       expect(javaString(source, 'TEMP_SUFFIX')).toBe(captured(DISQUE, /\bSUFFIXE_REMPLACEMENT = '([^']+)'/));
       expect(javaString(source, 'NEW_SUFFIX')).toBe(captured(DISQUE, /\bSUFFIXE_NEUF = '([^']+)'/));
     }
+    // Les suffixes de l'application, ceux de `core/folderNames.ts` et ceux que `remoteTemps.ts` réexporte (lot 315).
+    expect(REPLACE_SUFFIX).toBe(captured(DISQUE, /\bSUFFIXE_REMPLACEMENT = '([^']+)'/));
+    expect(NEW_SUFFIX).toBe(captured(DISQUE, /\bSUFFIXE_NEUF = '([^']+)'/));
+    expect(REMOTE_REPLACE_SUFFIX).toBe(REPLACE_SUFFIX);
+    expect(REMOTE_NEW_SUFFIX).toBe(NEW_SUFFIX);
+    expect(TEMP_SUFFIXES).toEqual([REPLACE_SUFFIX, NEW_SUFFIX, '.tmp']);
+  });
+
+  it('sous-dossiers de la mémoire : ceux de la page, ceux de la coquille et ceux du Java', () => {
+    const dir = (name: string): string => captured(TELEPHONE, new RegExp(`\\bexport const ${name} = '([^']+)'`));
+    const shell = [dir('DOSSIER_SESSIONS'), dir('DOSSIER_ITINERAIRES'), dir('DOSSIER_REGLAGES'), dir('DOSSIER_JOURNAUX')];
+    // La page refuse, comme dossier mémoire, tous les sous-dossiers que la coquille liste, plus la corbeille et la synchro.
+    for (const name of shell) expect(MEMORY_SUBFOLDERS, name).toContain(name);
+    expect(MEMORY_SUBFOLDERS).toContain(TRASH_DIR);
+    expect(MEMORY_SUBFOLDERS).toContain('synchro');
+    expect(javaString(PROTOCOL, 'TRASH_DIR')).toBe(TRASH_DIR);
+    expect(captured(TELEPHONE, /\bexport const DEPOT_TELEPHONE = '([^']+)'/)).toBe(TRASH_DIR);
+    expect(MARKER_FILE).toBe('tracker.json');
   });
 
   it("même capacité d'écriture, annoncée par le téléphone et lue par le PC", () => {

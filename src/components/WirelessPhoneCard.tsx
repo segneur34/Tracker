@@ -105,7 +105,7 @@ function WirelessPhoneCard() {
       {firewall !== null && (
         <div className="wireless-card__firewall" role="status" data-reparable={firewall.canAuthorize ? 'oui' : 'non'}>
           <p className="ui-danger-text ui-text-s ui-m-0">{firewall.text}</p>
-          {firewall.canAuthorize && view.authorizable && (
+          {firewall.canAuthorize && (
             <div className="ui-row-s2 ui-wrap ui-center">
               <Button size="s" className="wireless-card__authorize" onClick={() => void view.authorize()} disabled={busy}>
                 Autoriser Tracker

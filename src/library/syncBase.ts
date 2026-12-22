@@ -1,4 +1,5 @@
 import { isFiniteNumber, isObject, parseJson, stringifyJson } from '../core/basics';
+import { SYNC_DIR, tempSuffixOf } from '../core/folderNames';
 import {
   JOURNALS_DIR, MARKER_FILE, MEMORY_FORMAT, MEMORY_VERSION, RESTING_HR_FILE, ROUTES_DIR, SESSIONS_DIR, SETTINGS_DIR, readMarkerVersion,
 } from './folderLayout';
@@ -42,7 +43,7 @@ import { trashFilePath } from './trash';
  * Ce module ne lit ni n'écrit aucun fichier.
  */
 
-export const SYNC_DIR = 'synchro';
+export { SYNC_DIR };
 export const SYNC_BASE_FORMAT = 'tracker-synchro';
 export const SYNC_BASE_VERSION = 1;
 
@@ -168,12 +169,10 @@ export type SyncFileRole =
   | 'ignored';
 
 /**
- * Suffixes d'une écriture en cours : `.tracker-tmp` et `.tracker-new` du téléphone (`MemoryFolderPlugin.java`), et le
- * `.tmp` d'une écriture privée. Jamais lus ni recopiés tels quels : celui qui liste le téléphone les interprète.
+ * Une écriture en cours : `.tracker-tmp` et `.tracker-new` du téléphone (`MemoryFolderPlugin.java`), ou le `.tmp` d'une
+ * écriture privée (`core/folderNames.ts`). Jamais lus ni recopiés tels quels : celui qui liste le téléphone les interprète.
  */
-const TEMP_SUFFIXES = ['.tracker-tmp', '.tracker-new', '.tmp'];
-
-const isTempName = (name: string): boolean => TEMP_SUFFIXES.some((suffix) => name.length > suffix.length && name.toLowerCase().endsWith(suffix));
+const isTempName = (name: string): boolean => tempSuffixOf(name) !== undefined;
 
 /** Rôle d'un fichier pour la synchronisation (`path` depuis la racine du dossier mémoire, séparé par `/`). */
 export const syncFileRole = (path: string): SyncFileRole => {

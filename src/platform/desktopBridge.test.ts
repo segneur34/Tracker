@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DESKTOP_JOURNAL_LINE_MAX, desktopJournalAvailable, noteJournal, onDesktopClose } from './desktopBridge';
+import { DESKTOP_JOURNAL_LINE_MAX, noteJournal, onDesktopClose } from './desktopBridge';
 
 /** Le pont du programme Windows posé sur la page, avec ce que `extra` y ajoute. */
 const shell = (extra: Record<string, unknown>) =>
@@ -20,7 +20,7 @@ describe('fermeture du programme Windows, vue de la page (lot 232)', () => {
     expect(task).toHaveBeenCalledTimes(1);
   });
 
-  it('sans effet hors du programme Windows et dans une coquille plus ancienne', () => {
+  it('sans effet hors du programme Windows, et un pont refermé ne fait rien remonter', () => {
     const task = vi.fn(async () => undefined);
     expect(() => onDesktopClose(task)).not.toThrow();
     shell({});
@@ -30,18 +30,13 @@ describe('fermeture du programme Windows, vue de la page (lot 232)', () => {
 });
 
 describe('journal du programme Windows, vu de la page', () => {
-  it('sans effet hors du programme Windows et dans une coquille sans journal', () => {
-    expect(desktopJournalAvailable()).toBe(false);
-    expect(() => noteJournal('synchronisation : départ')).not.toThrow();
-    shell({});
-    expect(desktopJournalAvailable()).toBe(false);
+  it('sans effet hors du programme Windows', () => {
     expect(() => noteJournal('synchronisation : départ')).not.toThrow();
   });
 
   it('envoie la ligne à la coquille, sans les blancs autour, coupée à 300 caractères, jamais vide', () => {
     const recues: unknown[] = [];
     shell({ noter: async (argument: unknown) => (recues.push(argument), { ok: true, valeur: null }) });
-    expect(desktopJournalAvailable()).toBe(true);
     noteJournal('  attente du téléphone  ');
     noteJournal('   ');
     noteJournal('é'.repeat(DESKTOP_JOURNAL_LINE_MAX + 20));

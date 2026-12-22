@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useSyncExternalStore } from 'react';
+import { createListeners } from '../core/listeners';
 import { STORAGE_KEYS } from '../core/storageKeys';
 import { isMapBase, MAP_BASE_DEFAULT, resolveMapBase, type MapBase } from '../core/mapBase';
 import type { SportFamily } from '../core/sportProfiles';
@@ -31,11 +32,8 @@ export const MapBaseSessionContext = createContext<string | null | undefined>(un
 
 /** Fond choisi pour un GPX hors de la mémoire, le temps de l'application : aucune fiche où le ranger. */
 let looseBase: MapBase | null = null;
-const looseListeners = new Set<() => void>();
-const subscribeLoose = (listener: () => void): (() => void) => {
-  looseListeners.add(listener);
-  return () => void looseListeners.delete(listener);
-};
+const looseListeners = createListeners();
+const subscribeLoose = looseListeners.subscribe;
 
 /**
  * Fond de `family` et son changement ; sans famille (vignettes de la bibliothèque), le plan, qui ne change pas.
@@ -57,7 +55,7 @@ export const useMapBase = (family: SportFamily | null, file?: string | null): [M
       jsonStore.write(STORAGE_KEY, { ...jsonStore.read<StoredBases>(STORAGE_KEY), [family]: next });
     } else if (session === undefined) {
       looseBase = next;
-      looseListeners.forEach((listener) => listener());
+      looseListeners.notify();
     } else if (!session.readOnly && scope !== null) {
       updateSessionRecord(scope, { mapBase: next });
     }

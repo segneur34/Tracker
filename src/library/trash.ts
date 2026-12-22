@@ -1,4 +1,5 @@
 import { isFiniteNumber, isObject, parseJson, plural, stringifyJson } from '../core/basics';
+import { TRASH_DIR } from '../core/folderNames';
 import { routeFileBase } from '../planning/routeRecord';
 import type { MemoryKind } from '../platform/memoryFolder';
 import { ROUTES_DIR, SESSIONS_DIR } from './folderLayout';
@@ -26,7 +27,7 @@ import { uniqueSessionFileName } from './naming';
  * vient du programme Windows et le format ne change pas).
  */
 
-export const TRASH_DIR = 'corbeille';
+export { TRASH_DIR };
 export const TRASH_INDEX_FILE = 'corbeille.json';
 export const TRASH_INDEX_PATH = `${TRASH_DIR}/${TRASH_INDEX_FILE}`;
 export const TRASH_FORMAT = 'tracker-corbeille';

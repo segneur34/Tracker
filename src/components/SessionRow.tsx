@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { plural } from '../core/basics';
-import { weekdayDayMonthYear } from '../core/calendar';
+import { timeOfDayShort, weekdayDayMonthYear } from '../core/calendar';
 import type { AnalysisFrom } from '../core/parentPage';
 import type { Activity } from '../core/activities';
 import { PREVIEW_MAX_POINTS } from '../core/displayConfig';
@@ -46,9 +46,6 @@ import './SessionRow.css';
  * de la bibliothèque pour être la même aux deux endroits. Les vignettes
  * déjà dessinées sont gardées ici, communes aux deux pages.
  */
-
-const formatTime = (ms: number): string =>
-  new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
 
 /** Chiffres d'une ligne, selon le traitement de son calcul. */
@@ -419,7 +416,7 @@ const SessionRow = memo(function SessionRow({
       activity={activity}
       // Sans nom saisi : « Activité · Lieu » à la place de l'activité, la date à côté.
       label={activity ? (record.name ? activity.name : shownName) : 'À classer'}
-      date={<>{weekdayDayMonthYear(startMs)} · {formatTime(startMs)}</>}
+      date={<>{weekdayDayMonthYear(startMs)} · {timeOfDayShort(startMs)}</>}
       stats={rowStats(session, activity).join(' · ')}
       onOpen={open}
       accent={accent}

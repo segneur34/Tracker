@@ -3,8 +3,7 @@ import type { DesktopPhoneBridge } from './desktopBridge';
 import { phoneDepositPaths } from '../library/syncBase';
 import { DEPOSIT_FILE, TRASH_DIR, trashDirName } from '../library/trash';
 import {
-  PHONE_RECORDING_MESSAGE, PHONE_TRASH_DIR, isPhoneRecordingError, listPhoneFiles, phoneCableAvailable, phoneCanWrite, phoneImportEntries, phoneIsRecording,
-  phoneMemoryFolder, phoneState,
+  PHONE_RECORDING_MESSAGE, PHONE_TRASH_DIR, isPhoneRecordingError, phoneCableAvailable, phoneCanWrite, phoneMemoryFolder, phoneState,
 } from './phoneCable';
 
 /**
@@ -87,11 +86,9 @@ afterEach(async () => {
 });
 
 describe('téléphone branché par câble', () => {
-  it("absent hors du programme Windows et d'une coquille qui ne lit pas le téléphone", () => {
+  it("absent hors du programme Windows et d'un pont sans téléphone", () => {
     expect(phoneCableAvailable()).toBe(false);
     vi.stubGlobal('window', { trackerBureau: { version: '0.0.0', memoire } });
-    expect(phoneCableAvailable()).toBe(false);
-    vi.stubGlobal('window', { trackerBureau: { version: '0.0.0', memoire, telephone: { etat: () => null } } });
     expect(phoneCableAvailable()).toBe(false);
     plug();
     expect(phoneCableAvailable()).toBe(true);
@@ -106,54 +103,17 @@ describe('téléphone branché par câble', () => {
     expect(await phoneState()).toEqual({ etat: 'plusieurs', nombre: 2 });
   });
 
-  it('listage : racine et sous-dossiers listés, `null` sans dossier Documents/Tracker', async () => {
+  it('listage : racine et sous-dossiers listés, rien sans dossier Documents/Tracker', async () => {
     plug();
-    expect(await listPhoneFiles()).toBeNull();
+    const phone = phoneMemoryFolder('Téléphone');
+    expect(await phone.list('')).toEqual([]);
     await write('sessions/a.gpx', '<gpx/>');
     await write('itineraires/b.gpx', '<gpx/>');
     await write('autre/c.gpx', '<gpx/>');
     await write('tracker.json', '{}');
-    expect(await listPhoneFiles()).toEqual([{ path: 'itineraires/b.gpx', size: 6 }, { path: 'sessions/a.gpx', size: 6 }, { path: 'tracker.json', size: 2 }]);
-  });
-
-  it('lire un GPX lit aussi sa fiche et ses capteurs, rendus ensuite sans relire le téléphone', async () => {
-    await write('sessions/a.gpx', '<gpx>é</gpx>');
-    await write('sessions/a.json', '{"n":1}');
-    await write('sessions/a.imu', 'IMU');
-    plug();
-    await listPhoneFiles();
-    const seen: string[] = [];
-    const { entries, unplugged } = phoneImportEntries(['sessions/a.gpx', 'sessions/a.json', 'sessions/a.imu'], (path) => seen.push(path));
-    expect(entries.map((e) => [e.name, e.key])).toEqual([['a.gpx', 'sessions/a'], ['a.json', 'sessions/a'], ['a.imu', 'sessions/a']]);
-    expect(await entries[0].readText()).toBe('<gpx>é</gpx>');
-    expect(seen).toEqual(['sessions/a.gpx', 'sessions/a.json', 'sessions/a.imu']);
-    expect(await entries[1].readText()).toBe('{"n":1}');
-    expect(new TextDecoder().decode((await entries[2].readBytes())!)).toBe('IMU');
-    expect(reads).toEqual(['sessions/a.gpx', 'sessions/a.json', 'sessions/a.imu']);
-    expect(unplugged()).toBe(false);
-  });
-
-  it('débranché en route : la session en cours échoue entière, les lectures suivantes échouent sans rien demander', async () => {
-    await write('sessions/a.gpx', '<gpx/>');
-    await write('sessions/a.json', '{}');
-    await write('sessions/b.gpx', '<gpx/>');
-    plug({ coupureApres: 1 });
-    await listPhoneFiles();
-    const { entries, unplugged } = phoneImportEntries(['sessions/a.gpx', 'sessions/a.json', 'sessions/b.gpx']);
-    await expect(entries[0].readText()).rejects.toThrow('téléphone débranché');
-    expect(unplugged()).toBe(true);
-    const asked = reads.length;
-    await expect(entries[2].readText()).rejects.toThrow('téléphone débranché');
-    expect(reads.length).toBe(asked);
-  });
-
-  it('une lecture en échec, téléphone toujours prêt : son erreur, sans débranchement', async () => {
-    await write('sessions/a.gpx', '<gpx/>');
-    plug();
-    await listPhoneFiles();
-    const { entries, unplugged } = phoneImportEntries(['sessions/z.gpx']);
-    await expect(entries[0].readText()).rejects.toThrow();
-    expect(unplugged()).toBe(false);
+    expect((await phone.list('')).map((e) => [e.name, e.kind, e.size]).sort()).toEqual([['itineraires', 'directory', 0], ['sessions', 'directory', 0], ['tracker.json', 'file', 2]]);
+    expect((await phone.list('sessions')).map((e) => [e.name, e.size])).toEqual([['a.gpx', 6]]);
+    expect((await phone.list('itineraires')).map((e) => [e.name, e.size])).toEqual([['b.gpx', 6]]);
   });
 
   it('le téléphone joué reste intact après lectures', async () => {
@@ -161,8 +121,11 @@ describe('téléphone branché par câble', () => {
     await write('sessions/a.json', '{}');
     plug();
     const before = (await fs.readdir(stockage, { recursive: true })).sort();
-    await listPhoneFiles();
-    await phoneImportEntries(['sessions/a.gpx', 'sessions/a.json']).entries[0].readText();
+    const phone = phoneMemoryFolder('Téléphone');
+    await phone.list('');
+    expect(await phone.readText('sessions/a.gpx')).toBe('<gpx/>');
+    expect(await phone.readText('sessions/a.json')).toBe('{}');
+    expect(reads).toEqual(['sessions/a.gpx', 'sessions/a.json']);
     expect((await fs.readdir(stockage, { recursive: true })).sort()).toEqual(before);
   });
 });
@@ -173,13 +136,10 @@ describe('le téléphone comme dossier mémoire (sorte phone)', () => {
   const onPhone = (relatif: string): Promise<string> => fs.readFile(join(stockage, 'Documents', ...relatif.split('/')), 'utf8');
   const allFiles = async (): Promise<string[]> => (await fs.readdir(join(stockage, 'Documents'), { recursive: true })).map((p) => p.replace(/\\/g, '/')).sort();
 
-  it("écrire n'existe que dans une coquille qui le sait, et que l'état du téléphone prêt dit", async () => {
+  it("écrire n'existe que dans le programme Windows, et que l'état du téléphone prêt dit", async () => {
     const ready = { etat: 'pret', nom: 'Téléphone', ecriture: true } as const;
     expect(phoneCanWrite(ready)).toBe(false);
-    plug({}, true);
-    expect(phoneCableAvailable()).toBe(true);
-    expect(phoneCanWrite(ready)).toBe(false);
-    expect(() => phoneMemoryFolder('Téléphone')).toThrow('trop ancien');
+    expect(() => phoneMemoryFolder('Téléphone')).toThrow('ne sait pas lire');
     plug();
     // L'état que rend la coquille porte l'écriture du câble.
     const state = await phoneState();
@@ -206,7 +166,6 @@ describe('le téléphone comme dossier mémoire (sorte phone)', () => {
     expect(await phone.readText('sessions/b.json')).toBe('{"b":1}');
     await phone.writeText('tracker.json', '{"id":"abcdefgh12"}');
     expect(await onPhone('Tracker/tracker.json')).toBe('{"id":"abcdefgh12"}');
-    expect(await phoneIsRecording()).toBe(false);
     expect(await phone.recording()).toBe(false);
     // Rien de provisoire laissé sur le téléphone.
     expect((await allFiles()).filter((p) => /\.tracker-(new|tmp)$/.test(p))).toEqual([]);
@@ -275,8 +234,11 @@ describe('le téléphone comme dossier mémoire (sorte phone)', () => {
 describe('erreurs du téléphone dites telles quelles', () => {
   it('un listage refusé garde la phrase de la coquille, jamais « Autorisation refusée »', async () => {
     const refus = { ok: false, code: 'UNKNOWN', message: 'Listage du téléphone incomplet : find: Permission denied' };
-    const telephone = { etat: async () => ({ ok: true, valeur: { etat: 'pret', nom: 'X' } }), lister: async () => refus, lireOctets: async () => refus };
+    const telephone = {
+      etat: async () => ({ ok: true, valeur: { etat: 'pret', nom: 'X' } }), lister: async () => refus, lireOctets: async () => refus,
+      enregistrement: async () => refus, ecrireOctets: async () => refus, listerCorbeille: async () => refus, mettreDeCote: async () => refus,
+    };
     vi.stubGlobal('window', { trackerBureau: { version: '0.0.0', memoire, telephone } });
-    await expect(listPhoneFiles()).rejects.toThrow('Listage du téléphone incomplet : find: Permission denied');
+    await expect(phoneMemoryFolder('X').list('')).rejects.toThrow('Listage du téléphone incomplet : find: Permission denied');
   });
 });

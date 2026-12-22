@@ -152,7 +152,7 @@ const SPIKE_REFERENCE_S = 1;
  * la vitesse d'entrée ou de sortie s'écarte de la vitesse directe de plus que
  * `maxAccel`. Le rapport ne dépend ni de la cadence ni de l'allure, et le test
  * ne regarde que les deux voisins, quel que soit leur écart de temps : un point
- * déplacé suivi d'un trou échappe à `clampByAcceleration`, qui cherche le
+ * déplacé suivi d'un trou échappe à `clampByAccelerationFrom`, qui cherche le
  * retour dans les 3 s (session Komoot à 41 nd, §10). La seconde condition
  * garde un vrai demi-tour serré, parcouru à vitesse constante. Deux points de
  * suite ne sont jamais écartés : le suivant d'un point écarté est sauté. Un

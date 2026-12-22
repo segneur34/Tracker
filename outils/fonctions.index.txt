@@ -313,6 +313,7 @@ stemHeight | src/components/drawRoot.ts | Hauteur de la tige pour la pousse `gro
 stemWidth | src/components/drawRoot.ts | Épaisseur de la tige à la part `t` de son tracé : celle du départ de la racine au pied (`foot`), ef…
 drawNorthArrow | src/components/drawRouteOverlay.ts | Rose du nord, en haut à droite : un rond blanc cerné, une flèche à l'encre pointée vers le haut de…
 drawSurfaceBand | src/components/drawRouteOverlay.ts | Bande du revêtement, dans un encart blanc juste au-dessus du cartouche (`cardTopPx`), de sa largeur…
+roundedRect | src/components/drawRouteOverlay.ts | Rectangle aux coins arrondis, ajouté au chemin courant ; coins droits sur un canevas trop ancien.
 routeOverlay | src/components/drawRouteOverlay.ts | Cadrage de l'itinéraire entre le titre et `bottomPx` (le haut du cartouche, ou de la bande du revêt…
 createTileImageLoader | src/components/drawShareImage.ts | Chargeur des tuiles de `base` qui garde chacune le temps d'une fenêtre de
 drawShareImage | src/components/drawShareImage.ts | L'image, en PNG.
@@ -343,7 +344,6 @@ IconArrowUp | src/components/icons.tsx | Flèche vers le haut, avec sa hampe : m
 IconBack | src/components/icons.tsx
 IconBike | src/components/icons.tsx
 IconBikeIntervals | src/components/icons.tsx | Fractionné vélo : vélo et chronomètre.
-IconBook | src/components/icons.tsx | Livre ouvert : les tutoriels.
 IconChart | src/components/icons.tsx | Trois barres montantes sur leur axe : les statistiques.
 IconCheck | src/components/icons.tsx | Coche : fait, lu (tutoriels).
 IconChevronDown | src/components/icons.tsx
@@ -461,6 +461,7 @@ activityCounts | src/core/activities.ts | Onglets d'une liste filtrable par acti
 activityFamily | src/core/activities.ts
 activityTreatment | src/core/activities.ts
 baseActivity | src/core/activities.ts | Activité de base d'un calcul : son libellé, sa couleur, son identifiant.
+familyOfActivityId | src/core/activities.ts | Famille de l'activité d'identifiant `id` parmi `activities` ; `null` si elle n'y est plus (supprimé…
 findActivity | src/core/activities.ts | Activité désignée par un identifiant : une de la liste, sinon celle de base
 insertActivity | src/core/activities.ts | Liste avec une activité de plus, rangée avec sa famille : après la dernière
 intervalActivityFor | src/core/activities.ts | Activité de fractionné proposée pour une sortie à pied ou à vélo faite avec
@@ -582,6 +583,7 @@ smoothElevation | src/core/elevation.ts | Altitude lissée sur une fenêtre temp
 smoothElevationAlong | src/core/elevation.ts | Altitude lissée sur une fenêtre de `windowM` mètres le long d'un tracé sans
 parseFit | src/core/fitParser.ts | Lit un FIT ; lève une erreur en clair si ce n'en est pas un (vide, signature fausse). Au-delà de `m…
 readFitFileType | src/core/fitParser.ts | Type d'un FIT sans en lire la suite (`fileType` de `parseFit`), pour compter les activités
+tempSuffixOf | src/core/folderNames.ts | Le suffixe d'écriture en cours que porte ce nom (casse indifférente, jamais le nom entier), `undefi…
 cumulativeDistancesM | src/core/geo.ts | Distance cumulée le long des points, en mètres. Un tracé sans temps
 haversineDistance | src/core/geo.ts | Distance orthodromique entre deux positions, en mètres.
 initialBearing | src/core/geo.ts | Cap initial entre deux positions, en degrés depuis le nord, sens horaire.
@@ -631,7 +633,6 @@ pruneImu | src/core/imuPrune.ts | Élagage d'un `.imu` à son entrée dans la m�
 pruneImuFile | src/core/imuPrune.ts | Élagage du `.imu` d'un enregistrement (à son rangement, dès l'arrêt,
 noiseSource | src/core/imuSynthetic.fixture.ts | Bruit pseudo-aléatoire reproductible, centré, d'amplitude 1.
 synthImu | src/core/imuSynthetic.fixture.ts
-captureBounds | src/core/imuVertical.ts | Premier et dernier instant mesurés, tous flux confondus ; `null` sans mesure.
 centredMean | src/core/imuVertical.ts | Moyenne glissante centrée sur `half` points de part et d'autre, rognée aux bords.
 fileUsOf | src/core/imuVertical.ts | Instant du fichier (µs) d'une heure (ms).
 measuredPieces | src/core/imuVertical.ts | Morceaux mesurés de la capture, triés : du premier au dernier instant,
@@ -663,6 +664,7 @@ parseLicenseList | src/core/licenses.ts | Corps d'une réponse en liste de licen
 productionPackages | src/core/licenses.ts | Paquets de production d'un `package-lock.json` : ni `dev` ni `devOptional`, sans la racine du proje…
 refusedLicenses | src/core/licenses.ts | Paquets dont la licence n'est pas admise, ou absente, les exceptions nommées mises à part.
 uselessExceptions | src/core/licenses.ts | Exceptions devenues inutiles : le paquet a disparu, ou sa licence est désormais admise.
+createListeners | src/core/listeners.ts | `safe` : un abonné qui lève n'empêche pas les suivants d'être prévenus, ni l'appelant de poursuivre
 recoverLostSpeeds | src/core/lostSpeed.ts | Points dont la vitesse perdue se reprend des positions, de `from.next` à
 baseOfTileKey | src/core/mapBase.ts | Fond d'une tuile gardée, d'après sa clé.
 isMapBase | src/core/mapBase.ts
@@ -675,6 +677,8 @@ nightHrResults | src/core/nightHeartRate.ts | Chiffres d'une nuit ; `null` sous 
 nightPlace | src/core/nightHeartRate.ts | Place du creux d'après sa fraction de la nuit (0 à 1).
 nightSessionName | src/core/nightHeartRate.ts | Nom par défaut d'une nuit, à l'heure locale : « Nuit du 12 au 13/11 », « Nuit
 surgeKind | src/core/nightHeartRate.ts | Classe d'un sursaut d'après sa durée en secondes.
+bandForAge | src/core/normTables.ts | Tranche d'un âge : sous la première, la première ; au-delà de la dernière, la dernière.
+rankAmong | src/core/normTables.ts | Rang de `x` parmi des colonnes de percentiles croissantes : sous la plus petite valeur publiée, « p…
 analysisBackPath | src/core/parentPage.ts | Retour d'une analyse (lien « ← » de son en-tête, touche retour d'Android) : les activités récentes…
 analysisPath | src/core/parentPage.ts | Module d'analyse d'une famille, ouvert sur une session de la mémoire si `file`
 isFromRecent | src/core/parentPage.ts | L'analyse de cette adresse a-t-elle été ouverte depuis les activités récentes ?
@@ -725,7 +729,6 @@ rotateAround | src/core/screenRotation.ts | `p` tourné de `deg` degrés (sens h
 svgPaddingFor | src/core/screenRotation.ts | Marge d'un moteur de dessin de Leaflet (`padding`, en part du cadre de
 unwrapDeg | src/core/screenRotation.ts | Angle « déroulé » : `next` (en degrés, modulo 360) rendu au plus près de
 zoomDeltaForAnyBearing | src/core/screenRotation.ts | Écart de zoom (en niveaux, négatif pour reculer) qui fait tenir une emprise
-bracketAt | src/core/search.ts | Segment d'une suite croissante qui encadre `x` (`bracketIndex`).
 bracketAtTime | src/core/search.ts | Segment d'une trace qui encadre l'instant `ms` (`bracketIndex`).
 bracketIndex | src/core/search.ts | Segment `[lo, lo + 1]` qui encadre une valeur, `atOrBefore` étant vrai puis
 firstIndexAfter | src/core/search.ts | Premier rang dont la valeur dépasse strictement `target` (`values.length` s'il n'y en a pas).
@@ -777,19 +780,16 @@ statColumns | src/core/shareImage.ts | Colonnes de la grille des chiffres : une 
 statRows | src/core/shareImage.ts | Rangées de la grille des chiffres.
 viewTiles | src/core/shareImage.ts | Tuiles qui couvrent le cadre ; la longitude fait le tour du monde, la latitude s'arrête aux bords.
 worldPx | src/core/shareImage.ts | Point du monde en pixels de tuile au zoom `zoom` (Mercator sphérique, comme les tuiles d'OSM).
-simplifyAlongElevation | src/core/simplify.ts | Comme `simplifyLatLon`, en gardant aussi le relief : amincir en plan perd les
-simplifyLatLon | src/core/simplify.ts | Positions gardées par Douglas-Peucker, bouts compris, dans un plan local
+simplifyAlongElevation | src/core/simplify.ts | Positions gardées par Douglas-Peucker, bouts compris, dans un plan local
 simplifyPlane | src/core/simplify.ts | Points d'un plan gardés par Douglas-Peucker, bouts compris.
 thinToPixels | src/core/simplify.ts | Points d'un tracé réduits pour un dessin : le premier, puis chaque point à
 singleFlight | src/core/singleFlight.ts | `pass` reçoit `takeAgain`, qui rend vrai si un autre passage a été demandé depuis le début de celui…
-clampByAcceleration | src/core/speedFilter.ts | Écarte les variations de vitesse physiquement impossibles.
-clampByAccelerationFrom | src/core/speedFilter.ts | `clampByAcceleration`, repris à `resume.from` quand le calcul précédent
+clampByAccelerationFrom | src/core/speedFilter.ts | Écarte les variations de vitesse physiquement impossibles.
 linearSmoothByTime | src/core/speedFilter.ts | Lissage par ajustement linéaire local sur une fenêtre temporelle centrée.
 meanFilterByTime | src/core/speedFilter.ts | Moyenne mobile sur une fenêtre temporelle centrée.
 meanFilterByTimeFrom | src/core/speedFilter.ts | La moyenne mobile de `meanFilterByTime`, reprise à `from` sur une série qui
 meanFilterStart | src/core/speedFilter.ts | État de départ de la moyenne mobile ; `values` non vide.
-medianFilterByTime | src/core/speedFilter.ts | Filtre médian sur une fenêtre temporelle centrée.
-medianFilterByTimeFrom | src/core/speedFilter.ts | `medianFilterByTime` à partir de `from`, les valeurs d'avant reprises de
+medianFilterByTimeFrom | src/core/speedFilter.ts | Filtre médian sur une fenêtre temporelle centrée.
 gradientBlackAt | src/core/speedGradient.ts | Valeur où le dégradé atteint le noir, pour des bornes données (même unité qu'elles).
 gradientColor | src/core/speedGradient.ts | Couleur du dégradé à une position : 0 à la borne basse, 1 (rouge) à la borne
 gradientScaleCss | src/core/speedGradient.ts | Dégradé CSS de la légende, en un seul cadre (lot 275) : du bleu à la borne
@@ -867,6 +867,7 @@ minutesSeconds | src/core/units.ts | Minutes décimales en `m:ss`, avec le repor
 msToKmh | src/core/units.ts
 msToKnots | src/core/units.ts
 msToPace | src/core/units.ts | Allure en minutes par kilomètre, ou par mille nautique (1 852 m) si la
+orDash | src/core/units.ts | Une valeur mise en forme par `format`, ou `MISSING` quand elle manque (`null`).
 pad2 | src/core/units.ts | Entier sur deux chiffres, « 05 ».
 parseDecimal | src/core/units.ts | Nombre lu dans un texte d'affichage (virgule ou point) : l'inverse de `formatDecimal`.
 signedPercent | src/core/units.ts | Écart signé, en pourcentage, d'une fraction : « +1,2 % », « −3.0 % ». Un écart
@@ -880,6 +881,7 @@ windowMean | src/core/windowMean.ts | Moyenne pondérée par le temps d'un champ
 escapeXmlAttr | src/core/xml.ts | Texte sûr dans un contenu ou un attribut XML : comme `escapeXmlText`, guillemets compris.
 escapeXmlText | src/core/xml.ts | Texte sûr dans un contenu XML : `&`, `<` et `>` échappés, caractères interdits retirés (un nom collé
 gpxDocument | src/core/xml.ts | Document GPX 1.1 : `lines` est ce qu'il y a entre `<gpx>` et `</gpx>`.
+unescapeXml | src/core/xml.ts | L'inverse d'`escapeXmlText`, pour relire un bloc que l'application a écrit dans un GPX (fiche d'une…
 computeCyclingEnergy | src/cycling/energy.ts | Énergie dépensée le long de la trace. Chaque segment en mouvement coûte
 cyclingEnergyParams | src/cycling/energy.ts | Réglage complet pour un type de vélo, une masse de vélo et une masse de cycliste.
 formatCrr | src/cycling/energy.ts | Coefficient de roulement tel qu'il s'affiche : « 0,005 ».
@@ -891,7 +893,6 @@ cyclingEnergyView | src/cycling/energyView.ts | Vélo : modèle physique en vale
 powerLevel | src/cycling/powerLevels.ts | Niveau d'une puissance au seuil de `wkg` W/kg : le plus haut dont elle atteint la borne basse.
 thresholdWkg | src/cycling/powerLevels.ts | Puissance au seuil, en W/kg, d'après la meilleure puissance moyenne sur 20 minutes ; `null` sans po…
 createJsonSelector | src/hooks/createStore.ts | Lecture d'une partie d'une clé du magasin JSON (lot 72), une seule façon de
-createListeners | src/hooks/createStore.ts | Ensemble d'abonnés, le seul de l'application (lot 72). `safe` : un abonné
 createStore | src/hooks/createStore.ts | Magasin d'un état, lu par `useSyncExternalStore(store.subscribe, store.get)`.
 createTickingStore | src/hooks/createStore.ts | Magasin d'une vue qui avance avec l'horloge (compteur d'intervalles, chrono).
 sameJson | src/hooks/createStore.ts | Même valeur au sens du texte JSON : la comparaison par défaut des lectures du magasin.
@@ -1010,7 +1011,6 @@ synchronizeWithPhone | src/hooks/sessionLibrary/phoneSync.ts | Lance « Synchron
 usePhoneSync | src/hooks/sessionLibrary/phoneSync.ts | Étape de la synchronisation, suivie par le composant.
 placePass | src/hooks/sessionLibrary/placeQueue.ts | Passage en cours, pour les tests ; `null` s'il n'y en a pas.
 queuePlaces | src/hooks/sessionLibrary/placeQueue.ts | Cherche le lieu des sessions qui n'en ont pas, en fond (voir l'en-tête). Sans effet tant que
-resetPlaceSearch | src/hooks/sessionLibrary/placeQueue.ts | Arrête la recherche et oublie l'état du lancement (tests).
 spreadLearnedPlace | src/hooks/sessionLibrary/placeQueue.ts | Lieu corrigé d'une session (`user`), qui avait `before` : repris par les sessions parties à moins de
 startPlaceSearch | src/hooks/sessionLibrary/placeQueue.ts | Lance la recherche des lieux, une fois l'interface affichée : la file part tout de suite (ouverture…
 writeSessionPlace | src/hooks/sessionLibrary/placeQueue.ts | Range le lieu dans la fiche d'une session, comme une saisie (`updateSessionRecord`). `quiet` : la l…
@@ -1796,7 +1796,6 @@ syncHasChangedItems | src/library/syncReport.ts | Vrai si l'issue laisse des él
 syncProgressText | src/library/syncReport.ts | Avancement de l'échange : « … : 12 fichiers sur 50. », sans nombres tant que le total n'est pas con…
 syncStepText | src/library/syncReport.ts | Phrase d'une étape d'avant l'échange.
 syncSubtitle | src/library/syncReport.ts | Sous-titre de la fenêtre : le téléphone et par où il est lu.
-isRouteDeletion | src/library/syncRoutes.ts | Vrai si cet itinéraire part d'un appareil : mis à la corbeille de l'ordinateur, ou retiré du téléph…
 planRouteSync | src/library/syncRoutes.ts | Le plan entier, sans restriction : à passer par `restrictRouteSyncPlan` quand tout n'est pas permis.
 restrictRouteSyncPlan | src/library/syncRoutes.ts | Le plan réduit à ce que `scope` permet, comme `restrictSyncPlan` : un itinéraire dont une opération…
 routeGuardOf | src/library/syncRoutes.ts | Suppressions comptées : itinéraires de l'ordinateur à mettre à la corbeille, et itinéraires à retir…
@@ -2084,6 +2083,7 @@ forgetBelt | src/platform/beltList.ts | Oublie l'appareil d'adresse `address`. R
 isBelt | src/platform/beltList.ts | Vrai pour un appareil retenu lisible : adresse et nom, type d'adresse facultatif.
 learnBeltAddressType | src/platform/beltList.ts | Type d'adresse appris par la recherche du greffon (`random`) pour l'appareil
 readBeltList | src/platform/beltList.ts | Liste retenue, telle qu'elle doit se lire : `stored` (la nouvelle clé, brute)
+bridgePart | src/platform/bridgePart.ts | Le gabarit commun des accès au pont du programme Windows (lot 315, D-9) : `part()` rend la partie `…
 watchCompassHeading | src/platform/compass.ts | Écoute la boussole ; rend la fonction qui arrête l'écoute.
 computerLink | src/platform/computerLink.ts | La liaison avec l'ordinateur ; `null` hors de l'application du téléphone.
 holdComputerWrites | src/platform/computerLink.ts | Remise à zéro du téléphone (lot 252) : pendant `ms` (5 min au plus côté greffon), l'ordinateur reli…
@@ -2094,7 +2094,6 @@ readPairOffer | src/platform/computerLink.ts | `appairer` puis `defi` tels que l
 readPairSearch | src/platform/computerLink.ts | La recherche telle que le greffon la rend ; sans génération lisible, aucun candidat.
 refusalOf | src/platform/computerLink.ts | Refus d'un appel mal formé, lu sur le code de l'erreur du greffon ; `null` pour toute autre erreur.…
 desktopBridge | src/platform/desktopBridge.ts | Le pont du programme Windows, `null` ailleurs (navigateur, téléphone).
-desktopJournalAvailable | src/platform/desktopBridge.ts | Vrai dans le programme Windows dont la coquille tient un journal daté (`noteJournal`).
 noteJournal | src/platform/desktopBridge.ts | Note une étape de la page (attente du téléphone, départ d'une synchronisation, issue) dans le journ…
 onDesktopClose | src/platform/desktopBridge.ts | Programme Windows : `task` (écritures en attente) est attendue avant que la fenêtre se ferme par sa…
 bridgeErrorText | src/platform/diskMemory.ts | Phrase à montrer pour une erreur de la coquille : tirée de son code (`plainError`) ;
@@ -2174,7 +2173,7 @@ deviceFolderLocation | src/platform/memoryFolder.ts | Le dossier désigné sur l
 folderImportPaths | src/platform/memoryFolder.ts | Fichiers à reprendre d'un dossier Tracker copié, ou d'un dossier de fichiers de montre :
 forgetChosenFolder | src/platform/memoryFolder.ts | Oublie le dossier choisi : la mémoire revient à celle du navigateur. Dans le programme Windows, plu…
 isFolderDesignated | src/platform/memoryFolder.ts | Vrai si un dossier a été désigné (téléphone), retenu (programme Windows) ou choisi (navigateur), qu…
-isMemorySubfolder | src/platform/memoryFolder.ts | Le dossier désigné est-il un sous-dossier d'une mémoire (`sessions`,
+isMemorySubfolder | src/platform/memoryFolder.ts | Le dossier désigné est-il un sous-dossier d'une mémoire (`MEMORY_SUBFOLDERS` : `sessions`, `itinera…
 openMemoryFolder | src/platform/memoryFolder.ts | Mémoire en service au démarrage : le dossier choisi s'il est accessible, sinon celle du navigateur.…
 pendingFolder | src/platform/memoryFolder.ts | Sessions en attente d'un dossier : dossier privé sur le téléphone, `null`
 pickFolderToImport | src/platform/memoryFolder.ts | Sur le téléphone, fait désigner un dossier (par exemple un dossier Tracker
@@ -2212,25 +2211,18 @@ requestPermission | src/platform/permissions.ts | Demande une autorisation : la 
 waitForAppResume | src/platform/permissions.ts | Attend le prochain retour au premier plan, une seule fois : vrai s'il vient dans `timeoutMs`, faux…
 describePhoneAppInstall | src/platform/phoneApp.ts | Ce qu'une installation a donné, en une phrase ; `ok` : l'application est sur le téléphone.
 installPhoneApp | src/platform/phoneApp.ts | Installe l'APK par le câble ; lève, avec la phrase à montrer, sans APK, sur un délai dépassé ou une…
-phoneAppAvailable | src/platform/phoneApp.ts | Vrai dans le programme Windows dont la coquille offre l'application du téléphone.
 phoneAppInfo | src/platform/phoneApp.ts | Version et présence de l'APK ; lève sur une panne, avec la phrase à montrer.
 savePhoneApp | src/platform/phoneApp.ts | Ouvre la fenêtre « Enregistrer sous » de Windows (`title`) puis y copie l'APK ; rend le chemin écri…
 chooseSafetyCopyFolder | src/platform/phoneCable.ts | Ouvre la fenêtre de choix d'un dossier de Windows (`title` en titre) et rend ce qu'elle a donné ; l…
 isPhoneRecordingError | src/platform/phoneCable.ts | Vrai si l'erreur dit que le téléphone enregistre une session : rien n'y a été écrit ni retiré.
-listPhoneFiles | src/platform/phoneCable.ts | Fichiers de la racine et des sous-dossiers listés du dossier `Documents/Tracker` du téléphone ; `nu…
 openSafetyCopy | src/platform/phoneCable.ts | Ouvre dans l'explorateur de Windows une copie de sécurité (le chemin rendu par `phoneSafetyCopy`) o…
-phoneCableAvailable | src/platform/phoneCable.ts | Vrai dans le programme Windows dont la coquille lit le téléphone branché.
 phoneCanWrite | src/platform/phoneCable.ts | Vrai si le téléphone prêt (`state`) se lit par un canal qui sait aussi écrire et déposer (son état…
 phoneChannel | src/platform/phoneCable.ts | Canal d'un téléphone prêt ; une coquille qui ne le dit pas lit par le câble (lot 250-6, Gtracker `p…
-phoneImportEntries | src/platform/phoneCable.ts | Les fichiers `paths` du téléphone (rendus par le dernier `listPhoneFiles`), en `ImportEntry` lus à…
-phoneIsRecording | src/platform/phoneCable.ts | Vrai si l'application du téléphone enregistre une session (rien n'y est alors écrit) ; après un `li…
 phoneMemoryFolder | src/platform/phoneCable.ts | Le dossier `Documents/Tracker` du téléphone branché, sous la forme de tout dossier mémoire (sorte `…
 phoneSafetyCopy | src/platform/phoneCable.ts | Copie de sécurité des deux dossiers, faite par la coquille avant la première synchronisation d'un t…
 phoneSafetyCopyExists | src/platform/phoneCable.ts | Vrai si la copie de sécurité `path` (rendue par `phoneSafetyCopy`) est encore là et non vide ; faux…
 phoneState | src/platform/phoneCable.ts | État du téléphone ; lève sur une panne imprévue, avec la phrase à montrer.
-safetyCopyFolder | src/platform/phoneCable.ts | Le dossier des copies de sécurité, chemin absolu, tel que le programme le retient ; `null` hors du…
-safetyCopyFolderChoosable | src/platform/phoneCable.ts | Vrai dans le programme Windows dont la coquille laisse choisir le dossier des copies de sécurité (l…
-safetyCopyOpenable | src/platform/phoneCable.ts | Vrai dans le programme Windows dont la coquille sait ouvrir une copie de sécurité dans l'explorateu…
+safetyCopyFolder | src/platform/phoneCable.ts | Le dossier des copies de sécurité, chemin absolu, tel que le programme le retient (lot 242-3) ; `nu…
 clearPreviewImages | src/platform/previewImages.ts | Efface toutes les images et leur index (remise à zéro, lot 252) ; sans effet s'il n'y en a pas.
 createCachePreviewImageBackend | src/platform/previewImages.ts | Images dans le Cache API de `storage` (`null` : sans cache, rien n'est gardé).
 clearPreviewDocument | src/platform/previewStore.ts | Efface le document (remise à zéro, lot 252) ; sans effet s'il n'existe pas.
@@ -2280,8 +2272,6 @@ pendingWatchAnnounce | src/platform/watchCable.ts | Le branchement qui attend la
 readWatchFile | src/platform/watchCable.ts | La copie d'un fichier annoncé ; lève si elle a disparu.
 rereadWatch | src/platform/watchCable.ts | Relit la montre tout de suite, comme à un branchement ; l'annonce éventuelle arrive aussi par `onWa…
 watchAnnounceOf | src/platform/watchCable.ts | Annonce lue avec méfiance : ce qui n'a pas la forme attendue est ignoré.
-watchCableAvailable | src/platform/watchCable.ts | Vrai dans le programme Windows dont la coquille guette la montre.
-watchRereadAvailable | src/platform/watchCable.ts | Vrai dans le programme Windows dont la coquille sait relire la montre à la demande (lot 304).
 authorizeWireless | src/platform/wirelessPhone.ts | Demande à Windows d'autoriser Tracker sur le réseau (Windows demande de confirmer) ; rend l'issue e…
 onWirelessArrival | src/platform/wirelessPhone.ts | Appelle `listener` chaque fois qu'un téléphone se présente au PC ; rend la fonction qui se désabonn…
 onWirelessDeparture | src/platform/wirelessPhone.ts | Appelle `listener` chaque fois qu'un téléphone relié s'en va (pas quand il revient aussitôt par une…
@@ -2289,9 +2279,6 @@ openWirelessPairing | src/platform/wirelessPhone.ts | Ouvre la fenêtre de liais
 phoneDeparture | src/platform/wirelessPhone.ts | Dernier départ d'un téléphone de la liste, pendant ce lancement du programme : heure et raison ; `n…
 removeWirelessPhone | src/platform/wirelessPhone.ts | Retire un téléphone : il ne pourra plus se présenter sans être relié de nouveau par un code. Vrai s…
 setWirelessActive | src/platform/wirelessPhone.ts | Allume ou éteint le sans-fil (le choix est retenu) ; rend l'état qui suit.
-wirelessAuthorizable | src/platform/wirelessPhone.ts | Vrai si la coquille sait demander à Windows d'autoriser Tracker sur le réseau.
-wirelessAvailable | src/platform/wirelessPhone.ts | Vrai dans le programme Windows dont la coquille sait recevoir un téléphone par le Wi-Fi.
-wirelessDeparturesNotified | src/platform/wirelessPhone.ts | Vrai si la coquille annonce les départs (`onWirelessDeparture`) ; faux hors du programme Windows ou…
 wirelessPhones | src/platform/wirelessPhone.ts | Téléphones reliés au PC, et lesquels le sont en ce moment.
 wirelessState | src/platform/wirelessPhone.ts | État du sans-fil ; lève sur une panne imprévue, avec la phrase à montrer.
 beepSoundHz | src/recording/beepSound.ts | Hauteur d'un son, en hertz ; celle du défaut pour une valeur inconnue.
@@ -2444,7 +2431,6 @@ catchUpFromNativeLog | src/recording/nativeLog.ts | Rattrape, depuis le journal 
 parseNativeLog | src/recording/nativeLog.ts | Relit le journal du service. `null` sans en-tête lisible en première ligne (fichier absent, vide, a…
 withCaughtUpLines | src/recording/nativeLog.ts | Texte du journal de la page complété des lignes rattrapées, tel qu'il sera relu. Un saut de ligne d…
 exampleNightHr | src/recording/nightHrTest.ts | FC d'exemple d'une nuit, déterministe (le banc la rejoue à l'identique) :
-nightHrPlace | src/recording/nightHrTest.ts | Place du creux d'après sa fraction de la nuit (0 à 1).
 batteryRestricted | src/recording/permissionsPrompt.ts | Batterie restreinte : l'optimisation d'Android peut couper l'enregistrement ; faux tant que l'état…
 isXiaomiDevice | src/recording/permissionsPrompt.ts | Vrai pour un téléphone de Xiaomi (Xiaomi, Redmi, POCO), lu au fabricant ou à la marque, casse ignor…
 missingPermissions | src/recording/permissionsPrompt.ts | Autorisations requises qui manquent (ni accordées, ni sans objet).
@@ -2527,8 +2513,7 @@ joinCadence | src/running/cadence.ts | Positions d'un enregistrement avec leur c
 measuredCadenceSegments | src/running/cadence.ts | Segments mesurés d'une session, calculés une fois pour la cadence de chaque répétition (`timeSpanCa…
 sessionCadence | src/running/cadence.ts | Cadence d'une trace (`cad` du GPX), en pas par minute, avec sa couverture.
 stepCadenceSpm | src/running/cadence.ts | Cadence du GPX en pas par minute, point par point (`null` sans valeur ou à 0), `cad` multiplié par…
-stepPeriod | src/running/cadence.ts | Période d'un pas dans une fenêtre, en cases de la grille (fractionnaire), ou
-stepPeriodDetail | src/running/cadence.ts | Période d'un pas dans une fenêtre (`stepPeriod`), avec la corrélation de
+stepPeriodDetail | src/running/cadence.ts | Période d'un pas dans une fenêtre, en cases de la grille (fractionnaire) ou
 timeSpanCadence | src/running/cadence.ts | Cadence et longueur de pas entre deux instants (l'effort d'une répétition),
 computeEnergy | src/running/energy.ts | Énergie dépensée le long de la trace. Chaque segment en mouvement coûte
 flatCostJkgM | src/running/energy.ts | Économie sur le plat en J/kg/m.

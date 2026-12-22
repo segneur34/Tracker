@@ -3,7 +3,7 @@ import { SYNTH_WALL_MS, noiseSource, synthImu } from '../core/imuSynthetic.fixtu
 import { SPORT_PROFILES, GRADE_ANALYSIS } from '../core/sportProfiles';
 import type { TrackPoint } from '../core/types';
 import {
-  analyzeCadence, cadenceAt, cadenceBandPaths, cadenceFactor, cadenceSeries, gpxStrideCadence, joinCadence, measuredCadenceSegments, sessionCadence, stepCadenceSpm, stepPeriod, timeSpanCadence,
+  analyzeCadence, cadenceAt, cadenceBandPaths, cadenceFactor, cadenceSeries, gpxStrideCadence, joinCadence, measuredCadenceSegments, sessionCadence, stepCadenceSpm, stepPeriodDetail, timeSpanCadence,
   type CadenceDetection,
 } from './cadence';
 
@@ -61,7 +61,7 @@ describe('cadenceSeries : pas par minute sur la capture', () => {
   it('crête sans demi-période, pas lent ou foulée : foulée sous les secousses de la course, pas lent sinon', () => {
     // Une fenêtre de 6 s qui ne bat qu'à 82 par minute (une seule jambe, ou des pas lents).
     const x = Float64Array.from({ length: 301 }, (_, k) => Math.sin(2 * Math.PI * (82 / 60) * k * P.gridStepS));
-    const spmOf = (rms: number) => 60 / (stepPeriod(x, P, rms)! * P.gridStepS);
+    const spmOf = (rms: number) => 60 / (stepPeriodDetail(x, P, rms).period! * P.gridStepS);
     expect(spmOf(P.strideRmsMs2 + 2)).toBeCloseTo(164, 0);
     // Moitié du seuil : les fenêtres de marche à la période d'un pas sont à 2,6 m/s² sur la poitrine (n° 26).
     expect(spmOf(P.strideRmsMs2 / 2)).toBeCloseTo(82, 0);

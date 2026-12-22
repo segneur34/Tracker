@@ -1,4 +1,5 @@
 import { errorMessage } from '../core/basics';
+import { MARKER_FILE, MEMORY_SUBFOLDERS, PRIVATE_TEMP_SUFFIX, SESSIONS_DIR } from '../core/folderNames';
 import { STORAGE_KEYS } from '../core/storageKeys';
 import { registerPlugin } from '@capacitor/core';
 import { base64ToBytes, bytesToBase64 } from '../core/base64';
@@ -287,22 +288,18 @@ const READ_WRITE: FileSystemHandlePermissionDescriptor = { mode: 'readwrite' };
  */
 export const shouldDescendIntoMemory = (pickedName: string, names: ReadonlySet<string>): boolean =>
   pickedName.split('/').pop() !== MEMORY_FOLDER_NAME &&
-  !names.has('tracker.json') &&
-  !names.has('sessions') &&
+  !names.has(MARKER_FILE) &&
+  !names.has(SESSIONS_DIR) &&
   names.has(MEMORY_FOLDER_NAME);
 
-/** Sous-dossiers d'une mémoire, qu'on ne prend jamais pour la mémoire elle-même. */
-const MEMORY_SUBFOLDERS = ['sessions', 'itineraires', 'journaux'];
-
 /**
- * Le dossier désigné est-il un sous-dossier d'une mémoire (`sessions`,
- * `itineraires`, `journaux`) plutôt que la mémoire ? Le prendre pour la mémoire y
- * créerait une mémoire neuve, un niveau trop bas : les sessions copiées dans
- * `sessions/` n'apparaîtraient plus. Un dossier qui porte le marqueur
- * (`tracker.json`) est une mémoire, quel que soit son nom.
+ * Le dossier désigné est-il un sous-dossier d'une mémoire (`MEMORY_SUBFOLDERS` : `sessions`, `itineraires`,
+ * `journaux`, `reglages`, `corbeille`, `synchro`) plutôt que la mémoire ? Le prendre pour la mémoire y créerait une
+ * mémoire neuve, un niveau trop bas : les sessions copiées dans `sessions/` n'apparaîtraient plus. Un dossier qui
+ * porte le marqueur (`tracker.json`) est une mémoire, quel que soit son nom.
  */
 export const isMemorySubfolder = (pickedName: string, names: ReadonlySet<string>): boolean =>
-  MEMORY_SUBFOLDERS.includes((pickedName.split('/').pop() ?? '').toLowerCase()) && !names.has('tracker.json');
+  MEMORY_SUBFOLDERS.includes((pickedName.split('/').pop() ?? '').toLowerCase()) && !names.has(MARKER_FILE);
 
 /** Dossier désigné refusé ; le message dit quoi choisir à la place. */
 export class FolderRefusedError extends Error {}
@@ -512,7 +509,7 @@ export const folderImportPaths = (root: readonly NamedEntry[], sessions: readonl
   const wanted = (e: NamedEntry) => e.kind === 'file' && /\.(gpx|fit|json|imu)$/i.test(e.name);
   return [
     ...root.filter(wanted).map((e) => e.name),
-    ...sessions.filter(wanted).map((e) => `sessions/${e.name}`),
+    ...sessions.filter(wanted).map((e) => `${SESSIONS_DIR}/${e.name}`),
   ];
 };
 
@@ -545,8 +542,8 @@ export const pickFolderToImport = async (): Promise<ImportEntry[] | null> => {
   const base = shouldDescendIntoMemory(name ?? '', new Set(root.map((e) => e.name))) ? MEMORY_FOLDER_NAME : '';
   const full = (path: string) => [...splitPath(base), ...splitPath(path)].join('/');
   const list = async (path: string) => (await nativeFolder.list({ uri, path: full(path) })).entries;
-  const [top, sessions] = [base ? await list('') : root, await list('sessions')];
-  const sizes = new Map([...top.map((e) => [e.name, e.size] as const), ...sessions.map((e) => [`sessions/${e.name}`, e.size] as const)]);
+  const [top, sessions] = [base ? await list('') : root, await list(SESSIONS_DIR)];
+  const sizes = new Map([...top.map((e) => [e.name, e.size] as const), ...sessions.map((e) => [`${SESSIONS_DIR}/${e.name}`, e.size] as const)]);
   return folderImportPaths(top, sessions).map((path) => {
     const fileName = path.split('/').pop()!;
     return {
@@ -820,9 +817,6 @@ export const removePrivateFile = async (path: string): Promise<void> => {
     // Déjà absent.
   }
 };
-
-/** Suffixe d'un fichier du dossier privé le temps de l'écrire : seul un fichier complet porte son nom. */
-const PRIVATE_TEMP_SUFFIX = '.tmp';
 
 /**
  * Dossier privé de l'application, sur le téléphone. Les sessions enregistrées

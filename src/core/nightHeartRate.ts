@@ -1,3 +1,4 @@
+import { median } from './basics';
 import type { HeartRateSessionPoint } from './heartRateSession';
 import { pad2 } from './units';
 
@@ -208,13 +209,6 @@ export interface NightHrResults {
 /** Mesure lisible : une FC dans les bornes du protocole. */
 const readable = (hr: number | undefined, params: NightHrParams): hr is number =>
   hr !== undefined && Number.isFinite(hr) && hr >= params.minBpm && hr <= params.maxBpm;
-
-/** Médiane d'une liste (copiée, triée). */
-const median = (values: number[]): number => {
-  const sorted = Float64Array.from(values).sort();
-  const mid = sorted.length >> 1;
-  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-};
 
 /** Début de l'heure d'horloge locale de `ms`. */
 const localHourStart = (ms: number): number => {

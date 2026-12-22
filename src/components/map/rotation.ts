@@ -72,9 +72,6 @@ const handles = new WeakMap<L.Map, MapRotation>();
 /** Classe du rotor (`rotation.css`). */
 const ROTOR_CLASS = 'map-rotor';
 
-/** Durée de la transition entre deux angles, en millisecondes (dite aussi dans `rotation.css`). */
-export const ROTATION_TRANSITION_MS = 250;
-
 /** Marge d'origine des moteurs de dessin de Leaflet, quand le moteur n'en dit pas. */
 const LEAFLET_PADDING = 0.1;
 

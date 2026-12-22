@@ -18,9 +18,9 @@ import {
   type SyncReport, type SyncReportRow, type SyncWait,
 } from '../library/syncReport';
 import { AUTHORIZATION_NOTICE } from '../library/wirelessPhone';
-import { phoneCableAvailable, safetyCopyFolderChoosable, safetyCopyOpenable } from '../platform/phoneCable';
+import { phoneCableAvailable } from '../platform/phoneCable';
 import {
-  onWirelessArrival, onWirelessDeparture, wirelessAuthorizable, wirelessAvailable, wirelessDeparturesNotified, wirelessPhones,
+  onWirelessArrival, onWirelessDeparture, wirelessAvailable, wirelessPhones,
 } from '../platform/wirelessPhone';
 import { watchRereadAvailable } from '../platform/watchCable';
 import { IconChevronDown, IconChevronRight, IconRefresh } from './icons';
@@ -44,14 +44,11 @@ import './PhoneSyncButton.css';
  * un écran de départ, avec « Commencer » (le fermer arrête tout) et « Choisir un autre dossier » pour la copie de
  * sécurité (lot 242-3) ; le compte rendu dit où est la copie, avec « Ouvrir le dossier », et une copie ratée propose
  * aussi « Choisir un autre dossier ». À côté du bouton, « Redmi relié » tant que le sans-fil tient un téléphone ; rien
- * ne se lance à son arrivée. Absent ailleurs (navigateur, téléphone, coquille plus ancienne).
+ * ne se lance à son arrivée. Absent ailleurs (navigateur, téléphone).
  * Depuis le lot 257, « Synchroniser » ouvre aussi la fenêtre depuis la barre du haut (`PhoneSyncTopButton`), sur
  * n'importe quelle page : la fenêtre (`PhoneSyncWindow`) est posée une fois par le cadre, ouverte par l'un ou l'autre.
  * Depuis le lot 297, elle s'ouvre aussi seule après l'import d'une montre branchée, téléphone relié (`startWatchAutoSync`).
  */
-
-/** Relecture des téléphones reliés, pour une coquille qui n'annonce pas les départs. */
-const LINKED_REFRESH_MS = 5000;
 
 const run = () => void synchronizeWithPhone({ recording: isRecordingActive });
 
@@ -72,11 +69,9 @@ const useLinkedPhone = (): { id: string; name: string } | null => {
       onWirelessArrival((arrival) => setLinked({ id: arrival.id, name: arrival.name })),
       onWirelessDeparture((departure) => setLinked((now) => (now?.id === departure.id ? null : now))),
     ];
-    const timer = wirelessDeparturesNotified() ? null : setInterval(read, LINKED_REFRESH_MS);
     return () => {
       alive = false;
       stops.forEach((stop) => stop());
-      if (timer !== null) clearInterval(timer);
     };
   }, []);
   return linked;
@@ -159,8 +154,8 @@ const WATCH_READING_TITLE = 'Lecture de la montre…';
  *
  * Bouton à flèche quand la coquille sait relire la montre branchée (lot 304, `hooks/sessionLibrary/syncConnected.ts`) :
  * le bouton traite tout ce qui est relié (la montre branchée d'abord, puis le téléphone), la petite flèche à droite ouvre
- * un menu dessiné par l'application, « Téléphone seulement » et « Montre seulement ». Sans montre possible (coquille
- * plus ancienne), le bouton reste tel qu'avant. La flèche tourne aussi pendant la lecture de la montre.
+ * un menu dessiné par l'application, « Téléphone seulement » et « Montre seulement ». Hors du programme Windows,
+ * le bouton n'existe pas. La flèche tourne aussi pendant la lecture de la montre.
  */
 export function PhoneSyncTopButton({ className }: { className: string }) {
   const step = usePhoneSync();
@@ -285,7 +280,7 @@ function ProgressView({ step }: { step: PhoneSyncStep }) {
 /** L'attente : quoi faire sur le téléphone, le pare-feu qui bloque, et « Annuler ». Elle repart seule. */
 function WaitView({ wait, atMs, firewallMessage, onCancel }: { wait: SyncWait; atMs: number; firewallMessage: string | null; onCancel: () => void }) {
   const text = describeWait(wait, atMs);
-  const authorize = wait.firewall?.canAuthorize === true && wirelessAuthorizable();
+  const authorize = wait.firewall?.canAuthorize === true && wirelessAvailable();
   return (
     <>
       <div className="phone-sync__body" aria-live="polite">
@@ -381,7 +376,7 @@ function FirstStartView({ step }: { step: Extract<PhoneSyncStep, { step: 'firstS
         {step.problem !== null && <p className="ui-danger-text" role="status">{step.problem}</p>}
       </div>
       <div className="phone-sync__actions">
-        {safetyCopyFolderChoosable() && (
+        {phoneCableAvailable() && (
           <Button variant="secondary" disabled={step.choosing} onClick={() => void chooseFirstSyncFolder()}>Choisir un autre dossier</Button>
         )}
         <Button variant="primary" disabled={step.choosing} onClick={startFirstSync}>Commencer</Button>
@@ -414,7 +409,7 @@ function ReportView({ said, onClose }: { said: SyncReport; onClose: () => void }
         {said.alert !== null && <Alert text={said.alert} />}
         {said.paragraphs.map((text, i) => <p key={i}>{text}</p>)}
         {said.folder && <code className="phone-sync__folder">{said.folder}</code>}
-        {said.folder && safetyCopyOpenable() && (
+        {said.folder && phoneCableAvailable() && (
           <div className="ui-row-s2 ui-wrap">
             <Button size="s" onClick={() => openFolder(said.folder ?? '')}>Ouvrir le dossier</Button>
           </div>
@@ -433,7 +428,7 @@ function ReportView({ said, onClose }: { said: SyncReport; onClose: () => void }
         ))}
       </div>
       <div className="phone-sync__actions">
-        {said.chooseFolder && safetyCopyFolderChoosable() && (
+        {said.chooseFolder && phoneCableAvailable() && (
           <Button variant="secondary" disabled={picking} onClick={() => void choose()}>Choisir un autre dossier</Button>
         )}
         {extra && <Button variant="primary" onClick={extra.onClick}>{extra.label}</Button>}

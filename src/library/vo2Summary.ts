@@ -1,5 +1,5 @@
 import { roundTo } from '../core/basics';
-import { MINETTI_MAX_GRADE, danielsCostMlKgMin, flatEquivalentCum } from '../core/aerobicCost';
+import { MET_ML_KG_MIN, MINETTI_MAX_GRADE, danielsCostMlKgMin, flatEquivalentCum } from '../core/aerobicCost';
 import { validBpm } from '../core/heartRate';
 import { firstIndexAtOrAfter, firstIndexAfter } from '../core/search';
 import type { IntervalSeries } from '../core/domainTypes';
@@ -99,7 +99,7 @@ export const VO2_RULES: Vo2Rules = Object.freeze({
   bestSessions: 3,
   minReserveShare: 0.6,
   minSessionS: 300,
-  restVo2MlKgMin: 3.5,
+  restVo2MlKgMin: MET_ML_KG_MIN,
 });
 
 /**

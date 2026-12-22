@@ -25,6 +25,9 @@ export const kmhToMs = (kmh: number): number => kmh / MS_TO_KMH;
  */
 export const MISSING = '—';
 
+/** Une valeur mise en forme par `format`, ou `MISSING` quand elle manque (`null`). */
+export const orDash = (value: number | null, format: (v: number) => string): string => (value === null ? MISSING : format(value));
+
 /**
  * Nombre décimal à l'affichage : virgule française, `decimals` chiffres fixes
  * (« 12,40 »). Le seul formateur des décimales d'écran : les valeurs passées aux

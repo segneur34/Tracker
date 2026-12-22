@@ -55,7 +55,7 @@ export const NORTH_ARROW_ROOM_PX = 2 * NORTH_RADIUS_PX + 30;
 export const SURFACE_BAND_ROOM_PX = BAND_HEIGHT_PX + BAND_GAP_PX;
 
 /** Rectangle aux coins arrondis, ajouté au chemin courant ; coins droits sur un canevas trop ancien. */
-const roundedRect = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
+export const roundedRect = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
   if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, w, h, r);
   else ctx.rect(x, y, w, h);
 };

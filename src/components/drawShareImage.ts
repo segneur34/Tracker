@@ -5,7 +5,7 @@ import { tileKey, type TileCoord } from '../core/tiles';
 import { lightToken } from '../theme/lightToken';
 import { loadMapTile, tileImage } from '../platform/mapTiles';
 import type { RouteShareContent, SurfaceBandPart } from '../planning/routeShareImage';
-import { drawNorthArrow, drawSurfaceBand, NORTH_ARROW_ROOM_PX, routeOverlay, SURFACE_BAND_ROOM_PX } from './drawRouteOverlay';
+import { drawNorthArrow, drawSurfaceBand, NORTH_ARROW_ROOM_PX, roundedRect, routeOverlay, SURFACE_BAND_ROOM_PX } from './drawRouteOverlay';
 import { strokeColoredTrack } from './drawTrackPreview';
 import type { TrackSegment } from './TrackSegmentsLayer';
 
@@ -138,12 +138,6 @@ const drawTrack = (ctx: CanvasRenderingContext2D, content: ShareImageContent, co
     const last = content.segments[content.segments.length - 1].positions;
     dot(at(last[last.length - 1]), ink, '#ffffff');
   } };
-};
-
-/** Rectangle aux coins arrondis, ajouté au chemin courant ; coins droits sur un canevas trop ancien. */
-const roundedRect = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
-  if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, w, h, r);
-  else ctx.rect(x, y, w, h);
 };
 
 /**

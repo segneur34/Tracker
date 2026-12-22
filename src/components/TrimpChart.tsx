@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { Activity } from '../core/activities';
+import { timeOfDayShort, weekdayDay } from '../core/calendar';
 import type { TrimpBasis } from '../core/heartRate';
 import { sportFamily } from '../core/sportProfiles';
 import CardioLoadHelp from './CardioLoadHelp';
@@ -20,9 +21,6 @@ const GRID_MIN_GAP_PX = 9;
 const STACK_MIN_H = 1;
 
 const BAR_UNIT_TEXT = { jour: 'jour', semaine: 'semaine', mois: 'mois' } as const;
-
-const formatTime = (ms: number): string =>
-  new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
 interface Props {
   sessions: readonly StatSession[];
@@ -129,8 +127,8 @@ function TrimpChart({ sessions, trimpOf, basis, period, nowMs, activityById, act
                       <span className="ui-swatch" style={{ background: shown(activity.color) }} />
                       <span className="actchart__name">{activity.name}</span>
                       <span className="actchart__meta num">
-                        {!daily && `${new Date(s.startMs).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' })} · `}
-                        {formatTime(s.startMs)} · charge {Math.round(s.trimp)}
+                        {!daily && `${weekdayDay(s.startMs)} · `}
+                        {timeOfDayShort(s.startMs)} · charge {Math.round(s.trimp)}
                       </span>
                     </button>
                   </li>

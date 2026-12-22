@@ -17,11 +17,10 @@
  * comparée à celle-ci par un test.
  */
 
-/** Suffixe du fichier écrit par le téléphone à côté de celui qu'il remplace. */
-export const REPLACE_SUFFIX = '.tracker-tmp';
+import { NEW_SUFFIX, REPLACE_SUFFIX } from '../core/folderNames';
 
-/** Suffixe d'un fichier neuf du téléphone, et de toute écriture du câble, le temps de l'écrire. */
-export const NEW_SUFFIX = '.tracker-new';
+// Les suffixes se lisent dans `core/folderNames.ts` (que `platform/` et les deux lecteurs de `library/` lisent aussi).
+export { NEW_SUFFIX, REPLACE_SUFFIX };
 
 /** Un nom tel que le téléphone le montre, et le nom que le fichier porte vraiment. */
 export interface VisibleName {

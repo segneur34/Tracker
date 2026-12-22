@@ -19,6 +19,13 @@ const INVALID_XML_CHARS_ALL = new RegExp(INVALID_XML_CHARS.source, 'gu');
 export const escapeXmlText = (text: string): string =>
   text.replace(INVALID_XML_CHARS_ALL, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+/**
+ * L'inverse d'`escapeXmlText`, pour relire un bloc que l'application a écrit dans un GPX (fiche d'une session ou d'un
+ * itinéraire) : `&amp;` en dernier, pour que `&amp;lt;` redonne `&lt;` et non `<`. Les caractères interdits que
+ * l'échappement a retirés ne reviennent pas.
+ */
+export const unescapeXml = (text: string): string => text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+
 /** Texte sûr dans un contenu ou un attribut XML : comme `escapeXmlText`, guillemets compris. */
 export const escapeXmlAttr = (text: string): string => escapeXmlText(text).replace(/"/g, '&quot;');
 

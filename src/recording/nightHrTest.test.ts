@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { EXAMPLE_NIGHT, NIGHT_HR_TEST, exampleNightHr, nightHrPlace } from './nightHrTest';
+import { nightPlace } from '../core/nightHeartRate';
+import { EXAMPLE_NIGHT, NIGHT_HR_TEST, exampleNightHr } from './nightHrTest';
+
+/** La place du creux, par la fonction de la nuit (`nightPlace`) et la règle du protocole. */
+const nightHrPlace = (fraction: number) => nightPlace(fraction, NIGHT_HR_TEST.place);
 
 /** Moyenne de la FC d'exemple sur `[fromS, toS[`, à 1 Hz. */
 const meanBpm = (fromS: number, toS: number): number => {

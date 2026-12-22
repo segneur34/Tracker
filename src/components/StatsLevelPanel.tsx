@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { HelpText } from './Help';
 import { PanelHeading } from './PanelTitle';
 import { IconChevronRight } from './icons';
+import { dayMonthNumeric } from '../core/calendar';
 import { formatDecimal, formatShortDuration } from '../core/units';
 import { THRESHOLD_FROM_20MIN } from '../cycling/powerLevels';
 import { AGE_GRADE_BELOW_LABEL, AGE_GRADE_CLASSES } from '../running/ageGradeTables';
@@ -19,7 +20,7 @@ import { cyclingLevel, levelProfileOf, runningLevel, vo2TestsOf, vo2maxEstimate,
  */
 
 /** Jour et mois d'une session, « 12/10 ». */
-const dayMonth = (ms: number): string => new Date(ms).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
+const dayMonth = dayMonthNumeric;
 
 /** Place d'une VO2max en clair, la population étant celle de la table : « au-dessus de 62 % des Norvégiens de 40 à 49 ans ». */
 const standingText = (standing: Vo2maxStanding, sex: LevelProfile['sex']): string => {

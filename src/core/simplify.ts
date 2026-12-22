@@ -43,23 +43,14 @@ export const simplifyPlane = <P extends PlanePoint>(points: P[], toleranceM: num
 
 /**
  * Positions gardées par Douglas-Peucker, bouts compris, dans un plan local
- * équirectangulaire autour de la latitude moyenne : exact à mieux que le pour
- * cent sur quelques dizaines de kilomètres.
- */
-export const simplifyLatLon = <P extends LatLon>(points: P[], toleranceM: number): P[] => {
-  if (points.length < 3) return points;
-  const refLat = points.reduce((s, p) => s + p.lat, 0) / points.length;
-  const plane = points.map(planeProjection(refLat).to);
-  return keptIndices(plane, toleranceM).map((i) => points[i]);
-};
-
-/**
- * Comme `simplifyLatLon`, en gardant aussi le relief : amincir en plan perd les
- * sommets d'une route droite qui monte puis descend. Aux points gardés en plan
- * s'ajoutent ceux qu'un second Douglas-Peucker garde sur (distance le long du
- * tracé, altitude), à `elevationToleranceM` près. Une série d'altitudes se
- * traite par morceaux continus, dont les bouts restent : le profil ne s'invente
- * pas d'altitude au bord d'un trou. Sans altitude, le résultat de `simplifyLatLon`.
+ * équirectangulaire autour de la latitude moyenne (exact à mieux que le pour
+ * cent sur quelques dizaines de kilomètres), en gardant aussi le relief :
+ * amincir en plan perd les sommets d'une route droite qui monte puis descend.
+ * Aux points gardés en plan s'ajoutent ceux qu'un second Douglas-Peucker garde
+ * sur (distance le long du tracé, altitude), à `elevationToleranceM` près. Une
+ * série d'altitudes se traite par morceaux continus, dont les bouts restent :
+ * le profil ne s'invente pas d'altitude au bord d'un trou. Sans altitude, le
+ * seul plan.
  */
 export const simplifyAlongElevation = <P extends LatLon & { eleM?: number }>(
   points: P[],

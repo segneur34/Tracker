@@ -37,6 +37,17 @@ export interface ClampOptions {
 }
 
 /**
+ * Reprise de l'écrêtage : à `from`, la valeur retenue au point d'avant, et
+ * les valeurs déjà retenues (au moins jusqu'à `from`), tableau tronqué puis
+ * prolongé sur place pour devenir la sortie.
+ */
+export interface ClampResume {
+  from: number;
+  previous: number;
+  prefix: number[];
+}
+
+/**
  * Écarte les variations de vitesse physiquement impossibles.
  *
  * Un point dont l'accélération depuis la dernière valeur retenue dépasse le
@@ -57,34 +68,9 @@ export interface ClampOptions {
  * première valeur : au démarrage, avant que la montre n'ait un bon fix, les
  * premiers points sont justement les plus suspects. Amorcer sur l'un d'eux
  * ferait passer l'aberration comme référence.
- */
-export const clampByAcceleration = (
-  speedsMs: number[],
-  timesMs: number[],
-  maxAccelOrOptions: number | ClampOptions = DEFAULT_MAX_ACCELERATION,
-  maxOutlierSecondsArg = DEFAULT_MAX_OUTLIER_S
-): number[] => {
-  const options: ClampOptions =
-    typeof maxAccelOrOptions === 'number'
-      ? { maxAccel: maxAccelOrOptions, maxOutlierSeconds: maxOutlierSecondsArg }
-      : maxAccelOrOptions;
-  return clampByAccelerationFrom(speedsMs, timesMs, options, null, -1).out;
-};
-
-/**
- * Reprise de l'écrêtage : à `from`, la valeur retenue au point d'avant, et
- * les valeurs déjà retenues (au moins jusqu'à `from`), tableau tronqué puis
- * prolongé sur place pour devenir la sortie.
- */
-export interface ClampResume {
-  from: number;
-  previous: number;
-  prefix: number[];
-}
-
-/**
- * `clampByAcceleration`, repris à `resume.from` quand le calcul précédent
- * vaut encore jusque-là, et qui dit d'où le prochain pourra reprendre
+ *
+ * Sans `resume` (`null`, avec `settledBefore` à -1), le calcul entier : `out` seul compte. Repris à `resume.from`
+ * quand le calcul précédent vaut encore jusque-là, et dit d'où le prochain pourra reprendre
  * (`restart`) : le dernier passage de la boucle, au plus à `settledBefore`,
  * dont la fenêtre de retour (`maxOutlierSeconds`) finit avant
  * `settledBefore`, l'amorce étant figée (un point au-delà de ses
@@ -184,15 +170,8 @@ export const clampByAccelerationFrom = (
  *
  * La fenêtre étant bornée par le temps et non par un nombre de points, le
  * résultat ne dépend pas de la fréquence d'échantillonnage de l'appareil.
- */
-export const medianFilterByTime = (
-  values: number[],
-  timesMs: number[],
-  windowSeconds = DEFAULT_MEDIAN_WINDOW_S
-): number[] => medianFilterByTimeFrom(values, timesMs, windowSeconds, 0, null);
-
-/**
- * `medianFilterByTime` à partir de `from`, les valeurs d'avant reprises de
+ *
+ * Calculé à partir de `from` (0 et `prefix` nul : toute la série), les valeurs d'avant reprises de
  * `prefix` (calcul précédent, `resumeKinematics`) : la fenêtre étant
  * centrée, les médianes d'avant `from` ne lisent que des valeurs figées
  * quand `from` est pris une demi-fenêtre avant la première valeur changée.

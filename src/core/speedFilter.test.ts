@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
-  clampByAcceleration, linearSmoothByTime, meanFilterByTime, meanFilterByTimeFrom, meanFilterStart, medianFilterByTime, medianFilterByTimeFrom,
-  type MeanFilterState,
+  DEFAULT_MAX_ACCELERATION, DEFAULT_MEDIAN_WINDOW_S, clampByAccelerationFrom, linearSmoothByTime, meanFilterByTime, meanFilterByTimeFrom, meanFilterStart,
+  medianFilterByTimeFrom, type ClampOptions, type MeanFilterState,
 } from './speedFilter';
 import { sameData } from '../test/sameData';
 import { median } from './basics';
+
+/** Le calcul entier, par la fonction que l'application appelle (`clampByAccelerationFrom`, sans reprise). */
+const clampByAcceleration = (speeds: number[], times: number[], accelOrOptions: number | ClampOptions = DEFAULT_MAX_ACCELERATION): number[] =>
+  clampByAccelerationFrom(speeds, times, typeof accelOrOptions === 'number' ? { maxAccel: accelOrOptions } : accelOrOptions, null, -1).out;
+
+/** Idem pour le filtre médian (`medianFilterByTimeFrom`, de 0, sans préfixe). */
+const medianFilterByTime = (values: number[], times: number[], windowS = DEFAULT_MEDIAN_WINDOW_S): number[] =>
+  medianFilterByTimeFrom(values, times, windowS, 0, null);
 
 const secondsToMs = (count: number, step = 1): number[] =>
   Array.from({ length: count }, (_, i) => i * step * 1000);

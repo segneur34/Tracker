@@ -18,7 +18,7 @@
  * sous 2 bpm d'écart-type.
  */
 
-import { nightPlace, type NightHrParams, type NightHrPlace } from '../core/nightHeartRate';
+import type { NightHrParams } from '../core/nightHeartRate';
 
 export type {
   NightHrCalmProtocol, NightHrPlace, NightHrPlaceProtocol, NightHrStableProtocol, NightHrSurgeProtocol, NightHrWakeProtocol,
@@ -58,10 +58,6 @@ export const NIGHT_HR_TEST: NightHrProtocol = {
   place: { earlyBefore: 1 / 3, lateAfter: 2 / 3 },
   curveStepS: 30,
 };
-
-/** Place du creux d'après sa fraction de la nuit (0 à 1). */
-export const nightHrPlace = (fraction: number, protocol: NightHrProtocol = NIGHT_HR_TEST): NightHrPlace =>
-  nightPlace(fraction, protocol.place);
 
 // --- Exemple, pour les tests et le banc (ceinture d'exemple du navigateur) ---
 

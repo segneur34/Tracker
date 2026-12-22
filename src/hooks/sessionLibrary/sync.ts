@@ -10,9 +10,9 @@ import {
 } from '../../library/syncBase';
 import { emptySyncOutcome, type SyncOutcome, type SyncUnknownActivity } from '../../library/syncOutcome';
 import {
-  planSync, restrictSyncPlan, syncDeletionSide, syncListing, syncPair, syncRecordsToRead, syncSide,
+  planSync, restrictSyncPlan, syncDeletionSide, syncListing, syncPair, syncRecordsToRead, syncSide, syncTrashedFrom,
   type SyncAncestors, type SyncFirstReason, type SyncHeldChoice, type SyncItem, type SyncListing, type SyncOp, type SyncPlan,
-  type SyncTargetNames, type SyncTrashed,
+  type SyncTargetNames,
 } from '../../library/syncPlan';
 import { planSyncExtras, unknownSyncActivity, type SyncExtrasPlan, type SyncNamedText } from '../../library/syncExtras';
 import { inspectSyncRecord, mergeSyncRecords } from '../../library/syncRecordMerge';
@@ -531,8 +531,7 @@ export const executeSync = async (computer: MemoryFolder, remote: SyncRemote, op
       return state;
     };
     const trashNow = async (): Promise<TrashEntry[]> => (await readTrashIndex(computer)).entries;
-    const trashedOf = (entries: readonly TrashEntry[]): SyncTrashed[] =>
-      entries.flatMap((e) => (e.kind !== 'itineraire' && e.startMs !== null ? [{ startMs: e.startMs, files: e.files }] : []));
+    const trashedOf = syncTrashedFrom;
     /**
      * Lit ce que le plan demande : les deux listages, les fiches gardées des lignes de la base, les fiches à relire et
      * la corbeille. Refait quand une réponse de l'utilisateur a changé l'ordinateur ou la base avant le plan.

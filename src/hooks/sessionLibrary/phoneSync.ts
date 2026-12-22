@@ -42,7 +42,7 @@ import { withdrawWatchDuplicates } from './watchDuplicates';
  *   que refaire des résumés cède à la synchronisation (`holdSummaryPasses`, dans l'exécutant).
  * - Gardé de Tracker : rien ne se fait si le téléphone enregistre (refus de l'exécutant, avant toute écriture), une
  *   session à brouillon n'est jamais mise à la corbeille, chaque retrait est relu octet pour octet, et la copie de
- *   sécurité est entière. Une coquille trop ancienne pour écrire ne synchronise pas (`cannotWrite`).
+ *   sécurité est entière. Un téléphone que le PC ne sait pas écrire (`ecriture` faux) ne synchronise pas (`cannotWrite`).
  * - À la première synchronisation d'un téléphone, un écran de départ (`firstStart`) dit ce qui va se passer ;
  *   « Commencer » (`startFirstSync`) lance la copie des deux dossiers par la coquille (`phoneSafetyCopy`) ; fermer
  *   l'écran (`declineFirstSync`) arrête tout, rien n'étant fait. Si la copie échoue, rien n'est fait. L'écran montre le
@@ -271,7 +271,7 @@ const synchronize = async (options: RunOptions, resume: boolean, phoneChangedBef
     const state = await phoneState();
     if (state.etat !== 'pret') return notReady(state);
     // Par le Wi-Fi, un téléphone qui enregistre se dit `ecriture: false, enregistrement: true` : ce n'est pas un
-    // programme trop ancien, la synchronisation le refuse elle-même, avec sa phrase et « Réessayer » (`phoneRecording`).
+    // téléphone sans écriture, la synchronisation le refuse elle-même, avec sa phrase et « Réessayer » (`phoneRecording`).
     if (!phoneCanWrite(state) && state.enregistrement !== true) return { kind: 'cannotWrite' };
     const phone = state.nom;
     const link = phoneChannel(state);

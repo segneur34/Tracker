@@ -242,6 +242,12 @@ export const activityBases = (family: SportFamily): SportType[] =>
 
 export const activityFamily = (activity: Activity): SportFamily => sportFamily(activity.base);
 
+/** Famille de l'activité d'identifiant `id` parmi `activities` ; `null` si elle n'y est plus (supprimée). */
+export const familyOfActivityId = (activities: readonly Activity[], id: string): SportFamily | null => {
+  const activity = activities.find((a) => a.id === id);
+  return activity ? activityFamily(activity) : null;
+};
+
 export const activityTreatment = (activity: Activity): Treatment => sportTreatment(activity.base);
 
 export const activitiesOfFamily = (activities: Activity[], family: SportFamily): Activity[] =>

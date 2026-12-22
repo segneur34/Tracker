@@ -1,3 +1,4 @@
+import { PRIVATE_TEMP_SUFFIX } from '../core/folderNames';
 import { imuFileName, isGpxFileName, recordFileName } from './record';
 
 /**
@@ -13,7 +14,7 @@ import { imuFileName, isGpxFileName, recordFileName } from './record';
  */
 
 /** Suffixe des temporaires, celui de `writeAtomically`. */
-export const PENDING_TEMP_SUFFIX = '.tmp';
+export const PENDING_TEMP_SUFFIX = PRIVATE_TEMP_SUFFIX;
 
 const isImuFileName = (name: string): boolean => /\.imu$/i.test(name);
 const isRecordName = (name: string): boolean => /\.json$/i.test(name);

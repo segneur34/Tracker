@@ -8,7 +8,7 @@ import MapToggle from './ui/MapToggle';
 import StatTile from './ui/StatTile';
 import Swatch from './ui/Swatch';
 import type { FlightPumping, FlightSpan, PumpingSeries, PumpingSummary } from '../core/pumping';
-import { formatShortDuration, formatTimeOfDay, formatDecimal } from '../core/units';
+import { formatShortDuration, formatTimeOfDay, formatDecimal, orDash } from '../core/units';
 import type { PumpingStatus } from '../hooks/useSessionPumping';
 import './FlightPumpingPanel.css';
 
@@ -74,7 +74,6 @@ const noteStyle = { color: 'var(--muted)', fontSize: 'var(--text-xs)', marginTop
 const headRowStyle = { backgroundColor: 'var(--surface-sunken)' } as const;
 const headStyle = { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '10px' } as const;
 
-const orDash = (value: number | null, format: (v: number) => string): string => (value === null ? '—' : format(value));
 const perMin = (v: number) => `${Math.round(v)} /min`;
 const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
 

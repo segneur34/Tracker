@@ -1,4 +1,4 @@
-import { dayMonthYear } from '../core/calendar';
+import { dayMonthNumeric, dayMonthYear } from '../core/calendar';
 import { STORAGE_KEYS } from '../core/storageKeys';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -681,7 +681,7 @@ function StatisticsPage() {
                               const row = active ? (payload?.[0]?.payload as ChartRow | WeekRow | undefined) : undefined;
                               if (!row || row.y === undefined) return null;
                               if (isWeekRow(row)) {
-                                const monday = new Date(row.weekStartMs).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
+                                const monday = dayMonthNumeric(row.weekStartMs);
                                 return (
                                   <div className="stats-tooltip">
                                     <strong>Semaine du {monday}</strong>

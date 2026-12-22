@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Activity } from '../core/activities';
+import { timeOfDayShort, weekdayDay } from '../core/calendar';
 import { sportFamily } from '../core/sportProfiles';
 import { formatDistance, formatDuration } from '../core/units';
 import { HelpText, HelpToggle } from './Help';
@@ -38,9 +39,6 @@ const TOTALS_DEFAULT = { totaux: false };
 
 /** Distance dans l'unité choisie pour l'activité dans Réglages. */
 const distanceText = (m: number, activity: Activity): string => formatDistance(m, effectiveDistanceUnit(activity), 1);
-
-const formatTime = (ms: number): string =>
-  new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
 
 function ActivityChart({ period, nowMs }: { period: ChartRange; nowMs: number }) {
@@ -120,8 +118,8 @@ function ActivityChart({ period, nowMs }: { period: ChartRange; nowMs: number })
                       <span className="ui-swatch" style={{ background: shown(activity.color) }} />
                       <span className="actchart__name">{activity.name}</span>
                       <span className="actchart__meta num">
-                        {weekly && `${new Date(s.startMs).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' })} · `}
-                        {formatTime(s.startMs)} · {formatDuration(s.durationS * 1000)} · {distanceText(s.distanceM, activity)}
+                        {weekly && `${weekdayDay(s.startMs)} · `}
+                        {timeOfDayShort(s.startMs)} · {formatDuration(s.durationS * 1000)} · {distanceText(s.distanceM, activity)}
                       </span>
                     </button>
                   </li>

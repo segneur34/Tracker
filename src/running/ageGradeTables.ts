@@ -7,12 +7,15 @@
  * Pourcentage de la référence de l'âge : temps standard ÷ temps réalisé × 100 (`running/ageGrade.ts`).
  */
 
+import type { NormSex } from '../core/normTables';
+
 /** Distances des tables, par la clé de leur cible de tops (`RUNNING_TOP_TARGETS`), en mètres. */
 export const AGE_GRADE_DISTANCES_M = { d5km: 5000, d10km: 10000, dsemi: 21097.5, dmarathon: 42195 } as const;
 
 export type AgeGradeDistance = keyof typeof AGE_GRADE_DISTANCES_M;
 
-export type AgeGradeSex = 'h' | 'f';
+/** Le même type que celui des normes de population (`core/normTables.ts`) : `h` hommes, `f` femmes. */
+export type AgeGradeSex = NormSex;
 
 /** Âges des tables : le premier et le dernier ; un âge hors de ces bornes prend la plus proche. */
 export const AGE_GRADE_AGES = { min: 5, max: 100 } as const;

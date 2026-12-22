@@ -1,25 +1,22 @@
-import {
-  desktopBridge,
-  type DesktopAuthorizationOutcome,
-  type DesktopDepartureReason,
-  type DesktopWirelessAuthorization,
-  type DesktopWirelessBridge,
-  type DesktopWirelessPairing,
-  type DesktopWirelessPhone,
-  type DesktopWirelessState,
+import { bridgePart } from './bridgePart';
+import type {
+  DesktopAuthorizationOutcome,
+  DesktopDepartureReason,
+  DesktopWirelessAuthorization,
+  DesktopWirelessPairing,
+  DesktopWirelessPhone,
+  DesktopWirelessState,
 } from './desktopBridge';
 import { bridgeValue } from './diskMemory';
-import { isDesktopApp } from './runtime';
 
 /**
  * Le sans-fil du programme Windows (lot 250-6, porté de Gtracker f72f238) : le PC attend le téléphone sur le Wi-Fi de
  * la maison, relié une fois par un code, et range ensuite les sessions qu'il n'a pas (`phoneCable.ts` lit le téléphone
  * par l'un ou l'autre canal). Ici : allumer ou éteindre, ouvrir la fenêtre de liaison, lister et retirer les
  * téléphones reliés, savoir quand l'un d'eux se présente ou s'en va (et depuis quand, pourquoi), et demander à Windows
- * d'autoriser Tracker sur le réseau. Rien n'existe ailleurs (navigateur, téléphone, coquille plus ancienne) :
- * `wirelessAvailable()` est faux et aucune des autres fonctions ne s'exécute ; une coquille qui ne sait pas demander
- * l'autorisation a `wirelessAuthorizable()` faux, une coquille qui n'annonce pas les départs
- * `wirelessDeparturesNotified()` faux. Les phrases de la coquille (`erreur`, `detail`) sont déjà en français.
+ * d'autoriser Tracker sur le réseau. Rien n'existe ailleurs (navigateur, téléphone) :
+ * `wirelessAvailable()` est faux et aucune des autres fonctions ne s'exécute. Les phrases de la coquille (`erreur`,
+ * `detail`) sont déjà en français.
  */
 
 export type WirelessState = DesktopWirelessState;
@@ -62,25 +59,12 @@ const DEPARTURE_REASONS: Record<DesktopDepartureReason, WirelessDepartureReason>
 const departureReasonOf = (raison: unknown): WirelessDepartureReason =>
   typeof raison === 'string' && Object.hasOwn(DEPARTURE_REASONS, raison) ? DEPARTURE_REASONS[raison as DesktopDepartureReason] : 'broken';
 
-/** Le pont du sans-fil, `null` hors du programme Windows ou dans une coquille qui ne l'a pas. */
-const wirelessBridge = (): DesktopWirelessBridge | null => {
-  if (!isDesktopApp()) return null;
-  const bridge = desktopBridge()?.sansFil;
-  return bridge
-    && typeof bridge.etat === 'function' && typeof bridge.activer === 'function' && typeof bridge.ouvrirAppairage === 'function'
-    && typeof bridge.telephones === 'function' && typeof bridge.retirer === 'function' && typeof bridge.surArrivee === 'function'
-    ? bridge
-    : null;
-};
+const wireless = bridgePart('sansFil', 'Ce programme ne sait pas recevoir un téléphone par le Wi-Fi.');
+const wirelessBridge = wireless.part;
+const requireWireless = wireless.require;
 
-/** Vrai dans le programme Windows dont la coquille sait recevoir un téléphone par le Wi-Fi. */
-export const wirelessAvailable = (): boolean => wirelessBridge() !== null;
-
-const requireWireless = (): DesktopWirelessBridge => {
-  const bridge = wirelessBridge();
-  if (!bridge) throw Object.assign(new Error('Ce programme ne sait pas recevoir un téléphone par le Wi-Fi.'), { code: 'UNKNOWN' });
-  return bridge;
-};
+/** Vrai dans le programme Windows, qui sait recevoir un téléphone par le Wi-Fi. */
+export const wirelessAvailable = wireless.available;
 
 /** État du sans-fil ; lève sur une panne imprévue, avec la phrase à montrer. */
 export const wirelessState = (): Promise<WirelessState> => bridgeValue(requireWireless().etat());
@@ -96,7 +80,7 @@ export const wirelessPhones = (): Promise<WirelessPhone[]> => bridgeValue(requir
 
 /**
  * Dernier départ d'un téléphone de la liste, pendant ce lancement du programme : heure et raison ; `null` s'il est relié
- * en ce moment, s'il n'est pas parti depuis le lancement, ou si la coquille, plus ancienne, ne le dit pas.
+ * en ce moment, s'il n'est pas parti depuis le lancement, ou si le PC ne l'a pas noté.
  */
 export const phoneDeparture = (phone: WirelessPhone): { atMs: number; reason: WirelessDepartureReason } | null =>
   !phone.relie && typeof phone.partiLe === 'number' ? { atMs: phone.partiLe, reason: departureReasonOf(phone.raisonDepart) } : null;
@@ -104,20 +88,11 @@ export const phoneDeparture = (phone: WirelessPhone): { atMs: number; reason: Wi
 /** Retire un téléphone : il ne pourra plus se présenter sans être relié de nouveau par un code. Vrai s'il était relié. */
 export const removeWirelessPhone = (id: string): Promise<boolean> => bridgeValue(requireWireless().retirer({ id }));
 
-/** Vrai si la coquille sait demander à Windows d'autoriser Tracker sur le réseau. */
-export const wirelessAuthorizable = (): boolean => typeof wirelessBridge()?.autoriser === 'function';
-
 /**
  * Demande à Windows d'autoriser Tracker sur le réseau (Windows demande de confirmer) ; rend l'issue et l'état relu
- * aussitôt. Lève si le sans-fil est éteint ou si la coquille ne sait pas le demander.
+ * aussitôt. Lève si le sans-fil est éteint.
  */
-export const authorizeWireless = (): Promise<WirelessAuthorization> => {
-  const bridge = requireWireless();
-  if (typeof bridge.autoriser !== 'function') {
-    throw Object.assign(new Error('Ce programme ne sait pas demander cette autorisation à Windows.'), { code: 'UNKNOWN' });
-  }
-  return bridgeValue(bridge.autoriser());
-};
+export const authorizeWireless = (): Promise<WirelessAuthorization> => bridgeValue(requireWireless().autoriser());
 
 /** Avis lu avec méfiance : ce qui n'a pas la forme attendue est ignoré. */
 const arrivalOf = (notice: unknown): WirelessArrival | null => {
@@ -139,9 +114,6 @@ export const onWirelessArrival = (listener: (arrival: WirelessArrival) => void):
   });
 };
 
-/** Vrai si la coquille annonce les départs (`onWirelessDeparture`) ; faux hors du programme Windows ou dans une coquille plus ancienne. */
-export const wirelessDeparturesNotified = (): boolean => typeof wirelessBridge()?.surDepart === 'function';
-
 /** Avis de départ lu avec méfiance : ce qui n'a pas la forme attendue est ignoré ; une raison inconnue devient `broken`. */
 const departureOf = (notice: unknown): WirelessDeparture | null => {
   if (typeof notice !== 'object' || notice === null) return null;
@@ -153,12 +125,11 @@ const departureOf = (notice: unknown): WirelessDeparture | null => {
 
 /**
  * Appelle `listener` chaque fois qu'un téléphone relié s'en va (pas quand il revient aussitôt par une liaison plus
- * récente) ; rend la fonction qui se désabonne. Sans effet hors du programme Windows et dans une coquille qui n'annonce
- * pas les départs (`wirelessDeparturesNotified()` faux).
+ * récente) ; rend la fonction qui se désabonne. Sans effet hors du programme Windows.
  */
 export const onWirelessDeparture = (listener: (departure: WirelessDeparture) => void): (() => void) => {
   const bridge = wirelessBridge();
-  if (typeof bridge?.surDepart !== 'function') return () => undefined;
+  if (!bridge) return () => undefined;
   return bridge.surDepart((notice) => {
     const departure = departureOf(notice);
     if (departure) listener(departure);

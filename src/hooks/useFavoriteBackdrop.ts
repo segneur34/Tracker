@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { activityFamily } from '../core/activities';
+import { familyOfActivityId } from '../core/activities';
 import type { BackdropVariant } from '../core/backdropPattern';
 import { preferredFamily } from '../library/profile';
 import { useRunnerProfile } from './useRunnerProfile';
@@ -19,10 +19,7 @@ export function useFavoriteBackdrop(): BackdropVariant {
   const { activities } = useVisibility();
   const choice = useRunnerProfile().profile.favoriteActivityId;
   return useMemo(() => {
-    const familyOf = (id: string) => {
-      const a = activities.find((x) => x.id === id);
-      return a ? activityFamily(a) : null;
-    };
+    const familyOf = (id: string) => familyOfActivityId(activities, id);
     return preferredFamily(choice, all, activities.map((a) => a.id), familyOf) ?? 'contours';
   }, [all, activities, choice]);
 }

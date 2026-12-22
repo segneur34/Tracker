@@ -1,3 +1,4 @@
+import { normalizeDeg } from '../core/angles';
 import type { PumpingSummary } from '../core/pumping';
 import type { ShareStat } from '../core/shareImage';
 import { FOIL_RATIO_LABEL, type Treatment } from '../core/sportProfiles';
@@ -49,7 +50,7 @@ export const ratingLabel = (rating: Rating | null | undefined): string | null =>
 
 /** « 230° · moyen », « 230° », « Moyen » : le vent dit en clair, « — » sans rien. */
 export const windShareValue = (deg: number | null | undefined, level: WindLevel | null | undefined): string => {
-  const dir = deg === null || deg === undefined || !Number.isFinite(deg) ? null : `${Math.round(((deg % 360) + 360) % 360)}°`;
+  const dir = deg === null || deg === undefined || !Number.isFinite(deg) ? null : `${Math.round(normalizeDeg(deg))}°`;
   const force = WIND_LEVELS.find((w) => w.value === level)?.label ?? null;
   if (dir && force) return `${dir} · ${force.toLowerCase()}`;
   return dir ?? force ?? DASH;

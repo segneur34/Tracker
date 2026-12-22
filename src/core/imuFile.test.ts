@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   IMU_FORMAT, IMU_VERSION, PHONE_STREAMS, decodeImu, decodeImuHeader, encodeImu, imuCaptureStats, selectImuWindows, type ImuHeader, type ImuSeries, type ImuStreamInfo,
 } from './imuFile';
-import { captureBounds, measuredPieces } from './imuVertical';
+import { measuredPieces } from './imuVertical';
 import { sameData } from '../test/sameData';
 
 const HEADER: ImuHeader = {
@@ -230,8 +230,9 @@ describe('capture reprise dans le même fichier (lot 232)', () => {
     expect(pieces[0][0]).toBe(0);
     expect(pieces[0][1]).toBeLessThan(5e6);
     expect(pieces[1][0]).toBeGreaterThanOrEqual(5e6 + holeUs);
-    expect(pieces[1][1]).toBe(captureBounds(read)![1]);
+    expect(pieces[1][1]).toBe(measuredPieces(read, Infinity)[0][1]);
     const whole = (await decodeImu(await encodeImu(HEADER, [accel(), gyro(), pressure()])))!;
-    expect(measuredPieces(whole, 5)).toEqual([captureBounds(whole)]);
+    expect(measuredPieces(whole, 5)).toEqual(measuredPieces(whole, Infinity));
+    expect(measuredPieces(whole, 5)).toHaveLength(1);
   });
 });

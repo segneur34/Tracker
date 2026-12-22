@@ -1,3 +1,4 @@
+import { bandForAge, rankAmong, type Standing } from '../core/normTables';
 import type { AgeGradeSex } from './ageGradeTables';
 
 /**
@@ -303,36 +304,17 @@ export const VO2MAX_EUROPE: Vo2maxTable = Object.freeze({
 export const VO2MAX_DEFAULT_TABLE: Vo2maxTable = VO2MAX_EUROPE;
 
 /** Tranche d'un âge : avant la première, la première ; après la dernière, la dernière. */
-export const vo2maxBand = (sex: AgeGradeSex, age: number, table: Vo2maxTable = VO2MAX_DEFAULT_TABLE): Vo2maxBand => {
-  const bands = table.norms[sex];
-  return bands.find((b) => age >= b.fromAge && age <= b.toAge) ?? (age < bands[0].fromAge ? bands[0] : bands[bands.length - 1]);
-};
+export const vo2maxBand = (sex: AgeGradeSex, age: number, table: Vo2maxTable = VO2MAX_DEFAULT_TABLE): Vo2maxBand =>
+  bandForAge(table.norms[sex], age);
 
 /**
  * Situation d'une VO2max parmi la population de son âge et de son sexe : sous le premier percentile des tables,
  * « parmi les 5 % les plus bas » (`below`) ; au-dessus du dernier, « parmi les 5 % les plus hauts » (`above`) ;
  * entre deux, le percentile interpolé linéairement entre leurs colonnes.
  */
-export type Vo2maxStanding =
-  | { kind: 'below'; percentile: number; band: Vo2maxBand }
-  | { kind: 'above'; percentile: number; band: Vo2maxBand }
-  | { kind: 'within'; percentile: number; band: Vo2maxBand };
+export type Vo2maxStanding = Standing<Vo2maxBand>;
 
 export const vo2maxPercentile = (sex: AgeGradeSex, age: number, vo2: number, table: Vo2maxTable = VO2MAX_DEFAULT_TABLE): Vo2maxStanding => {
   const band = vo2maxBand(sex, age, table);
-  const v = band.values;
-  const columns = table.percentiles;
-  const first = columns[0];
-  const last = columns[columns.length - 1];
-  if (vo2 < v[0]) return { kind: 'below', percentile: first, band };
-  if (vo2 > v[v.length - 1]) return { kind: 'above', percentile: last, band };
-  for (let k = 1; k < v.length; k++) {
-    if (vo2 <= v[k]) {
-      const span = v[k] - v[k - 1];
-      const t = span > 0 ? (vo2 - v[k - 1]) / span : 1;
-      const percentile = columns[k - 1] + t * (columns[k] - columns[k - 1]);
-      return { kind: 'within', percentile, band };
-    }
-  }
-  return { kind: 'above', percentile: last, band };
+  return { ...rankAmong(table.percentiles, band.values, vo2), band };
 };

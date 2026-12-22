@@ -1,4 +1,5 @@
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import { createListeners } from '../core/listeners';
 import { onAppResume } from './permissions';
 import { isNativeApp } from './runtime';
 
@@ -124,7 +125,7 @@ export const resetOrientationLock = (): void => {
  * seulement : le navigateur ne fige l'orientation qu'en plein écran.
  */
 let orientationLocked = false;
-const orientationListeners = new Set<() => void>();
+const orientationListeners = createListeners({ safe: true });
 
 /** Vrai là où l'orientation peut se figer. */
 export const canLockOrientation = (): boolean => isNativeApp();
@@ -132,16 +133,13 @@ export const canLockOrientation = (): boolean => isNativeApp();
 export const isOrientationLocked = (): boolean => orientationLocked;
 
 /** Prévenu à chaque changement du cadenas ; rend la fonction qui désabonne. */
-export const subscribeOrientationLock = (listener: () => void): (() => void) => {
-  orientationListeners.add(listener);
-  return () => { orientationListeners.delete(listener); };
-};
+export const subscribeOrientationLock = (listener: () => void): (() => void) => orientationListeners.subscribe(listener);
 
 /** Fige l'écran dans son orientation du moment, ou le rend libre de tourner. */
 export const lockOrientation = (locked: boolean): void => {
   if (locked === orientationLocked || !canLockOrientation()) return;
   orientationLocked = locked;
-  orientationListeners.forEach((listener) => listener());
+  orientationListeners.notify();
   void nativePlugin.lockOrientation({ locked }).catch(() => undefined);
 };
 
@@ -154,7 +152,7 @@ export const lockOrientation = (locked: boolean): void => {
  */
 let nativeDark: boolean | null = null;
 let nativeDarkStarted = false;
-const darkListeners = new Set<(dark: boolean) => void>();
+const darkListeners = createListeners<[boolean]>({ safe: true });
 
 /** Requête du thème sombre du système, lue par « Auto » (`theme/theme.ts`). */
 const DARK_SCHEME_QUERY = '(prefers-color-scheme: dark)';
@@ -170,7 +168,7 @@ export const systemPrefersDark = (): boolean =>
 const setNativeDark = (dark: boolean): void => {
   if (nativeDark === dark) return;
   nativeDark = dark;
-  darkListeners.forEach((listener) => listener(dark));
+  darkListeners.notify(dark);
 };
 
 /** Sur le téléphone, une seule fois : l'écoute du greffon, puis sa première lecture. */
@@ -184,9 +182,9 @@ const startNativeDark = (): void => {
 /** Prévenu quand le système passe du clair au sombre ou l'inverse ; rend la fonction qui désabonne. */
 export const subscribeSystemDark = (listener: (dark: boolean) => void): (() => void) => {
   if (isNativeApp()) {
-    darkListeners.add(listener);
+    const unsubscribe = darkListeners.subscribe(listener);
     startNativeDark();
-    return () => { darkListeners.delete(listener); };
+    return unsubscribe;
   }
   const query = browserDarkQuery();
   if (!query) return () => undefined;

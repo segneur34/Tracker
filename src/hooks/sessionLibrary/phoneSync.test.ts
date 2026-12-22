@@ -104,7 +104,6 @@ const load = async () => {
   vi.doMock('../../platform/desktopBridge', () => ({ noteJournal: (text: string) => notes.push(text) }));
   vi.doMock('../../platform/wirelessPhone', () => ({
     wirelessAvailable: () => wireless.available,
-    wirelessAuthorizable: () => wireless.available,
     wirelessState: async () => wireless.state,
     wirelessPhones: async () => wireless.phones,
     phoneDeparture: (phone: WirelessPhone) => (!phone.relie && typeof phone.partiLe === 'number' ? { atMs: phone.partiLe, reason: 'closedByPhone' } : null),

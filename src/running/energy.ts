@@ -1,5 +1,5 @@
 import { partitionPoint } from '../core/search';
-import { MINETTI_FLAT_JKGM, MINETTI_MAX_GRADE, minettiCost } from '../core/aerobicCost';
+import { MET_ML_KG_MIN, MINETTI_FLAT_JKGM, MINETTI_MAX_GRADE, minettiCost } from '../core/aerobicCost';
 import { integrateEnergy, type EnergyStepCost } from '../land/energy';
 import { J_PER_KCAL } from '../core/units';
 import type { TrackPoint } from '../core/types';
@@ -90,7 +90,7 @@ export const DEFAULT_ENERGY_PARAMS: EnergyParams = {
   joulesPerMlO2: 20.9,
   airDragJs2M3Kg: 0.0065,
   maxGrade: MINETTI_MAX_GRADE,
-  restingMlKgMin: 3.5,
+  restingMlKgMin: MET_ML_KG_MIN,
   mechanicalEfficiency: 0.25,
   gradeZones: GRADE_ANALYSIS,
   walking: { terrainFactor: 1, standingWkg: 1.5, referenceBodyKg: 75, maxGrade: 0.25 },

@@ -567,15 +567,6 @@ export const IconCheck = ({ size = 20, ...props }: IconProps) => (
   </svg>
 );
 
-/** Livre ouvert : les tutoriels. */
-export const IconBook = ({ size = 24, ...props }: IconProps) => (
-  <svg {...strokeProps(size)} {...props}>
-    <path d="M12 6.5C10 5 7 4.5 3 5v13c4-.5 7 0 9 1.5" />
-    <path d="M12 6.5C14 5 17 4.5 21 5v13c-4-.5-7 0-9 1.5" />
-    <path d="M12 6.5v13" />
-  </svg>
-);
-
 /** Carte pliée en trois : la carte d'une analyse (tutoriel). */
 export const IconMap = ({ size = 24, ...props }: IconProps) => (
   <svg {...strokeProps(size)} {...props}>

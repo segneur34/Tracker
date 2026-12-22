@@ -1,4 +1,4 @@
-import { escapeXmlText } from '../core/xml';
+import { escapeXmlText, unescapeXml } from '../core/xml';
 import { sortMarks, type SessionMark } from '../core/sessionMarks';
 import { base64ToBytes, bytesToBase64 } from '../core/base64';
 import { isWritableRecord, parseRecordWithRaw, serializeRecord, type RecordUnreadable, type RecordWithoutSummary, type SessionRecord } from './record';
@@ -43,8 +43,6 @@ export const elementsOf = (body: string, prefix: string, name: string, attribute
   }
   return found;
 };
-
-const unescapeXml = (text: string): string => text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
 export interface UnbundledGpx {
   /** Le GPX tel qu'il était avant l'empaquetage. */

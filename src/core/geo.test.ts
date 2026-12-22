@@ -22,7 +22,7 @@ describe('géodésie', () => {
     }
   });
 
-  it('plan local sans origine : écriture gelée de simplifyLatLon', () => {
+  it('plan local sans origine : écriture gelée de l’amincissement de tracé (simplifyAlongElevation)', () => {
     const kx = toRad(1) * EARTH_RADIUS_M * Math.cos(toRad(43.6));
     const ky = toRad(1) * EARTH_RADIUS_M;
     const plane = planeProjection(43.6);
