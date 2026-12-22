@@ -1,0 +1,25 @@
+# Essais au téléphone : résultats de référence
+
+Règle (demande de l'utilisateur, 22/12) : **un essai réussi ici n'est pas refait à chaque mise à jour.** On ne le rejoue que si un lot a touché les fichiers de sa colonne « À refaire si », et alors lui seul. Le reste se prouve par les tests et le banc. Une ligne par essai, mise à jour quand il est rejoué, jamais un journal.
+
+## Essais réussis
+
+| Essai | Version, date | Résultat | À refaire si on touche à |
+|---|---|---|---|
+| Synchronisation par le Wi-Fi, téléphone en version précédente | PC 1.1.11, téléphone 1.1.10, 22/12 | va au bout, 7 s | protocole de la liaison (`bureau/sansFil.ts`, `bureau/telephone.ts`, `ComputerLink*.java`) |
+| Nom changé sur le PC, téléphone mis à jour, synchronisation aussitôt | 1.1.11, 22/12 | nom des deux côtés, 22 s | fusion des fiches (`library/syncRecordMerge.ts`, `library/recordMerge.ts`, `hooks/sessionLibrary/sync.ts`) |
+| « Installer par le câble » (débogage USB actif) | 1.1.10 vers 1.1.11, 22/12 | installée en 4 s, mémoire intacte | `platform/phoneApp.ts`, installation dans `bureau/` |
+| Planifier : itinéraire en cours, Tracker fermé de force puis rouvert | 1.1.11, 22/12 | points et tracé revenus | `planning/routeDraft.ts` |
+| Planifier : garder, supprimer, rester ; corbeille puis « Précédent » | 1.1.11, 22/12 | les cinq gestes corrects, retour d'Android compris | `hooks/leaveGuard.ts`, départ de `pages/PlanningPage.tsx` |
+| Profil sur 6 mois, spot préféré | 1.1.11, 22/12 | 37 sessions au médaillon et dans la liste, familles mêlées ; retours corrects par le bouton et par Android | `core/parentPage.ts`, filtre par lieu de la page des récentes |
+
+## Mesures de référence (Xiaomi 2412DPC0AG, 1220 × 2712, 86 sessions sur 6 mois, 1.1.11)
+
+- Changement de page (Profil, Sport, Planifier, analyse) : affiché à la première capture, soit moins de 1,5 s ; ce n'est pas une mesure fine, celle des vignettes reste au lot 272.
+
+## Piloter le téléphone sans perdre de temps
+
+- D'abord se demander si l'essai doit vraiment passer par le téléphone ; sinon tests ou banc. Une seule planche de petites captures par essai, pas une capture par geste.
+- Le premier toucher simulé après quelques secondes d'attente est perdu par le téléphone, dans toutes les applications (vu aussi dans Paramètres) : toucher d'abord la barre d'état (`input swipe 610 60 610 60 60`). Ce n'est pas un défaut de Tracker.
+- Toucher par `input swipe x y x y 90` ; pas de `uiautomator dump` entre deux gestes.
+- Remettre ensuite l'application comme on l'a trouvée (période du Profil, itinéraire d'essai supprimé).

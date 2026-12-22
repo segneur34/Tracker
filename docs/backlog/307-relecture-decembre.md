@@ -29,14 +29,14 @@ Copie relue : `C:\Users\segne\tracker-relecture-1512\` (commit `929d836`, versio
 | Lot | État au 22/12 |
 |---|---|
 | 308 · outils contre les doublons, tests plus courts | clos le 22/12 (commit 20aebe4, HISTORIQUE, point 404) ; tests en 26 s au calme, visé 20 s, on s'arrête là |
-| 309 A · pertes de synchronisation, fichier de réglages | fait (commit d132372, version 1.1.11), essai 262 à la prochaine version |
-| 309 B · essais sur le vrai moteur, aides communes | fait (commit « Lot 309, livraison B »), rien de visible ; clos avec le 309 après l'essai 262 |
+| 309 A · pertes de synchronisation, fichier de réglages | clos le 22/12 (HISTORIQUE, point 408) |
+| 309 B · essais sur le vrai moteur, aides communes | clos le 22/12 (HISTORIQUE, point 408) |
 | 310 · trace lue en entier, vitesse max | clos le 22/12 (HISTORIQUE, point 396) ; `SUMMARY_CALC_VERSION` 29, commune aux 319 et 320 |
 | 319 · vitesse perdue sur l'eau | clos le 22/12 (HISTORIQUE, point 398), essai 263 fait par Claude |
-| 312 · écrans | fait (commit « Lot 312 »), essai 264 ; réponse à Q89 : lot 321 |
+| 312 · écrans | clos le 22/12 (HISTORIQUE, point 409) |
 | 320 · vagues du SUP foil | fait (commit « Lot 320 »), essai 266, note `docs/backlog/320-vagues-du-sup-foil.md` |
 | 311 · chiffres des onglets | clos le 22/12 (HISTORIQUE, point 397) |
-| 321 · Planifier, garder ou supprimer | fait (commit « Lot 321 »), hors relecture, demandé le 21/12, essai 265 |
+| 321 · Planifier, garder ou supprimer | clos le 22/12 (HISTORIQUE, point 410) |
 | 313 · alertes d'Enregistrer, nuit de FC | fait (commit « Lot 313 »), essai 268 ; fiche `docs/backlog/313-alertes-enregistrer.md` |
 | 314 · liaison et montre du programme Windows | fait (commit « Lot 314 »), essai 267 ; fiche `docs/backlog/314-liaison-montre-windows.md` |
 | 315 · ménage, en deux parties | clos le 22/12 (HISTORIQUE, point 405) ; écriture différée commune (D-6) laissée pour après le 272 ; fiche `docs/backlog/315-menage.md` |

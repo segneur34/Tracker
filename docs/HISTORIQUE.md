@@ -1970,3 +1970,28 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Décision** : vent retenu, nombre et réussite des manœuvres se calculent avec le résumé, par les fonctions de l'analyse ; la part du vol pompée et la puissance, que seule l'analyse sait calculer, portent un sceau et, périmées, ne sont ni montrées ni gardées.
     - **Pourquoi** : recopiés de la dernière analyse ouverte, ces chiffres restaient ceux d'un ancien calcul dans un résumé dit à jour (09/11 : vent à 123° dans le résumé, 131° dans l'analyse).
     - **Piège** : une version ancienne réécrit les valeurs sans toucher au sceau, qui doit donc les contenir. L'analyse écrit sa valeur avant que le résumé refait n'arrive : elle se scelle pour les réglages à venir. Entre deux appareils, le sceau ne contient que ce dont la valeur dépend (pas le vent saisi), voyage avec elle et avec le réglage qui la change, et un simple recalcul ne doit pas faire revenir une session supprimée de l'autre côté.
+
+408. Synchronisation : aucune saisie perdue, aucune session qui disparaît (lot 309, relecture du 15/12 ; version 1.1.11 ; validé le 22/12, essai 262).
+    - **Décision** : une fiche n'entre au cache que sous la taille et la date que la mémoire tient ; une relecture fond son listage avec ce qui a bougé depuis ; un fichier qui grossit pendant un envoi par le Wi-Fi est refusé ; les essais du plan jouent sur le vrai moteur.
+    - **Pourquoi** : une saisie faite sur l'ordinateur pouvait être écrasée des deux côtés pendant que le téléphone recalculait, et « Mettre à jour » remplaçait la liste en bloc.
+    - **Piège** : un cache déjà faux le serait resté (toutes les fiches relues une fois) ; un ajout raté effaçait un fichier déjà là sous le même nom.
+
+409. Écrans : rien de perdu en quittant, carte jamais vide (lot 312, relecture du 15/12 ; version 1.1.11 ; validé le 22/12, essai 264).
+    - **Décision** : partir d'un éditeur modifié demande d'abord ; Échap ferme une vue à la fois ; l'itinéraire en cours est gardé sur l'appareil, sur sa propre clé.
+    - **Pourquoi** : des gestes ordinaires (retour d'Android, fenêtre élargie en plein écran, application fermée) jetaient le travail ou vidaient la carte.
+    - **Piège** : un champ tapé puis le retour d'Android perdait sa valeur, le champ n'étant écrit qu'en le quittant.
+
+410. Planifier : garder ou supprimer en quittant, et une corbeille sur la carte (lot 321, Q89 ; version 1.1.11 ; validé le 22/12, essai 265).
+    - **Décision** (21/12) : partir sans enregistrer propose de garder, de supprimer ou de rester ; la corbeille repart d'une carte vide, « Précédent » rend le tracé ; un itinéraire rangé n'est pas touché.
+    - **Pourquoi** : l'itinéraire gardé depuis le lot 312 revenait même quand on n'en voulait plus.
+    - **Piège** : `window.confirm` répond tout de suite, une fenêtre de la page non : le départ (lien, retour d'Android, retour du navigateur) est retenu puis rejoué, sans recharger la page.
+
+411. Profil : le spot préféré ouvre ses sessions (lot 300 ; version 1.1.07 ; validé le 22/12, essai 259).
+    - **Décision** (07/12, confirmée le 08/12) : le médaillon ouvre toutes les sessions du lieu sur la période du Profil, tous supports, sans itinéraires ni limite.
+    - **Pourquoi** : retrouver d'un geste ses sorties à son spot.
+    - **Piège** : le nombre de la liste doit être celui du médaillon : page des récentes filtrée, et une seule règle de période, sans copie.
+
+412. Programme Windows solide et installé en un clic (lot 249 ; versions 1.0.93 à 1.1.11 ; validé le 22/12, essai 246, « Installer par le câble »).
+    - **Décision** (04/12) : un installeur par utilisateur, sans signature (revient sur « ni installeur ni signature ») ; il embarque l'APK de la même version, installable par le câble, jamais pendant un enregistrement.
+    - **Pourquoi** : installer et mettre à jour sans manipulation, et plus de fenêtre blanche après un plantage.
+    - **Piège** : un rechargement doit d'abord vider les écritures ; au-delà de trois chutes en 10 min, demander au lieu de recharger sans fin.
