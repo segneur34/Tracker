@@ -2045,3 +2045,9 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Décision** : les messages de la mémoire et les cartes d'ouverture du Profil passent au-dessus de la racine, qui ne se décale pas ; dans l'onglet « fractionné », toutes les séances sont repliées à l'ouverture, même seule, et un recalcul de la même session ne referme rien.
     - **Pourquoi** : la racine se dessinait par-dessus le message. Elle ne prenait pas le toucher : la gêne pour fermer venait du bouton, haut de 30 px, passé à 44.
     - **Piège** : sous charge, le banc rate l'import de sa première session (« import course : absent ») et tout le script échoue ; le rejouer à deux scripts au plus avant de conclure.
+
+423. Tests de la montre à toute date (lot 331 ; clos le 22/12/2026, tests seulement).
+    - **Décision** : `watchPlug.test.ts` fige la date seule au jour de ses sorties d'essai, les minuteries restent vraies.
+    - **Pourquoi** : la liste des sorties vues de la montre s'oublie au bout de 60 jours ; trois tests auraient échoué à partir du 26/12.
+    - **Constat** : toute la suite rejouée avec l'horloge avancée de 10, 70 et 400 jours ne montre aucune autre date en dur.
+    - **Piège** : `bureau/disque.test.ts` échoue sous cette horloge avancée (il compare la date d'un vrai fichier à maintenant) : effet de l'outil, pas un défaut.

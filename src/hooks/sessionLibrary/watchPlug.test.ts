@@ -144,8 +144,12 @@ beforeEach(() => {
   // Les modules du test précédent restent abonnés au faux pont : un branchement ne doit réveiller que ceux de ce test.
   listeners = [];
   stopTimers = trackTestTimers();
+  // La date seule est figée, au jour des sorties d'essai (les minuteries restent vraies) : la liste des sessions de la
+  // montre est oubliée au bout de 60 jours, les tests échoueraient sinon à partir du 26/12/2026.
+  vi.useFakeTimers({ toFake: ['Date'], now: startOf(30) });
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   stopTimers();
   vi.doUnmock('../../platform/memoryFolder');
