@@ -2058,3 +2058,9 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Écarté** : un facteur fixe (l'écart varie de −37 à +4 % dans une même sortie), le recalage sur 60 s (il corrige le total, pas la forme), un décalage par séance ou par répétition.
     - **Piège** : `kinematicsProfileOf` et `useGpxSession` recopient les champs du profil un à un ; un champ de cinématique oublié là donne un résumé et une analyse qui ne disent plus la même chose.
     - **Limites** : une dérive du GPS peut laisser une vitesse max trop haute (19/12, 22,3 km/h) ; la pause automatique et le guidage des tests lisent encore la vitesse écrite, d'où une distance d'effort en direct plus basse que le résultat.
+
+425. Traces de la montre rangées sur l'ordinateur (lot 296, étape 1 ; 22/12/2026, sans rien à l'écran).
+    - **Décision** : une sortie enregistrée des deux côtés garde la trace de la montre dans `montre/`, sur l'ordinateur seulement ; couverte à moins de la moitié par le téléphone, elle devient une session, dans les deux ordres d'arrivée (`coveredByPhone`, une seule règle pour l'import, le retrait et les traces).
+    - **Pourquoi** : la trace retirée n'était plus que dans la corbeille, purgée à 30 jours ; elle servira à la FC et à la comparaison (étapes 2 et 3).
+    - **Piège** : attendre le rangement à la fin d'un branchement faisait répondre « occupé » à un « Montre seulement » cliqué aussitôt après « Pas maintenant » ; personne n'attend plus le rangement, qui ne prend jamais `importing`.
+    - **Piège** : la reprise de la corbeille arrête sa liste au premier passage, même vide (`montre/suivi.json`), sinon un GPX d'une autre origine supprimé plus tard serait pris pour une trace de la montre.

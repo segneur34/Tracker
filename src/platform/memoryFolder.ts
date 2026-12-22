@@ -294,7 +294,7 @@ export const shouldDescendIntoMemory = (pickedName: string, names: ReadonlySet<s
 
 /**
  * Le dossier désigné est-il un sous-dossier d'une mémoire (`MEMORY_SUBFOLDERS` : `sessions`, `itineraires`,
- * `journaux`, `reglages`, `corbeille`, `synchro`) plutôt que la mémoire ? Le prendre pour la mémoire y créerait une
+ * `journaux`, `reglages`, `corbeille`, `synchro`, `montre`) plutôt que la mémoire ? Le prendre pour la mémoire y créerait une
  * mémoire neuve, un niveau trop bas : les sessions copiées dans `sessions/` n'apparaîtraient plus. Un dossier qui
  * porte le marqueur (`tracker.json`) est une mémoire, quel que soit son nom.
  */

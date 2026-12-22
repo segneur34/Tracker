@@ -17,13 +17,15 @@ export const SETTINGS_DIR = 'reglages';
 export const TRASH_DIR = 'corbeille';
 /** Dossier de la synchronisation entre appareils (`library/syncBase.ts`). */
 export const SYNC_DIR = 'synchro';
+/** Traces de la montre des sorties que le téléphone a enregistrées aussi, sur l'ordinateur seul (`library/watchTraces.ts`). */
+export const WATCH_DIR = 'montre';
 
 /**
  * Sous-dossiers d'une mémoire, qu'on ne prend jamais pour la mémoire elle-même (`platform/memoryFolder.ts`,
- * `isMemorySubfolder`). Les six, `reglages`, `corbeille` et `synchro` compris : un dossier désigné par erreur sous
- * l'un de ces noms créerait une mémoire neuve un niveau trop bas.
+ * `isMemorySubfolder`). Les sept, `reglages`, `corbeille`, `synchro` et `montre` compris : un dossier désigné par erreur
+ * sous l'un de ces noms créerait une mémoire neuve un niveau trop bas.
  */
-export const MEMORY_SUBFOLDERS: readonly string[] = [SESSIONS_DIR, ROUTES_DIR, JOURNALS_DIR, SETTINGS_DIR, TRASH_DIR, SYNC_DIR];
+export const MEMORY_SUBFOLDERS: readonly string[] = [SESSIONS_DIR, ROUTES_DIR, JOURNALS_DIR, SETTINGS_DIR, TRASH_DIR, SYNC_DIR, WATCH_DIR];
 
 /** Suffixe du fichier écrit par le téléphone à côté de celui qu'il remplace (`library/remoteTemps.ts`). */
 export const REPLACE_SUFFIX = '.tracker-tmp';

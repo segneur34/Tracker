@@ -1,0 +1,649 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fitToGpx } from '../../library/fitToGpx';
+import { sessionPath } from '../../library/folderLayout';
+import { TRASH_INDEX_PATH, parseTrashIndex, serializeTrashIndex } from '../../library/trash';
+import { WATCH_TRACE_LOG_PATH, parseWatchTraceLog, serializeWatchTraceLog, watchTraceName, watchTracePath } from '../../library/watchTraces';
+import type { MemoryFolder } from '../../platform/memoryFolder';
+import type { WaitingWatchFile, WatchAnnounce, WatchCablePort } from '../../platform/watchCable';
+import { buildFitActivity } from '../../test/fit.fixture';
+import { settle, tickTurns, tickUntil, trackTestTimers } from '../../test/library.fixture';
+import { createSyncFolder, putSyncSession, syncGpx, trashSyncSession, type SyncFolder } from '../../test/syncFolder.fixture';
+
+/**
+ * Traces de la montre rangées à côté des sessions du téléphone (lot 296), sur un faux dossier du disque et un faux pont :
+ * ce qui entre dans `montre/`, dans quel ordre, et ce qui reste en place quand une écriture échoue.
+ */
+
+const DAY = 86_400_000;
+/** Il y a deux jours, à la seconde : la liste des sessions de la montre oublie celles de plus de 60 jours. */
+const T0 = Math.floor((Date.now() - 2 * DAY) / 1000) * 1000;
+const at = (s: number): number => T0 + s * 1000;
+
+let folder: SyncFolder;
+/** Écritures et retraits du dossier, dans l'ordre. */
+let log: string[] = [];
+/** Lectures du dossier, dans l'ordre. */
+let reads: string[] = [];
+/** Écriture de `montre/` : normale, refusée, ou coupée en silence (le fichier relu n'est pas celui écrit) ; `noTrash` : celle de l'index de la corbeille refusée. */
+let writes: 'ok' | 'refused' | 'cut' | 'noTrash' = 'ok';
+/** Écriture dans `sessions/`. */
+let sessionWrites: 'ok' | 'refused' = 'ok';
+/** Écriture d'une trace retenue tant que cette promesse court. */
+let writeGate: Promise<void> = Promise.resolve();
+let brokenReads = new Set<string>();
+let opened: 'ready' | 'readOnly' | 'unavailable' = 'ready';
+
+const memory = (): MemoryFolder => ({
+  ...folder,
+  readText: async (path) => {
+    reads.push(path);
+    if (brokenReads.has(path)) throw new Error('illisible');
+    return folder.readText(path);
+  },
+  writeText: async (path, text) => {
+    if (path.startsWith('sessions/') && sessionWrites === 'refused') throw new Error('disque plein');
+    if (path.startsWith('montre/')) await writeGate;
+    if (path.startsWith('montre/') && writes === 'refused') throw new Error('disque plein');
+    if (path === TRASH_INDEX_PATH && writes === 'noTrash') throw new Error('disque plein');
+    log.push(`write ${path}`);
+    await folder.writeText(path, path.startsWith('montre/') && writes === 'cut' ? text.slice(0, 40) : text);
+  },
+  writeBytes: async (path, bytes) => {
+    log.push(`write ${path}`);
+    await folder.writeBytes(path, bytes);
+  },
+  remove: async (path) => {
+    log.push(`remove ${path}`);
+    await folder.remove(path);
+  },
+});
+
+let announce: WatchAnnounce | null = null;
+let listeners: (() => void)[] = [];
+const copies = new Map<string, Uint8Array>();
+/** Les FIT en attente chez la coquille, et ceux qu'elle a soldés. */
+const waiting = new Map<string, Uint8Array>();
+let settled: string[] = [];
+let waitingReads = 0;
+let marks: string[] = [];
+
+const port: WatchCablePort = {
+  pending: async () => announce,
+  subscribe: (listener) => void listeners.push(listener),
+  read: async (name) => copies.get(name)!,
+  mark: async (names, mark) => {
+    for (const name of names) {
+      marks.push(`${name} ${mark}`);
+      if (mark === 'waiting') waiting.set(name, copies.get(name)!);
+    }
+    announce = null;
+    return names.length;
+  },
+  reread: async () => ({ kind: 'absent' }),
+  waiting: async () => [...waiting].map(([name, bytes]): WaitingWatchFile => ({ watch: 'Montre', name, size: bytes.length })),
+  readWaiting: async ({ name }) => {
+    waitingReads += 1;
+    return waiting.get(name)!;
+  },
+  settleWaiting: async ({ name }) => {
+    settled.push(name);
+    log.push(`settle ${name}`);
+    waiting.delete(name);
+  },
+};
+
+/** Un FIT de course de `from` à `to` secondes après T0, un point toutes les 10 s. */
+const fit = (from: number, to: number): Uint8Array => buildFitActivity({
+  points: Array.from({ length: (to - from) / 10 + 1 }, (_, i) => ({ timeMs: at(from + i * 10), lat: 43.6 + i * 0.0003, lon: 3.8, speedMs: 3, hr: 140 })),
+  sessionSports: [1],
+});
+const gpxOf = (bytes: Uint8Array): string => {
+  const fitted = fitToGpx(bytes);
+  if (fitted.kind !== 'session') throw new Error('pas une session');
+  return fitted.gpx;
+};
+const tracePath = (from: number, to: number): string => watchTracePath(watchTraceName({ startMs: at(from), endMs: at(to) }));
+const traces = (): string[] => folder.paths().filter((p) => p.startsWith('montre/') && p !== WATCH_TRACE_LOG_PATH);
+const traceLog = () => parseWatchTraceLog(folder.text(WATCH_TRACE_LOG_PATH));
+const gpxs = (): string[] => folder.paths().filter((p) => p.startsWith('sessions/') && p.endsWith('.gpx'));
+
+/** Un enregistrement du téléphone de `from` à `to` secondes après T0. */
+const phoneSession = (from: number, to: number): string =>
+  putSyncSession(folder, at(from), { seconds: to - from, record: { sport: 'running', source: 'enregistrement' } });
+/** Une session importée, mise à la corbeille `days` jours plus tôt. */
+const trashedImport = async (from: number, to: number, source: 'import' | 'enregistrement' = 'import', daysAgo = 1): Promise<string> => {
+  const file = putSyncSession(folder, at(from), { seconds: to - from, file: `montre-${from}.gpx`, record: { sport: 'running', source } });
+  await trashSyncSession(folder, at(from), file, Date.now() - daysAgo * DAY);
+  return file;
+};
+const trashEntries = () => parseTrashIndex(folder.text(TRASH_INDEX_PATH)).entries;
+
+const launch = async ({ before }: { before?: (store: typeof import('./store')) => void } = {}) => {
+  vi.resetModules();
+  vi.doMock('../../platform/memoryFolder', async (importOriginal) => {
+    const original = await importOriginal<typeof import('../../platform/memoryFolder')>();
+    return {
+      ...original,
+      openMemoryFolder: async () => (opened === 'unavailable' ? { state: 'unavailable', reason: 'aucun dossier' }
+        : { state: 'ready', folder: opened === 'readOnly' ? original.readOnlyFolder(memory()) : memory() }),
+      pendingFolder: () => null,
+    };
+  });
+  listeners = [];
+  const library = await import('../useSessionLibrary');
+  await library.openLibrary();
+  await settle(library);
+  const store = await import('./store');
+  before?.(store);
+  log = [];
+  const started = library.startWatchPlug(port);
+  const { settleWatchTraces } = await import('./watchTraces');
+  const { withdrawWatchDuplicates } = await import('./watchDuplicates');
+  return { library, store, started, settleWatchTraces, withdrawWatchDuplicates, state: () => library.readLibraryState() };
+};
+
+const stored = new Map<string, string>();
+let stopTimers = () => {};
+beforeEach(() => {
+  stored.clear();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => void stored.set(key, value),
+    removeItem: (key: string) => void stored.delete(key),
+  });
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  folder = createSyncFolder();
+  writes = 'ok';
+  sessionWrites = 'ok';
+  writeGate = Promise.resolve();
+  reads = [];
+  brokenReads = new Set();
+  opened = 'ready';
+  announce = null;
+  copies.clear();
+  waiting.clear();
+  settled = [];
+  waitingReads = 0;
+  marks = [];
+  stopTimers = trackTestTimers();
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  stopTimers();
+  vi.doUnmock('../../platform/memoryFolder');
+});
+
+/** Un branchement qui apporte ces fichiers. */
+const plug = (fits: Record<string, Uint8Array>): void => {
+  copies.clear();
+  for (const [name, bytes] of Object.entries(fits)) copies.set(name, bytes);
+  announce = { id: Math.random(), watch: 'Montre', files: Object.entries(fits).map(([name, b]) => ({ name, size: b.length })), error: null };
+  for (const listener of listeners) listener();
+};
+
+describe('FIT en attente', () => {
+  it('au lancement : la trace est rangée et relue, puis l\'attente soldée ; aucune session, aucun bandeau, aucune fiche touchée', async () => {
+    const file = phoneSession(0, 100);
+    waiting.set('A.FIT', fit(10, 100));
+    const { started, state } = await launch();
+    await started;
+    expect(traces()).toEqual([tracePath(10, 100)]);
+    expect(folder.text(tracePath(10, 100))).toBe(gpxOf(fit(10, 100)));
+    expect(log.filter((l) => l.includes('montre/') || l.startsWith('settle')).slice(0, 2)).toEqual([`write ${tracePath(10, 100)}`, 'settle A.FIT']);
+    expect(gpxs()).toEqual([sessionPath(file)]);
+    expect(log.filter((l) => l.includes('sessions/'))).toEqual([]);
+    expect(state().incomingNotices).toEqual([]);
+    expect(state().importing).toBe(false);
+  });
+
+  it('sans session du téléphone qui la touche, ou couverte par une session importée : elle attend, comme aujourd\'hui', async () => {
+    putSyncSession(folder, at(200), { seconds: 100, record: { sport: 'running', source: 'import' } });
+    phoneSession(5000, 5100);
+    // La session du téléphone a été supprimée : son double de la montre ne revient pas à sa place.
+    waiting.set('A.FIT', fit(10, 100));
+    waiting.set('B.FIT', fit(210, 300));
+    const { started, settleWatchTraces } = await launch();
+    await started;
+    await settleWatchTraces();
+    expect(traces()).toEqual([]);
+    expect([...waiting.keys()]).toEqual(['A.FIT', 'B.FIT']);
+    expect(gpxs()).toHaveLength(2);
+    // Déjà lus : le second passage n'a pas reconverti ces FIT.
+    expect(waitingReads).toBe(2);
+  });
+
+  it('mis en attente par l\'ancienne règle, couvert à moins de la moitié : importé une fois, dit, et soldé ; la synchronisation ne le retire pas', async () => {
+    phoneSession(0, 40);
+    waiting.set('A.FIT', fit(10, 110));
+    const { started, state, settleWatchTraces, withdrawWatchDuplicates } = await launch();
+    await started;
+    expect(gpxs()).toHaveLength(2);
+    expect(settled).toEqual(['A.FIT']);
+    expect(traces()).toEqual([]);
+    expect(state().importing).toBe(false);
+    expect(state().incomingNotices.map((n) => n.text)).toEqual(['1 session de la montre importée.']);
+    await settleWatchTraces();
+    expect(await withdrawWatchDuplicates()).toBe(0);
+    expect(gpxs()).toHaveLength(2);
+    expect(state().incomingNotices).toHaveLength(1);
+  });
+
+  it('même cas, une session du téléphone pas lue ou l\'écriture refusée : rien d\'importé, le FIT attend encore', async () => {
+    phoneSession(0, 40);
+    const other = phoneSession(60, 120);
+    const record = sessionPath(other.replace(/\.gpx$/, '.json'));
+    waiting.set('A.FIT', fit(10, 110));
+    brokenReads.add(record);
+    await (await launch()).started;
+    expect(gpxs()).toHaveLength(2);
+    expect(waiting.has('A.FIT')).toBe(true);
+    // Relue, elle couvre avec l'autre plus de la moitié : c'est la même sortie.
+    brokenReads.clear();
+    await (await launch()).started;
+    expect(gpxs()).toHaveLength(2);
+    expect(traces()).toEqual([tracePath(10, 110)]);
+    waiting.set('B.FIT', fit(1010, 1110));
+    phoneSession(1000, 1020);
+    sessionWrites = 'refused';
+    const refused = await launch();
+    await refused.started;
+    expect(waiting.has('B.FIT')).toBe(true);
+    expect(refused.state().incomingNotices).toEqual([]);
+    expect(refused.state().importing).toBe(false);
+  });
+
+  it('une montre pour deux sessions du téléphone : une seule trace', async () => {
+    phoneSession(0, 40);
+    phoneSession(60, 100);
+    waiting.set('A.FIT', fit(0, 100));
+    const { started } = await launch();
+    await started;
+    expect(traces()).toEqual([tracePath(0, 100)]);
+    expect(settled).toEqual(['A.FIT']);
+  });
+
+  it.each(['refused', 'cut'] as const)('écriture %s : le FIT reste en attente, et repart au passage suivant', async (failure) => {
+    phoneSession(0, 100);
+    waiting.set('A.FIT', fit(10, 100));
+    writes = failure;
+    const { started, settleWatchTraces, state } = await launch();
+    await started;
+    expect(settled).toEqual([]);
+    expect(waiting.has('A.FIT')).toBe(true);
+    expect(state().importing).toBe(false);
+    expect(state().error).toBeNull();
+    writes = 'ok';
+    await settleWatchTraces();
+    expect(settled).toEqual(['A.FIT']);
+    expect(folder.text(tracePath(10, 100))).toBe(gpxOf(fit(10, 100)));
+  });
+
+  it('un FIT illisible ne retient pas les autres', async () => {
+    phoneSession(0, 100);
+    waiting.set('A.FIT', new Uint8Array([1, 2, 3]));
+    waiting.set('B.FIT', fit(10, 100));
+    const { started } = await launch();
+    await started;
+    expect(settled).toEqual(['B.FIT']);
+    expect([...waiting.keys()]).toEqual(['A.FIT']);
+  });
+
+  it('trace déjà rangée : soldée sans rien réécrire ; un second passage ne change rien', async () => {
+    phoneSession(0, 100);
+    folder.put(tracePath(10, 100), gpxOf(fit(10, 100)));
+    waiting.set('A.FIT', fit(10, 100));
+    const { started, settleWatchTraces } = await launch();
+    await started;
+    expect(settled).toEqual(['A.FIT']);
+    // Le suivi seul, écrit une fois : la corbeille est parcourue.
+    expect(log.filter((l) => l.includes('montre/'))).toEqual([`write ${WATCH_TRACE_LOG_PATH}`]);
+    log = [];
+    await settleWatchTraces();
+    expect(log).toEqual([]);
+  });
+
+  it('branchement d\'une sortie déjà couverte : gardée en attente, puis rangée aussitôt ; même phrase qu\'avant', async () => {
+    phoneSession(0, 100);
+    const { started, state } = await launch();
+    await started;
+    plug({ 'A.FIT': fit(10, 100) });
+    const { drainWatchPlug } = await import('./watchPlug');
+    await drainWatchPlug();
+    expect(await tickUntil(() => settled.length > 0)).toBe(true);
+    expect(marks).toEqual(['A.FIT waiting']);
+    expect(settled).toEqual(['A.FIT']);
+    expect(traces()).toEqual([tracePath(10, 100)]);
+    expect(gpxs()).toHaveLength(1);
+    expect(state().incomingNotices.map((n) => n.text)).toEqual(['1 sortie déjà enregistrée par le téléphone, gardée pour plus tard.']);
+  });
+
+  it('rangement qui dure : il ne prend pas l\'import, une synchronisation part et la question d\'un branchement se pose', async () => {
+    phoneSession(0, 100);
+    waiting.set('A.FIT', fit(10, 100));
+    let free = (): void => undefined;
+    writeGate = new Promise<void>((resolve) => { free = resolve; });
+    const { started, state } = await launch();
+    await tickTurns(50);
+    expect(waitingReads).toBe(1);
+    expect(state().importing).toBe(false);
+    plug({ 'B.FIT': fit(2000, 2100), 'C.FIT': fit(3000, 3100) });
+    expect(await tickUntil(() => state().watchQuestion !== null, 300)).toBe(true);
+    const { answerWatchQuestion, drainWatchPlug } = await import('./watchPlug');
+    const handled = drainWatchPlug();
+    answerWatchQuestion('ignore');
+    await handled;
+    expect(marks).toEqual(['B.FIT seen', 'C.FIT seen']);
+    expect(settled).toEqual([]);
+    free();
+    await started;
+    expect(settled).toEqual(['A.FIT']);
+  });
+
+  it('synchronisation en route : rangée sans l\'attendre, sans lui rendre la mémoire', async () => {
+    phoneSession(0, 100);
+    waiting.set('A.FIT', fit(10, 100));
+    const { started, state } = await launch({ before: (s) => s.setState({ importing: true }) });
+    await started;
+    expect(settled).toEqual(['A.FIT']);
+    expect(state().importing).toBe(true);
+  });
+
+  it.each(['readOnly', 'unavailable'] as const)('mémoire %s : rien d\'écrit, rien de soldé', async (kind) => {
+    phoneSession(0, 100);
+    await trashedImport(10, 100);
+    waiting.set('A.FIT', fit(10, 100));
+    opened = kind;
+    const before = folder.paths();
+    const { started } = await launch();
+    await started;
+    expect(settled).toEqual([]);
+    expect(folder.paths()).toEqual(before);
+  });
+});
+
+describe('montre arrivée avant le téléphone', () => {
+  /** La montre importée d'abord, puis l'enregistrement du téléphone apporté par la synchronisation. */
+  const watchFirst = async () => {
+    // Une autre session du téléphone, sans rapport : la mémoire n'est pas vide.
+    phoneSession(5000, 5100);
+    const app = await launch();
+    await app.started;
+    plug({ 'A.FIT': fit(10, 100) });
+    const { drainWatchPlug } = await import('./watchPlug');
+    await drainWatchPlug();
+    phoneSession(0, 100);
+    await app.library.refreshLibrary();
+    await settle(app.library);
+    log = [];
+    return app;
+  };
+
+  it('la trace est rangée avant le retrait de la session, qui passe à la corbeille', async () => {
+    const app = await watchFirst();
+    const imported = app.library.readLibraryState().sessions.find((s) => s.record.source === 'import')!;
+    const gpx = folder.text(sessionPath(imported.file));
+    expect(await app.withdrawWatchDuplicates()).toBe(1);
+    expect(folder.text(tracePath(10, 100))).toBe(gpx);
+    expect(log.indexOf(`write ${tracePath(10, 100)}`)).toBeGreaterThanOrEqual(0);
+    expect(log.indexOf(`write ${tracePath(10, 100)}`)).toBeLessThan(log.indexOf(`remove ${sessionPath(imported.file)}`));
+    expect(gpxs()).not.toContain(sessionPath(imported.file));
+    expect(trashEntries().map((e) => e.startMs)).toEqual([at(10)]);
+  });
+
+  it('trace non écrite : la session reste, rien à la corbeille, et la synchronisation suivante recommence', async () => {
+    const app = await watchFirst();
+    writes = 'refused';
+    expect(await app.withdrawWatchDuplicates()).toBe(0);
+    expect(gpxs()).toHaveLength(3);
+    expect(trashEntries()).toEqual([]);
+    expect(app.state().incomingNotices.map((n) => n.text)).toEqual(['1 session de la montre importée.']);
+    writes = 'ok';
+    expect(await app.withdrawWatchDuplicates()).toBe(1);
+    expect(traces()).toEqual([tracePath(10, 100)]);
+    expect(gpxs()).toHaveLength(2);
+  });
+});
+
+describe('les deux ordres d\'arrivée donnent le même résultat', () => {
+  /** La montre court de 10 à 110 s. */
+  const CASES: [string, [number, number][], boolean][] = [
+    ['juste sous la moitié', [[0, 59]], true],
+    ['juste à la moitié', [[0, 60]], false],
+    ['deux enregistrements du téléphone à 30 % chacun', [[0, 40], [80, 130]], false],
+    ['un seul à 30 %', [[0, 40]], true],
+  ];
+  const syncThen = async (app: Awaited<ReturnType<typeof launch>>): Promise<void> => {
+    await app.library.refreshLibrary();
+    await settle(app.library);
+    await app.withdrawWatchDuplicates();
+    await app.settleWatchTraces();
+  };
+  it.each(CASES.flatMap(([name, phones, kept]) => [[name, 'téléphone d\'abord', phones, kept], [name, 'montre d\'abord', phones, kept]] as const))('%s, %s', async (_name, order, phones, kept) => {
+    phoneSession(5000, 5100);
+    if (order === 'téléphone d\'abord') for (const [from, to] of phones) phoneSession(from, to);
+    const app = await launch();
+    await app.started;
+    plug({ 'A.FIT': fit(10, 110) });
+    const { drainWatchPlug } = await import('./watchPlug');
+    await drainWatchPlug();
+    await app.settleWatchTraces();
+    if (order === 'montre d\'abord') for (const [from, to] of phones) phoneSession(from, to);
+    else {
+      expect(gpxs()).toHaveLength(1 + phones.length + (kept ? 1 : 0));
+      expect(app.state().incomingNotices.map((n) => n.text)).toEqual([
+        kept ? '1 session de la montre importée.' : '1 sortie déjà enregistrée par le téléphone, gardée pour plus tard.',
+      ]);
+    }
+    await syncThen(app);
+    // Une seconde synchronisation n'y change rien.
+    await syncThen(app);
+    expect(gpxs()).toHaveLength(1 + phones.length + (kept ? 1 : 0));
+    expect(app.state().sessions.filter((s) => s.record.source === 'import')).toHaveLength(kept ? 1 : 0);
+    expect(traces()).toEqual(kept ? [] : [tracePath(10, 110)]);
+    expect([...waiting.keys()]).toEqual([]);
+  });
+});
+
+describe('reprise de la corbeille', () => {
+  it('une fois : le GPX des sessions importées que le téléphone couvre ; les entrées restent', async () => {
+    phoneSession(0, 100);
+    const watch = await trashedImport(10, 100);
+    await trashedImport(1000, 1100);
+    await trashedImport(20, 90, 'enregistrement');
+    const entries = trashEntries();
+    const { started, settleWatchTraces } = await launch();
+    await started;
+    expect(traces()).toEqual([tracePath(10, 100)]);
+    expect(folder.text(tracePath(10, 100))).toBe(syncGpx(at(10), { seconds: 90 }));
+    expect(trashEntries()).toEqual(entries);
+    expect(folder.paths().some((p) => p.startsWith('corbeille/') && p.endsWith(watch))).toBe(true);
+    expect(traceLog()).toEqual({ trashLeft: [], alone: {} });
+    // Une session importée supprimée ensuite par l'utilisateur n'est pas prise pour une trace de la montre.
+    await trashedImport(5, 95);
+    log = [];
+    await settleWatchTraces();
+    expect(traces()).toEqual([tracePath(10, 100)]);
+    expect(log).toEqual([]);
+  });
+
+  it('une lecture ou une écriture en échec : le reste est rangé, et le parcours se refait', async () => {
+    phoneSession(0, 100);
+    phoneSession(1000, 1100);
+    await trashedImport(10, 100);
+    await trashedImport(1010, 1100);
+    const gpx = folder.paths().find((p) => p.startsWith('corbeille/') && p.endsWith('montre-10.gpx'))!;
+    brokenReads.add(gpx);
+    const { started, settleWatchTraces } = await launch();
+    await started;
+    expect(traces()).toEqual([tracePath(1010, 1100)]);
+    expect(traceLog()?.trashLeft).toEqual([gpx.split('/')[1]]);
+    brokenReads.clear();
+    log = [];
+    await settleWatchTraces();
+    expect(traces()).toEqual([tracePath(10, 100), tracePath(1010, 1100)]);
+    // Ce qui l'était déjà n'est pas recopié.
+    expect(log).toEqual([`write ${tracePath(10, 100)}`, `write ${WATCH_TRACE_LOG_PATH}`]);
+    expect(traceLog()?.trashLeft).toEqual([]);
+  });
+
+  /** Fiche d'une session de la corbeille. */
+  const trashedRecord = (from: number): string => folder.paths().find((p) => p.startsWith('corbeille/') && p.endsWith(`montre-${from}.json`))!;
+
+  it('une fiche de la corbeille pas lue : retentée au lancement suivant', async () => {
+    phoneSession(0, 100);
+    await trashedImport(10, 100);
+    brokenReads.add(trashedRecord(10));
+    await (await launch()).started;
+    expect(traces()).toEqual([]);
+    brokenReads.clear();
+    await (await launch()).started;
+    expect(traces()).toEqual([tracePath(10, 100)]);
+    expect(traceLog()?.trashLeft).toEqual([]);
+  });
+
+  it('une fiche définitivement illisible : elle seule est relue à chaque passage, sans rien écrire, jusqu\'à ce qu\'elle quitte la corbeille', async () => {
+    phoneSession(0, 100);
+    await trashedImport(10, 100);
+    await trashedImport(20, 95);
+    const damaged = trashedRecord(20);
+    folder.put(damaged, '{abîmé');
+    await (await launch()).started;
+    expect(traces()).toEqual([tracePath(10, 100)]);
+    expect(traceLog()?.trashLeft).toEqual([damaged.split('/')[1]]);
+    const again = await launch();
+    await again.started;
+    reads = [];
+    await again.settleWatchTraces();
+    expect(reads.filter((p) => p.startsWith('corbeille/') && p !== TRASH_INDEX_PATH)).toEqual([damaged]);
+    expect(log).toEqual([]);
+    folder.put(TRASH_INDEX_PATH, serializeTrashIndex(trashEntries().filter((e) => e.dir !== damaged.split('/')[1])));
+    await again.settleWatchTraces();
+    expect(traceLog()?.trashLeft).toEqual([]);
+  });
+
+  it.each(['fiche illisible', 'fiche pas lue', 'trace illisible'])('session du téléphone à la %s : la sortie de la montre n\'est pas tenue pour seule, elle est reprise plus tard', async (trouble) => {
+    phoneSession(5000, 5100);
+    const file = phoneSession(0, 100);
+    await trashedImport(10, 100);
+    const record = sessionPath(file.replace(/\.gpx$/, '.json'));
+    const kept = { [record]: folder.text(record)!, [sessionPath(file)]: folder.text(sessionPath(file))! };
+    if (trouble === 'fiche illisible') folder.put(record, '{abîmé');
+    if (trouble === 'fiche pas lue') brokenReads.add(record);
+    if (trouble === 'trace illisible') {
+      folder.drop(record);
+      folder.put(sessionPath(file), '<gpx>abîmé');
+    }
+    await (await launch()).started;
+    expect(traces()).toEqual([]);
+    expect(traceLog()?.trashLeft).toHaveLength(1);
+    brokenReads.clear();
+    for (const [path, text] of Object.entries(kept)) folder.put(path, text);
+    await (await launch()).started;
+    expect(traces()).toEqual([tracePath(10, 100)]);
+    expect(traceLog()?.trashLeft).toEqual([]);
+  });
+
+  it.each([true, false])('corbeille vide (mémoire garnie : %s) : reprise faite quand même, un GPX supprimé plus tard n\'est pas pris pour la montre', async (filled) => {
+    if (filled) phoneSession(0, 100);
+    await (await launch()).started;
+    expect(traceLog()).toEqual({ trashLeft: [], alone: {} });
+    expect(traces()).toEqual([]);
+    if (!filled) phoneSession(0, 100);
+    await trashedImport(10, 100, 'import', 0);
+    await (await launch()).started;
+    expect(traces()).toEqual([]);
+  });
+
+  it('un GPX supprimé alors que la reprise n\'est pas finie n\'en fait pas partie', async () => {
+    phoneSession(0, 100);
+    phoneSession(1000, 1100);
+    await trashedImport(10, 100);
+    brokenReads.add(trashedRecord(10));
+    await (await launch()).started;
+    await trashedImport(1010, 1100, 'import', 0);
+    brokenReads.clear();
+    await (await launch()).started;
+    expect(traces()).toEqual([tracePath(10, 100)]);
+  });
+
+  it.each(['illisible', 'à l\'index disparu'])('corbeille %s : rien n\'est tenu pour fait, la reprise se fait quand elle se lit', async (trouble) => {
+    phoneSession(0, 100);
+    await trashedImport(10, 100);
+    const index = folder.text(TRASH_INDEX_PATH)!;
+    // Index disparu : la purge de l'ouverture le refait depuis ses sous-dossiers ; ici elle n'y arrive pas.
+    if (trouble === 'illisible') folder.put(TRASH_INDEX_PATH, '{abîmé');
+    else {
+      folder.drop(TRASH_INDEX_PATH);
+      writes = 'noTrash';
+    }
+    await (await launch()).started;
+    expect(folder.paths().some((p) => p.startsWith('montre/'))).toBe(false);
+    writes = 'ok';
+    folder.put(TRASH_INDEX_PATH, index);
+    await (await launch()).started;
+    expect(traces()).toEqual([tracePath(10, 100)]);
+  });
+});
+
+describe('jamais une session', () => {
+  it('ni à la relecture de la mémoire, ni en important une copie du dossier entier', async () => {
+    phoneSession(0, 100);
+    folder.put(tracePath(1010, 1100), syncGpx(at(1010), { seconds: 90 }));
+    const { started, library } = await launch();
+    await started;
+    await library.refreshLibrary();
+    await settle(library);
+    expect(library.readLibraryState().sessions).toHaveLength(1);
+    // « Ajouter les sessions d'un dossier » : tri par extension, sans rien savoir de `montre/`, comme un ancien programme.
+    const copy = new File([syncGpx(at(1010), { seconds: 90 })], watchTraceName({ startMs: at(1010), endMs: at(1100) }));
+    Object.defineProperty(copy, 'webkitRelativePath', { value: `Tracker/${tracePath(1010, 1100)}` });
+    expect(await library.importFiles([copy])).toMatchObject({ added: [], failed: [] });
+    expect(gpxs()).toHaveLength(1);
+  });
+});
+
+describe('purge', () => {
+  const OLD = Date.now() - 31 * DAY;
+  const putLog = (alone: Record<string, number>): void => folder.put(WATCH_TRACE_LOG_PATH, serializeWatchTraceLog({ trashLeft: [], alone }));
+  const name = (from: number, to: number) => watchTraceName({ startMs: at(from), endMs: at(to) });
+
+  it('sans session depuis plus de 30 jours : effacée ; seule depuis peu : notée ; recouverte : gardée', async () => {
+    phoneSession(0, 100);
+    for (const [from, to] of [[10, 100], [1000, 1100], [2000, 2100]]) folder.put(tracePath(from, to), syncGpx(at(from), { seconds: to - from }));
+    putLog({ [name(1000, 1100)]: OLD, [name(10, 100)]: OLD });
+    const { started } = await launch();
+    await started;
+    expect(traces()).toEqual([tracePath(10, 100), tracePath(2000, 2100)]);
+    expect(Object.keys(traceLog()!.alone)).toEqual([name(2000, 2100)]);
+    expect(gpxs()).toHaveLength(1);
+  });
+
+  it('une session à la corbeille la garde encore', async () => {
+    phoneSession(0, 100);
+    await trashedImport(1000, 1100, 'enregistrement');
+    folder.put(tracePath(1010, 1100), syncGpx(at(1010), { seconds: 90 }));
+    putLog({ [name(1010, 1100)]: OLD });
+    const { started } = await launch();
+    await started;
+    expect(traces()).toEqual([tracePath(1010, 1100)]);
+    expect(traceLog()!.alone).toEqual({});
+  });
+
+  it.each(['corbeille illisible', 'fiche de la corbeille illisible', 'mémoire sans session', 'suivi d\'une version plus récente'])('%s : dans le doute, rien n\'est effacé', async (doubt) => {
+    if (doubt !== 'mémoire sans session') phoneSession(0, 100);
+    folder.put(tracePath(1010, 1100), syncGpx(at(1010), { seconds: 90 }));
+    putLog({ [name(1010, 1100)]: OLD });
+    if (doubt === 'corbeille illisible') folder.put(TRASH_INDEX_PATH, '{abîmé');
+    if (doubt === 'fiche de la corbeille illisible') {
+      await trashedImport(3000, 3100);
+      brokenReads.add(folder.paths().find((p) => p.startsWith('corbeille/') && p.endsWith('montre-3000.json'))!);
+    }
+    if (doubt === 'suivi d\'une version plus récente') folder.put(WATCH_TRACE_LOG_PATH, folder.text(WATCH_TRACE_LOG_PATH)!.replace('"version": 1', '"version": 9'));
+    const suivi = folder.text(WATCH_TRACE_LOG_PATH);
+    const { started } = await launch();
+    await started;
+    expect(traces()).toEqual([tracePath(1010, 1100)]);
+    expect(folder.text(WATCH_TRACE_LOG_PATH)).toBe(suivi);
+  });
+});

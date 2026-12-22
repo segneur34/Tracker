@@ -5,7 +5,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AnnonceMontre, FinScript, LancerScript, OutilsWindows, SourceMontre } from './montre'
 import {
-  ATTENTE_SCRIPT_MS, AVIS_MONTRE, CANAUX_MONTRE, appareilsGarmin, numerosInstance, DOSSIER_EN_ATTENTE, DOSSIER_LECTURES_MONTRE, FICHIER_VUS, RAISONS_MONTRE, cleFichier, creerMontre,
+  ATTENTE_SCRIPT_MS, AVIS_MONTRE, CANAUX_MONTRE, appareilsGarmin, numerosInstance, DOSSIER_EN_ATTENTE, DOSSIER_LECTURES_MONTRE, DOSSIER_RANGEES, FICHIER_VUS, RAISONS_MONTRE, cleFichier, creerMontre,
   fichiersNouveaux, lireRegistreTexte, lireSortieMontre, lotsDeRecopie, montreDepuisEnvironnement, nomAdmis, raisonDeSortie,
   RELECTURES_SANS_MONTRE, RYTHME_MONTRE_MS, sourceDossier, sourcePowershell,
 } from './montre'
@@ -281,6 +281,74 @@ describe('la coquille, sur une fausse montre', () => {
     expect(readdirSync(path.join(racine, 'GARMIN', 'Activity')).map((n) => `${n}:${statSync(path.join(racine, 'GARMIN', 'Activity', n)).mtimeMs}`)).toEqual(avant)
     await expect(appeler('marquer', { noms: 'A.FIT', issue: 'vu' })).rejects.toThrow()
     await expect(appeler('marquer', { noms: ['A.FIT'], issue: 'efface' })).rejects.toThrow()
+  })
+
+  it('attente soldée (lot 296) : le FIT passe dans `rangees/` sans être effacé, marqué vu ; rebranchée, il ne revient pas', async () => {
+    const racine = fausseMontre({ 'A.FIT': 100, 'B.FIT': 200 })
+    const { montre, dossier, annonces, appeler } = coquille(racine)
+    expect(await appeler('attente')).toEqual([])
+    await montre.regarder()
+    await appeler('marquer', { noms: ['A.FIT', 'B.FIT'], issue: 'attente' })
+    const attente = await appeler('attente')
+    expect(attente).toEqual([{ montre: 'Montre d_essai', nom: 'A.FIT', octets: 100 }, { montre: 'Montre d_essai', nom: 'B.FIT', octets: 200 }])
+    expect(((await appeler('lireAttente', attente[0])) as Uint8Array).length).toBe(100)
+    expect(await appeler('solder', attente[0])).toBeNull()
+    expect(readdirSync(path.join(dossier, DOSSIER_EN_ATTENTE, 'Montre d_essai'))).toEqual(['B.FIT'])
+    expect(readFileSync(path.join(dossier, DOSSIER_RANGEES, 'Montre d_essai', 'A.FIT'))).toEqual(Buffer.alloc(100, 7))
+    expect(JSON.parse(readFileSync(path.join(dossier, FICHIER_VUS), 'utf8')).montres).toEqual({ 'Montre d\'essai': { 'a.fit|100': 'vu', 'b.fit|200': 'attente' } })
+    expect(await appeler('attente')).toEqual([attente[1]])
+    // Soldé deux fois : refusé, rien ne bouge.
+    await expect(appeler('solder', attente[0])).rejects.toThrow()
+    rmSync(path.join(racine, 'GARMIN', 'APPS'), { recursive: true })
+    await montre.regarder()
+    mkdirSync(path.join(racine, 'GARMIN', 'APPS'))
+    await montre.regarder()
+    expect(annonces).toHaveLength(1)
+    // « Tout supprimer » efface aussi les FIT soldés.
+    await appeler('oublier')
+    expect(existsSync(path.join(dossier, DOSSIER_RANGEES))).toBe(false)
+    expect(readdirSync(path.join(racine, 'GARMIN', 'Activity')).sort()).toEqual(['A.FIT', 'B.FIT'])
+  })
+
+  it('attente : un FIT du même nom n\'en écrase jamais un autre ; identique, il n\'est gardé qu\'une fois', async () => {
+    const racine = fausseMontre({ 'A.FIT': 100 })
+    const { montre, dossier, appeler } = coquille(racine)
+    const garde = path.join(dossier, DOSSIER_EN_ATTENTE, 'Montre d_essai')
+    mkdirSync(garde, { recursive: true })
+    writeFileSync(path.join(garde, 'A.FIT'), Buffer.alloc(60, 3))
+    await montre.regarder()
+    await appeler('marquer', { noms: ['A.FIT'], issue: 'attente' })
+    const attente = await appeler('attente')
+    expect(attente.map((f: { nom: string; octets: number }) => `${f.nom}:${f.octets}`)).toEqual(['A (2).FIT:100', 'A.FIT:60'])
+    // Soldé sous son nom de rechange : c'est bien le fichier de la montre qui est marqué vu.
+    await appeler('solder', attente[0])
+    expect(JSON.parse(readFileSync(path.join(dossier, FICHIER_VUS), 'utf8')).montres['Montre d\'essai']).toEqual({ 'a.fit|100': 'vu' })
+    // Registre perdu : le même FIT attend de nouveau, puis est soldé ; `rangees/` n'en garde qu'un.
+    rmSync(path.join(dossier, FICHIER_VUS))
+    await appeler('relire')
+    await appeler('marquer', { noms: ['A.FIT'], issue: 'attente' })
+    await appeler('solder', { montre: 'Montre d_essai', nom: 'A (2).FIT', octets: 100 })
+    expect(readdirSync(path.join(dossier, DOSSIER_RANGEES, 'Montre d_essai'))).toEqual(['A (2).FIT'])
+    expect(readdirSync(garde)).toEqual(['A.FIT'])
+  })
+
+  it('attente : ni chemin, ni fichier qui a changé ; un déplacement impossible laisse tout comme avant', async () => {
+    const racine = fausseMontre({ 'A.FIT': 100 })
+    const { montre, dossier, appeler } = coquille(racine)
+    await montre.regarder()
+    await appeler('marquer', { noms: ['A.FIT'], issue: 'attente' })
+    for (const argument of [
+      { montre: '..', nom: 'vus.json', octets: 1 }, { montre: 'Montre d_essai', nom: '../../vus.json', octets: 1 }, { montre: 'a/b', nom: 'A.FIT', octets: 100 },
+      { montre: 'Montre d_essai', nom: 'A.FIT', octets: 99 }, { montre: 'Montre d_essai', nom: 'Z.FIT', octets: 100 }, {}, null,
+    ]) {
+      await expect(appeler('solder', argument), JSON.stringify(argument)).rejects.toThrow()
+      await expect(appeler('lireAttente', argument), JSON.stringify(argument)).rejects.toThrow()
+    }
+    // `rangees` est un fichier : le dossier ne peut pas s'y créer.
+    writeFileSync(path.join(dossier, DOSSIER_RANGEES), 'x')
+    await expect(appeler('solder', { montre: 'Montre d_essai', nom: 'A.FIT', octets: 100 })).rejects.toThrow()
+    expect(statSync(path.join(dossier, DOSSIER_EN_ATTENTE, 'Montre d_essai', 'A.FIT')).size).toBe(100)
+    expect(JSON.parse(readFileSync(path.join(dossier, FICHIER_VUS), 'utf8')).montres['Montre d\'essai']).toEqual({ 'a.fit|100': 'attente' })
   })
 
   it('même nom, autre taille : annoncé de nouveau', async () => {

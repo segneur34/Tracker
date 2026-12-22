@@ -5,7 +5,7 @@
 // un dossier (`TRACKER_BANC_MONTRE=<dossier>`) qui imite `GARMIN\APPS` et `GARMIN\Activity`, garni de FIT fabriqués
 // (`src/test/fit.fixture.ts`) ; le branchement se joue en créant `APPS`, le débranchement en le retirant (un dossier
 // `GARMIN` sans `APPS` n'est pas une montre). Windows PowerShell n'est jamais lancé, la vraie montre jamais touchée.
-// Guet de la coquille à 300 ms (`TRACKER_BANC_MONTRE_RYTHME_MS`). Quatre lancements :
+// Guet de la coquille à 300 ms (`TRACKER_BANC_MONTRE_RYTHME_MS`). Cinq lancements :
 //  A à E, un profil :
 //   A. une course native seule : importée sans question, bandeau « 1 session de la montre importée. » et son lien
 //      « Voir la bibliothèque », qui mène à la bibliothèque À pied ; registre `montre/vus.json` du profil ;
@@ -13,7 +13,8 @@
 //      n'importe rien et ne marque rien ; rebranchée, la question revient ; « Tout importer » : rangées sous « Marche »
 //      (à pied) et en surf, un lien par bibliothèque ;
 //   C. deux de plus : « Ignorer celles-ci » n'importe rien, marquées vues, dit ;
-//   D. une sortie qui chevauche une session de la mémoire : pas importée, gardée en attente dans le profil, dit ; un
+//   D. une sortie qu'une session importée couvre à 60 % : pas importée, gardée en attente dans le profil, dit, et aucune
+//      trace rangée, vu en E (seul un enregistrement du téléphone la fait ranger, cas J) ; un
 //      doublon (même départ qu'une session rangée) : vu sans bruit ;
 //   E. la montre n'a jamais été écrite (fichiers, tailles et heures inchangés).
 //  F et G, un autre profil, `TRACKER_BANC_MONTRE_PANNE=copie` :
@@ -31,6 +32,12 @@
 //   téléphone ; I2. rebranchée avec une session de plus : « Synchronisation terminée » sans clic ; I3. « Pas
 //   maintenant » : aucune fenêtre ; I4. « Synchroniser » cliqué pendant la question, puis « Tout importer » : une seule
 //   synchronisation (journal : trois recherches du téléphone, dont deux lancées seules).
+//  J, un autre profil, faux téléphone par le câble (lot 296, sorties enregistrées par les deux) : J1. un FIT en attente
+//   d'une version d'avant : au lancement, sa trace est rangée dans `montre/` de la mémoire et le FIT passe dans
+//   `rangees/` du profil, sans rien dire ; J2. une sortie déjà couverte : même bandeau, trace rangée aussitôt ;
+//   rebranchée, rien ne revient ; J3. la montre d'abord : importée, puis retirée quand la synchronisation apporte celle
+//   du téléphone, sa trace rangée ; `montre/` n'est jamais envoyé au téléphone ; J4. une sortie dont le téléphone n'a
+//   pris qu'un bout (20 %) : importée, et la synchronisation qui suit la garde des deux côtés, sans trace rangée.
 // Non joué ici (tests de `watchPlug.test.ts`) : l'import qui attend la fin d'une synchronisation en cours.
 import './charge-ts.mjs';
 import { spawn, spawnSync } from 'node:child_process';
@@ -38,8 +45,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connect } from './lib/cdp.mjs';
+import { traceDroite } from './lib/traces.mjs';
 
 const { buildFitActivity } = await import('../../src/test/fit.fixture.ts');
+const { sessionRecord } = await import('../../src/test/record.fixture.ts');
+const { serializeRecord } = await import('../../src/library/record.ts');
 
 const [exe, portArg] = process.argv.slice(2);
 if (!exe) {
@@ -84,6 +94,15 @@ function fausseMontre(nom) {
       ...readdirSync(activity).sort().map((n) => { const s = statSync(join(activity, n)); return `${n}:${s.size}:${s.mtimeMs}`; }),
     ].join('|'),
   };
+}
+
+/** Le faux téléphone du câble : un dossier qui joue son `/sdcard`, mémoire vide (comme `exe-synchroniser.mjs`). */
+function fauxTelephone(nom) {
+  const tel = dossier(nom);
+  const racineTel = join(tel, 'Documents', 'Tracker');
+  mkdirSync(join(racineTel, 'sessions'), { recursive: true });
+  writeFileSync(join(racineTel, 'tracker.json'), `${JSON.stringify({ format: 'tracker-memoire', version: 1 })}\n`);
+  return { tel, racineTel };
 }
 
 // ---------- le programme ----------
@@ -213,16 +232,17 @@ try {
       await fermerBandeaux(b);
       empreinte = montre.empreinte();
 
+      // La course de A est une session importée, pas un enregistrement du téléphone : le FIT attend (lot 296 ; rangé en J).
       console.log('\n== D. Chevauchement et doublon');
       await debrancher(p, montre);
       check('D. la montre n\'a pas été écrite', montre.empreinte() === empreinte.replace('APPS,', ''));
-      // Une minute après le départ de la course rangée en A, et pendant elle : la même sortie, vue par un autre appareil.
-      montre.poser('CHEVAUCHE.FIT', fit(T0 + 60_000, 1, 600));
+      // Une minute après le départ de la course rangée en A, et couverte par elle à 60 % : la même sortie, vue par un autre appareil.
+      montre.poser('CHEVAUCHE.FIT', fit(T0 + 60_000, 1, 400));
       // Même départ que la course de A, autre fichier (plus court) : déjà dans la mémoire.
       montre.poser('DOUBLON.FIT', fit(T0, 1, 120));
       montre.brancher();
-      check('D. bandeau « 1 sortie déjà enregistrée par le téléphone, gardée pour plus tard. »',
-        Boolean(await attendreBandeau(b, '1 sortie déjà enregistrée par le téléphone, gardée pour plus tard.', 'bandeau D')), JSON.stringify(await bandeaux(b)));
+      check('D. bandeau « 1 sortie déjà importée dans Tracker, gardée pour plus tard. »',
+        Boolean(await attendreBandeau(b, '1 sortie déjà importée dans Tracker, gardée pour plus tard.', 'bandeau D')), JSON.stringify(await bandeaux(b)));
       check('D. aucune question (aucune session nouvelle)', (await question(b)) === null);
       check('D. rien d\'importé', fiches(memoire).length === 4, String(fiches(memoire).length));
       const enAttente = join(profil, 'montre', 'en-attente', 'Montre d_essai');
@@ -239,6 +259,10 @@ try {
       // Attente fixe voulue : elle prouve que rien de neuf n'arrive (la montre relue, tout est déjà traité).
       await pause(1500);
       check('E. rebranchée sans rien de neuf : aucun bandeau de plus, aucune question', (await bandeaux(b)).length === 1 && (await question(b)) === null, JSON.stringify(await bandeaux(b)));
+      // Après cette attente, le rangement des traces, que personne n'attend, a eu le temps de passer.
+      const dansMontre = existsSync(join(memoire, 'montre')) ? readdirSync(join(memoire, 'montre')) : [];
+      check('E. le FIT de D attend toujours : aucune trace dans la mémoire, seul le suivi, rien de soldé (lot 296)', JSON.stringify(dansMontre) === JSON.stringify(['suivi.json'])
+        && existsSync(join(enAttente, 'CHEVAUCHE.FIT')) && !existsSync(join(profil, 'montre', 'rangees')), dansMontre.join(','));
       check('E. fichiers de la montre inchangés (noms, tailles, heures)', montre.empreinte() === empreinte, `${montre.empreinte()} ≠ ${empreinte}`);
       check('E. console de la page sans erreur', b.logs.length === 0, b.logs.join(' | '));
     } finally {
@@ -375,11 +399,7 @@ try {
     const profil = dossier('profil-i');
     const memoire = dossier('profil-i-memoire');
     const montre = fausseMontre('montre-i');
-    // Le faux téléphone du câble : un dossier qui joue son `/sdcard`, mémoire vide (comme `exe-synchroniser.mjs`).
-    const tel = dossier('telephone-i');
-    const racineTel = join(tel, 'Documents', 'Tracker');
-    mkdirSync(join(racineTel, 'sessions'), { recursive: true });
-    writeFileSync(join(racineTel, 'tracker.json'), `${JSON.stringify({ format: 'tracker-memoire', version: 1 })}\n`);
+    const { tel, racineTel } = fauxTelephone('telephone-i');
     const gpxTel = () => { const d = join(racineTel, 'sessions'); return existsSync(d) ? readdirSync(d).filter((n) => n.endsWith('.gpx')) : []; };
     const entiersTel = () => { const d = join(racineTel, 'sessions'); return gpxTel().every((g) => existsSync(join(d, g.replace(/\.gpx$/, '.json')))); };
     /** Noms, tailles et heures des fichiers du téléphone : change si quoi que ce soit y est écrit. */
@@ -465,6 +485,106 @@ try {
     const recherches = journal.filter((l) => /page : Synchroniser : recherche du téléphone$/.test(l)).length;
     const seules = journal.filter((l) => /page : Montre : synchronisation avec le téléphone lancée après son import$/.test(l)).length;
     check('I. journal : trois synchronisations (I1, I2, I4), dont deux lancées seules (I1, I2)', recherches === 3 && seules === 2, `${recherches} recherches, ${seules} seules`);
+  }
+
+  // ================= J =================
+  {
+    console.log('\n== J. Sorties enregistrées par les deux : la trace de la montre rangée à côté (lot 296)');
+    const profil = dossier('profil-j');
+    const memoire = dossier('profil-j-memoire');
+    const montre = fausseMontre('montre-j');
+    const { tel, racineTel } = fauxTelephone('telephone-j');
+    /** Pose dans une mémoire un enregistrement du téléphone de 10 min, parti à `debutMs`, avec sa fiche. */
+    const enregistrement = (racine, debutMs, nom) => {
+      const d = join(racine, 'sessions');
+      mkdirSync(d, { recursive: true });
+      writeFileSync(join(d, `${nom}.gpx`), traceDroite({ debutMs, secondes: 600, vitesse: 3, type: 'running', nom }));
+      writeFileSync(join(d, `${nom}.json`), serializeRecord(sessionRecord({ gpx: `${nom}.gpx`, sport: 'running', source: 'enregistrement' }, { startMs: debutMs, endMs: debutMs + 600_000, pointCount: 601 })));
+    };
+    // Trois sorties : la montre part 30 s après le téléphone, pour 500 s.
+    const [D1, D2, D3] = [60, 61, 62].map((j) => T0 + j * JOUR);
+    const fitDouble = (debutMs) => fit(debutMs + 30_000, 1, 500);
+    const nomTrace = (debutMs) => `${debutMs + 30_000}-${debutMs + 30_000 + 499_000}.gpx-montre`;
+    enregistrement(memoire, D1, 'tel-1');
+    enregistrement(memoire, D2, 'tel-2');
+    enregistrement(racineTel, D3, 'tel-3');
+    // Un FIT mis en attente par une version d'avant le lot 296.
+    const enAttente = join(profil, 'montre', 'en-attente', 'Montre d_essai');
+    const rangees = join(profil, 'montre', 'rangees', 'Montre d_essai');
+    mkdirSync(enAttente, { recursive: true });
+    const ancien = fitDouble(D1);
+    writeFileSync(join(enAttente, 'ANCIEN.FIT'), ancien);
+    writeFileSync(join(profil, 'montre', 'vus.json'), JSON.stringify({ version: 1, montres: { "Montre d'essai": { [`ancien.fit|${ancien.length}`]: 'attente' } } }));
+    montre.poser('ANCIEN.FIT', ancien);
+    const traces = () => { const d = join(memoire, 'montre'); return existsSync(d) ? readdirSync(d).filter((n) => n.endsWith('.gpx-montre')).sort() : []; };
+    const noms = (d) => (existsSync(d) ? readdirSync(d).sort().join(',') : '');
+    const etatDuFit = (nom) => Object.entries(vus(profil)).find(([k]) => k.startsWith(`${nom}|`))?.[1];
+    const p = await lancer(profil, memoire, montre.racine, { TRACKER_BANC_TELEPHONE: tel });
+    const { b } = p;
+    const fenetreTel = () => b.evaluate(`document.querySelector('.phone-sync__dialog')?.getAttribute('aria-label') ?? null`);
+    try {
+      console.log('\n== J1. Un FIT en attente d\'avant : rangé au lancement, sans rien dire');
+      await b.waitFor(() => etatDuFit('ancien.fit') === 'vu', { timeout: 15000, label: 'attente soldée J1' });
+      check('J1. la trace est dans montre/ de la mémoire', JSON.stringify(traces()) === JSON.stringify([nomTrace(D1)]), traces().join(','));
+      check('J1. le FIT est passé d\'en-attente à rangees, octet pour octet', noms(enAttente) === '' && existsSync(join(rangees, 'ANCIEN.FIT')) && readFileSync(join(rangees, 'ANCIEN.FIT')).equals(Buffer.from(ancien)), `${noms(enAttente)} ; ${noms(rangees)}`);
+      check('J1. marqué vu', etatDuFit('ancien.fit') === 'vu', JSON.stringify(vus(profil)));
+      check('J1. aucun bandeau, aucune session de plus', (await bandeaux(b)).length === 0 && fiches(memoire).length === 2, JSON.stringify(await bandeaux(b)));
+
+      console.log('\n== J2. Une sortie déjà couverte par le téléphone');
+      montre.poser('DEUX.FIT', fitDouble(D2));
+      montre.brancher();
+      check('J2. même bandeau qu\'avant', Boolean(await attendreBandeau(b, '1 sortie déjà enregistrée par le téléphone, gardée pour plus tard.', 'bandeau J2')), JSON.stringify(await bandeaux(b)));
+      await b.waitFor(() => etatDuFit('deux.fit') === 'vu', { timeout: 15000, label: 'attente soldée J2' });
+      check('J2. deux traces, deux FIT rangés, plus rien en attente', JSON.stringify(traces()) === JSON.stringify([nomTrace(D1), nomTrace(D2)]) && noms(rangees) === 'ANCIEN.FIT,DEUX.FIT' && noms(enAttente) === '', `${traces().join(',')} ; ${noms(rangees)} ; ${noms(enAttente)}`);
+      check('J2. rien d\'importé, aucune fenêtre du téléphone', fiches(memoire).length === 2 && (await fenetreTel()) === null);
+      await fermerBandeaux(b);
+      const avant = montre.empreinte();
+      await debrancher(p, montre);
+      montre.brancher();
+      // Attente fixe voulue : elle prouve que rien ne revient.
+      await pause(1500);
+      check('J2. rebranchée : rien de neuf, la montre jamais écrite', (await bandeaux(b)).length === 0 && traces().length === 2 && montre.empreinte() === avant, JSON.stringify(await bandeaux(b)));
+
+      console.log('\n== J3. La montre d\'abord, le téléphone ensuite');
+      await debrancher(p, montre);
+      montre.poser('TROIS.FIT', fitDouble(D3));
+      montre.brancher();
+      check('J3. importée, comme avant', Boolean(await attendreBandeau(b, '1 session de la montre importée.', 'bandeau J3')), JSON.stringify(await bandeaux(b)));
+      await b.waitFor(async () => (await fenetreTel()) === "Première synchronisation avec « Téléphone d'essai »", { timeout: 30000, label: 'écran de départ J3' });
+      check('J3. pas encore de trace : le téléphone n\'a rien apporté', traces().length === 2, traces().join(','));
+      check('J3. « Commencer »', (await b.clickText('Commencer', '.phone-sync__dialog .phone-sync__actions button')) === 'ok');
+      await b.waitFor(async () => (await fenetreTel()) === 'Synchronisation terminée', { timeout: 30000, label: 'compte rendu J3' });
+      const retiree = '1 session de la montre était déjà enregistrée par le téléphone : retirée, elle reste 30 jours dans la corbeille.';
+      check('J3. la session de la montre est retirée, et dit', Boolean(await attendreBandeau(b, retiree, 'bandeau du retrait J3')), JSON.stringify(await bandeaux(b)));
+      check('J3. sa trace est rangée', JSON.stringify(traces()) === JSON.stringify([D1, D2, D3].map(nomTrace)), traces().join(','));
+      const corbeille = lireJson(join(memoire, 'corbeille', 'corbeille.json'))?.entries ?? [];
+      const entree = corbeille.find((e) => e.startMs === D3 + 30_000);
+      check('J3. la trace est le GPX de la session mise à la corbeille', entree !== undefined
+        && readFileSync(join(memoire, 'corbeille', entree.dir, entree.main), 'utf8') === readFileSync(join(memoire, 'montre', nomTrace(D3)), 'utf8'), JSON.stringify(corbeille.map((e) => e.startMs)));
+      check('J3. trois sessions des deux côtés, toutes du téléphone', fiches(memoire).length === 3 && fiches(memoire).every((f) => f.source === 'enregistrement')
+        && readdirSync(join(racineTel, 'sessions')).filter((n) => n.endsWith('.gpx')).length === 3, String(fiches(memoire).length));
+      check('J3. montre/ n\'est jamais envoyé au téléphone', !existsSync(join(racineTel, 'montre')));
+
+      console.log('\n== J4. Le téléphone n\'a pris qu\'un bout de la sortie : les deux sessions restent');
+      await b.click('.phone-sync__dialog .ui-dialog__close');
+      await b.waitFor(async () => (await fenetreTel()) === null, { timeout: 5000, label: 'compte rendu J3 fermé' });
+      await fermerBandeaux(b);
+      await debrancher(p, montre);
+      // Partie 400 s après le téléphone, qui s'arrête 200 s plus tard ; la montre continue 800 s.
+      const depart = D3 + 400_000;
+      montre.poser('QUATRE.FIT', fit(depart, 1, 1000));
+      montre.brancher();
+      check('J4. importée, sans la dire déjà enregistrée', Boolean(await attendreBandeau(b, '1 session de la montre importée.', 'bandeau J4')), JSON.stringify(await bandeaux(b)));
+      await b.waitFor(async () => (await fenetreTel()) === 'Synchronisation terminée', { timeout: 30000, label: 'compte rendu J4' });
+      const gpxDuTel = () => readdirSync(join(racineTel, 'sessions')).filter((n) => n.endsWith('.gpx'));
+      check('J4. la synchronisation qui suit la garde, des deux côtés', fiches(memoire).length === 4 && gpxDuTel().length === 4
+        && fiches(memoire).filter((f) => f.source === 'import').map((f) => f.summary?.startMs).join(',') === String(depart), `${fiches(memoire).length} ; ${gpxDuTel().length}`);
+      check('J4. aucun retrait dit, aucune trace de plus, rien en attente', JSON.stringify(await bandeaux(b)) === JSON.stringify(['1 session de la montre importée.'])
+        && traces().length === 3 && noms(enAttente) === '' && etatDuFit('quatre.fit') === 'vu', `${JSON.stringify(await bandeaux(b))} ; ${traces().length} ; ${noms(enAttente)}`);
+      check('J. console de la page sans erreur', b.logs.length === 0, b.logs.join(' | '));
+    } finally {
+      await fermer(p);
+    }
   }
 } catch (e) {
   check(`script interrompu : ${e.stack ?? e.message}`, false);

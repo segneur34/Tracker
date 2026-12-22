@@ -1208,6 +1208,20 @@ const extrasOf = async (pair: Pair): Promise<(string | null)[]> => {
 };
 
 describe('fichiers de réglages, FC repos et journaux', () => {
+  it('traces de la montre (lot 296) : jamais envoyées au téléphone, ni reprises de lui, ni touchées', async () => {
+    const pair = extrasPair();
+    const mine = { 'montre/1000-2000.gpx-montre': '<gpx/>', 'montre/suivi.json': '{}' };
+    for (const [path, text] of Object.entries(mine)) pair.computer.put(path, text);
+    // Une copie de la mémoire de l'ordinateur posée sur un téléphone.
+    pair.phone.put('montre/3000-4000.gpx-montre', '<gpx>copie</gpx>');
+    expect((await run(pair, { computerDeviceId: PC_ID })).complete).toBe(true);
+    const watchPaths = (folder: SyncFolder) => folder.paths().filter((p) => p.includes('montre'));
+    expect(watchPaths(pair.phone)).toEqual(['montre/3000-4000.gpx-montre']);
+    expect(watchPaths(pair.computer)).toEqual(Object.keys(mine));
+    for (const [path, text] of Object.entries(mine)) expect(pair.computer.text(path)).toBe(text);
+    expect([...pair.computer.written(), ...pair.phone.written()].filter((p) => p.includes('montre'))).toEqual([]);
+  });
+
   it('réglages recopiés sans jamais être adoptés, même nom d’un autre appareil laissé, FC repos fondus des deux côtés, journal vers l’ordinateur', async () => {
     const pair = extrasPair();
     const tablettes = [pair.computer.text('reglages/Tablette.json'), pair.phone.text('reglages/Tablette.json')];

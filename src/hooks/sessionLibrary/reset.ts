@@ -19,6 +19,7 @@ import { flushWrites, ownSettingsFileNames, resumeSettingsWrites, stopSettingsWr
 import { openLibrary, stopForReset } from './lifecycle';
 import { settleRecordWrites } from './recordWrites';
 import { restartSettingsGestures } from './summarySettings';
+import { watchTracesSettled } from './watchTraces';
 
 /**
  * Remise à zéro (Réglages › Mémoire, lot 252) : « Réglages d'usine » et « Tout supprimer ». Ce que chacun efface est
@@ -157,6 +158,8 @@ export const eraseEverything = async (onProgress: (progress: ResetProgress) => v
     }
   }
   suspendWrites();
+  // Une trace de la montre en train de s'écrire ne doit pas se poser derrière le listage de `montre/` (lot 296).
+  await watchTracesSettled();
   for (const f of folders) {
     const result = await eraseAppFiles(f, progress);
     if (result.error !== null) return interrupt(result);

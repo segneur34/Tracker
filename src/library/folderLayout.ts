@@ -1,5 +1,5 @@
 import { isFiniteNumber, isObject, parseJson, stringifyJson } from '../core/basics';
-import { JOURNALS_DIR, MARKER_FILE, ROUTES_DIR, SESSIONS_DIR, SETTINGS_DIR } from '../core/folderNames';
+import { JOURNALS_DIR, MARKER_FILE, ROUTES_DIR, SESSIONS_DIR, SETTINGS_DIR, WATCH_DIR } from '../core/folderNames';
 
 /**
  * Disposition du dossier mémoire (`docs/ETAT_DU_PROJET.md` §6) :
@@ -20,6 +20,8 @@ import { JOURNALS_DIR, MARKER_FILE, ROUTES_DIR, SESSIONS_DIR, SETTINGS_DIR } fro
  *                        (`planning/routeRecord.ts`)
  *       journaux/        les journaux d'enregistrement restés illisibles, copiés
  *                        tels quels pour l'utilisateur (`hooks/setAsideJournals.ts`)
+ *       montre/          sur l'ordinateur seul : les traces de la montre des sorties
+ *                        que le téléphone a enregistrées aussi (`watchTraces.ts`)
  */
 
 // Les noms bruts vivent dans `core/folderNames.ts` (que `platform/` lit aussi) ; ils restent exportés d'ici pour `library/`.
@@ -74,6 +76,9 @@ export const readmeText = (): string =>
     '  reprend ceux des autres à l\'ouverture du dossier.',
     `- ${JOURNALS_DIR}/ : n'existe que si un enregistrement interrompu n'a pas pu être`,
     '  reconstruit : son journal y est copié tel quel, à garder ou à supprimer.',
+    `- ${WATCH_DIR}/ : sur l'ordinateur seulement, les traces de la montre des sorties que`,
+    '  le téléphone a enregistrées aussi. Ce ne sont pas des sessions : retirez',
+    '  « -montre » du nom d\'une copie pour l\'ouvrir comme un GPX ordinaire.',
     '- tracker.json : permet à l\'application de reconnaître ce dossier.',
     '',
     'Sauvegarder ou changer d\'appareil : copiez le dossier Tracker entier.',

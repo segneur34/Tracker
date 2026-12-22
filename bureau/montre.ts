@@ -15,8 +15,10 @@
 //   taille, c'est un fichier nouveau), `vu` ou `attente` ; un registre abîmé est repris vide (tout est revu, la page
 //   reconnaît les sessions déjà rangées) ;
 // - `montre/lectures/` : les copies du dernier branchement, vidé au lancement et à chaque branchement ;
-// - `montre/en-attente/<montre>/` : le FIT d'une sortie déjà enregistrée par le téléphone, gardé pour le rattachement
-//   (lot 296), hors de la mémoire synchronisée.
+// - `montre/en-attente/<montre>/` : le FIT d'une sortie déjà enregistrée par le téléphone, tant que la page n'en a pas
+//   rangé la trace dans la mémoire (lot 296) ;
+// - `montre/rangees/<montre>/` : le même FIT une fois sa trace rangée (`montre:solder`), jamais effacé, sauf par
+//   « Tout supprimer ».
 //
 // Le guet : un relevé court par `pnputil` (les appareils USB branchés, une vingtaine de millisecondes de processeur),
 // quand Windows prévient d'une arrivée ou d'un départ d'appareil (`signaler`, appelé par la fenêtre sur
@@ -38,7 +40,7 @@
 import { execFile } from 'node:child_process'
 import { copyFile, mkdir, readFile, readdir, rename, rm, stat, unlink } from 'node:fs/promises'
 import path from 'node:path'
-import { ecrireAtomique } from './disque'
+import { avecEssais, ecrireAtomique } from './disque'
 import { cheminPowershell, encoderCommande } from './pareFeu'
 import type { Gestionnaire, Reponse } from './pont'
 import { echec, reussite } from './pont'
@@ -424,13 +426,16 @@ export const DOSSIER_MONTRE = 'montre'
 export const FICHIER_VUS = 'vus.json'
 export const DOSSIER_LECTURES_MONTRE = 'lectures'
 export const DOSSIER_EN_ATTENTE = 'en-attente'
+export const DOSSIER_RANGEES = 'rangees'
 
 /**
  * Canaux servis (`montre:<nom>`) ; le pont de la page (`preload.ts`) porte les mêmes noms. Aucun n'écrit sur la montre.
  * `relire` (lot 304) : la montre relue tout de suite, à la demande de l'utilisateur (« Synchroniser » de la barre du haut).
  * `oublier` (lot 252) : « Tout supprimer » de Réglages › Mémoire efface ce que la coquille a gardé de la montre.
+ * `attente`, `lireAttente`, `solder` (lot 296) : les FIT en attente, la copie de l'un d'eux, et sa fin d'attente une fois
+ * sa trace rangée dans la mémoire.
  */
-export const CANAUX_MONTRE = ['etat', 'lireOctets', 'marquer', 'relire', 'oublier'] as const
+export const CANAUX_MONTRE = ['etat', 'lireOctets', 'marquer', 'relire', 'oublier', 'attente', 'lireAttente', 'solder'] as const
 /** Avis d'un branchement à la page. */
 export const AVIS_MONTRE = 'montre:annonce'
 
@@ -454,6 +459,9 @@ const LOT_OCTETS = 20 * 1024 * 1024
 
 /** Un fichier annoncé : il attend la page dans `lectures/`. */
 export type FichierAnnonce = { nom: string; octets: number }
+
+/** Un FIT en attente : le dossier de sa montre dans `en-attente/`, son nom et sa taille. */
+export type FitEnAttente = { montre: string; nom: string; octets: number }
 
 /** Un branchement annoncé à la page : la montre, ses fichiers jamais vus recopiés, ou l'erreur de sa lecture. */
 export type AnnonceMontre = { id: number; montre: string; fichiers: FichierAnnonce[]; erreur: string | null }
@@ -497,6 +505,28 @@ export function lotsDeRecopie(fichiers: readonly FichierMontre[]): FichierMontre
 
 /** Nom de la montre en nom de dossier : ce qui n'est pas simple devient `_`. */
 const dossierDeMontre = (montre: string): string => montre.replace(/[^A-Za-z0-9 _.-]/g, '_').replace(/^[ .]+|[ .]+$/g, '') || 'montre'
+
+/** « A.FIT », puis « A (2).FIT », « A (3).FIT »… : `rang` 1 rend le nom tel quel. */
+const nomDeRang = (nom: string, rang: number): string => (rang === 1 ? nom : nom.replace(/(\.[^.]*)?$/, (ext) => ` (${rang})${ext}`))
+
+/**
+ * Déplace un FIT dans `dossier` sans jamais en écraser un autre : le même contenu y est déjà, octet pour octet, il n'est
+ * gardé qu'une fois ; un autre fichier porte son nom, il prend le suivant (`nomDeRang`). Lève si rien n'a pu bouger.
+ */
+async function deplacerSansEcraser(source: string, dossier: string, nom: string): Promise<void> {
+  await mkdir(dossier, { recursive: true })
+  const octets = await readFile(source)
+  for (let rang = 1; rang < 100; rang++) {
+    const cible = path.join(dossier, nomDeRang(nom, rang))
+    const present = await readFile(cible).catch((e: NodeJS.ErrnoException) => {
+      if (e.code === 'ENOENT') return null
+      throw e
+    })
+    if (present === null) return avecEssais(() => rename(source, cible))
+    if (present.equals(octets)) return avecEssais(() => unlink(source))
+  }
+  throw new Error('trop de fichiers du même nom')
+}
 
 /** Champs d'un message reçu de la page, `{}` s'il n'est pas un objet. */
 function champs(argument: unknown): Record<string, unknown> {
@@ -713,10 +743,8 @@ export function creerMontre({ dossier, source, rythmeMs = RYTHME_MONTRE_MS, aver
         const copie = path.join(lectures, f.nom)
         if (issue === 'attente') {
           // La copie part dans le dossier d'attente avant que le registre ne le dise : jamais d'attente sans son FIT.
-          const garde = path.join(dossier, DOSSIER_EN_ATTENTE, dossierDeMontre(courante.montre))
           try {
-            await mkdir(garde, { recursive: true })
-            await rename(copie, path.join(garde, f.nom))
+            await deplacerSansEcraser(copie, path.join(dossier, DOSSIER_EN_ATTENTE, dossierDeMontre(courante.montre)), f.nom)
           } catch {
             journal('montre : copie en attente non gardée')
             continue
@@ -747,7 +775,7 @@ export function creerMontre({ dossier, source, rythmeMs = RYTHME_MONTRE_MS, aver
 
   /**
    * « Tout supprimer » (lot 252) : la coquille oublie ce qu'elle a gardé de la montre, registre des fichiers vus, copies
-   * du dernier branchement et FIT en attente de rattachement ; l'annonce en cours tombe. La montre encore branchée
+   * du dernier branchement, FIT en attente et FIT rangés ; l'annonce en cours tombe. La montre encore branchée
    * n'est pas relue d'elle-même (elle l'est au prochain branchement, ou par « Synchroniser ») : ses fichiers, tous
    * redevenus nouveaux, ne sont pas proposés pendant que l'application se recharge. Dans la file, après un relevé ou
    * une marque en cours. Rien n'est touché sur la montre.
@@ -761,6 +789,7 @@ export function creerMontre({ dossier, source, rythmeMs = RYTHME_MONTRE_MS, aver
       try {
         await rm(fichierVus, { force: true })
         await rm(path.join(dossier, DOSSIER_EN_ATTENTE), { recursive: true, force: true })
+        await rm(path.join(dossier, DOSSIER_RANGEES), { recursive: true, force: true })
       } catch {
         journal('montre : registre non effacé')
         return echec('UNKNOWN', 'Ce que la coquille a gardé de la montre n’a pas pu être effacé.')
@@ -780,6 +809,92 @@ export function creerMontre({ dossier, source, rythmeMs = RYTHME_MONTRE_MS, aver
     }
   }
 
+  /** Les FIT en attente, toutes montres confondues, dans l'ordre des noms (lot 296) ; aucun dossier : aucun. */
+  const listerAttente = async (): Promise<FitEnAttente[]> => {
+    const racine = path.join(dossier, DOSSIER_EN_ATTENTE)
+    const lister = (chemin: string) => readdir(chemin, { withFileTypes: true }).catch((e: NodeJS.ErrnoException) => {
+      if (e.code === 'ENOENT') return []
+      throw e
+    })
+    const trouves: FitEnAttente[] = []
+    for (const montre of await lister(racine)) {
+      if (!montre.isDirectory()) continue
+      for (const e of await lister(path.join(racine, montre.name))) {
+        if (!e.isFile() || !nomAdmis(e.name)) continue
+        const octets = await stat(path.join(racine, montre.name, e.name)).then((s) => s.size, () => null)
+        if (octets !== null) trouves.push({ montre: montre.name, nom: e.name, octets })
+      }
+    }
+    return trouves.sort((a, b) => (a.montre + a.nom < b.montre + b.nom ? -1 : 1))
+  }
+
+  const attente = (): Promise<Reponse<FitEnAttente[]>> =>
+    enFile(async () => {
+      try {
+        return reussite(await listerAttente())
+      } catch {
+        return echec('UNKNOWN', 'Les fichiers de la montre en attente ne se lisent pas.')
+      }
+    })
+
+  /** Le FIT en attente que désigne la page, tel qu'il est listé à l'instant (jamais un chemin) ; `null` s'il n'y est plus. */
+  const enAttente = async (argument: unknown): Promise<FitEnAttente | null> => {
+    const { montre, nom, octets } = champs(argument)
+    const liste = await listerAttente().catch(() => [])
+    return liste.find((f) => f.montre === montre && f.nom === nom && f.octets === octets) ?? null
+  }
+  const attenteIntrouvable = () => echec('NOT_FOUND', 'Ce fichier de la montre n’est pas en attente.')
+  const cheminAttente = (f: FitEnAttente): string => path.join(dossier, DOSSIER_EN_ATTENTE, f.montre, f.nom)
+
+  const lireAttente = (argument: unknown): Promise<Reponse<Uint8Array>> =>
+    enFile(async () => {
+      const f = await enAttente(argument)
+      if (f === null) return attenteIntrouvable()
+      try {
+        return reussite(new Uint8Array(await readFile(cheminAttente(f))))
+      } catch {
+        return echec('UNKNOWN', 'Ce fichier de la montre en attente ne se lit pas.')
+      }
+    })
+
+  /**
+   * Fin de l'attente d'un FIT, sa trace rangée et relue par la page (lot 296) : déplacé dans `rangees/`, puis marqué vu
+   * au registre. Le déplacement d'abord : coupé entre les deux, le registre dit encore « attente », et le fichier de la
+   * montre ne revient pas pour autant. Un déplacement impossible ne change rien.
+   */
+  const solder = (argument: unknown): Promise<Reponse<null>> =>
+    enFile(async () => {
+      const f = await enAttente(argument)
+      if (f === null) return attenteIntrouvable()
+      try {
+        await deplacerSansEcraser(cheminAttente(f), path.join(dossier, DOSSIER_RANGEES, f.montre), f.nom)
+      } catch {
+        journal('montre : FIT en attente non rangé')
+        return echec('UNKNOWN', 'Ce fichier de la montre n’a pas pu quitter l’attente.')
+      }
+      journal('montre : FIT en attente rangé')
+      // Le nom sur la montre : sans le numéro pris par un FIT gardé à côté d'un autre du même nom (`nomDeRang`).
+      const cles = [f.nom, f.nom.replace(/ \(\d+\)(?=\.[^.]*$)/, '')].map((nom) => cleFichier({ nom, octets: f.octets }))
+      const registre = await lireRegistre()
+      let change = false
+      for (const [montre, table] of Object.entries(registre.montres)) {
+        if (dossierDeMontre(montre) !== f.montre) continue
+        for (const cle of cles) {
+          if (!Object.hasOwn(table, cle) || table[cle] !== 'attente') continue
+          table[cle] = 'vu'
+          change = true
+        }
+      }
+      if (!change) return reussite(null)
+      try {
+        await ecrireAtomique(fichierVus, new TextEncoder().encode(JSON.stringify(registre)))
+      } catch {
+        journal('montre : registre des fichiers vus non écrit')
+        return echec('UNKNOWN', 'Le registre de la montre n’a pas pu être écrit.')
+      }
+      return reussite(null)
+    })
+
   return {
     gestionnaires: {
       'montre:etat': async () => reussite(etat()),
@@ -787,6 +902,9 @@ export function creerMontre({ dossier, source, rythmeMs = RYTHME_MONTRE_MS, aver
       'montre:marquer': marquer,
       'montre:relire': relire,
       'montre:oublier': oublier,
+      'montre:attente': attente,
+      'montre:lireAttente': lireAttente,
+      'montre:solder': solder,
     },
     demarrer() {
       if (source === null) return

@@ -14,7 +14,7 @@ const session = (startMin: number, endMin: number, sport: SportType | null = 'su
 });
 const span = (startMin: number, endMin: number) => ({ startMs: T0 + startMin * MIN, endMs: T0 + endMin * MIN });
 
-const OUTCOME: WatchIntakeOutcome = { imported: [], waiting: 0, ignored: 0, refused: [], failed: 0, failedReason: null };
+const OUTCOME: WatchIntakeOutcome = { imported: [], waiting: 0, waitingImported: 0, ignored: 0, refused: [], failed: 0, failedReason: null };
 
 describe('chevauchement', () => {
   it('bornes : se toucher bord à bord ne chevauche pas, une minute de recouvrement si', () => {
@@ -27,7 +27,9 @@ describe('chevauchement', () => {
 });
 
 describe('classement d’un fichier de la montre', () => {
-  const memory = [span(0, 60), span(120, 180)];
+  const phone = (from: number, to: number) => ({ ...span(from, to), source: 'enregistrement' as const });
+  const byHand = (from: number, to: number) => ({ ...span(from, to), source: 'import' as const });
+  const memory = [phone(0, 60), phone(120, 180)];
 
   it('pas une activité, refusé, illisible', () => {
     expect(classifyWatchFile({ kind: 'not-activity' }, memory)).toEqual({ kind: 'not-activity' });
@@ -40,9 +42,30 @@ describe('classement d’un fichier de la montre', () => {
     expect(classifyWatchFile(session(120, 130), memory)).toEqual({ kind: 'duplicate' });
   });
 
-  it('autre début qui chevauche : la sortie du téléphone, en attente', () => {
-    expect(classifyWatchFile(session(-5, 30), memory)).toEqual({ kind: 'overlap' });
-    expect(classifyWatchFile(session(170, 200), memory)).toEqual({ kind: 'overlap' });
+  it('couverte par le téléphone dès la moitié : la même sortie, en attente ; juste en dessous : nouvelle', () => {
+    expect(classifyWatchFile(session(-5, 30), memory)).toEqual({ kind: 'overlap', by: 'phone' });
+    expect(classifyWatchFile(session(30, 90), memory)).toEqual({ kind: 'overlap', by: 'phone' });
+    expect(classifyWatchFile(session(30.1, 90.2), memory)).toEqual({ kind: 'new', family: 'surf' });
+    expect(classifyWatchFile(session(170, 200), memory)).toEqual({ kind: 'new', family: 'surf' });
+  });
+
+  it('deux enregistrements du téléphone à 30 % chacun comptent ensemble ; un seul ne suffit pas', () => {
+    expect(classifyWatchFile(session(0, 100), [phone(-10, 30), phone(70, 120)])).toEqual({ kind: 'overlap', by: 'phone' });
+    expect(classifyWatchFile(session(0, 100), [phone(-10, 30)])).toEqual({ kind: 'new', family: 'surf' });
+  });
+
+  it('couverte par une session importée : en attente aussi dès la moitié, dite autrement ; ses minutes ne s\'ajoutent pas à celles du téléphone', () => {
+    expect(classifyWatchFile(session(0, 100), [byHand(50, 100)])).toEqual({ kind: 'overlap', by: 'import' });
+    expect(classifyWatchFile(session(0, 100), [byHand(51, 100)])).toEqual({ kind: 'new', family: 'surf' });
+    expect(classifyWatchFile(session(0, 100), [phone(-10, 30), byHand(70, 120)])).toEqual({ kind: 'new', family: 'surf' });
+  });
+
+  it('même résultat dans les deux ordres : gardée ici si et seulement si la synchronisation ne la retirerait pas', () => {
+    for (const phones of [[phone(1, 50)], [phone(1, 51)], [phone(50, 90)], [phone(-10, 30), phone(70, 120)], [phone(-10, 24), phone(75, 120)], []]) {
+      const kept = classifyWatchFile(session(0, 100), phones).kind === 'new';
+      const sessions = [{ ...byHand(0, 100), file: 'm.gpx' }, ...phones.map((p, i) => ({ ...p, file: `t${i}.gpx` }))];
+      expect(watchDuplicatesOf([T0], sessions).withdraw.length === 0, JSON.stringify(phones)).toBe(kept);
+    }
   });
 
   it('sans chevauchement : nouvelle, avec la famille de son calcul (à classer : aucune)', () => {
@@ -55,12 +78,12 @@ describe('classement d’un fichier de la montre', () => {
 
 describe('question et réponses', () => {
   const nouvelle: WatchFileClass = { kind: 'new', family: 'surf' };
-  const classes: WatchFileClass[] = [nouvelle, { kind: 'duplicate' }, { kind: 'overlap' }, { kind: 'not-activity' }, { kind: 'refused', reason: 'x' }];
+  const classes: WatchFileClass[] = [nouvelle, { kind: 'duplicate' }, { kind: 'overlap', by: 'phone' },{ kind: 'not-activity' }, { kind: 'refused', reason: 'x' }];
 
   it('une seule nouvelle sans question, deux avec', () => {
     expect(watchQuestionNeeded(classes)).toBe(false);
     expect(watchQuestionNeeded([...classes, nouvelle])).toBe(true);
-    expect(watchQuestionNeeded([{ kind: 'duplicate' }, { kind: 'overlap' }, { kind: 'overlap' }])).toBe(false);
+    expect(watchQuestionNeeded([{ kind: 'duplicate' }, { kind: 'overlap', by: 'phone' }, { kind: 'overlap', by: 'import' }])).toBe(false);
   });
 
   it('« Tout importer » : les nouvelles importées, le chevauchement en attente, le reste vu', () => {
@@ -92,6 +115,9 @@ describe('bandeau', () => {
     expect(watchNotice({ ...OUTCOME, waiting: 1 })?.text).toBe('1 sortie déjà enregistrée par le téléphone, gardée pour plus tard.');
     expect(watchNotice({ ...OUTCOME, imported: ['course'], waiting: 2 })?.text)
       .toBe('1 session de la montre importée. 2 sorties déjà enregistrées par le téléphone, gardées pour plus tard.');
+    expect(watchNotice({ ...OUTCOME, waiting: 1, waitingImported: 1 })?.text)
+      .toBe('1 sortie déjà enregistrée par le téléphone, gardée pour plus tard. 1 sortie déjà importée dans Tracker, gardée pour plus tard.');
+    expect(watchNotice({ ...OUTCOME, waitingImported: 2 })?.text).toBe('2 sorties déjà importées dans Tracker, gardées pour plus tard.');
   });
 
   it('ignorées, refusées, en échec', () => {

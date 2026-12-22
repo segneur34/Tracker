@@ -8,15 +8,16 @@ import { isFitFileName } from '../../library/record';
 import { MAX_LISTED_FILE_BYTES, MAX_LISTED_FILE_MB } from '../../library/reconcile';
 import {
   classifyWatchFile, classifyWatchSpan, parseWatchImports, pruneWatchImports, watchFileAction, watchNotice, watchQuestionNeeded, watchReadFailure,
-  watchSpanOf, type WatchAnswer, type WatchFileClass, type WatchIntakeOutcome, type WatchMemorySpan,
+  watchSpanOf, type WatchAnswer, type WatchFileClass, type WatchIntakeOutcome, type WatchMemorySpan, type WatchSourceSpan,
 } from '../../library/watchIntake';
 import { NO_FOLDER_IMPORT_MESSAGE, READ_ONLY_MEMORY_MESSAGE } from '../../platform/memoryFolder';
-import { jsonStore } from '../../platform/storage';
+import { jsonStore, writesSuspended } from '../../platform/storage';
 import { watchCable, type WatchAnnounce, type WatchCableFile, type WatchCablePort, type WatchMark, type WatchReread } from '../../platform/watchCable';
 import { scheduleCacheUpdate } from './cache';
 import { canImportSessions, emptyImportReport, importFitBytes } from './importer';
-import { lib } from './memory';
+import { lib, libraryReady } from './memory';
 import { libraryState, setState, subscribe, type IncomingNotice } from './store';
+import { sessionSpans, settleWatchTraces, startWatchTraces, type WaitingSession } from './watchTraces';
 
 /**
  * Montre Garmin branchée au programme Windows (lot 295), côté page : à chaque branchement annoncé par la coquille
@@ -31,8 +32,9 @@ import { libraryState, setState, subscribe, type IncomingNotice } from './store'
  * - Une session nouvelle s'importe sans question ; dès plus d'une, la question (`watchQuestion`) : « Tout importer »,
  *   « Pas maintenant » (rien de marqué, elle revient au branchement suivant) ou « Ignorer celles-ci » (marquées vues).
  * - Aucune fenêtre d'activité : la présélection est gardée, l'activité se change dans l'analyse (lot 247).
- * - Doublon de la mémoire : vu, sans bruit. Sortie qui chevauche une session de la mémoire (enregistrée aussi par le
- *   téléphone) : pas importée, gardée en attente sur l'ordinateur jusqu'au rattachement (lot 296).
+ * - Doublon de la mémoire : vu, sans bruit. Sortie que le téléphone a enregistrée aussi, au moins à moitié : pas
+ *   importée, sa trace est rangée aussitôt dans `montre/` (`watchTraces.ts`, lot 296). Couverte à moins de la moitié,
+ *   elle s'importe comme une autre : les deux sessions restent (décision du 22/12).
  * - Marques posées à la fin seulement ; une session qui n'a pas pu être écrite n'est pas marquée, et revient.
  * - Chaque session importée est retenue sur l'ordinateur par son début (`watchImports`, lot 306) : si le téléphone
  *   apporte ensuite la même sortie, la synchronisation la retire (`watchDuplicates.ts`).
@@ -50,11 +52,14 @@ let memoryWarned = false;
 
 /** Réponse attendue à la question `watchQuestion`. */
 let watchAnswer: ((answer: WatchAnswer) => void) | null = null;
+/** Le branchement en cours a reçu « Pas maintenant » : il ne lui reste qu'à se refermer. */
+let declined = false;
 
 /** Répond à la question posée quand la montre apporte plus d'une session nouvelle (`ImportQuestion`). */
 export const answerWatchQuestion = (answer: WatchAnswer): void => {
   const resolve = watchAnswer;
   watchAnswer = null;
+  declined = answer === 'later';
   setState({ watchQuestion: null });
   resolve?.(answer);
 };
@@ -109,9 +114,6 @@ export const watchImports = (nowMs = Date.now()): number[] =>
 export const keepWatchImports = (list: readonly number[], nowMs = Date.now()): void =>
   jsonStore.write(STORAGE_KEYS.montreImports, pruneWatchImports(list, nowMs));
 
-/** Sessions de la mémoire, par leur début et leur fin. */
-const memorySpans = (): WatchMemorySpan[] => lib.all.map((s) => ({ startMs: s.record.summary.startMs, endMs: s.record.summary.endMs }));
-
 /** Un fichier annoncé, classé ; `span` : début et fin d'une session ; `lost` : sa copie n'a pas pu être lue (retentée). */
 interface WatchItem {
   name: string;
@@ -121,7 +123,7 @@ interface WatchItem {
 }
 
 /** Lit et classe un fichier ; la conversion est relâchée aussitôt (une sortie peut peser plusieurs centaines de Ko). */
-const classifyFile = async (file: WatchCableFile, memory: readonly WatchMemorySpan[]): Promise<WatchItem> => {
+const classifyFile = async (file: WatchCableFile, memory: readonly WatchSourceSpan[]): Promise<WatchItem> => {
   const { name } = file;
   if (!isFitFileName(name)) return { name, cls: { kind: 'not-activity' }, span: null, lost: null };
   if (file.size > MAX_LISTED_FILE_BYTES) return { name, cls: { kind: 'refused', reason: `il dépasse ${MAX_LISTED_FILE_MB} Mo` }, span: null, lost: null };
@@ -142,8 +144,13 @@ const classifyFile = async (file: WatchCableFile, memory: readonly WatchMemorySp
 
 type Marks = Record<WatchMark, string[]>;
 
-/** Range un fichier à importer ; rend sa marque, et porte au bilan ce qui en est fait. */
-const importItem = async (item: WatchItem, family: WatchIntakeOutcome['imported'][number], outcome: WatchIntakeOutcome): Promise<WatchMark> => {
+const emptyOutcome = (): WatchIntakeOutcome =>
+  ({ imported: [], waiting: 0, waitingImported: 0, ignored: 0, refused: [], failed: 0, failedReason: null });
+
+/** Range un fichier à importer, lu par `read` ; rend sa marque, et porte au bilan ce qui en est fait. */
+const importItem = async (
+  name: string, read: () => Promise<Uint8Array>, family: WatchIntakeOutcome['imported'][number], outcome: WatchIntakeOutcome,
+): Promise<WatchMark> => {
   const failed = (reason: string): WatchMark => {
     outcome.failed += 1;
     outcome.failedReason ??= reason;
@@ -151,21 +158,21 @@ const importItem = async (item: WatchItem, family: WatchIntakeOutcome['imported'
   };
   let bytes: Uint8Array;
   try {
-    bytes = await port.read(item.name);
+    bytes = await read();
   } catch (err) {
     return failed(errorMessage(err, 'copie introuvable'));
   }
   const report = emptyImportReport();
   try {
-    await importFitBytes(bytes, item.name, report);
+    await importFitBytes(bytes, name, report);
   } catch (err) {
     return failed(errorMessage(err, 'erreur inconnue'));
   }
   const refused = (reason: string): WatchMark => {
-    outcome.refused.push({ name: item.name, reason });
+    outcome.refused.push({ name, reason });
     return 'seen';
   };
-  const sort = singleFileOutcome(report, item.name);
+  const sort = singleFileOutcome(report, name);
   switch (sort.kind) {
     case 'added': {
       const record = lib.all.find((s) => s.file === sort.file)?.record;
@@ -189,12 +196,6 @@ const importItem = async (item: WatchItem, family: WatchIntakeOutcome['imported'
     case 'nothing':
       return failed('rien n\'a été rangé');
   }
-};
-
-/** Attend la mémoire ouverte et la création de ses fiches : les sessions qu'elle n'a pas encore publiées compteraient nouvelles. */
-const libraryReady = async (): Promise<void> => {
-  await lib.opening.catch(() => undefined);
-  if (lib.scanCompletion) await lib.scanCompletion.catch(() => undefined);
 };
 
 /** Pose les marques, une issue après l'autre ; rend combien ont été gardées en attente. Un échec est noté, sans plus. */
@@ -243,8 +244,38 @@ export const onWatchPlugImported = (listener: (count: number) => void): (() => v
   };
 };
 
+/** Le bandeau d'un bilan, s'il a quelque chose à dire. */
+const sayOutcome = (outcome: WatchIntakeOutcome): void => {
+  const notice = watchNotice(outcome);
+  if (notice) notify({ id: noticeId(), text: notice.text, file: null, libraries: notice.libraries, trouble: notice.trouble });
+};
+
+/**
+ * Importe des sorties mises en attente par la règle d'avant le 22/12, que le téléphone ne couvre qu'en petite partie
+ * (`watchTraces.ts`) : reclassées sous `importing`, rangées comme au branchement, sans question, puis soldées chez la
+ * coquille et dites. Elles partent vers le téléphone à la synchronisation suivante, sans en lancer une. Un échec ne dit
+ * rien : le fichier attend encore, et repart au lancement suivant.
+ */
+const importWaitingSessions = async (sessions: readonly WaitingSession[]): Promise<void> => {
+  const outcome = emptyOutcome();
+  await takeImport();
+  try {
+    for (const { file, span } of sessions) {
+      if (!canImportSessions(libraryState()) || writesSuspended() || classifyWatchSpan(span, null, sessionSpans()).kind !== 'new') continue;
+      const before = outcome.imported.length;
+      await importItem(file.name, () => port.readWaiting(file), null, outcome);
+      if (outcome.imported.length > before) await port.settleWaiting(file).catch((err: unknown) => console.warn(`Montre : attente non soldée (${errorMessage(err, 'erreur inconnue')})`));
+    }
+    if (outcome.imported.length > 0 && lib.folder) scheduleCacheUpdate(lib.folder);
+  } finally {
+    releaseImport();
+  }
+  if (outcome.imported.length > 0) sayOutcome({ ...emptyOutcome(), imported: outcome.imported });
+};
+
 /** Un branchement ; rend faux s'il faut attendre la mémoire (rien de marqué). */
 const handle = async (announce: WatchAnnounce): Promise<boolean> => {
+  declined = false;
   if (announce.error !== null) {
     handled.add(announce.id);
     notify({ id: noticeId(), text: watchReadFailure(announce.error), file: null, trouble: true });
@@ -268,7 +299,7 @@ const handle = async (announce: WatchAnnounce): Promise<boolean> => {
   await takeImport();
   const items: WatchItem[] = [];
   try {
-    const memory = memorySpans();
+    const memory = sessionSpans();
     for (const file of announce.files) items.push(await classifyFile(file, memory));
   } finally {
     releaseImport();
@@ -278,13 +309,15 @@ const handle = async (announce: WatchAnnounce): Promise<boolean> => {
     ? await askWatchQuestion(items.filter((i) => i.lost === null && i.cls.kind === 'new').length)
     : 'all';
 
-  const outcome: WatchIntakeOutcome = { imported: [], waiting: 0, ignored: 0, refused: [], failed: 0, failedReason: null };
+  const outcome = emptyOutcome();
   const marks: Marks = { seen: [], waiting: [], later: [] };
+  /** Parmi les fichiers mis en attente, ceux qu'une session importée couvre. */
+  let besideImport = 0;
   let added = false;
   await takeImport();
   try {
     // La mémoire a pu changer pendant la question (synchronisation) : une session nouvelle est reclassée.
-    const memory = memorySpans();
+    const memory = sessionSpans();
     for (const item of items) {
       if (item.lost !== null) {
         outcome.failed += 1;
@@ -295,23 +328,29 @@ const handle = async (announce: WatchAnnounce): Promise<boolean> => {
       const cls = item.cls.kind === 'new' && item.span ? classifyWatchSpan(item.span, item.cls.family, memory) : item.cls;
       const action = watchFileAction(cls, answer);
       if (action === 'import') {
-        const mark = await importItem(item, cls.kind === 'new' ? cls.family : null, outcome);
+        const mark = await importItem(item.name, () => port.read(item.name), cls.kind === 'new' ? cls.family : null, outcome);
         added ||= mark === 'seen';
         marks[mark].push(item.name);
       } else if (action === 'seen') {
         if (cls.kind === 'new') outcome.ignored += 1;
         if (cls.kind === 'refused') outcome.refused.push({ name: item.name, reason: cls.reason });
         marks.seen.push(item.name);
-      } else if (action === 'waiting') marks.waiting.push(item.name);
-      else marks.later.push(item.name);
+      } else if (action === 'waiting') {
+        if (cls.kind === 'overlap' && cls.by === 'import') besideImport += 1;
+        marks.waiting.push(item.name);
+      } else marks.later.push(item.name);
     }
     if (added && lib.folder) scheduleCacheUpdate(lib.folder);
   } finally {
     releaseImport();
   }
-  outcome.waiting = await applyMarks(marks);
-  const notice = watchNotice(outcome);
-  if (notice) notify({ id: noticeId(), text: notice.text, file: null, libraries: notice.libraries, trouble: notice.trouble });
+  const waiting = await applyMarks(marks);
+  outcome.waitingImported = Math.min(waiting, besideImport);
+  outcome.waiting = waiting - outcome.waitingImported;
+  sayOutcome(outcome);
+  // Les sorties déjà couvertes par le téléphone rangent leur trace à côté : attendre retiendrait « Synchroniser » et le
+  // branchement suivant (défaut trouvé au banc, lot 296).
+  void settleWatchTraces();
   imported(outcome.imported.length);
   return true;
 };
@@ -345,13 +384,16 @@ export type WatchRereadOutcome = WatchReread | { kind: 'busy' };
  * annonce comme un branchement, question comprise ; rend ce qu'elle a donné, une fois tout traité. Les sessions laissées
  * par « Pas maintenant » reviennent, avec la question ; celles marquées par « Ignorer celles-ci » ou gardées en attente,
  * non (la coquille ne les recopie plus). Pendant le traitement d'un branchement (lecture, import, question), la montre
- * n'est pas relue (ses copies seraient remplacées sous la page) : `busy`, rendu à la fin de ce traitement.
+ * n'est pas relue (ses copies seraient remplacées sous la page) : `busy`, rendu à la fin de ce traitement. Seul un
+ * branchement déjà refusé par « Pas maintenant » n'a plus rien à apporter : la montre est relue dès qu'il est refermé
+ * (une demande faite pendant la question, elle, n'est pas reposée après « Pas maintenant »).
  */
 export const rereadWatchNow = async (): Promise<WatchRereadOutcome> => {
   const handling = plug.running();
   if (handling) {
+    const closing = declined;
     await handling;
-    return { kind: 'busy' };
+    if (!closing) return { kind: 'busy' };
   }
   let reading: WatchReread;
   try {
@@ -367,7 +409,8 @@ export const rereadWatchNow = async (): Promise<WatchRereadOutcome> => {
 
 /**
  * Lance la montre branchée au PC (`main.tsx`, dans le programme Windows seulement) : le branchement qui attendait la page
- * est traité, puis chaque branchement annoncé. `source` : la coquille, remplacée dans les tests.
+ * est traité, puis chaque branchement annoncé ; les traces laissées en attente se rangent à côté, sans attendre la
+ * réponse à une question (`startWatchTraces`). `source` : la coquille, remplacée dans les tests.
  */
 export const startWatchPlug = (source: WatchCablePort = watchCable): Promise<void> => {
   port = source;
@@ -377,5 +420,5 @@ export const startWatchPlug = (source: WatchCablePort = watchCable): Promise<voi
     waitingForMemory = false;
     void drainWatchPlug();
   });
-  return drainWatchPlug();
+  return Promise.all([drainWatchPlug(), startWatchTraces(source, importWaitingSessions)]).then(() => undefined);
 };

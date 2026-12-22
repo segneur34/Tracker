@@ -315,6 +315,13 @@ export interface DesktopWatchAnnounce {
 /** Ce que traite la page d'un fichier annoncé : vu, gardé en attente, ou rien (« plus tard » : revient au branchement suivant). */
 export type DesktopWatchIssue = 'vu' | 'attente' | 'plusTard';
 
+/** Un FIT en attente sur l'ordinateur : le dossier de sa montre, son nom, sa taille. */
+export interface DesktopWaitingFit {
+  montre: string;
+  nom: string;
+  octets: number;
+}
+
 /** La montre Garmin branchée au PC, lue par la coquille (jamais rien d'écrit sur elle) ; absente d'une coquille plus ancienne. */
 export interface DesktopWatchBridge {
   /** La montre branchée (`null` sans montre) et le branchement qui attend la page. */
@@ -330,9 +337,15 @@ export interface DesktopWatchBridge {
   relire(): Promise<BridgeAnswer<{ montre: string | null; inconnu: boolean; annonce: DesktopWatchAnnounce | null }>>;
   /**
    * « Tout supprimer » (lot 252) : la coquille efface ce qu'elle a gardé de la montre (registre des fichiers vus, copies,
-   * FIT en attente), rien sur la montre.
+   * FIT en attente et rangés), rien sur la montre.
    */
   oublier(): Promise<BridgeAnswer<null>>;
+  /** Les FIT gardés en attente (sorties que le téléphone a enregistrées aussi, lot 296). */
+  attente(): Promise<BridgeAnswer<DesktopWaitingFit[]>>;
+  /** La copie d'un FIT en attente ; `NOT_FOUND` s'il n'y est plus ou a changé. */
+  lireAttente(argument: DesktopWaitingFit): Promise<BridgeAnswer<Uint8Array>>;
+  /** Fin de l'attente d'un FIT dont la trace est rangée : gardé à part, jamais effacé, et marqué vu. */
+  solder(argument: DesktopWaitingFit): Promise<BridgeAnswer<null>>;
   /** Le rappel reçoit chaque annonce ; rend la fonction qui se désabonne. */
   surAnnonce(rappel: (avis: unknown) => void): () => void;
 }

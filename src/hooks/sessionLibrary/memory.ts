@@ -97,6 +97,12 @@ export const lib: LibraryMemory = {
   onOutdated: () => undefined,
 };
 
+/** Attend la mémoire ouverte et la création de ses fiches : une session pas encore publiée passerait pour absente. */
+export const libraryReady = async (): Promise<void> => {
+  await lib.opening.catch(() => undefined);
+  if (lib.scanCompletion) await lib.scanCompletion.catch(() => undefined);
+};
+
 /** Dossier où l'on peut ranger : aucun tant que la mémoire est en lecture seule, comme sans dossier. */
 export const writableFolder = (): MemoryFolder | null => (lib.folder?.readOnly ? null : lib.folder);
 

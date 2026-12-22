@@ -32,7 +32,8 @@ describe('isMemorySubfolder', () => {
     expect(isMemorySubfolder('journaux', new Set(['recording-journal-2026.jsonl']))).toBe(true);
   });
 
-  it('refuse aussi reglages, corbeille et synchro (lot 315)', () => {
+  it('refuse aussi reglages, corbeille et synchro (lot 315), et montre (lot 296)', () => {
+    expect(isMemorySubfolder('montre', new Set(['suivi.json']))).toBe(true);
     expect(isMemorySubfolder('reglages', new Set(['pixel-8.json']))).toBe(true);
     expect(isMemorySubfolder('Documents/Tracker/reglages', new Set())).toBe(true);
     expect(isMemorySubfolder('corbeille', new Set(['corbeille.json']))).toBe(true);

@@ -1,5 +1,5 @@
 import { plural } from '../core/basics';
-import { tempSuffixOf } from '../core/folderNames';
+import { WATCH_DIR, tempSuffixOf } from '../core/folderNames';
 import { STORAGE_KEY_PREFIX, STORAGE_KEYS, type StorageKeyName } from '../core/storageKeys';
 import type { FolderEntry, MemoryFolder } from '../platform/memoryFolder';
 import {
@@ -7,6 +7,7 @@ import {
 } from './folderLayout';
 import { TRASH_DIR, TRASH_INDEX_FILE, isTrashDirName } from './trash';
 import { SYNC_DIR, isSyncId, markerTextWithoutId } from './syncBase';
+import { WATCH_TRACE_LOG_FILE, readWatchTraceName } from './watchTraces';
 
 /**
  * Remise à zéro (Réglages › Mémoire, lot 252) : ce que chacun des deux boutons efface, sans rien effacer ici.
@@ -124,14 +125,15 @@ const withoutTempSuffix = (name: string): string => {
 /**
  * Vrai pour un fichier que l'application écrit, par son dossier (`''` pour la racine) et son nom : à la racine,
  * ses fichiers nommés ; dans `sessions/`, `itineraires/` et `reglages/`, ses extensions ; dans `journaux/`, ses
- * journaux d'enregistrement mis de côté, par leur nom ; et leurs
- * temporaires. Un GPX déposé à la main dans `sessions/` est une session pour l'application : il en est. Rien
+ * journaux d'enregistrement mis de côté, et dans `montre/`, les traces de la montre et leur suivi, par leur nom ; et
+ * leurs temporaires. Un GPX déposé à la main dans `sessions/` est une session pour l'application : il en est. Rien
  * d'autre, ni un autre sous-dossier, ni un fichier d'un sous-dossier de ceux-ci.
  */
 export const isAppMemoryFile = (dir: string, name: string): boolean => {
   const base = withoutTempSuffix(name);
   if (base === '' || base.includes('/')) return false;
   if (dir === '') return ROOT_FILES.includes(base.toLowerCase());
+  if (dir === WATCH_DIR) return base === WATCH_TRACE_LOG_FILE || readWatchTraceName(base) !== null;
   const pattern = DIR_FILES[dir];
   return pattern !== undefined && pattern.test(base);
 };
@@ -150,6 +152,8 @@ export interface MemoryListings {
   root: Listing;
   /** `journaux/` : absent de la lecture, il n'y a rien à effacer. */
   journals?: Listing;
+  /** `montre/` : absent de la lecture, il n'y a rien à effacer. */
+  watch?: Listing;
   sessions: Listing;
   routes: Listing;
   settings: Listing;
@@ -218,7 +222,8 @@ const isGpx = (name: string): boolean => /\.gpx$/i.test(name);
 /**
  * Fichiers de l'application à effacer pour « Tout supprimer », dans l'ordre : les bases de la synchronisation
  * (`synchro/`) avant tout, un dossier vidé, même à moitié, ne vidant jamais l'autre appareil ; puis la corbeille
- * (son index, puis les fichiers de ses entrées) et les journaux gardés de côté (`journaux/`) ; puis les GPX des
+ * (son index, puis les fichiers de ses entrées), les journaux gardés de côté (`journaux/`) et les traces de la montre
+ * (`montre/`) ; puis les GPX des
  * sessions (une interruption laisse des sessions entières ou absentes, jamais une trace sans fiche qui se recrée),
  * leurs fiches et capteurs, les itinéraires, les fichiers de réglages, ceux de la racine, et le marqueur en dernier :
  * tant qu'il reste quelque chose, le dossier se reconnaît. Jamais un dossier : sur le téléphone, effacer un dossier
@@ -237,6 +242,7 @@ export const memoryResetTargets = (listings: MemoryListings): MemoryTargets => {
       ...syncPaths(listings.sync),
       ...trash.paths,
       ...filesOf(JOURNALS_DIR, listings.journals ?? []).map(at(JOURNALS_DIR)),
+      ...filesOf(WATCH_DIR, listings.watch ?? []).map(at(WATCH_DIR)),
       ...gpx.map(at(SESSIONS_DIR)),
       ...sessions.filter((n) => !isGpx(n)).map(at(SESSIONS_DIR)),
       ...routes.map(at(ROUTES_DIR)),
@@ -291,7 +297,7 @@ const readSyncListings = async (folder: Pick<MemoryFolder, 'list'>, rootListing:
 /**
  * Lit les dossiers de la remise à zéro ; `journaux/` et la corbeille, facultatifs, ne bloquent pas s'ils ne se
  * lisent pas. `synchro/` doit se lire : une base laissée en place ferait prendre les sessions effacées pour des
- * suppressions à reporter sur l'autre appareil.
+ * suppressions à reporter sur l'autre appareil ; `montre/` aussi, dont les traces resteraient sans qu'on le dise.
  */
 export const readMemoryListings = async (folder: Pick<MemoryFolder, 'list'>): Promise<MemoryListings> => {
   const root = await folder.list('');
@@ -302,6 +308,7 @@ export const readMemoryListings = async (folder: Pick<MemoryFolder, 'list'>): Pr
     trash: await readTrashListings(folder),
     root,
     journals: await sub(JOURNALS_DIR).catch(() => []),
+    watch: await sub(WATCH_DIR),
     sessions: await sub(SESSIONS_DIR),
     routes: await sub(ROUTES_DIR),
     settings: await sub(SETTINGS_DIR),

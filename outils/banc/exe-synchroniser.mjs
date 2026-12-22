@@ -39,6 +39,7 @@
 //     Statistiques : la fenêtre s'ouvre par-dessus la page où l'on est, une seule ; en c, ce bouton cliqué pendant la
 //     question ne double ni la fenêtre ni la synchronisation ;
 //  j. le journal daté du programme (`journal.txt` du profil) note les étapes, sans nom de téléphone ni chemin ;
+//  en a et en h, une trace de la montre (`montre/`, lot 296) reste sur l'ordinateur et n'arrive jamais sur le téléphone ;
 //  à chaque lancement, la console de la page sans erreur ; aucun temporaire laissé d'aucun côté.
 // `--sansfil` (lot 250-6, repris de Gtracker) rejoue a, b, c, e, f, g et h avec les mêmes contrôles, mais le téléphone est
 // le faux téléphone de la liaison sans câble (`bureau/dist/fauxTelephone.js`, à jour : il écrit et dépose dans sa
@@ -351,6 +352,14 @@ try {
   await preparer(MN, [9], 'neuvième');
   const PC = dossier('ordinateur-profil');
   const tel = telephone('telephone', MP);
+  // Une trace de la montre à côté de la session du 4 (lot 296, `src/library/watchTraces.ts`) : sur l'ordinateur seulement.
+  const TRACE_MONTRE = join('montre', `${Date.UTC(2026, 9, 4, 8, 0, 0)}-${Date.UTC(2026, 9, 4, 8, 4, 0)}.gpx-montre`);
+  const traceMontre = gpxSynthetique(4);
+  mkdirSync(join(MC, 'montre'), { recursive: true });
+  writeFileSync(join(MC, TRACE_MONTRE), traceMontre);
+  /** La trace est restée telle quelle sur l'ordinateur, et `montre/` n'est pas arrivé sur le téléphone. */
+  const verifierTraceMontre = (quoi) => check(`${quoi} : la trace de la montre reste sur l’ordinateur, jamais envoyée au téléphone`,
+    existsSync(join(MC, TRACE_MONTRE)) && readFileSync(join(MC, TRACE_MONTRE), 'utf8') === traceMontre && !existsSync(join(racineDe(tel), 'montre')), arbre(racineDe(tel)).join(' | '));
   // Les réglages du téléphone, autres que ceux de l'ordinateur (format de `src/library/settingsFile.ts`).
   mkdirSync(join(racineDe(tel), 'reglages'), { recursive: true });
   writeFileSync(join(racineDe(tel), 'reglages', 'telephone.json'), `${JSON.stringify({
@@ -411,6 +420,8 @@ try {
     check('a. sept sessions entières sur l’ordinateur', gpxDe(MC).length === 7 && entieres(MC), arbre(join(MC, 'sessions')).join(' | '));
     check('a. les réglages du téléphone sont recopiés sur l’ordinateur, sans être pris', existsSync(join(MC, 'reglages', 'telephone.json')));
     check('a. sept sessions entières sur le téléphone', gpxDe(racineDe(tel)).length === 7 && entieres(racineDe(tel)), arbre(racineDe(tel)).join(' | '));
+    verifierTraceMontre('a');
+    if (copie.length === 1) check('a. la copie de sécurité emporte la trace de la montre', existsSync(join(copies, copie[0], 'ordinateur', TRACE_MONTRE)));
     check('a. aucun temporaire d’aucun côté', temporaires(MC).length + temporaires(tel).length === 0, [...temporaires(MC), ...temporaires(tel)].join(','));
     check('a. le téléphone est averti : l’instant de la synchronisation dans son marqueur', typeof marqueurTel()?.synchro === 'number', JSON.stringify(marqueurTel()));
     await fermerFenetre(b);
@@ -573,6 +584,7 @@ try {
       check('h. ligne « Restauré : 1 session sortie de la corbeille : renvoyée au téléphone »', (r?.lignes ?? []).includes('Restauré : 1 session sortie de la corbeille : renvoyée au téléphone'), JSON.stringify(r?.lignes));
       await ecrituresFinies(b, [MC, tel], 1500, 'h. après la synchronisation');
       check('h. la session revient sur le téléphone, entière', gpxDe(racineDe(tel)).includes(Y) && entieres(racineDe(tel)), arbre(join(racineDe(tel), 'sessions')).join(' | '));
+      verifierTraceMontre('h');
       check('h. aucun temporaire d’aucun côté', temporaires(MC).length + temporaires(tel).length === 0);
       await fermerFenetre(b);
 

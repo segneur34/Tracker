@@ -109,7 +109,8 @@ const application = Object.freeze({
  * `{ montre, annonce }` (la montre branchée et le branchement qui attend la page), `lireOctets({ nom })` la copie d'un
  * fichier annoncé, `marquer({ noms, issue })` (`vu`, `attente` ou `plusTard`), `relire()` (lot 304 : la montre relue
  * tout de suite, rend `{ montre, inconnu, annonce }`), `oublier()` (lot 252 : « Tout supprimer » efface ce que la
- * coquille a gardé de la montre), et `surAnnonce(rappel)`, appelé à chaque branchement avec l'annonce ; il rend la
+ * coquille a gardé de la montre), `attente()` (lot 296 : les FIT en attente, `{ montre, nom, octets }`), `lireAttente` et
+ * `solder` (la copie de l'un d'eux, et sa fin d'attente, désigné de même), et `surAnnonce(rappel)`, appelé à chaque branchement avec l'annonce ; il rend la
  * fonction de désabonnement. Rien n'y écrit sur la montre.
  */
 const montre = Object.freeze({
@@ -118,6 +119,9 @@ const montre = Object.freeze({
   marquer: avec('montre:marquer'),
   relire: sans('montre:relire'),
   oublier: sans('montre:oublier'),
+  attente: sans('montre:attente'),
+  lireAttente: avec('montre:lireAttente'),
+  solder: avec('montre:solder'),
   surAnnonce: (rappel: (avis: unknown) => void) => {
     const ecouteur = (_evenement: unknown, avis: unknown) => rappel(avis)
     ipcRenderer.on('montre:annonce', ecouteur)

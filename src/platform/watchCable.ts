@@ -90,7 +90,7 @@ export const rereadWatch = async (): Promise<WatchReread> => {
 
 /**
  * « Tout supprimer » (lot 252) : la coquille oublie ce qu'elle a gardé de la montre (fichiers déjà vus, copies, FIT en
- * attente) ; ses fichiers redeviendront nouveaux au prochain branchement. Sans effet hors du programme Windows ; lève
+ * attente et rangés) ; ses fichiers redeviendront nouveaux au prochain branchement. Sans effet hors du programme Windows ; lève
  * si la coquille n'a pas pu effacer.
  */
 export const forgetWatchFiles = async (): Promise<void> => {
@@ -99,8 +99,41 @@ export const forgetWatchFiles = async (): Promise<void> => {
   await bridgeValue(bridge.oublier());
 };
 
+/** Un FIT gardé en attente sur l'ordinateur : une sortie que le téléphone a enregistrée aussi (lot 296). */
+export interface WaitingWatchFile extends WatchCableFile {
+  /** Dossier de sa montre, chez la coquille. */
+  watch: string;
+}
+
+const waitingFit = ({ watch: montre, name, size }: WaitingWatchFile) => ({ montre, nom: name, octets: size });
+
+/** Les FIT en attente, lus avec méfiance : ce qui n'a pas la forme attendue est ignoré. */
+export const waitingWatchFiles = async (): Promise<WaitingWatchFile[]> => {
+  const answer = (await bridgeValue(requireWatch().attente())) as unknown;
+  return (Array.isArray(answer) ? answer : []).flatMap((f: unknown): WaitingWatchFile[] => {
+    const { montre, nom, octets } = (typeof f === 'object' && f !== null ? f : {}) as Record<string, unknown>;
+    return typeof montre === 'string' && typeof nom === 'string' && typeof octets === 'number' ? [{ watch: montre, name: nom, size: octets }] : [];
+  });
+};
+
+/** La copie d'un FIT en attente ; lève s'il n'y est plus. */
+export const readWaitingWatchFile = async (file: WaitingWatchFile): Promise<Uint8Array> =>
+  new Uint8Array(await bridgeValue(requireWatch().lireAttente(waitingFit(file))));
+
+/** Fin de l'attente d'un FIT, à n'appeler qu'une fois sa trace rangée et relue : la coquille le garde à part, marqué vu. */
+export const settleWaitingWatchFile = async (file: WaitingWatchFile): Promise<void> => {
+  await bridgeValue(requireWatch().solder(waitingFit(file)));
+};
+
+/** Les FIT en attente, vus de `hooks/sessionLibrary/watchTraces.ts`. */
+export interface WaitingWatchPort {
+  waiting(): Promise<WaitingWatchFile[]>;
+  readWaiting(file: WaitingWatchFile): Promise<Uint8Array>;
+  settleWaiting(file: WaitingWatchFile): Promise<void>;
+}
+
 /** Ce dont la page a besoin de la montre branchée (`hooks/sessionLibrary/watchPlug.ts`), remplaçable dans les tests. */
-export interface WatchCablePort {
+export interface WatchCablePort extends WaitingWatchPort {
   /** Le branchement qui attend la page, `null` sans. */
   pending(): Promise<WatchAnnounce | null>;
   /** Appelle `listener` à chaque branchement annoncé. */
@@ -119,4 +152,7 @@ export const watchCable: WatchCablePort = {
   read: readWatchFile,
   mark: markWatchFiles,
   reread: rereadWatch,
+  waiting: waitingWatchFiles,
+  readWaiting: readWaitingWatchFile,
+  settleWaiting: settleWaitingWatchFile,
 };

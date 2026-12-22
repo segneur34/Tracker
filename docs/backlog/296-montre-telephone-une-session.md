@@ -19,7 +19,7 @@ Décision du 04/12 : une sortie enregistrée des deux côtés est une session, c
 - Reprise : parcourir une fois la corbeille (entrées `session`, fiche `import`, couvertes au moins à moitié par des enregistrements du téléphone) et copier leur GPX ; l'entrée reste.
 - `folderNames.ts` (`MEMORY_SUBFOLDERS`), `folderLayout.ts` (LISEZMOI), `resetPlan.ts` (« Tout supprimer »).
 - Une trace reste tant qu'une session, en mémoire ou à la corbeille, la recouvre ; purge 30 jours après. Elle ne redevient jamais une session.
-- Recouvrement de moins de la moitié : comportement d'aujourd'hui inchangé (question Q94).
+- Recouvrement de moins de la moitié : la session de la montre est gardée aussi (Q94, réponse du 22/12).
 - Tests d'abord : attente soldée, échec d'écriture, rebranchement, trace rangée avant le retrait, une montre pour deux sessions du téléphone, `montre/` ignoré par la synchronisation. Banc : `exe-montre.mjs` (cas D à réécrire, cas « montre d'abord »), `exe-synchroniser.mjs` (`montre/` jamais envoyé).
 
 ## Étape 2 : FC de la montre dans la session (après le 327)
@@ -32,12 +32,16 @@ Décision du 04/12 : une sortie enregistrée des deux côtés est une session, c
 
 ## Étape 3 : comparaison à l'écran, sur ordinateur
 
-Trace de la montre sur la carte, vitesse et FC superposées, écarts, distances (après le 327). Maquette avant tout code.
+Maquette du 22/12 : https://claude.ai/artifact/8CMaFc14QN8pDRSuwg9P54. **Choix de l'utilisateur : la proposition 2**, un interrupteur « Montre » sur la carte (décision au §8 de DECISIONS), avec la trace du téléphone en bleu uni et la montre en orange tant qu'il est allumé. Elle touche la carte, « général » et « graphiques » de tous les sports : à faire dans des pièces partagées. Repères des écarts dans la maquette (15 battements pendant 1 min, 12 m pendant 20 s, 3 km/h de plus chez un seul appareil) : à régler sur les vraies sorties, dans `SPORT_PROFILES`. Demandé aussi : conserver la distance que la montre affiche au poignet, non lue aujourd'hui (`fitParser.ts`, `fitToGpx.ts`) ; les FIT rangés dans `montre/rangees/` permettent de la reprendre pour les sorties passées.
 
-## État de l'étape 1 au 22/12 au soir (branche `lot-296-etape-1`, pas dans `main`)
+Limites connues de l'étape 1, laissées telles quelles (relecture du 22/12) : une sortie partie à la même milliseconde des deux côtés reste un doublon, quelle que soit la part couverte ; un ancien FIT en attente peut être importé si la session du téléphone qui le touchait est supprimée par la synchronisation en cours. La reprise de la corbeille prend toute session importée couverte par le téléphone : l'origine montre est à vérifier avant d'en tirer une FC (étape 2).
 
-Codée, vérification complète passée (7 048 tests), relue, banc `synchroniser`, `synchroniser-sansfil` et `memoire` sans raté. Reste à corriger avant de la rapatrier :
+## Étape 1 faite le 22/12 (dans `main`)
 
-1. **Régression au banc**, reproduite seule : `exe-tous.mjs montre`, cas H2 et H3 (7 ratés sur 112). Après « Pas maintenant », « Montre seulement » ne repose pas la question ; une seule relecture au journal au lieu de deux. Piste : `rereadWatchNow` (`watchPlug.ts`) voit un passage encore en route et rend `busy`. À confirmer sur `main`, où le script passait au lot 314.
-2. `src/hooks/sessionLibrary/watchTraces.ts` (vers la ligne 133) : la corbeille est marquée lue même si une entrée ou une session du téléphone n'a pas pu se lire ; la trace du 13/12 pourrait être perdue vers le 12/01. Attendu : nouvel essai.
-3. Même ligne : une corbeille sans session n'est jamais marquée lue ; plus tard, un GPX d'une autre origine supprimé à la main serait pris pour une trace de la montre. Attendu : reprise faite une seule fois.
+Relue, banc `montre` (115 contrôles), `synchroniser` (153), `synchroniser-sansfil` et `memoire` sans raté.
+
+- Personne n'attend le rangement des traces, et il ne prend jamais `importing` : attendu à la fin d'un branchement, il faisait rendre `busy` à un « Montre seulement » cliqué juste après « Pas maintenant ». Un branchement déjà refusé par « Pas maintenant » ne rend plus `busy` : la montre est relue dès qu'il est refermé. « Tout supprimer » attend la fin du rangement en route.
+- Reprise de la corbeille (`trashLeft`, `corbeilleALire` dans `montre/suivi.json`) : la liste des sessions à lire est arrêtée au premier passage, même vide ; chacune en sort une fois lue. Une illisible est retentée à chaque passage (sa fiche seule) jusqu'à ce que la corbeille la purge, à 30 jours.
+- Éprouvée sur une copie des vraies sorties : la trace du 13/12 est liée aux deux sessions du téléphone (47 % et 48 %), celle du 22/12 à la sienne (98 %).
+- Couverte par le téléphone à moins de la moitié, une sortie de la montre devient une session, que la montre soit lue avant ou après lui : une seule règle, `coveredByPhone` (`src/library/watchIntake.ts`), pour l'import, le retrait et les traces. Un FIT déjà en attente dans ce cas est importé au lancement, sans question, si une session du téléphone le touche encore et si toutes les fiches sont lues.
+- Couverte à moitié par une session importée, elle attend comme avant, dite « déjà importée dans Tracker ».

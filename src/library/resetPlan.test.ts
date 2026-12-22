@@ -173,6 +173,24 @@ describe("fichiers de l'application dans le dossier mémoire", () => {
     expect(paths.some((p) => p.includes('a-moi') || p.includes('court') || p.includes('notes') || p.includes('photos'))).toBe(false);
   });
 
+  it("traces de la montre (lot 296) : effacées après les journaux, avec leur suivi ; un dossier qui ne se lit pas arrête tout", async () => {
+    const trace = '1797152400000-1797156000000.gpx-montre';
+    const { paths, sessions } = memoryResetTargets({ ...listings(), watch: [file(trace), file('suivi.json'), file('a-moi.gpx'), dir('sous')] });
+    expect(paths.slice(0, 4)).toEqual(['journaux/recording-journal-1.jsonl', `montre/${trace}`, 'montre/suivi.json', 'sessions/a.gpx']);
+    expect(sessions).toBe(2);
+    const files = new Map([['tracker.json', '{}'], [`montre/${trace}`, '<gpx/>'], ['montre/suivi.json', '{}'], ['montre/a-moi.gpx', '']]);
+    const refused = createFakeFolder(files, [], {
+      list: async (path) => {
+        if (path === 'montre') throw new Error('accès refusé');
+        return treeList(files)(path);
+      },
+    });
+    expect(String((await eraseAppFiles(refused)).error)).toContain('accès refusé');
+    expect(files.size).toBe(4);
+    expect((await eraseAppFiles(createFakeFolder(files, []))).error).toBeNull();
+    expect([...files.keys()]).toEqual(['montre/a-moi.gpx']);
+  });
+
   it("efface les fichiers de l'application d'un dossier, synchronisation et corbeille comprises, et laisse les autres", async () => {
     const files = new Map([
       ['tracker.json', '{}'], ['LISEZMOI.txt', ''], ['a-moi.txt', 'à moi'], ['x.gpx', '<gpx/>'],

@@ -34,6 +34,8 @@ let nextId = 1;
 /** Relectures demandées (lot 304), et ce que la prochaine rend (elle peut jouer un branchement). */
 let rereads = 0;
 let onReread: () => WatchReread = () => ({ kind: 'absent' });
+/** Le rangement des traces de la montre (lot 296), retenu tant que cette promesse court. */
+let waitingGate: Promise<void> = Promise.resolve();
 /** Le téléphone que la coquille dit voir (lot 297) ; `null` : elle ne sait pas le lire. */
 let phoneNow: PhoneState | null = null;
 
@@ -59,6 +61,15 @@ const fakePort: WatchCablePort = {
     rereads += 1;
     return onReread();
   },
+  // Les FIT en attente ont leurs tests (`watchTraces.test.ts`) ; ici, leur lecture peut seulement durer.
+  waiting: async () => {
+    await waitingGate;
+    return [];
+  },
+  readWaiting: async () => {
+    throw new Error('aucun FIT en attente');
+  },
+  settleWaiting: async () => undefined,
 };
 
 /** Un branchement : ces fichiers (nom → contenu) recopiés et annoncés. */
@@ -141,6 +152,7 @@ beforeEach(() => {
   rereads = 0;
   onReread = () => ({ kind: 'absent' });
   phoneNow = null;
+  waitingGate = Promise.resolve();
   // Les modules du test précédent restent abonnés au faux pont : un branchement ne doit réveiller que ceux de ce test.
   listeners = [];
   stopTimers = trackTestTimers();
@@ -243,14 +255,20 @@ describe('montre branchée au PC', () => {
     expect(notices().map((n) => n.text)).toEqual(['1 session de la montre importée.']);
   });
 
-  it('sortie déjà enregistrée par le téléphone (chevauchement) : pas importée, gardée en attente, et dit', async () => {
-    files.set('sessions/telephone.gpx', gpxAt(1));
+  it.each([
+    ['enregistrement', '1 sortie déjà enregistrée par le téléphone, gardée pour plus tard.'],
+    ['import', '1 sortie déjà importée dans Tracker, gardée pour plus tard.'],
+  ] as const)('sortie déjà dans la mémoire par un %s, sous un autre départ : pas importée, gardée en attente, et dit', async (source, text) => {
+    files.set('sessions/autre.gpx', gpxAt(1));
+    files.set('sessions/autre.json', serializeRecord(sessionRecord(
+      { gpx: 'autre.gpx', sport: 'running', source }, { startMs: startOf(1), endMs: startOf(1) + 20_000, pointCount: 3, samplingS: 10 },
+    )));
     plug({ 'A.FIT': fitAt(1, 1, { offsetS: 5 }) });
     const { started, notices } = await launch();
     await started;
-    expect(sessionGpx()).toEqual(['sessions/telephone.gpx']);
+    expect(sessionGpx()).toEqual(['sessions/autre.gpx']);
     expect(marks).toEqual([{ names: ['A.FIT'], mark: 'waiting' }]);
-    expect(notices()[0]).toMatchObject({ text: '1 sortie déjà enregistrée par le téléphone, gardée pour plus tard.', libraries: [] });
+    expect(notices()[0]).toMatchObject({ text, libraries: [] });
   });
 
   it('pendant une synchronisation ou un autre import : attend qu\'il finisse', async () => {
@@ -407,6 +425,45 @@ describe('Synchroniser : la montre relue à la demande', () => {
     expect(sessionGpx()).toHaveLength(2);
     expect(notices().map((n) => n.text)).toEqual(['2 sessions de la montre importées.']);
     expect(openPhone).not.toHaveBeenCalled();
+  });
+
+  /** « Pas maintenant » sur deux sessions, puis « Montre seulement » demandé dans le même geste, avant la fin du traitement. */
+  const laterThenReread = async () => {
+    plug({ 'A.FIT': fitAt(1), 'B.FIT': fitAt(3) });
+    const { state, library } = await launch();
+    await until(() => state().watchQuestion !== null);
+    const { answerWatchQuestion } = await import('./watchPlug');
+    rereadPlugs({ 'A.FIT': fitAt(1), 'B.FIT': fitAt(3) });
+    answerWatchQuestion('later');
+    expect(state().watchQuestion).toBeNull();
+    const done = library.syncConnected('watch', vi.fn());
+    expect(await tickUntil(() => state().watchQuestion !== null, 300)).toBe(true);
+    expect(rereads).toBe(1);
+    answerWatchQuestion('all');
+    await done;
+    expect(sessionGpx()).toHaveLength(2);
+  };
+
+  it('« Montre seulement » juste après « Pas maintenant », le branchement pas encore refermé : la montre est relue', laterThenReread);
+
+  it('traces de la montre en cours de rangement (lot 296) : ni la question, ni « Pas maintenant », ni « Montre seulement » ne les attendent', async () => {
+    let free = (): void => undefined;
+    waitingGate = new Promise<void>((resolve) => { free = resolve; });
+    await laterThenReread();
+    free();
+  });
+
+  it('question fermée par « Pas maintenant » après le clic : elle n\'est pas reposée', async () => {
+    plug({ 'A.FIT': fitAt(1), 'B.FIT': fitAt(3) });
+    const { started, state, library } = await launch();
+    await until(() => state().watchQuestion !== null);
+    const clicked = library.syncConnected('watch', vi.fn());
+    const { answerWatchQuestion } = await import('./watchPlug');
+    answerWatchQuestion('later');
+    await clicked;
+    await started;
+    expect(rereads).toBe(0);
+    expect(state().watchQuestion).toBeNull();
   });
 
   it('le bouton, montre branchée sans rien de nouveau et aucun téléphone relié : la montre seule, « Rien de nouveau sur la montre. »', async () => {
