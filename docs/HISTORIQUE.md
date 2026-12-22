@@ -2029,3 +2029,8 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Décision** : « Charge (TRIMP) » juste sous « Répartition du temps », le graphe d'activités en dernier, sur ordinateur et téléphone.
     - **Pourquoi** : la charge se lit sans aller en bas de page.
     - **Piège** : `.actchart` désigne deux cartes, la racine les entoure toutes deux (trouvé par la relecture).
+
+420. Relecture de décembre close (lot 307 ; demandée le 15/12, close par l'utilisateur le 22/12/2026).
+    - **Bilan** : neuf angles relus sur une copie figée, 57 constats, aucun faux, un grave (saisie de l'ordinateur perdue, lot 309) ; les lots L1 à L9 sont faits (308 à 316). Restent dans « Plus tard » le 317 et le 318, et les essais des lots 313 et 314.
+    - **Où retrouver** : synthèse dans `docs/backlog/307-relecture-decembre.md` ; rapports et tests d'essai (`sondes-relecture/`) hors dépôt, dans `~/.claude/plans/relecture-1512/`. Copie figée et copies de travail supprimées ; les maquettes du 279 restent sur la branche `maquettes-279`.
+    - **Piège** : une copie de travail dont `node_modules` est un raccourci vers celui du projet se supprime après avoir retiré le raccourci (`rmdir`), jamais avant : la suppression pourrait vider le vrai dossier.

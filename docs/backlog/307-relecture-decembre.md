@@ -46,9 +46,9 @@ Copie relue : `C:\Users\segne\tracker-relecture-1512\` (commit `929d836`, versio
 | 317 · pages en un composant par onglet (A-2) | pas commencé, « Plus tard » |
 | 318 · découpage de la liaison sans fil (B-7) | pas commencé, « Plus tard » |
 
-Suite (Fable inutilisable depuis le 21/12 : Opus/high à sa place) : 313 et 314 faits le 22/12 en parallèle ; 315 et 322 faits le 22/12 ; 316 fait le 22/12. Tous les lots L1 à L9 sont faits : il reste les essais 266 à 268 (lots 320, 314, 313), la question Q90 et l'accord de l'utilisateur pour clore le 307.
+Suite (Fable inutilisable depuis le 21/12 : Opus/high à sa place) : 313 et 314 faits le 22/12 en parallèle ; 315 et 322 faits le 22/12 ; 316 fait le 22/12. Tous les lots L1 à L9 sont faits : il reste les essais 266 à 268 (lots 320, 314, 313) et la question Q90. Relecture close par l'utilisateur le 22/12 (HISTORIQUE, point 420).
 
-APK et installeur 1.1.11 construits le 22/12 avec tous les lots faits (`SUMMARY_CALC_VERSION` 29), programme Windows installé, tout envoyé sur GitHub ; APK à installer après l'essai 262. La copie figée `C:\Users\segne\tracker-relecture-1512\` n'attend plus aucun lot : à retirer à la clôture du 307, avec l'accord de l'utilisateur.
+APK et installeur 1.1.11 construits le 22/12 avec tous les lots faits (`SUMMARY_CALC_VERSION` 29), programme Windows installé, tout envoyé sur GitHub ; APK à installer après l'essai 262. La copie figée `C:\Users\segne\tracker-relecture-1512\` a été supprimée le 22/12, à la clôture du 307 ; ses tests d'essai sont dans `~/.claude/plans/relecture-1512/sondes-relecture/`.
 
 ## 1. En bref
 
