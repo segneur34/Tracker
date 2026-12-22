@@ -23,7 +23,8 @@ import { heartRateValue } from '../components/chartReadouts';
 import { distanceX, elapsedX } from '../components/chartAxes';
 import TrackChart, { type TrackSeries, type TrackYAxis } from '../components/TrackChart';
 import { useTimeChartAxis } from '../hooks/useTimeChartAxis';
-import IntervalAnalysis, { type IntervalSeriesView } from '../components/IntervalAnalysis';
+import IntervalAnalysis from '../components/IntervalAnalysis';
+import type { IntervalSeriesView } from '../components/intervalSeriesView';
 import HighlightPath from '../components/HighlightPath';
 import JumpMapLayer from '../components/JumpMapLayer';
 import JumpsPanel from '../components/JumpsPanel';
@@ -74,13 +75,14 @@ import {
 } from '../core/units';
 import { useChartZoomSource, type ChartZoom } from '../hooks/useChartZoom';
 import ZoomView from '../components/ZoomView';
-import { useNarrowScreen } from '../hooks/useNarrowScreen';
+import { useNarrowScreen, usePhoneLandscape } from '../hooks/useNarrowScreen';
 import { useGpxSession } from '../hooks/useGpxSession';
 import { useAnalysisSession } from '../hooks/useAnalysisSession';
 import { sessionActivitySettings } from '../library/summaryOptions';
 import { useAnalysisTabs } from '../hooks/useAnalysisTabs';
 import { useOpenSections } from '../hooks/useOpenSections';
 import { useExpandedAnalysisMap } from '../hooks/useExpandedAnalysisMap';
+import type { MapFocus } from '../hooks/useZoomOnMap';
 import { traceColorToggles } from '../hooks/useMapHighlight';
 import { useAnalysisHeart, useHeartRateZoneHighlight } from '../hooks/useAnalysisHeart';
 import { updateSessionRecord, useLibrarySession } from '../hooks/useSessionLibrary';
@@ -95,7 +97,9 @@ import { computeZoneStats, gradeZonePaths, ungradedMovingS } from '../running/ru
 import { analyzeCadence, cadenceBandPaths, measuredCadenceSegments, sessionCadence, timeSpanCadence } from '../running/cadence';
 import { isValidCarriedLoad, smoothMovingPower } from '../running/energy';
 import { detectIntervals } from '../running/intervalDetection';
+import { restHeartRates } from '../running/intervalSeries';
 import { analyzeIntervals, type IntervalPhaseSpan } from '../running/intervalStats';
+import { seriesSpan, seriesTarget, withSeriesTarget } from '../running/intervalTargets';
 import type { BaseSessionStats } from '../core/types';
 import { BIKE_TYPES, isValidBikeWeight } from '../cycling/energy';
 import { seriesBlocks, type IntervalSeries, type IntervalWorkout } from '../recording/intervalTimer';
@@ -305,6 +309,8 @@ function LandModule({ family }: { family: LandFamily }) {
   const [energyMode, setEnergyMode] = useState<EnergyChartMode>('power');
 
   const narrow = useNarrowScreen();
+  const landscape = usePhoneLandscape();
+  const intervalUnits = useMemo(() => ({ speed: speedUnit, distance: distanceUnit }), [speedUnit, distanceUnit]);
   const unitLabel = speedUnitLabel(speedUnit, distanceUnit);
   const inverse = isInverseUnit(speedUnit);
 
@@ -516,13 +522,11 @@ function LandModule({ family }: { family: LandFamily }) {
       : null),
     [detectionOn, profile.intervals, gpx.track, cumulative, activityMask, effortOverrideMs]
   );
-  /** Séances de la session : celles du compteur, sinon celles retrouvées dans la vitesse. */
-  const intervalSeries = useMemo((): { workout: IntervalWorkout; laps: IntervalPhaseSpan[]; detected: boolean; name?: string }[] => {
+  /** Séries de la session : celles du compteur, sinon celles retrouvées dans la vitesse. */
+  const intervalSeries = useMemo((): { workout: IntervalWorkout; laps: IntervalPhaseSpan[]; detected: boolean }[] => {
     // Une séance à plusieurs blocs de séries : chaque bloc à part, comme une séance d'un seul bloc ; les blocs libres sont hors des répétitions.
     if (sessionIntervals.length > 0) {
-      return sessionIntervals.flatMap((s) => seriesBlocks(s).map((b) => (
-        { workout: b.workout, laps: b.laps, detected: false, ...(b.seriesCount > 1 ? { name: `Série ${b.series}` } : {}) }
-      )));
+      return sessionIntervals.flatMap((s) => seriesBlocks(s).map((b) => ({ workout: b.workout, laps: b.laps, detected: false })));
     }
     return (detected?.series ?? []).map((s) => ({ workout: s.workout, laps: s.phases, detected: true }));
   }, [sessionIntervals, detected]);
@@ -534,26 +538,39 @@ function LandModule({ family }: { family: LandFamily }) {
     [open.fractionne, cadencePresent, cadence, cadenceParams, gpx.track]
   );
   /**
-   * Séances mesurées sur la trace : chaque répétition avec le repos qui la
-   * suit, son profil, et la synthèse. Clé d'une répétition : `séance-répétition`.
+   * Séries mesurées sur la trace : chaque répétition avec le repos qui la
+   * suit, son profil, et la synthèse. Clé d'une répétition : `série-répétition`.
    */
-  const intervalViews = useMemo(
-    (): IntervalSeriesView[] => (open.fractionne && profile.intervals && gpx.track.length > 1
+  const measuredSeries = useMemo(
+    () => (open.fractionne && profile.intervals && gpx.track.length > 1
       ? intervalSeries.map((s) => {
         const analyzed = analyzeIntervals(gpx.track, cumulative, s.laps, profile.intervals!);
         // FC de chaque effort, si la session en a (ceinture, montre).
         const heartRates = heart.present
           ? analyzed.reps.map((r) => timeSpanHeartRate(gpx.track, heart.smoothed, r.work.startMs, r.work.endMs, profile.heartRate.gapS, profile.heartRate.recoveryS))
           : undefined;
+        const rests = heart.present
+          ? restHeartRates(analyzed.reps, gpx.track, heart.smoothed, s.workout.restS, profile.heartRate.gapS)
+          : undefined;
         // Cadence et longueur de pas de chaque effort, à pied, si la session a de la cadence.
         const cadences = cadenceSegments
           ? analyzed.reps.map((r) => timeSpanCadence(cadenceSegments, gpx.track, r.work.startMs, r.work.endMs))
           : undefined;
-        return { workout: s.workout, detected: s.detected, name: s.name, ...analyzed, heartRates, cadences };
+        return { workout: s.workout, detected: s.detected, ...analyzed, heartRates, rests, cadences, span: seriesSpan(s.laps) };
       })
       : []),
     [open.fractionne, profile.intervals, intervalSeries, gpx.track, cumulative, heart, profile.heartRate, cadenceSegments]
   );
+  /** Vitesse visée de chaque série (brouillon, puis fiche) : la saisir ne remesure rien. */
+  const { intervalTargets } = draft.edits;
+  const intervalViews = useMemo(
+    (): IntervalSeriesView[] => measuredSeries.map(({ span, ...s }) => ({ ...s, targetMs: seriesTarget(intervalTargets, span) })),
+    [measuredSeries, intervalTargets]
+  );
+  const setIntervalTarget = (series: number, speedMs: number | null) => {
+    const span = measuredSeries[series]?.span;
+    if (span) draft.update({ intervalTargets: withSeriesTarget(intervalTargets, span, speedMs) });
+  };
   /** Ce que dit l'onglet quand la vitesse ne livre aucune répétition. */
   const intervalEmptyText = (() => {
     if (intervalSeries.length > 0 || !detected) return null;
@@ -609,6 +626,25 @@ function LandModule({ family }: { family: LandFamily }) {
     narrow,
     mapAnchorId: ANALYSIS_MAP_ANCHOR,
   });
+  /** Cadrage demandé par « Voir sur la carte » d'une répétition, tant qu'elle est montrée. */
+  const [lapFocus, setLapFocus] = useState<MapFocus | null>(null);
+  /**
+   * Répétition montrée sur la carte. `reveal` : la carte se cadre dessus et revient à l'écran, en plein écran au
+   * téléphone droit, où elle est loin au-dessus ; tourné, elle est déjà à côté des panneaux.
+   */
+  const showLap = (key: string | null, reveal: boolean) => {
+    setSelectedLap(key);
+    if (key === null || !reveal) {
+      setLapFocus(null);
+      return;
+    }
+    const [series, rep] = key.split('-').map(Number);
+    const path = intervalViews[series]?.reps.find((r) => r.rep === rep)?.work.path ?? [];
+    const bounds = trackBounds(path.map(([lat, lon]) => ({ lat, lon })));
+    setLapFocus(bounds && { bounds });
+    if (narrow && !landscape) setMapExpanded(true);
+    else zoomOnMap.scrollToMap();
+  };
 
   /**
    * Lignes des graphes de « graphiques » et de « zones de pente », sur la plage
@@ -1046,7 +1082,7 @@ function LandModule({ family }: { family: LandFamily }) {
         panelId: panelId('carte'),
         expanded: mapExpanded,
         onExpandedChange: setMapExpanded,
-        focus: zoomOnMap.focus,
+        focus: zoomOnMap.focus ?? (selectedLap !== null ? lapFocus : null),
         companion: companionCharts(zoomOnMap.companionPanel),
         sessionKey: gpx.sessionKey,
         bounds: mapBounds,
@@ -1078,16 +1114,18 @@ function LandModule({ family }: { family: LandFamily }) {
                 series={intervalViews}
                 stepS={profile.intervals.profileStepS}
                 launchFraction={profile.intervals.launchFraction}
+                trendTolerance={profile.intervals.trendTolerance}
+                targetTolerance={profile.intervals.targetTolerance}
+                targetRangeMs={profile.intervals.targetRangeMs}
                 samplingS={gpx.samplingS}
-                speedUnit={speedUnit}
-                distanceUnit={distanceUnit}
+                units={intervalUnits}
                 panelId={panelId}
                 open={open.fractionne}
                 onToggle={toggleOf('fractionne')}
                 selectedLap={selectedLap}
-                onSelectLap={setSelectedLap}
+                onSelectLap={showLap}
+                onTarget={setIntervalTarget}
                 emptyText={intervalEmptyText}
-                recoveryS={profile.heartRate.recoveryS}
                 sessionKey={gpx.sessionKey} />
             )}
 

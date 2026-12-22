@@ -498,6 +498,12 @@ export interface IntervalProfile {
   profileStepS: number;
   /** Fin de la mise en vitesse : la répétition atteint cette part de sa vitesse. */
   launchFraction: number;
+  /** Écart de vitesse du début à la fin d'une série sous lequel elle est dite régulière, en part. */
+  trendTolerance: number;
+  /** Part de la vitesse visée admise en dessous d'elle pour une répétition qui l'a tenue. */
+  targetTolerance: number;
+  /** Vitesses qu'une saisie de visée peut vouloir dire, en m/s, bornes comprises ; au-delà, une faute de frappe (« 430 » pour 4:30). */
+  targetRangeMs: { min: number; max: number };
   detection: IntervalDetectionProfile;
 }
 
@@ -510,6 +516,10 @@ export interface IntervalProfile {
 const INTERVAL_ANALYSIS: IntervalProfile = {
   profileStepS: 1,
   launchFraction: 0.9,
+  trendTolerance: 0.02,
+  targetTolerance: 0.02,
+  // De 0,9 à 108 km/h, soit de 66:40 à 0:33 au kilomètre : à pied comme à vélo.
+  targetRangeMs: { min: 0.25, max: 30 },
   detection: {
     stepS: 1, smoothingS: 3, exitFraction: 0.05, minWorkS: 3, minWorkFraction: 0.4, minDipS: 5, launchSearchS: 8,
     minContrast: 1.25, upperContrast: 1.4, blockMinGapS: 60, blockGapFactor: 3, blockWorkFactor: 1.6,

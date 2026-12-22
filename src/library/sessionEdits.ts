@@ -18,7 +18,7 @@ import {
  * réglages d'analyse de la fiche (`ANALYSIS_FIELDS` : vent saisi, seuil
  * d'activité, allure imposée, couleurs de la trace, seuil d'effort du
  * fractionné, foil, pumping, seuil de vague en foil, poids du vélo et charge
- * portée), notes, repères du bouton « Note » (nommés ou supprimés). Les
+ * portée, vitesses visées des séries), notes, repères du bouton « Note » (nommés ou supprimés). Les
  * changements restent en brouillon jusqu'à « Enregistrer la session », qui les
  * écrit dans la fiche.
  */
@@ -85,6 +85,7 @@ export const EDITED_PART_LABEL: Record<EditedPart, string> = {
   vague: 'seuil de vague',
   sensVagues: 'sens des vagues',
   charge: 'charge',
+  visee: 'vitesse visée',
   notes: 'notes',
   reperes: 'repères',
 };

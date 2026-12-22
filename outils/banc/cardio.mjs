@@ -16,7 +16,8 @@
 //  5. Réglages : « Seuils cardio » (S1 et S2, zones, Personnaliser, Revenir au calcul), la ligne « Seuils cardio »
 //     de la carte d'une activité (−8 en voile), la case « Ceinture cardio » en voile et en surf, les chiffres
 //     « FC moyenne » et « Zone cardiaque » proposés en voile ;
-//  6. une séance de fractionné sans compteur, avec la FC : colonnes « FC » et « Récup. » des répétitions ;
+//  6. une séance de fractionné sans compteur, avec la FC : la carte de la série dit la baisse du cœur au repos, la vue
+//     « Cœur » se dessine, le tableau a les colonnes « Cœur moy. / max » et « Cœur à la fin du repos » (lot 330) ;
 //  7. la FC dans le résumé des fiches, et l'onglet « cardio » des statistiques ;
 //  8. à 390×844 : l'analyse de course, onglet cardio ouvert, et le fractionné, sans débordement.
 import { execFileSync } from 'node:child_process';
@@ -26,7 +27,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { connect } from './lib/cdp.mjs';
 import { ONGLETS } from './lib/onglets.mjs';
-import { DEPLIER_SEANCES } from './lib/seances.mjs';
+import { DEPLIER_SEANCES, vueSeries } from './lib/seances.mjs';
 
 const [port, shotDir] = process.argv.slice(2);
 if (!port) {
@@ -369,13 +370,20 @@ console.log('  fractionné, onglets :', await tabLabels());
 await clickTab('fractionné');
 await settle({ max: 2000 });
 await evaluate(DEPLIER_SEANCES);
-const ivlText = await evaluate('document.body.innerText');
+const head = await evaluate(`document.querySelector('.an-ivl-three')?.innerText.replace(/\\n+/g, ' / ') ?? '(absent)'`);
+check(`fractionné : baisse du cœur à la fin du repos en tête de série (${head})`, /Cœur au repos \/ −\d+ bpm \/ en \d+:\d\d/.test(head));
+await evaluate(vueSeries('Cœur'));
+const heartCols = await evaluate(`document.querySelectorAll('.an-ivl-graph__cols button').length`);
+check(`fractionné : vue « Cœur », une colonne par répétition (${heartCols})`, heartCols >= 6);
+await evaluate(vueSeries('Tableau'));
+const ivlHeads = await evaluate(`[...document.querySelectorAll('.an-ivl-table th')].map((t) => t.innerText.replace(/\\s+/g, ' ').trim())`);
 const ivlCells = await evaluate(`[...document.querySelectorAll('.an-ivl-hr')].map((c) => c.textContent.trim())`);
 const recCells = await evaluate(`[...document.querySelectorAll('.an-ivl-rec')].map((c) => c.textContent.trim())`);
-console.log('  FC :', ivlCells?.join(' | '), '\n  récup :', recCells?.join(' | '));
-check('fractionné : colonnes « FC » et « Récup. »', ivlText.includes('Récup.') && ivlCells?.length >= 6);
+console.log('  FC :', ivlCells?.join(' | '), '\n  fin du repos :', recCells?.join(' | '));
+check(`fractionné : colonnes « Cœur moy. / max » et « Cœur à la fin du repos » (${ivlHeads?.join(', ')})`,
+  ivlHeads?.includes('Cœur moy. / max') && ivlHeads?.includes('Cœur à la fin du repos') && ivlCells?.length >= 6);
 check('fractionné : FC moyenne / max de chaque effort', ivlCells?.every((c) => /^\d{3} \/ \d{3}$/.test(c)));
-check('fractionné : récupération mesurée', recCells?.filter((c) => /^−\d+ bpm$/.test(c)).length >= 6);
+check('fractionné : baisse du cœur mesurée à la fin du repos', recCells?.filter((c) => /^−\d+ bpm$/.test(c)).length >= 6);
 await shoot('cardio-fractionne');
 
 // --- 7. Résumé et statistiques ---

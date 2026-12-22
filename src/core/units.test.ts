@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CHART_PACE_MIN_SPEED_MS, MISSING, commaDecimal, formatPace, formatDecimal, formatDuration, formatShortDuration, parseDecimal, INTERVAL_PACE_MIN_SPEED_MS, PACE_MIN_SPEED_MS, formatDistanceAuto, formatMeters, minutesSeconds, msToPace, pad2, signedPercent, speedSourceText,
+  CHART_PACE_MIN_SPEED_MS, MISSING, commaDecimal, formatPace, formatDecimal, formatDuration, formatShortDuration, parseDecimal, INTERVAL_PACE_MIN_SPEED_MS, PACE_MIN_SPEED_MS, formatDistanceAuto, formatMeters, minutesSeconds, msToPace, pad2, shownGap, signedPercent, speedSourceText,
   editSpeedUnit, formatClock, formatTimeOfDay, formatClockMinutes, formatDistance, formatMinSec, formatMinSecHours, formatSessionDate, formatKnots, formatShortDistance, formatSpeed, formatLandSpeed, formatSpeedValue, fromDisplaySpeed, knotsToChartValue, knotsToDisplay, kmhToMs, speedFromText, speedUnitLabel, toDisplayDistance, toDisplaySpeed, SPEED_UNIT_LABEL, type SpeedUnit,
 } from './units';
 
@@ -171,6 +171,20 @@ describe('minutesSeconds et pad2', () => {
   it("formatSpeedValue écrit une allure en m:ss comme avant", () => {
     for (const v of [4.5, 5.9999, 6, 0, 10.25]) expect(formatSpeedValue(v, 'minkm')).toBe(oldPaceText(v));
     expect(formatSpeedValue(NaN, 'minkm')).toBe(MISSING);
+  });
+});
+
+describe('shownGap', () => {
+  it('tombe juste à côté des deux valeurs affichées, au nombre de décimales donné', () => {
+    expect(shownGap(17.77, 18.43, 1)).toBe(-0.6);
+    expect(shownGap(172.4, 165.6, 0)).toBe(6);
+    expect(shownGap(5.004, 4.996, 2)).toBe(0);
+    for (let k = 0; k < 500; k++) {
+      const a = 10 + k * 0.0173;
+      const b = 21 - k * 0.0119;
+      const shown = (v: number) => Math.round(parseDecimal(formatDecimal(v, 1)) * 10);
+      expect(Math.round(shownGap(a, b, 1) * 10)).toBe(shown(a) - shown(b));
+    }
   });
 });
 

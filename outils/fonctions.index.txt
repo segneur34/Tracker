@@ -233,6 +233,13 @@ SettingsScope | src/components/Help.tsx | La page Réglages : les blocs communs 
 HighlightPath | src/components/HighlightPath.tsx | Trait de surbrillance d'une analyse sur la carte : le tronçon montré (zone
 HighlightSpan | src/components/HighlightSpan.tsx | Passage de la trace montré sur la carte, avec son point de départ : saut,
 HoveredTrackMarker | src/components/HoverMarker.tsx | Le repère posé sur le point survolé de `points`, lu dans le magasin du
+IntervalRepsTable | src/components/IntervalRepsTable.tsx | Vue « Tableau » d'une série : tous les chiffres de chaque répétition et du
+RepDot | src/components/IntervalRepsTable.tsx | Pastille de couleur d'une répétition.
+IntervalSeriesCard | src/components/IntervalSeriesCard.tsx | Carte d'une série de l'onglet « fractionné » (lot 330). Fermée : la moyenne
+HeartRateSteps | src/components/IntervalSeriesCharts.tsx | Vue « Cœur » : point plein à la fin de l'effort, point creux à la fin du repos qui le suit.
+MiniBars | src/components/IntervalSeriesCharts.tsx | Mêmes barres en petit, sur la carte fermée : sans graduation ni toucher, la carte entière s'ouvre.
+RepCurves | src/components/IntervalSeriesCharts.tsx | Vue « Courbes » : la vitesse de chaque répétition depuis son départ, l'une
+SpeedBars | src/components/IntervalSeriesCharts.tsx | Vue « Vitesse » : une barre par répétition, vers le haut plus vite que la référence, vers le bas pl…
 KilometerSplitsTable | src/components/KilometerSplitsTable.tsx | Tranches d'un kilomètre (ou d'un mille, selon l'unité de distance de
 ListRow | src/components/ListRow.tsx | Ligne d'une liste de la bibliothèque (lot 282), commune aux sessions
 MapCornerControl | src/components/MapExpandedOverlay.tsx | Contrôle Leaflet du coin bas droit qui porte `children`. Leaflet place un
@@ -398,6 +405,13 @@ IconUser | src/components/icons.tsx
 IconWalk | src/components/icons.tsx | Marcheur au bâton, sac au dos.
 IconWindsurf | src/components/icons.tsx | Planche à voile : contour de la voile relevé sur la photo fournie par l'utilisateur (21/10), voile…
 IconWingfoil | src/components/icons.tsx | Wingfoil : l'aile, en aplat, vectorisée sur le modèle fourni par l'utilisateur (18/10) : bord d'att…
+hasCadences | src/components/intervalSeriesView.ts
+hasHeartRates | src/components/intervalSeriesView.ts
+repColor | src/components/intervalSeriesView.ts | Couleur de la répétition de rang `i` (depuis 0) sur `count` : vert pour la première, rouge pour la…
+seriesReference | src/components/intervalSeriesView.ts | Vitesse à laquelle les répétitions se comparent : la visée, sinon la moyenne.
+showsDurations | src/components/intervalSeriesView.ts | Durée des répétitions à dire une à une : détectées, ou qui s'écartent de celle du compteur.
+showsRepNumber | src/components/intervalSeriesView.ts | Numéro de répétition écrit sous un graphe : tous jusqu'à 15 répétitions, sinon la première et de 5…
+speedValue | src/components/intervalSeriesView.ts | Vitesse ou allure sans son unité, pour une colonne ou une graduation ; « — » si elle ne se dit pas.
 definedOptions | src/components/map/layerProps.ts | Les seules clés renseignées de `options`. Leaflet recopie toutes les clés
 eventNamesKey | src/components/map/layerProps.ts | Noms des événements écoutés, triés et joints par une espace : la carte
 markerChanges | src/components/map/layerProps.ts | Ce qui a changé d'un rendu à l'autre, comparé à la référence (un tableau de position neuf compte po…
@@ -873,6 +887,7 @@ msToPace | src/core/units.ts | Allure en minutes par kilomètre, ou par mille na
 orDash | src/core/units.ts | Une valeur mise en forme par `format`, ou `MISSING` quand elle manque (`null`).
 pad2 | src/core/units.ts | Entier sur deux chiffres, « 05 ».
 parseDecimal | src/core/units.ts | Nombre lu dans un texte d'affichage (virgule ou point) : l'inverse de `formatDecimal`.
+shownGap | src/core/units.ts | Écart entre deux valeurs telles qu'elles s'affichent, à `decimals` décimales : à côté d'elles, il
 signedPercent | src/core/units.ts | Écart signé, en pourcentage, d'une fraction : « +1,2 % », « −3.0 % ». Un écart
 speedFromText | src/core/units.ts | Vitesse saisie (`text`, dans l'unité d'affichage `unit`, virgule ou point)
 speedSourceText | src/core/units.ts | Origine de la vitesse d'une trace, pour l'aide de l'onglet réglages : celle de
@@ -2570,16 +2585,31 @@ effortTestResults | src/running/fitnessTestResults.ts | Résultats d'un test de 
 fitnessTestResults | src/running/fitnessTestResults.ts
 summaryOfEffort | src/running/fitnessTestResults.ts | Résumé d'un test de VO2max pour la bibliothèque et le Profil ; gardé sans ceinture, `null` sans eff…
 summaryOfTest | src/running/fitnessTestResults.ts | Résumé d'un test pour la bibliothèque ; `null` s'il n'a ni FC ni palier tenu.
-intervalChartData | src/running/intervalCharts.ts | Graphes de chaque séance, dans l'ordre de `series` : `stepS` est le pas du
-sparkPoints | src/running/intervalCharts.ts | Points de la mini-courbe d'une répétition : son profil une fois lancé
+intervalChartData | src/running/intervalCharts.ts | Courbes de chaque série, dans l'ordre de `series` : `stepS` est le pas du
+launchedProfile | src/running/intervalCharts.ts | Profil d'une répétition une fois lancée (comme le maintien), lissé sur
 detectIntervals | src/running/intervalDetection.ts
 otsuThreshold | src/running/intervalDetection.ts | Seuil d'Otsu de valeurs pondérées : celui qui maximise l'écart entre les
+barSpread | src/running/intervalSeries.ts | Demi-échelle des barres, en part de la référence, la même pour toutes les séries d'une session.
+barStep | src/running/intervalSeries.ts | Repère horizontal des barres, de part et d'autre de la référence : le plus large qui tient dans l'é…
+heartDropText | src/running/intervalSeries.ts | Baisse du cœur en clair : « −20 bpm », « +3 bpm » s'il a monté, « 0 bpm ».
+meanRestDrop | src/running/intervalSeries.ts | Baisse moyenne de la série et durée moyenne des repos lus ; `null` si aucune
+restHeartRates | src/running/intervalSeries.ts | Baisse du cœur de chaque répétition, lue à la fin de son repos (réponse du
+signedBpm | src/running/intervalSeries.ts | Écart de FC signé : « +7 bpm ».
+speedGap | src/running/intervalSeries.ts | Écart de vitesse dans l'unité affichée, sans signe (« 0,7 », « 0:12 » en
+trendVerdict | src/running/intervalSeries.ts | Écart de vitesse du début à la fin de la série, sur sa droite de tendance,
 analyzeIntervals | src/running/intervalStats.ts | Séance mesurée sur la trace : chaque répétition avec le repos qui la suit, et la synthèse.
 holdRatioOf | src/running/intervalStats.ts | Maintien : vitesse de la seconde moitié de la répétition rapportée à celle
 intervalPhaseStats | src/running/intervalStats.ts | Chaque phase mesurée sur la trace, dans l'ordre donné. Une phase commencée
 launchOf | src/running/intervalStats.ts | Mise en vitesse : temps, depuis le début de la répétition, où le profil
 repSpeedProfile | src/running/intervalStats.ts | Vitesse d'une répétition pas à pas (`stepS`), en m/s, tirée de la distance
 summarizeIntervals | src/running/intervalStats.ts | Synthèse d'une séance (`IntervalSummary`).
+readIntervalTargets | src/running/intervalTargets.ts | Visées relues de la fiche ; une entrée mal formée est écartée, `null` s'il n'en reste aucune.
+sameIntervalTargets | src/running/intervalTargets.ts | Mêmes visées, par leurs valeurs ; aucune et `null` se valent, comme une fiche d'avant elles.
+seriesSpan | src/running/intervalTargets.ts | Étendue d'une suite de phases, `null` si elle est vide.
+seriesTarget | src/running/intervalTargets.ts | Vitesse visée d'une série, en m/s : celle dont l'instant y tombe, la plus proche de son milieu si d…
+targetFromText | src/running/intervalTargets.ts | Vitesse visée saisie dans l'unité de l'activité, en m/s : « 18,5 » en km/h,
+targetTally | src/running/intervalTargets.ts | Répétitions qui ont tenu la vitesse visée, sur celles que la trace mesure.
+withSeriesTarget | src/running/intervalTargets.ts | Visées de la session une fois celle de la série changée, ou retirée (`speedMs` à `null`) ; celles d…
 kilometerSplits | src/running/kilometerSplits.ts | Découpe la trace en tranches de `splitM` de distance retenue (règle 6 :
 restingHrResult | src/running/restingHrResults.ts
 restingHrSeries | src/running/restingHrResults.ts | Courbe à la seconde : `durationS` valeurs, chacune la moyenne pondérée par le temps de sa seconde,…

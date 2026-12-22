@@ -10,7 +10,7 @@
 //     « graphiques » ; chiffres (moyenne, max, pas, longueur de pas), tranches de la course, « Voir » qui trace les
 //     passages en violet, effacés à la fermeture de l'onglet ; selon la vitesse (deux tranches), selon la pente ;
 //  3. marche : tranches de la marche ; vélo : ni onglet ni courbe ; course sans cadence : ni l'un ni l'autre ;
-//  4. fractionné : colonnes « Cadence » et « Pas » des répétitions ;
+//  4. fractionné : colonnes « Pas par min » et « Longueur du pas » du tableau d'une série ;
 //  5. statistiques de la course : la donnée « Cadence moyenne », un point par session qui en a ;
 //  6. Réglages : « Mesurer la cadence » coché d'office à pied, absent à vélo ; le décocher le range, « cadence »
 //     quitte le résumé de la carte ;
@@ -19,7 +19,7 @@
 import { writeFileSync } from 'node:fs';
 import { connect } from './lib/cdp.mjs';
 import { ONGLETS } from './lib/onglets.mjs';
-import { DEPLIER_SEANCES } from './lib/seances.mjs';
+import { DEPLIER_SEANCES, vueSeries } from './lib/seances.mjs';
 
 const [port, shotDir] = process.argv.slice(2);
 if (!port) {
@@ -198,9 +198,10 @@ check(`course sans cadence : pas d'onglet (${await tabLabels()})`, !(await tabLa
 // --- 4. Fractionné ---
 await go(paths.fractionne, 7000);
 await evaluate(DEPLIER_SEANCES);
-const reps = await tableRows('Répétitions', 'Cadence');
+await evaluate(vueSeries('Tableau'));
+const reps = await evaluate(`[...document.querySelectorAll('.an-ivl-table tbody tr')].map((r) => [r.querySelector('.an-ivl-cad')?.textContent, r.querySelector('.an-ivl-step')?.textContent].join(' · '))`);
 console.log('  répétitions :', reps?.slice(0, 2).join(' | '));
-check(`fractionné : colonnes Cadence et Pas (${reps?.length ?? 0} répétitions)`, (reps?.length ?? 0) >= 7 && /18\d pas\/min/.test(reps[0]) && / \d,\d\d m /.test(` ${reps[0]} `));
+check(`fractionné : colonnes « Pas par min » et « Longueur du pas » (${reps?.length ?? 0} répétitions)`, (reps?.length ?? 0) >= 7 && /^18\d · \d,\d\d m$/.test(reps[0]));
 
 // --- 5. Statistiques ---
 await go('/statistiques?famille=course', 4000);

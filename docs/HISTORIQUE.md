@@ -2064,3 +2064,9 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Pourquoi** : la trace retirée n'était plus que dans la corbeille, purgée à 30 jours ; elle servira à la FC et à la comparaison (étapes 2 et 3).
     - **Piège** : attendre le rangement à la fin d'un branchement faisait répondre « occupé » à un « Montre seulement » cliqué aussitôt après « Pas maintenant » ; personne n'attend plus le rangement, qui ne prend jamais `importing`.
     - **Piège** : la reprise de la corbeille arrête sa liste au premier passage, même vide (`montre/suivi.json`), sinon un GPX d'une autre origine supprimé plus tard serait pris pour une trace de la montre.
+
+426. Onglet « fractionné » : une carte par série (lot 330 ; maquette choisie et code du 22/12/2026).
+    - **Décision** : la proposition 1 (une carte par série, une vue à la fois) remplace les trois panneaux ; vitesse visée facultative par série ; baisse du cœur lue à la fin du repos.
+    - **Pourquoi** : une série était coupée en trois panneaux, repliée elle ne disait rien, et la « Récup. » à 60 s tombait dans la répétition suivante sur un 30/30.
+    - **Écarté** : la proposition 2 (tous les chiffres d'abord), moins lisible à soixante répétitions. « Tout replier », absent de la maquette, est gardé : demandé le 06/11, jamais retiré.
+    - **Piège** : un écart montré à côté de ses deux valeurs se calcule sur les valeurs affichées, sinon 17,8 face à 18,4 donne « 0,7 ».

@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { INTERVAL_PACE_MIN_SPEED_MS, isInverseUnit, toDisplaySpeed, type DistanceUnit, type SpeedUnit } from '../core/units';
-import { intervalChartData, SPARK_SMOOTHING_S, sparkPoints } from './intervalCharts';
+import { intervalChartData, LAUNCHED_SMOOTHING_S, launchedProfile } from './intervalCharts';
 import type { IntervalRep, IntervalSummary } from './intervalStats';
 
 /**
  * Calculs de `IntervalAnalysis` avant le lot 61, recopiés tels quels (copie
- * gelée) : mini-courbes et leur échelle, lignes de l'évolution (sans la
- * couleur ni « sur la carte », posées au rendu), lignes et échelle du profil.
+ * gelée) : lignes et échelle des courbes superposées. Les mini-courbes et
+ * l'évolution ont quitté l'écran au lot 330.
  */
-const frozenSparkPoints = (rep: IntervalRep, stepS: number): (number | null)[] => {
+const frozenLaunchedProfile = (rep: IntervalRep, stepS: number): (number | null)[] => {
   const from = rep.launchS ?? 0;
-  const half = Math.max(0, Math.round(SPARK_SMOOTHING_S / stepS / 2));
+  const half = Math.max(0, Math.round(LAUNCHED_SMOOTHING_S / stepS / 2));
   const launched = (k: number) => (k + 0.5) * stepS >= from;
   return rep.profile.map((v, k) => {
     if (v === null || !launched(k)) return null;
@@ -32,25 +32,6 @@ const frozen = (series: { reps: IntervalRep[]; summary: IntervalSummary }[], ste
   const display = (ms: number | null): number | null =>
     ms === null || !isFinite(ms) || (inverse && ms < INTERVAL_PACE_MIN_SPEED_MS) ? null : parseFloat(toDisplaySpeed(ms, speedUnit, distanceUnit).toFixed(2));
   return series.map((s) => {
-    // Tableau des répétitions.
-    const sparks = new Map(s.reps.map((r) => [r.rep, frozenSparkPoints(r, stepS)]));
-    const sparkLength = Math.max(0, ...s.reps.map((r) => r.profile.length));
-    const values = [...sparks.values()].flat().filter((v): v is number => v !== null);
-    const sparkDomain = values.length > 0 ? { min: Math.min(...values), max: Math.max(...values) } : { min: 0, max: 1 };
-    // Évolution.
-    const trend = s.summary.trend;
-    const reps = s.reps.filter((r) => r.work.speedMs !== null);
-    const first = reps[0]?.rep ?? 1;
-    const last = reps[reps.length - 1]?.rep ?? 1;
-    const at = (rep: number) => (trend && last > first ? trend.firstMs + ((trend.lastMs - trend.firstMs) * (rep - first)) / (last - first) : null);
-    const evolution = reps.map((r) => ({
-      rep: r.rep,
-      repIndex: s.reps.indexOf(r),
-      speed: display(r.work.speedMs), speedMs: r.work.speedMs,
-      trend: display(at(r.rep)), trendMs: at(r.rep),
-      mean: display(s.summary.meanSpeedMs), meanMs: s.summary.meanSpeedMs,
-    }));
-    // Profil.
     const length = Math.max(0, ...s.reps.map((r) => r.profile.length));
     const data = Array.from({ length }, (_, k) => {
       const row: Record<string, number | null> = { t: parseFloat(((k + 0.5) * stepS).toFixed(2)) };
@@ -62,7 +43,7 @@ const frozen = (series: { reps: IntervalRep[]; summary: IntervalSummary }[], ste
       });
       return row;
     });
-    const launched = s.reps.flatMap((r) => frozenSparkPoints(r, stepS)).filter((v): v is number => v !== null);
+    const launched = s.reps.flatMap((r) => frozenLaunchedProfile(r, stepS)).filter((v): v is number => v !== null);
     let domain: [number, number] | undefined;
     if (launched.length > 1) {
       const lo = Math.min(...launched);
@@ -71,7 +52,7 @@ const frozen = (series: { reps: IntervalRep[]; summary: IntervalSummary }[], ste
       const ends = [display(Math.max(lo - pad, INTERVAL_PACE_MIN_SPEED_MS)), display(hi + pad)].filter((v): v is number => v !== null);
       if (ends.length === 2) domain = [Math.min(...ends), Math.max(...ends)];
     }
-    return { sparks, sparkDomain, sparkLength, evolution: { first, last, rows: evolution }, profile: { rows: data, length, domain } };
+    return { length, rows: data, domain };
   });
 };
 
@@ -121,15 +102,10 @@ const compare = (series: { reps: IntervalRep[]; summary: IntervalSummary }[], st
     expect(after).toHaveLength(before.length);
     after.forEach((a, k) => {
       const b = before[k];
-      expect([...a.sparks.entries()]).toEqual([...b.sparks.entries()]);
-      expect(a.sparkDomain).toEqual(b.sparkDomain);
-      expect(a.length).toBe(b.sparkLength);
-      expect(a.length).toBe(b.profile.length);
-      expect(a.evolution).toEqual(b.evolution);
-      expect(JSON.stringify(a.evolution)).toBe(JSON.stringify(b.evolution));
-      expect(a.profile.rows).toEqual(b.profile.rows);
-      expect(JSON.stringify(a.profile.rows)).toBe(JSON.stringify(b.profile.rows));
-      expect(a.profile.domain).toEqual(b.profile.domain);
+      expect(a.length).toBe(b.length);
+      expect(a.rows).toEqual(b.rows);
+      expect(JSON.stringify(a.rows)).toBe(JSON.stringify(b.rows));
+      expect(a.domain).toEqual(b.domain);
     });
   }
 };
@@ -161,8 +137,7 @@ describe('intervalChartData, copie gelée de IntervalAnalysis', () => {
       const reps = Array.from({ length: 4 }, (_, k) => rep(k + 1, 20, stepS, { flat: k === 2 ? 0.1 : 3, speedMs: k === 1 ? 0.2 : 3 }));
       compare([{ reps, summary: summaryOf(reps) }], stepS);
       const minkm = intervalChartData([{ reps, summary: summaryOf(reps) }], stepS, 'minkm', 'km')[0];
-      expect(minkm.evolution.rows[1].speed).toBeNull();
-      expect(minkm.profile.rows.some((r) => r.r3 === null && r.r3Ms === 0.1)).toBe(true);
+      expect(minkm.rows.some((r) => r.r3 === null && r.r3Ms === 0.1)).toBe(true);
     });
   }
 
@@ -170,11 +145,11 @@ describe('intervalChartData, copie gelée de IntervalAnalysis', () => {
     compare([{ reps: [], summary: summaryOf([]) }], 1);
     const reps = [rep(1, 0, 1), rep(2, 0, 1)];
     compare([{ reps, summary: summaryOf(reps) }], 1);
-    expect(intervalChartData([{ reps, summary: summaryOf(reps) }], 1, 'kmh', 'km')[0].sparkDomain).toEqual({ min: 0, max: 1 });
+    expect(intervalChartData([{ reps, summary: summaryOf(reps) }], 1, 'kmh', 'km')[0].domain).toBeUndefined();
   });
 
-  it('sparkPoints reste la mini-courbe d’avant', () => {
+  it('launchedProfile reste la mini-courbe d’avant', () => {
     const r = rep(3, 30, 0.2, { holeEvery: 5 });
-    expect(sparkPoints(r, 0.2)).toEqual(frozenSparkPoints(r, 0.2));
+    expect(launchedProfile(r, 0.2)).toEqual(frozenLaunchedProfile(r, 0.2));
   });
 });

@@ -511,6 +511,30 @@ describe('matériel des notes : remplacé en entier, jamais mis bout à bout', (
   });
 });
 
+describe('vitesses visées des séries du fractionné (lot 330)', () => {
+  const settings = (patch: Partial<SessionAnalysis> = {}): SessionAnalysis => ({
+    windDeg: null, activeThreshold: null, referenceSpeedMs: null, speedRange: null, effortThresholdMs: null, foil: null,
+    pumping: null, waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, intervalTargets: null, savedAt: 100, ...patch,
+  });
+  const TARGETS = [{ atMs: 60_000, speedMs: 5 }];
+
+  it('indiquée sur un appareil, elle passe à l’autre, avec les réglages changés là-bas ; retirée, elle s’y retire', () => {
+    const start: Sides = { computer: onComputer({ analysis: settings() }), phone: onPhone({ analysis: settings() }) };
+    const now: Sides = { computer: onComputer({ analysis: settings({ intervalTargets: TARGETS, savedAt: 200 }) }), phone: onPhone({ analysis: settings({ effortThresholdMs: 4, savedAt: 150 }) }) };
+    const merged = merge(now, start);
+    expect(merged.conflicts).toEqual([]);
+    const both = after(now, merged);
+    for (const side of [both.computer, both.phone]) expect(side.analysis).toMatchObject({ intervalTargets: TARGETS, effortThresholdMs: 4 });
+    const removed: Sides = { ...both, phone: { ...both.phone, analysis: { ...both.phone.analysis!, intervalTargets: null, savedAt: 300 } } };
+    expect(after(removed, merge(removed, both)).computer.analysis?.intervalTargets).toBeNull();
+  });
+
+  it('première rencontre, ou fiche d’avant elles : la visée passe au côté qui n’en a pas', () => {
+    const now: Sides = { computer: onComputer(), phone: onPhone({ analysis: settings({ intervalTargets: TARGETS }) }) };
+    expect(after(now, merge(now)).computer.analysis?.intervalTargets).toEqual(TARGETS);
+  });
+});
+
 describe('chiffre de l’analyse et réglage dont il sort, d’un appareil à l’autre', () => {
   const activity: ActivitySummarySettings = { thresholdOverride: 8, foil: true, cycling: { bikeType: 'route', bikeKg: 9, riderKg: 75 } };
   const noSettings: SessionAnalysis = {

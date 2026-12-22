@@ -35,6 +35,13 @@ export const orDash = (value: number | null, format: (v: number) => string): str
  */
 export const formatDecimal = (value: number, decimals = 1): string => (isFinite(value) ? value.toFixed(decimals).replace('.', ',') : MISSING);
 
+/**
+ * Écart entre deux valeurs telles qu'elles s'affichent, à `decimals` décimales : à côté d'elles, il
+ * tombe juste (17,77 et 18,43 s'écrivent 17,8 et 18,4 : l'écart est −0,6, pas −0,7).
+ */
+export const shownGap = (value: number, reference: number, decimals: number): number =>
+  toFixedNumber(toFixedNumber(value, decimals) - toFixedNumber(reference, decimals), decimals);
+
 /** Texte décimal déjà arrondi (« 12.4 ») mis à la virgule pour l'affichage ; tout autre texte est rendu tel quel. */
 export const commaDecimal = (text: string | number): string => String(text).replace(/^(-?\d+)\.(\d+)$/, '$1,$2');
 

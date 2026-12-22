@@ -90,7 +90,7 @@ export const surfStatSession = (startMs: number, over: Partial<StatSession> = {}
 export const familyRecords = (): Record<string, SessionRecord> => {
   const analysis = (patch: Partial<NonNullable<SessionRecord['analysis']>> = {}): NonNullable<SessionRecord['analysis']> => ({
     windDeg: null, activeThreshold: null, referenceSpeedMs: null, speedRange: null, effortThresholdMs: null, foil: null,
-    pumping: null, waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, savedAt: START_MS + 7_200_000, ...patch,
+    pumping: null, waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, intervalTargets: null, savedAt: START_MS + 7_200_000, ...patch,
   });
   const notes = { foil: '', mast: '', wing: '', gear1: '', gear2: '', conditions: 'Mistral [force 5]\net clapot', gear: null, windLevel: null, waterState: null, comment: 'Bien "tenu"', rating: 4 as const, savedAt: START_MS + 7_200_000 };
   const gear = [{ groupId: 'g1', groupName: 'Planche', itemId: 'i1', itemName: 'Foil 1 200 cm²' }];
@@ -135,7 +135,7 @@ export const familyRecords = (): Record<string, SessionRecord> => {
     }, { waveCount: 14, longestWaveM: 182.25, longestFlightS: null, flightS: 640.5 }),
     fractionne: sessionRecord({
       gpx: '2026-09-23_14-00-00_fractionne.gpx', sport: 'run-intervals', activityId: 'fractionne',
-      analysis: analysis({ effortThresholdMs: 4.35 }),
+      analysis: analysis({ effortThresholdMs: 4.35, intervalTargets: [{ atMs: START_MS + 135_000, speedMs: 4.9 }] }),
       intervals: [{
         workout: { reps: 3, workS: 60, restS: 30 },
         laps: [0, 1, 2].flatMap((n) => [

@@ -7,20 +7,21 @@
 //     changement (court, court, long ; à la fin de la séance, court, long, long double) ;
 //  4. pause, reprise, « Passer », puis un rechargement en pleine séance : séance reprise, bandeau sur une autre page, arrêt ;
 //  5. le compteur lancé pendant un enregistrement (rejeu ×1 d'une trace datée de maintenant) : répétitions rangées dans
-//     la fiche, onglet « fractionné » de l'analyse (synthèse, tableau, évolution, profil), « 2 rép. » dans la
-//     bibliothèque Fractionné ;
+//     la fiche, onglet « fractionné » de l'analyse (une carte par série, lot 330 : barres, répétition choisie, « Voir sur
+//     la carte », courbes), « 2 rép. » dans la bibliothèque Fractionné ;
 //  6. une séance sans compteur importée (8 efforts d'une minute) : répétitions retrouvées dans la vitesse, seuil
 //     d'effort imposé dans l'onglet réglages (trop haut : aucun effort ; plus bas : enregistré dans la fiche), puis
 //     retour au seuil tiré de la session ;
 //  7. le groupe dans Réglages et sur l'accueil, et son absence en planification.
-//  Au passage (lot 61), sur deux autres séances sans compteur de même forme : un clic sur l'évolution hors du tracé ne
-//  choisit aucune répétition (un clic sur le tracé, si) ; le profil zoomé revient à tout voir quand l'autre séance
-//  s'ouvre sans rechargement (avant le lot 61, « Tout voir » restait : échec attendu sur l'ancienne version).
+//  Au passage (lots 61 et 330), sur deux autres séances sans compteur de même forme : un clic à gauche des barres ne
+//  choisit aucune répétition (un clic sur une colonne, si) ; « Voir sur la carte » la trace en violet, replier la série
+//  l'efface ; les courbes zoomées reviennent à tout voir quand l'autre séance s'ouvre sans rechargement ; une vitesse
+//  visée s'enregistre dans la fiche, se relit après rechargement (« Visée 18,0 tenue ») et se retire.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { connect } from './lib/cdp.mjs';
 import { ONGLETS } from './lib/onglets.mjs';
-import { DEPLIER_SEANCES } from './lib/seances.mjs';
+import { choisirRepetition, DEPLIER_SEANCES, vueSeries } from './lib/seances.mjs';
 
 const [port, workDir, shotDir] = process.argv.slice(2);
 if (!port || !workDir) {
@@ -68,11 +69,29 @@ const panel = (title) => evaluate(`(() => {
   const t = [...document.querySelectorAll('.an-carte-panels [role=button]')].find((h) => h.textContent.trim() === ${JSON.stringify(title)});
   return t ? t.closest('.an-carte-panels > *').innerText.replace(/\\n+/g, ' / ').slice(0, 700) : '(absent)';
 })()`);
-/** Graphes dessinés dans les panneaux Évolution et Profil. */
-const charts = () => evaluate(`["Évolution des répétitions", "Profil d'une répétition"].map((title) => {
-  const t = [...document.querySelectorAll('.an-carte-panels [role=button]')].find((h) => h.textContent.trim() === title);
-  return title + ' : ' + (t ? t.closest('.an-carte-panels > *').querySelectorAll('.recharts-surface').length : 'absent');
-}).join(' | ')`);
+/** Ce que la première série dessine dans chacune de ses vues, laissée sur « Vitesse ». */
+const charts = async () => {
+  const seen = [];
+  for (const mode of ['Cœur', 'Courbes', 'Tableau', 'Vitesse']) {
+    const there = await evaluate(vueSeries(mode));
+    seen.push(`${mode} : ${there === 0 ? 'absente' : await evaluate(`(() => { const c = document.querySelector('.an-ivl-card'); return c.querySelectorAll('.an-ivl-graph__cols button').length + ' colonne(s), ' + c.querySelectorAll('.recharts-surface').length + ' graphe(s), ' + c.querySelectorAll('.an-ivl-table tbody tr, .an-ivl-row').length + ' ligne(s)'; })()`)}`);
+  }
+  return seen.join(' | ');
+};
+/** Tronçons violets sur la carte. */
+const violet = () => evaluate(`[...document.querySelectorAll('path.leaflet-interactive')].filter((p) => p.getAttribute('stroke') === '#7b1fa2').length`);
+/** Milieu du tracé des courbes de la première série, amenées à l'écran. */
+const curvesPoint = () => evaluate(`(async () => {
+  const c = document.querySelector('.an-ivl-curves .zoom-chart');
+  if (!c) return null;
+  c.scrollIntoView({ block: 'center' });
+  await new Promise((r) => setTimeout(r, 300));
+  const r = (c.querySelector('.recharts-cartesian-grid') ?? c).getBoundingClientRect();
+  return { x: r.left + r.width * 0.5, y: r.top + r.height / 2 };
+})()`);
+const mouse = (point) => (type, clickCount = 1) => send('Input.dispatchMouseEvent', { type, ...point, button: type === 'mouseMoved' ? 'none' : 'left', clickCount });
+const curvesButtons = () => evaluate(`[...document.querySelectorAll('.an-ivl-curves .zoom-chart__actions button')].map((b) => b.textContent.trim()).join(' | ')`);
+const curvesReadout = () => evaluate(`document.querySelector('.an-ivl-curves [data-chart-readout]')?.textContent.trim()`);
 const card = () => evaluate(`(() => { const c = [...document.querySelectorAll('.ivl')][0]; return c ? c.innerText.replace(/\\n+/g, ' / ') : '(pas de compteur)'; })()`);
 const records = () => evaluate(`(async () => {
   const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('Tracker')).getDirectoryHandle('sessions');
@@ -184,33 +203,29 @@ await waitFor(`location.pathname.endsWith('/analyse')`, { timeout: 8000, label: 
 await wait(6000);
 console.log('page :', await evaluate('location.pathname'), '| onglets :', await evaluate(`[...document.querySelectorAll('.an-carte-col .ui-tab')].map((t) => t.textContent).join(', ')`));
 console.log(`séances repliées à l'ouverture, une seule comprise : ${await evaluate(DEPLIER_SEANCES)} titre(s) touché(s) (attendu 1)`);
-console.log('panneau :', await panel('Répétitions'));
-console.log('graphes :', await charts());
-console.log('Voir :', await clickText('Voir'), '| tracé violet :', await evaluate(`[...document.querySelectorAll('path.leaflet-interactive')].filter((p) => p.getAttribute('stroke') === '#7b1fa2').length`));
+console.log('panneau :', await panel('Fractionné'));
+console.log('vues :', await charts());
+console.log('choix :', await evaluate(choisirRepetition(1)), '| Voir :', await clickText('Voir sur la carte'));
+await wait(600);
+const shownOnMap = await violet();
+console.log(`${shownOnMap === 1 ? 'ok   ' : 'ÉCHEC'} « Voir sur la carte » : la répétition en violet (${shownOnMap} tracé)`);
 await shoot('fractionne-analyse');
-// Profil d'une répétition zoomable et lu au-dessus (lot 2 des demandes du 24/10) : survol, puis double-clic.
-const profileScope = `[...document.querySelectorAll('.an-carte-panels [role=button]')].find((h) => h.textContent.trim() === "Profil d'une répétition")?.closest('.an-carte-panels > *')`;
-const profilePoint = await evaluate(`(async () => {
-  const c = ${profileScope}?.querySelector('.zoom-chart');
-  if (!c) return null;
-  c.scrollIntoView({ block: 'center' });
-  await new Promise((r) => setTimeout(r, 300));
-  const r = (c.querySelector('.recharts-cartesian-grid') ?? c).getBoundingClientRect();
-  return { x: r.left + r.width * 0.5, y: r.top + r.height / 2 };
-})()`);
+// Courbes zoomables et lues au-dessus (lot 2 des demandes du 24/10) : survol, puis double-clic.
+await evaluate(vueSeries('Courbes'));
+const profilePoint = await curvesPoint();
 if (profilePoint) {
-  const m = (type, clickCount = 1) => send('Input.dispatchMouseEvent', { type, x: profilePoint.x, y: profilePoint.y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount });
+  const m = mouse(profilePoint);
   await m('mouseMoved');
   await wait(300);
-  const read = await evaluate(`${profileScope}?.querySelector('[data-chart-readout]')?.textContent.trim()`);
-  const bubble = await evaluate(`[...(${profileScope}?.querySelectorAll('.recharts-tooltip-wrapper') ?? [])].map((w) => w.textContent.trim()).join('')`);
-  console.log(`${/^Moyenne [\d.,]+ km\/h · \d+:\d\d après le départ$/.test(read ?? '') && bubble === '' ? 'ok   ' : 'ÉCHEC'} profil : lecture au-dessus, sans bulle (${read} | « ${bubble} »)`);
+  const read = await curvesReadout();
+  const bubble = await evaluate(`[...document.querySelectorAll('.an-ivl-curves .recharts-tooltip-wrapper')].map((w) => w.textContent.trim()).join('')`);
+  console.log(`${/^Rép\. 1 [\d,]+ km\/h · Moyenne [\d,]+ km\/h · \d+:\d\d après le départ$/.test(read ?? '') && bubble === '' ? 'ok   ' : 'ÉCHEC'} courbes : lecture au-dessus, sans bulle (${read} | « ${bubble} »)`);
   for (const n of [1, 2]) { await m('mousePressed', n); await m('mouseReleased', n); }
   await wait(600);
-  const buttons = await evaluate(`[...(${profileScope}?.querySelectorAll('.zoom-chart__actions button') ?? [])].map((b) => b.textContent.trim()).join(' | ')`);
-  console.log(`${buttons === 'Tout voir' ? 'ok   ' : 'ÉCHEC'} profil : double-clic qui zoome, « Tout voir » sans « Sur la carte » (${buttons})`);
+  const buttons = await curvesButtons();
+  console.log(`${buttons === 'Tout voir' ? 'ok   ' : 'ÉCHEC'} courbes : double-clic qui zoome, « Tout voir » sans « Sur la carte » (${buttons})`);
   await shoot('fractionne-profil-zoom');
-} else console.log('ÉCHEC profil zoomable absent');
+} else console.log('ÉCHEC courbes zoomables absentes');
 const recs = await records();
 const rec = recs.find((r) => r.record.sport === 'run-intervals')?.record;
 console.log('fiche :', rec ? `${rec.sport}, activité ${rec.activityId}, séances ${rec.intervals?.length ?? 0}, phases ${rec.intervals?.[0]?.laps.map((l) => `${l.kind}${l.rep} ${Math.round((l.endMs - l.startMs) / 1000)} s`).join(', ')}` : '(aucune)');
@@ -252,8 +267,8 @@ console.log('fiche sans compteur :', free ? `${free.gpx}, séances du compteur :
 const freePath = `/fractionne/analyse?session=${encodeURIComponent(free?.gpx ?? '')}`;
 await go(freePath, 6000);
 await evaluate(DEPLIER_SEANCES);
-console.log('panneau :', await panel('Répétitions'));
-console.log('graphes :', await charts());
+console.log('panneau :', await panel('Fractionné'));
+console.log('vues :', await charts());
 const effortField = () => evaluate(`document.querySelector('input[aria-label="Seuil d\\'effort"]')?.value ?? '(absent)'`);
 // `typeInto` met le libellé entre apostrophes : celle de « Seuil d'effort » le casserait.
 const setEffort = (value) => evaluate(`(() => {
@@ -271,7 +286,7 @@ await wait(800);
 console.log('panneau :', await panel('Fractionné'), '| barre :', await evaluate(`document.querySelector('.ui-savebar, .an-savebar')?.innerText.replace(/\\n+/g, ' / ') ?? document.body.innerText.match(/Non enregistr[^\\n]*/)?.[0] ?? '(aucune)'`));
 console.log('seuil 14 km/h :', await setEffort('14'));
 await wait(800);
-console.log('panneau :', (await panel('Répétitions')).slice(0, 160));
+console.log('panneau :', (await panel('Fractionné')).slice(0, 260));
 console.log('Enregistrer la session :', await clickText('Enregistrer la session'));
 await wait(2500);
 const saved = await freeRecord();
@@ -280,11 +295,12 @@ await go(freePath, 6000);
 await evaluate(DEPLIER_SEANCES);
 console.log('après rechargement, seuil :', await effortField(), '| Revenir à la session :', await clickText('Revenir à la session'));
 await wait(800);
-console.log('seuil :', await effortField(), '| panneau :', (await panel('Répétitions')).slice(0, 120));
+console.log('seuil :', await effortField(), '| panneau :', (await panel('Fractionné')).slice(0, 260));
 await shoot('fractionne-detection');
 console.log('Annuler :', await clickText('Annuler'));
 
-// 6 bis (lot 61). Deux séances de même forme, sans compteur : clic sur l'évolution, puis zoom du profil d'une séance à l'autre.
+// 6 bis (lots 61 et 330). Deux séances de même forme, sans compteur : clic sur les barres, zoom des courbes d'une séance à
+// l'autre, vitesse visée.
 const freeGpxAt = (start, name) => {
   let m = 0;
   const list = [];
@@ -315,70 +331,141 @@ for (const [k, start] of twins.entries()) {
 }
 await go(twinPaths[0], 6000);
 await evaluate(DEPLIER_SEANCES);
-const panelScope = (title) => `[...document.querySelectorAll('.an-carte-panels [role=button]')].find((h) => h.textContent.trim() === ${JSON.stringify(title)})?.closest('.an-carte-panels > *')`;
-const violet = () => evaluate(`[...document.querySelectorAll('path.leaflet-interactive')].filter((p) => p.getAttribute('stroke') === '#7b1fa2').length`);
-/** Points de l'évolution : milieu de la zone de tracé, et dans la marge de l'axe vertical, hors du tracé. */
-const evolutionPoints = await evaluate(`(async () => {
-  const w = ${panelScope('Évolution des répétitions')}?.querySelector('.recharts-wrapper');
-  if (!w) return null;
-  w.scrollIntoView({ block: 'center' });
+/** Répétition choisie, telle que la carte de la série la nomme (« Rép. 4 sur 8 »). */
+const chosen = () => evaluate(`document.querySelector('.an-ivl-rep strong')?.textContent.trim() ?? '(aucune)'`);
+/** Points des barres : milieu de la 4e colonne, et à gauche des colonnes, sous les chiffres de l'échelle. */
+const barPoints = await evaluate(`(async () => {
+  const g = document.querySelector('.an-ivl-graph');
+  if (!g) return null;
+  g.scrollIntoView({ block: 'center' });
   await new Promise((r) => setTimeout(r, 300));
-  const g = (w.querySelector('.recharts-cartesian-grid') ?? w).getBoundingClientRect();
-  const r = w.getBoundingClientRect();
-  return { inX: g.left + g.width * 0.5, outX: r.left + 6, y: g.top + g.height / 2 };
+  const c = g.querySelectorAll('.an-ivl-graph__cols button')[3].getBoundingClientRect();
+  return { inX: c.left + c.width / 2, outX: g.getBoundingClientRect().left + 6, y: c.top + c.height / 2 };
 })()`);
-if (evolutionPoints) {
-  const at = (x) => async (type) => send('Input.dispatchMouseEvent', { type, x, y: evolutionPoints.y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
-  const inside = at(evolutionPoints.inX);
-  const outside = at(evolutionPoints.outX);
-  await inside('mouseMoved');
-  await wait(200);
-  await outside('mouseMoved');
-  await wait(200);
-  await outside('mousePressed');
-  await outside('mouseReleased');
+if (barPoints) {
+  const press = async (x) => {
+    const m = mouse({ x, y: barPoints.y });
+    await m('mouseMoved');
+    await wait(200);
+    await m('mousePressed');
+    await m('mouseReleased');
+    await wait(600);
+  };
+  await press(barPoints.outX);
+  const afterOutside = await chosen();
+  console.log(`${afterOutside === '(aucune)' ? 'ok   ' : 'ÉCHEC'} barres : un clic à gauche des colonnes ne choisit aucune répétition (${afterOutside})`);
+  await press(barPoints.inX);
+  const afterInside = await chosen();
+  console.log(`${afterInside === 'Rép. 4 sur 8' ? 'ok   ' : 'ÉCHEC'} barres : un clic sur une colonne choisit sa répétition (${afterInside})`);
+  const noneYet = await violet();
+  await clickText('Voir sur la carte');
   await wait(600);
-  const afterOutside = await violet();
-  console.log(`${afterOutside === 0 ? 'ok   ' : 'ÉCHEC'} évolution : un clic hors du tracé ne choisit aucune répétition (${afterOutside} tracé violet)`);
-  await inside('mouseMoved');
-  await wait(200);
-  await inside('mousePressed');
-  await inside('mouseReleased');
-  await wait(600);
-  const afterInside = await violet();
-  console.log(`${afterInside === 1 ? 'ok   ' : 'ÉCHEC'} évolution : un clic sur le tracé montre sa répétition (${afterInside} tracé violet)`);
-  await inside('mousePressed');
-  await inside('mouseReleased');
-  await wait(600);
-} else console.log('ÉCHEC évolution absente');
-const profileButtons = () => evaluate(`[...(${panelScope("Profil d'une répétition")}?.querySelectorAll('.zoom-chart__actions button') ?? [])].map((b) => b.textContent.trim()).join(' | ')`);
-const twinProfile = await evaluate(`(async () => {
-  const c = ${panelScope("Profil d'une répétition")}?.querySelector('.zoom-chart');
-  if (!c) return null;
-  c.scrollIntoView({ block: 'center' });
-  await new Promise((r) => setTimeout(r, 300));
-  const r = (c.querySelector('.recharts-cartesian-grid') ?? c).getBoundingClientRect();
-  return { x: r.left + r.width * 0.5, y: r.top + r.height / 2 };
-})()`);
+  const onMap = await violet();
+  await evaluate(`document.querySelector('.an-ivl-card__toggle').click(); 'ok'`);
+  await wait(500);
+  const folded = await violet();
+  console.log(`${noneYet === 0 && onMap === 1 && folded === 0 ? 'ok   ' : 'ÉCHEC'} carte : rien au choix, violet à « Voir sur la carte », effacé en repliant la série (${noneYet}, ${onMap}, ${folded})`);
+  await evaluate(DEPLIER_SEANCES);
+} else console.log('ÉCHEC barres absentes');
+await evaluate(vueSeries('Courbes'));
+const twinProfile = await curvesPoint();
 if (twinProfile) {
-  const m = (type, clickCount = 1) => send('Input.dispatchMouseEvent', { type, x: twinProfile.x, y: twinProfile.y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount });
+  const m = mouse(twinProfile);
   await m('mouseMoved');
   await wait(300);
   // Lecture sur une séance importée, à l'heure fixe : comparable d'un passage à l'autre, au contraire du rejeu.
-  console.log('jumelle 1, profil lu au milieu :', await evaluate(`${panelScope("Profil d'une répétition")}?.querySelector('[data-chart-readout]')?.textContent.trim()`));
+  console.log('jumelle 1, courbes lues au milieu :', await curvesReadout());
   for (const n of [1, 2]) { await m('mousePressed', n); await m('mouseReleased', n); }
   await wait(600);
-  const zoomed = await profileButtons();
-  console.log(`${zoomed === 'Tout voir' ? 'ok   ' : 'ÉCHEC'} jumelle 1 : profil zoomé (${zoomed})`);
+  const zoomed = await curvesButtons();
+  console.log(`${zoomed === 'Tout voir' ? 'ok   ' : 'ÉCHEC'} jumelle 1 : courbes zoomées (${zoomed})`);
   // Autre séance sans rechargement : le routeur suit l'adresse (comme un lien de la bibliothèque).
   await evaluate(`(() => { history.pushState({}, '', ${JSON.stringify(twinPaths[1])}); dispatchEvent(new PopStateEvent('popstate')); return 'ok'; })()`);
   await wait(3000);
   const opened = await evaluate(`decodeURIComponent(location.search).includes(${JSON.stringify(new Date(twins[1]).toISOString().slice(0, 10))}) || location.search === ${JSON.stringify(twinPaths[1].slice(twinPaths[1].indexOf('?')))}`);
   const unfolded = await evaluate(DEPLIER_SEANCES);
-  console.log(`${unfolded === 1 ? 'ok   ' : 'ÉCHEC'} autre séance : de nouveau repliée (${unfolded} titre à déplier)`);
-  const after = await profileButtons();
-  console.log(`${opened && after === '' ? 'ok   ' : 'ÉCHEC'} jumelle 2 ouverte sans rechargement : profil revenu à tout voir (${opened ? 'ouverte' : 'pas ouverte'}, boutons « ${after} »)`);
-} else console.log('ÉCHEC profil de la jumelle absent');
+  console.log(`${unfolded === 1 ? 'ok   ' : 'ÉCHEC'} autre séance : de nouveau repliée (${unfolded} série à déplier)`);
+  await evaluate(vueSeries('Courbes'));
+  const curvesBack = Boolean(await curvesPoint());
+  const after = await curvesButtons();
+  console.log(`${opened && curvesBack && after === '' ? 'ok   ' : 'ÉCHEC'} jumelle 2 ouverte sans rechargement : courbes revenues à tout voir (${opened ? 'ouverte' : 'pas ouverte'}, boutons « ${after} »)`);
+} else console.log('ÉCHEC courbes de la jumelle absentes');
+// Vitesse visée (lot 330) : brouillon, fiche, relecture, retrait. Efforts de 18,7 à 17,4 km/h environ.
+{
+  const head = () => evaluate(`document.querySelector('.an-ivl-three')?.innerText.replace(/\\n+/g, ' / ') ?? '(absent)'`);
+  const typeTarget = (value) => evaluate(`(() => {
+    const i = document.querySelector('.an-ivl-target__field');
+    if (!i) return 'absent';
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(value)});
+    i.dispatchEvent(new Event('input', { bubbles: true }));
+    return i.value;
+  })()`);
+  const targets = async () => (await records()).find((r) => r.record.summary?.startMs === twins[1])?.record.analysis?.intervalTargets ?? null;
+  console.log('visée :', await clickText('Indiquer une vitesse visée'));
+  await wait(300);
+  await typeTarget('4:00');
+  await wait(300);
+  const refused = await evaluate(`document.querySelector('.an-ivl-target__field').getAttribute('aria-invalid') + ' ' + Boolean(document.querySelector('.ui-savebar--dirty'))`);
+  console.log(`${refused === 'true false' ? 'ok   ' : 'ÉCHEC'} visée : une allure tapée en km/h est refusée, rien à enregistrer (${refused})`);
+  await typeTarget('18');
+  await wait(400);
+  const bar = await evaluate(`document.querySelector('.ui-savebar--dirty')?.innerText.replace(/\\n+/g, ' / ') ?? '(aucune)'`);
+  const live = await head();
+  console.log(`${/vitesse visée/.test(bar) && /^Visée 18,0 tenue \/ \d+ sur 8 \/ moy\./.test(live) ? 'ok   ' : 'ÉCHEC'} visée 18 km/h : en tête et en brouillon (${live} | ${bar})`);
+  console.log('Enregistrer la session :', await clickText('Enregistrer la session'));
+  await wait(2500);
+  const stored = await targets();
+  await go(twinPaths[1], 6000);
+  const back = await head();
+  console.log(`${stored?.length === 1 && Math.abs(stored[0].speedMs - 5) < 1e-6 && back === live ? 'ok   ' : 'ÉCHEC'} visée : dans la fiche en m/s, relue carte repliée (${JSON.stringify(stored)} | ${back})`);
+  // Carte repliée : un vrai clic sur les mini-barres ouvre la série (le doigt doit traverser le dessin).
+  const mini = await evaluate(`(async () => {
+    const g = document.querySelector('.an-ivl-graph--mini');
+    if (!g) return null;
+    g.scrollIntoView({ block: 'center' });
+    await new Promise((r) => setTimeout(r, 300));
+    const r = g.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`);
+  if (mini) { const m = mouse(mini); await m('mouseMoved'); await m('mousePressed'); await m('mouseReleased'); }
+  await wait(500);
+  const byBars = await evaluate(`document.querySelectorAll('.an-ivl-card.is-open').length`);
+  console.log(`${mini && byBars === 1 ? 'ok   ' : 'ÉCHEC'} carte repliée : un clic sur ses mini-barres ouvre la série (${byBars} ouverte)`);
+  await evaluate(DEPLIER_SEANCES);
+  await shoot('fractionne-visee');
+  // Au clavier, par de vraies touches : tout effacer garde le champ et la frappe, puis une autre valeur s'écrit.
+  const press = async (key, code, text) => {
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key, windowsVirtualKeyCode: code, ...(text ? { text } : {}) });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key, windowsVirtualKeyCode: code });
+    await wait(80);
+  };
+  const field = () => evaluate(`(() => { const i = document.querySelector('.an-ivl-target__field'); return i ? i.value + '|' + (document.activeElement === i) + '|' + i.getAttribute('aria-invalid') : 'absent'; })()`);
+  await evaluate(`(() => { const i = document.querySelector('.an-ivl-target__field'); i.scrollIntoView({ block: 'center' }); i.focus(); i.setSelectionRange(i.value.length, i.value.length); return 'ok'; })()`);
+  for (let k = 0; k < 4; k++) await press('Backspace', 8);
+  const emptied = await field();
+  const emptiedHead = await head();
+  for (const c of '17') await press(c, c.charCodeAt(0), c);
+  await wait(300);
+  const typed = await field();
+  const typedHead = await head();
+  console.log(`${emptied === '|true|false' && /^Moyenne/.test(emptiedHead) && typed === '17|true|false' && /^Visée 17,0 tenue/.test(typedHead) ? 'ok   ' : 'ÉCHEC'} visée au clavier : effacée, le champ reste et garde la frappe, puis 17 (${emptied} ; ${typed} ; ${typedHead})`);
+  await press('0', 48, '0');
+  await wait(300);
+  const tooFast = await field();
+  const tooFastHead = await head();
+  console.log(`${tooFast === '170|true|true' && /^Visée 18,0 tenue/.test(tooFastHead) ? 'ok   ' : 'ÉCHEC'} visée invraisemblable (170 km/h) : signalée, celle d'avant la frappe revient (${tooFast} ; ${tooFastHead})`);
+  await evaluate(`document.querySelector('.an-ivl-target__field').blur(); 'ok'`);
+  await wait(300);
+  const left = await field();
+  console.log(`${left === '18,0|false|false' ? 'ok   ' : 'ÉCHEC'} visée : quitté, le champ dit la visée gardée (${left})`);
+  console.log('Retirer :', await clickText('Retirer'));
+  await wait(400);
+  const removed = await head();
+  await clickText('Enregistrer la session');
+  await wait(2500);
+  const gone = await targets();
+  console.log(`${/^Moyenne/.test(removed) && !gone?.length ? 'ok   ' : 'ÉCHEC'} visée retirée : la moyenne revient, plus rien dans la fiche (${removed} | ${JSON.stringify(gone)})`);
+}
 
 // 7. Réglages, accueil, planification.
 await go('/parametres');
@@ -409,7 +496,8 @@ await wait(400);
 await shoot('fractionne-telephone-compteur');
 console.log('largeur au téléphone :', await evaluate('document.documentElement.scrollWidth'));
 
-// 8 (lot 181). Séance avec FC et cadence : les cellules d'une carte de répétition ne se chevauchent pas, à 320, 360 et 390 px.
+// 8 (lots 181 et 330). Séance avec FC et cadence, vue « Tableau » : les textes d'une ligne de répétition ne se chevauchent
+// pas, à 320, 360 et 390 px ; les quatre vues tiennent dans la largeur de la page.
 {
   const start = tf + 3 * 86_400_000;
   let m = 0;
@@ -437,18 +525,24 @@ console.log('largeur au téléphone :', await evaluate('document.documentElement
     await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 2, mobile: true });
     await go(`/fractionne/analyse?session=${encodeURIComponent(rec?.gpx ?? '')}`, 6000);
     await evaluate(DEPLIER_SEANCES);
+    await evaluate(choisirRepetition(3));
+    const wide = [];
+    for (const mode of ['Vitesse', 'Cœur', 'Courbes', 'Tableau']) {
+      const n = await evaluate(vueSeries(mode));
+      const page = await evaluate('document.documentElement.scrollWidth');
+      if (n !== 1 || page > width) wide.push(`${mode} : ${n} série(s), page ${page} px`);
+    }
+    console.log(`${wide.length === 0 ? 'ok   ' : 'ÉCHEC'} quatre vues à ${width} px, sans débordement (${wide.join(' ; ') || 'page contenue'})`);
     const res = await evaluate(`(async () => {
-      const row = document.querySelector('.an-ivl-table tbody tr');
-      if (!row) return { error: 'aucune carte de répétition' };
+      const row = document.querySelector('.an-ivl-row');
+      if (!row) return { error: 'aucune ligne de répétition' };
       row.scrollIntoView({ block: 'center' });
       await new Promise((r) => setTimeout(r, 300));
-      const cells = [...row.querySelectorAll('td')].filter((c) => getComputedStyle(c).display !== 'none');
-      const named = cells.map((c) => {
+      const named = [...row.children].map((c, i) => {
         const range = document.createRange();
         range.selectNodeContents(c);
         const r = range.getBoundingClientRect();
-        const before = getComputedStyle(c, '::before').content;
-        return { name: c.className.replace(/\\bnum\\b/, '').trim(), l: r.left, r: r.right, t: r.top, b: r.bottom, over: c.scrollWidth - c.clientWidth, w: r.width, before };
+        return { name: c.className || 'case ' + i, l: r.left, r: r.right, t: r.top, b: r.bottom, over: c.scrollWidth - c.clientWidth, w: r.width };
       }).filter((c) => c.w > 0);
       const bad = [];
       for (let i = 0; i < named.length; i++) {
@@ -458,10 +552,11 @@ console.log('largeur au téléphone :', await evaluate('document.documentElement
           if (a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5) bad.push(a.name + ' recouvre ' + b.name);
         }
       }
-      return { cells: named.length, hasCad: !!row.querySelector('.an-ivl-cad'), hasHr: !!row.querySelector('.an-ivl-hr'), bad, cad: row.querySelector('.an-ivl-cad')?.innerText, page: document.documentElement.scrollWidth };
+      const more = row.querySelector('.an-ivl-row__more')?.innerText ?? '';
+      return { cells: named.length, hasCad: / pas\\/min/.test(more), hasHr: /\\d+ \\/ \\d+ bpm/.test(row.querySelector('.an-ivl-hr')?.innerText ?? ''), bad, cad: more, page: document.documentElement.scrollWidth };
     })()`);
     const ok = !res.error && res.hasCad && res.hasHr && res.bad.length === 0;
-    console.log(`${ok ? 'ok   ' : 'ÉCHEC'} carte de répétition à ${width} px : ${res.error ?? `${res.cells} cellules, FC ${res.hasHr}, cadence ${res.hasCad} (« ${(res.cad ?? '').replace(/\n/g, ' ')} »), page ${res.page} px, ${res.bad.length ? res.bad.join(' ; ') : 'aucun chevauchement'}`}`);
+    console.log(`${ok ? 'ok   ' : 'ÉCHEC'} ligne de répétition à ${width} px : ${res.error ?? `${res.cells} textes, FC ${res.hasHr}, cadence ${res.hasCad} (« ${(res.cad ?? '').replace(/\n/g, ' ')} »), page ${res.page} px, ${res.bad.length ? res.bad.join(' ; ') : 'aucun chevauchement'}`}`);
     if (width === 320) await shoot('fractionne-carte-320');
   }
 }
@@ -472,12 +567,12 @@ console.log('largeur au téléphone :', await evaluate('document.documentElement
   const gpxName = (await records()).find((r) => r.name === name)?.record.gpx;
   const path = `/fractionne/analyse?session=${encodeURIComponent(gpxName ?? '')}`;
   const foldBtn = () => evaluate(`[...document.querySelectorAll('.an-carte-panels button')].filter((b) => /^Tout (re|dé)plier$/.test(b.textContent.trim())).map((b) => b.textContent.trim()).join('|')`);
-  /** Titres de séance (boutons à chevron) : [ouverts, repliés] sur les trois panneaux. */
-  const titles = () => evaluate(`(() => { const b = [...document.querySelectorAll('.an-carte-panels button[aria-expanded]')].filter((x) => /cette séance$/.test(x.title)); return [b.filter((x) => x.title.startsWith('Replier')).length, b.filter((x) => x.title.startsWith('Déplier')).length]; })()`);
+  /** Titres de série (boutons à chevron) : [ouverts, repliés]. */
+  const titles = () => evaluate(`(() => { const b = [...document.querySelectorAll('.an-carte-panels button[aria-expanded]')].filter((x) => /cette série$/.test(x.title)); return [b.filter((x) => x.title.startsWith('Replier')).length, b.filter((x) => x.title.startsWith('Déplier')).length]; })()`);
   await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 844, deviceScaleFactor: 2, mobile: true });
   await go(path, 6000);
   const one = await foldBtn();
-  console.log(`${one === '' ? 'ok   ' : 'ÉCHEC'} tout replier : pas de bouton avec une seule séance (« ${one} »)`);
+  console.log(`${one === '' ? 'ok   ' : 'ÉCHEC'} tout replier : pas de bouton avec une seule série (« ${one} »)`);
   // Deuxième séance : copie de la première, écrite dans la fiche (OPFS), puis analyse rouverte.
   console.log('seconde séance :', await evaluate(`(async () => {
     const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('Tracker')).getDirectoryHandle('sessions');
@@ -493,7 +588,7 @@ console.log('largeur au téléphone :', await evaluate('document.documentElement
   await wait(500);
   const both = await foldBtn();
   const [open0, fold0] = await titles();
-  console.log(`${both === 'Tout déplier' && open0 === 0 && fold0 === 6 ? 'ok   ' : 'ÉCHEC'} tout replier : à l'ouverture, bouton unique avec 2 séances, 6 titres repliés (« ${both} », ${open0} ouverts, ${fold0} repliés)`);
+  console.log(`${both === 'Tout déplier' && open0 === 0 && fold0 === 2 ? 'ok   ' : 'ÉCHEC'} tout replier : à l'ouverture, bouton unique avec 2 séries, les 2 repliées (« ${both} », ${open0} ouverts, ${fold0} repliés)`);
   const geom = await evaluate(`(() => { const b = [...document.querySelectorAll('.an-carte-panels button')].find((x) => x.textContent.trim() === 'Tout déplier'); const r = b.getBoundingClientRect(); return { h: Math.round(r.height), right: Math.round(r.right), page: document.documentElement.scrollWidth }; })()`);
   console.log(`${geom.h >= 40 && geom.right <= 320 && geom.page <= 320 ? 'ok   ' : 'ÉCHEC'} tout replier : bouton de ${geom.h} px de haut, contenu dans 320 px (bord droit ${geom.right}, page ${geom.page})`);
   await shoot('fractionne-tout-replier');
@@ -502,23 +597,23 @@ console.log('largeur au téléphone :', await evaluate('document.documentElement
   await wait(400);
   const [open1, fold1] = await titles();
   const label1 = await foldBtn();
-  console.log(`${open1 === 6 && fold1 === 0 && label1 === 'Tout replier' ? 'ok   ' : 'ÉCHEC'} tout replier : un appui ouvre les 2 séances dans les 3 panneaux (${open1} ouverts, « ${label1} »)`);
+  console.log(`${open1 === 2 && fold1 === 0 && label1 === 'Tout replier' ? 'ok   ' : 'ÉCHEC'} tout replier : un appui ouvre les 2 séries (${open1} ouverts, « ${label1} »)`);
   await press();
   await wait(400);
   const [open2, fold2] = await titles();
   const label2 = await foldBtn();
-  console.log(`${open2 === 0 && fold2 === 6 && label2 === 'Tout déplier' ? 'ok   ' : 'ÉCHEC'} tout replier : un second appui referme tout (${fold2} repliés, « ${label2} »)`);
+  console.log(`${open2 === 0 && fold2 === 2 && label2 === 'Tout déplier' ? 'ok   ' : 'ÉCHEC'} tout replier : un second appui referme tout (${fold2} repliés, « ${label2} »)`);
   // Une à une, depuis tout ouvert : la dernière repliée change aussi le libellé.
   await press();
   await wait(400);
-  const foldOne = () => evaluate(`(() => { const b = [...document.querySelectorAll('.an-carte-panels button[aria-expanded=true]')].find((x) => x.title === 'Replier cette séance'); b?.click(); return b ? 'ok' : 'absent'; })()`);
+  const foldOne = () => evaluate(`(() => { const b = [...document.querySelectorAll('.an-carte-panels button[aria-expanded=true]')].find((x) => x.title === 'Replier cette série'); b?.click(); return b ? 'ok' : 'absent'; })()`);
   await foldOne();
   await wait(300);
   const mid = await foldBtn();
   await foldOne();
   await wait(300);
   const last = await foldBtn();
-  console.log(`${mid === 'Tout replier' && last === 'Tout déplier' ? 'ok   ' : 'ÉCHEC'} tout replier : une séance repliée, « ${mid} » ; les deux, « ${last} »`);
+  console.log(`${mid === 'Tout replier' && last === 'Tout déplier' ? 'ok   ' : 'ÉCHEC'} tout replier : une série repliée, « ${mid} » ; les deux, « ${last} »`);
 }
 
 console.log(logs.length ? `console :\n${[...new Set(logs)].join('\n')}` : 'console : aucune erreur');

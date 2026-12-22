@@ -96,11 +96,12 @@ Un script **à verdict** contrôle lui-même des chiffres ou des états attendus
   - une séance de 2 × 0:05 / 0:05 gardée sous un nom, retrouvée après rechargement ;
   - le compteur seul : les phases à l'écran, et les sons relevés (« [bips] ») comparés à leur heure attendue ;
   - pause, reprise, « Passer », puis un rechargement en pleine séance : séance reprise, bandeau sur /course, arrêt ;
-  - le compteur pendant un enregistrement en rejeu ×1 : répétitions rangées dans la fiche, onglet « fractionné » de l'analyse (synthèse, tableau, graphes d'évolution et de profil ; profil lu au-dessus, sans bulle, double-clic qui zoome, « Tout voir » sans « Sur la carte ») et « Voir », « 2 rép. » dans la bibliothèque ;
+  - le compteur pendant un enregistrement en rejeu ×1 : répétitions rangées dans la fiche, onglet « fractionné » de l'analyse (une carte par série, lot 330 : ce que dessine chaque vue ; répétition choisie puis « Voir sur la carte » ; courbes lues au-dessus, sans bulle, double-clic qui zoome, « Tout voir » sans « Sur la carte »), « 2 rép. » dans la bibliothèque ;
   - une séance sans compteur importée, 8 efforts d'une minute : répétitions retrouvées dans la vitesse ; seuil d'effort imposé dans l'onglet réglages, trop haut (aucun effort) puis plus bas, enregistré dans la fiche et relu ; retour au seuil tiré de la session. Ce GPX passe par la page, dans un `File` : le Chrome sans fenêtre peut refuser de lire le dossier de travail (`NotReadableError`) ;
   - le groupe dans Réglages, sur l'accueil et dans la barre du haut, son absence en planification, la page à 390 px sans débordement.
-  - (lot 181) une séance avec FC et cadence, ouverte à 320, 360 et 390 px : les cellules d'une carte de répétition (texte, `::before` compris) ne se recouvrent pas et ne débordent pas de leur case (avant le lot : « cadence » sur « pas » aux trois largeurs, plus maintien, récup. et durée à 320 px).
-  - (lot 182) « Tout replier » : le rejeu du compteur reçoit une seconde séance (copie de la première, écrite dans sa fiche) ; à 320 px, pas de bouton avec une seule séance, bouton de 40 px au moins sans débordement avec deux, un appui replie les deux séances dans les trois panneaux (libellé « Tout déplier »), un second les rouvre, replier les séances une à une change aussi le libellé.
+  - (lots 61 et 330) deux séances jumelles sans compteur : un clic à gauche des barres ne choisit rien, un clic sur une colonne choisit sa répétition ; le violet de la carte ne paraît qu'à « Voir sur la carte » et s'efface en repliant la série ; les courbes zoomées reviennent à tout voir d'une séance à l'autre ; vitesse visée : « 4:00 » refusé en km/h, « 18 » en tête de carte et en brouillon, rangé en m/s dans la fiche (`analysis.intervalTargets`), relu après rechargement, retiré ; un vrai clic sur les mini-barres d'une carte repliée l'ouvre ; au clavier, le champ vidé reste et garde la frappe, « 170 » est signalé et rend la visée d'avant.
+  - (lots 181 et 330) une séance avec FC et cadence, ouverte à 320, 360 et 390 px : les quatre vues tiennent dans la page, et les textes d'une ligne du tableau ne se recouvrent ni ne débordent.
+  - (lots 182 et 330) « Tout replier » : le rejeu du compteur reçoit une seconde séance (copie de la première, écrite dans sa fiche) ; à 320 px, pas de bouton avec une seule série, bouton de 40 px au moins sans débordement avec deux, les deux séries repliées à l'ouverture (« Tout déplier »), un appui les ouvre, un second les referme, les replier une à une change aussi le libellé.
 
   Il dure environ 2 min.
 - `compteur-course.mjs <port> <dossier de travail> [<dossier des captures>]` : accéléré (`TEMPS=10`) ; sortie à pied enregistrée avec le compteur d'intervalles (lot 2 des demandes du 19/10), sur un profil neuf, sans réseau, environ 40 s. Le compteur est lancé depuis l'onglet Fractionné d'Enregistrer, puis une Course est enregistrée en rejeu ×10, deux fois. Le script vérifie :
@@ -163,7 +164,7 @@ Un script **à verdict** contrôle lui-même des chiffres ou des états attendus
   - FC max et de repos posées : le tableau des zones (réserve cardiaque), la charge, la dérive et le nuage FC / vitesse en course, « Voir » qui trace les passages d'une zone en violet, effacés à la fermeture de l'onglet et pas ramenés ;
   - la courbe de FC dans l'onglet des graphes des trois modules (trois graphes en course, deux sans FC) ;
   - Réglages : « Zones cardiaques » (Personnaliser, Revenir au calcul), la case « Ceinture cardio » en voile et en surf, « FC moyenne » et « Zone cardiaque » parmi les chiffres de la voile ;
-  - une séance de fractionné sans compteur, avec la FC : colonnes « FC » (moyenne / max) et « Récup. » de chaque répétition ;
+  - une séance de fractionné sans compteur, avec la FC : baisse du cœur au repos en tête de la série, vue « Cœur », colonnes « Cœur moy. / max » et « Cœur à la fin du repos » du tableau (lot 330) ;
   - la FC dans le résumé des fiches (`calcVersion` 4), rien pour la course sans FC, et l'onglet « cardio » des statistiques (sessions avec FC, charge, temps par zone, charge par semaine, FC par session) ;
   - à 390×844, l'analyse de course, onglet cardio ouvert, et le fractionné, sans débordement.
 
@@ -301,7 +302,7 @@ Un script **à verdict** contrôle lui-même des chiffres ou des états attendus
   - la cadence dans le résumé de la fiche ; l'onglet « cadence » juste après les graphes, la courbe repliable dans « graphiques » ;
   - les chiffres (moyenne, max sur 30 s, pas, longueur de pas, dérive), les tranches de la course et « Voir » qui trace leurs passages, effacés à la fermeture de l'onglet ; selon la vitesse et selon la pente ;
   - la marche (tranches de la marche), puis une seconde marche dont `cad` vaut déjà 110 (en pas par minute, lot 24) : le facteur est deviné par la longueur de pas par fréquence (0,42 telle quelle, 0,10 doublée), la cadence affichée reste **110 pas/min** (longueur de pas 0,76 m, 1 650 pas) et non 220 ; la marche à `cad` 55 (foulées) donne aussi 110 pas/min ; le vélo (`cad` en tours de pédale : ni onglet ni courbe), une course sans cadence ;
-  - les colonnes « Cadence » et « Pas » du fractionné ; la donnée « Cadence moyenne » des statistiques ;
+  - les colonnes « Pas par min » et « Longueur du pas » du tableau d'une série du fractionné ; la donnée « Cadence moyenne » des statistiques ;
   - Réglages : « Mesurer la cadence » coché d'office à pied, absent à vélo, rangé seulement décoché ; à 390×844, sans débordement. Les statistiques comptent trois points (la course et les deux marches).
 
   Il finit par « Tout passe. » ou le nombre d'échecs. Sans cadence, le texte des analyses ne change pas : `onglets.mjs` en `RELEVE_SEUL=1` le prouve.

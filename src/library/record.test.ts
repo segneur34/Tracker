@@ -4,6 +4,7 @@ import { isFiniteNumber, isObject } from '../core/basics';
 import { isValidSpeedRange } from '../core/speedGradient';
 import { isValidBikeWeight } from '../cycling/energy';
 import { isValidCarriedLoad } from '../running/energy';
+import { readIntervalTargets } from '../running/intervalTargets';
 import type { SessionTest } from '../recording/fitnessTest';
 import { EMPTY_NOTES } from './notes';
 import {
@@ -213,7 +214,7 @@ describe('parseRecord et serializeRecord', () => {
 
 describe("réglages d'analyse de la fiche", () => {
   it("sont relus à l'identique", () => {
-    const r = record({ analysis: { windDeg: 315, activeThreshold: 6.5, referenceSpeedMs: 2.3, speedRange: { minMs: 2, maxMs: 8 }, effortThresholdMs: 3.6, foil: null, pumping: null, waveThreshold: null, waveDirectionDeg: 200, bikeWeightKg: null, loadKg: null, savedAt: START_MS + 20 } });
+    const r = record({ analysis: { windDeg: 315, activeThreshold: 6.5, referenceSpeedMs: 2.3, speedRange: { minMs: 2, maxMs: 8 }, effortThresholdMs: 3.6, foil: null, pumping: null, waveThreshold: null, waveDirectionDeg: 200, bikeWeightKg: null, loadKg: null, intervalTargets: null, savedAt: START_MS + 20 } });
     expect(parseRecord(serializeRecord(r))?.analysis).toEqual(r.analysis);
   });
 
@@ -254,6 +255,16 @@ describe("réglages d'analyse de la fiche", () => {
     expect(parseRecord(JSON.stringify(raw))?.analysis?.speedRange).toBeNull();
   });
 
+  it("gardent les vitesses visées des séries, nulles dans une fiche d'avant elles ou mal formées", () => {
+    const before = { ...record(), analysis: { windDeg: null, activeThreshold: null, referenceSpeedMs: null, speedRange: null, savedAt: START_MS } };
+    expect(parseRecord(JSON.stringify(before))?.analysis?.intervalTargets).toBeNull();
+    const read = (intervalTargets: unknown) =>
+      parseRecord(JSON.stringify({ ...before, analysis: { ...before.analysis, intervalTargets } }))?.analysis?.intervalTargets;
+    expect(read([{ atMs: START_MS, speedMs: 5 }])).toEqual([{ atMs: START_MS, speedMs: 5 }]);
+    expect(read([{ atMs: START_MS, speedMs: -5 }])).toBeNull();
+    expect(read('5')).toBeNull();
+  });
+
   it("donnent le seuil d'effort tiré de la session à une fiche d'avant lui, ou qui en porte un mal formé", () => {
     const before = { ...record(), analysis: { windDeg: 90, activeThreshold: 4, referenceSpeedMs: null, speedRange: null, savedAt: START_MS } };
     expect(parseRecord(JSON.stringify(before))?.analysis?.effortThresholdMs).toBeNull();
@@ -284,11 +295,11 @@ describe("réglages d'analyse de la fiche", () => {
   it('ramènent le vent dans [0, 360) et écartent les valeurs mal formées', () => {
     const raw = { ...record(), analysis: { windDeg: -45, activeThreshold: -2, referenceSpeedMs: 0, futur: true } };
     expect(parseRecord(JSON.stringify(raw))?.analysis).toEqual({
-      windDeg: 315, activeThreshold: null, referenceSpeedMs: null, speedRange: null, effortThresholdMs: null, foil: null, pumping: null, waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, savedAt: 0, futur: true,
+      windDeg: 315, activeThreshold: null, referenceSpeedMs: null, speedRange: null, effortThresholdMs: null, foil: null, pumping: null, waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, intervalTargets: null, savedAt: 0, futur: true,
     });
     const texte = { ...record(), analysis: { windDeg: 'nord', activeThreshold: '8', referenceSpeedMs: '3', effortThresholdMs: '4' } };
     expect(parseRecord(JSON.stringify(texte))?.analysis).toEqual({
-      windDeg: null, activeThreshold: null, referenceSpeedMs: null, speedRange: null, effortThresholdMs: null, foil: null, pumping: null, waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, savedAt: 0,
+      windDeg: null, activeThreshold: null, referenceSpeedMs: null, speedRange: null, effortThresholdMs: null, foil: null, pumping: null, waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, intervalTargets: null, savedAt: 0,
     });
     const negative = { ...record(), analysis: { windDeg: null, activeThreshold: null, referenceSpeedMs: -1.5 } };
     expect(parseRecord(JSON.stringify(negative))?.analysis?.referenceSpeedMs).toBeNull();
@@ -609,7 +620,7 @@ describe('dedupeSessions', () => {
 });
 
 describe('applyRecordPatch', () => {
-  const analysis: SessionAnalysis = { windDeg: 20, activeThreshold: 9, referenceSpeedMs: 7, speedRange: { minMs: 4, maxMs: 14 }, effortThresholdMs: null, foil: null, pumping: null, waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, savedAt: 1 };
+  const analysis: SessionAnalysis = { windDeg: 20, activeThreshold: 9, referenceSpeedMs: 7, speedRange: { minMs: 4, maxMs: 14 }, effortThresholdMs: null, foil: null, pumping: null, waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, intervalTargets: null, savedAt: 1 };
   const withAnalysis = record({ analysis, notes: { ...record().notes, comment: 'Belle session', savedAt: 2 } as SessionRecord['notes'] });
 
   it("le sens des vagues saisi reste d'une activité de surf à l'autre, s'efface dans une autre famille, et se résume", () => {
@@ -917,7 +928,7 @@ describe("fiche d'une version future relue puis réécrite (A1)", () => {
   };
   const analysis: SessionAnalysis = {
     windDeg: 40, activeThreshold: 8, referenceSpeedMs: null, speedRange: null, effortThresholdMs: null, foil: true,
-    pumping: null, waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, savedAt: 5,
+    pumping: null, waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, intervalTargets: null, savedAt: 5,
   };
   const valid = record({
     name: 'Sortie', analysis, surfaces, terrainElevation, elevationSource: 'gps', jumps, test,
@@ -1008,6 +1019,8 @@ const oldReadAnalysis = (raw: unknown): SessionAnalysis | null => {
     waveDirectionDeg: isFiniteNumber(raw.waveDirectionDeg) ? normalizeDeg(raw.waveDirectionDeg) : null,
     bikeWeightKg: isValidBikeWeight(raw.bikeWeightKg) ? raw.bikeWeightKg : null,
     loadKg: isValidCarriedLoad(raw.loadKg) ? raw.loadKg : null,
+    // Venu après la table (lot 330) : sa lecture a ses propres tests (`running/intervalTargets.test.ts`).
+    intervalTargets: readIntervalTargets(raw.intervalTargets),
     savedAt: isFiniteNumber(raw.savedAt) ? raw.savedAt : 0,
   };
 };
@@ -1019,7 +1032,7 @@ describe('réglages relus par la table des champs (lot 80), comme avant', () => 
   };
   const cases: [string, unknown][] = [
     ['valides', valid],
-    ['nuls', { windDeg: null, activeThreshold: null, referenceSpeedMs: null, speedRange: null, effortThresholdMs: null, foil: null, pumping: null, waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, savedAt: 0 }],
+    ['nuls', { windDeg: null, activeThreshold: null, referenceSpeedMs: null, speedRange: null, effortThresholdMs: null, foil: null, pumping: null, waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, intervalTargets: null, savedAt: 0 }],
     ['vides', {}],
     ['hors bornes', {
       windDeg: -30, activeThreshold: -1, referenceSpeedMs: 0, speedRange: { minMs: 5, maxMs: 2 }, effortThresholdMs: -2, foil: 0, pumping: 1,
@@ -1088,7 +1101,7 @@ describe('fiches compactes, une par famille (lot 80)', () => {
 
 describe('réglages portés par le résumé (Q57)', () => {
   const analysis = (activeThreshold: number | null, foil: boolean | null = null) =>
-    ({ windDeg: null, activeThreshold, referenceSpeedMs: null, speedRange: null, effortThresholdMs: null, foil, pumping: null, waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, savedAt: 1 });
+    ({ windDeg: null, activeThreshold, referenceSpeedMs: null, speedRange: null, effortThresholdMs: null, foil, pumping: null, waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, intervalTargets: null, savedAt: 1 });
 
   it('le champ prime, composant absent : inconnu', () => {
     expect(carriedSettings(sessionRecord({}, { activitySettings: { threshold: 8 }, optionsKey: '[9,null,null,null]' }))).toEqual({ threshold: 8 });

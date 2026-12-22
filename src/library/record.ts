@@ -14,6 +14,7 @@ import type { SummaryTest } from '../running/fitnessTestResults';
 import { readIntervalSeries, type IntervalSeries } from '../recording/intervalTimer';
 import { isSportType } from '../core/sportProfiles';
 import { isValidCarriedLoad } from '../running/energy';
+import { readIntervalTargets, sameIntervalTargets, type IntervalTarget } from '../running/intervalTargets';
 import { EMPTY_NOTES, type GearChoice, type SailingSessionNotes } from './notes';
 import { readSessionPlace, readSummaryPoint, type SessionPlace, type SummaryPoint } from './sessionPlace';
 import { ANALYSIS_SUMMARY_FIELDS } from './summarySeals';
@@ -508,6 +509,11 @@ export interface SessionAnalysis {
    * garde. Absente des fiches plus anciennes.
    */
   loadKg: number | null;
+  /**
+   * Vitesses visées des séries du fractionné, indiquées après la sortie (`running/intervalTargets.ts`), en m/s ;
+   * `null` : aucune. Un changement d'activité les garde. Absentes des fiches plus anciennes.
+   */
+  intervalTargets?: IntervalTarget[] | null;
   savedAt: number;
 }
 
@@ -839,7 +845,7 @@ export type AnalysisKey = Exclude<keyof SessionAnalysis, 'savedAt'>;
 export type AnalysisValues = Pick<SessionAnalysis, AnalysisKey>;
 
 /** Partie de l'écran où se saisit un réglage d'analyse, celle qu'annonce le brouillon (`library/sessionEdits.ts`). */
-export type AnalysisPart = 'vent' | 'seuil' | 'allure' | 'couleurs' | 'effort' | 'foil' | 'pumping' | 'vague' | 'sensVagues' | 'charge';
+export type AnalysisPart = 'vent' | 'seuil' | 'allure' | 'couleurs' | 'effort' | 'foil' | 'pumping' | 'vague' | 'sensVagues' | 'charge' | 'visee';
 
 /**
  * Un réglage d'analyse : sa partie à l'écran ; sa lecture depuis le JSON de
@@ -879,6 +885,7 @@ export const ANALYSIS_FIELDS: { readonly [K in AnalysisKey]: AnalysisField<K> } 
   },
   bikeWeightKg: { part: 'charge', read: (raw) => (isValidBikeWeight(raw) ? raw : null) },
   loadKg: { part: 'charge', read: (raw) => (isValidCarriedLoad(raw) ? raw : null) },
+  intervalTargets: { part: 'visee', read: readIntervalTargets, same: sameIntervalTargets },
 };
 
 /** Les clés de `ANALYSIS_FIELDS`, dans leur ordre. */
