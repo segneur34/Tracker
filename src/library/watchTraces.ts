@@ -1,5 +1,6 @@
 import { isFiniteNumber, isObject, parseJson, stringifyJson } from '../core/basics';
 import { WATCH_DIR } from '../core/folderNames';
+import { WATCH_DISTANCE_TAG } from '../core/xml';
 import { TRASH_KEEP_MS } from './trash';
 import type { WatchMemorySpan } from './watchIntake';
 
@@ -51,11 +52,30 @@ export const watchTracesOf = <T extends WatchMemorySpan>(session: WatchMemorySpa
 export const sameWatchTraces = <T extends WatchMemorySpan>(span: WatchMemorySpan, traces: readonly T[]): T[] =>
   traces.filter((t) => t.startMs === Math.round(span.startMs) && t.endMs >= Math.round(span.endMs));
 
+const WATCH_DISTANCE = new RegExp(`<${WATCH_DISTANCE_TAG}(?: [^<>]*)?>(\\d+(?:\\.\\d+)?)</${WATCH_DISTANCE_TAG}>`);
+
+/**
+ * Distance que la montre affichait au poignet, en mètres, écrite dans le GPX à la conversion de son FIT
+ * (`GpxMeta.watchDistanceM`) ; `null` sans elle : trace d'avant le lot 296, ou FIT qui ne la dit pas. Pour la comparaison
+ * seule, jamais la distance d'une analyse. Cherchée avant les points, où elle est écrite.
+ */
+export const watchDistanceOf = (gpx: string): number | null => {
+  const points = gpx.indexOf('<trkseg');
+  const found = WATCH_DISTANCE.exec(points < 0 ? gpx : gpx.slice(0, points));
+  return found ? Number(found[1]) : null;
+};
+
 const pointCount = (gpx: string): number => gpx.split('<trkpt').length - 1;
 
-/** Vrai si la trace rangée (`filed`, `null` : absente) vaut celle qu'on rangerait : identique, ou plus de points. */
-export const keepsFiledTrace = (filed: string | null, gpx: string): boolean =>
-  filed !== null && (filed === gpx || pointCount(filed) > pointCount(gpx));
+/**
+ * Vrai si la trace rangée (`filed`, `null` : absente) vaut celle qu'on rangerait : identique, plus de points, ou autant
+ * et elle seule a la distance de la montre (la même sortie, reprise d'un GPX converti avant qu'on la garde).
+ */
+export const keepsFiledTrace = (filed: string | null, gpx: string): boolean => {
+  if (filed === null || filed === gpx) return filed !== null;
+  const more = pointCount(filed) - pointCount(gpx);
+  return more > 0 || (more === 0 && watchDistanceOf(filed) !== null && watchDistanceOf(gpx) === null);
+};
 
 // --- Suivi : ce qui reste à lire de la corbeille d'avant, et depuis quand une trace n'a plus de session ---
 

@@ -210,6 +210,8 @@ export const useSailingSession = ({
     fileName: view.pair?.source.from.fileName ?? null,
     sessionKey: base.sessionKey,
     hasDeviceSpeed: base.hasDeviceSpeed,
+    /** Vrai si la FC de la trace montrée est celle de la montre (lot 296). */
+    hrFromWatch: base.hrFromWatch === true,
     loadError: gpx.error,
     /** Trace remise encore en préparation, ou trace neuve sans sa première analyse : « Lecture de la session… ». */
     reading: gpx.reading || view.reading,

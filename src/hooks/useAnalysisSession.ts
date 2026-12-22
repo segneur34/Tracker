@@ -1,7 +1,9 @@
 import { useCallback, useState } from 'react';
 import { sessionActivity, type Activity } from '../core/activities';
 import type { SportFamily } from '../core/sportProfiles';
+import type { WatchHeart } from '../core/watchHeartRate';
 import type { LibrarySession } from '../library/record';
+import { watchHeartOf } from '../library/watchHeart';
 import { useChangeSessionActivity, useSessionFromUrl } from './useLibraryNavigation';
 import { useSessionDraft } from './useSessionDraft';
 import { useLibrarySession } from './useSessionLibrary';
@@ -12,8 +14,8 @@ export interface AnalysisSessionInput {
   family: SportFamily;
   activity: Activity;
   setActivity: (id: string) => void;
-  /** Lit le GPX de la session (`content`) rangé sous `file` : chargeur du module. */
-  load: (content: string, file: string) => void;
+  /** Lit le GPX de la session (`content`) rangé sous `file`, avec la FC de la montre de sa fiche s'il y en a une : chargeur du module. */
+  load: (content: string, file: string, watchHeart: WatchHeart | null) => void;
   /** Fichier dont la trace est lue par le module (celui passé à `load`), `null` avant. */
   loadedFile: string | null;
   /**
@@ -41,7 +43,7 @@ export const useAnalysisSession = ({ family, activity, setActivity, load, loaded
     (content: string, session: LibrarySession) => {
       const recorded = sessionActivity(readStoredActivities(), session.record.activityId, session.record.sport);
       if (recorded && recorded.id !== activity.id) setActivity(recorded.id);
-      load(content, session.file);
+      load(content, session.file, watchHeartOf(session.record, session.record.sport));
     },
     [activity.id, setActivity, load]
   );

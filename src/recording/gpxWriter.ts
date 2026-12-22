@@ -1,4 +1,4 @@
-import { GARMIN_TRACKPOINT_NAMESPACE, escapeXmlAttr, gpxDocument } from '../core/xml';
+import { GARMIN_TRACKPOINT_NAMESPACE, TRACKER_SESSION_NAMESPACE, WATCH_DISTANCE_TAG, escapeXmlAttr, gpxDocument } from '../core/xml';
 import type { LocationFix } from '../platform/location';
 import { gpxStrideCadence } from '../running/cadence';
 import type { HeartRateFix } from './session';
@@ -26,7 +26,15 @@ export interface GpxMeta {
    * (journal sans en-tête lisible, FIT sans sport connu) : pas de `<type>`, session à classer.
    */
   sport: string | null;
+  /**
+   * Distance que la montre affichait au poignet, en mètres (lot 296), écrite au centimètre dans `<trk><extensions>` ;
+   * sans elle, rien. Pour la comparaison seule : `parseGpx` l'ignore, les autres applications aussi.
+   */
+  watchDistanceM?: number;
 }
+
+const watchDistanceLine = (meters: number): string =>
+  `    <extensions><${WATCH_DISTANCE_TAG} xmlns:tracker="${TRACKER_SESSION_NAMESPACE}">${Math.round(meters * 100) / 100}</${WATCH_DISTANCE_TAG}></extensions>`;
 
 const isoTime = (ms: number): string => new Date(ms).toISOString();
 
@@ -83,6 +91,7 @@ const renderGpx = <F extends { timeMs: number }>(segments: F[][], meta: GpxMeta,
       '  <trk>',
       `    <name>${name}</name>`,
       ...(meta.sport !== null ? [`    <type>${meta.sport}</type>`] : []),
+      ...(meta.watchDistanceM !== undefined ? [watchDistanceLine(meta.watchDistanceM)] : []),
       ...toRender.map(segment),
       '  </trk>',
     ],

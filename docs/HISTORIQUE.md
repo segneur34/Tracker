@@ -2070,3 +2070,10 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Pourquoi** : une série était coupée en trois panneaux, repliée elle ne disait rien, et la « Récup. » à 60 s tombait dans la répétition suivante sur un 30/30.
     - **Écarté** : la proposition 2 (tous les chiffres d'abord), moins lisible à soixante répétitions. « Tout replier », absent de la maquette, est gardé : demandé le 06/11, jamais retiré.
     - **Piège** : un écart montré à côté de ses deux valeurs se calcule sur les valeurs affichées, sinon 17,8 face à 18,4 donne « 0,7 ».
+
+427. FC de la montre dans la session du téléphone, distance du poignet conservée (lot 296, étapes 2 et 3a ; 22/12/2026).
+    - **Décision** : la ceinture seule dès qu'elle couvre la moitié du temps de marche ; en dessous, la FC de la montre remplace tout, jamais les deux mêlées ; elle ne sert ni à la FC max ni à la VO2 max. La distance affichée au poignet est gardée dans le GPX converti (`tracker:watchDistanceM`), jamais lue par l'analyse.
+    - **Pourquoi** : une sortie sans ceinture n'avait pas de cœur alors que la montre l'avait mesuré ; le FIT, seul à porter la distance du poignet, n'est pas gardé dans la mémoire.
+    - **Comment** : `hrSource` et `watchHr` dans la fiche, posés par l'ordinateur à la fin du rangement des traces ; le GPX n'est jamais réécrit.
+    - **Piège** : la pose ne doit jamais écrire pendant un import ou une synchronisation (le plan voit une fiche changée et se dit incomplet), ni les faire attendre ; elle s'arrête et reprend à leur fin.
+    - **Constat** : sur les vraies sorties recouvertes par une trace de la corbeille, la ceinture couvre de 87 à 100 % : rien n'y change.

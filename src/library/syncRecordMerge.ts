@@ -94,12 +94,12 @@ const blankBlock = <T extends { savedAt: number }>(block: T | null): T | null =>
 
 /**
  * La même fiche, sans rien de saisi ni de ce qui ne se tire pas du GPX seul (séances du compteur et test, faits pendant
- * l'enregistrement ; sauts, voies et altitude, calculés à part) : l'ancêtre supposé quand il n'y en a pas.
+ * l'enregistrement ; sauts, voies et altitude, calculés à part ; FC de la montre) : l'ancêtre supposé quand il n'y en a pas.
  */
 const blank = (record: SessionRecord): SessionRecord => {
   const {
     place: _place, marks: _marks, mapBase: _mapBase, jumps: _jumps, elevationSource: _source, intervals: _intervals, test: _test,
-    surfaces: _surfaces, terrainElevation: _terrain, ...rest
+    surfaces: _surfaces, terrainElevation: _terrain, hrSource: _hrSource, watchHr: _watchHr, ...rest
   } = record;
   return { ...rest, sport: null, activityId: null, name: null, notes: blankBlock(record.notes), analysis: blankBlock(record.analysis) };
 };
@@ -137,13 +137,17 @@ const ancestorOf = (text: string | null, current: SessionRecord): SessionRecord 
 /**
  * Vrai si la fiche a changé depuis son ancêtre, hors résumé ; vrai aussi sans ancêtre valable, ou si elle ne se lit pas.
  * Les chiffres que l'analyse pose dans le résumé et leur sceau n'y comptent pas : calculés, ils ne retiennent pas une
- * session supprimée de l'autre côté.
+ * session supprimée de l'autre côté. De même la FC de la montre, que l'ordinateur pose tout seul (lot 296).
  */
 export const syncRecordChanged = (ancestorText: string | null, text: string): boolean => {
   const read = readRecord(text);
   const before = read && ancestorOf(ancestorText, read.record);
-  return !read || !before || [...editsSince(before, read.record, false).keys()].some((path) => !path.startsWith('summary.'));
+  return !read || !before
+    || [...editsSince(before, read.record, false).keys()].some((path) => !path.startsWith('summary.') && !WATCH_HEART_FIELDS.has(path));
 };
+
+/** La FC de la montre et son origine, posées par l'ordinateur sans que personne les demande. */
+const WATCH_HEART_FIELDS: ReadonlySet<string> = new Set(['hrSource', 'watchHr'] satisfies (keyof SessionRecord)[]);
 
 export interface SyncRecordTexts {
   computer: string;

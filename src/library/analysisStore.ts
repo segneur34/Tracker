@@ -112,7 +112,7 @@ interface Memory {
 }
 
 /** Options de lecture en texte, champ par champ : deux objets aux mêmes valeurs, dans un autre ordre, donnent le même texte. */
-const prepareSignature = ({ fileName, profile, referenceSpeedOverrideMs }: PrepareTrackOptions): string =>
+const prepareSignature = ({ fileName, profile, referenceSpeedOverrideMs, watchHeart }: PrepareTrackOptions): string =>
   stableText([
     fileName ?? null,
     profile
@@ -125,6 +125,7 @@ const prepareSignature = ({ fileName, profile, referenceSpeedOverrideMs }: Prepa
       ]
       : null,
     referenceSpeedOverrideMs ?? null,
+    watchHeart ? [watchHeart.gapS, watchHeart.hr.startMs, watchHeart.hr.t, watchHeart.hr.bpm] : null,
   ]);
 
 export interface AnalysisStore {

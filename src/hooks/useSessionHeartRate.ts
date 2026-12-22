@@ -9,11 +9,13 @@ export interface SessionHeartRate {
   stats: HeartRateStats | null;
   /** Assez de FC pour l'onglet « cardio » et sa courbe dans les graphes (`minCoverageS`). */
   present: boolean;
+  /** FC de la montre, au poignet, à la place de la ceinture (lot 296) : dite dans l'onglet, jamais proposée comme FC max. */
+  fromWatch: boolean;
 }
 
-export const useSessionHeartRate = (track: readonly HeartRatePoint[], params: HeartRateProfile): SessionHeartRate =>
+export const useSessionHeartRate = (track: readonly HeartRatePoint[], params: HeartRateProfile, fromWatch: boolean): SessionHeartRate =>
   useMemo(() => {
     const smoothed = smoothHeartRate(track, params.smoothS, params.gapS);
     const stats = heartRateStats(track, smoothed, params.gapS);
-    return { smoothed, stats, present: stats !== null && stats.coveredS >= params.minCoverageS };
-  }, [track, params]);
+    return { smoothed, stats, present: stats !== null && stats.coveredS >= params.minCoverageS, fromWatch };
+  }, [track, params, fromWatch]);

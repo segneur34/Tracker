@@ -25,6 +25,7 @@ import {
   type HeartRateProfile,
 } from '../core/sportProfiles';
 import type { CumulativeTrack, RawTrackPoint, SportType, TimedTrackPoint, TrackPoint } from '../core/types';
+import { withoutHeartRate, type SessionHrSource } from '../core/watchHeartRate';
 import type { BikeType, IntervalSeries } from '../core/domainTypes';
 import { computeCyclingEnergy, cyclingEnergyParams } from '../cycling/energy';
 import { applyTerrainElevation, type TerrainSamples } from '../land/terrainElevation';
@@ -95,6 +96,11 @@ export interface SummaryOptions {
    * répétitions ; absentes, elle n'y lit rien.
    */
   intervals?: readonly IntervalSeries[];
+  /**
+   * FC de la montre (lot 296) : la FC des points est celle du poignet, qui n'alimente ni la FC max d'un test guidé, ni la
+   * VO2max (22/12) ; elle garde sa FC moyenne, sa FC max de la session et ses zones. Absent : la FC du GPX.
+   */
+  hrSource?: SessionHrSource;
 }
 
 /**
@@ -262,10 +268,12 @@ export const summarizeSession = (
   const gradesOf = (): number[] => (grades ??= gradeHalfWindowM !== null && elevation.coverage >= MIN_ELEVATION_COVERAGE
     ? computeGrades(elevation.smoothed, cum, gradeHalfWindowM, track)
     : []);
-  const test = options.test ? summaryOfSessionTest(track, options.test, gradesOf) : null;
+  // FC du poignet : ni FC max d'un test, ni VO2max ; ces calculs-là lisent une trace sans FC, comme sans ceinture.
+  const beltTrack = options.hrSource ? withoutHeartRate(track) : track;
+  const test = options.test ? summaryOfSessionTest(beltTrack, options.test, gradesOf) : null;
   const tops = summaryTops(analyzed.track, cum, sport);
   const efforts = sport !== null
-    ? summaryBests(sport, analyzed.track, cum, track, gradesOf, analyzed.mask, options.cyclingPower, options.intervals ?? [])
+    ? summaryBests(sport, analyzed.track, cum, beltTrack, gradesOf, analyzed.mask, options.cyclingPower, options.intervals ?? [])
     : undefined;
   const bests = efforts?.bests;
   const aerobic = efforts?.aerobic;

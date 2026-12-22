@@ -19,10 +19,11 @@ import { canImportSessions } from './importer';
 import { lib, libraryReady } from './memory';
 import { libraryState, subscribe } from './store';
 import { holdTrashDuring, trashFolderOf } from './trash';
+import { tendWatchHeart } from './watchHeart';
 
 /**
  * Traces de la montre gardées à côté des sessions du téléphone (lot 296), dans `montre/` de la mémoire de l'ordinateur
- * (`library/watchTraces.ts`) : rien n'en est montré, aucune fiche n'en parle, la synchronisation les ignore. Un passage
+ * (`library/watchTraces.ts`) : rien n'en est montré, la synchronisation les ignore. Un passage
  * (`settleWatchTraces`) au lancement, après chaque branchement traité et après chaque synchronisation :
  *
  * 1. les FIT en attente chez la coquille : une sortie que le téléphone couvre au moins à moitié est convertie, sa trace
@@ -32,13 +33,16 @@ import { holdTrashDuring, trashFolderOf } from './trash';
  *    reste. Ses sessions sont arrêtées au premier passage, même s'il n'y en a aucune (`trashLeft`) : un GPX supprimé
  *    ensuite n'est jamais pris pour une trace de la montre. Celle qui n'a pas pu se lire est retentée à chaque passage,
  *    pour une seule fiche lue, et tombe quand la corbeille la purge, au bout de ses 30 jours ;
- * 3. la purge : une trace qu'aucune session ne recouvre plus, ni en mémoire ni à la corbeille, part 30 jours après.
+ * 3. la purge : une trace qu'aucune session ne recouvre plus, ni en mémoire ni à la corbeille, part 30 jours après ;
+ * 4. la FC de la montre, posée dans la fiche des sessions dont la ceinture n'a presque rien donné (`watchHeart.ts`).
  *
- * Une écriture qui échoue laisse tout comme avant, sans rien dire : le passage suivant recommence. Un passage de plus ne
- * change rien. Une mémoire absente ou en lecture seule fait attendre. Personne n'attend un passage, qui ne prend pas
- * `importing` (sauf le temps d'importer une session en attente) : il n'écrit que dans `montre/`, que rien d'autre ne lit, et ni la question de la montre, ni l'import, ni
- * « Synchroniser » ne sont retenus ; seule la corbeille est tenue, le temps de la lire. « Tout supprimer » attend sa fin
- * (`watchTracesSettled`). La trace d'une session de la montre arrivée avant celle du téléphone est rangée par
+ * Une écriture dans `montre/` qui échoue laisse tout comme avant, sans rien dire : le passage suivant recommence. Un
+ * passage de plus ne change rien. Une mémoire absente ou en lecture seule fait attendre. Personne n'attend un passage :
+ * ni la question de la montre, ni l'import, ni « Synchroniser » ne sont retenus. Il écrit dans `montre/`, que rien d'autre
+ * ne lit, sans prendre `importing` (sauf le temps d'importer une session en attente) ; dans `sessions/`, la FC de la
+ * montre ne s'écrit jamais pendant un import ou une synchronisation, qui la font remettre à leur fin (`waitingForImport`),
+ * et une synchronisation qui part pendant l'écriture d'une fiche attend cette écriture seule. La corbeille est tenue, le
+ * temps de la lire. « Tout supprimer » attend la fin du passage (`watchTracesSettled`). La trace d'une session de la montre arrivée avant celle du téléphone est rangée par
  * `watchDuplicates.ts` (`fileWatchTrace`), avant le retrait de la session.
  */
 
@@ -46,6 +50,8 @@ import { holdTrashDuring, trashFolderOf } from './trash';
 let port: WaitingWatchPort | null = null;
 /** La mémoire manquait : un passage part quand elle permet d'écrire. */
 let waitingForMemory = false;
+/** La pose de la FC de la montre s'est arrêtée devant un import ou une synchronisation : un passage part à sa fin. */
+let waitingForImport = false;
 /** Début et fin des FIT en attente déjà lus pendant ce lancement ; `null` : pas une session. Un FIT n'est converti qu'une fois. */
 const readSpans = new Map<string, WatchMemorySpan | null>();
 
@@ -239,6 +245,11 @@ const run = async (takeAgain: () => boolean): Promise<void> => {
     for (const file of files) await fileWaiting(port, file).catch((err: unknown) => warn('sortie en attente non rangée', err));
     await importUncovered(files).catch((err: unknown) => warn('sortie en attente non importée', err));
     await tend();
+    const f = usableFolder();
+    if (f && await tendWatchHeart(f, () => usableFolder() === f)) {
+      waitingForImport = true;
+      resumeAfterImport();
+    }
   } while (takeAgain());
 };
 
@@ -246,6 +257,13 @@ const pass = singleFlight(run, (err) => warn('traces non rangées', err));
 
 /** Un passage ; pendant un passage, en demande un autre après lui. Ne lève pas ; sans effet hors du programme Windows. */
 export const settleWatchTraces = (): Promise<void> => pass.request();
+
+/** Un passage de plus si la pose de la FC s'était arrêtée devant un import, et qu'il est fini. */
+const resumeAfterImport = (): void => {
+  if (!waitingForImport || libraryState().importing) return;
+  waitingForImport = false;
+  void settleWatchTraces();
+};
 
 /** Attend la fin du passage en route : les écritures suspendues (`suspendWrites`), plus rien n'entre ensuite dans `montre/`. */
 export const watchTracesSettled = async (): Promise<void> => {
@@ -260,6 +278,7 @@ export const startWatchTraces = (source: WaitingWatchPort, importer: (sessions: 
   port = source;
   importWaiting = importer;
   subscribe(() => {
+    resumeAfterImport();
     if (!waitingForMemory || !usableFolder()) return;
     waitingForMemory = false;
     void settleWatchTraces();

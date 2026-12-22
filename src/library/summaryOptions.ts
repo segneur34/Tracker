@@ -2,6 +2,7 @@ import type { BikeType } from '../core/domainTypes';
 import { parseGpx } from '../core/gpxParser';
 import { SAILING_SPORTS, getSportProfile, hasPositions, isLandTreatment, isSportType, sportTreatment } from '../core/sportProfiles';
 import type { SportType } from '../core/types';
+import { withWatchHeartRate } from '../core/watchHeartRate';
 import { isValidBikeWeight } from '../cycling/energy';
 import { guessSport } from './naming';
 import {
@@ -10,6 +11,7 @@ import {
 } from './record';
 import { summarizeHeartRateSession, summarizeSession, type SummaryOptions } from './summary';
 import { isSailingSealBroken, withKeptAnalysisValues } from './summarySeals';
+import { watchHeartOf } from './watchHeart';
 
 /**
  * Préparation du résumé d'une fiche (lot 72) : les réglages qui le changent,
@@ -76,8 +78,8 @@ export const sessionFoil = (
   deviceFoil: boolean | null
 ): boolean => record?.analysis?.foil ?? sessionActivitySettings(record, { thresholdOverride: undefined, foil: deviceFoil }).foil ?? false;
 
-/** Altitude de la fiche (celle du terrain, et la source choisie), son test guidé et ses séances du compteur (lot 263). */
-export type SessionElevation = Pick<SessionRecord, 'terrainElevation' | 'elevationSource' | 'test' | 'intervals'>;
+/** Altitude de la fiche (celle du terrain, et la source choisie), son test guidé, ses séances du compteur (lot 263) et la FC de la montre (lot 296). */
+export type SessionElevation = Pick<SessionRecord, 'terrainElevation' | 'elevationSource' | 'test' | 'intervals' | 'hrSource' | 'watchHr'>;
 
 /**
  * Réglages qui changent le résumé : ceux de l'activité de la session, et ceux
@@ -110,6 +112,7 @@ export const summaryOptions = (
     test: elevation?.test,
     // Fractionné à pied : la VO2max d'après la FC ne lit que les répétitions du compteur (lot 263, Q79).
     ...(elevation?.intervals && elevation.intervals.length > 0 ? { intervals: elevation.intervals } : {}),
+    ...(elevation?.hrSource ? { hrSource: elevation.hrSource } : {}),
     ...(sportTreatment(sport) === 'velo' && activity.cycling
       ? {
         cyclingPower: {
@@ -128,7 +131,9 @@ export const summaryOptions = (
  * vague ; à vélo, depuis le lot 146, le type et le poids du vélo (cinquième place, absente ailleurs :
  * les empreintes des autres calculs ne changent pas) ; en surf, depuis le lot 233, le sens des vagues
  * saisi, en cinquième place seulement s'il l'est : l'empreinte d'une session sans sens saisi reste
- * celle d'avant ce réglage ; en voile, de même, le vent saisi, qui classe les manœuvres. L'altitude du terrain et le test guidé n'y sont pas :
+ * celle d'avant ce réglage ; en voile, de même, le vent saisi, qui classe les manœuvres ; depuis le lot 296, en dernier
+ * et seulement si elle est là, la FC de la montre, par sa trace : un texte, jamais une liste, que la cinquième place
+ * ferait passer pour le vélo (`summarySeals.ts`). L'altitude du terrain et le test guidé n'y sont pas :
  * ils sont dans la fiche, et leur changement refait déjà le résumé (`applyRecordPatch`).
  */
 export const summaryOptionsKey = (sport: SportType, options: SummaryOptions): string =>
@@ -140,6 +145,7 @@ export const summaryOptionsKey = (sport: SportType, options: SummaryOptions): st
     ...(options.cyclingPower ? [[options.cyclingPower.bikeType, options.cyclingPower.bikeKg]] : []),
     ...(options.waveDirectionDeg === undefined ? [] : [options.waveDirectionDeg]),
     ...(options.windDeg === undefined ? [] : [options.windDeg]),
+    ...(options.hrSource ? [`${options.hrSource.kind}:${options.hrSource.startMs}-${options.hrSource.endMs}`] : []),
   ]);
 
 /**
@@ -150,7 +156,7 @@ export const recordOptionsKey = (record: SessionRecord, activityOf: (sport: Spor
   const { sport } = record;
   return sport === null || !isSportType(sport) || !hasPositions(sport)
     ? undefined
-    : summaryOptionsKey(sport, summaryOptions(sport, record.analysis, sessionActivitySettings(record, activityOf(sport))));
+    : summaryOptionsKey(sport, summaryOptions(sport, record.analysis, sessionActivitySettings(record, activityOf(sport)), { hrSource: record.hrSource }));
 };
 
 /**
@@ -224,7 +230,8 @@ export interface AnalyzedGpx {
  * Lit un GPX et le résume. `sport` absent : deviné depuis la trace.
  * `analysis` : réglages d'analyse de la fiche (seuil, allure), s'il y en a ;
  * `activityOf` : réglages de l'activité de la session pour le calcul retenu ;
- * `elevation` : son altitude du terrain, la source choisie et son test guidé.
+ * `elevation` : son altitude du terrain, la source choisie, son test guidé et la FC de la montre, qui remplace celle du
+ * GPX (sessions à positions seulement).
  * Rend `null` si la trace a moins de deux points, lève une erreur si le XML
  * est illisible.
  */
@@ -244,7 +251,8 @@ export const analyzeGpx = (
   }
   const activity = resolved === null ? null : activityOf(resolved);
   const options = resolved === null || activity === null ? {} : summaryOptions(resolved, analysis, activity, elevation);
-  const summary = summarizeSession(parsed.rawPoints, resolved, options);
+  const watchHeart = elevation ? watchHeartOf(elevation, resolved) : null;
+  const summary = summarizeSession(watchHeart ? withWatchHeartRate(parsed.rawPoints, watchHeart) : parsed.rawPoints, resolved, options);
   if (!summary) return null;
   // Empreinte des réglages du calcul : un réglage changé plus tard rendra ce résumé à refaire ;
   // et ceux de l'activité, que la session garde (Q57).

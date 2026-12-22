@@ -9,6 +9,7 @@ import {
 } from './sessionSpeed';
 import { buildCumulativeTrack } from './sessionStats';
 import type { CumulativeTrack, RawTrackPoint, TrackPoint } from './types';
+import { withWatchHeartRate, type WatchHeart } from './watchHeartRate';
 
 /**
  * Préparation d'une trace pour l'analyse (lot 126 B) : la lecture du GPX et
@@ -30,6 +31,8 @@ export interface PrepareTrackOptions {
   profile?: KinematicsProfile;
   /** Allure de session imposée par l'utilisateur, en m/s, au lieu de celle déduite. */
   referenceSpeedOverrideMs?: number;
+  /** FC de la montre, qui remplace en entier celle du GPX (lot 296, `core/watchHeartRate.ts`). Absente : celle du GPX. */
+  watchHeart?: WatchHeart;
 }
 
 /** Ce que la trace lue donne à l'analyse : des objets simples, sans fonction ni classe (clonage structuré). */
@@ -53,6 +56,8 @@ export interface PreparedTrack {
   samplingS: number;
   /** Identité de la trace : nom de trace (sinon du fichier) et instant du premier point ; `null` sans point. */
   sessionKey: string | null;
+  /** La FC des points est celle de la montre, au poignet, pas celle du GPX ; absent sinon. */
+  hrFromWatch?: true;
 }
 
 /** Champs des filtres de la cinématique, seuls lus d'un profil : un objet simple, qui traverse un message. */
@@ -102,5 +107,8 @@ export const prepareRawTrack = (
 /** Lit un GPX et prépare sa trace (`prepareRawTrack`). Lève la même erreur que `parseGpx` sur un XML illisible. */
 export const prepareTrack = (gpxText: string, options: PrepareTrackOptions = {}): PreparedTrack => {
   const { rawPoints, trackName, hasDeviceSpeed } = parseGpx(gpxText);
-  return prepareRawTrack(rawPoints, { trackName: trackName ?? null, hasDeviceSpeed }, options);
+  const { watchHeart } = options;
+  const points = watchHeart ? withWatchHeartRate(rawPoints, watchHeart) : rawPoints;
+  const prepared = prepareRawTrack(points, { trackName: trackName ?? null, hasDeviceSpeed }, options);
+  return watchHeart ? { ...prepared, hrFromWatch: true } : prepared;
 };

@@ -5,7 +5,7 @@ import Popup from '../components/map/Popup';
 import { CircleMarker } from '../components/map/paths';
 import AnalysisBaseLayers from '../components/AnalysisBaseLayers';
 import './analysisMobile.css';
-import { useAnalysisSession } from '../hooks/useAnalysisSession';
+import { useAnalysisSession, type AnalysisSessionInput } from '../hooks/useAnalysisSession';
 import { useAnalysisTabs } from '../hooks/useAnalysisTabs';
 import { useSailingSession } from '../hooks/useSailingSession';
 import { updateSessionRecord } from '../hooks/useSessionLibrary';
@@ -105,10 +105,10 @@ function SailingModule() {
    * Lecture du GPX par `useSailingSession`, appelé après le brouillon dont il lit le vent, le seuil et
    * l'allure : un relais stable, rempli dès que la trace est là (la lecture vient toujours après le rendu).
    */
-  const loadTrack = useRef<(content: string, file: string) => void>(() => undefined);
-  const load = useCallback((content: string, file: string) => {
+  const loadTrack = useRef<AnalysisSessionInput['load']>(() => undefined);
+  const load = useCallback<AnalysisSessionInput['load']>((content, file, watchHeart) => {
     setShownFile(file);
-    loadTrack.current(content, file);
+    loadTrack.current(content, file, watchHeart);
   }, []);
   // Session de la mémoire désignée par l'URL : son activité devient celle du module. Son brouillon (vent saisi,
   // seuil d'activité, allure imposée, couleurs et notes, écrits dans sa fiche par « Enregistrer la session »)
@@ -137,6 +137,7 @@ function SailingModule() {
     windEstimate,
     windInputRequired,
     hasDeviceSpeed,
+    hrFromWatch,
     loadError,
     reading: trackReading,
     awaitingAnalysis,
@@ -200,7 +201,7 @@ function SailingModule() {
   /** Pumping de la session (brouillon, puis fiche), sinon celui de l'activité ; sur foil seulement (lot 22). */
   const pumping = foil && profile.pump !== null && (edits.pumping ?? activityPumping);
   /** FC de la session (ceinture, montre) et zones du pratiquant : l'onglet « cardio » et sa courbe dans « graphiques ». */
-  const { runner, retainSessionHrMax, heart, hrZones } = useAnalysisHeart(track, profile.heartRate, effectiveHrOffset(activity));
+  const { runner, retainSessionHrMax, heart, hrZones } = useAnalysisHeart(track, profile.heartRate, effectiveHrOffset(activity), hrFromWatch);
   // Onglets de l'activité, rangée « avancé », point survolé effacé à chaque session ; une seule surbrillance
   // sur la carte et les cases cumulables des onglets, effacées quand leur onglet se ferme (`useMapHighlight`).
   const { open, toggle, toggleOf, closeAll, openAll, toggleFromGeneral, advanced, shown, highlight } = useAnalysisTabs({

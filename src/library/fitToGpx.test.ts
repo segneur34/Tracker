@@ -4,10 +4,11 @@ import { parseGpx } from '../core/gpxParser';
 import { computeKinematics } from '../core/kinematics';
 import { buildCumulativeTrack, segmentDistanceM } from '../core/sessionStats';
 import { MAX_FIT_RECORDS } from '../core/fitParser';
-import { buildFitActivity, type FitPointSpec } from '../test/fit.fixture';
+import { buildFitActivity, type FitActivitySpec, type FitPointSpec } from '../test/fit.fixture';
 import { fitToGpx, isFitActivity } from './fitToGpx';
 import { guessSport } from './naming';
 import { MAX_LISTED_FILE_BYTES } from './reconcile';
+import { watchDistanceOf } from './watchTraces';
 
 const T0 = Date.UTC(2026, 9, 10, 10, 0, 0);
 
@@ -50,10 +51,9 @@ describe('du FIT au GPX, relu par parseGpx', () => {
     expect(parsed.rawPoints[0]).toMatchObject({ hr: undefined, cadence: undefined, speedMs: undefined, ele: undefined });
   });
 
-  it('la distance du FIT n\'entre pas dans le GPX : celle de la session reste l\'intégrale de la vitesse (règle 6)', () => {
+  it('la distance de la montre est gardée à part : celle de la session reste l\'intégrale de la vitesse (règle 6)', () => {
     const gpx = gpxOf(buildFitActivity({ points: seconds(11) }));
-    expect(gpx).not.toMatch(/distance/i);
-    expect(gpx).not.toContain('999');
+    expect(watchDistanceOf(gpx)).toBe(999_010);
     const { cumDist } = buildCumulativeTrack(computeKinematics(parseGpx(gpx).rawPoints));
     // 10 s à 3 m/s, et non la distance de 999 km que le fichier annonce.
     expect(cumDist[cumDist.length - 1]).toBeCloseTo(30, 0);
@@ -71,6 +71,59 @@ describe('du FIT au GPX, relu par parseGpx', () => {
     expect(trackName).toMatch(/^Vélo.*, 10\/10\/2026 \d\d:00$/);
     const unknown = parseGpx(gpxOf(buildFitActivity({ points: seconds(2), sessionSports: [0] })));
     expect(unknown.trackName).toMatch(/^Session, 10\/10\/2026 \d\d:00$/);
+  });
+});
+
+describe('distance de la montre (lot 296)', () => {
+  /** Point à la seconde `s`, à la distance cumulée donnée, avec ou sans position. */
+  const far = (s: number, distanceM?: number, located = true): FitPointSpec => ({ timeMs: T0 + s * 1000, ...(located ? { lat: 43.5 + s * 1e-5, lon: 3.9 } : {}), distanceM });
+  const at = (s: number): number => T0 + s * 1000;
+  const distanceOf = (spec: FitActivitySpec, cut = 0): number | null => {
+    const bytes = buildFitActivity(spec);
+    return watchDistanceOf(gpxOf(cut > 0 ? bytes.subarray(0, bytes.length - cut) : bytes));
+  };
+
+  it('celle du message `session` ; invalide, la dernière des points ; sans l\'une ni l\'autre, le GPX d\'avant à l\'octet', () => {
+    const points = [far(0, 0), far(1, 3), far(2, 6.5)];
+    expect(distanceOf({ points, sessions: [{ sport: 1, startMs: at(0), distanceM: 5240.06 }] })).toBe(5240.06);
+    expect(distanceOf({ points, sessions: [{ sport: 1, distanceM: 5240.06 }] })).toBe(5240.06);
+    expect(distanceOf({ points, sessions: [{ sport: 1, startMs: at(0) }] })).toBe(6.5);
+    expect(distanceOf({ points, sessionSports: [] })).toBe(6.5);
+    const bare = points.map((p) => ({ ...p, distanceM: undefined }));
+    const without = gpxOf(buildFitActivity({ points: bare }));
+    expect(watchDistanceOf(without)).toBeNull();
+    expect(without).not.toContain('tracker:');
+    // La ligne ajoutée est la seule différence.
+    const kept = gpxOf(buildFitActivity({ points })).split('\n').filter((line) => !line.includes('watchDistanceM')).join('\n');
+    expect(kept).toBe(without);
+  });
+
+  it('FIT coupé avant son message `session` : la dernière distance des points lus', () => {
+    const points = Array.from({ length: 20 }, (_, s) => far(s, s * 3));
+    const distance = distanceOf({ points }, 60);
+    expect(distance).toBeGreaterThan(40);
+    expect(distance).toBeLessThanOrEqual(57);
+  });
+
+  it('plusieurs sessions : la somme de celles que la trace porte, pas de celles sans position', () => {
+    // Natation en bassin sans position, puis vélo : la montre repart de zéro à chaque sport.
+    const swim = [far(0, 0, false), far(5, 40, false), far(10, 100, false)];
+    const bike = [far(10, 0), far(15, 60), far(20, 120)];
+    const sessions = [{ sport: 5, startMs: at(0), endMs: at(10), distanceM: 100 }, { sport: 2, startMs: at(10), endMs: at(20), distanceM: 120 }];
+    expect(distanceOf({ points: [...swim, ...bike], sessions })).toBe(120);
+    // Dans l'autre ordre : le dernier point du vélo tombe à la seconde où la natation commence.
+    const after = [far(20, 0, false), far(30, 100, false)];
+    expect(distanceOf({ points: [...bike, ...after], sessions: [{ sport: 2, startMs: at(10), distanceM: 120 }, { sport: 5, startMs: at(20), distanceM: 100 }] })).toBe(120);
+    // Vélo puis course, les deux dans la trace, sessions écrites dans le désordre.
+    const run = [far(21, 0), far(30, 30)];
+    const both = [{ sport: 1, startMs: at(21), distanceM: 30.5 }, { sport: 2, startMs: at(10), distanceM: 120.25 }];
+    expect(distanceOf({ points: [...bike, ...run], sessions: both })).toBe(150.75);
+  });
+
+  it('plusieurs sessions dont on ne sait pas laquelle, ou l\'une sans distance : aucune, jamais une fausse', () => {
+    const points = [far(0, 0), far(10, 50), far(11, 51), far(20, 90)];
+    expect(distanceOf({ points, sessions: [{ sport: 2, distanceM: 50 }, { sport: 1, distanceM: 40 }] })).toBeNull();
+    expect(distanceOf({ points, sessions: [{ sport: 2, startMs: at(0), distanceM: 50 }, { sport: 1, startMs: at(11) }] })).toBeNull();
   });
 });
 

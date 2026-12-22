@@ -96,6 +96,22 @@ describe('buildGpx', () => {
     expect(firstSegment).not.toContain('lat="2"');
   });
 
+  it('distance de la montre (lot 296) : une ligne d\'extension après le type, tout le reste à l\'octet', () => {
+    const fixes = [[{ timeMs: T0, lat: 43, lon: 3, speedMs: 3 }, { timeMs: T0 + 1000, lat: 43.0001, lon: 3, speedMs: 3 }]];
+    const line = (meters: string) => '    <extensions><tracker:watchDistanceM xmlns:tracker="https://github.com/segneur34/Tracker/session">'
+      + `${meters}</tracker:watchDistanceM></extensions>\n`;
+    for (const sport of ['running', null]) {
+      const plain = buildGpx(fixes, { name: 'Footing', sport });
+      expect(buildGpx(fixes, { name: 'Footing', sport, watchDistanceM: undefined })).toBe(plain);
+      expect(plain).not.toContain('tracker:');
+      for (const [meters, text] of [[5240.06, '5240.06'], [0.1 + 0.2, '0.3'], [0, '0'], [42_195, '42195']] as const) {
+        const written = buildGpx(fixes, { name: 'Footing', sport, watchDistanceM: meters });
+        expect(written).toBe(plain.replace('    <trkseg>\n', `${line(text)}    <trkseg>\n`));
+        expect(parseGpx(written)).toStrictEqual(parseGpx(plain));
+      }
+    }
+  });
+
   it('filtre un segment vide intercalé', () => {
     const withEmpty = buildGpx(
       [[{ timeMs: T0, lat: 1, lon: 1 }], [], [{ timeMs: T0 + 1000, lat: 2, lon: 2 }]],

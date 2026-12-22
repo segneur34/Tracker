@@ -234,7 +234,7 @@ function LandModule({ family }: { family: LandFamily }) {
   const model = LAND_TREATMENTS[sportTreatment(sport) === 'velo' ? 'velo' : 'course'];
   const gpx = useGpxSession({ profile });
   /** FC de la session (ceinture, montre) et zones du pratiquant : l'onglet « cardio » et sa courbe dans les graphes. */
-  const { runner, age, retainHr, retainSessionHrMax, heart, hrZones } = useAnalysisHeart(gpx.track, profile.heartRate, hrOffsetBpm);
+  const { runner, age, retainHr, retainSessionHrMax, heart, hrZones } = useAnalysisHeart(gpx.track, profile.heartRate, hrOffsetBpm, gpx.hrFromWatch);
   /** Charge (TRIMP, lot 301) de l'encart de l'onglet « énergie » : la base du pratiquant pour l'activité. */
   const trimpBase = useMemo(() => trimpBasis(runner, hrZones, profile.heartRate.trimp), [runner, hrZones, profile.heartRate.trimp]);
   /** Case « Zones » de l'onglet cardio : limites des zones sur ses courbes de FC, rangée pour l'activité (05/11). */
@@ -1133,7 +1133,7 @@ function LandModule({ family }: { family: LandFamily }) {
               <ResizablePanel id={panelId('test')} style={ANALYSIS_PANEL_STYLE}>
                 <FitnessTestPanel track={gpx.track} test={sessionTest} minutes={trackMinutes} speedsMs={chartSpeed} hrSmoothed={heart.smoothed}
                   speedUnit={speedUnit} grades={grades} profileHrMax={runner.hrMax} onRetainHrMax={(bpm) => retainHr('hrMax', bpm, { kind: 'test', atMs: sessionTest.startMs })}
-                  zoom={testZoom} 
+                  hrFromWatch={heart.fromWatch} zoom={testZoom}
                   onShowOnMap={() => zoomOnMap.show('test')} open={open.test} onToggle={toggleOf('test')} />
               </ResizablePanel>
             ) : (

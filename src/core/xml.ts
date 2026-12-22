@@ -34,6 +34,12 @@ const GPX_NAMESPACE = 'http://www.topografix.com/GPX/1/1';
 /** Extension Garmin des points de trace (FC, cadence, vitesse, cap). */
 export const GARMIN_TRACKPOINT_NAMESPACE = 'http://www.garmin.com/xmlschemas/TrackPointExtension/v2';
 
+/** Extension de l'application dans le GPX d'une session : sa fiche (`library/sessionBundle.ts`), la distance de la montre. */
+export const TRACKER_SESSION_NAMESPACE = 'https://github.com/segneur34/Tracker/session';
+
+/** Élément de `<trk><extensions>` : la distance que la montre affichait au poignet, en mètres (`library/watchTraces.ts`). */
+export const WATCH_DISTANCE_TAG = 'tracker:watchDistanceM';
+
 /**
  * Document GPX 1.1 : `lines` est ce qu'il y a entre `<gpx>` et `</gpx>`.
  * `extraNamespaces` (préfixe → adresse) : sans eux, l'ouverture tient sur une

@@ -117,6 +117,7 @@ const EDGE_CASES: [string, string][] = [
   ['> dans une valeur d’attribut et dans un texte', doc(`<trk desc="a > b"><name>c > d</name><trkseg><trkpt lat="45" lon="5" x="&gt;"><time>${T(0)}</time></trkpt></trkseg></trk>`)],
   ['heure qui recule, égale, illisible ; segments vides', doc(`<trk><trkseg/><trkseg><trkpt lat="45" lon="5"><time>${T(5)}</time></trkpt><trkpt lat="45" lon="5"><time>${T(5)}</time></trkpt></trkseg><trkseg><trkpt lat="45" lon="5"><time>${T(4)}</time></trkpt><trkpt lat="45" lon="5"><time>jamais</time></trkpt><trkpt lat="45" lon="5"><time>${T(6)}</time></trkpt></trkseg></trk>`)],
   ['points sans position (muscu), FC préfixée', doc(`<trk><type>muscu</type><trkseg><trkpt><time>${T(0)}</time><extensions><g:hr>90</g:hr></extensions></trkpt></trkseg><trkseg><trkpt><time>${T(9)}</time></trkpt></trkseg></trk>`, ' xmlns:g="urn:g"')],
+  ['distance de la montre dans l’extension de la trace (lot 296)', buildGpx([[{ timeMs: Date.parse(T(0)), lat: 45, lon: 5 }]], { name: 'Montre', sport: 'running', watchDistanceM: 5240.06 })],
   ['<parsererror> dans un document bien formé', doc(`<parsererror>x</parsererror>${seg(`<trkpt lat="45" lon="5"><time>${T(0)}</time></trkpt>`)}`)],
   ['<parsererror> préfixé', doc(`<p:parsererror xmlns:p="urn:p">x</p:parsererror>${seg(`<trkpt lat="45" lon="5"><time>${T(0)}</time></trkpt>`)}`)],
 ];

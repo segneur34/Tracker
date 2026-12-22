@@ -17,6 +17,7 @@ import {
   editSpeedUnit,
   SPEED_UNIT_LABEL, formatClockMinutes, formatDecimal, formatMeters, formatShortDuration, formatSpeed, toDisplaySpeed, type SpeedUnit,
 } from '../core/units';
+import { withoutHeartRate } from '../core/watchHeartRate';
 import { useZoomState, type ChartZoomSource } from '../hooks/useChartZoom';
 import { FITNESS_TESTS, TEST_SIGNAL_LABEL, type EffortProtocol, type RampProtocol, type SessionTest, type TestEndReason } from '../recording/fitnessTest';
 import type { TestSignal } from '../recording/signalTones';
@@ -183,6 +184,8 @@ interface PanelProps {
   /** FC max saisie dans Pratiquant. */
   profileHrMax: number | null;
   onRetainHrMax: (bpm: number) => void;
+  /** FC de la montre (lot 296) : le test n'en tire aucune FC max, comme sans ceinture ; les courbes la montrent. */
+  hrFromWatch: boolean;
   zoom: ChartZoomSource;
   onShowOnMap?: () => void;
   open: boolean;
@@ -209,9 +212,12 @@ const END_EFFORT_LABEL: Record<TestEndReason, string> = {
 
 /** Résultats d'un test de VO2max : VO2 max, distance de l'effort, ramenée au plat, D+, FC ; le terrain vallonné dit. */
 function EffortTestPanel({
-  track, test, minutes, speedsMs, hrSmoothed, speedUnit, grades, zoom, onShowOnMap, open, onToggle, protocol,
+  track, test, minutes, speedsMs, hrSmoothed, hrFromWatch, speedUnit, grades, zoom, onShowOnMap, open, onToggle, protocol,
 }: PanelProps & { protocol: EffortProtocol }) {
-  const results = useMemo(() => effortTestResults(track, test, protocol, grades), [track, test, protocol, grades]);
+  const results = useMemo(
+    () => effortTestResults(hrFromWatch ? withoutHeartRate(track) : track, test, protocol, grades),
+    [track, hrFromWatch, test, protocol, grades]
+  );
   const speed = (ms: number | null) => (ms === null ? '—' : formatSpeed(ms, editSpeedUnit(speedUnit)));
   const bpm = (v: number | null) => (v === null ? '—' : `${v} bpm`);
   const stat = (label: string, value: string) => <StatTile label={label} value={value} />;
@@ -260,9 +266,12 @@ function EffortTestPanel({
 
 /** Résultats d'un test de FC max. */
 function RampTestPanel({
-  track, test, minutes, speedsMs, hrSmoothed, speedUnit, profileHrMax, onRetainHrMax, zoom, onShowOnMap, open, onToggle, protocol,
+  track, test, minutes, speedsMs, hrSmoothed, hrFromWatch, speedUnit, profileHrMax, onRetainHrMax, zoom, onShowOnMap, open, onToggle, protocol,
 }: PanelProps & { protocol: RampProtocol }) {
-  const results = useMemo(() => fitnessTestResults(track, test, protocol), [track, test, protocol]);
+  const results = useMemo(
+    () => fitnessTestResults(hrFromWatch ? withoutHeartRate(track) : track, test, protocol),
+    [track, hrFromWatch, test, protocol]
+  );
   const speed = (ms: number | null) => (ms === null ? '—' : formatSpeed(ms, editSpeedUnit(speedUnit)));
   const bpm = (v: number | null) => (v === null ? '—' : `${v} bpm`);
   const { lowBpm, highBpm } = test.settings;

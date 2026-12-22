@@ -7,6 +7,7 @@ import { readSessionMarks, type SessionMark } from '../core/sessionMarks';
 import { isValidSpeedRange, type SpeedRangeMs } from '../core/speedGradient';
 import { getSportProfile, sportFamily, sportTreatment, type Treatment } from '../core/sportProfiles';
 import type { SportType } from '../core/types';
+import { readHrSource, readWatchHeartRate, type SessionHrSource, type WatchHeartRate } from '../core/watchHeartRate';
 import type { TerrainSamples } from '../land/terrainElevation';
 import { readSurfaceRuns, type SurfaceRuns } from '../planning/surface';
 import { isFitnessTestId, readSessionTest, type SessionTest } from '../recording/fitnessTest';
@@ -635,6 +636,13 @@ export interface SessionRecord {
    */
   place?: SessionPlace;
   /**
+   * D'où vient la FC de la session quand ce n'est pas de son GPX (lot 296) : la montre, posée par le programme Windows
+   * quand la ceinture n'a presque rien donné. Absent : la FC du GPX. Une version ancienne le garde sans le lire.
+   */
+  hrSource?: SessionHrSource;
+  /** Mesures de la montre qui vont avec `hrSource` (`core/watchHeartRate.ts`), lourdes ; l'un sans l'autre ne vaut rien. */
+  watchHr?: WatchHeartRate;
+  /**
    * Instant (ms, horloge de l'appareil) de la dernière saisie de chaque chemin de la fiche (`name`, `notes.comment` :
    * `RecordEdits`), posé à chaque changement (`withEditTimes`). La synchronisation y lit, pour un même champ changé
    * des deux côtés, la version écrite en dernier (`mergeSyncRecords`). Absent : aucune saisie datée (fiche d'avant
@@ -1010,7 +1018,7 @@ export type RecordUnreadable = Readonly<Record<string, UnreadableField>>;
 /** Champs de premier niveau dont la lecture peut perdre quelque chose. */
 const GUARDED_FIELDS = [
   'sport', 'activityId', 'source', 'addedAt', 'title', 'name', 'surfaces', 'terrainElevation', 'elevationSource', 'mapBase', 'intervals', 'jumps', 'marks', 'test',
-  'place',
+  'place', 'hrSource', 'watchHr',
 ] as const;
 /** Objets relus champ par champ : un champ illisible y est gardé seul ; l'objet entier s'il est illisible (sauf le résumé, refait depuis le GPX). */
 const GUARDED_OBJECTS = ['summary', 'analysis', 'notes'] as const;
@@ -1081,7 +1089,7 @@ const readRecordParts = (raw: unknown): RecordWithoutSummary | null => {
   if (!isObject(raw) || raw.format !== RECORD_FORMAT || !isFiniteNumber(raw.version)) return null;
   if (typeof raw.gpx !== 'string' || raw.gpx === '') return null;
   const summary = readSummary(raw.summary);
-  const { surfaces: rawSurfaces, terrainElevation: rawTerrain, elevationSource: rawSource, mapBase: rawMapBase, intervals: rawIntervals, jumps: rawJumps, marks: rawMarks, test: rawTest, place: rawPlace, editedAt: rawEditedAt, ...rest } = raw;
+  const { surfaces: rawSurfaces, terrainElevation: rawTerrain, elevationSource: rawSource, mapBase: rawMapBase, intervals: rawIntervals, jumps: rawJumps, marks: rawMarks, test: rawTest, place: rawPlace, hrSource: rawHrSource, watchHr: rawWatchHr, editedAt: rawEditedAt, ...rest } = raw;
   const surfaces = readSessionSurfaces(rawSurfaces);
   const terrainElevation = readTerrainElevation(rawTerrain);
   const intervals = readIntervalSeries(rawIntervals);
@@ -1089,6 +1097,8 @@ const readRecordParts = (raw: unknown): RecordWithoutSummary | null => {
   const marks = readSessionMarks(rawMarks);
   const test = readSessionTest(rawTest);
   const place = readSessionPlace(rawPlace);
+  const hrSource = readHrSource(rawHrSource);
+  const watchHr = readWatchHeartRate(rawWatchHr);
   const editedAt = readEditTimes(rawEditedAt);
   return {
     ...rest,
@@ -1114,6 +1124,8 @@ const readRecordParts = (raw: unknown): RecordWithoutSummary | null => {
     ...(marks ? { marks } : {}),
     ...(test ? { test } : {}),
     ...(place ? { place } : {}),
+    ...(hrSource ? { hrSource } : {}),
+    ...(watchHr ? { watchHr } : {}),
     ...(editedAt ? { editedAt } : {}),
   };
 };
@@ -1229,9 +1241,10 @@ export const completeRecord = (
   if (!existing.elevationSource && incoming.elevationSource) patch.elevationSource = incoming.elevationSource;
   if (!existing.mapBase && incoming.mapBase) patch.mapBase = incoming.mapBase;
   if (!existing.place && incoming.place) patch.place = incoming.place;
+  if (!existing.hrSource && incoming.hrSource && incoming.watchHr) Object.assign(patch, { hrSource: incoming.hrSource, watchHr: incoming.watchHr });
   if (Object.keys(patch).length === 0) return { record: existing, resummarize: false };
   // Les séances du compteur aussi : la VO2 max du fractionné à pied (voie B) ne lit que leurs répétitions (lot 263).
-  const resummarize = ['sport', 'activityId', 'analysis', 'terrainElevation', 'elevationSource', 'test', 'intervals'].some((key) => key in patch);
+  const resummarize = ['sport', 'activityId', 'analysis', 'terrainElevation', 'elevationSource', 'test', 'intervals', 'hrSource'].some((key) => key in patch);
   // Support ou activité reçus : ce que portait le résumé était à une autre ; réglages reçus : il garde les siens.
   const next = 'sport' in patch || 'activityId' in patch ? withoutCarriedSettings(existing) : 'analysis' in patch ? withCarriedSettingsFixed(existing) : existing;
   return { record: { ...next, ...patch }, resummarize };
@@ -1316,7 +1329,7 @@ export const findLegacyNotes = (
  */
 export const RECORD_LIGHT_FIELDS = [
   'format', 'version', 'gpx', 'sport', 'activityId', 'source', 'addedAt', 'title', 'name',
-  'summary', 'notes', 'analysis', 'elevationSource', 'mapBase', 'intervals', 'marks', 'test', 'place', 'editedAt',
+  'summary', 'notes', 'analysis', 'elevationSource', 'mapBase', 'intervals', 'marks', 'test', 'place', 'hrSource', 'editedAt',
 ] as const satisfies readonly (keyof SessionRecord)[];
 
 /**

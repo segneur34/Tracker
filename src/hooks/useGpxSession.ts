@@ -2,6 +2,7 @@ import { plainError } from '../platform/errorText';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { kinematicsProfileOf, prepareRawTrack, type PreparedTrack, type PrepareTrackOptions } from '../core/prepareTrack';
 import type { KinematicsProfile } from '../core/sessionSpeed';
+import type { WatchHeart } from '../core/watchHeartRate';
 import { runInWorker } from '../library/trackWorkerClient';
 
 /**
@@ -36,6 +37,8 @@ export interface GpxSessionOptions {
 export interface GpxSource {
   text: string;
   fileName: string | null;
+  /** FC de la montre de la fiche, à poser à la place de celle du GPX (lot 296) ; absente : celle du GPX. */
+  watchHeart?: WatchHeart;
 }
 
 /** Trace affichée : celle d'une source préparée (`from`), ou aucune. */
@@ -121,10 +124,11 @@ export const gpxReading = ({ source, shown }: GpxState): boolean =>
 /**
  * Nouvelle source : un autre fichier efface la trace affichée, le même la garde ;
  * le même texte sous le même nom, redonné tel quel (GPX chargé à la main deux
- * fois), rend l'état inchangé : rien n'est relu.
+ * fois), rend l'état inchangé : rien n'est relu, sauf si la FC de la montre n'est plus la même.
  */
 export const withSource = (state: GpxState, source: GpxSource): GpxState => {
-  if (state.source !== null && state.source.text === source.text && state.source.fileName === source.fileName) return state;
+  if (state.source !== null && state.source.text === source.text && state.source.fileName === source.fileName
+    && state.source.watchHeart?.hr === source.watchHeart?.hr) return state;
   return {
     source,
     shown: state.shown.from !== null && sameFile(state.shown.from, source) ? state.shown : NOTHING_SHOWN,
@@ -204,7 +208,9 @@ export const useGpxSession = (kinematicsOptions: GpxSessionOptions = {}) => {
   useEffect(() => {
     if (source === null) return;
     let alive = true;
-    const options: PrepareTrackOptions = { fileName: source.fileName, profile: filters, referenceSpeedOverrideMs };
+    const options: PrepareTrackOptions = {
+      fileName: source.fileName, profile: filters, referenceSpeedOverrideMs, ...(source.watchHeart ? { watchHeart: source.watchHeart } : {}),
+    };
     traceSeq.current += 1;
     const traceId = traceSeq.current;
     runInWorker('prepare', source.text, keepForAnalysis ? { ...options, analysisKey, traceId } : options).then(
@@ -241,8 +247,8 @@ export const useGpxSession = (kinematicsOptions: GpxSessionOptions = {}) => {
   );
   const prepared = shown.prepared ?? empty;
 
-  const loadGpxContent = useCallback((gpxContent: string, fileName: string | null = null) => {
-    setState((s) => withSource(s, { text: gpxContent, fileName }));
+  const loadGpxContent = useCallback((gpxContent: string, fileName: string | null = null, watchHeart: WatchHeart | null = null) => {
+    setState((s) => withSource(s, { text: gpxContent, fileName, ...(watchHeart ? { watchHeart } : {}) }));
   }, []);
 
   return {
@@ -252,6 +258,8 @@ export const useGpxSession = (kinematicsOptions: GpxSessionOptions = {}) => {
     pointCount: prepared.pointCount,
     /** Vrai si la vitesse vient de l'appareil (Doppler) et non des positions. */
     hasDeviceSpeed: prepared.hasDeviceSpeed,
+    /** Vrai si la FC de la trace est celle de la montre (lot 296). */
+    hrFromWatch: prepared.hrFromWatch === true,
     /** Message d'erreur de lecture, le cas échéant. */
     error: shown.error,
     track: prepared.track,

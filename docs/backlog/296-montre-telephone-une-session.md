@@ -30,6 +30,20 @@ Décision du 04/12 : une sortie enregistrée des deux côtés est une session, c
 - Garantie à tester : tout est identique avec et sans la FC de la montre, sauf la FC.
 - Relecture obligatoire ; le téléphone doit être à jour pour la montrer.
 
+### État de l'étape 2 au 22/12 au soir (branche `lot-296-etape-2`, posée sur l'étape 1 et le 327)
+
+Codée, tests passés. Reste : relecture, vérification complète, banc, rapatriement après l'étape 1.
+
+- Choix (`chooseWatchHeart`) : la ceinture dès la moitié du temps de marche (pauses et trous de la trace ôtés, `heartRateCoverage`, délai `gapS` du profil), seuil `WATCH_HEART_RULES.minBeltShare` ; en dessous, la montre, si elle couvre plus que la ceinture. Remplacement entier.
+- Pose (`src/hooks/sessionLibrary/watchHeart.ts`) à la fin de chaque passage des traces : sessions enregistrées par le téléphone, à positions, sans brouillon ni écriture en attente. Une fiche à jour n'est ni relue ni réécrite ; plusieurs traces pour une session : toutes.
+- Jamais d'écriture pendant un import ou une synchronisation : la pose s'arrête, sans les attendre ni les retenir, et un passage repart à leur fin. Fiche et résumé calculés d'abord, écrits d'un geste ; une synchronisation qui part pendant cette écriture attend elle seule (`settleRecordWrites` dans `synchronizePhone`).
+- Écarts au plan : `hrSource` porte aussi `endMs` (une trace plus complète, arrivée plus tard, est reposée) ; l'empreinte est un texte, `"montre:<début>-<fin>"`, pas une liste, que `summarySeals.ts` aurait prise pour le vélo (part du vol pompée perdue).
+- Origine (`isWatchGpx`) : FIT converti par Tracker (ni cap ni millisecondes) ou GPX écrit par Garmin ; sinon pas de FC.
+- FC max et VO2 max : le résumé n'a ni `aerobic` ni FC max de test ; l'onglet cardio et le test ne proposent rien à retenir ; la tuile « FC max » de Statistiques l'ignore. La FC moyenne, les zones et la charge la comptent.
+- Une FC posée toute seule ne retient pas une session supprimée de l'autre côté (`syncRecordChanged`).
+- Vraies sorties (copie du 22/12) : aucune des deux traces de la corbeille ne donne sa FC, la ceinture couvre 100 %, 87 % et 100 % des trois sessions recouvertes. Mesurée à part, la course du 06/11 (ceinture 45 %, montre 54 %, FC moyenne 153 → 160) : sa trace est une session importée, pas une trace de `montre/`, elle ne change donc pas.
+- Une analyse ouverte pendant la pose montre la FC de la montre à sa réouverture.
+
 ## Étape 3 : comparaison à l'écran, sur ordinateur
 
 Maquette du 22/12 : https://claude.ai/artifact/8CMaFc14QN8pDRSuwg9P54. **Choix de l'utilisateur : la proposition 2**, un interrupteur « Montre » sur la carte (décision au §8 de DECISIONS), avec la trace du téléphone en bleu uni et la montre en orange tant qu'il est allumé. Elle touche la carte, « général » et « graphiques » de tous les sports : à faire dans des pièces partagées. Repères des écarts dans la maquette (15 battements pendant 1 min, 12 m pendant 20 s, 3 km/h de plus chez un seul appareil) : à régler sur les vraies sorties, dans `SPORT_PROFILES`. Demandé aussi : conserver la distance que la montre affiche au poignet, non lue aujourd'hui (`fitParser.ts`, `fitToGpx.ts`) ; les FIT rangés dans `montre/rangees/` permettent de la reprendre pour les sorties passées.

@@ -165,7 +165,17 @@ export interface FitPointSpec {
   cadence?: number;
   /** Fraction de cadence, en 1/128 (`fractional_cadence`). */
   fractionalCadence?: number;
-  /** Distance du fichier, en mètres (jamais relue). */
+  /** Distance cumulée du fichier, en mètres (celle que la montre affiche, à défaut d'un message `session`). */
+  distanceM?: number;
+}
+
+/** Un message `session` d'une activité fabriquée ; champ absent : valeur invalide dans le fichier. */
+export interface FitSessionSpec {
+  sport: number;
+  startMs?: number;
+  /** Fin ; absente : l'instant du dernier point. */
+  endMs?: number;
+  /** Distance totale, en mètres. */
   distanceM?: number;
 }
 
@@ -175,6 +185,8 @@ export interface FitActivitySpec {
   fileType?: number;
   /** Sport de chaque `session` ; vide : aucune session. */
   sessionSports?: number[];
+  /** Les `session` avec leur départ et leur distance, à la place de `sessionSports` (sans eux, mêmes octets qu'avant). */
+  sessions?: FitSessionSpec[];
   /** Sport du message `sport`. */
   sportMessage?: number;
   /** Minuterie : instant, `true` si elle repart. */
@@ -224,7 +236,11 @@ export const buildFitActivity = (spec: FitActivitySpec): Uint8Array => {
     }
   }
   const developerDefs = developer.map((d) => ({ num: d.num, size: BASE_SIZE[d.base ?? FIT_BASE.uint16], index: d.index ?? 0 }));
-  writer.define(3, FIT_MESG.session, [{ num: 253, base: FIT_BASE.uint32 }, { num: 5, base: FIT_BASE.enum }], developerDefs);
+  writer.define(3, FIT_MESG.session, [
+    { num: 253, base: FIT_BASE.uint32 }, { num: 5, base: FIT_BASE.enum },
+    // start_time (2) et total_distance (9).
+    ...(spec.sessions ? [{ num: 2, base: FIT_BASE.uint32 }, { num: 9, base: FIT_BASE.uint32 }] : []),
+  ], developerDefs);
   if (spec.sportMessage !== undefined) writer.define(4, FIT_MESG.sport, [{ num: 0, base: FIT_BASE.enum }]).message(4, [spec.sportMessage]);
 
   type Step = { timeMs: number; write: () => void };
@@ -253,6 +269,14 @@ export const buildFitActivity = (spec: FitActivitySpec): Uint8Array => {
 
   const last = spec.points[spec.points.length - 1]?.timeMs ?? Date.UTC(2026, 0, 1);
   const developerBytes = developer.flatMap((d) => writer.encode(d.value, d.base ?? FIT_BASE.uint16));
-  for (const sport of spec.sessionSports ?? [1]) writer.message(3, [fitTime(last), sport], developerBytes);
+  if (spec.sessions) {
+    for (const s of spec.sessions) {
+      writer.message(3, [
+        fitTime(s.endMs ?? last), s.sport,
+        s.startMs === undefined ? FIT_INVALID.uint32 : fitTime(s.startMs),
+        s.distanceM === undefined ? FIT_INVALID.uint32 : Math.round(s.distanceM * 100),
+      ], developerBytes);
+    }
+  } else for (const sport of spec.sessionSports ?? [1]) writer.message(3, [fitTime(last), sport], developerBytes);
   return writer.bytes();
 };

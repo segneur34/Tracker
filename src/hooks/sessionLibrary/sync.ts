@@ -33,6 +33,7 @@ import { holdSummaryPasses } from './summaryQueue';
 import { canImportSessions } from './importer';
 import { rereadLibrary } from './lifecycle';
 import { lib } from './memory';
+import { settleRecordWrites } from './recordWrites';
 import { libraryState, setState } from './store';
 import { trackedFiles } from './syncFiles';
 import {
@@ -1113,6 +1114,8 @@ export const synchronizePhone = async (phone: SyncRemote, options: SyncLockOptio
   try {
     return await holdTrashDuring(async () => {
       await flushWrites();
+      // Une fiche dont l'écriture était déjà en vol (saisie, FC de la montre) : finie avant que le plan ne liste.
+      await settleRecordWrites();
       // Un passage qui crée des fiches s'attend (une fiche écrite en même temps écraserait la fusion) ; un passage qui
       // ne fait que refaire des résumés cède entre deux traces, et reprend après.
       await settle(lib.scanCompletion);

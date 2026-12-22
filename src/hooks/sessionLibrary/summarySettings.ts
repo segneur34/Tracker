@@ -63,7 +63,7 @@ export const summarizeGpxText = async (text: string, sport: SportType, activityI
 export const MAX_SUMMARY_RETRIES = 2;
 
 /**
- * Vrai si une donnée de la fiche qui change son résumé a changé (calcul, activité, analyse, altitude, test),
+ * Vrai si une donnée de la fiche qui change son résumé a changé (calcul, activité, analyse, altitude, test, FC de la montre),
  * par identité : une saisie qui n'y touche pas (nom, notes) garde les mêmes objets.
  */
 export const summaryInputsChanged = (before: RecordWithoutSummary, after: RecordWithoutSummary): boolean =>
@@ -73,7 +73,9 @@ export const summaryInputsChanged = (before: RecordWithoutSummary, after: Record
   || before.terrainElevation !== after.terrainElevation
   || before.elevationSource !== after.elevationSource
   || before.test !== after.test
-  || before.intervals !== after.intervals;
+  || before.intervals !== after.intervals
+  || before.hrSource !== after.hrSource
+  || before.watchHr !== after.watchHr;
 
 /** Gestes dans Réglages qui changent les résumés (`library/summaryGestures.ts`), rangés sur l'appareil : ils ne voyagent pas. */
 const GESTURES_KEY = STORAGE_KEYS.summaryGestures;

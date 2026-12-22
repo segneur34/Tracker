@@ -270,6 +270,42 @@ describe('lecteur FIT : plafond de points et position zéro (lot 239)', () => {
   });
 });
 
+describe('distance que la montre affiche (lot 296)', () => {
+  const far = (s: number, distanceM?: number) => ({ ...point(s), distanceM });
+  const end = T0 + 2000;
+
+  it('chaque `session` rend son départ, sa fin et sa distance en mètres, dans les deux boutismes', () => {
+    for (const bigEndian of [false, true]) {
+      const { sessions, sportCodes } = parseFit(buildFitActivity({
+        points: [far(0, 0), far(1, 3), far(2, 5240.06)], bigEndian,
+        sessions: [{ sport: 1, startMs: T0, distanceM: 5240.06 }, { sport: 2, startMs: T0 + 1000, endMs: T0 + 9000, distanceM: 0 }],
+      }));
+      expect(sessions).toStrictEqual([
+        { endMs: end, startMs: T0, distanceM: 5240.06 }, { endMs: T0 + 9000, startMs: T0 + 1000, distanceM: 0 },
+      ]);
+      expect(sportCodes).toEqual([1, 2]);
+    }
+  });
+
+  it('valeur invalide ou champ absent : pas de distance', () => {
+    const points = [far(0), far(2)];
+    expect(parseFit(buildFitActivity({ points, sessions: [{ sport: 1 }] })).sessions).toStrictEqual([{ endMs: end }]);
+    expect(parseFit(buildFitActivity({ points })).sessions).toStrictEqual([{ endMs: end }]);
+    expect(parseFit(buildFitActivity({ points })).recordDistanceM).toBeUndefined();
+  });
+
+  it('dernière distance valable des points, à 1 Hz comme à 5 Hz ; absente si elle revient en arrière', () => {
+    for (const hz of [1, 5]) {
+      // Le FIT date à la seconde : à 5 Hz, cinq points portent la même.
+      const run = Array.from({ length: 10 * hz }, (_, k) => far(Math.floor(k / hz), (k * 3) / hz));
+      const last = ((10 * hz - 1) * 3) / hz;
+      expect(parseFit(buildFitActivity({ points: run })).recordDistanceM).toBeCloseTo(last, 6);
+      expect(parseFit(buildFitActivity({ points: [...run, far(11)] })).recordDistanceM).toBeCloseTo(last, 6);
+      expect(parseFit(buildFitActivity({ points: [...run, far(11, 1), far(12, 40)] })).recordDistanceM).toBeUndefined();
+    }
+  });
+});
+
 describe('champs développeur de la session (lot 247, montre)', () => {
   const points = [point(0), point(1)];
   const watch = (fields: { name: string; num: number; value: number; index?: number; undescribed?: boolean }[], bigEndian = false) =>

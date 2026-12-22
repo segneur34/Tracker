@@ -183,7 +183,8 @@ function HeartRatePanel({
   }, [efficiency, scatterUnit, track, smoothed, params.gapS, params.scatterBlockS]);
 
   if (!stats) return null;
-  const aboveProfile = inTotals && (profileHrMax === null || stats.maxBpm > profileHrMax);
+  // La FC max du poignet n'est jamais proposée au pratiquant (22/12).
+  const aboveProfile = inTotals && !heart.fromWatch && (profileHrMax === null || stats.maxBpm > profileHrMax);
 
   return (
     <>
@@ -217,6 +218,7 @@ function HeartRatePanel({
             </>} />
         )}
       </div>
+      {heart.fromWatch && <div className="ui-muted ui-text-xs ui-mt-6">FC de la montre (poignet)</div>}
       {loadHelp?.open && trimpBase && trimp !== null && <CardioLoadHelp basis={trimpBase} />}
       <HelpText helpKey="analyse:energie-fc" note>
         Calculée à partir de votre rythme cardiaque, de votre poids, de votre âge et de votre sexe. C'est un ordre de grandeur,

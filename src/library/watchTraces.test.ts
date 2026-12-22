@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { WATCH_DIR } from '../core/folderNames';
+import { escapeXmlText } from '../core/xml';
+import { buildGpx } from '../recording/gpxWriter';
+import { sessionRecord } from '../test/record.fixture';
 import { isAppMemoryFile } from './resetPlan';
 import { isFitFileName, isGpxFileName } from './record';
 import { planReconcile } from './reconcile';
+import { bundleSessionGpx, unbundleSessionGpx } from './sessionBundle';
 import { syncFileRole } from './syncBase';
 import { coveredByPhone } from './watchIntake';
 import {
   WATCH_TRACE_KEEP_MS, WATCH_TRACE_LOG_PATH, keepsFiledTrace, parseWatchTraceLog, readWatchTraceName, sameWatchTraces,
-  serializeWatchTraceLog, watchTraceName, watchTracePath, watchTracePurge, watchTracesIn, watchTracesOf, type WatchTraceLog,
+  serializeWatchTraceLog, watchDistanceOf, watchTraceName, watchTracePath, watchTracePurge, watchTracesIn, watchTracesOf, type WatchTraceLog,
 } from './watchTraces';
 
 const T0 = Date.UTC(2026, 11, 13, 9, 0, 0);
@@ -20,6 +24,10 @@ const log = (patch: Partial<WatchTraceLog> = {}): WatchTraceLog => ({ trashLeft:
 /** GPX de `seconds` secondes à `hz` points par seconde. */
 const gpx = (seconds: number, hz = 1, name = 'Course'): string =>
   `<gpx><trk><name>${name}</name><trkseg>${Array.from({ length: seconds * hz }, (_, i) => `<trkpt lat="43.6" lon="${3.8 + i * 1e-5}"/>`).join('')}</trkseg></trk></gpx>`;
+
+/** GPX de `count` points écrit par l'application, avec ou sans la distance de la montre. */
+const written = (count: number, watchDistanceM?: number): string =>
+  buildGpx([Array.from({ length: count }, (_, i) => ({ timeMs: T0 + i * 200, lat: 43.6, lon: 3.8 + i * 1e-5 }))], { name: 'Course', sport: 'running', watchDistanceM });
 
 describe('nom d\'une trace de la montre', () => {
   it('dit son début et sa fin, et se relit', () => {
@@ -113,6 +121,43 @@ describe('trace déjà rangée', () => {
       expect(keepsFiledTrace('', full)).toBe(false);
       expect(keepsFiledTrace(null, full)).toBe(false);
     }
+  });
+
+  it('à nombre de points égal, celle qui a la distance de la montre reste, dans les deux ordres', () => {
+    for (const hz of [1, 5]) {
+      const fromFit = written(60 * hz, 5240.06);
+      const fromTrash = written(60 * hz);
+      expect(keepsFiledTrace(fromFit, fromTrash)).toBe(true);
+      expect(keepsFiledTrace(fromTrash, fromFit)).toBe(false);
+      // Une distance de 0 m en est une.
+      expect(keepsFiledTrace(written(60 * hz, 0), fromTrash)).toBe(true);
+      // Deux distances différentes : la dernière lue, comme avant.
+      expect(keepsFiledTrace(written(60 * hz, 5000), fromFit)).toBe(false);
+      // Plus de points l'emporte toujours, avec ou sans distance.
+      expect(keepsFiledTrace(written(60 * hz + 1), fromFit)).toBe(true);
+      expect(keepsFiledTrace(written(60 * hz - 1, 5240.06), fromTrash)).toBe(false);
+    }
+  });
+});
+
+describe('distance que la montre affiche', () => {
+  it('relue au centimètre ; `null` sans elle, illisible, ou écrite ailleurs qu\'en tête de la trace', () => {
+    for (const meters of [5240.06, 0, 42_195]) expect(watchDistanceOf(written(3, meters))).toBe(meters);
+    expect(watchDistanceOf(written(3))).toBeNull();
+    expect(watchDistanceOf('')).toBeNull();
+    for (const bad of ['', 'abc', '-3', 'Infinity']) expect(watchDistanceOf(written(3, 12).replace('>12<', `>${bad}<`)), bad).toBeNull();
+    const cut = written(3, 5240.06);
+    expect(watchDistanceOf(cut.slice(0, cut.indexOf('5240') + 3))).toBeNull();
+    const tag = '<tracker:watchDistanceM>7</tracker:watchDistanceM>';
+    expect(watchDistanceOf(written(3).replace('</trkseg>', `</trkseg>${tag}`))).toBeNull();
+    expect(watchDistanceOf(written(3).replaceAll('Course', escapeXmlText(tag)))).toBeNull();
+  });
+
+  it('un GPX partagé avec sa fiche la garde, et redonne la trace d\'origine à l\'octet', () => {
+    const gpxText = written(3, 5240.06);
+    const shared = bundleSessionGpx(gpxText, sessionRecord({ name: 'Footing du port' }), null);
+    expect(watchDistanceOf(shared)).toBe(5240.06);
+    expect(unbundleSessionGpx(shared).gpx).toBe(gpxText);
   });
 });
 

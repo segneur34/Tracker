@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fitToGpx } from '../../library/fitToGpx';
 import { sessionPath } from '../../library/folderLayout';
 import { TRASH_INDEX_PATH, parseTrashIndex, serializeTrashIndex } from '../../library/trash';
-import { WATCH_TRACE_LOG_PATH, parseWatchTraceLog, serializeWatchTraceLog, watchTraceName, watchTracePath } from '../../library/watchTraces';
+import { WATCH_TRACE_LOG_PATH, parseWatchTraceLog, serializeWatchTraceLog, watchDistanceOf, watchTraceName, watchTracePath } from '../../library/watchTraces';
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import type { WaitingWatchFile, WatchAnnounce, WatchCablePort } from '../../platform/watchCable';
 import { buildFitActivity } from '../../test/fit.fixture';
@@ -183,7 +183,7 @@ const plug = (fits: Record<string, Uint8Array>): void => {
 };
 
 describe('FIT en attente', () => {
-  it('au lancement : la trace est rangée et relue, puis l\'attente soldée ; aucune session, aucun bandeau, aucune fiche touchée', async () => {
+  it('au lancement : la trace est rangée et relue, puis l\'attente soldée ; aucune session, aucun bandeau, la fiche écrite pour sa FC seule', async () => {
     const file = phoneSession(0, 100);
     waiting.set('A.FIT', fit(10, 100));
     const { started, state } = await launch();
@@ -192,7 +192,8 @@ describe('FIT en attente', () => {
     expect(folder.text(tracePath(10, 100))).toBe(gpxOf(fit(10, 100)));
     expect(log.filter((l) => l.includes('montre/') || l.startsWith('settle')).slice(0, 2)).toEqual([`write ${tracePath(10, 100)}`, 'settle A.FIT']);
     expect(gpxs()).toEqual([sessionPath(file)]);
-    expect(log.filter((l) => l.includes('sessions/'))).toEqual([]);
+    // La ceinture n'a rien donné : la FC de la montre (`watchHeart.ts`, étape 2), une fois la trace rangée.
+    expect(log.filter((l) => l.includes('sessions/'))).toEqual([`write ${sessionPath(file.replace(/\.gpx$/, '.json'))}`]);
     expect(state().incomingNotices).toEqual([]);
     expect(state().importing).toBe(false);
   });
@@ -465,6 +466,33 @@ describe('reprise de la corbeille', () => {
     await settleWatchTraces();
     expect(traces()).toEqual([tracePath(10, 100)]);
     expect(log).toEqual([]);
+  });
+
+  it('la même sortie en attente et à la corbeille : la distance de la montre, que seul le FIT dit, reste', async () => {
+    phoneSession(0, 100);
+    const file = await trashedImport(10, 100);
+    const watch = buildFitActivity({
+      points: Array.from({ length: 10 }, (_, i) => ({ timeMs: at(10 + i * 10), lat: 43.6 + i * 0.0003, lon: 3.8, speedMs: 3, hr: 140 })),
+      sessions: [{ sport: 1, startMs: at(10), distanceM: 270.5 }],
+    });
+    // La session à la corbeille vient du même FIT, converti avant qu'on garde la distance.
+    const trashed = folder.paths().find((p) => p.startsWith('corbeille/') && p.endsWith(file))!;
+    const before = gpxOf(watch).split('\n').filter((line) => !line.includes('watchDistanceM')).join('\n');
+    folder.put(trashed, before);
+    waiting.set('A.FIT', watch);
+    const { started } = await launch();
+    await started;
+    expect(folder.text(tracePath(10, 100))).toBe(gpxOf(watch));
+    expect(watchDistanceOf(folder.text(tracePath(10, 100))!)).toBe(270.5);
+    expect(traceLog()?.trashLeft).toEqual([]);
+    expect(folder.text(trashed)).toBe(before);
+
+    // L'inverse : la corbeille rangée d'abord, le FIT rebranché ensuite la complète.
+    folder.put(tracePath(10, 100), before);
+    waiting.set('A.FIT', watch);
+    const again = await launch();
+    await again.started;
+    expect(folder.text(tracePath(10, 100))).toBe(gpxOf(watch));
   });
 
   it('une lecture ou une écriture en échec : le reste est rangé, et le parcours se refait', async () => {

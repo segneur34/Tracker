@@ -1,5 +1,7 @@
 import { MARCHE_ACTIVITY } from '../core/activities';
-import { FIT_FILE_ACTIVITY, parseFit, readFitFileType, type FitRecord, type FitTimerEvent, type ParseFitOptions } from '../core/fitParser';
+import {
+  FIT_FILE_ACTIVITY, parseFit, readFitFileType, type FitRecord, type FitTimerEvent, type ParsedFit, type ParseFitOptions,
+} from '../core/fitParser';
 import { getSportProfile } from '../core/sportProfiles';
 import type { SportType } from '../core/types';
 import type { LocationFix } from '../platform/location';
@@ -12,8 +14,9 @@ import { watchSessionOf, type WatchSession } from './watchActivities';
  * D'un fichier FIT à une session : le FIT est converti une seule fois, à l'entrée, en GPX, le seul format de la
  * mémoire (fiche, balayage, vignettes, paquet GPX et les deux appareils n'ont rien à savoir de plus). Le `.fit`
  * d'origine n'est pas gardé. FC, cadence et vitesse vont dans `gpxtpx`, une pause de la minuterie sépare deux
- * `<trkseg>`, un point sans position est écarté. Le FIT ne porte pas de cap par point (profil FIT), ni de distance
- * relue : celle de la session est l'intégrale de la vitesse, comme pour tout GPX.
+ * `<trkseg>`, un point sans position est écarté. Le FIT ne porte pas de cap par point (profil FIT). La distance que la
+ * montre affiche est gardée à part (`watchDistanceM`, lot 296), jamais lue par l'analyse : celle de la session est
+ * l'intégrale de la vitesse, comme pour tout GPX.
  */
 
 /** Sports du profil FIT, par numéro, sous le nom écrit dans `<type>` et lu par `guessSport`. Absent : session à classer. */
@@ -90,6 +93,33 @@ const fitSegments = (records: readonly FitRecord[], events: readonly FitTimerEve
   return segments.length > 0 || located.length === 0 ? segments : [located.map(fixOf)];
 };
 
+/**
+ * Distance que la montre affiche pour la trace gardée, en mètres : celle du message `session`, à défaut la dernière des
+ * points (FIT coupé). Un multisport devient une seule trace : on y additionne les sessions dont elle porte des points,
+ * pas une natation en bassin, sans position. Une distance qui manque, ou un départ inconnu : aucune plutôt qu'une fausse.
+ */
+const watchDistance = ({ sessions, recordDistanceM, truncated }: ParsedFit, segments: readonly LocationFix[][]): number | undefined => {
+  const times = segments.flat().map((fix) => fix.timeMs).sort((a, b) => a - b);
+  // Fichier coupé : la fin de la trace peut être d'une session dont le message manque.
+  const cut = truncated && !sessions.some((s) => s.endMs !== undefined && s.endMs >= times[times.length - 1]);
+  if (sessions.length <= 1) return (cut ? undefined : sessions[0]?.distanceM) ?? recordDistanceM;
+  if (cut || sessions.some((s) => s.startMs === undefined)) return undefined;
+  const inOrder = [...sessions].sort((a, b) => a.startMs! - b.startMs!);
+  let total: number | undefined;
+  let next = 0;
+  for (let k = 0; k < inOrder.length; k++) {
+    const from = next;
+    const untilMs = k + 1 < inOrder.length ? inOrder[k + 1].startMs! : Infinity;
+    while (next < times.length && times[next] < untilMs) next++;
+    // Un point seul n'a pas de distance : le dernier d'un sport, à la seconde où le suivant commence.
+    if (next - from < 2) continue;
+    const { distanceM } = inOrder[k];
+    if (distanceM === undefined) return undefined;
+    total = (total ?? 0) + distanceM;
+  }
+  return total;
+};
+
 export type FitConversion =
   /**
    * Une session, en GPX ; `watch` : ce que la montre y a saisi (activité, vent, vagues, lot 247), `null` pour le FIT
@@ -142,7 +172,7 @@ export const fitToGpx = (bytes: Uint8Array, options: ParseFitOptions = {}): FitC
   const activityId = code === null ? null : FIT_SPORT_ACTIVITIES[code] ?? null;
   const last = segments[segments.length - 1];
   return {
-    kind: 'session', gpx: buildGpx(segments, { name, sport: type }), watch, startMs: segments[0][0].timeMs, endMs: last[last.length - 1].timeMs, sport,
-    activityId,
+    kind: 'session', gpx: buildGpx(segments, { name, sport: type, watchDistanceM: watchDistance(fit, segments) }), watch,
+    startMs: segments[0][0].timeMs, endMs: last[last.length - 1].timeMs, sport, activityId,
   };
 };

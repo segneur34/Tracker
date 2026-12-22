@@ -7,8 +7,9 @@
  * (`file_id`), le sport (`session`, à défaut `sport`), la minuterie (`event`),
  * les points (`record`) et les champs développeur numériques de la session,
  * nommés par leur description (`field_description`, lot 247 : l'activité, le
- * vent et les vagues saisis sur la montre). La distance du fichier n'est pas
- * lue : la distance d'une session est toujours l'intégrale de la vitesse retenue.
+ * vent et les vagues saisis sur la montre). La distance que la montre affiche
+ * (`sessions`, à défaut `recordDistanceM`, lot 296) n'est lue que pour être montrée
+ * à côté : celle d'une session est toujours l'intégrale de la vitesse retenue.
  *
  * Un fichier coupé rend ce qui a été lu jusqu'à la coupure (`truncated`) ; la somme
  * de contrôle n'est pas vérifiée, pour la même raison : mieux vaut les points lus
@@ -39,11 +40,27 @@ export interface FitTimerEvent {
   running: boolean;
 }
 
+/** Un message `session` : un seul par sortie, un par sport (transitions comprises) dans un multisport. */
+export interface FitSession {
+  /** Départ et fin, en millisecondes depuis l'époque Unix. */
+  startMs?: number;
+  endMs?: number;
+  /** Distance totale que la montre affiche, en mètres. */
+  distanceM?: number;
+}
+
 export interface ParsedFit {
   /** Type du fichier (`FIT_FILE_ACTIVITY` pour une activité), `null` sans `file_id` lisible. */
   fileType: number | null;
   /** Numéros de sport du fichier : un par `session`, à défaut ceux des messages `sport`. */
   sportCodes: number[];
+  /** Les messages `session`, dans l'ordre du fichier. */
+  sessions: FitSession[];
+  /**
+   * Dernière distance cumulée des points, en mètres. Absente si aucun ne la porte, ou si elle revient en arrière
+   * (compteur reparti de zéro d'un sport à l'autre, FIT mis bout à bout) : la dernière ne dirait qu'une partie.
+   */
+  recordDistanceM?: number;
   records: FitRecord[];
   timerEvents: FitTimerEvent[];
   /** Fichier coupé, ou abîmé au point qu'on ne peut lire la suite : ce qui précède est rendu. */
@@ -322,6 +339,17 @@ const walkFit = (bytes: Uint8Array, visit: MessageVisitor): boolean => {
 const timeOf = (timestampS: number | undefined): number | null =>
   timestampS === undefined || timestampS < MIN_ABSOLUTE_TIME ? null : FIT_EPOCH_MS + timestampS * 1000;
 
+/** Distance en mètres d'un champ en centimètres ; invalide ou négative : absente. */
+const distanceOf = (raw: number | undefined): number | undefined => (raw === undefined || raw < 0 ? undefined : raw / 100);
+
+/** Départ (2), fin (253) et distance totale (9) d'un message `session` ; un champ invalide est absent. */
+const readSession = (timestampS: number | undefined, read: FieldReader): FitSession => {
+  const startMs = timeOf(read(2));
+  const endMs = timeOf(timestampS);
+  const distanceM = distanceOf(read(9));
+  return { ...(startMs !== null ? { startMs } : {}), ...(endMs !== null ? { endMs } : {}), ...(distanceM !== undefined ? { distanceM } : {}) };
+};
+
 const readRecord = (timeMs: number, read: FieldReader): FitRecord => {
   const record: FitRecord = { timeMs };
 
@@ -376,6 +404,9 @@ export const parseFit = (bytes: Uint8Array, { maxRecords = MAX_FIT_RECORDS }: Pa
   let fileType: number | null = null;
   let fileTypeSeen = false;
   const sessionSports: number[] = [];
+  const sessions: FitSession[] = [];
+  let recordDistanceM: number | undefined;
+  let distanceRestarts = false;
   const sportMessages: number[] = [];
   const records: FitRecord[] = [];
   const timerEvents: FitTimerEvent[] = [];
@@ -393,6 +424,11 @@ export const parseFit = (bytes: Uint8Array, { maxRecords = MAX_FIT_RECORDS }: Pa
           return true;
         }
         records.push(readRecord(timeMs, read));
+        const distanceM = distanceOf(read(5));
+        if (distanceM !== undefined) {
+          if (recordDistanceM !== undefined && distanceM < recordDistanceM) distanceRestarts = true;
+          recordDistanceM = distanceM;
+        }
         break;
       }
       case MESG_EVENT: {
@@ -406,6 +442,7 @@ export const parseFit = (bytes: Uint8Array, { maxRecords = MAX_FIT_RECORDS }: Pa
       case MESG_SESSION: {
         const sport = read(5);
         if (sport !== undefined) sessionSports.push(sport);
+        sessions.push(readSession(timestampS, read));
         // Le premier message `session` compte, comme le premier `file_id`.
         if (sessionDeveloper === null) {
           const values: Record<string, number> = {};
@@ -448,8 +485,9 @@ export const parseFit = (bytes: Uint8Array, { maxRecords = MAX_FIT_RECORDS }: Pa
 
   dropNullIsland(records);
   return {
-    fileType, sportCodes: sessionSports.length > 0 ? sessionSports : sportMessages, records, timerEvents, truncated, tooManyRecords,
+    fileType, sportCodes: sessionSports.length > 0 ? sessionSports : sportMessages, sessions, records, timerEvents, truncated, tooManyRecords,
     sessionDeveloper: sessionDeveloper ?? {},
+    ...(recordDistanceM !== undefined && !distanceRestarts ? { recordDistanceM } : {}),
   };
 };
 

@@ -75,6 +75,8 @@ export interface StatSession {
   reps: number;
   /** FC du résumé, `null` pour une session sans FC. */
   heartRate: SummaryHeartRate | null;
+  /** FC de la montre, au poignet (lot 296) : elle compte partout, sauf dans la FC max ; absent : la ceinture. */
+  hrFromWatch?: true;
   /** Cadence moyenne en mouvement (à pied), en pas par minute, `null` sans cadence. */
   cadenceSpm: number | null;
   /** Matériel enregistré choisi dans les notes (saisi, pas calculé : hors du résumé), `null` sans choix. */
@@ -139,6 +141,7 @@ export const statSessionOf = (file: string, record: SessionRecord, activity: Act
     waterTimeS: summary.waterTimeS ?? null,
     reps: repsDone(record.intervals),
     heartRate: summary.heartRate ?? null,
+    ...(record.hrSource ? { hrFromWatch: true as const } : {}),
     cadenceSpm: summary.cadence?.avgSpm ?? null,
     gear: record.notes?.gear ?? null,
     bests: summary.bests ?? null,
@@ -841,7 +844,7 @@ export const cardioTotals = (sessions: readonly StatSession[], zoneBoundsOf: Zon
     t.sessions++;
     t.coveredS += hr.coveredS;
     weighted += hr.avgBpm * hr.coveredS;
-    t.maxBpm = maxOrNull(t.maxBpm, hr.maxBpm);
+    if (!s.hrFromWatch) t.maxBpm = maxOrNull(t.maxBpm, hr.maxBpm);
     if (zoneBoundsOf && t.zoneTimesS) {
       const times = histogramZoneTimes(hr.histogram, zoneBoundsOf(s));
       times.forEach((sec, z) => (t.zoneTimesS![z] += sec));

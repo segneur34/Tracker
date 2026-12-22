@@ -16,7 +16,7 @@ export interface SummarizeGpxOptions {
   analysis: SessionAnalysis | null | undefined;
   /** Réglages de l'activité de la session par calcul : celui de la session, ou les onze quand il est à deviner. */
   activitySettings: Partial<Record<SportType, ActivitySummarySettings>>;
-  /** Altitude du terrain de la fiche, la source choisie et son test guidé. */
+  /** Altitude du terrain de la fiche, la source choisie, son test guidé et la FC de la montre. */
   elevation: SessionElevation | null | undefined;
 }
 
@@ -30,7 +30,7 @@ const ALL_SPORTS = Object.keys(SPORT_PROFILES) as SportType[];
  * des onze si le calcul est à deviner.
  */
 export const summarizeGpxOptions = (
-  record: (Partial<Pick<RecordWithoutSummary, 'analysis' | 'terrainElevation' | 'elevationSource' | 'test' | 'intervals'>> & { sport: SportType | null | undefined }) | null | undefined,
+  record: (Partial<Pick<RecordWithoutSummary, 'analysis' | 'terrainElevation' | 'elevationSource' | 'test' | 'intervals' | 'hrSource' | 'watchHr'>> & { sport: SportType | null | undefined }) | null | undefined,
   activityOf: (sport: SportType) => ActivitySummarySettings
 ): SummarizeGpxOptions => {
   const sport = record ? record.sport : undefined;
@@ -47,6 +47,8 @@ export const summarizeGpxOptions = (
         ...(record.elevationSource !== undefined ? { elevationSource: record.elevationSource } : {}),
         ...(record.test !== undefined ? { test: record.test } : {}),
         ...(record.intervals !== undefined ? { intervals: record.intervals } : {}),
+        ...(record.hrSource !== undefined ? { hrSource: record.hrSource } : {}),
+        ...(record.watchHr !== undefined ? { watchHr: record.watchHr } : {}),
       }
       : undefined,
   };

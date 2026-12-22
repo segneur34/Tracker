@@ -1,4 +1,4 @@
-import { escapeXmlText, unescapeXml } from '../core/xml';
+import { TRACKER_SESSION_NAMESPACE, escapeXmlText, unescapeXml } from '../core/xml';
 import { sortMarks, type SessionMark } from '../core/sessionMarks';
 import { base64ToBytes, bytesToBase64 } from '../core/base64';
 import { isWritableRecord, parseRecordWithRaw, serializeRecord, type RecordUnreadable, type RecordWithoutSummary, type SessionRecord } from './record';
@@ -17,8 +17,7 @@ import { isWritableRecord, parseRecordWithRaw, serializeRecord, type RecordUnrea
  * d'origine, octet pour octet. Un paquet sans ces notes (0.2.82) se relit tel quel.
  */
 
-const NS = 'https://github.com/segneur34/Tracker/session';
-const OPEN = `<extensions><tracker:session xmlns:tracker="${NS}" version="1">`;
+const OPEN = `<extensions><tracker:session xmlns:tracker="${TRACKER_SESSION_NAMESPACE}" version="1">`;
 const CLOSE = '</tracker:session></extensions>';
 /** Préfixe des éléments du bloc. */
 const PREFIX = 'tracker';
