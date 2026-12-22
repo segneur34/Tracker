@@ -247,6 +247,12 @@ export interface IntervalDetectionProfile {
   /** Recherche du creux de vitesse qui précède un effort, d'où il part, en secondes. */
   launchSearchS: number;
   /**
+   * Hauteur, entre ce creux et la vitesse médiane des `launchSearchS` premières secondes de l'effort, où il part, sans dimension ; `null` : au creux.
+   * À pied, la vitesse des positions, lue sur une corde de 4 s, monte 2 s avant le vrai départ : au creux, l'effort
+   * commençait 2 à 5 s trop tôt.
+   */
+  launchRiseFraction: number | null;
+  /**
    * Rapport minimal entre la vitesse moyenne des efforts et celle du reste ;
    * en dessous, la session n'a pas l'allure d'un fractionné.
    */
@@ -521,7 +527,7 @@ const INTERVAL_ANALYSIS: IntervalProfile = {
   // De 0,9 à 108 km/h, soit de 66:40 à 0:33 au kilomètre : à pied comme à vélo.
   targetRangeMs: { min: 0.25, max: 30 },
   detection: {
-    stepS: 1, smoothingS: 3, exitFraction: 0.05, minWorkS: 3, minWorkFraction: 0.4, minDipS: 5, launchSearchS: 8,
+    stepS: 1, smoothingS: 3, exitFraction: 0.05, minWorkS: 3, minWorkFraction: 0.4, minDipS: 5, launchSearchS: 8, launchRiseFraction: null,
     minContrast: 1.25, upperContrast: 1.4, blockMinGapS: 60, blockGapFactor: 3, blockWorkFactor: 1.6,
   },
 };
@@ -1018,7 +1024,7 @@ const RUNNING_PROFILE: SportProfile = {
   terrainElevationStepM: 10,
   loopReturnMaxRatio: DEFAULT_LOOP_RETURN_MAX_RATIO,
   topTargets: RUNNING_TOP_TARGETS,
-  intervals: INTERVAL_ANALYSIS,
+  intervals: { ...INTERVAL_ANALYSIS, detection: { ...INTERVAL_ANALYSIS.detection, launchRiseFraction: 0.5 } },
   jumps: { defaultMinHeightM: 0.3, detection: JUMP_DETECTION },
   heartRate: HEART_RATE,
   hrEnergy: null,

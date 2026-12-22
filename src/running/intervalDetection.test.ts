@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { computeKinematics } from '../core/kinematics';
+import { kinematicsOptionsOf } from '../core/sessionSpeed';
 import { buildCumulativeTrack } from '../core/sessionStats';
 import { SPORT_PROFILES } from '../core/sportProfiles';
 import type { TrackPoint } from '../core/types';
 import { detectIntervals, otsuThreshold } from './intervalDetection';
-import { mPerDegLon } from '../test/geo.fixture';
+import { T0, mPerDegLon } from '../test/geo.fixture';
+import { sampled } from '../test/sampled.fixture';
 
 const START = Date.parse('2026-10-08T18:00:00Z');
 
@@ -88,6 +91,60 @@ const blocks = (s: number): number => {
   return 2.6;
 };
 const BLOCKS_S = 420 + 12 * 20 + 180 + 14 * 40 + 300;
+
+describe('départ des efforts avec la vitesse des positions, à pied (lot 327)', () => {
+  const sports = ['run-intervals', 'bike-intervals'] as const;
+
+  /** Séance de `reps` × `workS` / `restS` entre 5 et 2 m/s, vitesse en exponentielle (moitié du chemin en 1 s), par toute la chaîne de l'analyse. */
+  const found = (sport: (typeof sports)[number], hz: number, workS: number, restS: number, launchRiseFraction?: null) => {
+    const reps = 10;
+    let meters = 0;
+    let speedMs = 2.5;
+    const raw = sampled(600 + reps * (workS + restS) + 200, hz, (t) => {
+      const inSet = t >= 600 && t < 600 + reps * (workS + restS);
+      speedMs += ((inSet && (t - 600) % (workS + restS) < workS ? 5 : 2) - speedMs) * (1 - 0.5 ** (1 / hz));
+      meters += speedMs / hz;
+      return { eastM: meters, speedMs };
+    });
+    const profile = SPORT_PROFILES[sport];
+    const track = computeKinematics(raw, kinematicsOptionsOf(profile, { scaleToSession: false, referenceMs: 0 }));
+    const params = profile.intervals!.detection;
+    return detectIntervals(track, buildCumulativeTrack(track), allMoving(track), launchRiseFraction === null ? { ...params, launchRiseFraction } : params);
+  };
+
+  it.each([1, 5].flatMap((hz) => [[hz, 30, 30], [hz, 60, 60], [hz, 10, 20]]))('à %d Hz, %d s / %d s : partent au signal à 1 s près, durent leur durée à 2 s près', (hz, workS, restS) => {
+    const efforts = works(found('run-intervals', hz, workS, restS));
+    expect(efforts).toHaveLength(10);
+    efforts.forEach((work, i) => {
+      expect(Math.abs((work.startMs - T0) / 1000 - 600 - i * (workS + restS))).toBeLessThanOrEqual(1);
+      expect(Math.abs((work.endMs - work.startMs) / 1000 - workS)).toBeLessThanOrEqual(2);
+    });
+  });
+
+  it('effort à deux allures (30 s à 3,9 m/s puis 40 s à 5) : garde son début lent', () => {
+    let meters = 0;
+    let speedMs = 3;
+    const raw = sampled(600 + 8 * 130 + 200, 1, (t) => {
+      const k = t >= 600 && t < 600 + 8 * 130 ? (t - 600) % 130 : 130;
+      speedMs += ((k < 30 ? 3.9 : k < 70 ? 5 : 3) - speedMs) * 0.5;
+      meters += speedMs;
+      return { eastM: meters, speedMs };
+    });
+    const profile = SPORT_PROFILES['run-intervals'];
+    const track = computeKinematics(raw, kinematicsOptionsOf(profile, { scaleToSession: false, referenceMs: 0 }));
+    const efforts = works(detectIntervals(track, buildCumulativeTrack(track), allMoving(track), profile.intervals!.detection));
+    expect(efforts).toHaveLength(8);
+    efforts.forEach((work, i) => {
+      expect(Math.abs((work.startMs - T0) / 1000 - 600 - i * 130)).toBeLessThanOrEqual(1);
+      expect(Math.abs((work.endMs - work.startMs) / 1000 - 70)).toBeLessThanOrEqual(2);
+    });
+  });
+
+  it('à vélo, vitesse de l\'appareil : l\'effort part toujours du creux', () => {
+    expect(SPORT_PROFILES['bike-intervals'].intervals!.detection.launchRiseFraction).toBeNull();
+    expect(found('bike-intervals', 1, 30, 30)).toEqual(found('bike-intervals', 1, 30, 30, null));
+  });
+});
 
 describe('otsuThreshold', () => {
   it('sépare deux groupes pondérés au milieu de leurs valeurs voisines', () => {

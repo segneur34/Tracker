@@ -2057,6 +2057,7 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Pourquoi** : à pied, la vitesse écrite par le téléphone est une moyenne de 10 à 12 s, en retard et trop basse ; celle de la montre est trop haute. Sur dix sorties enregistrées deux fois, l'écart passe de −11,5 à −0,4 %, et les répétitions d'un fractionné montent au signal (lancé en 3,0 s au lieu de 6,7) sans aucun calage.
     - **Écarté** : un facteur fixe (l'écart varie de −37 à +4 % dans une même sortie), le recalage sur 60 s (il corrige le total, pas la forme), un décalage par séance ou par répétition.
     - **Piège** : `kinematicsProfileOf` et `useGpxSession` recopient les champs du profil un à un ; un champ de cinématique oublié là donne un résumé et une analyse qui ne disent plus la même chose.
+    - **Suite, même jour** : sans compteur, la recherche des répétitions partait du creux de vitesse, que la corde de 4 s place 2 s trop tôt ; à pied, un effort part maintenant à mi-hauteur de la montée (`launchRiseFraction`). Sur douze séries à compteur, écart moyen au début 1,2 s et à la fin 0,9 s (1,3 et 5,4 avant ce lot).
     - **Limites** : une dérive du GPS peut laisser une vitesse max trop haute (19/12, 22,3 km/h) ; la pause automatique et le guidage des tests lisent encore la vitesse écrite, d'où une distance d'effort en direct plus basse que le résultat.
 
 425. Traces de la montre rangées sur l'ordinateur (lot 296, étape 1 ; 22/12/2026, sans rien à l'écran).

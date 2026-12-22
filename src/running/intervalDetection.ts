@@ -31,7 +31,9 @@ import { repSpeedProfile, type IntervalPhaseSpan } from './intervalStats';
  *    récupération.
  * 5. Chaque effort part du creux de vitesse qui le précède, cherché sur
  *    `launchSearchS` : la mise en vitesse se mesure comme avec le compteur, qui
- *    part au signal.
+ *    part au signal. À pied (`launchRiseFraction`), il part à mi-hauteur de
+ *    la montée qui suit ce creux : la vitesse des positions, lue sur une corde
+ *    de 4 s, commence à monter 2 s avant le vrai départ (lot 327).
  * 6. Les efforts se rangent en séances : un repos plus long que
  *    `blockMinGapS` et que `blockGapFactor` fois le repos médian en ouvre une
  *    nouvelle (10/10, puis 20/20), comme deux efforts de suite dont la durée
@@ -250,7 +252,14 @@ export const detectIntervals = (
     const last = Math.min(span.from + half, span.to - 1);
     let lowest = floor;
     for (let k = floor; k <= last; k++) if (raw[k] <= raw[lowest]) lowest = k;
-    return { startMs: binStart(Math.min(lowest + 1, span.to - 1)), endMs: binStart(span.to) };
+    let from = Math.min(lowest + 1, span.to - 1);
+    if (params.launchRiseFraction !== null) {
+      // Vitesse étalée par la corde des positions : l'effort part à cette hauteur de la montée, pas à son pied.
+      // Montée jugée sur le début de l'effort seulement : un effort qui accélère plus tard garde son premier palier.
+      const level = raw[lowest] + params.launchRiseFraction * (median(raw.slice(span.from, Math.min(span.from + searchBins, span.to))) - raw[lowest]);
+      while (from < span.to - 1 && raw[from] < level) from += 1;
+    }
+    return { startMs: binStart(from), endMs: binStart(span.to) };
   });
 
   // Séances : un repos bien plus long que les autres en ouvre une nouvelle.
