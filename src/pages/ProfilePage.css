@@ -19,6 +19,22 @@
   outline-offset: 2px;
 }
 
+/* Messages de la mémoire et cartes d'ouverture. Le canevas de la racine (`ProfileRoot.css`, plan 3) couvre toute la
+   page : un bloc sans plan passe dessous. Celui-ci passe au-dessus, sous le détail de la racine (plan 5), les barres
+   et les fenêtres (`tokens.css`). Leurs fonds sont opaques. */
+.profile-notices {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+}
+
+/* Rien à dire : pas de second espacement entre les périodes et les chiffres. */
+.profile-notices:empty {
+  display: none;
+}
+
 /* Cadres du Profil (lot 291) : même trait fin, à la couleur du sport préféré (`--profile-frame`, posée sur la page). */
 .profile .ui-card-col {
   border-color: var(--profile-frame, var(--line));

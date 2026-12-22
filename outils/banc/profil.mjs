@@ -421,6 +421,37 @@ for (const [label, width, height, scale, mobile] of [['ordinateur', 1400, 1000, 
   await shoot(`profil-charge-${width}`);
 }
 
+// 10 (22/12). Un message de la mémoire se lit et se ferme au-dessus de la racine. Le canevas ne prend pas le toucher
+// (`pointer-events: none`), et `elementFromPoint` l'ignorerait : il le prend le temps de la mesure, qui dit alors ce qui
+// est dessiné au-dessus au centre du bouton.
+for (const [label, width, height, scale, mobile] of [['ordinateur', 1400, 1000, 1, false], ['390 px', 390, 844, 2, true]]) {
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile });
+  // « Mettre à jour » dans Réglages, puis le Profil par le logo, sans rechargement : le compte rendu y est encore.
+  await go('/parametres');
+  await waitFor(`[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Mettre à jour' && !b.disabled)`, { timeout: 8000, label: 'Mettre à jour' });
+  await evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Mettre à jour').click()`);
+  await waitFor(`Boolean(document.querySelector('.ui-alert--success'))`, { timeout: 30000, label: 'compte rendu' });
+  await evaluate(`document.querySelector('.shell-brand').click()`);
+  await waitFor(`Boolean(document.querySelector('.profile-notices .ui-alert button')) && Boolean(document.querySelector('.profile-root'))`, { timeout: 8000, label: 'message sur le Profil' });
+  await settle({ max: 4000, label: 'racine' });
+  const hit = await evaluate(`(() => {
+    const button = document.querySelector('.profile-notices .ui-alert button');
+    button.scrollIntoView({ block: 'center' });
+    const canvas = document.querySelector('.profile-root');
+    const r = button.getBoundingClientRect();
+    canvas.style.pointerEvents = 'auto';
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    canvas.style.pointerEvents = '';
+    return button.contains(top) ? 'le bouton' : top?.getAttribute('class') ?? top?.tagName ?? 'rien';
+  })()`);
+  check(`${label} : « Fermer » du message au-dessus de la racine`, hit === 'le bouton', hit);
+  await shoot(`profil-message-${width}`);
+  await evaluate(`document.querySelector('.profile-notices .ui-alert button').click()`);
+  await wait(300);
+  check(`${label} : message fermé, son bloc vide ne prend plus de place`,
+    await evaluate(`(() => { const n = document.querySelector('.profile-notices'); return !n.querySelector('.ui-alert') && (n.childElementCount > 0 || getComputedStyle(n).display === 'none'); })()`));
+}
+
 // Ce script ne relève que les erreurs de console, pas les avertissements.
 const errors = logs.filter((l) => !l.startsWith('warning:'));
 console.log(errors.length ? `Console :\n${errors.join('\n')}` : 'Console : aucune erreur');

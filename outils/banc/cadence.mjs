@@ -19,6 +19,7 @@
 import { writeFileSync } from 'node:fs';
 import { connect } from './lib/cdp.mjs';
 import { ONGLETS } from './lib/onglets.mjs';
+import { DEPLIER_SEANCES } from './lib/seances.mjs';
 
 const [port, shotDir] = process.argv.slice(2);
 if (!port) {
@@ -195,6 +196,7 @@ check(`course sans cadence : pas d'onglet (${await tabLabels()})`, !(await tabLa
 
 // --- 4. Fractionné ---
 await go(paths.fractionne, 7000);
+await evaluate(DEPLIER_SEANCES);
 const reps = await tableRows('Répétitions', 'Cadence');
 console.log('  répétitions :', reps?.slice(0, 2).join(' | '));
 check(`fractionné : colonnes Cadence et Pas (${reps?.length ?? 0} répétitions)`, (reps?.length ?? 0) >= 7 && /18\d pas\/min/.test(reps[0]) && / \d,\d\d m /.test(` ${reps[0]} `));
@@ -245,6 +247,7 @@ await settle({ max: 1200 });
 check(`390 px : onglet « cadence » sans débordement (${await overflow()} px)`, (await overflow()) <= 0);
 await shoot('cadence-390');
 await go(paths.fractionne, 7000);
+await evaluate(DEPLIER_SEANCES);
 check(`390 px : fractionné sans débordement (${await overflow()} px)`, (await overflow()) <= 0);
 await shoot('cadence-fractionne-390');
 

@@ -20,6 +20,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { connect } from './lib/cdp.mjs';
 import { ONGLETS } from './lib/onglets.mjs';
+import { DEPLIER_SEANCES } from './lib/seances.mjs';
 
 const [port, workDir, shotDir] = process.argv.slice(2);
 if (!port || !workDir) {
@@ -182,6 +183,7 @@ console.log('Arrêter (enregistrement) :', await holdStop());
 await waitFor(`location.pathname.endsWith('/analyse')`, { timeout: 8000, label: 'analyse ouverte' });
 await wait(6000);
 console.log('page :', await evaluate('location.pathname'), '| onglets :', await evaluate(`[...document.querySelectorAll('.an-carte-col .ui-tab')].map((t) => t.textContent).join(', ')`));
+console.log(`séances repliées à l'ouverture, une seule comprise : ${await evaluate(DEPLIER_SEANCES)} titre(s) touché(s) (attendu 1)`);
 console.log('panneau :', await panel('Répétitions'));
 console.log('graphes :', await charts());
 console.log('Voir :', await clickText('Voir'), '| tracé violet :', await evaluate(`[...document.querySelectorAll('path.leaflet-interactive')].filter((p) => p.getAttribute('stroke') === '#7b1fa2').length`));
@@ -249,6 +251,7 @@ const free = await freeRecord();
 console.log('fiche sans compteur :', free ? `${free.gpx}, séances du compteur : ${free.intervals?.length ?? 0}` : '(absente)');
 const freePath = `/fractionne/analyse?session=${encodeURIComponent(free?.gpx ?? '')}`;
 await go(freePath, 6000);
+await evaluate(DEPLIER_SEANCES);
 console.log('panneau :', await panel('Répétitions'));
 console.log('graphes :', await charts());
 const effortField = () => evaluate(`document.querySelector('input[aria-label="Seuil d\\'effort"]')?.value ?? '(absent)'`);
@@ -274,6 +277,7 @@ await wait(2500);
 const saved = await freeRecord();
 console.log("fiche : seuil d'effort", saved?.analysis?.effortThresholdMs?.toFixed(3) ?? '(absent)', 'm/s (attendu 3.889)');
 await go(freePath, 6000);
+await evaluate(DEPLIER_SEANCES);
 console.log('après rechargement, seuil :', await effortField(), '| Revenir à la session :', await clickText('Revenir à la session'));
 await wait(800);
 console.log('seuil :', await effortField(), '| panneau :', (await panel('Répétitions')).slice(0, 120));
@@ -310,6 +314,7 @@ for (const [k, start] of twins.entries()) {
   twinPaths.push(`/fractionne/analyse?session=${encodeURIComponent(twin?.gpx ?? '')}`);
 }
 await go(twinPaths[0], 6000);
+await evaluate(DEPLIER_SEANCES);
 const panelScope = (title) => `[...document.querySelectorAll('.an-carte-panels [role=button]')].find((h) => h.textContent.trim() === ${JSON.stringify(title)})?.closest('.an-carte-panels > *')`;
 const violet = () => evaluate(`[...document.querySelectorAll('path.leaflet-interactive')].filter((p) => p.getAttribute('stroke') === '#7b1fa2').length`);
 /** Points de l'évolution : milieu de la zone de tracé, et dans la marge de l'axe vertical, hors du tracé. */
@@ -369,6 +374,8 @@ if (twinProfile) {
   await evaluate(`(() => { history.pushState({}, '', ${JSON.stringify(twinPaths[1])}); dispatchEvent(new PopStateEvent('popstate')); return 'ok'; })()`);
   await wait(3000);
   const opened = await evaluate(`decodeURIComponent(location.search).includes(${JSON.stringify(new Date(twins[1]).toISOString().slice(0, 10))}) || location.search === ${JSON.stringify(twinPaths[1].slice(twinPaths[1].indexOf('?')))}`);
+  const unfolded = await evaluate(DEPLIER_SEANCES);
+  console.log(`${unfolded === 1 ? 'ok   ' : 'ÉCHEC'} autre séance : de nouveau repliée (${unfolded} titre à déplier)`);
   const after = await profileButtons();
   console.log(`${opened && after === '' ? 'ok   ' : 'ÉCHEC'} jumelle 2 ouverte sans rechargement : profil revenu à tout voir (${opened ? 'ouverte' : 'pas ouverte'}, boutons « ${after} »)`);
 } else console.log('ÉCHEC profil de la jumelle absent');
@@ -429,6 +436,7 @@ console.log('largeur au téléphone :', await evaluate('document.documentElement
   for (const width of [320, 360, 390]) {
     await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 2, mobile: true });
     await go(`/fractionne/analyse?session=${encodeURIComponent(rec?.gpx ?? '')}`, 6000);
+    await evaluate(DEPLIER_SEANCES);
     const res = await evaluate(`(async () => {
       const row = document.querySelector('.an-ivl-table tbody tr');
       if (!row) return { error: 'aucune carte de répétition' };
@@ -485,8 +493,8 @@ console.log('largeur au téléphone :', await evaluate('document.documentElement
   await wait(500);
   const both = await foldBtn();
   const [open0, fold0] = await titles();
-  console.log(`${both === 'Tout replier' && open0 === 6 && fold0 === 0 ? 'ok   ' : 'ÉCHEC'} tout replier : bouton unique avec 2 séances, 6 titres ouverts (« ${both} », ${open0} ouverts, ${fold0} repliés)`);
-  const geom = await evaluate(`(() => { const b = [...document.querySelectorAll('.an-carte-panels button')].find((x) => x.textContent.trim() === 'Tout replier'); const r = b.getBoundingClientRect(); return { h: Math.round(r.height), right: Math.round(r.right), page: document.documentElement.scrollWidth }; })()`);
+  console.log(`${both === 'Tout déplier' && open0 === 0 && fold0 === 6 ? 'ok   ' : 'ÉCHEC'} tout replier : à l'ouverture, bouton unique avec 2 séances, 6 titres repliés (« ${both} », ${open0} ouverts, ${fold0} repliés)`);
+  const geom = await evaluate(`(() => { const b = [...document.querySelectorAll('.an-carte-panels button')].find((x) => x.textContent.trim() === 'Tout déplier'); const r = b.getBoundingClientRect(); return { h: Math.round(r.height), right: Math.round(r.right), page: document.documentElement.scrollWidth }; })()`);
   console.log(`${geom.h >= 40 && geom.right <= 320 && geom.page <= 320 ? 'ok   ' : 'ÉCHEC'} tout replier : bouton de ${geom.h} px de haut, contenu dans 320 px (bord droit ${geom.right}, page ${geom.page})`);
   await shoot('fractionne-tout-replier');
   const press = () => evaluate(`(() => { const b = [...document.querySelectorAll('.an-carte-panels button')].find((x) => /^Tout (re|dé)plier$/.test(x.textContent.trim())); b?.click(); return b ? 'ok' : 'absent'; })()`);
@@ -494,13 +502,15 @@ console.log('largeur au téléphone :', await evaluate('document.documentElement
   await wait(400);
   const [open1, fold1] = await titles();
   const label1 = await foldBtn();
-  console.log(`${open1 === 0 && fold1 === 6 && label1 === 'Tout déplier' ? 'ok   ' : 'ÉCHEC'} tout replier : un appui replie les 2 séances dans les 3 panneaux (${fold1} repliés, « ${label1} »)`);
+  console.log(`${open1 === 6 && fold1 === 0 && label1 === 'Tout replier' ? 'ok   ' : 'ÉCHEC'} tout replier : un appui ouvre les 2 séances dans les 3 panneaux (${open1} ouverts, « ${label1} »)`);
   await press();
   await wait(400);
   const [open2, fold2] = await titles();
   const label2 = await foldBtn();
-  console.log(`${open2 === 6 && fold2 === 0 && label2 === 'Tout replier' ? 'ok   ' : 'ÉCHEC'} tout replier : un second appui rouvre tout (${open2} ouverts, « ${label2} »)`);
-  // Une à une : la dernière repliée change aussi le libellé.
+  console.log(`${open2 === 0 && fold2 === 6 && label2 === 'Tout déplier' ? 'ok   ' : 'ÉCHEC'} tout replier : un second appui referme tout (${fold2} repliés, « ${label2} »)`);
+  // Une à une, depuis tout ouvert : la dernière repliée change aussi le libellé.
+  await press();
+  await wait(400);
   const foldOne = () => evaluate(`(() => { const b = [...document.querySelectorAll('.an-carte-panels button[aria-expanded=true]')].find((x) => x.title === 'Replier cette séance'); b?.click(); return b ? 'ok' : 'absent'; })()`);
   await foldOne();
   await wait(300);

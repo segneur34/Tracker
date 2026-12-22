@@ -2040,3 +2040,8 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Pourquoi** : la montre est lue avant l'échange avec le téléphone, et n'était comparée qu'aux sessions déjà sur l'ordinateur (13/12, sortie comptée deux fois).
     - **Constat** : les deux ordres d'arrivée sont éprouvés le même soir. Fractionné de 11 h 53, déjà sur l'ordinateur : le fichier de la montre est gardé en attente (lot 296). Course de 16 h 23, encore sur le seul téléphone : importée de la montre, puis retirée.
     - **Piège** : après une nouvelle version de calcul, les fiches des deux appareils diffèrent jusqu'à la prochaine ouverture du téléphone ; le résumé ne voyage pas, ce n'est pas un défaut de synchronisation. Comparer les traces par empreinte et les fiches hors `summary` et `savedAt`.
+
+422. Message du Profil au-dessus de la racine, séances repliées à l'ouverture (lot 328 ; demandé et clos le 22/12/2026, banc profil, fractionne, cadence, cardio et racine).
+    - **Décision** : les messages de la mémoire et les cartes d'ouverture du Profil passent au-dessus de la racine, qui ne se décale pas ; dans l'onglet « fractionné », toutes les séances sont repliées à l'ouverture, même seule, et un recalcul de la même session ne referme rien.
+    - **Pourquoi** : la racine se dessinait par-dessus le message. Elle ne prenait pas le toucher : la gêne pour fermer venait du bouton, haut de 30 px, passé à 44.
+    - **Piège** : sous charge, le banc rate l'import de sa première session (« import course : absent ») et tout le script échoue ; le rejouer à deux scripts au plus avant de conclure.

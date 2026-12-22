@@ -127,9 +127,9 @@ function MemoryStatus({
   );
 
   const alert = (library.message || library.error) && (
-    <div className={`ui-alert ${library.error ? 'ui-alert--danger' : 'ui-alert--success'}`}>
-      {library.error ?? library.message}{' '}
-      <Button size="s" variant="ghost" onClick={dismissLibraryMessage}>Fermer</Button>
+    <div className={`ui-alert ui-alert--closable ${library.error ? 'ui-alert--danger' : 'ui-alert--success'}`}>
+      <span>{library.error ?? library.message}</span>
+      <Button variant="ghost" onClick={dismissLibraryMessage}>Fermer</Button>
     </div>
   );
 

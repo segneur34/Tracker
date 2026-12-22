@@ -26,6 +26,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { connect } from './lib/cdp.mjs';
 import { ONGLETS } from './lib/onglets.mjs';
+import { DEPLIER_SEANCES } from './lib/seances.mjs';
 
 const [port, shotDir] = process.argv.slice(2);
 if (!port) {
@@ -367,6 +368,7 @@ await go(paths.fractionne, 6000);
 console.log('  fractionné, onglets :', await tabLabels());
 await clickTab('fractionné');
 await settle({ max: 2000 });
+await evaluate(DEPLIER_SEANCES);
 const ivlText = await evaluate('document.body.innerText');
 const ivlCells = await evaluate(`[...document.querySelectorAll('.an-ivl-hr')].map((c) => c.textContent.trim())`);
 const recCells = await evaluate(`[...document.querySelectorAll('.an-ivl-rec')].map((c) => c.textContent.trim())`);
@@ -417,6 +419,7 @@ check(`à 390 px, course onglet cardio : débordement ${await overflow()}`, (awa
 await shoot('cardio-telephone');
 await go(paths.fractionne, 6000);
 await settle({ max: 1500 });
+await evaluate(DEPLIER_SEANCES);
 check(`à 390 px, fractionné : débordement ${await overflow()}`, (await overflow()) === 0);
 await shoot('cardio-fractionne-telephone');
 

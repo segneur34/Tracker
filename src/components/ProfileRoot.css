@@ -56,7 +56,8 @@
 /* Détail, sous le carré, calé sur son bord droit. */
 .profile-root__bubble {
   position: absolute;
-  z-index: 4;
+  /* Au-dessus des messages de la page (`.profile-notices`, plan 4) : il vient d'être ouvert d'un toucher. */
+  z-index: 5;
   box-sizing: border-box;
   width: min(280px, calc(100% - 2 * var(--space-4)));
   padding: var(--space-3) var(--space-4);

@@ -217,20 +217,26 @@ function IntervalAnalysis({
   sessionKey,
 }: IntervalAnalysisProps) {
   /**
-   * Séances repliées, par indice, dans les trois panneaux à la fois (pour ne garder que le profil des
-   * 20-20, par exemple) ; remises à zéro quand les séances changent.
+   * Séances dépliées, par indice, dans les trois panneaux à la fois (pour ne garder que le profil des
+   * 20-20, par exemple) ; aucune à l'ouverture. Rattachées à la session, pas à `series` : un recalcul de la
+   * même session ne referme rien, une autre session repart repliée. Une répétition n'est montrée sur la
+   * carte que depuis une séance dépliée (tableau, évolution) : rien à déplier pour elle.
    */
-  const [folding, setFolding] = useState<{ of: IntervalSeriesView[]; folded: Set<number> }>({ of: series, folded: new Set() });
-  const folded = folding.of === series ? folding.folded : new Set<number>();
+  const [unfolding, setUnfolding] = useState<{ of: string | null; opened: ReadonlySet<number> }>(
+    () => ({ of: sessionKey, opened: new Set() })
+  );
+  // Autre session : oubli pendant ce rendu, pour ne rien retrouver ouvert en revenant à la première.
+  if (unfolding.of !== sessionKey) setUnfolding({ of: sessionKey, opened: new Set() });
+  const opened: ReadonlySet<number> = unfolding.of === sessionKey ? unfolding.opened : new Set();
   const toggleFold = (index: number) => {
-    const next = new Set(folded);
+    const next = new Set(opened);
     if (next.has(index)) next.delete(index);
     else next.add(index);
-    setFolding({ of: series, folded: next });
+    setUnfolding({ of: sessionKey, opened: next });
   };
   /** Toutes les séances sont repliées : « Tout replier » devient « Tout déplier ». */
-  const allFolded = series.length > 0 && folded.size === series.length;
-  const toggleFoldAll = () => setFolding({ of: series, folded: allFolded ? new Set() : new Set(series.keys()) });
+  const allFolded = series.length > 0 && series.every((_, i) => !opened.has(i));
+  const toggleFoldAll = () => setUnfolding({ of: sessionKey, opened: new Set(allFolded ? series.keys() : []) });
   /** Graphes de chaque séance, refaits seulement quand les séances ou l'unité changent. */
   const charts = useMemo(() => intervalChartData(series, stepS, speedUnit, distanceUnit), [series, stepS, speedUnit, distanceUnit]);
   const inverse = isInverseUnit(speedUnit);
@@ -243,7 +249,7 @@ function IntervalAnalysis({
     s.detected ? `≈ ${workoutLabel(s.workout)}, répétitions détectées` : `${s.name ?? 'Séance'} ${workoutLabel(s.workout)}`;
   /** Titre d'une séance : un bouton à chevron qui la replie ou la déplie dans les trois panneaux. */
   const seriesTitle = (s: IntervalSeriesView, index: number, legend = false) => {
-    const isOpen = !folded.has(index);
+    const isOpen = opened.has(index);
     return (
       <div className="ui-row-10 ui-center ui-wrap ui-mb-6">
         <button type="button" aria-expanded={isOpen} onClick={() => toggleFold(index)}
@@ -306,7 +312,7 @@ function IntervalAnalysis({
         </div>
       )}
       {series.map((s, seriesIndex) => {
-        if (folded.has(seriesIndex)) return foldedSeries(s, seriesIndex);
+        if (!opened.has(seriesIndex)) return foldedSeries(s, seriesIndex);
         const { summary } = s;
         const { sparks, sparkDomain: domain, length: sparkLength } = charts[seriesIndex];
         const hasHr = s.heartRates?.some((h) => h !== null) ?? false;
@@ -428,7 +434,7 @@ function IntervalAnalysis({
         la montre sur la carte. Toucher le titre d'une séance la replie dans les trois panneaux ; « Tout replier » les replie toutes d'un coup.
       </HelpText>
       {series.map((s, seriesIndex) => {
-        if (folded.has(seriesIndex)) return foldedSeries(s, seriesIndex);
+        if (!opened.has(seriesIndex)) return foldedSeries(s, seriesIndex);
         const trend = s.summary.trend;
         const { first, last, rows } = charts[seriesIndex].evolution;
         // Couleur de chaque répétition et répétition sur la carte, posées au rendu sur les lignes calculées une fois.
@@ -494,7 +500,7 @@ function IntervalAnalysis({
         lancées : le départ, plus lent, sort par le bas. Le pointillé marque la mise en vitesse moyenne.
       </HelpText>
       {series.map((s, seriesIndex) => {
-        if (folded.has(seriesIndex)) return foldedSeries(s, seriesIndex);
+        if (!opened.has(seriesIndex)) return foldedSeries(s, seriesIndex);
         const { length } = charts[seriesIndex];
         const { rows: data, domain } = charts[seriesIndex].profile;
         const launch = s.summary.launchS;

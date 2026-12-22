@@ -228,10 +228,14 @@ function ProfilePage() {
       <SegmentedControl fit className="profile-periods" label="Période" items={PROFILE_PERIODS.map((p) => ({ key: p.id, label: p.label }))}
         value={period} onChange={(key) => rememberView({ periode: key })} />
 
-      <MemoryStatus compact />
-      {/* Page d'ouverture (lot 238) : autorisations et pop-up du profil, comme sur l'accueil. Sous la ligne « Niveau » et
-          les périodes, jamais au-dessus : le premier cadre que la racine entoure ne bouge pas. */}
-      <OpeningPrompts memoryNeedsAction={memoryNeedsAction} memoryReady={status === 'ready'} />
+      {/* Messages et cartes à lire ou à fermer, dessinés au-dessus de la racine (`ProfilePage.css`) ; vide, le bloc
+          disparaît. Sous la ligne « Niveau » et les périodes, jamais au-dessus : le premier cadre que la racine
+          entoure ne bouge pas. */}
+      <div className="profile-notices">
+        <MemoryStatus compact />
+        {/* Page d'ouverture (lot 238) : autorisations et pop-up du profil, comme sur l'accueil. */}
+        <OpeningPrompts memoryNeedsAction={memoryNeedsAction} memoryReady={status === 'ready'} />
+      </div>
 
       {status === 'opening' ? (
         <p className="ui-hint">Lecture de la mémoire…</p>
