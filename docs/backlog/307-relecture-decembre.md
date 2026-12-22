@@ -42,11 +42,13 @@ Copie relue : `C:\Users\segne\tracker-relecture-1512\` (commit `929d836`, versio
 | 315 · ménage, en deux parties | clos le 22/12 (HISTORIQUE, point 405) ; écriture différée commune (D-6) laissée pour après le 272 ; fiche `docs/backlog/315-menage.md` |
 | 322 · garde-fou des suppressions, trouvé au 315 A | clos le 22/12 (HISTORIQUE, point 403) ; même défaut dans Gtracker |
 | 323 · vent et manœuvres périmés dans le résumé, trouvé en vérifiant la 1.1.11 | fait le 22/12 (commit « Lot 323 », version 1.1.12 ; HISTORIQUE, point 407), reste la question Q90 |
-| 316 | étape 1 faite le 22/12 (commit « Lot 316, étape 1 ») ; étape 3 abandonnée, remplacée par des scénarios communs ; **reste l'étape 2, le découpage**, plan `docs/backlog/316-plan.md` |
+| 316 · l'enregistreur en morceaux (L9) | fait le 22/12 et clos (commits « Lot 316, étape 1 » et « étape 2 » ; HISTORIQUE, point 416) ; étape 3 abandonnée, remplacée par des scénarios communs ; glossaire dans `docs/GLOSSAIRE.md` |
+| 317 · pages en un composant par onglet (A-2) | pas commencé, « Plus tard » |
+| 318 · découpage de la liaison sans fil (B-7) | pas commencé, « Plus tard » |
 
-Suite (Fable inutilisable depuis le 21/12 : Opus/high à sa place) : 313 et 314 faits le 22/12 en parallèle ; 315 et 322 faits le 22/12 ; reste le 316 seul.
+Suite (Fable inutilisable depuis le 21/12 : Opus/high à sa place) : 313 et 314 faits le 22/12 en parallèle ; 315 et 322 faits le 22/12 ; 316 fait le 22/12. Tous les lots L1 à L9 sont faits : il reste les essais 266 à 268 (lots 320, 314, 313), la question Q90 et l'accord de l'utilisateur pour clore le 307.
 
-APK et installeur 1.1.11 construits le 22/12 avec tous les lots faits (`SUMMARY_CALC_VERSION` 29), programme Windows installé, tout envoyé sur GitHub ; APK à installer après l'essai 262. La copie figée `C:\Users\segne\tracker-relecture-1512\` reste jusqu'à la fin du 311 (sonde `C-calculs.test.ts`, que citent les lots 310 et 311).
+APK et installeur 1.1.11 construits le 22/12 avec tous les lots faits (`SUMMARY_CALC_VERSION` 29), programme Windows installé, tout envoyé sur GitHub ; APK à installer après l'essai 262. La copie figée `C:\Users\segne\tracker-relecture-1512\` n'attend plus aucun lot : à retirer à la clôture du 307, avec l'accord de l'utilisateur.
 
 ## 1. En bref
 

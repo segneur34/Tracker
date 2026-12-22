@@ -107,6 +107,7 @@ Ce que l'agent `banc` et Claude doivent savoir, en plus de la mise en place : le
 Propres au poste de développement (Windows 11, Git Bash, téléphone branché, outils de Claude).
 
 - Brouillon pour les GPX, profils Chrome et relevés : le scratchpad de la session, jamais le dépôt.
+- À quatre scripts à la fois avec `--avant` (huit Chrome), les imports échouent des deux côtés : `-j 2`, et `general` seul.
 - Un serveur lancé en arrière-plan par `npx vite …` survit à l'arrêt de la tâche (seul `npx` s'arrête) : vérifier le port (`netstat -ano`), et tuer le processus node à la fin. Tant qu'il tourne, `npx vitest run` peut échouer sur tous les fichiers (« reading 'config' ») : d'où `npm run verif` et le banc jamais en même temps.
 - Le `npm run dev` de l'utilisateur écoute sur `[::1]:5173` (IPv6 seul) : le Chrome du PC l'atteint, pas un `adb reverse` (IPv4). La WebView de l'application refuse le HTTP en clair ; pour un serveur de développement sur le téléphone, passer par Chrome Android (`chrome_devtools_remote`) et un serveur `--host 127.0.0.1` sur un autre port. Ne jamais toucher aux autres onglets de l'utilisateur.
 - Sous Git Bash, un argument `/chemin` passé à un script devient un chemin Windows (« Cannot navigate to invalid URL ») : `MSYS_NO_PATHCONV=1`. `DUMP=` et `SHOT=` : chemin relatif au dossier courant ; un chemin `/c/...` sous `MSYS_NO_PATHCONV=1` devient `C:\c\...`.

@@ -37,7 +37,7 @@ Essai au téléphone, un seul, avec la 1.1.12 : une sortie de 20 min, fermer Tra
 
 ## Reprise (22/12, 16 h)
 
-Étape 1 faite (commit « Lot 316, étape 1 »). Étape 3 abandonnée, remplacée par les scénarios communs `src/recording/gpsWatch.vecteurs.json` ; confirmé par l'utilisateur le 22/12, l'alarme du 20/12 était juste (trous de 76 et 93 s). **Reste l'étape 2 seule**, d'après `docs/backlog/316-plan.md`, « Étape 2 ».
+Étape 1 faite (commit « Lot 316, étape 1 »). Étape 3 abandonnée, remplacée par les scénarios communs `src/recording/gpsWatch.vecteurs.json` ; confirmé par l'utilisateur le 22/12, l'alarme du 20/12 était juste (trous de 76 et 93 s). Étape 2 faite le soir même (commit « Lot 316, étape 2 ») : lot clos, HISTORIQUE point 416 ; la consigne ci-dessous est exécutée.
 
 ## Consigne du prochain agent (à coller dans une conversation neuve, Opus, effort high)
 

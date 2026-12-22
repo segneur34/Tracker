@@ -11,6 +11,7 @@ Chaque information a une seule place :
 - `docs/DECISIONS.md` : les décisions de l'utilisateur propres à un domaine, en sections 1 à 11 (voile, course et vélo, sauts, surf, fractionné, enregistrement, planification, mémoire, Profil, Statistiques, Réglages et accueil) ; les transverses restent ici. Lire la section du domaine avant d'y toucher (table plus bas).
 - `docs/HISTORIQUE.md` : décisions et pièges, en points numérotés (« §10, point N ») ; le consulter par recherche sur le sujet, pas en entier.
 - `docs/INVENTAIRE.md` : carte des fichiers ; les signatures se lisent dans le code.
+- `docs/GLOSSAIRE.md` : les mots famille, traitement, calcul, activité, support.
 - `docs/MISE_EN_PAGE.md` : patron commun des pages d'analyse (structure, règles ordinateur et téléphone, pièces partagées). Le suivre pour toute page d'analyse, existante ou nouvelle.
 - `docs/BACKLOG.md` : le seul reste à faire : lots, idées, dette, essais au téléphone, questions ; `docs/backlog/` pour les détails ; `node outils/backlog.mjs` pour le tableau de bord.
 - `docs/ESSAIS_REFERENCE.md` : les essais au téléphone déjà réussis, et ce qui oblige à les refaire ; le lire avant d'en demander ou d'en faire un.

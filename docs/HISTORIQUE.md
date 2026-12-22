@@ -2010,3 +2010,22 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Décision** : le bandeau ne revient que si l'autre appareil a bougé un réglage où les deux diffèrent ; une réponse plus ancienne garde l'ancienne règle.
     - **Pourquoi** : « je dois revalider à chaque synchro » ; la réponse ne couvrait que le fichier tel qu'il était.
     - **Piège** : « les mêmes réglages » ne l'étaient pas : deux vraies différences (une activité, le poids du Profil) que le bandeau ne montre pas.
+
+416. L'enregistreur en morceaux, et le test d'architecture avant lui (lot 316, L9 de la relecture ; 22/12/2026 ; version 1.1.12 ; clos sans essai, tests de preuve d'abord, relectures, banc).
+    - **Décision** : la session en cours en un seul objet, remplacé d'un coup, et l'enregistreur en parties en couches ; le contrôle né de la vente retiré, quatre contrôles neufs. Étape 3 (une seule veille du GPS) abandonnée, remplacée par des scénarios communs à la page et à Android : elle ne retirait aucune des deux machines, changeait le son à la réouverture pendant une perte, et l'alarme du 20/12 était juste.
+    - **Pourquoi** : le fichier avait plus que doublé, et trois listes de remise à zéro écrites à la main avaient divergé.
+    - **Piège** : `rec` n'est jamais recopié dans une variable avant un `await` (une écriture en file écrirait les lignes d'une session abandonnée) ; `beltAttempt` n'est jamais remis à zéro (un « Réessayer » en vol passerait pour celui de la sortie suivante) ; à l'arrêt, l'objet est remplacé après le `setState` « idle » ; les `setState` des sorties restent volontairement différents, la page lit les champs qu'ils gardent ou vident.
+
+417. Listes de sessions : la vitesse moyenne est celle de l'analyse (lot 324 ; 22/12/2026 ; clos sans essai, tests, relecture, banc).
+    - **Décision** : à pied et à vélo, distance en mouvement sur temps en mouvement, par la fonction de l'image de partage (`summaryMovingSpeedMs`) ; distance totale pour une fiche d'avant la version 5.
+    - **Pourquoi** : la liste divisait la distance totale (7,4 km/h dans la liste, 7,3 dans l'analyse, l'écart grandit avec les arrêts).
+
+418. Compteur lancé sans enregistrement : confirmer d'abord (lot 325 ; 22/12/2026 ; clos sans essai, tests, banc refus compris).
+    - **Décision** : séance de fractionné, séance du Timer et chronomètre demandent confirmation quand rien n'enregistre ; pas en pause d'enregistrement ni à la reprise d'un compteur ; une seule fenêtre si une séance court déjà.
+    - **Pourquoi** : ne plus faire une séance en croyant l'enregistrer.
+    - **Piège** : le bouton « Timer » de la liste des séances lance aussi un compteur, hors de la carte du compteur.
+
+419. Profil : la charge sous la répartition du temps (lot 326 ; 22/12/2026 ; clos sans essai, banc à 1400 et 390 px).
+    - **Décision** : « Charge (TRIMP) » juste sous « Répartition du temps », le graphe d'activités en dernier, sur ordinateur et téléphone.
+    - **Pourquoi** : la charge se lit sans aller en bas de page.
+    - **Piège** : `.actchart` désigne deux cartes, la racine les entoure toutes deux (trouvé par la relecture).
