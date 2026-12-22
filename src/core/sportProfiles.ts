@@ -8,6 +8,7 @@ import type { SportType, TopTarget } from './types';
 import { DEFAULT_MAX_DETOUR_RATIO, type FalseStartOptions } from './kinematics';
 import type { LostSpeedOptions } from './lostSpeed';
 import type { PositionSpeedOptions } from './positionSpeed';
+import type { WatchCompareProfile } from './watchCompare';
 import { fromDisplaySpeed, J_PER_KCAL, kmhToMs, knotsToMs, METERS_PER_DISTANCE_UNIT, type SpeedUnit } from './units';
 
 /**
@@ -792,6 +793,8 @@ export interface SportProfile {
    * arrêt sont ceux du profil (`positionSpeedOptionsOf`).
    */
   positionSpeed: Omit<PositionSpeedOptions, 'stillMs' | 'resumeMs'> | null;
+  /** Trace de la montre comparée à celle du téléphone (`core/watchCompare.ts`) : ce qui fait un écart à regarder. */
+  watchCompare: WatchCompareProfile;
   /** Vitesse minimale, dans `thresholdUnit`, pour qu'un point alimente le diagramme polaire. */
   defaultPolarMinSpeed: number;
   /**
@@ -932,8 +935,27 @@ export const SURF_TOP_TARGETS: TopTarget[] = [
   { key: 'd10km', label: '10 km', value: 10000, kind: 'distance' },
 ];
 
+/**
+ * Comparaison de la montre et du téléphone ; 15 battements, 12 m et 3 km/h à pied viennent de la maquette choisie le
+ * 22/12. Éprouvé sur onze vraies sorties : 0 à 3 écarts chacune. Un emballement demande 2 fois la vitesse de l'autre et
+ * 2 m/s de plus, comme un saut de position à pied (`positionSpeed`) : à 1,5, une reprise de marche en passait pour un.
+ */
+const WATCH_COMPARE: WatchCompareProfile = {
+  minOverlapS: 60,
+  maxOutsideShare: 0.1,
+  alignToleranceS: 3,
+  speedSmoothS: 10,
+  mergeS: 20,
+  heart: { minBpm: 15, minS: 60 },
+  track: { minM: 12, minS: 20 },
+  speed: { minMs: 1.5, minS: 20 },
+  runaway: { chordS: 4, ratio: 2, minExcessMs: 2, marginS: 5 },
+  distanceAgreement: 0.02,
+};
+
 /** Réglages communs à tous les calculs, surchargés au cas par cas. */
 const COMMON_DEFAULTS = {
+  watchCompare: WATCH_COMPARE,
   maxGapS: MAX_GAP_S,
   maxSpeedWindowS: 2,
   maxDetourRatio: DEFAULT_MAX_DETOUR_RATIO,
@@ -1017,6 +1039,7 @@ const RUNNING_PROFILE: SportProfile = {
   // Réglé sur dix sorties faites avec le téléphone et la montre (étude du lot 327) : 11 s couvrent le retard de la
   // vitesse écrite du téléphone, et 2 fois elle plus 2 m/s laisse passer tout départ réel.
   positionSpeed: { chordS: 4, jumpSpanS: 1, jumpRatio: 2, jumpMarginMs: 2, jumpBeforeS: 2, jumpAfterS: 11, stopHalfS: 5 },
+  watchCompare: { ...WATCH_COMPARE, speed: { ...WATCH_COMPARE.speed, minMs: kmhToMs(3) } },
   // 12 m/s font 43 km/h, au-delà du sprint humain.
   maxPlausibleSpeedMs: 12,
   defaultPolarMinSpeed: 0,

@@ -48,6 +48,26 @@ Codée, tests passés. Reste : relecture, vérification complète, banc, rapatri
 
 Maquette du 22/12 : https://claude.ai/artifact/8CMaFc14QN8pDRSuwg9P54. **Choix de l'utilisateur : la proposition 2**, un interrupteur « Montre » sur la carte (décision au §8 de DECISIONS), avec la trace du téléphone en bleu uni et la montre en orange tant qu'il est allumé. Elle touche la carte, « général » et « graphiques » de tous les sports : à faire dans des pièces partagées. Repères des écarts dans la maquette (15 battements pendant 1 min, 12 m pendant 20 s, 3 km/h de plus chez un seul appareil) : à régler sur les vraies sorties, dans `SPORT_PROFILES`. Demandé aussi : conserver la distance que la montre affiche au poignet, non lue aujourd'hui (`fitParser.ts`, `fitToGpx.ts`) ; les FIT rangés dans `montre/rangees/` permettent de la reprendre pour les sorties passées.
 
+Calculs de l'étape 3b (`src/core/watchCompare.ts`), passés le 22/12 sur les onze sorties qui ont les deux traces (aucune à vélo ni en surf : seuils à revoir à la première) :
+
+| Sortie | Temps commun | Écarts | Lequel croire |
+|---|---|---|---|
+| Course A | 32 min | trace, 20 s, 21 m | impossible à dire |
+| Wing | 1 h 46 | vitesse, 30 s, deux fois ; vitesse, 40 s | la montre, trois fois (vitesse du téléphone perdue ; sa position a sauté) |
+| Sortie à pied longue | 1 h 59 | aucun | |
+| Test A | 21 min | aucun | |
+| Course B | 1 h 02 | trace, 90 s au départ, 31 m | impossible à dire |
+| Fractionné A | 19 min | vitesse, 40 s | impossible à dire |
+| Test B | 10 min | aucun | |
+| Sortie à pied C | 40 min | aucun | |
+| Sortie à pied D | 41 min | trace, 6 min, 75 m | impossible à dire (deux dérives lentes) |
+| Fractionné B | 34 min | cœur, 7 min, 110 bpm contre 164 | la ceinture |
+| Course E | 53 min | aucun | |
+
+- Seuils de la maquette gardés (15 bpm pendant 1 min, 12 m pendant 20 s, 3 km/h à pied, 1,5 m/s ailleurs) : 0 à 3 écarts par sortie. À 8 m, trois de plus sur les onze ; à 10 bpm, trois écarts de cœur de plus sur une seule sortie ; à 0,5 m/s, 14 écarts en wing. Distance habituelle entre les deux traces : 1 à 3 m, moins de 5,2 m neuf fois sur dix (sauf la sortie D).
+- Changé : une vitesse « s'emballe » à 2 fois celle de l'autre et 2 m/s de plus (1,5 et 1,5 au départ). Deux verdicts faux ont disparu : une reprise de marche, un départ de répétition.
+- Ajouté au plan : quand les deux traces avancent à la même vitesse, elles départagent un écart de vitesse. Les deux premiers écarts de la wing étaient sinon « impossible à dire ».
+
 Limites connues de l'étape 1, laissées telles quelles (relecture du 22/12) : une sortie partie à la même milliseconde des deux côtés reste un doublon, quelle que soit la part couverte ; un ancien FIT en attente peut être importé si la session du téléphone qui le touchait est supprimée par la synchronisation en cours. La reprise de la corbeille prend toute session importée couverte par le téléphone : l'origine montre est à vérifier avant d'en tirer une FC (étape 2).
 
 ## Étape 1 faite le 22/12 (dans `main`)
