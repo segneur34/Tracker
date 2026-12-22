@@ -591,7 +591,8 @@ function creerTelephone(
  * La montre Garmin branchée au PC (lot 295) : guettée tant que le programme est ouvert, lue seulement (jamais rien
  * d'écrit sur elle), ses fichiers jamais vus recopiés dans le profil et annoncés à la page (`AVIS_MONTRE`). En mode
  * d'essai, la fausse montre d'un dossier, ou la vraie en lecture seule (`TRACKER_BANC_MONTRE`), sinon aucune : Windows
- * PowerShell n'y est jamais lancé sans elle.
+ * PowerShell n'y est jamais lancé sans elle. Le guet est prévenu de chaque arrivée ou départ d'appareil par la fenêtre
+ * principale (`WM_DEVICECHANGE`, `ouvrirFenetre`), avec un relevé de sûreté lent (`RYTHME_MONTRE_MS`).
  */
 function creerLaMontre(profil: string): ReturnType<typeof creerMontre> {
   const arret = new AbortController()
@@ -656,6 +657,7 @@ function brancherPont(): void {
   const essaiApplication = essaiApplicationDepuisEnvironnement(ENV, journal)
   const { telephone, installer } = creerTelephone(profil, sansFil, essaiApplication)
   const montre = creerLaMontre(profil)
+  laMontre = montre
   // Une seule file pour tout ce qui parle au téléphone : listages, lectures, écritures et installation de l'application.
   const serie = enSerie()
   const apk = cheminApk({
@@ -700,6 +702,10 @@ function brancherPont(): void {
 
 // ---------- fenêtre ----------
 let fenetrePrincipale: BrowserWindow | null = null
+/** La montre de la coquille, posée par `brancherPont` avant l'ouverture de la fenêtre, qui la prévient des branchements. */
+let laMontre: ReturnType<typeof creerMontre> | null = null
+/** Message que Windows envoie à toutes les fenêtres de premier niveau à chaque arrivée ou départ d'appareil. */
+const WM_DEVICECHANGE = 0x0219
 
 function ouvrirFenetre(): void {
   const retenue = lireFenetre()
@@ -727,6 +733,9 @@ function ouvrirFenetre(): void {
     },
   })
   fenetrePrincipale = fenetre
+  // Un appareil branché ou débranché : la montre est regardée aussitôt (signaux regroupés par la montre), sans
+  // filtrer le type de l'avis ; le relevé de sûreté rattrape un avis manqué.
+  if (process.platform === 'win32') fenetre.hookWindowMessage(WM_DEVICECHANGE, () => laMontre?.signaler())
   raccourcis(fenetre)
   questionDeFermeture(fenetre)
   viderAvantFermeture(fenetre)

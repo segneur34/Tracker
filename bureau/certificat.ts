@@ -159,14 +159,17 @@ export function fabriquerCertificat(options: OptionsCertificat = {}): Certificat
 
 /**
  * Vrai si le certificat relu du profil peut servir : lisible, signé par sa propre clé, apparié à la clé donnée,
- * valide à `maintenant`. Faux sur tout défaut (le PC en fabrique alors un autre, et les téléphones se réappairent).
+ * pas échu à `maintenant`. Faux sur tout défaut (le PC en fabrique alors un autre, et les téléphones se réappairent).
+ * La date de début n'est pas regardée : le téléphone épingle l'empreinte sans regarder les dates
+ * (`ComputerLinkPlugin.java`, `checkServerTrusted`), et une horloge du PC en retard (pile usée, date changée
+ * à la main) ne doit pas forcer à réappairer chaque téléphone.
  */
 export function certificatUtilisable(certificat: string, cle: string, maintenant: number = Date.now()): boolean {
   try {
     const x = new X509Certificate(certificat)
     const privee = createPrivateKey(cle)
     if (!x.checkPrivateKey(privee) || !x.verify(x.publicKey)) return false
-    return Date.parse(x.validFrom) <= maintenant && maintenant <= Date.parse(x.validTo)
+    return maintenant <= Date.parse(x.validTo)
   } catch {
     return false
   }

@@ -278,6 +278,20 @@ describe('serveur sans fil', () => {
     await quand(async () => (await s.etat()).relies.length === 0)
   })
 
+  it('ne lâche pas un téléphone lent pendant une commande plus longue que le délai d’un ping', async () => {
+    // Délais réels courts (TLS et sockets s'accordent mal aux minuteries factices) : un ping toutes les 20 ms,
+    // 250 ms pour y répondre (marge pour un poste chargé), et le téléphone met 600 ms à répondre à `lister`. Le ping
+    // de fond ne part pas pendant la commande : seul son délai à elle (5 s) jugerait un téléphone muet.
+    const departs: AvisDepart[] = []
+    const s = serveur({ surDepart: (a) => departs.push(a), delais: { intervallePing: 20, ping: 250, commande: 5_000 } })
+    await s.activer(true)
+    await appairer(s, faux({ retarder: (c) => (c.type === 'lister' ? 600 : 0) }))
+    const fichiers = await s.dossierSansFil().lister()
+    expect(fichiers.map((f) => f.chemin)).toContain('sessions/a.gpx')
+    expect(departs).toEqual([])
+    expect((await s.etat()).relies).toHaveLength(1)
+  })
+
   it('annonce le départ d’un téléphone avec sa raison et son heure, le garde pour la liste, l’oublie à son retour', async () => {
     const departs: AvisDepart[] = []
     const s = serveur({ surDepart: (a) => departs.push(a), delais: { commande: 200 } })

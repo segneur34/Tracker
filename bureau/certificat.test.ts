@@ -63,18 +63,35 @@ describe('certificatUtilisable', () => {
     expect(certificatUtilisable(fabrique.certificat, fabrique.cle, MAINTENANT)).toBe(true)
   })
 
-  it('refuse une autre clé, un texte abîmé, ou une date avant le début', () => {
+  // Un octet de l'émetteur changé : le certificat se lit encore, sa signature ne tient plus.
+  function certificatAbime(): string {
+    const der = Buffer.from(fabrique.der)
+    der[der.indexOf(Buffer.from(NOM_CERTIFICAT))] ^= 0x20
+    return `-----BEGIN CERTIFICATE-----\n${der.toString('base64')}\n-----END CERTIFICATE-----\n`
+  }
+
+  it('refuse une autre clé ou un texte abîmé', () => {
     const autre = fabriquerCertificat({ maintenant: MAINTENANT })
     expect(certificatUtilisable(fabrique.certificat, autre.cle, MAINTENANT)).toBe(false)
     expect(certificatUtilisable(fabrique.certificat.replace(/[A-Z]/, 'z'), fabrique.cle, MAINTENANT)).toBe(false)
-    // Un octet de l'émetteur changé : le certificat se lit encore, sa signature ne tient plus.
-    const der = Buffer.from(fabrique.der)
-    der[der.indexOf(Buffer.from(NOM_CERTIFICAT))] ^= 0x20
-    const abime = `-----BEGIN CERTIFICATE-----\n${der.toString('base64')}\n-----END CERTIFICATE-----\n`
+    const abime = certificatAbime()
     expect(new X509Certificate(abime).issuer).toBe(`CN=t${NOM_CERTIFICAT.slice(1)}`)
     expect(certificatUtilisable(abime, fabrique.cle, MAINTENANT)).toBe(false)
     expect(certificatUtilisable('rien', fabrique.cle, MAINTENANT)).toBe(false)
     expect(certificatUtilisable(fabrique.certificat, 'rien', MAINTENANT)).toBe(false)
-    expect(certificatUtilisable(fabrique.certificat, fabrique.cle, MAINTENANT - 2 * 24 * 3600 * 1000)).toBe(false)
+  })
+
+  // Le téléphone épingle l'empreinte sans regarder les dates : une horloge du PC en retard ne doit pas
+  // faire refaire le certificat (tous les téléphones auraient à se réappairer).
+  it("admet le certificat quand l'horloge du PC recule de 2 jours, puis de 5 ans", () => {
+    expect(certificatUtilisable(fabrique.certificat, fabrique.cle, MAINTENANT - 2 * 24 * 3600 * 1000)).toBe(true)
+    expect(certificatUtilisable(fabrique.certificat, fabrique.cle, Date.UTC(2021, 10, 20, 12, 0, 0))).toBe(true)
+  })
+
+  it("refuse encore une autre clé ou une signature abîmée sous une horloge reculée", () => {
+    const recule = Date.UTC(2021, 10, 20, 12, 0, 0)
+    const autre = fabriquerCertificat({ maintenant: MAINTENANT })
+    expect(certificatUtilisable(fabrique.certificat, autre.cle, recule)).toBe(false)
+    expect(certificatUtilisable(certificatAbime(), fabrique.cle, recule)).toBe(false)
   })
 })

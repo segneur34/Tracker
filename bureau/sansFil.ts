@@ -11,7 +11,7 @@
 //   pour se présenter : par le code d'une fenêtre d'appairage ouverte (`FenetreAppairage`), ou par son jeton
 //   (`RegistreTelephones`) ; refusé, il reçoit `refus` et la liaison se ferme ;
 // - reconnu, la liaison passe aux limites larges et s'inverse : c'est le PC qui commande (`lister`, `lire` par
-//   blocs de 1 Mio, `ping` toutes les 15 secondes), le téléphone qui répond ; une commande sans réponse ferme la
+//   blocs de 1 Mio, `ping` toutes les 15 secondes, sauf pendant une commande), le téléphone qui répond ; une commande sans réponse ferme la
 //   liaison. Le dernier téléphone arrivé est celui que lit `dossierSansFil()` ; son arrivée et son départ, avec la
 //   raison (`classerDepart`), sont annoncés (`surArrivee`, `surDepart`), et l'heure du départ est gardée pour la liste ;
 // - un téléphone qui annonce la capacité « ecriture » (`CAPACITE_ECRITURE`) est listé en entier (racine, `sessions/`,
@@ -452,6 +452,11 @@ class Commandes {
   private readonly liaison: Liaison
   private readonly enCours = new Map<number, { resoudre: (r: ReponseTelephone) => void; rejeter: (e: Error) => void; minuteur: NodeJS.Timeout }>()
   private suivant = 1
+
+  /** Vrai tant qu'une commande, `ping` compris, attend sa réponse. */
+  get occupe(): boolean {
+    return this.enCours.size > 0
+  }
 
   constructor(liaison: Liaison) {
     this.liaison = liaison
@@ -1613,7 +1618,13 @@ export class ServeurSansFil {
     this.relies.delete(telephone.id)
     this.relies.set(telephone.id, relie)
     this.departs.delete(telephone.id)
-    const ping = setInterval(() => void relie.commandes.envoyer({ type: 'ping' }, this.delais.ping).catch(() => undefined), this.delais.intervallePing)
+    // Le ping de fond est sauté tant qu'une commande attend : le téléphone répond dans l'ordre, un ping parti derrière
+    // une commande longue expirerait avant elle et couperait la liaison pour « silence » ; le délai de la commande en
+    // cours suffit à voir un téléphone muet.
+    const ping = setInterval(() => {
+      if (relie.commandes.occupe) return
+      void relie.commandes.envoyer({ type: 'ping' }, this.delais.ping).catch(() => undefined)
+    }, this.delais.intervallePing)
     ping.unref()
     liaison.surFermeture((texte) => {
       clearInterval(ping)

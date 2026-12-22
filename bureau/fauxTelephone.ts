@@ -96,6 +96,11 @@ export type OptionsFauxTelephone = {
    * vraie réponse part).
    */
   falsifier?: (commande: Commande) => Message | undefined
+  /**
+   * Téléphone lent : délai, en millisecondes, avant de traiter la commande (0 ou absent : aucun). Les commandes restent
+   * servies une à une, dans leur ordre d'arrivée : celles qui suivent attendent.
+   */
+  retarder?: (commande: Commande) => number
 }
 
 /** Une liaison du faux téléphone, qui répond aux commandes du PC jusqu'à sa fermeture. */
@@ -228,11 +233,13 @@ export class FauxTelephone {
   private readonly delaiMs: number
   private readonly alea: Alea
   private readonly falsifier: ((commande: Commande) => Message | undefined) | undefined
+  private readonly retarder: ((commande: Commande) => number) | undefined
   /** Provisoires des écritures en cours, toutes liaisons comprises : le listage n'y touche pas. */
   private readonly enCours = new Set<string>()
 
   constructor(options: OptionsFauxTelephone) {
     this.falsifier = options.falsifier
+    this.retarder = options.retarder
     this.dossier = path.resolve(options.dossier)
     this.nom = options.nom ?? "Téléphone d'essai"
     this.memoire = options.memoire ?? null
@@ -330,6 +337,12 @@ export class FauxTelephone {
     }
     const c = m as Commande
     this.commandesRecues++
+    // Dans la chaîne `suite` : la commande suivante attend la fin de celle-ci, comme sur le vrai téléphone.
+    const attente = this.retarder?.(c) ?? 0
+    if (attente > 0) {
+      await new Promise((fin) => setTimeout(fin, attente))
+      if (liaison.fermee) return
+    }
     const fausse = this.falsifier?.(c)
     if (fausse) return liaison.envoyer(fausse)
     if (c.type === 'ping') return liaison.envoyer({ type: 'pong', id: c.id, enregistre: this.enregistre })

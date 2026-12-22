@@ -18,17 +18,21 @@
 // - `montre/en-attente/<montre>/` : le FIT d'une sortie déjà enregistrée par le téléphone, gardé pour le rattachement
 //   (lot 296), hors de la mémoire synchronisée.
 //
-// Le guet : un relevé court toutes les `rythmeMs` (12 s par défaut), par `pnputil` (les appareils USB branchés, une
-// vingtaine de millisecondes de processeur) ; Windows PowerShell (environ 2 s de processeur par lancement) ne part que
+// Le guet : un relevé court par `pnputil` (les appareils USB branchés, une vingtaine de millisecondes de processeur),
+// quand Windows prévient d'une arrivée ou d'un départ d'appareil (`signaler`, appelé par la fenêtre sur
+// `WM_DEVICECHANGE` : un relevé 1 s plus tard, signaux regroupés, puis à 5 s et 15 s), et un relevé de sûreté toutes
+// les `rythmeMs` (3 min par défaut) ; Windows PowerShell (environ 2 s de processeur par lancement) ne part que
 // quand un appareil portable (MTP) ou un appareil USB de Garmin apparaît ou change. Une montre qui apparaît est un branchement, lu une fois : ses fichiers
-// jamais vus sont recopiés, puis annoncés à la page (`AVIS_MONTRE`). La page qui arrive après
+// jamais vus sont recopiés, puis annoncés à la page (`AVIS_MONTRE`) ; rebranchée pendant que la page traite son
+// annonce, la montre la garde telle quelle et n'est relue qu'une fois l'annonce traitée. La page qui arrive après
 // l'annonce (lancement, rechargement) la lit par `montre:etat`. Une erreur (montre débranchée pendant la copie, copie
 // trop lente) est annoncée, et retentée au branchement suivant. Journal sans nom ni chemin. « Synchroniser » de la barre
 // du haut fait relire la montre branchée tout de suite (`montre:relire`, lot 304), comme à un branchement.
 //
 // Mode d'essai (`TRACKER_BANC=1`) : `TRACKER_BANC_MONTRE=<dossier>` joue la montre (le dossier est sa racine, qui porte
 // `GARMIN`), `=mtp` lit la vraie montre (lecture seule) ; sans l'une ni l'autre, aucune montre et Windows PowerShell n'est
-// jamais lancé. `TRACKER_BANC_MONTRE_RYTHME_MS` règle le guet, `TRACKER_BANC_MONTRE_PANNE=copie` fait échouer la
+// jamais lancé. `TRACKER_BANC_MONTRE_RYTHME_MS` règle le relevé de sûreté (le banc
+// n'envoie pas de signal de Windows), `TRACKER_BANC_MONTRE_PANNE=copie` fait échouer la
 // première recopie (« montre débranchée pendant la copie »).
 
 import { execFile } from 'node:child_process'
@@ -270,7 +274,8 @@ export const ATTENTE_SCRIPT_MS = 60_000
 /**
  * Appareils changés et pas de montre vue : Windows PowerShell regarde encore à ce nombre de relevés suivants, puis plus
  * jusqu'au prochain changement. Une montre juste branchée peut se montrer dans Windows avant que ses dossiers soient
- * lisibles ; un téléphone branché ne coûte que ces quelques relectures.
+ * lisibles (les relances qui suivent un signal de Windows, `RELANCES_SIGNAL_MS`, lui en donnent l'occasion) ; un
+ * téléphone branché ne coûte que ces quelques relectures.
  */
 export const RELECTURES_SANS_MONTRE = 3
 
@@ -278,7 +283,7 @@ export const RELECTURES_SANS_MONTRE = 3
  * La vraie montre, par Windows PowerShell : `presence` d'abord, qui voit aussi une montre en lecteur amovible, lue
  * alors comme un dossier ; puis la liste et la recopie par le script. `releve` : les appareils branchés qui peuvent être
  * une montre ; aucun, pas de montre sans rien lancer ; les mêmes qu'au relevé précédent, la même réponse (la montre qui
- * se recharge n'est pas relue toutes les douze secondes), sauf une absence de montre, relue `RELECTURES_SANS_MONTRE` fois ; d'autres, Windows PowerShell regarde. Sans relevé, ou relevé en échec, Windows
+ * se recharge n'est pas relue à chaque relevé), sauf une absence de montre, relue `RELECTURES_SANS_MONTRE` fois ; d'autres, Windows PowerShell regarde. Sans relevé, ou relevé en échec, Windows
  * PowerShell regarde au plus une fois par `ATTENTE_SCRIPT_MS`. `forcer` (relecture demandée, lot 304) : Windows PowerShell
  * regarde dès qu'un appareil peut être une montre, sans la réponse gardée.
  */
@@ -429,8 +434,18 @@ export const CANAUX_MONTRE = ['etat', 'lireOctets', 'marquer', 'relire', 'oublie
 /** Avis d'un branchement à la page. */
 export const AVIS_MONTRE = 'montre:annonce'
 
-/** Rythme du guet par défaut, en millisecondes. */
-export const RYTHME_MONTRE_MS = 12_000
+/**
+ * Rythme du relevé de sûreté par défaut, en millisecondes : le guet est prévenu par Windows à chaque branchement
+ * (`signaler`), ce relevé lent ne rattrape qu'un signal manqué.
+ */
+export const RYTHME_MONTRE_MS = 180_000
+/** Signaux de Windows regroupés : un branchement en envoie plusieurs (un par interface), le relevé part 1 s après le premier. */
+export const ATTENTE_SIGNAL_MS = 1_000
+/**
+ * Relevés de plus après un signal, comptés depuis lui : une montre peut se montrer dans Windows avant que ses dossiers
+ * soient lisibles ; la source la relit alors (`RELECTURES_SANS_MONTRE`), encore faut-il qu'on la regarde.
+ */
+export const RELANCES_SIGNAL_MS: readonly number[] = [5_000, 15_000]
 /** Premier relevé après le lancement : la page a le temps de s'ouvrir. */
 const PREMIER_RELEVE_MS = 2_000
 /** Fichiers recopiés au plus par lancement du script, et octets au plus. */
@@ -496,6 +511,11 @@ export type Montre = {
   arreter(): void
   /** Un relevé, tout de suite (tests) ; attend celui en cours. */
   regarder(): Promise<void>
+  /**
+   * Windows dit qu'un appareil est arrivé ou parti (`WM_DEVICECHANGE`, `main.ts`) : un relevé `ATTENTE_SIGNAL_MS` plus
+   * tard, les signaux arrivés entre-temps regroupés, puis aux `RELANCES_SIGNAL_MS`.
+   */
+  signaler(): void
   etat(): EtatMontre
 }
 
@@ -506,7 +526,13 @@ export function creerMontre({ dossier, source, rythmeMs = RYTHME_MONTRE_MS, aver
   let presente: string | null = null
   let annonce: AnnonceMontre | null = null
   let numero = 0
+  // Vrai quand un rebranchement a gardé l'annonce en cours sans relire la montre : une fois l'annonce traitée, le
+  // relevé suivant la relit (ce que ce branchement aurait fait).
+  let aRelire = false
   let minuteur: ReturnType<typeof setTimeout> | null = null
+  // Relevé (ou relance) attendu après un signal de Windows, et s'il est encore celui qui regroupe les signaux.
+  let minuteurSignal: ReturnType<typeof setTimeout> | null = null
+  let regroupe = false
   let arretee = false
   // Relevés et marques passent l'un après l'autre : une marque ne croise jamais une recopie.
   let file: Promise<unknown> = Promise.resolve()
@@ -547,10 +573,20 @@ export function creerMontre({ dossier, source, rythmeMs = RYTHME_MONTRE_MS, aver
 
   /**
    * Un branchement, ou une relecture demandée (`demandee`) : la liste, les fichiers jamais vus recopiés, puis l'annonce
-   * (ou l'erreur).
+   * (ou l'erreur). Un branchement de la montre dont l'annonce porte encore des fichiers (la page en lit les copies, ou
+   * pose sa question : un câble débranché puis rebranché aussitôt) ne vide ni ne remplace rien, comme la relecture
+   * demandée : l'annonce est renvoyée telle quelle, même numéro (la page ignore celle déjà traitée), et la montre est
+   * relue au relevé qui suit son traitement. Une autre montre, ou une annonce d'erreur, est remplacée.
    */
   const branchement = async (vue: MontreVue, demandee = false): Promise<void> => {
     journal(demandee ? 'montre relue à la demande' : 'montre branchée')
+    if (!demandee && annonce !== null && annonce.montre === vue.nom && annonce.fichiers.length > 0) {
+      journal('montre : annonce en cours gardée')
+      aRelire = true
+      avertir(annonce)
+      return
+    }
+    aRelire = false
     try {
       const liste = await vue.lister()
       const nouveaux = fichiersNouveaux(liste, await lireRegistre(), vue.nom)
@@ -594,13 +630,32 @@ export function creerMontre({ dossier, source, rythmeMs = RYTHME_MONTRE_MS, aver
       presente = null
       return
     }
-    // Toujours branchée : déjà lue à son arrivée.
-    if (presente === vue.nom) return
+    // Toujours branchée : déjà lue à son arrivée, sauf si ce branchement a gardé une annonce depuis traitée.
+    if (presente === vue.nom && !(aRelire && annonce === null)) return
     presente = vue.nom
     await branchement(vue)
   }
 
   const regarder = (): Promise<void> => enFile(releve)
+
+  const signaler = (): void => {
+    if (arretee || source === null) return
+    // Un relevé déjà attendu regroupe ce signal ; pendant les relances, un signal repart de zéro.
+    if (regroupe) return
+    if (minuteurSignal !== null) clearTimeout(minuteurSignal)
+    regroupe = true
+    const echeances = [ATTENTE_SIGNAL_MS, ...RELANCES_SIGNAL_MS]
+    const attendre = (k: number, depuis: number): void => {
+      minuteurSignal = setTimeout(() => {
+        minuteurSignal = null
+        regroupe = false
+        if (arretee) return
+        void regarder()
+        if (k + 1 < echeances.length) attendre(k + 1, echeances[k])
+      }, echeances[k] - depuis)
+    }
+    attendre(0, 0)
+  }
 
   /**
    * La relecture demandée (lot 304) : la montre regardée tout de suite, et, branchée, lue comme à un branchement : ses
@@ -700,6 +755,8 @@ export function creerMontre({ dossier, source, rythmeMs = RYTHME_MONTRE_MS, aver
   const oublier = (): Promise<Reponse<null>> =>
     enFile(async () => {
       annonce = null
+      // Pas même une relecture laissée par un rebranchement : la montre attend le prochain branchement.
+      aRelire = false
       await viderLecturesMontre()
       try {
         await rm(fichierVus, { force: true })
@@ -741,8 +798,11 @@ export function creerMontre({ dossier, source, rythmeMs = RYTHME_MONTRE_MS, aver
       arretee = true
       if (minuteur !== null) clearTimeout(minuteur)
       minuteur = null
+      if (minuteurSignal !== null) clearTimeout(minuteurSignal)
+      minuteurSignal = null
     },
     regarder,
+    signaler,
     etat,
   }
 }

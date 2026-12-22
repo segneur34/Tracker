@@ -22,15 +22,17 @@
 // chemin dans un PowerShell qui hérite de ses droits, puis quitte avec son code. Il ne reçoit aucun script par la ligne
 // de commande. `scriptRegles` remplace les règles `Tracker-SansFil-TCP` et `Tracker-SansFil-UDP` (entrantes,
 // autorisées, pour l'exécutable, ports du serveur et de la sonde, sous-réseau local, profils privé et public : le
-// partage de connexion est un réseau public pour Windows) et ne retire, parmi les blocages entrants du même exécutable,
+// partage de connexion est un réseau public pour Windows, et la porte reste ouverte sur un réseau public, choix de
+// l'utilisateur du 20/12) et ne retire, parmi les blocages entrants du même exécutable,
 // que ceux que la fenêtre « Alerte de sécurité Windows » a créés (identifiant « TCP Query User{… » ou « UDP Query
 // User{… ») : un blocage l'emporte toujours sur une autorisation, et s'il en reste un, la sortie est 7. Le refus de
 // l'utilisateur se lit au code d'erreur 1223 de Windows, rendu en code de sortie 3.
 //
-// Désinstallation : le futur désinstalleur (lot 249) relancera Tracker élevé avec `--tracker-pare-feu=retirer`
-// (`scriptRetrait`), seulement si les deux règles existent ; jamais lors d'une mise à jour. D'ici là, sans installeur,
-// la règle vise `bureau\sortie\Tracker-win32-x64\Tracker.exe` : un programme reconstruit au même chemin la garde, un
-// programme déplacé la redemande, et effacer le dossier la laisse sans effet (elle vise un chemin disparu).
+// Désinstallation : l'installeur (lot 249, `scriptRetraitDesinstallation` d'`outils/bureau.mjs`) relance Tracker élevé
+// avec `--tracker-pare-feu=retirer` (`scriptRetrait`), seulement si l'une des règles existe ; jamais lors d'une mise à
+// jour, qui garde les règles. La règle vise le chemin de l'exécutable : un programme reconstruit ou mis à jour au même
+// chemin la garde, un programme déplacé la redemande, et un dossier effacé à la main la laisse sans effet (elle vise un
+// chemin disparu).
 
 import { execFile } from 'node:child_process'
 import path from 'node:path'

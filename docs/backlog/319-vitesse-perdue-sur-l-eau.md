@@ -54,5 +54,5 @@ Référence web (Breakfinder, appli Garmin de surf, chiffres déclarés par son 
 - `TrackPoint.speedSource` vaut `'derived'` sur un point repris des positions, `'doppler'` ailleurs ; un point sans champ vitesse dans une trace à vitesse d'appareil reste dit `'doppler'` (non corrigé).
 - Le garde-fou (`measuredShare`, `surf.minMeasuredShare` 0,15) est dans `keptRuns` (`surfing/surfAnalysis.ts`), pour les vols et les vagues : une vague détectée hors d'un vol doit y passer aussi.
 - `SUMMARY_CALC_VERSION` reste à 29 : ajouter le motif dans son commentaire.
-- Le script du banc `direct-long` n'a pas été joué au 319 : le jouer seul avant l'APK.
+- Script du banc direct-long joué le 21/12, après le 320 : passé en entier ; à 2 h 55 de trace, 6,5 à 8,1 ms par position sans tâche longue, et 39 à 47 ms processeur ralenti six fois.
 - Le journal du téléphone est effacé dès que la session est rangée : `hasSpeed` et la précision de vitesse ne se lisent que par câble pendant l'enregistrement ; les garder après coup serait un autre petit lot.

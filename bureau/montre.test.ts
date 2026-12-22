@@ -2,15 +2,16 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import type { AnnonceMontre, FinScript, LancerScript, OutilsWindows } from './montre'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AnnonceMontre, FinScript, LancerScript, OutilsWindows, SourceMontre } from './montre'
 import {
   ATTENTE_SCRIPT_MS, AVIS_MONTRE, CANAUX_MONTRE, appareilsGarmin, numerosInstance, DOSSIER_EN_ATTENTE, DOSSIER_LECTURES_MONTRE, FICHIER_VUS, RAISONS_MONTRE, cleFichier, creerMontre,
   fichiersNouveaux, lireRegistreTexte, lireSortieMontre, lotsDeRecopie, montreDepuisEnvironnement, nomAdmis, raisonDeSortie,
-  RELECTURES_SANS_MONTRE, sourceDossier, sourcePowershell,
+  RELECTURES_SANS_MONTRE, RYTHME_MONTRE_MS, sourceDossier, sourcePowershell,
 } from './montre'
 import { SCRIPT_MONTRE } from './montreScript'
 import { cheminPowershell } from './pareFeu'
+import type { Reponse } from './pont'
 
 const dossiers: string[] = []
 const temporaire = (prefixe: string): string => {
@@ -103,7 +104,7 @@ describe('registre et fichiers nouveaux', () => {
 })
 
 describe('la coquille, sur une fausse montre', () => {
-  it('branchement : les fichiers jamais vus recopiés et annoncés, une fois ; débranchée puis rebranchée : annoncés de nouveau', async () => {
+  it('branchement : les fichiers jamais vus recopiés et annoncés, une fois ; débranchée puis rebranchée : la même annonce de nouveau', async () => {
     const racine = fausseMontre({ 'A.FIT': 100, 'B.FIT': 200 })
     const { montre, dossier, annonces, appeler } = coquille(racine)
     await montre.regarder()
@@ -114,14 +115,72 @@ describe('la coquille, sur une fausse montre', () => {
     await montre.regarder()
     expect(annonces).toHaveLength(1)
     expect(await appeler('etat')).toEqual({ montre: 'Montre d\'essai', annonce: annonces[0] })
-    // Rien n'est marqué (« Pas maintenant ») : au branchement suivant, la même annonce.
+    // Rien n'est marqué : au branchement suivant, la même annonce, renvoyée telle quelle (même numéro).
     rmSync(path.join(racine, 'GARMIN', 'APPS'), { recursive: true })
     await montre.regarder()
     expect((await appeler('etat')).montre).toBeNull()
     mkdirSync(path.join(racine, 'GARMIN', 'APPS'))
     await montre.regarder()
     expect(annonces).toHaveLength(2)
-    expect(annonces[1].fichiers.map((f) => f.nom)).toEqual(['A.FIT', 'B.FIT'])
+    expect(annonces[1]).toEqual(annonces[0])
+  })
+
+  it('rebranchée pendant que la page lit les copies : l’annonce en cours n’est ni vidée ni remplacée ; une fois marquée, la montre est relue', async () => {
+    const racine = fausseMontre({ 'A.FIT': 100, 'B.FIT': 200 })
+    const profil = temporaire('trk-profil-')
+    const annonces: AnnonceMontre[] = []
+    let recopies = 0
+    // Ce que la page lit d'une copie annoncée pendant une recopie (la sienne, hors de la file de la coquille).
+    let luPendantRecopie: Reponse<Uint8Array> | null = null
+    const base = sourceDossier(racine, 'Montre d\'essai')
+    const source: SourceMontre = {
+      async regarder(forcer) {
+        const vue = await base.regarder(forcer)
+        if (vue === null || vue === 'inconnu') return vue
+        return {
+          ...vue,
+          async recopier(noms, destination, octets) {
+            recopies += 1
+            if (annonces.length > 0) luPendantRecopie = (await montre.gestionnaires['montre:lireOctets']({ nom: 'A.FIT' })) as Reponse<Uint8Array>
+            await vue.recopier(noms, destination, octets)
+          },
+        }
+      },
+    }
+    const montre = creerMontre({ dossier: path.join(profil, 'montre'), source, avertir: (a) => annonces.push(a) })
+    const appeler = async (canal: string, argument?: unknown) => {
+      const reponse = await montre.gestionnaires[`montre:${canal}`](argument)
+      if (!reponse.ok) throw new Error(reponse.message)
+      return reponse.valeur
+    }
+    await montre.regarder()
+    expect(annonces).toHaveLength(1)
+    expect(recopies).toBe(1)
+    // Débranchée puis rebranchée aussitôt (câble qu'on croit mal enfoncé) : rien de vidé ni de recopié.
+    rmSync(path.join(racine, 'GARMIN', 'APPS'), { recursive: true })
+    await montre.regarder()
+    mkdirSync(path.join(racine, 'GARMIN', 'APPS'))
+    await montre.regarder()
+    expect(luPendantRecopie).toBeNull()
+    expect(recopies).toBe(1)
+    expect(annonces).toHaveLength(2)
+    expect(annonces[1].id).toBe(annonces[0].id)
+    expect(((await appeler('lireOctets', { nom: 'A.FIT' })) as Uint8Array).length).toBe(100)
+    expect(((await appeler('lireOctets', { nom: 'B.FIT' })) as Uint8Array).length).toBe(200)
+    // Toujours branchée, annonce pas encore traitée : rien de plus.
+    await montre.regarder()
+    expect(annonces).toHaveLength(2)
+    // La page a tout marqué ; une sortie de plus sur la montre : le relevé suivant relit la montre et n'annonce qu'elle.
+    await appeler('marquer', { noms: ['A.FIT', 'B.FIT'], issue: 'vu' })
+    writeFileSync(path.join(racine, 'GARMIN', 'Activity', 'C.FIT'), Buffer.alloc(300, 7))
+    await montre.regarder()
+    expect(annonces).toHaveLength(3)
+    expect(annonces[2]).toMatchObject({ erreur: null, fichiers: [{ nom: 'C.FIT', octets: 300 }] })
+    expect(annonces[2].id).not.toBe(annonces[0].id)
+    // Lue : le guet ne la relit plus tant qu'elle reste branchée.
+    await appeler('marquer', { noms: ['C.FIT'], issue: 'vu' })
+    await montre.regarder()
+    expect(annonces).toHaveLength(3)
   })
 
   it('relire (lot 304) : la montre branchée relue tout de suite ; ce qui a été laissé « plus tard » revient, ni les vus ni ceux en attente ; sans montre, rien', async () => {
@@ -262,6 +321,76 @@ describe('la coquille, sur une fausse montre', () => {
     expect(annonces[0].fichiers).toEqual([{ nom: 'A.FIT', octets: 100 }])
     expect(journal).toContain('montre : registre des fichiers vus illisible, repris vide')
     for (const ligne of journal) expect(ligne).not.toMatch(/A\.FIT|trk-|Montre d'essai/)
+  })
+})
+
+describe('guet prévenu par Windows (signaler)', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  /** Une source qui compte ses relevés, sans montre. */
+  const compteuse = () => {
+    const compte = { releves: 0 }
+    const source: SourceMontre = {
+      async regarder() {
+        compte.releves += 1
+        return null
+      },
+    }
+    return { compte, montre: creerMontre({ dossier: temporaire('trk-profil-'), source }) }
+  }
+
+  it('signaux en rafale regroupés : un relevé 1 s après le premier, relances à 5 s et 15 s, puis rien jusqu’au relevé de sûreté', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { compte, montre } = compteuse()
+    // Cinq signaux en 500 ms (un branchement en fait plusieurs, un par interface de l'appareil).
+    for (let k = 0; k < 5; k++) {
+      montre.signaler()
+      await vi.advanceTimersByTimeAsync(100)
+    }
+    expect(compte.releves).toBe(0)
+    await vi.advanceTimersByTimeAsync(499)
+    expect(compte.releves).toBe(0)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(compte.releves).toBe(1)
+    await vi.advanceTimersByTimeAsync(3_999)
+    expect(compte.releves).toBe(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(compte.releves).toBe(2)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(compte.releves).toBe(3)
+    await vi.advanceTimersByTimeAsync(RYTHME_MONTRE_MS)
+    expect(compte.releves).toBe(3)
+    // Un signal pendant les relances : un relevé 1 s après lui, et ses relances.
+    montre.signaler()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(compte.releves).toBe(4)
+    await vi.advanceTimersByTimeAsync(14_000)
+    expect(compte.releves).toBe(6)
+    montre.arreter()
+  })
+
+  it('arrêtée : un signal en attente est annulé, et un signal de plus ne fait rien', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { compte, montre } = compteuse()
+    montre.signaler()
+    await vi.advanceTimersByTimeAsync(500)
+    montre.arreter()
+    montre.signaler()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(compte.releves).toBe(0)
+  })
+
+  it('sans source (mode d’essai sans montre) : un signal ne lance rien', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const montre = creerMontre({ dossier: temporaire('trk-profil-'), source: null })
+    montre.signaler()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('relevé de sûreté toutes les 3 minutes par défaut', () => {
+    expect(RYTHME_MONTRE_MS).toBe(180_000)
   })
 })
 
@@ -424,7 +553,7 @@ describe('environnement', () => {
       return { lancer: async () => ({ stdout: '', delaiDepasse: false }), releve: null }
     }, undefined, 'win32')
     expect(lance).toBe(true)
-    expect(reel.rythmeMs).toBe(12_000)
+    expect(reel.rythmeMs).toBe(RYTHME_MONTRE_MS)
     expect(montreDepuisEnvironnement({}, jamais, undefined, 'linux').source).toBeNull()
   })
 })
