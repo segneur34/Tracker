@@ -61,7 +61,7 @@ APK 1.1.10 et installeur Windows 1.1.10 construits le 14/12 dans livraison/ (tag
 ## Ensuite
 
 
-1. 322 · [bogue] Synchronisation : le garde-fou des suppressions juge sessions et itinéraires chacun de son côté, alors que sa règle écrite (`syncWholeGuard`, `library/syncRoutes.ts`) veut aussi qu'ils comptent ensemble ; 8 sessions et 8 itinéraires à retirer d'un coup, pour une limite de 10, partent sans demander (vers la corbeille, rien de perdu pour de bon) ; trouvé au lot 315 A ; appliquer la règle commune dans `sync.ts` (vers la ligne 727) avec un test qui échoue sur l'ancien code ; résultat attendu : la confirmation demandée dès que l'ensemble dépasse la limite · noté 22/12 · petit · Sonnet/high
+1. 322 · [bogue] Synchronisation : le garde-fou des suppressions juge sessions et itinéraires chacun de son côté, alors que sa règle écrite (`syncWholeGuard`, `library/syncRoutes.ts`) veut aussi qu'ils comptent ensemble ; 8 sessions et 8 itinéraires à retirer d'un coup, pour une limite de 10, partent sans demander (vers la corbeille, rien de perdu pour de bon) ; trouvé au lot 315 A ; appliquer la règle commune dans `sync.ts` (vers la ligne 727) avec un test qui échoue sur l'ancien code ; résultat attendu : la confirmation demandée dès que l'ensemble dépasse la limite · noté 22/12 · petit · Sonnet/high · détail : docs/backlog/322-garde-fou-suppressions.md
 ## Ça attend une occasion
 
 **Les lots de la relecture de décembre rangés dans Ensuite faits (sorti d'Ensuite le 20/12 pour le 319)**
