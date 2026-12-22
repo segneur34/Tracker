@@ -9,7 +9,7 @@
       "src/core/speedFilter.ts": 36,
       "src/core/sportProfiles.ts": 16,
       "src/core/storageKeys.ts": 39,
-      "src/hooks/useRecorder.ts": 16,
+      "src/hooks/recorder/commands.ts": 16,
       "src/hooks/useSailingSession.ts": 8,
       "src/library/previewImageStore.ts": 9,
       "src/library/previewStore.ts": 9,

@@ -166,7 +166,7 @@ describe("sens des dépendances entre dossiers de src/", () => {
   it('lit bien les imports de src/ (garde-fou du test lui-même)', () => {
     expect(all.length).toBeGreaterThan(1000);
     expect(all.some((e) => e.from === 'sailing/wind' && e.to === 'core/angles')).toBe(true);
-    expect(all.some((e) => e.from === 'hooks/useRecorder' && e.to === 'recording/session')).toBe(true);
+    expect(all.some((e) => e.from === 'hooks/recorder/reception' && e.to === 'recording/session')).toBe(true);
   });
 
   it('chaque dossier de src/ a une règle', () => {
@@ -302,6 +302,7 @@ describe('aucun cycle à l’exécution entre fichiers de src/', () => {
  */
 const STORE_ENTRIES = [
   'hooks/useFitnessTest', 'hooks/useIntervalTimer', 'hooks/useLiveRecording', 'hooks/useMarkGuide', 'hooks/useRecorder', 'hooks/useSessionLibrary',
+  'hooks/useStopwatch',
 ];
 
 /**

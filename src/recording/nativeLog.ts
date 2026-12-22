@@ -17,7 +17,7 @@ import { evaluateAutoPause, isNewerFix, roundFix } from './session';
  * moteur de rendu tombé, messages calés écran éteint, ou simplement la queue de son journal, pas encore écrite
  * (`journalFlushS`). Le service, lui, écrit chaque position reçue, brute, dans son propre fichier. Au retour de la
  * page, `catchUpFromNativeLog` rejoue les positions qui manquent, avec les règles mêmes de la réception en direct
- * (`receiveFix` de `hooks/useRecorder.ts`), et rend les lignes à ajouter au journal de la page. Aucune horloge n'est
+ * (`receiveFix` de `hooks/recorder/reception.ts`), et rend les lignes à ajouter au journal de la page. Aucune horloge n'est
  * lue ici : tout se décide sur l'heure des lignes.
  *
  * Seules les sessions à positions ont ce journal : la muscu et la FC de nuit, à la ceinture seule, gardent leur

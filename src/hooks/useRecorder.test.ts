@@ -49,8 +49,8 @@ const privateFs = vi.hoisted(() => ({ fake: null as object | null }));
  * Sans attente minimale du calage (lot 286, essayée dans `recording/gpsSettle.test.ts`) : les traces de ces essais
  * sont précises dès leur première position et leurs chiffres partent de là.
  */
-vi.mock('./useSportSettings', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./useSportSettings')>();
+vi.mock('../settings/storedSettings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../settings/storedSettings')>();
   return {
     ...actual,
     effectiveRecordingProfile: (...args: Parameters<typeof actual.effectiveRecordingProfile>) =>
