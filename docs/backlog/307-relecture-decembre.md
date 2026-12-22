@@ -41,11 +41,11 @@ Copie relue : `C:\Users\segne\tracker-relecture-1512\` (commit `929d836`, versio
 | 314 · liaison et montre du programme Windows | fait (commit « Lot 314 »), essai 267 ; fiche `docs/backlog/314-liaison-montre-windows.md` |
 | 315 · ménage, en deux parties | fait (commits « Lot 315 B » et « Lot 315 A »), à valider sur lecture ; écriture différée commune (D-6) laissée pour après le 272 ; bogue 322 trouvé en route ; fiche `docs/backlog/315-menage.md` |
 | 322 · garde-fou des suppressions, trouvé au 315 A | fait (commit « Lot 322 »), à valider sur lecture ; même défaut dans Gtracker |
-| 316 | paquet calme, après le 313 ; Q85 répondue le 21/12 : vente abandonnée, règle 13 levée, le contrôle de la couture se retire dans ce lot, plus de « lot N » dans le code neuf |
+| 316 | **le seul qui reste**, dans Ensuite depuis le 22/12, à coder dans la 1.1.12 (la 1.1.11 est construite et étiquetée sans lui) ; Q85 répondue le 21/12 : vente abandonnée, règle 13 levée, le contrôle de la couture se retire dans ce lot, plus de « lot N » dans le code neuf |
 
 Suite (Fable inutilisable depuis le 21/12 : Opus/high à sa place) : 313 et 314 faits le 22/12 en parallèle ; 315 et 322 faits le 22/12 ; reste le 316 seul.
 
-Prochaine APK et prochain installeur : possibles, 310, 319 et 320 faits, avec un seul `SUMMARY_CALC_VERSION` (28 → 29) pour les trois ; rien d'installé ni d'envoyé sur GitHub depuis la 1.1.10. La copie figée `C:\Users\segne\tracker-relecture-1512\` reste jusqu'à la fin du 311 (sonde `C-calculs.test.ts`, que citent les lots 310 et 311).
+APK et installeur 1.1.11 construits le 22/12 avec tous les lots faits (`SUMMARY_CALC_VERSION` 29), programme Windows installé, tout envoyé sur GitHub ; APK à installer après l'essai 262. La copie figée `C:\Users\segne\tracker-relecture-1512\` reste jusqu'à la fin du 311 (sonde `C-calculs.test.ts`, que citent les lots 310 et 311).
 
 ## 1. En bref
 

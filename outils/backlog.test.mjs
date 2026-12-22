@@ -80,8 +80,8 @@ describe('tableau de bord', () => {
       'Vous',
       "- Essais à faire sur l'APK 1.2.3 : 5 (lot 10).",
       '- Question Q3 (lot 15) : Lequel ? Sinon Claude fera : le premier, à partir du 17/11.',
-      '- À relire et valider, sans essai : lots 11.',
       'Claude',
+      '- À clore, sans essai pour vous : lots 11.',
       '- En cours : 12 (Ce lot).',
       "- Prêts, dans l'ordre : 13 Dépendances (petit, Opus/medium) ; 14 Tests guidés (gros, Opus/high).",
       'Ça attend une occasion',
@@ -94,7 +94,7 @@ describe('tableau de bord', () => {
     expect(lignes.length).toBeLessThanOrEqual(20)
   })
 
-  it('ne limite pas Maintenant : les lots prêts restent annoncés, les lots sur lecture rangés à part', () => {
+  it('ne limite pas Maintenant : les lots prêts restent annoncés, les lots sans essai rangés chez Claude', () => {
     const lot = (n, essai) => [
       `- ${n} · [idée] Lot ${n} · noté 20/10 · petit · à valider`,
       ...(essai ? [`  - essai ${essai} : quoi → attendu.`] : []),
@@ -105,7 +105,7 @@ describe('tableau de bord', () => {
     expect(a).toEqual([])
     expect(lignes.some((l) => l.startsWith('- Rien avant validation'))).toBe(false)
     expect(lignes.some((l) => l.startsWith("- Prêts, dans l'ordre :"))).toBe(true)
-    expect(lignes).toContain('- À relire et valider, sans essai : lots 20, 21.')
+    expect(lignes).toContain('- À clore, sans essai pour vous : lots 20, 21.')
   })
 
   it('alerte au-delà de 7 dans Ensuite, de 5 questions et de 4 semaines, jamais sur le nombre de lots avec essais', () => {

@@ -249,7 +249,7 @@ function titreCourt(element) {
 
 /**
  * Les lots de Maintenant par sorte : bloqué par une question, à revoir après un bogue, avec des essais au
- * téléphone, à valider sur lecture, en cours.
+ * téléphone, sans essai (à clore par Claude, décision du 22/12), en cours.
  */
 export function rangerMaintenant(r) {
   const s = { bloques: [], aRevoir: [], avecEssais: [], surLecture: [], enCours: [] }
@@ -306,10 +306,10 @@ export function tableauDeBord(r, aujourdhui = new Date(), chemin = 'docs/BACKLOG
     const q = /Q ?(\d+)/.exec(e.etat)
     out.push(`- Lot ${e.numero} bloqué${q ? ` par Q${q[1]}` : ''} : ${titreCourt(e)}.`)
   }
-  if (surLecture.length) out.push(`- À relire et valider, sans essai : lots ${numeros(surLecture)}.`)
   if (out.length === 1) out.push('- Rien.')
 
   out.push('Claude')
+  if (surLecture.length) out.push(`- À clore, sans essai pour vous : lots ${numeros(surLecture)}.`)
   if (enCours.length) out.push(`- En cours : ${enCours.map((e) => `${e.numero} (${titreCourt(e)})`).join(', ')}.`)
   for (const e of aRevoir) {
     const b = /bogue n° ?(\d+)/.exec(e.etat)

@@ -13,7 +13,7 @@ Chaque information a une seule place :
 - `docs/INVENTAIRE.md` : carte des fichiers ; les signatures se lisent dans le code.
 - `docs/MISE_EN_PAGE.md` : patron commun des pages d'analyse (structure, règles ordinateur et téléphone, pièces partagées). Le suivre pour toute page d'analyse, existante ou nouvelle.
 - `docs/BACKLOG.md` : le seul reste à faire : lots, idées, dette, essais au téléphone, questions ; `docs/backlog/` pour les détails ; `node outils/backlog.mjs` pour le tableau de bord.
-- `docs/MODELES.md` : quel modèle (Fable, Opus, Sonnet, Haiku) et quel effort pour quelle tâche, et les sous-agents de `.claude/agents/`.
+- `docs/MODELES.md` : quel modèle (Opus, Sonnet, Haiku) et quel effort pour quelle tâche, et les sous-agents de `.claude/agents/`.
 
 ## Commandes
 
@@ -30,7 +30,7 @@ npx vitest run src/sailing/wind.test.ts -t "nom"   un fichier, un test
 npm run build        tsc -b && vite build
 ```
 
-Android (JDK 21) : procédure, signature et version au §12 de l'état ; clé hors dépôt, jamais régénérée ni versionnée ; version unique dans `package.json`, à augmenter avant chaque APK diffusé.
+Android (JDK 21) : procédure, signature et version au §12 de l'état ; clé hors dépôt, jamais régénérée ni versionnée ; version unique dans `package.json` : une par APK diffusée, augmentée juste après sa construction, jamais lot par lot (§12 de l'état).
 
 Vérifications, toutes doivent passer :
 - pendant le travail, après une modification du code : typecheck, lint, `vitest run --changed` ;
@@ -41,14 +41,16 @@ Vérifications et banc se lancent depuis la conversation par `npm run verif`, `n
 
 ## Documentation
 
-- Une passe après chaque lot que l'utilisateur a validé sur données réelles, jamais entre deux modifications, sans attendre la fin de session : sections touchées d'ETAT (jamais le récit du lot, qui va dans HISTORIQUE), un point daté de quelques lignes dans HISTORIQUE (décision, pourquoi, piège ; ni fichiers touchés ni récit de livraison, que git garde), la carte d'INVENTAIRE si un fichier apparaît ou change de rôle.
+- Une décision de l'utilisateur s'écrit le jour même dans la section de `docs/DECISIONS.md` de son domaine (ici si elle est transverse), sans attendre que le lot soit validé : les agents lisent ce fichier comme une règle, et une décision périmée leur ferait défaire le travail.
+- Le reste en une passe après chaque lot validé par l'utilisateur, ou clos par Claude faute d'essai (voir Environnement), jamais entre deux modifications, sans attendre la fin de session : sections touchées d'ETAT (jamais le récit du lot, qui va dans HISTORIQUE), un point daté de quelques lignes dans HISTORIQUE (décision, pourquoi, piège ; ni fichiers touchés ni récit de livraison, que git garde), la carte d'INVENTAIRE si un fichier apparaît ou change de rôle.
 - `CLAUDE.md` : seulement si une règle ou une décision transverse de l'utilisateur a changé ; une décision propre à un domaine va dans la section de `docs/DECISIONS.md`. Ni état d'avancement, ni procédure détaillée, dans l'un comme dans l'autre.
 
 ## Environnement
 
 - Franchise avant exécution : si une demande de l'utilisateur semble erronée (hypothèse fausse, approche qui ne mène pas à ce qu'il cherche, conflit avec une décision déjà prise), le dire clairement avant d'agir et proposer une alternative, plutôt que d'acquiescer puis de travailler longtemps dans une mauvaise direction. De même, si une demande est ambiguë ou si Claude n'est pas sûr de l'avoir comprise, il pose la question : l'utilisateur préfère une question de trop à un lot parti de travers. Cela vaut pour le sens d'une demande ; les détails d'implémentation restent à trancher seul.
-- Dépôt git, doublé d'un dépôt GitHub privé (`segneur34/Tracker`) : un commit par lot vérifié, marqué « à valider » ; validation par paquets en mode chaîne (`docs/MODELES.md`, `docs/BACKLOG.md` fait foi) ; un envoi après accord de l'utilisateur. Un lot couvre un sujet entier (plusieurs étapes), pas une petite étape isolée : peu de lots, donc peu de commits. Fins de ligne fixées par `.gitattributes` : LF partout, CRLF pour les `.bat`.
+- Dépôt git, doublé d'un dépôt GitHub privé (`segneur34/Tracker`) : un commit par lot vérifié, marqué « à valider » ; `docs/BACKLOG.md` fait foi ; un lot sans rien à essayer n'est jamais soumis à l'utilisateur (22/12) : Claude le clôt lui-même quand la vérification, la relecture si elle est due et le banc sont passés, et le dit en une ligne ; un envoi après accord de l'utilisateur. Un lot couvre un sujet entier (plusieurs étapes), pas une petite étape isolée : peu de lots, donc peu de commits. Fins de ligne fixées par `.gitattributes` : LF partout, CRLF pour les `.bat`.
 - Banc de test dans `outils/banc/` (mode d'emploi dans son `LISEZMOI.md`) : Claude y éprouve lui-même l'application dans un Chrome sans fenêtre ; il prouve la neutralité d'un changement par le texte de la page relevé avant et après.
+- Relecture par l'agent `relecture` avant le commit, selon le risque et non le modèle : obligatoire pour tout lot qui touche à la synchronisation, à la mémoire ou à une suppression, à l'enregistrement ou à un calcul, et pour tout lot codé par Opus (22/12).
 - Essais au téléphone : n'en demander que peu, les vraiment critiques (ce que ni les tests ni le banc ne peuvent voir : GPS, capteurs, ceinture, notification, écran éteint, rendu tactile) et ceux où Claude a un vrai doute ; une question à trancher par l'utilisateur en fait partie. Tout ce que le banc ou les tests prouvent (changement neutre, chiffres identiques, mise en page relevée) n'y va pas. Quelques essais par paquet, jamais une longue liste. Ils vont dans `docs/BACKLOG.md`, en sous-lignes de leur lot.
 - Windows 11, terminal `cmd` : ne jamais donner de commande PowerShell à recopier. L'utilisateur colle parfois lui-même la sortie.
 - Aucun GPX réel dans le projet : les tests sont synthétiques, la validation sur données réelles revient à l'utilisateur.
@@ -83,7 +85,7 @@ Vérifications et banc se lancent depuis la conversation par `npm run verif`, `n
 - Métrique de manœuvre : `ManeuverLocation` (`sailing/maneuvers.ts`), puis `MANEUVER_METRICS` et `summarizeManeuvers` (`sailing/sailingAnalytics.ts`).
 - Donnée propre à une session (notes, vent saisi, seuil d'activité, allure imposée, foil, pumping, poids du vélo, charge portée, repères du bouton « Note », support et activité) : dans sa fiche (`library/record.ts`), écrite par `updateSessionRecord` ; dans le module, par le brouillon (`useSessionDraft`, `library/sessionEdits.ts`) et « Enregistrer la session » ; jamais dans une clé de l'appareil. Une donnée recalculable depuis le GPX va dans `summary`, avec `SUMMARY_CALC_VERSION` augmenté si son calcul change.
 - Test guidé (FC max, plus tard VMA) : un protocole dans `FITNESS_TESTS` (`recording/fitnessTest.ts`), ses résultats dans `running/fitnessTestResults.ts`, sa case dans la rangée « Test » d'Enregistrer et sa tuile dans `TestsPage`.
-- Calcul pur : dans `core/`, `sailing/`, `running/`, `cycling/`, `surfing/`, `planning/`, `recording/` ou `library/`, avec son `*.test.ts` sur trace synthétique.
+- Calcul pur : dans `core/`, `sailing/`, `running/`, `cycling/`, `surfing/`, `planning/`, `recording/` ou `library/`, avec son `*.test.ts` sur trace synthétique. Avant d'écrire une fonction utilitaire, chercher par `node outils/fonctions.mjs <mot>` si elle existe ; la vérification refuse un doublon de plus et un index périmé.
 - Couleur, police, rayon, espacement : une variable de `src/theme/tokens.css`, jamais une valeur en dur dans un écran neuf. Composants communs dans `components/ui`, icônes dans `components/icons.tsx` (pas d'emoji). Les couleurs de données des graphes et de la carte restent en dur (attributs SVG).
 
 ## Décisions de l'utilisateur

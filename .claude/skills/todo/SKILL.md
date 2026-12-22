@@ -45,7 +45,7 @@ Pas de commit : `/clore` s'en charge.
 Écris toutes les lignes d'abord, en Plus tard provisoirement, puis pose en une seule `AskUserQuestion` (quatre questions au plus) la règle de rangement, en clair, pour chaque idée qui le demande :
 - un bogue qui casse l'usage ou fausse un chiffre ? oui → tête d'Ensuite, sans autre question ;
 - « vous en servirez-vous à votre prochaine sortie ? » oui → Ensuite, non → Plus tard ;
-- petit ou gros : c'est toi qui le proposes (petit = un lot Sonnet ou Opus, une session ; gros = plusieurs lots, Fable, ou des données réelles), l'utilisateur corrige s'il veut ; petit et utile passe avant gros et utile.
+- petit ou gros : c'est toi qui le proposes (petit = un lot Sonnet ou Opus, une session ; gros = plusieurs lots, ou des données réelles), l'utilisateur corrige s'il veut ; petit et utile passe avant gros et utile.
 La place proposée dans Ensuite se dit dans la question (« en 2e, après le n° 31 »). Une donnée qu'il détient (un GPX, un chiffre à l'écran) se demande en clair, pas par questionnaire. Les questions de fond restées ouvertes vont dans « Questions » (cinq au plus), chacune avec ta réponse par défaut et la date. Relance `node outils/backlog.mjs` : sans erreur de forme.
 
 ## Compte rendu
