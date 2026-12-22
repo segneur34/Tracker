@@ -53,6 +53,7 @@ import { BELT_STATE_LABEL, EXAMPLE_BELT, chooseSavedBelt, savedBelt, savedBelts,
 import { JUMP_PLACEMENT_LABEL } from '../recording/jumpSettings';
 import { PERMISSION_LABEL, batteryRestricted, missingPermissions as missingOf } from '../recording/permissionsPrompt';
 import { beltRetryOffer, beltRetryUnderAlert, gpsRetryOffer, warmupRetryShown } from '../recording/recordingRetry';
+import { recorderAlertText } from '../recording/recorderAlerts';
 import { requestPermission } from '../platform/permissions';
 import {
   addRecordingMark, changeRecordingActivity, getLastFix, getLiveFixes,
@@ -570,7 +571,7 @@ function BeltRescue({ underAlert }: { underAlert: boolean }) {
   const input = { active: status === 'recording' || status === 'paused', withPositions, heartRate, beltLost, beltAside };
   const offer = beltRetryOffer(input);
   // Un seul jeu de boutons, comme pour le GPS : sous l'alerte rouge quand elle parle de la ceinture, sinon sous la tuile.
-  const alertShown = useRecorderSelector((s) => s.error !== null) && beltRetryUnderAlert(input);
+  const alertShown = useRecorderSelector((s) => recorderAlertText(s.alerts) !== null) && beltRetryUnderAlert(input);
   if (underAlert !== alertShown) return null;
   if (!offer.retry && !offer.stop && !offer.retake) return null;
   return (
@@ -765,7 +766,7 @@ function RecordingScreen() {
   const pending = useRecorderSelector((s) => s.pending);
   const rangeFailed = useRecorderSelector((s) => s.rangeFailed);
   const saved = useRecorderSelector((s) => s.saved);
-  const error = useRecorderSelector((s) => s.error);
+  const error = useRecorderSelector((s) => recorderAlertText(s.alerts));
   const manualPause = isManualPause({ status, pausedReason });
   const autoPause = isAutoPause({ status, pausedReason });
   // Session rangée trouvée en ouvrant la page : sa carte reste, l'analyse ne s'ouvre pas d'elle-même (lot 212).

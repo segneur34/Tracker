@@ -8,10 +8,11 @@ import { NATIVE_LOG_FORMAT, NATIVE_LOG_VERSION, parseNativeLog } from '../record
  * casserait la sortie écran éteint sans erreur de compilation (lot 156).
  *
  * - `RecordingService.java` porte le numéro et le canal de la notification de
- *   l'enregistrement, et `RecordingNotificationPlugin.java` les lit chez lui ;
- *   ce sont ceux du service GPS du greffon, constantes privées, encore en
- *   service : les réglages d'écran verrouillé de l'utilisateur tiennent au canal
- *   (lot 232, étape 2).
+ *   l'enregistrement, et `RecordingNotifications.java` (canal et base de la
+ *   notification, lot 313) comme `RecordingNotificationPlugin.java` les lisent
+ *   chez lui ; ce sont ceux du service GPS du greffon, constantes privées, encore
+ *   en service : les réglages d'écran verrouillé de l'utilisateur tiennent au
+ *   canal (lot 232, étape 2).
  * - Le journal des positions a deux auteurs : `FixLog.java` l'écrit au
  *   téléphone, `recording/nativeLog.ts` le relit dans la page.
  * - La veille du GPS (`BeeperPlugin.java`) et la capture (`MotionPlugin.java`)
@@ -47,6 +48,7 @@ const appJava = (name: string): string =>
   fs.readFileSync(new URL(`../../android/app/src/main/java/io/github/segneur/tracker/${name}`, import.meta.url), 'utf8');
 
 const RECORDING_NOTIFICATION = appJava('RecordingNotificationPlugin.java');
+const RECORDING_NOTIFICATIONS = appJava('RecordingNotifications.java');
 const BRIDGE = packageSource('@capacitor/android/capacitor/src/main/java/com/getcapacitor/Bridge.java');
 const BRIDGE_ACTIVITY = packageSource('@capacitor/android/capacitor/src/main/java/com/getcapacitor/BridgeActivity.java');
 const WEBVIEW_LISTENER = packageSource('@capacitor/android/capacitor/src/main/java/com/getcapacitor/WebViewListener.java');
@@ -86,13 +88,24 @@ describe("notification de l'enregistrement : un seul propriétaire, notre servic
 
   it('le greffon qui la récrit lit les deux chez le service, sans les recopier', () => {
     expect(RECORDING_NOTIFICATION).toContain('NOTIFICATION_ID = RecordingService.NOTIFICATION_ID;');
-    expect(RECORDING_NOTIFICATION).toContain('CHANNEL_ID = RecordingService.CHANNEL_ID;');
-    expect(RECORDING_NOTIFICATION).not.toMatch(/\b(NOTIFICATION_ID = \d|CHANNEL_ID = ")/);
+    // Le canal, par la base commune (lot 313), qui le lit chez le service.
+    expect(RECORDING_NOTIFICATION).toContain('RecordingNotifications.ongoingBuilder(context, title, text)');
+    expect(between(RECORDING_NOTIFICATIONS, 'static NotificationCompat.Builder ongoingBuilder(', '\n}'))
+      .toContain('new NotificationCompat.Builder(context, RecordingService.CHANNEL_ID)');
+    expect(between(RECORDING_NOTIFICATIONS, 'static void ensureChannel(', 'static PendingIntent openApp(')).toContain('RecordingService.CHANNEL_ID,');
+    for (const [name, source] of [['RecordingNotificationPlugin', RECORDING_NOTIFICATION], ['RecordingNotifications', RECORDING_NOTIFICATIONS]]) {
+      expect(source, name).not.toMatch(/\b(NOTIFICATION_ID = \d|CHANNEL_ID = ")/);
+      expect(source, name).not.toMatch(/NotificationCompat\.Builder\((this|context), (?!RecordingService\.CHANNEL_ID\))/);
+    }
   });
 
   it('la ceinture sans position (muscu, nuit) prend le même numéro et le même canal : jamais deux notifications', () => {
     expect(HEART_RATE_SERVICE).toContain('startForeground(RecordingNotificationPlugin.NOTIFICATION_ID,');
-    expect(HEART_RATE_SERVICE).toContain('RecordingNotificationPlugin.CHANNEL_ID');
+    expect(HEART_RATE_SERVICE).toContain('RecordingNotifications.ongoingBuilder(');
+    expect(HEART_RATE_SERVICE).toContain('RecordingNotifications.ensureChannel(this);');
+    // Aucune notification ni aucun canal construits à part (lot 313) : la base commune seule.
+    expect(HEART_RATE_SERVICE).not.toMatch(/new NotificationCompat\.Builder\(|new NotificationChannel\(/);
+    expect(RECORDING_SERVICE).not.toMatch(/new NotificationChannel\(/);
   });
 
   it("la notification laissée par la garde a son propre numéro : elle survit à l'arrêt du service", () => {
@@ -117,15 +130,21 @@ describe("notification de l'enregistrement : un seul propriétaire, notre servic
       expect(HEART_RATE_PORT, key).toContain(key);
     }
     // L'échéance se compte sur l'horloge qui avance téléphone endormi, pas sur le seul délai du `Handler`.
-    expect(between(HEART_RATE_SERVICE, 'private void checkClosedStop()', 'private Notification notification(')).toContain('SystemClock.elapsedRealtime()');
+    expect(between(HEART_RATE_SERVICE, 'private void checkClosedStop()', 'private void holdWakeLock()')).toContain('SystemClock.elapsedRealtime()');
     // Chaque démarrage, la page étant là, remet la garde à zéro.
     expect(between(HEART_RATE_SERVICE, 'public int onStartCommand(', 'public void onTaskRemoved(')).toContain('cancelClosedStop();');
+    // Le verrou de veille court jusqu'à la garde reçue (12 h) : une nuit de FC dure plus de 6 h (lot 313).
+    expect(between(HEART_RATE_SERVICE, 'private void holdWakeLock()', 'public void onDestroy()'))
+      .toContain('wakeLock.acquire(maxClosedMs > 0 ? maxClosedMs : WAKE_TIMEOUT_MS);');
   });
 
   it('le nom du canal est une ressource du téléphone, déclarée', () => {
-    const name = captured(between(RECORDING_SERVICE, 'static void ensureChannel(', 'static void cancelStoppedNotification('), /R\.string\.(\w+)/);
+    const name = captured(between(RECORDING_NOTIFICATIONS, 'static void ensureChannel(', 'static PendingIntent openApp('), /R\.string\.(\w+)/);
     const strings = fs.readFileSync(new URL('../../android/app/src/main/res/values/strings.xml', import.meta.url), 'utf8');
     expect(strings).toContain(`<string name="${name}">`);
+    // Le nom de secours (contexte sans ressources des essais Robolectric, lot 313) est le texte même de la ressource.
+    const fallback = captured(RECORDING_NOTIFICATIONS, /String CHANNEL_NAME_FALLBACK = "([^"]+)";/);
+    expect(strings).toContain(`<string name="${name}">${fallback}</string>`);
   });
 });
 

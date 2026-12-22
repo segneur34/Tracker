@@ -4,6 +4,10 @@ import type { LocationFix, LocationSource, StopLocation } from '../platform/loca
 import { parseJournal } from '../recording/journal';
 import { NATIVE_LOG_FORMAT, NATIVE_LOG_VERSION } from '../recording/nativeLog';
 import { EMPTY_RECORDING_STATS, addFixAfterManualPause, addFixToStats, displayedDurationMs, type RecordingStats } from '../recording/session';
+import { recorderAlertText, type RecorderAlerts } from '../recording/recorderAlerts';
+
+/** Texte de l'alerte rouge de la page, tel qu'affiché ; `null` sans alerte. */
+const alertOf = (state: { alerts: RecorderAlerts }): string | null => recorderAlertText(state.alerts);
 
 /**
  * Reprise d'un enregistrement après une chute du moteur de la page (lot 156). Une chute est simulée par des modules
@@ -811,7 +815,7 @@ describe('reprise silencieuse, cas limites', () => {
     expect(sensors.starts).toBe(1);
     expect(state.measuringMotion).toBe(true);
     expect(state.motionSetup).toEqual(SETUP);
-    expect(state.error).toBeNull();
+    expect(alertOf(state)).toBeNull();
     await fresh.stopRecording();
     expect(sensors.reads).toContain(`capteurs/${startedAtMs}.imu`);
   });
@@ -849,7 +853,7 @@ describe('reprise silencieuse, cas limites', () => {
     const state = fresh.getRecorderState();
     expect(sensors.reads.length).toBeGreaterThan(0);
     expect((state.saved?.warning ?? '').includes('aucune mesure reçue')).toBe(warned);
-    expect((state.error ?? '').includes('aucune mesure reçue')).toBe(warned);
+    expect((alertOf(state) ?? '').includes('aucune mesure reçue')).toBe(warned);
   });
 
   it('capture qui ne repart pas : c\'est dit, la reprise continue, le fichier d\'avant reste avec la session', async () => {
@@ -866,7 +870,7 @@ describe('reprise silencieuse, cas limites', () => {
     const state = fresh.getRecorderState();
     expect(state.status).toBe('recording');
     expect(state.measuringMotion).toBe(false);
-    expect(state.error).toContain('la mesure ne reprend pas');
+    expect(alertOf(state)).toContain('la mesure ne reprend pas');
     await fresh.stopRecording();
     expect(sensors.reads).toContain(`capteurs/${startedAtMs}.imu`);
   });
@@ -982,10 +986,10 @@ describe('reprise silencieuse : refus du service', () => {
     const fresh = await reload();
     await fresh.recoverInterruptedRecording();
     gpsService.onError!('Localisation coupée');
-    expect(fresh.getRecorderState().error).toBe('Localisation coupée');
+    expect(alertOf(fresh.getRecorderState())).toBe('Localisation coupée');
     expect(fresh.getRecorderState().status).toBe('recording');
     gpsService.onFix!(fixAt(11));
-    expect(fresh.getRecorderState().error).toBeNull();
+    expect(alertOf(fresh.getRecorderState())).toBeNull();
   });
 });
 
@@ -1222,7 +1226,7 @@ describe('« Continuer l\'enregistrement », application tuée puis rouverte', (
     const state = fresh.getRecorderState();
     expect(state.status).toBe('idle');
     expect(state.pending?.canContinue).toBe(true);
-    expect(state.error).toContain('localisation refusée');
+    expect(alertOf(state)).toContain('localisation refusée');
     expect(parseJournal(journal.text!).fixes).toHaveLength(21);
     expect(headerCount()).toBe(1);
   });
@@ -1261,14 +1265,14 @@ describe('« Continuer l\'enregistrement », application tuée puis rouverte', (
       expect(sensors.starts).toBe(1);
       expect(state.measuringMotion).toBe(true);
       expect(state.motionSetup).toEqual(setup);
-      expect(state.error ?? '').not.toContain('Capteurs');
+      expect(alertOf(state) ?? '').not.toContain('Capteurs');
       run(next.emit, 61, 65, 1);
       const stops = sensors.stops;
       await fresh.stopRecording();
       expect(sensors.stops).toBe(stops + 1);
       expect(sensors.starts).toBe(1);
       expect(sensors.reads).toContain(path);
-      expect(fresh.getRecorderState().error ?? '').not.toContain('Capteurs');
+      expect(alertOf(fresh.getRecorderState()) ?? '').not.toContain('Capteurs');
     });
 
     it('journal d\'avant, sans ses réglages : elle ne reprend pas, c\'est dit, et le fichier d\'avant reste avec la session', async () => {
@@ -1278,7 +1282,7 @@ describe('« Continuer l\'enregistrement », application tuée puis rouverte', (
       expect(sensors.continued).toEqual([]);
       expect(fresh.getRecorderState().status).toBe('recording');
       expect(fresh.getRecorderState().measuringMotion).toBe(false);
-      expect(fresh.getRecorderState().error).toContain('Capteurs : la mesure ne reprend pas');
+      expect(alertOf(fresh.getRecorderState())).toContain('Capteurs : la mesure ne reprend pas');
       run(next.emit, 61, 65, 1);
       await fresh.stopRecording();
       expect(sensors.starts).toBe(1);
@@ -1293,7 +1297,7 @@ describe('« Continuer l\'enregistrement », application tuée puis rouverte', (
       const state = fresh.getRecorderState();
       expect(state.status).toBe('recording');
       expect(state.measuringMotion).toBe(false);
-      expect(state.error).toContain('Capteurs : la mesure ne reprend pas');
+      expect(alertOf(state)).toContain('Capteurs : la mesure ne reprend pas');
       run(next.emit, 61, 65, 1);
       await fresh.stopRecording();
       expect(sensors.reads).toContain(path);
@@ -1305,8 +1309,8 @@ describe('« Continuer l\'enregistrement », application tuée puis rouverte', (
       sensors.continueFails = true;
       const { fresh } = await continueAt60();
       expect(fresh.getRecorderState().status).toBe('recording');
-      expect(fresh.getRecorderState().error).toContain('Mesure des capteurs impossible');
-      expect(fresh.getRecorderState().error).not.toContain('gardé');
+      expect(alertOf(fresh.getRecorderState())).toContain('Mesure des capteurs impossible');
+      expect(alertOf(fresh.getRecorderState())).not.toContain('gardé');
     });
 
     it('départ sans capture : rien n\'est relancé ni dit', async () => {
@@ -1314,7 +1318,7 @@ describe('« Continuer l\'enregistrement », application tuée puis rouverte', (
       const { fresh } = await continueAt60();
       expect(sensors.continued).toEqual([]);
       expect(fresh.getRecorderState().measuringMotion).toBe(false);
-      expect(fresh.getRecorderState().error ?? '').not.toContain('Capteurs');
+      expect(alertOf(fresh.getRecorderState()) ?? '').not.toContain('Capteurs');
     });
   });
 
@@ -1379,7 +1383,7 @@ describe('ceinture cardio après une coupure', () => {
     const state = fresh.getRecorderState();
     expect(state.status).toBe('recording');
     expect(state.heartRate).toBeNull();
-    expect(state.error).toContain('Ceinture cardio injoignable');
+    expect(alertOf(state)).toContain('Ceinture cardio injoignable');
     run(next.emit, 61, 65, 1);
     await settle();
     await fresh.stopRecording();
@@ -1475,7 +1479,7 @@ describe('ceinture cardio après une coupure', () => {
     expect(gpsService.adoptions).toBe(1);
     expect(state.pending).toBeNull();
     expect(state.heartRate).toBeNull();
-    expect(state.error).toContain('Ceinture cardio injoignable');
+    expect(alertOf(state)).toContain('Ceinture cardio injoignable');
   });
 
   it('reprise seule, journal d\'avant : aucune demande, comme avant', async () => {
@@ -1519,7 +1523,7 @@ describe('ceinture cardio après une coupure', () => {
     await fresh.retryRecordingBelt();
     expect(fresh.getRecorderState().beltAside).toBeNull();
     expect(fresh.getRecorderState().heartRate).not.toBeNull();
-    expect(fresh.getRecorderState().error ?? '').not.toContain('Ceinture cardio injoignable');
+    expect(alertOf(fresh.getRecorderState()) ?? '').not.toContain('Ceinture cardio injoignable');
   });
 
   it('« Arrêter de chercher » en route : la reprise seule ne la redemande pas, « Continuer » si, puis la reprise suivante aussi', async () => {
@@ -1587,7 +1591,7 @@ describe('ceinture cardio après une coupure', () => {
       beltTimerFiresAt(T0 + 120_000);
       const state = fresh.getRecorderState();
       expect(state.beltLost).toBe(true);
-      expect(state.error).toContain(fresh.BELT_LOST_ERROR);
+      expect(alertOf(state)).toContain(fresh.BELT_LOST_ERROR);
       expect(state.status).toBe('recording');
     });
 
@@ -1609,7 +1613,7 @@ describe('ceinture cardio après une coupure', () => {
       expect(beltTimer.arms).toEqual([60_000, 60_000]);
       beltTimerFiresAt(T0 + 120_000);
       expect(fresh.getRecorderState().beltLost).toBe(false);
-      expect(fresh.getRecorderState().error ?? '').not.toContain(fresh.BELT_LOST_ERROR);
+      expect(alertOf(fresh.getRecorderState()) ?? '').not.toContain(fresh.BELT_LOST_ERROR);
     });
 
     it('reprise seule en pause manuelle : rien pendant la pause, la veille repart à la reprise', async () => {
@@ -2097,7 +2101,7 @@ describe('application balayée, cas du service de position (lot 232, étape 2)',
     expect(fresh.getRecorderState().locationOff).toBe(true);
     gpsService.onLocationOn!();
     expect(fresh.getRecorderState().locationOff).toBe(false);
-    expect(fresh.getRecorderState().error).toBeNull();
+    expect(alertOf(fresh.getRecorderState())).toBeNull();
   });
 
   it('sans journal : le journal du service est effacé, plus rien à compléter', async () => {

@@ -2,9 +2,7 @@ package io.github.segneur.tracker;
 
 import android.annotation.SuppressLint;
 import android.app.Notification;
-import android.app.NotificationChannel;
 import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.app.Service;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -313,22 +311,6 @@ public class RecordingService extends Service {
         if (service != null) service.worker.post(service::syncPage);
     }
 
-    /** Crée le canal de la notification, s'il manque (le même que celui du greffon de position d'avant et de HeartRateService). */
-    static void ensureChannel(Context context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
-        NotificationManager manager = context.getSystemService(NotificationManager.class);
-        if (manager == null) return;
-        NotificationChannel channel = new NotificationChannel(
-            CHANNEL_ID,
-            context.getString(R.string.recording_notification_channel_name),
-            NotificationManager.IMPORTANCE_DEFAULT
-        );
-        channel.enableLights(false);
-        channel.enableVibration(false);
-        channel.setSound(null, null);
-        manager.createNotificationChannel(channel);
-    }
-
     /** Efface la notification laissée par la garde : l'application est rouverte, elle a fait son office. */
     static void cancelStoppedNotification(Context context) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
@@ -453,7 +435,7 @@ public class RecordingService extends Service {
         thread = new HandlerThread("TrackerRecording");
         thread.start();
         worker = new Handler(thread.getLooper());
-        ensureChannel(this);
+        RecordingNotifications.ensureChannel(this);
         ContextCompat.registerReceiver(this, shutdown, new IntentFilter(Intent.ACTION_SHUTDOWN), ContextCompat.RECEIVER_NOT_EXPORTED);
         ContextCompat.registerReceiver(this, locationMode, new IntentFilter(LocationManager.MODE_CHANGED_ACTION), null, worker, ContextCompat.RECEIVER_NOT_EXPORTED);
         live = this;
@@ -823,31 +805,9 @@ public class RecordingService extends Service {
         }
     }
 
-    private PendingIntent openApp() {
-        return openApp(this);
-    }
-
-    private static PendingIntent openApp(Context context) {
-        Intent open = new Intent(context, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        return PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-    }
-
     /** Notification permanente de l'enregistrement, lisible écran verrouillé, sans bouton : « Arrêter » se tient dans l'application. */
     private Notification ongoing(String title, String text) {
-        return new NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setContentIntent(openApp())
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setSilent(true)
-            .setShowWhen(false)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setCategory(NotificationCompat.CATEGORY_WORKOUT)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .build();
+        return RecordingNotifications.ongoingBuilder(this, title, text).build();
     }
 
     /** Notification simple laissée par la garde : la toucher ouvre l'application, qui range la session. */
@@ -860,7 +820,7 @@ public class RecordingService extends Service {
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
             .setContentText(text)
-            .setContentIntent(openApp(context))
+            .setContentIntent(RecordingNotifications.openApp(context))
             .setAutoCancel(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .build();

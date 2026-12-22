@@ -109,6 +109,14 @@ describe('moyenne du direct : « Moyenne active » en voile et en surf (04/11)',
   });
 });
 
+describe('dénivelé du direct (lot 313)', () => {
+  it('mètres entiers, tiret sans valeur ou sans valeur finie', () => {
+    expect(liveFieldValue('gain', context({ stats: { ...EMPTY_LIVE_STATS, elevationGainM: 123.6 } }))).toBe('124 m');
+    expect(liveFieldValue('gain', context({ stats: { ...EMPTY_LIVE_STATS, elevationGainM: null } }))).toBe('—');
+    expect(liveFieldValue('loss', context({ stats: { ...EMPTY_LIVE_STATS, elevationLossM: Number.NaN } }))).toBe('—');
+  });
+});
+
 describe('liveFieldLabel', () => {
   it("parle d'allure en min/km et de mille en milles nautiques", () => {
     expect(liveFieldLabel('average', { speedUnit: 'minkm', distanceUnit: 'km' })).toBe('Allure moyenne');

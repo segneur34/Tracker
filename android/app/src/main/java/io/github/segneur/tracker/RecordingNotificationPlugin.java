@@ -1,9 +1,7 @@
 package io.github.segneur.tracker;
 
 import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.content.Context;
-import android.content.Intent;
 import android.service.notification.StatusBarNotification;
 import androidx.core.app.NotificationCompat;
 import com.getcapacitor.JSArray;
@@ -41,11 +39,10 @@ import org.json.JSONException;
 public class RecordingNotificationPlugin extends Plugin {
 
     /**
-     * Numéro et canal de la notification de l'enregistrement : un seul propriétaire, le service (RecordingService),
-     * qui garde ceux de l'ancien greffon de position (retiré).
+     * Numéro de la notification de l'enregistrement : un seul propriétaire, le service (RecordingService), qui garde
+     * celui de l'ancien greffon de position (retiré) ; son canal et sa base sont dans RecordingNotifications.
      */
     static final int NOTIFICATION_ID = RecordingService.NOTIFICATION_ID;
-    static final String CHANNEL_ID = RecordingService.CHANNEL_ID;
 
     private static volatile boolean shown = false;
 
@@ -92,27 +89,13 @@ public class RecordingNotificationPlugin extends Plugin {
         Double chronoMs = call.getDouble("chronoMs");
         boolean countDown = Boolean.TRUE.equals(call.getBoolean("countDown", false));
 
-        Intent open = new Intent(context, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        PendingIntent content = PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setContentIntent(content)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setCategory(NotificationCompat.CATEGORY_WORKOUT);
+        NotificationCompat.Builder builder = RecordingNotifications.ongoingBuilder(context, title, text);
         if (!lines.isEmpty()) builder.setStyle(new NotificationCompat.BigTextStyle().bigText(String.join("\n", lines)));
         if (chronoMs != null) {
             builder.setUsesChronometer(true)
                 .setChronometerCountDown(countDown)
                 .setShowWhen(true)
                 .setWhen(chronoMs.longValue());
-        } else {
-            builder.setShowWhen(false);
         }
         manager.notify(NOTIFICATION_ID, builder.build());
         setShown(true);

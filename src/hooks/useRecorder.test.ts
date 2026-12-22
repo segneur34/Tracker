@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { baseActivity } from '../core/activities';
-import type { LocationFix, LocationSource, LocationWatchOptions } from '../platform/location';
+import type { LocationFix, LocationSource, LocationWatchOptions, StopLocation } from '../platform/location';
 import type { MotionCapture } from '../platform/motion';
 import { recordingDurationMs } from '../recording/session';
 import { journalFixLine, parseJournal } from '../recording/journal';
 import { beltRetryOffer } from '../recording/recordingRetry';
+import { recorderAlertText } from '../recording/recorderAlerts';
 import { TRACK_JOB_TIMEOUT, TRACK_JOB_TIMEOUT_MESSAGE } from '../library/trackWorkerClient';
 
 /**
@@ -147,11 +148,12 @@ vi.mock('../platform/beeper', async (importOriginal) => ({
 }));
 
 /**
- * Capteurs simulés : la capture démarre et se met en pause ; sa reprise échoue à la demande. `stop` : ce
- * que rend l'arrêt (rien sinon, comme dans le navigateur) ; `findFails` : la capture d'un journal repris
- * ne se cherche pas.
+ * Capteurs simulés : la capture démarre et se met en pause ; son départ et sa reprise échouent à la demande. `stop` :
+ * ce que rend l'arrêt (rien sinon, comme dans le navigateur) ; `findFails` : la capture d'un journal repris ne se
+ * cherche pas.
  */
 const sensors = vi.hoisted(() => ({
+  startFails: false,
   resumeFails: false,
   findFails: false,
   stop: null as (() => Promise<MotionCapture | null>) | null,
@@ -163,7 +165,9 @@ vi.mock('../platform/motion', async (importOriginal) => {
   const original = await importOriginal<typeof import('../platform/motion')>();
   return {
     ...original,
-    startMotionCapture: async () => undefined,
+    startMotionCapture: async () => {
+      if (sensors.startFails) throw new Error('capteurs absents');
+    },
     pauseMotionCapture: async () => undefined,
     resumeMotionCapture: async () => {
       if (sensors.resumeFails) throw new Error('capteurs muets');
@@ -219,6 +223,9 @@ const { effectiveRecordingProfile } = await import('./useSportSettings');
 
 const T0 = Date.UTC(2026, 9, 27, 9, 0, 0);
 const activity = baseActivity('running');
+
+/** Texte de l'alerte rouge de la page, tel qu'affiché ; `null` sans alerte. */
+const alertOf = (state: ReturnType<typeof recorder.getRecorderState>): string | null => recorderAlertText(state.alerts);
 
 /**
  * Source simulée : compte ses démarrages et ses arrêts, dit si elle tourne, émet à la demande tant qu'elle tourne ;
@@ -296,6 +303,7 @@ beforeEach(() => {
   journal.unreadable = false;
   journal.aside = [];
   journal.setAsideFails = false;
+  sensors.startFails = false;
   sensors.findFails = false;
   sensors.stop = null;
   sensors.read = null;
@@ -635,7 +643,7 @@ describe('enregistreur sans position (muscu, lot I du 25/10)', () => {
     expect(started.status).toBe('recording');
     expect(started.sourceLabel).toBe('Chronomètre');
     expect(started.heartRate).toBeNull();
-    expect(started.error).toBeNull();
+    expect(alertOf(started)).toBeNull();
     // Le service au premier plan tient la séance écran éteint, ceinture ou non.
     expect(belt.keepAlive).toBe(before.start + 1);
     // Une séance oubliée, application balayée, s'arrête seule : 12 h du profil, notification de la garde (lot 248).
@@ -679,7 +687,7 @@ describe('enregistreur sans position (muscu, lot I du 25/10)', () => {
     await recorder.startRecording(muscu, null);
     await recorder.stopRecording();
     expect(recorder.getRecorderState().saved).toBeNull();
-    expect(recorder.getRecorderState().error).toBe('Session trop courte : rien à enregistrer.');
+    expect(alertOf(recorder.getRecorderState())).toBe('Session trop courte : rien à enregistrer.');
   });
 
   it('sans ceinture : départ et arrêt à moins d’un intervalle du minuteur, deux points mais rien de gardé ; un intervalle suffit', async () => {
@@ -690,7 +698,7 @@ describe('enregistreur sans position (muscu, lot I du 25/10)', () => {
     vi.advanceTimersByTime(tickMs / 2);
     await recorder.stopRecording();
     expect(recorder.getRecorderState().saved).toBeNull();
-    expect(recorder.getRecorderState().error).toBe('Session trop courte : rien à enregistrer.');
+    expect(alertOf(recorder.getRecorderState())).toBe('Session trop courte : rien à enregistrer.');
     recorder.dismissRecorderResult();
     await recorder.startRecording(muscu, null);
     vi.advanceTimersByTime(tickMs);
@@ -772,7 +780,7 @@ describe('enregistreur sans position (muscu, lot I du 25/10)', () => {
     await recorder.stopRecording();
     expect(recorder.getRecorderState().saved).toBeNull();
     expect(recorder.getRecorderState().pending).toBeNull();
-    expect(recorder.getRecorderState().error).toBe('Session trop courte : rien à enregistrer.');
+    expect(alertOf(recorder.getRecorderState())).toBe('Session trop courte : rien à enregistrer.');
   });
 
   it('reprend le journal d’une muscu après un arrêt brutal', async () => {
@@ -845,10 +853,10 @@ describe('prévenir quand ça rate (lot 115)', () => {
     vi.setSystemTime(T0 + 61_000);
     gps.expire?.();
     expect(recorder.getRecorderState().gpsLost).toBe(true);
-    expect(recorder.getRecorderState().error).toBe(recorder.GPS_LOST_ERROR);
+    expect(alertOf(recorder.getRecorderState())).toBe(recorder.GPS_LOST_ERROR);
     source.emit(62);
     expect(recorder.getRecorderState().gpsLost).toBe(false);
-    expect(recorder.getRecorderState().error).toBeNull();
+    expect(alertOf(recorder.getRecorderState())).toBeNull();
     // Pause manuelle : minuteur désarmé, une échéance qui arriverait quand même est ignorée.
     const disarms = gps.disarms;
     await recorder.pauseRecording();
@@ -879,11 +887,11 @@ describe('prévenir quand ça rate (lot 115)', () => {
     vi.setSystemTime(T0 + 61_000);
     beltWatch.expire?.();
     expect(recorder.getRecorderState().beltLost).toBe(true);
-    expect(recorder.getRecorderState().error).toBe(recorder.BELT_LOST_ERROR);
+    expect(alertOf(recorder.getRecorderState())).toBe(recorder.BELT_LOST_ERROR);
     // Retour : l'alerte s'efface, rien n'est réarmé avant 2 min de mesures.
     belt.emit(T0 + 62_000, 100);
     expect(recorder.getRecorderState().beltLost).toBe(false);
-    expect(recorder.getRecorderState().error).toBeNull();
+    expect(alertOf(recorder.getRecorderState())).toBeNull();
     expect(beltWatch.arms).toHaveLength(2);
     for (const s of [100, 140, 182]) {
       vi.setSystemTime(T0 + s * 1000);
@@ -932,7 +940,7 @@ describe('prévenir quand ça rate (lot 115)', () => {
     expect(belt.releases).toBe(releases + 1);
     expect(recorder.getRecorderState().heartRate).toBeNull();
     expect(recorder.getRecorderState().beltLost).toBe(false);
-    expect(recorder.getRecorderState().error ?? '').not.toContain(recorder.BELT_LOST_ERROR);
+    expect(alertOf(recorder.getRecorderState()) ?? '').not.toContain(recorder.BELT_LOST_ERROR);
     expect(recorder.getRecorderState().status).toBe('recording');
     // Laissée de côté, réversible (lot 232) : la page propose de la reprendre.
     expect(recorder.getRecorderState().beltAside).toBe('stopped');
@@ -970,7 +978,7 @@ describe('prévenir quand ça rate (lot 115)', () => {
     await recorder.stopRecording();
     expect(beltWatch.disarms).toBeGreaterThan(disarms);
     expect(recorder.getRecorderState().beltLost).toBe(false);
-    expect(recorder.getRecorderState().error ?? '').not.toContain(recorder.BELT_LOST_ERROR);
+    expect(alertOf(recorder.getRecorderState()) ?? '').not.toContain(recorder.BELT_LOST_ERROR);
   });
 
   it("« GPS perdu » s'ajoute à l'alerte déjà affichée et se retire seul au retour : l'avertissement des notifications reste", async () => {
@@ -982,16 +990,16 @@ describe('prévenir quand ça rate (lot 115)', () => {
       await recorder.startRecording(activity, source);
       // L'avertissement part après le départ, sans le retenir.
       await new Promise((resolve) => setTimeout(resolve, 0));
-      const warning = recorder.getRecorderState().error;
+      const warning = alertOf(recorder.getRecorderState());
       expect(warning).toMatch(/^Notifications refusées/);
       source.emit(0);
       vi.setSystemTime(T0 + 61_000);
       gps.expire?.();
       expect(recorder.getRecorderState().gpsLost).toBe(true);
-      expect(recorder.getRecorderState().error).toBe(`${warning} ${recorder.GPS_LOST_ERROR}`);
+      expect(alertOf(recorder.getRecorderState())).toBe(`${warning} ${recorder.GPS_LOST_ERROR}`);
       source.emit(62);
       expect(recorder.getRecorderState().gpsLost).toBe(false);
-      expect(recorder.getRecorderState().error).toBe(warning);
+      expect(alertOf(recorder.getRecorderState())).toBe(warning);
     } finally {
       permissions.notificationsDenied = false;
     }
@@ -1044,7 +1052,7 @@ describe('prévenir quand ça rate (lot 115)', () => {
       await recorder.resumeRecording();
       const state = recorder.getRecorderState();
       expect(state.status).toBe('recording');
-      expect(state.error).toBe('Capteurs : reprise impossible, sauts et cadence arrêtés');
+      expect(alertOf(state)).toBe('Capteurs : reprise impossible, sauts et cadence arrêtés');
       expect(state.measuringMotion).toBe(true);
     } finally {
       sensors.resumeFails = false;
@@ -1061,7 +1069,7 @@ describe('journal illisible (lot 143, 123a)', () => {
     expect(await recorder.recoverInterruptedRecording()).toBe('setAside');
     expect(journal.aside).toEqual(['session perdue']);
     expect(recorder.getRecorderState().pending).toBeNull();
-    expect(recorder.getRecorderState().error).toMatch(/illisible .*mis de côté .*prochain lancement.*journaux/);
+    expect(alertOf(recorder.getRecorderState())).toMatch(/illisible .*mis de côté .*prochain lancement.*journaux/);
     await recorder.startRecording(activity, fakeSource());
     expect(recorder.getRecorderState().status).toBe('recording');
     expect(journal.headers).toBe(1);
@@ -1075,7 +1083,7 @@ describe('journal illisible (lot 143, 123a)', () => {
     expect(recorder.getRecorderState().status).toBe('recording');
     expect(journal.aside).toEqual(['session perdue']);
     expect(journal.headers).toBe(1);
-    expect(recorder.getRecorderState().error).toMatch(/journal est mis de côté/);
+    expect(alertOf(recorder.getRecorderState())).toMatch(/journal est mis de côté/);
   });
 
   it('mise de côté impossible : aucun départ, le journal reste intact', async () => {
@@ -1088,7 +1096,7 @@ describe('journal illisible (lot 143, 123a)', () => {
     expect(source.starts).toBe(0);
     expect(journal.headers).toBe(0);
     expect(journal.text).toBe('session perdue');
-    expect(recorder.getRecorderState().error).toMatch(/pas pu être mis de côté/);
+    expect(alertOf(recorder.getRecorderState())).toMatch(/pas pu être mis de côté/);
   });
 
   it('session impossible à reconstruire : le journal est mis de côté, pas écrasé', async () => {
@@ -1097,13 +1105,72 @@ describe('journal illisible (lot 143, 123a)', () => {
     sensors.findFails = true;
     expect(await recorder.recoverInterruptedRecording()).toBe('setAside');
     expect(journal.aside).toEqual([`${header}\n${fix}`]);
-    expect(recorder.getRecorderState().error).toMatch(/non récupérée \(stockage muet\).*mis de côté/);
+    expect(alertOf(recorder.getRecorderState())).toMatch(/non récupérée \(stockage muet\).*mis de côté/);
   });
 
   it('journal absent : rien à faire, rien de dit', async () => {
     expect(await recorder.recoverInterruptedRecording()).toBe('free');
     expect(journal.aside).toEqual([]);
-    expect(recorder.getRecorderState().error).toBeNull();
+    expect(alertOf(recorder.getRecorderState())).toBeNull();
+  });
+});
+
+describe('alerte rouge par cause (lot 313)', () => {
+  it('localisation coupée puis rendue pendant une perte de la ceinture : « GPS perdu » et « FC perdue » restent affichés', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(T0);
+    const source = fakeSource();
+    await recorder.startRecording(activity, source, { heartRate: { address: '00:11:22:33:44:55', name: 'Ceinture' } });
+    source.emit(0);
+    belt.emit(T0, 100);
+    vi.setSystemTime(T0 + 61_000);
+    gps.expire?.();
+    beltWatch.expire?.();
+    expect(recorder.getRecorderState().gpsLost).toBe(true);
+    expect(recorder.getRecorderState().beltLost).toBe(true);
+    expect(alertOf(recorder.getRecorderState())).toBe(`${recorder.GPS_LOST_ERROR} ${recorder.BELT_LOST_ERROR}`);
+    source.fail('Localisation coupée', 'locationOff');
+    expect(alertOf(recorder.getRecorderState())).toBe(`Localisation coupée ${recorder.GPS_LOST_ERROR} ${recorder.BELT_LOST_ERROR}`);
+    source.locationBack();
+    expect(recorder.getRecorderState().gpsLost).toBe(true);
+    expect(recorder.getRecorderState().beltLost).toBe(true);
+    expect(alertOf(recorder.getRecorderState())).toBe(`${recorder.GPS_LOST_ERROR} ${recorder.BELT_LOST_ERROR}`);
+  });
+
+  it('reprise après une pause manuelle, GPS à relancer : un échec le dit, la reprise réussie ensuite l\'efface', async () => {
+    const source = fakeSource();
+    const start = source.start;
+    let starts = 0;
+    // Premier démarrage sans arrêt rendu : la source est à relancer à la reprise (`resumeRecording`, GPS non gardé).
+    source.start = async (...args: Parameters<typeof start>) => {
+      starts += 1;
+      if (starts === 2) throw new Error('GPS refusé');
+      const stop = await start(...args);
+      return starts === 1 ? (null as unknown as StopLocation) : stop;
+    };
+    await recorder.startRecording(activity, source);
+    source.emit(0);
+    source.emit(1);
+    await recorder.pauseRecording();
+    await recorder.resumeRecording();
+    expect(recorder.getRecorderState().status).toBe('paused');
+    expect(alertOf(recorder.getRecorderState())).toBe('Reprise impossible : GPS refusé');
+    await recorder.resumeRecording();
+    expect(starts).toBe(3);
+    expect(recorder.getRecorderState().status).toBe('recording');
+    expect(alertOf(recorder.getRecorderState())).toBeNull();
+  });
+
+  it("journal mis de côté au départ puis capteurs en échec : l'avis du journal reste, celui des capteurs s'y ajoute", async () => {
+    journal.text = 'session perdue';
+    journal.unreadable = true;
+    sensors.startFails = true;
+    await recorder.startRecording(activity, fakeSource(), { motion: { placement: 'poitrine', foil: false, jumps: false, cadence: true } });
+    expect(recorder.getRecorderState().status).toBe('recording');
+    const alert = alertOf(recorder.getRecorderState()) ?? '';
+    expect(alert).toContain('son journal est mis de côté');
+    expect(alert).toContain('Mesure des capteurs impossible : capteurs absents');
+    expect(alert.indexOf('son journal est mis de côté')).toBeLessThan(alert.indexOf('Mesure des capteurs impossible'));
   });
 });
 
@@ -1124,8 +1191,8 @@ describe('capteurs à l’arrêt (lot 143, 123c)', () => {
     const state = recorder.getRecorderState();
     expect(state.saved).not.toBeNull();
     // Ce que l'arrêt a dit suit la session rangée : la carte de fin reste, au lieu d'ouvrir l'analyse.
-    expect(state.saved?.warning ?? null).toBe(state.error);
-    return state.error;
+    expect(state.saved?.warning ?? null).toBe(alertOf(state));
+    return alertOf(state);
   };
 
   it('capture complète : rien de dit', async () => {
@@ -1188,7 +1255,7 @@ describe('rangement dès l’arrêt (lot 212)', () => {
     expect(state.pending).toBeNull();
     expect(state.rangeFailed).toBe(false);
     expect(state.analyzing).toBe(false);
-    expect(state.error).toBeNull();
+    expect(alertOf(state)).toBeNull();
     expect(state.saved).toMatchObject({ libraryFile: 'rangee.gpx', location: 'ici', rangedBy: 'finish', recovered: false, motionLeft: null, warning: null });
     expect(state.saved?.activity?.base).toBe('wingfoil');
     expect(library.motions).toEqual([bytes]);
@@ -1207,7 +1274,7 @@ describe('rangement dès l’arrêt (lot 212)', () => {
     expect(library.motions).toEqual([null]);
     expect(sensors.removed).toEqual([]);
     expect(journal.text).toBeNull();
-    expect(state.error).toBeNull();
+    expect(alertOf(state)).toBeNull();
   });
 
   it('message des capteurs illisibles : « Réessayer » encore illisible le dit, puis lue, la donne à la session et l’efface', async () => {
@@ -1281,7 +1348,7 @@ describe('rangement dès l’arrêt (lot 212)', () => {
     expect(state.pending?.pointCount).toBe(2);
     expect(state.rangeFailed).toBe(true);
     expect(state.analyzing).toBe(false);
-    expect(state.error).toMatch(/Rangement de la session impossible : écriture refusée/);
+    expect(alertOf(state)).toMatch(/Rangement de la session impossible : écriture refusée/);
     expect(journal.text).not.toBeNull();
     expect(sensors.removed).toEqual([]);
     // Le journal de la session serait écrasé : pas de départ tant qu'elle n'est pas rangée.
@@ -1295,7 +1362,7 @@ describe('rangement dès l’arrêt (lot 212)', () => {
     state = recorder.getRecorderState();
     expect(state.pending).toBeNull();
     expect(state.rangeFailed).toBe(false);
-    expect(state.error).toBeNull();
+    expect(alertOf(state)).toBeNull();
     expect(state.saved?.rangedBy).toBe('finish');
     expect(library.motions).toEqual([bytes, bytes]);
     expect(sensors.removed).toEqual([capture.path]);
@@ -1308,14 +1375,14 @@ describe('rangement dès l’arrêt (lot 212)', () => {
     await stopped();
     let state = recorder.getRecorderState();
     expect(state.rangeFailed).toBe(true);
-    expect(state.error).toMatch(/Rangement de la session trop long : réessayez, ou il sera repris à la prochaine ouverture/);
-    expect(state.error).not.toMatch(/fichier refusé/);
+    expect(alertOf(state)).toMatch(/Rangement de la session trop long : réessayez, ou il sera repris à la prochaine ouverture/);
+    expect(alertOf(state)).not.toMatch(/fichier refusé/);
     expect(journal.text).not.toBeNull();
     library.fails = false;
     expect((await recorder.savePendingSession())?.libraryFile).toBe('rangee.gpx');
     state = recorder.getRecorderState();
     expect(state.rangeFailed).toBe(false);
-    expect(state.error).toBeNull();
+    expect(alertOf(state)).toBeNull();
     expect(journal.text).toBeNull();
   });
 
@@ -1334,7 +1401,7 @@ describe('rangement dès l’arrêt (lot 212)', () => {
     expect(state.pending).toBeNull();
     expect(state.rangeFailed).toBe(false);
     expect(state.saved).toBeNull();
-    expect(state.error).toBeNull();
+    expect(alertOf(state)).toBeNull();
     expect(journal.text).toBeNull();
     expect(sensors.removed).toEqual([capture.path]);
     const other = fakeSource();
@@ -1351,7 +1418,7 @@ describe('rangement dès l’arrêt (lot 212)', () => {
     const state = recorder.getRecorderState();
     expect(state.pending).toBeNull();
     expect(state.saved).toBeNull();
-    expect(state.error).toBe('Moins de deux positions reçues : rien à enregistrer.');
+    expect(alertOf(state)).toBe('Moins de deux positions reçues : rien à enregistrer.');
     expect(library.motions).toEqual([]);
     expect(sensors.removed).toEqual([capture.path]);
     expect(journal.text).toBeNull();
@@ -1486,17 +1553,17 @@ describe('boutons de secours de la ceinture (lot 232)', () => {
       let state = recorder.getRecorderState();
       expect(state.beltAside).toBe('failed');
       expect(state.heartRate).toBeNull();
-      expect(state.error).toContain('Ceinture cardio injoignable : Bluetooth éteint');
-      expect(state.error).toMatch(/Notifications refusées/);
+      expect(alertOf(state)).toContain('Ceinture cardio injoignable : Bluetooth éteint');
+      expect(alertOf(state)).toMatch(/Notifications refusées/);
       belt.holdFails = null;
       await recorder.retryRecordingBelt();
       state = recorder.getRecorderState();
       expect(state.beltAside).toBeNull();
       expect(state.beltRetrying).toBe(false);
       expect(state.heartRate).not.toBeNull();
-      expect(state.error ?? '').not.toContain('Ceinture cardio injoignable');
+      expect(alertOf(state) ?? '').not.toContain('Ceinture cardio injoignable');
       // L'avertissement des notifications reste.
-      expect(state.error).toMatch(/^Notifications refusées/);
+      expect(alertOf(state)).toMatch(/^Notifications refusées/);
       await settle();
       expect(beltLines()).toEqual(['asked']);
       expect(source.starts).toBe(1);
@@ -1512,7 +1579,7 @@ describe('boutons de secours de la ceinture (lot 232)', () => {
     await recorder.retakeRecordingBelt();
     const state = recorder.getRecorderState();
     expect(state.beltAside).toBe('failed');
-    expect(state.error).toBe("Ceinture cardio injoignable : permission refusée. L'enregistrement continue sans elle.");
+    expect(alertOf(state)).toBe("Ceinture cardio injoignable : permission refusée. L'enregistrement continue sans elle.");
     await settle();
     expect(beltLines()).toEqual(['asked', 'failed']);
   });
@@ -1522,7 +1589,7 @@ describe('boutons de secours de la ceinture (lot 232)', () => {
     await recorder.startRecording(activity, fakeSource(), { heartRate: BELT });
     recorder.stopRecordingBeltSearch();
     expect(recorder.getRecorderState().beltAside).toBe('stopped');
-    expect(recorder.getRecorderState().error).toBeNull();
+    expect(alertOf(recorder.getRecorderState())).toBeNull();
     belt.holdFails = null;
     const holds = belt.holds;
     await recorder.retakeRecordingBelt();
@@ -1740,13 +1807,13 @@ describe('boutons de secours du GPS (lot 232)', () => {
     await recorder.startRecording(activity, source);
     source.fail('Localisation coupée', 'locationOff');
     expect(recorder.getRecorderState().locationOff).toBe(true);
-    expect(recorder.getRecorderState().error).toBe('Localisation coupée');
+    expect(alertOf(recorder.getRecorderState())).toBe('Localisation coupée');
     source.fail('Autre panne');
     expect(recorder.getRecorderState().locationOff).toBe(false);
     source.fail('Localisation coupée', 'locationOff');
     source.emit(0);
     expect(recorder.getRecorderState().locationOff).toBe(false);
-    expect(recorder.getRecorderState().error).toBeNull();
+    expect(alertOf(recorder.getRecorderState())).toBeNull();
   });
 
   it('localisation rendue, dite par le service (lot 232, étape 2) : alerte rouge et message partis avant toute position', async () => {
@@ -1756,13 +1823,13 @@ describe('boutons de secours du GPS (lot 232)', () => {
     expect(recorder.getRecorderState().locationOff).toBe(true);
     source.locationBack();
     expect(recorder.getRecorderState().locationOff).toBe(false);
-    expect(recorder.getRecorderState().error).toBeNull();
+    expect(alertOf(recorder.getRecorderState())).toBeNull();
     // Toujours en attente de la première position : la page le redit.
     expect(recorder.getRecorderState().awaitingFix).toBe(true);
     // Sans localisation dite coupée : rien ne bouge, un autre message reste.
     source.fail('Autre panne');
     source.locationBack();
-    expect(recorder.getRecorderState().error).toBe('Autre panne');
+    expect(alertOf(recorder.getRecorderState())).toBe('Autre panne');
   });
 
   it('au départ, le service reçoit la session, ses textes en français et les seuils du profil', async () => {

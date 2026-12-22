@@ -42,6 +42,10 @@ import {
 } from '../recording/nativeLog';
 import { GPS_RETRY_FEEDBACK_MS, type BeltAside } from '../recording/recordingRetry';
 import {
+  BELT_LOST_ERROR, CAPTURE_NOT_RESUMED, GPS_LOST_ERROR, NOTIFICATIONS_OFF_WARNING, NO_ALERTS, SENSORS_PAUSE_ERROR, SENSORS_RESUME_ERROR, joinMessages,
+  withAlert, type RecorderAlertCause, type RecorderAlerts,
+} from '../recording/recorderAlerts';
+import {
   NO_RECOVERY_SERVICES, continuedPause, interruptedAtMs, journalExtras, rebuildRecordingStats, recordedSessionGpx, recordedWithPositions, recoveryDecision,
   resumedPhase, type RecordedTrack, type RecoveryJournal,
 } from '../recording/resume';
@@ -296,7 +300,11 @@ export interface RecorderState {
   leftCaptures: LeftCapture[];
   /** Sessions interrompues rangées d'office pendant ce lancement, pour le message de leur analyse (lot 232). */
   interruptions: InterruptedSession[];
-  error: string | null;
+  /**
+   * Alerte rouge de la page, une cause à la fois (lot 313, `recording/recorderAlerts.ts`) : chacune se pose et se
+   * retire seule ; le texte se compose à l'affichage (`recorderAlertText`).
+   */
+  alerts: RecorderAlerts;
   /** GPS perdu : plus de position depuis le délai du profil (lot 115) ; effacé à la position suivante. */
   gpsLost: boolean;
   /** Aucune position reçue depuis le départ, ou depuis la reprise d'un journal (lot 232) ; effacé à la première. */
@@ -344,7 +352,7 @@ const INITIAL_STATE: RecorderState = {
   saved: null,
   leftCaptures: [],
   interruptions: [],
-  error: null,
+  alerts: NO_ALERTS,
   gpsLost: false,
   awaitingFix: false,
   locationOff: false,
@@ -367,6 +375,15 @@ const listeners = createListeners({ safe: true });
 const setState = (patch: Partial<RecorderState>): void => {
   state = { ...state, ...patch };
   listeners.notify();
+};
+
+/** Alertes de l'état avec le texte d'une cause posé, ou retiré (`null`), les autres gardées. */
+const alertsWith = (cause: RecorderAlertCause, text: string | null): RecorderAlerts => withAlert(state.alerts, cause, text);
+
+/** Pose le texte d'une cause de l'alerte, ou la retire (`null`), sans toucher aux autres. */
+const setAlert = (cause: RecorderAlertCause, text: string | null): void => {
+  const alerts = alertsWith(cause, text);
+  if (alerts !== state.alerts) setState({ alerts });
 };
 
 const subscribe = listeners.subscribe;
@@ -499,45 +516,29 @@ let dropBelt: (() => void) | null = null;
 /** Dernière erreur signalée par la source (localisation coupée…), effacée de l'état à la position suivante. */
 let sourceError: string | null = null;
 
-/** Échec dit par la source : son message remplace l'alerte, et la localisation coupée est retenue pour la page (lot 232). */
+/**
+ * Échec dit par la source : son message est la cause `source` de l'alerte (les autres restent), et la localisation
+ * coupée est retenue pour la page (lot 232).
+ */
 const onSourceError = (message: string, cause?: LocationErrorCause): void => {
   sourceError = message;
-  setState({ error: message, locationOff: cause === 'locationOff' });
+  setState({ alerts: alertsWith('source', message), locationOff: cause === 'locationOff' });
 };
 
 /**
- * Localisation du téléphone rendue, dite par le service (lot 232, étape 2) : l'alerte rouge et le message de la source
- * s'effacent, sans attendre la première position. Avant toute position, la page revient à l'attente ordinaire de la
- * première (`awaitingFix`, gardé depuis le départ) ; après, la veille du GPS reprend son cours (« GPS perdu », ajouté
- * entre-temps, reste affiché : seule la position suivante le lève). Sans effet si la localisation n'était pas dite coupée.
+ * Localisation du téléphone rendue, dite par le service (lot 232, étape 2) : le message de la source s'efface, sans
+ * attendre la première position ; les autres causes de l'alerte restent. Avant toute position, la page revient à
+ * l'attente ordinaire de la première (`awaitingFix`, gardé depuis le départ) ; après, la veille du GPS reprend son
+ * cours (« GPS perdu » reste affiché : seule la position suivante le lève). Sans effet si la localisation n'était pas
+ * dite coupée.
  */
 const onSourceLocationOn = (): void => {
   if (!state.locationOff) return;
-  const message = sourceError;
   sourceError = null;
-  setState({ locationOff: false, error: message === null ? state.error : withoutMessage(state.error, message) });
+  setState({ locationOff: false, alerts: alertsWith('source', null) });
 };
 
-/** L'alerte sans `message` : ce qu'elle disait par ailleurs, avant ou après, est gardé ; `null` s'il ne reste rien. */
-const withoutMessage = (error: string | null, message: string): string | null => {
-  if (error === null) return null;
-  const rest = error.replace(` ${message}`, '').replace(message, '').trim();
-  return rest === '' ? null : rest;
-};
-
-/** Alerte de la page Enregistrer quand le GPS se tait (lot 115). */
-export const GPS_LOST_ERROR = "GPS perdu : plus aucune position. L'enregistrement continue, la trace reprendra au retour du GPS.";
-/** Échec de la pause de la capture des capteurs. */
-const SENSORS_PAUSE_ERROR = 'Capteurs : pause impossible, la mesure continue pendant la pause';
-/** Échec de la reprise de la capture des capteurs. */
-const SENSORS_RESUME_ERROR = 'Capteurs : reprise impossible, sauts et cadence arrêtés';
-/**
- * Session reprise après une coupure, capture qui ne repart pas (relance refusée, ou journal d'avant le lot 232, qui
- * n'en gardait pas les réglages) : ce qu'elle a mesuré avant reste dans son fichier.
- */
-const CAPTURE_NOT_RESUMED = 'Capteurs : la mesure ne reprend pas ; ce qu\'ils ont mesuré avant la coupure est gardé.';
-/** Notifications refusées au départ d'un enregistrement : ajouté une fois à l'alerte. */
-const NOTIFICATIONS_OFF_WARNING = "Notifications refusées : rien ne s'affichera sur l'écran verrouillé pendant l'enregistrement (Réglages › Autorisations).";
+export { BELT_LOST_ERROR, GPS_LOST_ERROR };
 
 /** Veille du GPS de l'enregistrement en cours. */
 let gpsWatch: GpsWatchState = START_GPS_WATCH;
@@ -546,27 +547,16 @@ let gpsWatchOn = false;
 /** Désabonnement de l'échéance du minuteur ; `null` tant que personne n'y est abonné. */
 let offGpsLost: (() => void) | null = null;
 
-/** L'alerte avec « GPS perdu » ajouté à la suite de ce qu'elle disait déjà. */
-const withGpsLost = (error: string | null): string => (error ? `${withoutGpsLost(error)} ${GPS_LOST_ERROR}` : GPS_LOST_ERROR);
-
-/** L'alerte sans « GPS perdu » : ce qu'elle disait avant, ou après (un message ajouté entre-temps), est gardé ; `null` s'il ne reste rien. */
-const withoutGpsLost = (error: string | null): string | null => {
-  if (error === null) return null;
-  const rest = error.replace(` ${GPS_LOST_ERROR}`, '').replace(GPS_LOST_ERROR, '').trim();
-  return rest === '' ? null : rest;
-};
-
 /**
- * Applique un pas de la veille : minuteur, et « GPS perdu » ajouté à l'alerte
- * ou retiré seul, sans effacer ce qu'elle disait déjà (notifications
- * refusées, capteurs, erreur de la source).
+ * Applique un pas de la veille : minuteur, et « GPS perdu » posé dans l'alerte ou retiré seul, sans effacer ce
+ * qu'elle disait déjà (notifications refusées, capteurs, erreur de la source).
  */
 const applyGpsWatch = (step: GpsWatchStep): void => {
   gpsWatch = step.state;
   if (step.disarm) void disarmGpsWatch().catch(() => {});
   if (step.armMs !== null) void armGpsWatch(step.armMs).catch(() => {});
-  if (step.lost) setState({ gpsLost: true, error: withGpsLost(state.error) });
-  else if (step.cleared && state.gpsLost) setState({ gpsLost: false, error: withoutGpsLost(state.error) });
+  if (step.lost) setState({ gpsLost: true, alerts: alertsWith('gps', GPS_LOST_ERROR) });
+  else if (step.cleared && state.gpsLost) setState({ gpsLost: false, alerts: alertsWith('gps', null) });
 };
 
 /** Échéance du minuteur : revérifiée par la veille (une position a pu la repousser entre-temps). */
@@ -622,9 +612,6 @@ export const openRecordingLocationSettings = async (): Promise<void> => {
   await openLocationSettings().catch(() => undefined);
 };
 
-/** Message de la perte de la fréquence cardiaque, ajouté à l'alerte comme « GPS perdu ». */
-export const BELT_LOST_ERROR = "Fréquence cardiaque perdue : plus aucune mesure de la ceinture. L'enregistrement continue, elle reprendra à son retour.";
-
 /** Veille de la ceinture de l'enregistrement en cours. */
 let beltWatch: GpsWatchState = START_GPS_WATCH;
 /** Vrai dès qu'une ceinture est tenue par l'enregistrement. */
@@ -632,27 +619,16 @@ let beltWatchOn = false;
 /** Désabonnement de l'échéance du minuteur ; `null` tant que personne n'y est abonné. */
 let offBeltLost: (() => void) | null = null;
 
-/** L'alerte sans la perte de la FC : ce qu'elle disait par ailleurs est gardé ; `null` s'il ne reste rien. */
-const withoutBeltLost = (error: string | null): string | null => {
-  if (error === null) return null;
-  const rest = error.replace(` ${BELT_LOST_ERROR}`, '').replace(BELT_LOST_ERROR, '').trim();
-  return rest === '' ? null : rest;
-};
-
 /**
- * Applique un pas de la veille de la ceinture : minuteur, et message ajouté à l'alerte ou retiré seul. Session
+ * Applique un pas de la veille de la ceinture : minuteur, et message posé dans l'alerte ou retiré seul. Session
  * silencieuse (FC de nuit, lot 213, `RecordingProfile.silent`) : la veille est muette, l'alerte écrite reste.
  */
 const applyBeltWatch = (step: GpsWatchStep): void => {
   beltWatch = step.state;
   if (step.disarm) void disarmBeltWatch().catch(() => {});
   if (step.armMs !== null) void armBeltWatch(step.armMs, { silent: currentProfile?.silent === true }).catch(() => {});
-  if (step.lost) {
-    const rest = withoutBeltLost(state.error);
-    setState({ beltLost: true, error: rest ? `${rest} ${BELT_LOST_ERROR}` : BELT_LOST_ERROR });
-  } else if (step.cleared && state.beltLost) {
-    setState({ beltLost: false, error: withoutBeltLost(state.error) });
-  }
+  if (step.lost) setState({ beltLost: true, alerts: alertsWith('belt', BELT_LOST_ERROR) });
+  else if (step.cleared && state.beltLost) setState({ beltLost: false, alerts: alertsWith('belt', null) });
 };
 
 /** Échéance du minuteur de la ceinture : revérifiée par la veille (une mesure a pu la repousser entre-temps). */
@@ -676,12 +652,12 @@ const warnIfNotificationsOff = async (): Promise<void> => {
   const permissions = await readPermissions().catch(() => null);
   const refused = permissions?.notifications === 'denied' || permissions?.notifications === 'prompt';
   if (!refused || state.status === 'idle' || state.status === 'stopping') return;
-  setState({ error: state.error ? `${state.error} ${NOTIFICATIONS_OFF_WARNING}` : NOTIFICATIONS_OFF_WARNING });
+  setAlert('notifications', NOTIFICATIONS_OFF_WARNING);
 };
 
 const enqueueWrite = (write: () => Promise<void>): Promise<void> => {
   writes = writes.then(write).catch((err) => {
-    setState({ error: `Écriture du journal impossible : ${errorMessage(err, 'erreur inconnue')}` });
+    setAlert('write', `Écriture du journal impossible : ${errorMessage(err, 'erreur inconnue')}`);
   });
   return writes;
 };
@@ -772,9 +748,9 @@ const receiveFix = (received: LocationFix): void => {
   // Veille du GPS, hors pause manuelle : le minuteur est repoussé, ou l'alerte de perte s'efface (avant les abonnés :
   // le guidage des balises reprend son rythme à cette position).
   if (role === 'evaluate' && gpsWatchOn) applyGpsWatch(gpsWatchOnFix(gpsWatch, Date.now(), recording));
-  // La source envoie de nouveau : son erreur, encore affichée, n'a plus lieu d'être.
+  // La source envoie de nouveau : son erreur, encore affichée, n'a plus lieu d'être ; les autres causes restent.
   if (sourceError !== null) {
-    if (state.error === sourceError) setState({ error: null });
+    setAlert('source', null);
     sourceError = null;
   }
   // Comparée à l'heure de réception, pas à celle de la position : la même horloge que la ceinture, et un rejeu marche aussi.
@@ -969,7 +945,7 @@ const rangePendingSession = async (
       const atMs = pending.interruptedAtMs;
       setState({ interruptions: [...state.interruptions.filter((c) => c.file !== file), { file, atMs, reason: pending.stopReason }] });
     }
-    setState({ pending: null, rangeFailed: false, saved, error: state.rangeFailed ? null : state.error });
+    setState({ pending: null, rangeFailed: false, saved, alerts: state.rangeFailed ? NO_ALERTS : state.alerts });
     return saved;
   } catch (err) {
     // Résumé arrêté au délai du calcul de fond (lot 245) : rien d'illisible, le journal gardé est rangé par « Réessayer »
@@ -977,7 +953,8 @@ const rangePendingSession = async (
     const failure = isTrackJobTimeout(err)
       ? "Rangement de la session trop long : réessayez, ou il sera repris à la prochaine ouverture de l'application. Rien n'est perdu, son journal reste sur l'appareil."
       : `Rangement de la session impossible : ${errorMessage(err, 'erreur inconnue')}. Rien n'est perdu, son journal reste sur l'appareil.`;
-    setState({ rangeFailed: true, error: state.rangeFailed ? failure : joinMessages(state.error, failure) });
+    // Le premier échec s'ajoute au message de l'arrêt (capteurs incomplets), un nouvel échec le remplace seul.
+    setState({ rangeFailed: true, alerts: alertsWith('outcome', state.rangeFailed ? failure : joinMessages(state.alerts.outcome, failure)) });
     return null;
   }
 };
@@ -1067,12 +1044,12 @@ export const discardFailedSession = async (): Promise<boolean> => {
   try {
     await recordingJournal.remove();
   } catch (err) {
-    setState({ error: `Session non supprimée : ${errorMessage(err, 'erreur inconnue')}. Elle reste sur l'appareil.` });
+    setState({ alerts: { outcome: `Session non supprimée : ${errorMessage(err, 'erreur inconnue')}. Elle reste sur l'appareil.` } });
     return false;
   }
   await clearLoggedFixes();
   if (pending.motion) await removeMotionCapture(pending.motion.path).catch(() => undefined);
-  setState({ pending: null, rangeFailed: false, error: null });
+  setState({ pending: null, rangeFailed: false, alerts: NO_ALERTS });
   return true;
 };
 
@@ -1173,20 +1150,25 @@ export type JournalRecovery = 'free' | 'setAside' | 'blocked';
  * sous un autre nom dans le dossier privé de l'application, et le dit : un
  * nouvel enregistrement peut démarrer sans l'écraser. Il est retenté au
  * lancement suivant (`hooks/setAsideJournals.ts`), ou copié dans le dossier
- * mémoire s'il reste illisible. `why` : ce qui n'a pas marché, en clair.
+ * mémoire s'il reste illisible. `why` : ce qui n'a pas marché, en clair. Au repos seulement (aucun enregistrement en
+ * cours) : son avis remplace ce que l'alerte disait d'une session finie.
  */
 const setJournalAside = async (why: string): Promise<JournalRecovery> => {
   try {
     const name = await recordingJournal.setAside();
     setState({
-      error: `${why} : son journal est mis de côté (${name}), un nouvel enregistrement peut démarrer. Il sera repris au prochain `
-        + `lancement de l'application, ou rendu dans le dossier mémoire (sous-dossier ${JOURNALS_DIR}) s'il reste illisible.`,
+      alerts: {
+        journal: `${why} : son journal est mis de côté (${name}), un nouvel enregistrement peut démarrer. Il sera repris au prochain `
+          + `lancement de l'application, ou rendu dans le dossier mémoire (sous-dossier ${JOURNALS_DIR}) s'il reste illisible.`,
+      },
     });
     return 'setAside';
   } catch (err) {
     setState({
-      error: `${why}, et son journal n'a pas pu être mis de côté (${errorMessage(err, 'erreur inconnue')}) : `
-        + "aucun enregistrement ne démarre, pour ne pas l'écraser. Relancez l'application.",
+      alerts: {
+        journal: `${why}, et son journal n'a pas pu être mis de côté (${errorMessage(err, 'erreur inconnue')}) : `
+          + "aucun enregistrement ne démarre, pour ne pas l'écraser. Relancez l'application.",
+      },
     });
     return 'blocked';
   }
@@ -1399,7 +1381,7 @@ const restoreFromJournal = (parsed: ParsedJournal, activity: Activity, source: L
   withoutBelt = !withPositions && parsed.header?.withoutBelt === true;
   setState({
     status: 'starting', resuming: true, sport: activity.base, activity, sourceLabel: withPositions ? source?.label ?? null : heartSourceLabel(!withoutBelt), pausedReason: null, pauseClock: null,
-    measuringMotion: false, motionSetup: null, heartRate: null, marks, stats, pending: null, rangeFailed: false, saved: null, error: null, gpsLost: false, beltLost: false,
+    measuringMotion: false, motionSetup: null, heartRate: null, marks, stats, pending: null, rangeFailed: false, saved: null, alerts: NO_ALERTS, gpsLost: false, beltLost: false,
     beltAside: null, beltRetrying: false, awaitingFix: withPositions, locationOff: false, settlingAccuracyM: null, gpsRetrying: false,
   });
 };
@@ -1417,11 +1399,11 @@ const continueCapture = async (setup: MotionSetup, paused: boolean): Promise<voi
     const kept = await findMotionCapture(startedAtMs).catch(() => null);
     const why = kept ? CAPTURE_NOT_RESUMED
       : `Mesure des capteurs impossible : ${errorMessage(err, 'erreur inconnue')}. L'enregistrement continue sans elle.`;
-    setState({ error: joinMessages(state.error, why) });
+    setAlert('sensors', why);
     return;
   }
   setState({ measuringMotion: true, motionSetup: setup });
-  if (paused) await pauseMotionCapture().catch(() => setState({ error: joinMessages(state.error, SENSORS_PAUSE_ERROR) }));
+  if (paused) await pauseMotionCapture().catch(() => setAlert('sensors', SENSORS_PAUSE_ERROR));
 };
 
 /**
@@ -1486,8 +1468,8 @@ const resumeSilently = async (text: string, read: ParsedJournal, activity: Activ
     else if (ours) {
       setState({ measuringMotion: true, motionSetup: ours.setup });
       // Un ordre de pause ou de reprise perdu avec la page : la capture suit la session.
-      if (manualPaused && ours.listening) await pauseMotionCapture().catch(() => setState({ error: SENSORS_PAUSE_ERROR }));
-      if (!manualPaused && !ours.listening) await resumeMotionCapture().catch(() => setState({ error: SENSORS_RESUME_ERROR }));
+      if (manualPaused && ours.listening) await pauseMotionCapture().catch(() => setAlert('sensors', SENSORS_PAUSE_ERROR));
+      if (!manualPaused && !ours.listening) await resumeMotionCapture().catch(() => setAlert('sensors', SENSORS_RESUME_ERROR));
     }
     const beltMaxAgeS = getSportProfile(sport).heartRate.maxAgeS;
     // Ceinture reprise telle quelle (liaison tenue par le téléphone), ou prise d'office en muscu : sa veille repart
@@ -1513,7 +1495,7 @@ const resumeSilently = async (text: string, read: ParsedJournal, activity: Activ
       }
     }
     // La capture du départ ne tourne plus (fermée avec l'activité) : relancée en complétant son fichier, après la
-    // ceinture, dont le refus remplace les messages. Un journal d'avant, qui ne la porte pas, la laisse arrêtée.
+    // ceinture. Un journal d'avant, qui ne la porte pas, la laisse arrêtée.
     if (!ours && parsed.header?.motion) await continueCapture(parsed.header.motion, manualPaused);
     // La page écoute de nouveau : le service la sait revenue. Ses positions attendent dans un tampon, le temps de
     // relire ce qu'il a écrit pendant que capteurs et ceinture se rebranchaient.
@@ -1610,7 +1592,7 @@ const rangeInterrupted = async (pending: PendingSession, parsed: ParsedJournal, 
   const ranged: PendingSession = {
     ...pending, canContinue: false, interruptedAtMs: interruptedAtMs(parsed, guardStop), stopReason: guardStop?.reason ?? null,
   };
-  setState({ pending: ranged, rangeFailed: false, analyzing: true, saved: null, error: null, landOnRecording: false });
+  setState({ pending: ranged, rangeFailed: false, analyzing: true, saved: null, alerts: NO_ALERTS, landOnRecording: false });
   await startRanging(ranged, 'recovery');
 };
 
@@ -1659,7 +1641,7 @@ const recoverOnce = async (): Promise<JournalRecovery> => {
     if (canContinue) {
       // Pas rangée : rangée puis continuée, elle passerait pour un doublon d'elle-même (même instant de départ).
       // « Continuer l'enregistrement » est sur la page Enregistrer : y mener, sinon l'offre reste invisible depuis l'accueil.
-      setState({ pending: { ...pending, canContinue }, rangeFailed: false, saved: null, error: null, landOnRecording: true });
+      setState({ pending: { ...pending, canContinue }, rangeFailed: false, saved: null, alerts: NO_ALERTS, landOnRecording: true });
       return 'free';
     }
     await rangeInterrupted(pending, parsed, catchUp.guardStop);
@@ -1701,8 +1683,6 @@ const takeBelt = async (belt: HeartRateBelt, maxAgeS: number): Promise<void> => 
  * cherchée) : « Réessayer » et « Reprendre la ceinture » la redemandent (lot 232). `null` si la session n'en a pas.
  */
 let recordingBelt: { belt: HeartRateBelt; maxAgeS: number } | null = null;
-/** Message de la ceinture injoignable affiché dans l'alerte, retiré seul à la reprise ou à l'abandon ; `null` sinon. */
-let beltError: string | null = null;
 /** Numéro du dernier essai ou de la dernière reprise de la ceinture : seul le plus récent éteint « nouvelle tentative… ». */
 let beltAttempt = 0;
 /** Prise de la ceinture par « Reprendre la ceinture » en cours, `null` sinon : un départ attend sa fin. */
@@ -1728,22 +1708,12 @@ const rememberRecordingBelt = (belt: HeartRateBelt, maxAgeS: number, stopped = f
  */
 const takeBeltOrWarn = async (belt: HeartRateBelt, maxAgeS: number): Promise<void> => {
   rememberRecordingBelt(belt, maxAgeS);
-  beltError = null;
   try {
     await takeBelt(belt, maxAgeS);
   } catch (err) {
     releaseRecordingBelt();
-    beltError = beltUnreachableError(err);
-    setState({ heartRate: null, beltAside: 'failed', error: beltError });
+    setState({ heartRate: null, beltAside: 'failed', alerts: alertsWith('beltError', beltUnreachableError(err)) });
   }
-};
-
-/** L'alerte sans le message de la ceinture injoignable : ce qu'elle disait par ailleurs est gardé ; `null` s'il ne reste rien. */
-const withoutBeltError = (error: string | null): string | null => {
-  const message = beltError;
-  if (error === null || message === null) return error;
-  const rest = error.replace(` ${message}`, '').replace(message, '').trim();
-  return rest === '' ? null : rest;
 };
 
 /** Écrit une ligne de la ceinture au journal, tout de suite. */
@@ -1769,8 +1739,7 @@ export const retakeRecordingBelt = async (): Promise<void> => {
   const mine = ++beltAttempt;
   releaseRecordingBelt();
   journalBelt('asked');
-  setState({ beltRetrying: true, beltLost: false, error: withoutBeltError(withoutBeltLost(state.error)) });
-  beltError = null;
+  setState({ beltRetrying: true, beltLost: false, alerts: withAlert(alertsWith('belt', null), 'beltError', null) });
   const taking = holdBelt(RECORDING_BELT_HOLDER, asked.belt);
   beltTaking = taking;
   try {
@@ -1787,8 +1756,7 @@ export const retakeRecordingBelt = async (): Promise<void> => {
   } catch (err) {
     if (beltAttempt !== mine || !recordingNow()) return;
     journalBelt('failed');
-    beltError = beltUnreachableError(err);
-    setState({ heartRate: null, beltAside: 'failed', error: joinMessages(state.error, beltError) });
+    setState({ heartRate: null, beltAside: 'failed', alerts: alertsWith('beltError', beltUnreachableError(err)) });
   } finally {
     if (beltTaking === taking) beltTaking = null;
     if (beltAttempt === mine) setState({ beltRetrying: false });
@@ -1884,9 +1852,8 @@ export const stopRecordingBeltSearch = (): void => {
   journalBelt('stopped');
   // Un essai encore en cours ne rallume pas « nouvelle tentative… » à sa fin.
   beltAttempt += 1;
-  const error = withoutBeltError(withoutBeltLost(state.error));
-  beltError = null;
-  setState({ heartRate: null, beltLost: false, beltAside: 'stopped', beltRetrying: false, error });
+  const alerts = withAlert(alertsWith('belt', null), 'beltError', null);
+  setState({ heartRate: null, beltLost: false, beltAside: 'stopped', beltRetrying: false, alerts });
 };
 
 /**
@@ -1908,7 +1875,10 @@ const startHeartRateRecording = async (activity: Activity, belt: HeartRateBelt |
     currentProfile = null;
     await recordingJournal.remove();
     const why = errorMessage(err, 'erreur inconnue');
-    setState({ status: 'idle', heartRate: null, error: belt ? `Démarrage impossible, ceinture cardio injoignable : ${why}` : `Démarrage impossible : ${why}` });
+    setState({
+      status: 'idle', heartRate: null,
+      alerts: { outcome: belt ? `Démarrage impossible, ceinture cardio injoignable : ${why}` : `Démarrage impossible : ${why}` },
+    });
     return;
   }
   setState({ status: 'recording' });
@@ -1916,7 +1886,7 @@ const startHeartRateRecording = async (activity: Activity, belt: HeartRateBelt |
   try {
     await keepBeltAlive('Tracker enregistre', `Session ${activity.name} en cours`, beltServiceGuard(effectiveRecordingProfile(activity)));
   } catch (err) {
-    setState({ error: `Service de l'enregistrement impossible : ${errorMessage(err, 'erreur inconnue')}. Gardez l'écran allumé.` });
+    setAlert('service', `Service de l'enregistrement impossible : ${errorMessage(err, 'erreur inconnue')}. Gardez l'écran allumé.`);
   }
   void warnIfNotificationsOff();
 };
@@ -1949,7 +1919,6 @@ const resetSession = (init: { withPositions: boolean; source: LocationSource | n
   currentTest = null;
   sourceError = null;
   recordingBelt = null;
-  beltError = null;
   stopGpsWatch();
   gpsWatchOn = watchesGps(init.profile, init.withPositions);
   offGpsLost ??= onGpsLost(onGpsWatchExpired);
@@ -1982,8 +1951,8 @@ export const startRecording = exclusive(async (
   if (state.pending) return;
   // Journal illisible resté en place : pas de départ, qui l'écraserait ; le message est déjà posé.
   if (recovery === 'blocked') return;
-  // Journal mis de côté à l'instant : son message reste affiché au départ.
-  const recoveryNotice = recovery === 'setAside' ? state.error : null;
+  // Journal mis de côté à l'instant : son message reste affiché au départ, les messages du départ s'y ajoutent.
+  const recoveryNotice: RecorderAlerts = recovery === 'setAside' ? withAlert(NO_ALERTS, 'journal', state.alerts.journal ?? null) : NO_ALERTS;
 
   // Chronomètre libre vide au départ (et à la fin) d'un enregistrement ; le compteur d'intervalles, lui, ne bouge pas.
   resetStopwatch();
@@ -1992,7 +1961,7 @@ export const startRecording = exclusive(async (
   setState({
     status: 'starting', sport, activity, sourceLabel: withPositions ? source?.label ?? null : heartSourceLabel(!!options.heartRate), pausedReason: null, pauseClock: null,
     measuringMotion: false, motionSetup: null, heartRate: null, marks, stats: EMPTY_RECORDING_STATS,
-    saved: null, error: recoveryNotice, gpsLost: false, beltLost: false,
+    saved: null, alerts: recoveryNotice, gpsLost: false, beltLost: false,
     beltAside: null, beltRetrying: false, awaitingFix: withPositions, locationOff: false, settlingAccuracyM: null, gpsRetrying: false,
   });
 
@@ -2013,7 +1982,7 @@ export const startRecording = exclusive(async (
     stopGpsWatch();
     await recordingJournal.remove();
     await clearLoggedFixes();
-    setState({ status: 'idle', error: `Démarrage impossible : ${errorMessage(err, 'erreur inconnue')}` });
+    setState({ status: 'idle', alerts: { outcome: `Démarrage impossible : ${errorMessage(err, 'erreur inconnue')}` } });
     return;
   }
   if (options.motion) {
@@ -2021,11 +1990,10 @@ export const startRecording = exclusive(async (
       await startMotionCapture(startedAtMs, options.motion);
       setState({ measuringMotion: true, motionSetup: options.motion });
     } catch (err) {
-      setState({ error: `Mesure des capteurs impossible : ${errorMessage(err, 'erreur inconnue')}. L'enregistrement continue sans elle.` });
+      setAlert('sensors', `Mesure des capteurs impossible : ${errorMessage(err, 'erreur inconnue')}. L'enregistrement continue sans elle.`);
     }
   }
   if (options.heartRate) await takeBeltOrWarn(options.heartRate, getSportProfile(sport).heartRate.maxAgeS);
-  // Après les messages du départ (capteurs, ceinture), pour s'y ajouter sans être effacé par eux.
   void warnIfNotificationsOff();
 });
 
@@ -2053,7 +2021,7 @@ export const continuePendingSession = exclusive(async (source: LocationSource | 
   if (withPositions && source === null) return;
   const backToPending = async (why: unknown): Promise<void> => {
     await abandonResume();
-    setState({ pending: before, rangeFailed: false, error: `Reprise impossible : ${errorMessage(why, 'erreur inconnue')}. La session reste en attente.` });
+    setState({ pending: before, rangeFailed: false, alerts: { outcome: `Reprise impossible : ${errorMessage(why, 'erreur inconnue')}. La session reste en attente.` } });
   };
   let parsed: ParsedJournal;
   let caughtUp: NativeCatchUp;
@@ -2063,7 +2031,7 @@ export const continuePendingSession = exclusive(async (source: LocationSource | 
     // Déjà complété à la réouverture ; refait ici, sans rien ajouter d'ordinaire, pour savoir jusqu'où le service a écrit.
     ({ parsed, catchUp: caughtUp } = await catchUpJournal(text, parseJournal(text), activity));
   } catch (err) {
-    setState({ error: `Reprise impossible : ${errorMessage(err, 'erreur inconnue')}. La session reste en attente.` });
+    setState({ alerts: { outcome: `Reprise impossible : ${errorMessage(err, 'erreur inconnue')}. La session reste en attente.` } });
     return;
   }
   if (caughtUp.guardStop) {
@@ -2116,16 +2084,13 @@ export const continuePendingSession = exclusive(async (source: LocationSource | 
         await takeBelt(belt, heartRate.maxAgeS);
       }
       await keepBeltAlive('Tracker enregistre', `Session ${activity.name} en cours`, beltServiceGuard(effectiveRecordingProfile(activity))).catch((err: unknown) => {
-        setState({ error: `Service de l'enregistrement impossible : ${errorMessage(err, 'erreur inconnue')}. Gardez l'écran allumé.` });
+        setAlert('service', `Service de l'enregistrement impossible : ${errorMessage(err, 'erreur inconnue')}. Gardez l'écran allumé.`);
       });
     }
-    // Après la ceinture, dont le refus remplace les messages : celui des capteurs s'y ajoute. `continuedPause` a levé
-    // la pause manuelle, la capture reprend donc sa mesure.
+    // `continuedPause` a levé la pause manuelle, la capture reprend donc sa mesure.
     const motion = parsed.header?.motion;
     if (motion) await continueCapture(motion, false);
-    else if (motion === undefined && await findMotionCapture(startedAtMs).catch(() => null)) {
-      setState({ error: joinMessages(state.error, CAPTURE_NOT_RESUMED) });
-    }
+    else if (motion === undefined && await findMotionCapture(startedAtMs).catch(() => null)) setAlert('sensors', CAPTURE_NOT_RESUMED);
     setState({ status: 'recording', resuming: false });
     if (withoutBelt) startClock();
   } catch (err) {
@@ -2159,7 +2124,7 @@ export const pauseRecording = exclusive(async (): Promise<void> => {
   await flushJournal();
   // Le journal d'abord, le service ensuite, à l'heure de la ligne : il n'apprend jamais une pause que le journal ignore.
   await tellSourcePaused(true, frozenAtMs);
-  if (state.measuringMotion) await pauseMotionCapture().catch(() => setState({ error: SENSORS_PAUSE_ERROR }));
+  if (state.measuringMotion) await pauseMotionCapture().catch(() => setAlert('sensors', SENSORS_PAUSE_ERROR));
 });
 
 /** Reprend après une pause manuelle : le prochain point gardé ouvre un nouveau segment. La source n'est relancée que si elle s'est arrêtée. */
@@ -2182,7 +2147,7 @@ export const resumeRecording = exclusive(async (): Promise<void> => {
     // la dernière position reçue en pause (`pauseFixes`, vidé au premier point gardé), pas sur le point de la pause.
     const resumedAtMs = markManualResume();
     const sensorsFailed = state.measuringMotion && await resumeMotionCapture().then(() => false, () => true);
-    setState({ status: 'recording', pausedReason: null, pauseClock: null, ...(sensorsFailed ? { error: SENSORS_RESUME_ERROR } : {}) });
+    setState({ status: 'recording', pausedReason: null, pauseClock: null, ...(sensorsFailed ? { alerts: alertsWith('sensors', SENSORS_RESUME_ERROR) } : {}) });
     if (gpsWatchOn) applyGpsWatch(gpsWatchOnResume(gpsWatch, Date.now(), currentProfile));
     if (beltWatchOn) applyBeltWatch(gpsWatchOnResume(beltWatch, Date.now(), beltWatchSettings(currentProfile)));
     // Une fois la levée écrite au journal, le service l'apprend, à la même heure.
@@ -2202,8 +2167,11 @@ export const resumeRecording = exclusive(async (): Promise<void> => {
     await flushJournal();
     await tellSourcePaused(false, resumedAtMs);
     const sensorsFailed = state.measuringMotion && await resumeMotionCapture().then(() => false, () => true);
-    // L'erreur de la source peut arriver avant la fin du démarrage (localisation coupée) : elle reste affichée.
-    setState({ status: 'recording', pausedReason: null, pauseClock: null, error: sourceError ?? (sensorsFailed ? SENSORS_RESUME_ERROR : null) });
+    // L'erreur de la source peut arriver avant la fin du démarrage (localisation coupée) : elle reste affichée. Seules la
+    // source et les capteurs sont redits, et l'échec d'une reprise précédente retiré ; les autres causes restent.
+    const redone = withAlert(alertsWith('source', sourceError), 'sensors', sensorsFailed ? SENSORS_RESUME_ERROR : null);
+    const alerts = withAlert(redone, 'outcome', null);
+    setState({ status: 'recording', pausedReason: null, pauseClock: null, alerts });
     if (gpsWatchOn) applyGpsWatch(gpsWatchOnResume(gpsWatch, Date.now(), profile));
     if (beltWatchOn) applyBeltWatch(gpsWatchOnResume(beltWatch, Date.now(), beltWatchSettings(profile)));
   } catch (err) {
@@ -2213,7 +2181,8 @@ export const resumeRecording = exclusive(async (): Promise<void> => {
     const clock = state.pauseClock;
     if (clock?.frozenAtMs != null) pendingLines += journalPauseLine(clock.frozenAtMs, clock.frozenAtMs - clock.sinceMs);
     void flushJournal();
-    setState({ error: `Reprise impossible : ${errorMessage(err, 'erreur inconnue')}` });
+    // Ajouté aux autres causes, sans en effacer aucune ; un nouvel échec remplace le précédent.
+    setAlert('outcome', `Reprise impossible : ${errorMessage(err, 'erreur inconnue')}`);
   }
 });
 
@@ -2326,10 +2295,6 @@ export const motionCaptureWarning = (capture: MotionCapture | null, failure: str
   return null;
 };
 
-/** Deux messages à la suite, l'un ou l'autre absent. */
-const joinMessages = (first: string | null, second: string | null): string | null =>
-  first && second ? `${first} ${second}` : first ?? second;
-
 /**
  * Arrête l'enregistrement, après la pause ou la reprise en cours s'il y en a une (`afterCurrent`), puis range la
  * session dans la mémoire (`rangePendingSession`) ; rend la main une fois le rangement fini, réussi ou non.
@@ -2350,7 +2315,7 @@ export const stopRecording = afterCurrent(async (): Promise<void> => {
   // Les alertes de perte du GPS et de la FC ne survivent pas à l'enregistrement.
   setState({
     status: 'stopping', gpsLost: false, beltLost: false, beltAside: null, beltRetrying: false, awaitingFix: false, locationOff: false, settlingAccuracyM: null, gpsRetrying: false,
-    error: withoutBeltLost(withoutGpsLost(state.error)),
+    alerts: withAlert(alertsWith('gps', null), 'belt', null),
   });
   // Écrit avant de couper le GPS : une chute d'ici la fin ne propose ni reprise ni « Continuer ».
   pendingLines += journalStopLine(stoppedAtMs);
@@ -2408,7 +2373,7 @@ export const stopRecording = afterCurrent(async (): Promise<void> => {
       rangeFailed: false,
       // Levé avec la session : la carte de fin dit « Rangement… » dès qu'elle paraît.
       analyzing: built !== null,
-      error: built ? joinMessages(state.error, motionWarning) : nothingToKeep(activity.base),
+      alerts: built ? alertsWith('outcome', joinMessages(state.alerts.outcome, motionWarning)) : { outcome: nothingToKeep(activity.base) },
     });
   } catch (err) {
     setState({
@@ -2419,7 +2384,7 @@ export const stopRecording = afterCurrent(async (): Promise<void> => {
       motionSetup: null,
       heartRate: null,
       marks: [],
-      error: `Construction du GPX impossible : ${errorMessage(err, 'erreur inconnue')}. Le journal est gardé et sera repris au prochain démarrage.`,
+      alerts: { outcome: `Construction du GPX impossible : ${errorMessage(err, 'erreur inconnue')}. Le journal est gardé et sera repris au prochain démarrage.` },
     });
   }
   fixes = [];
@@ -2481,8 +2446,8 @@ export const getLiveHeadingFixes = (): ReadonlyArray<LocationFix> => (isBusy() ?
 /** Nombre de segments de l'enregistrement en cours : la dernière position gardée est dans le dernier. */
 export const getLiveSegmentCount = (): number => (isBusy() ? segmentCount(fixes.length, segmentBreaks) : 0);
 
-/** Efface le compte rendu de la dernière session et le dernier message d'erreur. */
-export const dismissRecorderResult = (): void => setState({ saved: null, error: null });
+/** Efface le compte rendu de la dernière session et toute l'alerte. */
+export const dismissRecorderResult = (): void => setState({ saved: null, alerts: NO_ALERTS });
 
 /**
  * Une partie de l'état de l'enregistreur : le composant n'est redessiné que si

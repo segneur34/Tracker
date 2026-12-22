@@ -1,9 +1,6 @@
 package io.github.segneur.tracker;
 
 import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
@@ -14,7 +11,6 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Log;
-import androidx.core.app.NotificationCompat;
 
 /**
  * Muscu (src/hooks/useRecorder.ts, lot I du 25/10) : une session sans GPS,
@@ -24,11 +20,10 @@ import androidx.core.app.NotificationCompat;
  * (HeartRatePlugin) et la page de les garder.
  *
  * Type « appareil connecté » : la ceinture. Un verrou partiel garde le
- * processeur éveillé. Sa notification porte le numéro et le canal de celle
- * de l'enregistrement (RecordingNotificationPlugin) : le greffon la récrit
- * ensuite avec les chiffres du direct, comme celle du service GPS, et
- * Android garde son lien avec le service. Le canal est celui que le greffon
- * de géolocalisation crée au lancement ; s'il manque, il est créé ici.
+ * processeur éveillé. Sa notification est celle de l'enregistrement, même
+ * numéro, même canal, même base (RecordingNotifications) : le greffon la
+ * récrit ensuite avec les chiffres du direct, comme celle du service GPS, et
+ * Android garde son lien avec le service.
  */
 public class HeartRateService extends Service {
 
@@ -42,7 +37,11 @@ public class HeartRateService extends Service {
     static final String EXTRA_STOPPED_TITLE = "stoppedTitle";
     static final String EXTRA_STOPPED_TEXT = "stoppedText";
 
-    /** Verrou tenu au plus ce temps, renouvelé à chaque démarrage : une séance ne dure pas plus. */
+    /**
+     * Verrou tenu au plus ce temps quand la page n'a pas donné de garde (`EXTRA_MAX_CLOSED_S` absent ou 0) ; avec une
+     * garde, le verrou court jusqu'à elle (12 h, `guardMaxClosedS`), une nuit de FC comprise. Renouvelé à chaque
+     * démarrage par la page.
+     */
     private static final long WAKE_TIMEOUT_MS = 6 * 60 * 60 * 1000L;
 
     /** Vrai de `onCreate` à `onDestroy` (garde des écritures de l'ordinateur, ForegroundWork). */
@@ -72,9 +71,11 @@ public class HeartRateService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String title = intent != null ? intent.getStringExtra(EXTRA_TITLE) : null;
         String text = intent != null ? intent.getStringExtra(EXTRA_TEXT) : null;
-        ensureChannel();
+        RecordingNotifications.ensureChannel(this);
         // Au premier plan dans les 5 s qui suivent startForegroundService, quoi qu'il arrive.
-        Notification notification = notification(title != null ? title : "Tracker enregistre", text != null ? text : "");
+        Notification notification = RecordingNotifications.ongoingBuilder(
+            this, title != null ? title : "Tracker enregistre", text != null ? text : ""
+        ).build();
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(RecordingNotificationPlugin.NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
@@ -134,37 +135,10 @@ public class HeartRateService extends Service {
         stopSelf();
     }
 
-    /** Canal de la notification de l'enregistrement, s'il n'existe pas encore (son nom n'est pas changé s'il existe). */
-    private void ensureChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
-        NotificationManager manager = getSystemService(NotificationManager.class);
-        if (manager == null || manager.getNotificationChannel(RecordingNotificationPlugin.CHANNEL_ID) != null) return;
-        NotificationChannel channel = new NotificationChannel(
-            RecordingNotificationPlugin.CHANNEL_ID, "Enregistrement", NotificationManager.IMPORTANCE_DEFAULT
-        );
-        channel.enableLights(false);
-        channel.enableVibration(false);
-        channel.setSound(null, null);
-        manager.createNotificationChannel(channel);
-    }
-
-    private Notification notification(String title, String text) {
-        Intent open = new Intent(this, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        PendingIntent content = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        return new NotificationCompat.Builder(this, RecordingNotificationPlugin.CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setContentIntent(content)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setSilent(true)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setCategory(NotificationCompat.CATEGORY_WORKOUT)
-            .setShowWhen(false)
-            .build();
-    }
-
+    /**
+     * Verrou partiel, posé à chaque démarrage par la page, jusqu'à la garde reçue (`maxClosedMs`, 12 h) : une nuit de
+     * FC sur batterie dure plus de 6 h (lot 313). Sans garde reçue, `WAKE_TIMEOUT_MS`.
+     */
     private void holdWakeLock() {
         if (wakeLock == null) {
             PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
@@ -172,7 +146,7 @@ public class HeartRateService extends Service {
             wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Tracker:muscu");
             wakeLock.setReferenceCounted(false);
         }
-        wakeLock.acquire(WAKE_TIMEOUT_MS);
+        wakeLock.acquire(maxClosedMs > 0 ? maxClosedMs : WAKE_TIMEOUT_MS);
     }
 
     @Override

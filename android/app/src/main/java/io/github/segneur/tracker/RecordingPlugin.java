@@ -91,7 +91,7 @@ public class RecordingPlugin extends Plugin {
     public void load() {
         super.load();
         Context context = getContext();
-        RecordingService.ensureChannel(context);
+        RecordingNotifications.ensureChannel(context);
         // L'application est rouverte : la notification laissée par la garde a fait son office.
         RecordingService.cancelStoppedNotification(context);
     }

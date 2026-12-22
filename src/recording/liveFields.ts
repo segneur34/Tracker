@@ -3,7 +3,8 @@ import { bandIndex } from '../core/basics';
 import { sportTreatment, type SportFamily, type Treatment } from '../core/sportProfiles';
 import type { SportType } from '../core/types';
 import {
-  J_PER_KCAL, formatClock, formatDistance, formatShortDistance, formatSpeed, formatTimeOfDay, isInverseUnit, type DistanceUnit, type SpeedUnit, formatDecimal
+  J_PER_KCAL, MISSING, formatClock, formatDistance, formatMeters, formatShortDistance, formatSpeed, formatTimeOfDay, isInverseUnit, type DistanceUnit,
+  type SpeedUnit, formatDecimal
 } from '../core/units';
 import { LIVE_STATS_DEFAULTS, type LiveStats, type LiveStatsOptions } from './liveStats';
 
@@ -266,13 +267,10 @@ export interface LiveFieldContext extends LiveFieldUnits {
   step?: { rep: number; of: number | null } | null;
 }
 
-const NONE = '—';
-
-const formatMeters = (m: number | null): string => (m === null ? NONE : `${Math.round(m)} m`);
 
 /** Pente en pour cent, signée. */
 const formatGrade = (grade: number | null): string => {
-  if (grade === null) return NONE;
+  if (grade === null) return MISSING;
   const percent = Math.round(grade * 100);
   return percent > 0 ? `+${percent} %` : percent < 0 ? `−${-percent} %` : '0 %';
 };
@@ -288,43 +286,43 @@ export const liveFieldValue = (key: LiveFieldKey, ctx: LiveFieldContext): string
     case 'lastDistance': return formatSpeed(stats.lastDistanceSpeedMs, speedUnit, distanceUnit);
     case 'distance': return formatDistance(stats.distanceM, distanceUnit);
     case 'duration': return formatClock(ctx.durationMs);
-    case 'clock': return ctx.nowMs === null ? NONE : formatTimeOfDay(ctx.nowMs).slice(0, 5);
-    case 'remaining': return ctx.remainingM === null ? NONE : formatDistance(ctx.remainingM, distanceUnit);
+    case 'clock': return ctx.nowMs === null ? MISSING : formatTimeOfDay(ctx.nowMs).slice(0, 5);
+    case 'remaining': return ctx.remainingM === null ? MISSING : formatDistance(ctx.remainingM, distanceUnit);
     case 'remainingTime': {
       // Hors pauses, jamais la moyenne active : elle rendrait l'heure d'arrivée trop optimiste.
       const speed = stats.averageSpeedMs;
-      return ctx.remainingM === null || speed === null || speed <= 0 ? NONE : formatClock((ctx.remainingM / speed) * 1000);
+      return ctx.remainingM === null || speed === null || speed <= 0 ? MISSING : formatClock((ctx.remainingM / speed) * 1000);
     }
     case 'recentTopShort': return formatSpeed(stats.recentTopsMs[0] ?? null, speedUnit, distanceUnit);
     case 'recentTopLong': return formatSpeed(stats.recentTopsMs[1] ?? null, speedUnit, distanceUnit);
-    case 'heading': return ctx.headingDeg === null ? NONE : `${roundBearingDeg(ctx.headingDeg)}°`;
-    case 'legAverage': return stats.legs.current ? formatSpeed(stats.legs.current.averageSpeedMs, speedUnit, distanceUnit) : NONE;
-    case 'previousLegMax': return stats.legs.previous ? formatSpeed(stats.legs.previous.maxSpeedMs, speedUnit, distanceUnit) : NONE;
-    case 'markDistance': return ctx.markDistanceM === null ? NONE : formatShortDistance(ctx.markDistanceM, distanceUnit);
-    case 'markBearing': return ctx.markBearingDeg === null ? NONE : `${roundBearingDeg(ctx.markBearingDeg)}°`;
+    case 'heading': return ctx.headingDeg === null ? MISSING : `${roundBearingDeg(ctx.headingDeg)}°`;
+    case 'legAverage': return stats.legs.current ? formatSpeed(stats.legs.current.averageSpeedMs, speedUnit, distanceUnit) : MISSING;
+    case 'previousLegMax': return stats.legs.previous ? formatSpeed(stats.legs.previous.maxSpeedMs, speedUnit, distanceUnit) : MISSING;
+    case 'markDistance': return ctx.markDistanceM === null ? MISSING : formatShortDistance(ctx.markDistanceM, distanceUnit);
+    case 'markBearing': return ctx.markBearingDeg === null ? MISSING : `${roundBearingDeg(ctx.markBearingDeg)}°`;
     case 'grade': return formatGrade(stats.currentGrade);
     case 'gain': return formatMeters(stats.elevationGainM);
     case 'recentDistanceGain': return formatMeters(stats.recentDistanceGainM);
     case 'loss': return formatMeters(stats.elevationLossM);
-    case 'climbRate': return stats.climbRateMh === null ? NONE : `${Math.round(stats.climbRateMh)} m/h`;
+    case 'climbRate': return stats.climbRateMh === null ? MISSING : `${Math.round(stats.climbRateMh)} m/h`;
     case 'power':
-      if (stats.recentPowerW === null) return NONE;
+      if (stats.recentPowerW === null) return MISSING;
       return stats.energyPerKg ? `${formatDecimal(stats.recentPowerW, 1)} W/kg` : `${Math.round(stats.recentPowerW)} W`;
     case 'effort': {
-      if (stats.effortJ === null) return NONE;
+      if (stats.effortJ === null) return MISSING;
       const kcal = stats.effortJ / J_PER_KCAL;
       return stats.energyPerKg ? `${formatDecimal(kcal, 1)} kcal/kg` : `${Math.round(kcal)} kcal`;
     }
-    case 'heartRate': return ctx.heartRateBpm === null ? NONE : `${Math.round(ctx.heartRateBpm)} bpm`;
-    case 'averageHeartRate': return stats.averageHeartRateBpm === null ? NONE : `${Math.round(stats.averageHeartRateBpm)} bpm`;
+    case 'heartRate': return ctx.heartRateBpm === null ? MISSING : `${Math.round(ctx.heartRateBpm)} bpm`;
+    case 'averageHeartRate': return stats.averageHeartRateBpm === null ? MISSING : `${Math.round(stats.averageHeartRateBpm)} bpm`;
     case 'heartRateZone': {
-      if (ctx.heartRateBpm === null || ctx.heartRateZoneBounds === null) return NONE;
+      if (ctx.heartRateBpm === null || ctx.heartRateZoneBounds === null) return MISSING;
       const bpm = Math.round(ctx.heartRateBpm);
       const zone = bandIndex(bpm, ctx.heartRateZoneBounds);
       return `${zone === 0 ? 'sous Z1' : `Z${zone}`} · ${bpm}`;
     }
     case 'step':
-      if (!ctx.step) return NONE;
+      if (!ctx.step) return MISSING;
       return ctx.step.of === null ? String(ctx.step.rep) : `${ctx.step.rep}/${ctx.step.of}`;
   }
 };
