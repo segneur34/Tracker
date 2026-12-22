@@ -2,7 +2,7 @@
 // Usage : node chrono.mjs <port> [<dossier des captures>]
 // Sur un profil neuf, sans réseau, à 390×844 puis à 1400×1000. Dure environ 30 s. Le script vérifie :
 //  1. Enregistrer, onglet Fractionné : la bascule « Compteur | Chrono », le chrono à zéro ;
-//  2. Départ, deux tours, Arrêt : temps, tours (le dernier en haut), Reprendre et Remise à zéro ;
+//  2. Départ, d'abord refusé à la question « sans enregistrement » (chrono et compteur), deux tours, Arrêt : temps, tours (le dernier en haut), Reprendre et Remise à zéro ;
 //  3. la vue Compteur : la pastille du chrono sur son bouton ;
 //  4. un rechargement chrono lancé : il reprend juste, la carte s'ouvre sur lui ;
 //  5. en Course, chrono lancé : la carte reste visible ; Remise à zéro : elle disparaît ;
@@ -24,6 +24,15 @@ const clickText = (text, selector = 'button') => evaluate(`(() => {
   if (!b) return 'absent'; if (b.disabled) return 'désactivé'; b.click(); return 'ok';
 })()`);
 const card = () => evaluate(`(() => { const c = document.querySelector('.ivl'); return c ? c.innerText.replace(/\\n+/g, ' / ') : '(pas de carte)'; })()`);
+// « Annuler » à la question posée : son texte, et ce que la carte montre après (rien de lancé : le bouton est toujours là).
+const refuseOn = async (text) => {
+  await evaluate(`window.__confirm = window.confirm; window.__question = '(aucune question)'; window.confirm = (m) => { window.__question = m; return false; }; 'ok'`);
+  const clicked = await clickText(text);
+  await wait(300);
+  const still = await evaluate(`[...document.querySelectorAll('.ivl button')].some((b) => b.textContent.trim() === ${JSON.stringify(text)})`);
+  const question = await evaluate(`(() => { window.confirm = window.__confirm; return window.__question; })()`);
+  return `${clicked} ; ${question} ; ${still ? 'rien lancé' : 'LANCÉ MALGRÉ LE REFUS'}`;
+};
 const overflow = () => evaluate(`document.documentElement.scrollWidth - document.documentElement.clientWidth`);
 const stored = () => evaluate(`localStorage.getItem('tracker.stopwatch')`);
 
@@ -44,7 +53,13 @@ for (const [width, height, mobile] of [[390, 844, true], [1400, 1000, false]]) {
   await wait(200);
   console.log('carte :', await card());
 
-  // 2. Départ, deux tours, Arrêt.
+  // 2. Départ, deux tours, Arrêt. Sans enregistrement, la question d'abord : refusée, ni le chrono ni le compteur ne partent.
+  console.log('refus, Départ :', await refuseOn('Départ'));
+  console.log('refus, Compteur :', await clickText('Compteur', '.ivl-switch__pick'));
+  await wait(200);
+  console.log('refus, Lancer le compteur :', await refuseOn('Lancer le compteur'));
+  console.log('Chrono :', await clickText('Chrono', '.ivl-switch__pick'));
+  await wait(200);
   console.log('Départ :', await clickText('Départ'));
   await wait(1200);
   console.log('Tour :', await clickText('Tour'));

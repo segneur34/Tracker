@@ -394,6 +394,33 @@ for (const [label, width, height, scale, mobile] of [['ordinateur', 1400, 1000, 
   await shoot(`profil-spot-${width}`);
 }
 
+// Charge (TRIMP) : avec une sortie à FC et une FC max, sa carte juste sous « Répartition du temps », le graphe d'activités en dernier (22/12).
+await evaluate(`localStorage.setItem('tracker.runnerProfile', ${JSON.stringify(JSON.stringify({ me: { hrMax: 190, hrRest: 50 } }))})`);
+await go('/course');
+await waitFor(`Boolean(document.querySelector('input[type=file][accept*=".gpx"]'))`, { timeout: 3000, every: 50 });
+const withHr = gpxOf('running', 1, 3.2).replaceAll('</time></trkpt>',
+  '</time><extensions><gpxtpx:TrackPointExtension xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1"><gpxtpx:hr>150</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions></trkpt>');
+await evaluate(`(() => {
+  const input = document.querySelector('input[type=file][accept*=".gpx"]');
+  const dt = new DataTransfer();
+  dt.items.add(new File([${JSON.stringify(withHr)}], 'running-fc.gpx', { type: 'application/gpx+xml' }));
+  input.files = dt.files;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+})()`);
+await waitFor(async () => (await records())?.length === SESSIONS.length + 1, { timeout: 12000, label: 'sortie à FC' });
+await settle({ max: 2000, label: 'sortie à FC' });
+for (const [label, width, height, scale, mobile] of [['ordinateur', 1400, 1000, 1, false], ['390 px', 390, 844, 2, true]]) {
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile });
+  await go('/');
+  await waitFor(`Boolean(document.querySelector('.actchart[aria-label^="Charge"]'))`, { timeout: 4000, label: 'charge' });
+  const cards = await evaluate(`[...document.querySelectorAll('.profile > .profile-split, .profile > .actchart')].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map((el) => el.querySelector('h2')?.firstChild?.textContent ?? '?').join(' > ')`);
+  check(`${label} : la charge juste sous la répartition, avant le graphe d'activités`, /^Répartition du temps > Charge \(TRIMP\) > (?!Charge)/.test(cards ?? ''), cards);
+  check(`${label} : rien ne déborde avec la charge`, !(await overflow()));
+  await evaluate(`document.querySelector('.profile-split').scrollIntoView()`);
+  await wait(300);
+  await shoot(`profil-charge-${width}`);
+}
+
 // Ce script ne relève que les erreurs de console, pas les avertissements.
 const errors = logs.filter((l) => !l.startsWith('warning:'));
 console.log(errors.length ? `Console :\n${errors.join('\n')}` : 'Console : aucune erreur');

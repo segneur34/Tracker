@@ -109,6 +109,7 @@ Un script **à verdict** contrôle lui-même des chiffres ou des états attendus
   - non : fiche en `running`, séances gardées quand même, analyse à pied sans l'onglet « fractionné » (il n'existe plus qu'en famille Fractionné, Réglages compris).
 - `chrono.mjs <port> [<dossier des captures>]` : chronomètre de la carte du compteur (lot 2 des demandes du 10-14/10), sur un profil neuf, sans réseau, à 390×844 puis à 1400×1000. Il vérifie :
   - la bascule « Compteur | Chrono » ;
+  - sans enregistrement, la question posée avant le Départ du chrono et « Lancer le compteur » : refusée, rien ne part ;
   - Départ, deux tours (le dernier en haut), Arrêt (temps figé), Reprendre ;
   - la pastille du chrono sur la vue Compteur ;
   - le chrono repris juste après un rechargement ;
@@ -316,6 +317,7 @@ Un script **à verdict** contrôle lui-même des chiffres ou des états attendus
   - les flèches : « suivante » désactivée sur l'année en cours, l'an passé et ses chiffres (D+ à 0 sur le plat), « précédente » désactivée sur la plus vieille année, le graphe toujours là ;
   - une ligne de la légende qui ouvre la bibliothèque filtrée sur son activité ;
   - à 390×844 : rien ne déborde, chiffres empilés ; la barre du bas (Profil, Accueil, Statistiques, Réglages), dont la case « Profil » ouvre la page, allumée ; le retour d'Android (`trackerBack`) : accueil, Statistiques, Réglages et Enregistrer remontent au Profil, une bibliothèque et Planifier à l'accueil, rien au-dessus du Profil.
+  - une sortie à FC et une FC max : la carte de la charge juste sous la répartition, le graphe d'activités en dernier, à 1400 et à 390 px.
 
   Il finit par « Tout est bon. » ou le nombre d'échecs. Le graphe d'activités ayant quitté l'accueil, l'étape 5 de `donnees.mjs` (stockage plein) passe par le Profil (`/`).
 - `remise-zero.mjs <port> [<dossier des captures>]` : « Remise à zéro » de Réglages › Mémoire (lot 252), sur un profil neuf, sans réseau, dans la mémoire du navigateur, environ 40 s. À verdict. Après une course importée, un seuil de Course et des tailles de panneaux posés, un profil, un fichier posé à la main (`a-moi.txt`) et le fichier de réglages d'un autre appareil (« Léa », plus récent), il vérifie : un appui court qui ne fait rien (rappel « Maintenir 1 s pour tout supprimer ») ; « Réglages d'usine » tenu une seconde, fenêtre de l'application, « Annuler » sans effet, puis « Confirmer » : rechargement sur le Profil, seuil et tailles effacés, instant des réglages posé, profil, session, fichier à la main et fichier de Léa gardés, réglages de Léa non repris d'office ; « Tout supprimer » : la fenêtre compte « 1 session et sa fiche », puis plus de fiche, plus de fichier de Léa, profil et réglages effacés, fichier à la main gardé ; aucune boîte du navigateur. L'appui est simulé comme dans `jeter-analyse.mjs`.

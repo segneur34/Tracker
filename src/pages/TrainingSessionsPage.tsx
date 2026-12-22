@@ -16,6 +16,7 @@ import {
   type IntervalPreset, type WorkoutKind,
 } from '../recording/intervalTimer';
 import { TestTiles } from './TestsPage';
+import { counterLaunchQuestion } from '../recording/unrecordedCounter';
 import { TIMER_RECORD_PATH, WORKOUT_LISTS, recordPath } from '../recording/workoutLists';
 import './TrainingPages.css';
 
@@ -73,7 +74,8 @@ function TrainingSessionsPage({ kind }: { kind: WorkoutKind }) {
   const launch = (preset: { workout: IntervalPreset['workout'] }) => {
     if (!launchPath) return;
     if (timer) {
-      if (isIntervalTimerActive() && !window.confirm("Une séance du compteur est en cours : l'arrêter et lancer celle-ci ?")) return;
+      const question = counterLaunchQuestion('compteur', recording, isIntervalTimerActive());
+      if (question !== null && !window.confirm(question)) return;
       startIntervals(preset.workout, 'timer');
     } else {
       rememberIntervalWorkout(kind, preset.workout);

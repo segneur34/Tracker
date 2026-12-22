@@ -18,6 +18,7 @@ import {
   type IntervalBlock, type WorkoutKind,
 } from '../recording/intervalTimer';
 import { formatStopwatch, type StopwatchState } from '../recording/stopwatch';
+import { counterLaunchQuestion, type CounterKind } from '../recording/unrecordedCounter';
 import { WORKOUT_LISTS } from '../recording/workoutLists';
 import WorkoutBlocksEditor from './WorkoutBlocksEditor';
 import './IntervalCard.css';
@@ -27,7 +28,8 @@ import './IntervalCard.css';
  * séance, bloc par bloc (`WorkoutBlocksEditor`), les séances gardées
  * (gérées aussi sur la page Séances), « Lancer le compteur », puis la phase
  * en cours en grand et ses commandes. Il vit à côté
- * de l'enregistrement sans en dépendre : lancé avant, pendant ou sans lui.
+ * de l'enregistrement sans en dépendre : lancé avant, pendant ou sans lui,
+ * après confirmation quand rien n'enregistre (`counterLaunchQuestion`).
  * Une bascule montre à sa place le chronomètre libre (`useStopwatch`).
  * Au Timer (25/10), les séances sont celles du Timer, et la séance lancée
  * n'ira dans aucune session ; « Modifier », à droite d'« Arrêter », arrête
@@ -36,6 +38,12 @@ import './IntervalCard.css';
  * ferme (on quitte la page) : en revenant, l'éditeur, jamais l'écran
  * « terminée » (26/10).
  */
+
+/** Sans enregistrement, lancer demande d'abord confirmation. */
+const mayLaunch = (what: CounterKind, recording: boolean): boolean => {
+  const question = counterLaunchQuestion(what, recording);
+  return question === null || window.confirm(question);
+};
 
 /** Choix de la séance, séances gardées du genre, lancement. */
 function WorkoutEditor({ kind, recording, muscu }: { kind: WorkoutKind; recording: boolean; muscu: boolean }) {
@@ -47,6 +55,9 @@ function WorkoutEditor({ kind, recording, muscu }: { kind: WorkoutKind; recordin
     if (naming === null || !workout) return;
     saveIntervalPreset(kind, naming, workout);
     setNaming(null);
+  };
+  const launch = () => {
+    if (workout && mayLaunch('compteur', recording)) startIntervals(workout, kind);
   };
   const askRemove = (id: string, name: string) => {
     if (window.confirm(`Retirer la séance « ${name} » ?`)) removeIntervalPreset(kind, id);
@@ -79,7 +90,7 @@ function WorkoutEditor({ kind, recording, muscu }: { kind: WorkoutKind; recordin
         </div>
       ) : (
         <div className="ivl-actions">
-          <Button variant="primary" size="l" className="ivl-launch" disabled={!workout} onClick={() => workout && startIntervals(workout, kind)}>
+          <Button variant="primary" size="l" className="ivl-launch" disabled={!workout} onClick={launch}>
             <IconPlay size={20} />
             Lancer le compteur
           </Button>
@@ -167,7 +178,7 @@ function CounterView({ kind, recording, muscu, timer, stopRecording }: {
 }
 
 /** Vue « Chrono » : chronomètre libre, avec ses tours, le dernier en haut. */
-function StopwatchView({ state }: { state: StopwatchState | null }) {
+function StopwatchView({ state, recording }: { state: StopwatchState | null; recording: boolean }) {
   if (!state) {
     return (
       <>
@@ -176,7 +187,7 @@ function StopwatchView({ state }: { state: StopwatchState | null }) {
           <span className="ivl-live__left">Libre, à côté du compteur et de l'enregistrement : départ, tours, arrêt.</span>
         </div>
         <div className="ivl-actions">
-          <Button variant="primary" size="l" className="ivl-launch" onClick={startStopwatchRun}><IconPlay size={20} />Départ</Button>
+          <Button variant="primary" size="l" className="ivl-launch" onClick={() => { if (mayLaunch('chrono', recording)) startStopwatchRun(); }}><IconPlay size={20} />Départ</Button>
         </div>
       </>
     );
@@ -275,7 +286,7 @@ function IntervalCard({ kind = 'fractionne', recording, muscu = false, stopRecor
           {chronoBadge && <span className="ivl-switch__badge num">{chronoBadge}</span>}
         </button>
       </div>
-      {shown === 'compteur' ? <CounterView kind={kind} recording={recording} muscu={muscu} timer={timer} stopRecording={stopRecording} /> : <StopwatchView state={chrono} />}
+      {shown === 'compteur' ? <CounterView kind={kind} recording={recording} muscu={muscu} timer={timer} stopRecording={stopRecording} /> : <StopwatchView state={chrono} recording={recording} />}
       {fold && <Button size="s" variant="secondary" onClick={fold.onToggle}>Réduire {what}</Button>}
     </Card>
   );

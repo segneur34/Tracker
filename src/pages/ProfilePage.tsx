@@ -49,8 +49,8 @@ import './ProfilePage.css';
  * retenu sur l'appareil. Puis, dans une seule bande : nombre d'activités (et
  * leur temps), kilomètres parcourus, D+, sport préféré (l'activité qui a le
  * plus de temps, avec son dessin) ; la répartition du temps par activité en
- * anneau (le total au centre ; « Autres » se déplie dans le détail), et le
- * graphe d'activités de la même période.
+ * anneau (le total au centre ; « Autres » se déplie dans le détail), la charge
+ * (TRIMP), et le graphe d'activités de la même période.
  * Mêmes sessions que les statistiques : ni celles d'une activité ou d'une
  * famille cachée, ni celles à classer. Distance en km quelle que soit l'unité
  * des activités : une somme de toutes les familles ne tient qu'en une unité.
@@ -72,7 +72,7 @@ const VIEW_DEFAULTS: ProfileView = { periode: 'annee' };
 const DETAIL_DEFAULT = { detail: false };
 
 /** Cadres que la racine entoure (`ProfileRoot`), dans l'ordre de la page : la ligne « Niveau » en tête, toujours rendue. */
-const ROOT_CARDS = ['.profile-level', '.profile-periods', '.profile-figures', '.profile-split', '.actchart'];
+const ROOT_CARDS = ['.profile-level', '.profile-periods', '.profile-figures', '.profile-split', '.actchart', '.actchart ~ .actchart'];
 
 /** Au-delà, les plus petites parts se regroupent en « Autres » : un anneau ne se lit plus. */
 const MAX_SLICES = 6;
@@ -145,7 +145,7 @@ function ProfilePage() {
   }, [all, period, nowMs]);
   const totals = useMemo(() => statsTotals(inPeriod), [inPeriod]);
   const activityOrder = useMemo(() => activities.map((a) => a.id), [activities]);
-  // Charge (TRIMP, lot 301) : graphe à part, sous le graphe d'activités ; rien sans FC max connue.
+  // Charge (TRIMP, lot 301) : graphe à part, entre la répartition du temps et le graphe d'activités ; rien sans FC max connue.
   const trimpOf = useTrimpOf(activityById);
   const trimpBase = useMemo(() => trimpFor(profile, null, effectiveHrOffset), [profile]);
 
@@ -361,11 +361,11 @@ function ProfilePage() {
         </>
       )}
 
-      {sessions.length > 0 && <ActivityChart key={period} period={period} nowMs={nowMs} />}
       {sessions.length > 0 && trimpOf && trimpBase && (
         <TrimpChart key={`trimp-${period}`} sessions={all} trimpOf={trimpOf} basis={trimpBase} period={period} nowMs={nowMs}
           activityById={activityById} activityOrder={activityOrder} helpKey="profil:charge" card />
       )}
+      {sessions.length > 0 && <ActivityChart key={period} period={period} nowMs={nowMs} />}
       <ProfileRoot growth={root.growth} goalMin={root.goalMin} cardSelectors={ROOT_CARDS}
         ready={status === 'ready' && !scanning} open={rootOpen} onClose={closeRoot} />
     </div>

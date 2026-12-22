@@ -2499,6 +2499,7 @@ readStopwatch | src/recording/stopwatch.ts | Chrono relu de l'appareil ; `null` 
 startStopwatch | src/recording/stopwatch.ts
 stopwatchCommand | src/recording/stopwatch.ts | Chrono après une commande, à l'instant `nowMs` ; inchangé si elle n'a pas
 stopwatchState | src/recording/stopwatch.ts | État du chrono à l'instant `nowMs` ; les commandes postérieures sont ignorées.
+counterLaunchQuestion | src/recording/unrecordedCounter.ts | Question à poser avant de lancer, ou `null` s'il n'y a rien à demander.
 recordPath | src/recording/workoutLists.ts | Enregistrer sur une activité, prêt à lancer ; `test` : le test guidé de la rangée « Test » (`&test=…
 armableBand | src/recording/zoneAlert.ts | Bande à armer des choix : chaque borne choisie a son BPM (un « BPM » laissé
 bandLabel | src/recording/zoneAlert.ts | « 140–160 bpm », « 140 bpm et plus », « 160 bpm au plus » : la bande dite en clair.

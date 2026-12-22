@@ -88,7 +88,7 @@ for (const size of sizes) {
       const c = document.querySelector('canvas.profile-root');
       const page = c?.parentElement;
       const h = (s) => Math.round(document.querySelector(s)?.getBoundingClientRect().height ?? -1);
-      const last = document.querySelector('.actchart');
+      const last = [...document.querySelectorAll('.actchart')].at(-1);
       return {
         niveau: c?.dataset.niveau, longueur: Number(c?.dataset.longueur), page: page?.offsetHeight,
         cadres: ${JSON.stringify(SELECTORS)}.map(h),
