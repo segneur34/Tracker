@@ -6,8 +6,8 @@ import { syncRouteListing } from '../../library/syncRoutes';
 import { DEPOSIT_FILE, TRASH_INDEX_PATH, parseDeposit, parseTrashIndex, trashFilePath, type TrashEntry } from '../../library/trash';
 import { dropTrashEntries, emptyTrash, stashInTrash } from '../../library/trashFolder';
 import { ROUTE_FORMAT, ROUTE_VERSION, parseRouteRecord, serializeRouteRecord } from '../../planning/routeRecord';
-import { putSyncSession, syncMemoryFolder, type SyncFolder } from '../../test/syncFolder.fixture';
-import { executeSync, type SyncOptions, type SyncOutcome, type SyncRouteDeletionKey } from './sync';
+import { putSyncSession, syncGpxName, syncMemoryFolder, syncSessionFiles, trashSyncSession, type SyncFolder } from '../../test/syncFolder.fixture';
+import { executeSync, type SyncDeletionKey, type SyncOptions, type SyncOutcome, type SyncRouteDeletionKey } from './sync';
 
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 10, 1, 10, 0, 0);
@@ -305,6 +305,81 @@ describe('synchronisation des itinéraires, de bout en bout', () => {
     expect(back.routes.done.map((i) => [i.id, i.case, i.restored])).toEqual([[iso(1), 'newOnComputer', true]]);
     expect(back.names.routes).toEqual({ [iso(1)]: 'r1' });
     expect(await routesOf(pair.phone)).toEqual(['r0', 'r1', 'r2', 'r3']);
+  });
+});
+
+describe('garde-fou : sessions et itinéraires comptés ensemble', () => {
+  const startOf = (k: number): number => T0 + k * 3_600_000;
+  const span = (count: number): number[] => Array.from({ length: count }, (_, k) => k);
+  const sessionsOf = async (folder: SyncFolder): Promise<number> => (await syncSessionFiles(folder)).length;
+
+  /**
+   * 30 sessions et 24 itinéraires synchronisés, puis `sessions` sessions supprimées sur l'ordinateur et `routes`
+   * itinéraires supprimés sur le téléphone : sous la limite de 10 et sous le quart des 30 et des 24, aucune des
+   * deux sortes ne déclenche le garde-fou à elle seule.
+   */
+  const removedPair = async (sessions: number, routes: number): Promise<Pair> => {
+    const pair = pairOf();
+    for (const k of span(30)) putSyncSession(pair.computer, startOf(k));
+    for (const k of span(24)) putRoute(pair.computer, `r${k}`, iso(k), iso(k));
+    expect((await run(pair)).complete).toBe(true);
+    for (const k of span(sessions)) await trashSyncSession(pair.computer, startOf(k), syncGpxName(startOf(k)), NOW - 1000);
+    for (const k of span(routes)) dropRoute(pair.phone, `r${k}`);
+    return pair;
+  };
+
+  const shownBy = (outcome: SyncOutcome): { sessions: SyncDeletionKey[]; routes: SyncRouteDeletionKey[] } => {
+    const question = describeSyncQuestion(outcome);
+    return {
+      sessions: (question?.sessions ?? []).map((s) => ({ startMs: s.startMs, side: s.side })),
+      routes: (question?.routes ?? []).map((r) => ({ id: r.id, side: r.side })),
+    };
+  };
+
+  it('6 sessions et 5 itinéraires : la somme seule demande confirmation, rien ne part ; confirmée, les 11 partent', async () => {
+    const pair = await removedPair(6, 5);
+    const held = await run(pair);
+    expect(held).toMatchObject({ deletions: 'awaitingConfirmation', complete: false });
+    expect(held.withheldDeletions).toHaveLength(6);
+    expect(held.routes.withheldDeletions).toHaveLength(5);
+    expect(await sessionsOf(pair.phone)).toBe(30);
+    expect(await routesOf(pair.computer)).toHaveLength(24);
+    const shown = shownBy(held);
+    expect([shown.sessions.length, shown.routes.length]).toEqual([6, 5]);
+    const made = await run(pair, { confirmDeletions: true, confirmedDeletions: shown.sessions, confirmedRouteDeletions: shown.routes });
+    expect(made).toMatchObject({ deletions: 'made', complete: true, withheldDeletions: [] });
+    expect(made.routes.withheldDeletions).toEqual([]);
+    expect([await sessionsOf(pair.computer), await sessionsOf(pair.phone)]).toEqual([24, 24]);
+    expect([(await routesOf(pair.computer)).length, (await routesOf(pair.phone)).length]).toEqual([19, 19]);
+  });
+
+  it('6 sessions et 5 itinéraires, « Tout garder » : les 11 reviennent des deux côtés, la question ne revient pas', async () => {
+    const pair = await removedPair(6, 5);
+    const asked = await run(pair);
+    const kept = await run(pair, { keepRefused: shownBy(asked) });
+    expect(kept).toMatchObject({ deletions: 'made', complete: true, withheldDeletions: [] });
+    expect(kept.routes.withheldDeletions).toEqual([]);
+    expect(describeSyncQuestion(kept)).toBeNull();
+    expect([await sessionsOf(pair.computer), await sessionsOf(pair.phone)]).toEqual([30, 30]);
+    expect([(await routesOf(pair.computer)).length, (await routesOf(pair.phone)).length]).toEqual([24, 24]);
+  });
+
+  it('5 sessions et 5 itinéraires, à la limite : rien n’est retenu', async () => {
+    const pair = await removedPair(5, 5);
+    const made = await run(pair);
+    expect(made).toMatchObject({ deletions: 'made', complete: true, withheldDeletions: [] });
+    expect(made.routes.withheldDeletions).toEqual([]);
+    expect(await sessionsOf(pair.phone)).toBe(25);
+    expect(await routesOf(pair.computer)).toHaveLength(19);
+  });
+
+  it('téléphone qui ne s’écrit pas : ses retraits, que la passe ne peut pas faire, n’entrent pas dans la somme', async () => {
+    const pair = await removedPair(6, 5);
+    const half = await run(pair, { phoneWritable: false });
+    expect(half).toMatchObject({ deletions: 'made', withheldDeletions: [] });
+    expect(half.routes.withheldDeletions).toEqual([]);
+    expect(await routesOf(pair.computer)).toHaveLength(19);
+    expect(await sessionsOf(pair.phone)).toBe(30);
   });
 });
 

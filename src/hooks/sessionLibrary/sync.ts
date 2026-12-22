@@ -23,7 +23,7 @@ import {
 import {
   addFilesToTrashEntry, copyFromTrash, dropTrashEntries, readTrashIndex, rewriteTrashText, stashFilesInTrash, trashHoldsCopies, trashLeftoversIn,
 } from '../../library/trashFolder';
-import { planRouteSync, restrictRouteSyncPlan, type RouteSyncInput, type RouteSyncItem, type RouteSyncPlan } from '../../library/syncRoutes';
+import { planRouteSync, restrictRouteSyncPlan, syncWholeGuard, type RouteSyncInput, type RouteSyncItem, type RouteSyncPlan } from '../../library/syncRoutes';
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import { isPhoneRecordingError } from '../../platform/phoneCable';
 import { sessionDraftStore } from '../sessionDraftStore';
@@ -716,7 +716,8 @@ export const executeSync = async (computer: MemoryFolder, remote: SyncRemote, op
     const routeFull: RouteSyncPlan | null = routeInput ? routePlanOf(routeInput, outcome.kept.routes) : null;
     if (routeFull) nameRoutes(routeFull.items);
     // Le garde-fou ne compte que les suppressions que cette passe peut faire : un téléphone qu'on ne peut pas écrire
-    // ne perd rien, et ses retraits ne retiennent pas les mises à la corbeille de l'ordinateur.
+    // ne perd rien, et ses retraits ne retiennent pas les mises à la corbeille de l'ordinateur. Sessions et
+    // itinéraires ont chacun leur part, et le nombre permis vaut pour les deux ensemble (`syncWholeGuard`).
     const possible = restrictSyncPlan(full, { ...scope, deletions: true });
     const routePossible = routeFull ? restrictRouteSyncPlan(routeFull, { ...scope, deletions: true }) : null;
     const routeShown = options.confirmedRouteDeletions ?? (options.confirmedDeletions ? [] : undefined);
@@ -724,7 +725,7 @@ export const executeSync = async (computer: MemoryFolder, remote: SyncRemote, op
       && (!options.confirmedDeletions || deletionKeysOf(possible.items).every((key) => options.confirmedDeletions?.some((c) => sameDeletion(c, key))))
       && (!routeShown || routeDeletionKeysOf(routePossible?.items ?? []).every((key) => routeShown.some((c) => c.id === key.id && c.side === key.side)));
     const unconfirmedShown = options.confirmDeletions === true && !confirmed;
-    const tripped = possible.guard.tripped || routePossible?.guard.tripped === true;
+    const { tripped } = syncWholeGuard(possible.guard, routePossible?.guard ?? null);
     outcome.deletions = !scope.deletions ? 'excluded' : (tripped || unconfirmedShown) && !confirmed ? 'awaitingConfirmation' : 'made';
     const plan = restrictSyncPlan(full, { ...scope, deletions: outcome.deletions === 'made' });
     outcome.plan = plan;
