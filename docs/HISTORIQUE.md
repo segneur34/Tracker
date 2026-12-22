@@ -1905,3 +1905,63 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Décision** : une décision de l'utilisateur s'écrit le jour même dans `DECISIONS.md` ; un lot sans rien à essayer est clos par Claude, jamais soumis ; une version par APK, augmentée juste après sa construction ; la relecture suit le risque (synchronisation, mémoire, suppression, enregistrement, calcul) et non le modèle ; Opus remplace Fable partout ; une APK quand la chaîne s'arrête, cinq essais neufs au plus.
     - **Pourquoi** : les documents se contredisaient (trois règles de version, un arrêt à 2 ou 3 lots contre « sans limite ») et retardaient les décisions, que les agents lisent comme une règle : « ni installeur » y figurait encore trois semaines après l'installeur.
     - **Piège** : quatorze lots portaient tous la version 1.1.11 ; une APK construite en route aurait eu le bon numéro et un contenu incomplet, et `/clore` l'aurait installée.
+
+395. Ménage de la chaîne voile sans effet sur les chiffres (lot 253 ; version 1.0.91 ; clos le 22/12 sans essai, relevé figé de l'analyse voile à 12 cas, diagnostics identiques à l'octet, banc voile, relecture).
+    - **Décision** : plus de défaut caché du wing (sport et seuils obligatoires), les voies de calcul que seuls les tests appelaient sont retirées (aides dans `test/sailing.fixture.ts`), `observeTurns` suit les réglages de la détection, et l'analyse attend le fichier demandé.
+    - **Pourquoi** : d'après Gtracker, chaque valeur cachée ou seconde voie est un piège pour le lot suivant.
+    - **Piège** : en passant vite d'une session voile à l'autre, la trace de la précédente était analysée un instant avec le brouillon de la suivante ; le relevé figé se prend avant le premier retrait, sinon il ne prouve rien.
+
+396. Trace lue en entier et vitesse max juste (lot 310 ; version 1.1.11 ; clos le 22/12 sans essai, 6 668 tests, banc identique, 83 vraies sorties recalculées sans un changement, relecture).
+    - **Décision** : un point, ou une courte suite, daté trop tard est retiré à la place de tout ce qui le suit, sans seuil ; un saut de position suivi d'un recalage n'écrit plus de vitesse impossible. `SUMMARY_CALC_VERSION` 29, commune aux 319 et 320.
+    - **Pourquoi** : un seul point mal daté amputait une sortie sans message (301 points lus sur 600, 599 depuis) ; à vélo à 1 Hz la pointe donnait 17,98 m/s au lieu de 3,00, juste à 5 Hz.
+    - **Piège** : écarter « tout ce qui recule » suppose que l'intrus est le point qui recule, alors que ce peut être le dernier gardé ; à 1 Hz, deux pas de suite à la même fausse vitesse passaient l'écrêtage.
+
+397. Chiffres des onglets justes (lot 311 ; version 1.1.11 ; clos le 22/12 sans essai, 6 809 tests dont 11 en échec sur l'ancien code, banc, relecture).
+    - **Décision** : la FC d'une tranche par kilomètre suit la règle de l'onglet cardio (ni pause ni trou), le D+ des tranches se lit sur le cumul de toute la trace, une seule règle de FC plausible, la vitesse d'une répétition se mesure sur sa part couverte par la trace, la courbe du vent prend le vent global au-delà de 30 min sans manœuvre.
+    - **Pourquoi** : le même chiffre changeait d'un onglet à l'autre (129 bpm au lieu de 150 sur une tranche avec pause, somme des D+ différente du total), et la courbe s'écartait de la décision du 27/10.
+    - **Piège** : un dénivelé à hystérésis recalculé tranche par tranche perd les montées à cheval sur une borne : un seul état, lu aux bornes.
+
+398. Vitesse perdue par le téléphone sur l'eau (lot 319 ; version 1.1.11 ; clos le 22/12 sans essai à demander, 6 764 tests et tests Android, banc, relecture, essai 263 fait par Claude sur une copie des vraies sorties : 5,30 et 9,35 km).
+    - **Décision** : en voile et en surf, un 0 pile alors que les positions avancent est repris des positions, à la plus basse vitesse des deux côtés, par suites de 3 à 30 s, rien au-delà ; même règle dans le direct (Q88 : la distance attend puis se rattrape) ; en surf, une glisse que le GPS n'a presque pas mesurée ne compte pas ; le journal Android garde la présence et la précision de la vitesse.
+    - **Pourquoi** : le corps cache le signal GPS et Android écrit 0 en avançant (78 % de la sortie de SUP foil du 20/12 : 2,1 km au lieu de 5,3 ; les sorties en wing aussi).
+    - **Piège** : le bruit des positions sans vitesse mesurée dessine des vagues (4 ou 5 fausses le 20/12) ; une suite encore ouverte ne se reprend pas, pour que le direct égale le calcul entier sans jamais reculer.
+
+399. Montre Garmin branchée au PC (lot 295 ; version 1.0.99 ; clos le 22/12 sans essai, la vraie montre lue d'après le journal du programme les 09, 13, 15 et 17/12, tests, banc exe-tous, relecture ; essai 252 abandonné).
+    - **Décision** (07/12) : la liaison passe par le PC ; la montre branchée pour la recharger verse seule ses nouvelles sorties (notre application comme les profils natifs), sans rien écrire sur elle ; « Tout importer / Pas maintenant / Ignorer celles-ci », un fichier n'est marqué vu qu'une fois rangé.
+    - **Pourquoi** : plus aucun geste pour récupérer une sortie ; le relevé des appareils toutes les 12 s est léger, la lecture de la montre ne part que quand ce qui est branché change.
+    - **Piège** : Windows voit la montre avant ses dossiers ; sans relecture (trois essais), elle n'était jamais relue.
+
+400. « Synchroniser » à flèche dans le programme Windows (lot 304 ; version 1.1.00 ; clos le 22/12 sans essai, montre puis téléphone vus dans le journal le 13/12, tests, banc, relecture ; essai 253 abandonné).
+    - **Décision** (09/12) : un clic lit la montre puis ouvre la fenêtre du téléphone ; la flèche offre « Téléphone seulement » et « Montre seulement ».
+    - **Pourquoi** : les sorties prises sur la montre partent ainsi vers le téléphone dans le même geste.
+    - **Piège** : un clic juste après une recopie faite par le guet vidait les copies de l'annonce encore en cours ; elle n'est plus ni vidée ni remplacée.
+
+401. Remise à zéro : « Réglages d'usine » et « Tout supprimer » (lot 252, d'après Gtracker ; version 1.1.05 ; clos le 22/12 sans essai, banc remise-zero, tests, relecture ; essais 256 et 257 abandonnés).
+    - **Décision** (04/12) : « Réglages d'usine » remet l'appareil au départ, activités créées, matériel et séances compris, données gardées ; « Tout supprimer » n'efface que cet appareil, seulement ce que Tracker a écrit, marqueur sans identifiant de synchronisation d'abord.
+    - **Pourquoi** : repartir de zéro sans désinstaller ; les essais auraient effacé le vrai téléphone.
+    - **Piège** : des journaux posés à la main dans `journaux/` partaient, et un sous-dossier absent faisait échouer la lecture ; une clé nouvelle doit entrer dans la table `STORAGE_KEYS`, sinon la remise à zéro l'ignore (le test d'architecture la refuse).
+
+402. Synchronisation lancée seule après l'import de la montre (lot 297 ; version 1.1.08 ; clos le 22/12 sans essai, vue réussie dans le journal le 15/12, tests, banc, relecture ; essai 260).
+    - **Décision** (07/12, lancé le 13/12) : si l'import range au moins une session et que le téléphone est joignable, la fenêtre s'ouvre seule, par le même chemin que le clic ; sinon une phrase, seulement si l'ordinateur connaît déjà un téléphone.
+    - **Pourquoi** : brancher la montre suffit pour retrouver ses sorties sur le téléphone.
+    - **Piège** : sans Wi-Fi et sans l'outil du câble, le chemin automatique ouvrait la fenêtre sur « outil manquant » ; compté injoignable pour lui, le clic inchangé.
+
+403. Garde-fou des suppressions commun aux sessions et aux itinéraires (lot 322 ; version 1.1.11 ; clos le 22/12 sans essai, tests sur le vrai moteur dont deux en échec sur l'ancien code, banc 409 contrôles, relecture sans défaut après le commit).
+    - **Décision** : au-delà de 10 retraits en tout, rien ne part sans confirmation, qui montre les deux listes et vaut pour les deux ; seuils inchangés.
+    - **Pourquoi** : 6 sessions et 5 itinéraires partaient sans question, chaque sorte restant sous la limite.
+    - **Piège** : la règle commune (`syncWholeGuard`) était écrite et testée depuis le lot 242-2, mais jamais appelée : un test de la règle seule ne prouve pas qu'elle joue. Même défaut dans Gtracker, à y porter.
+
+404. Détecteur de blocs recopiés, index des fonctions et tests plus courts (lot 308 ; sans version, rien dans l'application ; clos le 22/12 sans essai, 6 599 tests au commit, durée relevée au calme le 22/12).
+    - **Décision** (15/12, réduire les doublons à zéro) : la vérification refuse un bloc recopié de plus (compte figé par zone, qui ne peut que baisser) et un index des fonctions périmé ; les attentes des tests passent sous horloge simulée, aucun test retiré.
+    - **Pourquoi** : un doublon s'ajoutait sans qu'on le voie, et un tiers de la passe attendait la minuterie de Windows (15 ms par tour).
+    - **Piège** : 26 s au calme pour 6 885 tests contre 42 à 56 s avant ; les 20 s visées ne sont pas atteintes, on s'arrête là.
+
+405. Ménage : doublons, code mort et optimisations faciles (lot 315 A et B ; version 1.1.11 ; clos le 22/12 sans essai, 6 881 tests, relectures sans défaut, banc des pages et du programme Windows identique, tests Android).
+    - **Décision** : une règle, un seul endroit (noms du dossier mémoire, normes, dates, abonnés, pont du programme) ; le résumé d'« Enregistrer la session » se calcule hors de l'affichage ; l'écriture différée commune (D-6) attend le lot 272. Seul changement visible : `reglages`, `corbeille` et `synchro` sont refusés comme dossier mémoire.
+    - **Pourquoi** : les copies avaient divergé, et une longue voile figeait le téléphone environ 1,6 s.
+    - **Piège** : un résumé calculé à part revient après des saisies possibles : la fiche est relue au retour, et le calcul refait si une de ses entrées (séances comprises) a changé.
+
+406. Statistiques : le matériel en boutons glissants (lot 305 ; version 1.1.01 ; clos le 22/12 sans essai, banc materiel, captures avant et après vues, tests).
+    - **Décision** (05/11, redite le 09/12) : un bouton glissant par groupe de matériel, sur la page et dans « Sélection » ; famille, activité et période gardent leurs gros boutons.
+    - **Pourquoi** : « la taille des boutons pour sélectionner le matériel est trop grosse ».
+    - **Piège** : les gros boutons des lots 251 et 302 contredisaient la décision du 05/11, restée dans `DECISIONS.md`.

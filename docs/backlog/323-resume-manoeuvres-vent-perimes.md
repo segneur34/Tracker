@@ -24,3 +24,16 @@ Trouvé le 22/12 en vérifiant la 1.1.11 sur une copie des vraies sorties. Inscr
 ## Vérification
 
 `npm run verif` ; relecture ; banc `statistiques`, `partage`, `general`, `brouillon-voile` ; contrôle sur une copie des vraies sorties de voile (16 au 22/12), jamais sur le dossier de l'utilisateur. Augmente `SUMMARY_CALC_VERSION` si la piste a est retenue. Même défaut probable dans Gtracker : le vérifier en lecture seule et le noter.
+
+## Plan retenu (22/12)
+
+**Nombre, réussite des manœuvres et vent : piste a**, calculés dans le résumé. **`pumpingShare` et `avgPowerW` : piste b** (le premier demande le `.imu`, le second le revêtement et la charge) : écrits par l'analyse, jamais gardés quand le calcul ou les réglages ont changé.
+
+1. `sailing/sailingSession.ts` : sortir de l'étape 3 (`analyzeSailingWind`) les deux passes de classement (vent retenu, première passe, courbe du vent, seconde passe) en une fonction que l'analyse et le résumé appellent toutes les deux ; aucun chiffre de l'analyse ne bouge (`sailingAnalysisFrozen.test.ts` vert sans y toucher). Le résumé n'appelle ni la polaire du graphe, ni la VMG, ni les bornes de couleur, ni ce qui ne sert pas aux cinq chiffres.
+2. `library/summary.ts` : en voile, `maneuverCount` (réussis, ratés, indécis), `maneuverResults` et `windDirDeg` (arrondi et ramené dans [0 ; 360[ comme `SailingModule.tsx`) ; absents sans vent retenu, comme aujourd'hui. Seuil par `resolveSailingThresholds` (bateau compris), même allure et même trace enrichie que l'analyse. Nouvelle option `windDeg` (vent saisi), lue dans `analysis.windDeg` par `summaryOptions`.
+3. Empreinte `summaryOptionsKey` : le vent saisi, en voile seulement et seulement s'il l'est (l'empreinte des autres sessions ne change pas) ; attention aux places déjà prises. `applyRecordPatch` : un vent saisi changé en voile refait le résumé.
+4. `SailingModule.tsx` n'écrit plus ces trois champs ; ils quittent `ANALYSIS_SUMMARY_FIELDS` et `RecordPatch`, donc la fusion (`recordMerge.ts`) les prend avec le reste du résumé.
+5. `pumpingShare` et `avgPowerW` : l'analyse écrit avec eux une marque de ce dont ils sortent (version du calcul et empreinte des réglages de la fiche) ; `withSummary` ne les garde que si la marque vaut encore pour le nouveau résumé. Piège à tester : après « Enregistrer la session » d'un seuil changé, l'analyse écrit sa valeur neuve AVANT que le résumé refait n'arrive ; elle doit survivre. Anciennes valeurs sans marque : `avgPowerW` gardé si l'empreinte n'a pas changé (la version 30 ne touche pas le vélo), `pumpingShare` écarté (le lot 319 a changé la part de vol).
+6. `SUMMARY_CALC_VERSION` 30, motif dans le commentaire ; `summaryFrozen.test.ts` relevé : seules la version et, en voile, les trois champs neufs changent.
+
+Mesure : durée ajoutée au résumé d'une voile de 2 h à 1 Hz, et d'une longue trace à 5 Hz, sur le poste.

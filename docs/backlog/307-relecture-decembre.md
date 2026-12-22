@@ -28,19 +28,19 @@ Copie relue : `C:\Users\segne\tracker-relecture-1512\` (commit `929d836`, versio
 
 | Lot | État au 22/12 |
 |---|---|
-| 308 · outils contre les doublons, tests plus courts | fait (commit 20aebe4), à valider sur lecture ; durée des tests à relever au calme (35 à 37 s poste chargé, visé 20 s) |
+| 308 · outils contre les doublons, tests plus courts | clos le 22/12 (commit 20aebe4, HISTORIQUE, point 404) ; tests en 26 s au calme, visé 20 s, on s'arrête là |
 | 309 A · pertes de synchronisation, fichier de réglages | fait (commit d132372, version 1.1.11), essai 262 à la prochaine version |
-| 309 B · essais sur le vrai moteur, aides communes | fait (commit « Lot 309, livraison B »), rien de visible |
-| 310 · trace lue en entier, vitesse max | fait (commit « Lot 310 »), à valider sur lecture ; `SUMMARY_CALC_VERSION` 29 posé, les 319 et 320 y ajoutent leur motif sans augmenter |
-| 319 · vitesse perdue sur l'eau | fait (commit « Lot 319 »), essai 263 |
+| 309 B · essais sur le vrai moteur, aides communes | fait (commit « Lot 309, livraison B »), rien de visible ; clos avec le 309 après l'essai 262 |
+| 310 · trace lue en entier, vitesse max | clos le 22/12 (HISTORIQUE, point 396) ; `SUMMARY_CALC_VERSION` 29, commune aux 319 et 320 |
+| 319 · vitesse perdue sur l'eau | clos le 22/12 (HISTORIQUE, point 398), essai 263 fait par Claude |
 | 312 · écrans | fait (commit « Lot 312 »), essai 264 ; réponse à Q89 : lot 321 |
 | 320 · vagues du SUP foil | fait (commit « Lot 320 »), essai 266, note `docs/backlog/320-vagues-du-sup-foil.md` |
-| 311 · chiffres des onglets | fait (commit « Lot 311 »), à valider sur lecture |
+| 311 · chiffres des onglets | clos le 22/12 (HISTORIQUE, point 397) |
 | 321 · Planifier, garder ou supprimer | fait (commit « Lot 321 »), hors relecture, demandé le 21/12, essai 265 |
 | 313 · alertes d'Enregistrer, nuit de FC | fait (commit « Lot 313 »), essai 268 ; fiche `docs/backlog/313-alertes-enregistrer.md` |
 | 314 · liaison et montre du programme Windows | fait (commit « Lot 314 »), essai 267 ; fiche `docs/backlog/314-liaison-montre-windows.md` |
-| 315 · ménage, en deux parties | fait (commits « Lot 315 B » et « Lot 315 A »), à valider sur lecture ; écriture différée commune (D-6) laissée pour après le 272 ; bogue 322 trouvé en route ; fiche `docs/backlog/315-menage.md` |
-| 322 · garde-fou des suppressions, trouvé au 315 A | fait (commit « Lot 322 »), à valider sur lecture ; même défaut dans Gtracker |
+| 315 · ménage, en deux parties | clos le 22/12 (HISTORIQUE, point 405) ; écriture différée commune (D-6) laissée pour après le 272 ; fiche `docs/backlog/315-menage.md` |
+| 322 · garde-fou des suppressions, trouvé au 315 A | clos le 22/12 (HISTORIQUE, point 403) ; même défaut dans Gtracker |
 | 316 | **le seul qui reste**, dans Ensuite depuis le 22/12, à coder dans la 1.1.12 (la 1.1.11 est construite et étiquetée sans lui) ; Q85 répondue le 21/12 : vente abandonnée, règle 13 levée, le contrôle de la couture se retire dans ce lot, plus de « lot N » dans le code neuf |
 
 Suite (Fable inutilisable depuis le 21/12 : Opus/high à sa place) : 313 et 314 faits le 22/12 en parallèle ; 315 et 322 faits le 22/12 ; reste le 316 seul.

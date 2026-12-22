@@ -25,3 +25,7 @@ Trouvé le 22/12 par l'agent du lot 315 A (ménage), vérifié dans le code par 
 ## Vérification
 
 `npm run verif` ; programme Windows reconstruit (`npm run build` puis `node outils/bureau.mjs --exe --sans-vite`, programme fermé) et `node outils/banc/exe-tous.mjs synchroniser synchroniser-sansfil memoire` ; essai au PC seulement si le banc ne peut pas montrer la confirmation commune.
+
+## Clos le 22/12
+
+Sans essai (HISTORIQUE, point 403). Même défaut dans Gtracker, où la règle commune n'existe pas : à y porter.

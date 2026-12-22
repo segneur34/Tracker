@@ -56,3 +56,5 @@ Référence web (Breakfinder, appli Garmin de surf, chiffres déclarés par son 
 - `SUMMARY_CALC_VERSION` reste à 29 : ajouter le motif dans son commentaire.
 - Script du banc direct-long joué le 21/12, après le 320 : passé en entier ; à 2 h 55 de trace, 6,5 à 8,1 ms par position sans tâche longue, et 39 à 47 ms processeur ralenti six fois.
 - Le journal du téléphone est effacé dès que la session est rangée : `hasSpeed` et la précision de vitesse ne se lisent que par câble pendant l'enregistrement ; les garder après coup serait un autre petit lot.
+
+À refaire dans Gtracker (relevé du 21/12) : `kinematics`, `lostSpeed`, `sportProfiles`, `sessionSpeed`, `prepareTrack`, `sessionStats`, `liveStats`, `surfAnalysis`, `FixLog`, `RecordingService`, `nativeLog`.
