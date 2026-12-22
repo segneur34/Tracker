@@ -1995,3 +1995,18 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Décision** (04/12) : un installeur par utilisateur, sans signature (revient sur « ni installeur ni signature ») ; il embarque l'APK de la même version, installable par le câble, jamais pendant un enregistrement.
     - **Pourquoi** : installer et mettre à jour sans manipulation, et plus de fenêtre blanche après un plantage.
     - **Piège** : un rechargement doit d'abord vider les écritures ; au-delà de trois chutes en 10 min, demander au lieu de recharger sans fin.
+
+413. Planifier : les graphes de l'analyse (lot 293 ; 22/12 ; version 1.1.09 ; validé sur la 1.1.11, essai 261).
+    - **Décision** (06/12 et 13/12) : onglet « graphiques » (altitude, vitesse prévue) et « Afficher », « +carte », par les pièces de l'analyse sorties de `LandModule`, sans copie ; carte agrandie en lecture seule.
+    - **Pourquoi** : un itinéraire doit se lire comme une sortie faite.
+    - **Piège** : `AnalysisMap` ne convient pas (dans Planifier, toucher la carte pose un point), seule la vue plein écran est reprise ; « Voir sur la carte » laissait le violet : une seule surbrillance, dans les deux sens.
+
+414. Graphes zoomés : se déplacer sans dézoomer (lot 299, Q84 ; 22/12 ; versions 1.1.02 et 1.1.03 ; validé sur la 1.1.11, essai 254).
+    - **Décision** (08/12 et 09/12) : deux doigts qui glissent au téléphone ; à l'ordinateur, clic tenu puis glissé, un glisser immédiat traçant toujours la zone.
+    - **Pourquoi** : parcourir une longue sortie zoomée de bout en bout ; un doigt garde la lecture des valeurs.
+    - **Piège** : 300 ms d'attente jugés trop longs (150 ms, tolérance 8 px) ; glisser ou pincer ne se décide qu'après 12 px.
+
+415. Bandeau des réglages différents entre appareils : la réponse retient chaque valeur (lot 303 ; 22/12 ; version 1.0.98 ; validé sur la 1.1.11, essai 251 : pas revenu en deux synchronisations).
+    - **Décision** : le bandeau ne revient que si l'autre appareil a bougé un réglage où les deux diffèrent ; une réponse plus ancienne garde l'ancienne règle.
+    - **Pourquoi** : « je dois revalider à chaque synchro » ; la réponse ne couvrait que le fichier tel qu'il était.
+    - **Piège** : « les mêmes réglages » ne l'étaient pas : deux vraies différences (une activité, le poids du Profil) que le bandeau ne montre pas.
