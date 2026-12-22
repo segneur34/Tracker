@@ -2034,3 +2034,9 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Bilan** : neuf angles relus sur une copie figée, 57 constats, aucun faux, un grave (saisie de l'ordinateur perdue, lot 309) ; les lots L1 à L9 sont faits (308 à 316). Restent dans « Plus tard » le 317 et le 318, et les essais des lots 313 et 314.
     - **Où retrouver** : synthèse dans `docs/backlog/307-relecture-decembre.md` ; rapports et tests d'essai (`sondes-relecture/`) hors dépôt, dans `~/.claude/plans/relecture-1512/`. Copie figée et copies de travail supprimées ; les maquettes du 279 restent sur la branche `maquettes-279`.
     - **Piège** : une copie de travail dont `node_modules` est un raccourci vers celui du projet se supprime après avoir retiré le raccourci (`rmdir`), jamais avant : la suppression pourrait vider le vrai dossier.
+
+421. Montre et téléphone sur la même sortie (lot 306 ; version 1.1.06 ; validé le 22/12/2026 sur deux vraies sorties, essai 258, programme et APK 1.1.12).
+    - **Décision** : la session du téléphone reste ; celle de la montre, arrivée la première, part à la corbeille des deux appareils à la fin de la synchronisation, qui fait une seconde passe et le dit dans un bandeau.
+    - **Pourquoi** : la montre est lue avant l'échange avec le téléphone, et n'était comparée qu'aux sessions déjà sur l'ordinateur (13/12, sortie comptée deux fois).
+    - **Constat** : les deux ordres d'arrivée sont éprouvés le même soir. Fractionné de 11 h 53, déjà sur l'ordinateur : le fichier de la montre est gardé en attente (lot 296). Course de 16 h 23, encore sur le seul téléphone : importée de la montre, puis retirée.
+    - **Piège** : après une nouvelle version de calcul, les fiches des deux appareils diffèrent jusqu'à la prochaine ouverture du téléphone ; le résumé ne voyage pas, ce n'est pas un défaut de synchronisation. Comparer les traces par empreinte et les fiches hors `summary` et `savedAt`.

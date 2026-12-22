@@ -7,6 +7,7 @@ Règle (demande de l'utilisateur, 22/12) : **un essai réussi ici n'est pas refa
 | Essai | Version, date | Résultat | À refaire si on touche à |
 |---|---|---|---|
 | Synchronisation par le Wi-Fi, téléphone en version précédente | PC 1.1.11, téléphone 1.1.10, 22/12 | va au bout, 7 s | protocole de la liaison (`bureau/sansFil.ts`, `bureau/telephone.ts`, `ComputerLink*.java`) |
+| Même sortie sur la montre et le téléphone, montre branchée puis synchronisation (lancée seule, câble) | 1.1.12, 22/12 | une seule session des deux côtés, celle du téléphone ; celle de la montre à la corbeille ; 20 s en tout | `library/watchIntake.ts`, `watchPlug.ts`, `watchDuplicates.ts`, seconde passe de `phoneSync.ts`, `bureau/montre.ts` |
 | Nom changé sur le PC, téléphone mis à jour, synchronisation aussitôt | 1.1.11, 22/12 | nom des deux côtés, 22 s | fusion des fiches (`library/syncRecordMerge.ts`, `library/recordMerge.ts`, `hooks/sessionLibrary/sync.ts`) |
 | « Installer par le câble » (débogage USB actif) | 1.1.10 vers 1.1.11, 22/12 | installée en 4 s, mémoire intacte | `platform/phoneApp.ts`, installation dans `bureau/` |
 | Planifier : itinéraire en cours, Tracker fermé de force puis rouvert | 1.1.11, 22/12 | points et tracé revenus | `planning/routeDraft.ts` |
