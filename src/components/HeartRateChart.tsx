@@ -19,9 +19,11 @@ const HR_AXIS: TrackYAxis[] = [{ id: 'hr', color: HEART_RATE_COLOR, unit: 'bpm',
  * graphes des trois modules.
  */
 export default function HeartRateChart<R extends { index: number; hr: number | null }>({
-  data, zoom, x, zones, thresholds, zoneLines = false, onShowOnMap, syncId, showReset, style, children,
+  data, zoom, x, zones, thresholds, zoneLines = false, compare, onShowOnMap, syncId, showReset, style, children,
 }: {
   data: R[];
+  /** « Montre » allumé : couleur de la courbe et de l'axe, et courbe de la montre dessous ; sinon la FC seule, en rouge. */
+  compare?: { color: string; axisColor: string; under?: TrackSeries<R> };
   zoom: ChartZoom;
   /** Abscisse de la page, sur une clé des lignes. */
   x: ChartXSpec;
@@ -39,9 +41,11 @@ export default function HeartRateChart<R extends { index: number; hr: number | n
   /** Éléments de plus dans le graphe (traits des repères). */
   children?: ReactNode;
 }) {
-  const series: TrackSeries<R>[] = [{ kind: 'line', key: 'hr', name: 'FC', yAxisId: 'hr', color: HEART_RATE_COLOR, width: 2, activeDotR: 5 }];
+  const heart: TrackSeries<R> = { kind: 'line', key: 'hr', name: 'FC', yAxisId: 'hr', color: compare?.color ?? HEART_RATE_COLOR, width: 2, activeDotR: 5 };
+  const series = compare?.under ? [compare.under, heart] : [heart];
+  const axes = compare ? HR_AXIS.map((axis) => ({ ...axis, color: compare.axisColor })) : HR_AXIS;
   return (
-    <TrackChart rows={data} zoom={zoom} x={x} yAxes={HR_AXIS} series={series}
+    <TrackChart rows={data} zoom={zoom} x={x} yAxes={axes} series={series}
       margin={{ top: 5, right: thresholds ? 24 : 10, left: 0, bottom: 0 }}
       syncId={syncId} showReset={showReset} onShowOnMap={onShowOnMap} style={style}>
       {zones?.map((lower, k) => (

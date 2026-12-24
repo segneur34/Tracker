@@ -58,7 +58,7 @@ import { ANALYSIS_PANEL_STYLE, PANEL_BLOCK_STYLE } from '../components/styles';
 import Button from '../components/ui/Button';
 import { LAND_TABS, LAND_TILE_TABS, tabAnchorId, tabDefaults, tileTab, type LandTab } from '../core/analysisTabs';
 import { lastByRange, sampledIndices, visibleIndexRange, type XRange } from '../core/chartZoom';
-import { trackChartRows, type TrackChartRow } from '../land/chartRows';
+import { chartSpeedValue, trackChartRows, type TrackChartRow } from '../land/chartRows';
 import { CHART_MAX_POINTS, trackBounds } from '../core/displayConfig';
 import { computeElevationStats } from '../core/elevation';
 import { buildBaseSessionStats, thresholdActivityMask } from '../core/sessionStats';
@@ -111,6 +111,13 @@ import MapToggle from '../components/ui/MapToggle';
 import SegmentedControl from '../components/ui/SegmentedControl';
 import { ALTITUDE_COLOR, ENERGY_COLOR, SPEED_COLOR } from '../components/chartStyle';
 import AnalysisShell from '../components/AnalysisShell';
+import WatchReadout from '../components/watch/WatchReadout';
+import WatchTraceLayers from '../components/watch/WatchTraceLayers';
+import {
+  HEART_CHART_GAPS, PAIR_AXIS_COLOR, PHONE_CURVE_COLOR, SPEED_CHART_GAPS, WATCH_CURVE_COLOR, watchGapAreas, watchSeries,
+} from '../components/watch/watchChartParts';
+import { heartPairText, speedPairText, watchTileNotes, type PairText } from '../components/watch/watchTexts';
+import { useWatchCompare } from '../hooks/useWatchCompare';
 
 /** Lissage supplémentaire de la vitesse pour le graphe, en secondes. */
 const CHART_SPEED_SMOOTHING_S = 10;
@@ -310,7 +317,7 @@ function LandModule({ family }: { family: LandFamily }) {
 
   const narrow = useNarrowScreen();
   const landscape = usePhoneLandscape();
-  const intervalUnits = useMemo(() => ({ speed: speedUnit, distance: distanceUnit }), [speedUnit, distanceUnit]);
+  const shownUnits = useMemo(() => ({ speed: speedUnit, distance: distanceUnit }), [speedUnit, distanceUnit]);
   const unitLabel = speedUnitLabel(speedUnit, distanceUnit);
   const inverse = isInverseUnit(speedUnit);
 
@@ -626,6 +633,18 @@ function LandModule({ family }: { family: LandFamily }) {
     narrow,
     mapAnchorId: ANALYSIS_MAP_ANCHOR,
   });
+  /**
+   * Interrupteur « Montre » (`useWatchCompare`) : `null` sans trace de la montre, ou au téléphone. Allumé, la carte,
+   * « général » et « graphiques » montrent les deux appareils (`watched`) ; la trace y est en bleu uni, d'où l'absence des
+   * « Voir sur la carte » de la pente et du revêtement.
+   */
+  const watchView = useWatchCompare({
+    file: shownFile, source: shownRecord?.source ?? null, track: gpx.track, settled: gpx.analysis.settled, profile,
+    referenceSpeedMs: gpx.referenceSpeedMs, threshold: activeThreshold, hrFromWatch: gpx.hrFromWatch, chartSmoothingS: CHART_SPEED_SMOOTHING_S,
+    charts: [{ zoom, axis: trackDist }], highlight,
+  });
+  const watched = watchView?.result ?? null;
+  const watchedCurves = watched?.curves ?? null;
   /** Cadrage demandé par « Voir sur la carte » d'une répétition, tant qu'elle est montrée. */
   const [lapFocus, setLapFocus] = useState<MapFocus | null>(null);
   /**
@@ -659,10 +678,10 @@ function LandModule({ family }: { family: LandFamily }) {
       ? trackChartRows({
           pointCount: gpx.track.length, dist: trackDist, view, speedMs: chartSpeed, altitude: elevation.smoothed,
           hasElevation: Boolean(stats?.hasElevation), grades, speedUnit, distanceUnit, inverse, heartRate: heart.smoothed,
-          cadence: cadencePresent ? cadence!.smoothed : null,
+          cadence: cadencePresent ? cadence!.smoothed : null, alongside: watchedCurves ? [watchedCurves.speedMs, watchedCurves.bpm] : undefined,
         })
       : [])),
-    [chartRowsNeeded, gpx.track, trackDist, chartSpeed, elevation, stats, grades, speedUnit, distanceUnit, inverse, heart.smoothed, cadence, cadencePresent]
+    [chartRowsNeeded, gpx.track, trackDist, chartSpeed, elevation, stats, grades, speedUnit, distanceUnit, inverse, heart.smoothed, cadence, cadencePresent, watchedCurves]
   );
   /**
    * Les graphes ont des lignes, quelle que soit la plage : au moins deux points, la plage zoomée en garde toujours deux
@@ -869,7 +888,8 @@ function LandModule({ family }: { family: LandFamily }) {
 
   /** Sous le graphe d'altitude : légende de la pente et « Voir sur la carte ». */
   const gradeLegend = stats?.hasElevation ? (
-    <GradeLegendRow label="Altitude colorée par la pente, montée ou descente :" gradeRange={gradeRange} onMap={gradeOnMap} onToggleMap={toggleGradeOnMap} />
+    <GradeLegendRow label="Altitude colorée par la pente, montée ou descente :" gradeRange={gradeRange} onMap={gradeOnMap}
+      onToggleMap={watched ? undefined : toggleGradeOnMap} />
   ) : null;
 
   /** D'où vient l'altitude affichée. */
@@ -900,16 +920,36 @@ function LandModule({ family }: { family: LandFamily }) {
   /** « +carte » des graphes de « graphiques ». */
   const showGraphsOnMap = () => zoomOnMap.show('graphiques');
 
+  /** « Montre » allumé : écarts en violet sur un graphe (`watchGapAreas`), et lecture à deux valeurs au-dessus de lui (`WatchReadout`). */
+  const gapAreas = (kinds: typeof SPEED_CHART_GAPS, yAxisId: string) =>
+    watched && watchGapAreas(watched.comparison.gaps, kinds, watchView?.gap ?? null, trackDist, yAxisId);
+  const pairReadout = (phoneName: string, phone: readonly (number | null)[], watch: readonly (number | null)[], text: (a: number | null, b: number | null) => PairText) =>
+    (view: XRange | null, label: string | undefined) => (
+      <WatchReadout label={label} phoneName={phoneName} phone={phone} watch={watch} text={text}
+        track={gpx.track} maxGapS={profile.maxGapS} axis={trackDist} view={view} atLabel={distanceAt} />
+    );
+  /** Cœur de la montre comparé à la ceinture, ou seul (la FC de la session est déjà la sienne) ; sinon le graphe reste tel quel. */
+  const heartWatched = watched && watched.comparison.heart !== 'absent' ? watched : null;
+  const heartAlone = heartWatched?.comparison.heart === 'montre';
+
   /*
    * Graphes de l'onglet « graphiques » (`TrackChartStack`) : chacun seul
    * (Séparés) et dans le graphe superposé, où la vitesse garde l'axe de
    * gauche, l'altitude prend la droite (la gauche sans vitesse), FC et cadence
    * n'ont d'axe que seules (leur valeur se lit au-dessus du graphe) ; l'aire
-   * d'altitude passe dessous.
+   * d'altitude passe dessous. « Montre » allumé, vitesse et FC ont deux courbes.
    */
   const speedGraph: StackChart<TrackChartRow, GraphFold> = {
     key: 'vitesse', label: 'Vitesse', color: SPEED_COLOR, value: (i) => graphValue('vitesse', i),
-    separate: { axis: speedAxis, series: () => speedSeries },
+    separate: watchedCurves ? {
+      axis: { ...speedAxis, color: PAIR_AXIS_COLOR },
+      series: () => ({ ...speedSeries, color: PHONE_CURVE_COLOR }),
+      under: watchSeries('speed', 'speed', (i) => {
+        const ms = watchedCurves.speedMs[i];
+        return ms === null ? null : chartSpeedValue(ms, { speedUnit, distanceUnit, inverse });
+      }),
+    } : { axis: speedAxis, series: () => speedSeries },
+    readout: watchedCurves ? pairReadout('téléphone', chartSpeed, watchedCurves.speedMs, (a, b) => speedPairText(a, b, shownUnits)) : undefined,
     overlay: { axis: speedAxis, series: () => speedSeries },
   };
   const altitudeGraph: StackChart<TrackChartRow, GraphFold> = {
@@ -930,11 +970,22 @@ function LandModule({ family }: { family: LandFamily }) {
       render: (v, showReset) => (
         <HeartRateChart data={v.rows} zoom={v.z} x={distX} zones={hrZones?.bounds ?? null} thresholds={hrZones ? { s1: hrZones.s1, s2: hrZones.s2 } : null}
           zoneLines={hrZoneLines} syncId={page.storageId} showReset={showReset} onShowOnMap={showGraphsOnMap}
+          compare={heartWatched ? {
+            color: heartAlone ? WATCH_CURVE_COLOR : PHONE_CURVE_COLOR, axisColor: PAIR_AXIS_COLOR,
+            ...(heartAlone ? {} : { under: watchSeries<TrackChartRow>('hr', 'hr', (i) => {
+              const bpm = heartWatched.curves.bpm[i];
+              return bpm === null ? null : Math.round(bpm);
+            }) }),
+          } : undefined}
           style={chartBox(CHART_HEIGHT_PX)}>
+          {gapAreas(HEART_CHART_GAPS, 'hr')}
           {markLines('hr')}
         </HeartRateChart>
       ),
     },
+    readout: heartWatched
+      ? pairReadout('ceinture', heart.smoothed, heartAlone ? heart.smoothed : heartWatched.curves.bpm, (a, b) => heartPairText(a, b, heartAlone))
+      : undefined,
     overlay: {
       axis: { id: 'hr', color: HEART_RATE_COLOR, domain: ['dataMin - 5', 'dataMax + 5'], width: 46 },
       quiet: true,
@@ -964,6 +1015,8 @@ function LandModule({ family }: { family: LandFamily }) {
   const graphFoldable = graphCharts.length > 1;
   const shownGraphs = shownCharts(graphCharts, graphFolds.open);
   const graphShown = (key: GraphFold) => shownGraphs.some((c) => c.key === key);
+  /** « Montre » allumé : graphes séparés, deux courbes chacun suffisent ; le choix de l'utilisateur revient à l'extinction. */
+  const shownChartMode: ChartMode = watched ? 'separate' : chartMode;
 
   /**
    * Pile des graphes de « graphiques », Séparés ou Superposés, replis
@@ -971,8 +1024,9 @@ function LandModule({ family }: { family: LandFamily }) {
    * y distingue leurs dégradés).
    */
   const graphStack = (idSuffix: string): ReactNode => (
-    <TrackChartStack charts={graphCharts} folds={graphFolds} mode={chartMode} zoom={zoom} rowsAt={chartDataAt} stopsAt={gradeStopsAt}
-      x={distX} axis={trackDist} atLabel={distanceAt} syncId={page.storageId} onShowOnMap={showGraphsOnMap} marks={markLines}
+    <TrackChartStack charts={graphCharts} folds={graphFolds} mode={shownChartMode} zoom={zoom} rowsAt={chartDataAt} stopsAt={gradeStopsAt}
+      x={distX} axis={trackDist} atLabel={distanceAt} syncId={page.storageId} onShowOnMap={showGraphsOnMap}
+      marks={watched ? (yAxisId) => [yAxisId === 'speed' && gapAreas(SPEED_CHART_GAPS, 'speed'), markLines(yAxisId)] : markLines}
       gradientId={gradientId} idSuffix={idSuffix} />
   );
 
@@ -1055,7 +1109,8 @@ function LandModule({ family }: { family: LandFamily }) {
     <AnalysisBaseLayers family={family} file={sessionFile} track={gpx.track} zonePaths={hrZone.paths} zonePathsKey={hrZone.selectedZone}
       zoomPath={zoomOnMap.path} marks={marks.located} shownMark={shownMark}>
       {/* Pente : ses tronçons colorés sur le même canevas que la vitesse, pas en milliers de traits SVG (27/10). */}
-      {surfaceMapPaths ? <SurfaceLayer paths={surfaceMapPaths} /> : <TrackSegmentsLayer segments={gradeMapPaths ?? mapSegments} weight={5} family={family} />}
+      {watched ? <WatchTraceLayers track={gpx.track} comparison={watched.comparison} gap={watchView?.gap ?? null} family={family} />
+        : surfaceMapPaths ? <SurfaceLayer paths={surfaceMapPaths} /> : <TrackSegmentsLayer segments={gradeMapPaths ?? mapSegments} weight={5} family={family} />}
       <TrackArrows track={gpx.track} />
       {/* Surbrillances : une seule à la fois (`useMapHighlight`), leur ordre ne se voit pas. */}
       {zonePaths.map((path, idx) => (
@@ -1092,6 +1147,7 @@ function LandModule({ family }: { family: LandFamily }) {
           : gradeMapPaths ? <GradeGradientLegend range={gradeRange} />
             : <SpeedGradientLegend unit={speedUnit} distanceUnit={distanceUnit} range={range} slowLabel={model.slowLabel} />,
       }}
+      watch={{ view: watchView, units: shownUnits }}
       // Onglets sous la carte, et leurs panneaux deux par ligne sur ordinateur (`docs/MISE_EN_PAGE.md`).
       tabs={stats ? {
         sections, open, onToggle: toggle, onCloseAll: closeAll, onOpenAll: openAll, advanced, accent: page.accent, panels: (
@@ -1099,7 +1155,7 @@ function LandModule({ family }: { family: LandFamily }) {
             {open.general && (
               <ResizablePanel id={panelId('general')} style={ANALYSIS_PANEL_STYLE}>
                 <PanelHeading label="Général" extra={<SessionDate track={gpx.track} />} open={open.general} onToggle={toggleOf('general')} />
-                <GeneralStats stats={overviewStats} linkOf={generalLinkOf} />
+                <GeneralStats stats={overviewStats} linkOf={generalLinkOf} notes={watched && watchTileNotes(watched.comparison, watched.wristM, shownUnits)} />
                 {profileShown && generalProfile('')}
                 {!stats.hasElevation && (
                   <div className="ui-danger-text ui-text-s">Le fichier ne porte pas d'altitude sur assez de points : pas de dénivelé ni de zones de pente.</div>
@@ -1118,7 +1174,7 @@ function LandModule({ family }: { family: LandFamily }) {
                 targetTolerance={profile.intervals.targetTolerance}
                 targetRangeMs={profile.intervals.targetRangeMs}
                 samplingS={gpx.samplingS}
-                units={intervalUnits}
+                units={shownUnits}
                 panelId={panelId}
                 open={open.fractionne}
                 onToggle={toggleOf('fractionne')}
@@ -1157,7 +1213,7 @@ function LandModule({ family }: { family: LandFamily }) {
                 <div className="an-panel-head">
                   <PanelTitle label="Graphiques" open={open.graphiques} onToggle={toggleOf('graphiques')} helpKey="analyse:graphiques" />
                   <span className="ui-grow" />
-                  <ChartModeSwitch accent={page.accent} value={chartMode} onChange={setChartMode} />
+                  {!watched && <ChartModeSwitch accent={page.accent} value={chartMode} onChange={setChartMode} />}
                 </div>
                 <HelpText helpKey="analyse:graphiques" note>
                   Vitesse lissée sur 10 s{inverse ? ', axe inversé : plus haut, plus vite' : ''}. Le survol d'un graphe déplace le repère sur l'autre graphe et sur la carte.
@@ -1195,7 +1251,7 @@ function LandModule({ family }: { family: LandFamily }) {
                 </HelpText>
                 {surfaces.totals && (
                   <SurfaceBar totals={surfaces.totals} distanceUnit={distanceUnit}
-                    shownOnMap={surfaceOnMap} onToggleMap={toggleSurfaceOnMap}
+                    shownOnMap={surfaceOnMap} onToggleMap={watched ? undefined : toggleSurfaceOnMap}
                     selected={selectedSurface} onSelect={setSelectedSurface} />
                 )}
                 {surfaces.status === 'searching' && (

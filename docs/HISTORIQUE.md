@@ -2066,7 +2066,7 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Piège** : attendre le rangement à la fin d'un branchement faisait répondre « occupé » à un « Montre seulement » cliqué aussitôt après « Pas maintenant » ; personne n'attend plus le rangement, qui ne prend jamais `importing`.
     - **Piège** : la reprise de la corbeille arrête sa liste au premier passage, même vide (`montre/suivi.json`), sinon un GPX d'une autre origine supprimé plus tard serait pris pour une trace de la montre.
 
-426. Onglet « fractionné » : une carte par série (lot 330 ; maquette choisie et code du 22/12/2026).
+426. Onglet « fractionné » : une carte par série (lot 330 ; maquette choisie et code du 22/12/2026, validé le 24/12, essai 270).
     - **Décision** : la proposition 1 (une carte par série, une vue à la fois) remplace les trois panneaux ; vitesse visée facultative par série ; baisse du cœur lue à la fin du repos.
     - **Pourquoi** : une série était coupée en trois panneaux, repliée elle ne disait rien, et la « Récup. » à 60 s tombait dans la répétition suivante sur un 30/30.
     - **Écarté** : la proposition 2 (tous les chiffres d'abord), moins lisible à soixante répétitions. « Tout replier », absent de la maquette, est gardé : demandé le 06/11, jamais retiré.

@@ -51,6 +51,7 @@ export { startPlaceSearch } from './sessionLibrary/placeQueue';
 export type { AddResult, AddStatus } from './sessionLibrary/addSession';
 export { answerActivityQuestion, answerImportQuestion, canImportSessions, importEntries, importFiles, importFromFolder, saveRecordedSession } from './sessionLibrary/importer';
 export { startIncomingFiles } from './sessionLibrary/incoming';
+export { listSessionWatchTraces, readSessionWatchTraces } from './sessionLibrary/watchCompare';
 export { answerWatchQuestion, startWatchPlug } from './sessionLibrary/watchPlug';
 export {
   answerPhoneSyncQuestion, authorizePhoneSyncFirewall, cancelPhoneSyncWait, chooseFirstSyncFolder, declineFirstSync, dismissPhoneSync, leavePhoneSyncQuestion,

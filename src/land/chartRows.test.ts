@@ -185,6 +185,29 @@ describe('trackChartRows, copie gelée de `chartData` (lignes de plus au lot 61)
   });
 });
 
+describe('trackChartRows avec une série tracée en plus (la montre, lot 296)', () => {
+  for (const hz of [1, 5]) {
+    it(`${hz} Hz : ses extrêmes gardent leur ligne, sans rien changer aux autres`, () => {
+      const s = session(1800, hz);
+      const input = {
+        pointCount: s.speed.length, dist: s.dist, view: null, speedMs: s.speed, altitude: s.altitude, hasElevation: true, grades: s.grades,
+        speedUnit: 'kmh' as const, distanceUnit: 'km' as const, inverse: false, heartRate: s.hr, cadence: s.cadence,
+      };
+      const alone = trackChartRows(input);
+      expect(trackChartRows({ ...input, alongside: [] })).toEqual(alone);
+      const shown = new Set(alone.map((r) => r.index));
+      // Deux pointes d'un seul point, là où le téléphone n'a pas de ligne.
+      const [high, low] = [0.31, 0.62].map((share) => s.speed.findIndex((_, i) => i > share * s.speed.length && !shown.has(i)));
+      const watch = s.speed.map((_, i) => (i === high ? 9 : i === low ? 0.2 : i % 50 === 0 ? null : 3));
+      const both = trackChartRows({ ...input, alongside: [watch] });
+      const indices = both.map((r) => r.index);
+      expect(indices).toContain(high);
+      expect(indices).toContain(low);
+      expect(both.filter((r) => shown.has(r.index))).toEqual(alone);
+    });
+  }
+});
+
 describe('trackChartRows gardé par plage (`lastByRange`, lot 127)', () => {
   for (const hz of [1, 5]) {
     it(`${hz} Hz : les mêmes lignes que l'appel direct, zoom après zoom, sans calcul refait pour une même plage`, () => {

@@ -39,6 +39,13 @@ export const SURF_MAP_INK_COLOR = '#000000';
 /** Repère du bouton « Note » au repos, sur la carte et les graphes (`SessionMarks.tsx`) ; montré, il prend le violet. */
 export const MARK_FLAG_COLOR = '#37474f';
 
+/**
+ * Les deux traces d'une sortie enregistrée des deux côtés, « Montre » allumé (`components/watch/`) : le téléphone en bleu
+ * uni, la montre en orange, sur la carte et sa légende. Les courbes des graphes suivent le thème (`--compare-*`).
+ */
+export const PHONE_TRACE_COLOR = '#1565c0';
+export const WATCH_TRACE_COLOR = '#d95f00';
+
 /** Épaisseur du trait d'une surbrillance sur la carte, en pixels : bien plus que la trace (5). */
 export const HIGHLIGHT_WEIGHT = 10;
 

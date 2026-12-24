@@ -34,6 +34,10 @@ export interface MapHighlight<P extends string, T extends HighlightKeys<P> = Rec
   zoomPanel: P | null;
   /** Montre le tronçon zoomé du graphe de `panel`, à la place de la surbrillance précédente. */
   showZoom: (panel: P) => void;
+  /** Vrai tant qu'une surbrillance est montrée, tronçon zoomé compris. */
+  active: boolean;
+  /** Efface la surbrillance, d'où qu'elle vienne ; les cases restent. */
+  clear: () => void;
   /** Vrai quand la case `key` de l'onglet `panel` est allumée (et l'onglet ouvert). */
   toggled: (panel: P, key: string) => boolean;
   /** Allume ou éteint la case `key` de l'onglet `panel`, les autres cases et la surbrillance restant. */
@@ -109,6 +113,7 @@ export const useMapHighlight = <P extends string, T extends HighlightKeys<P> = R
     []
   );
   const showZoom = useCallback((panel: P) => setShown({ panel, key: ZOOM_KEY }), []);
+  const clear = useCallback(() => setShown(null), []);
   const toggle = useCallback(
     (panel: P, key: string) =>
       setToggles((current) =>
@@ -123,6 +128,8 @@ export const useMapHighlight = <P extends string, T extends HighlightKeys<P> = R
     const shownIn = <Q extends P>(panel: Q) =>
       (live !== null && live.panel === panel && live.key !== ZOOM_KEY ? live.key : null) as HighlightKey<T, Q> | null;
     const toggled = (panel: P, key: string) => liveToggles.some((entry) => entry.panel === panel && entry.key === key);
-    return { shownIn, show, zoomPanel: live !== null && live.key === ZOOM_KEY ? live.panel : null, showZoom, toggled, toggle };
-  }, [live, show, showZoom, liveToggles, toggle]);
+    return {
+      shownIn, show, zoomPanel: live !== null && live.key === ZOOM_KEY ? live.panel : null, showZoom, active: live !== null, clear, toggled, toggle,
+    };
+  }, [live, show, showZoom, clear, liveToggles, toggle]);
 };

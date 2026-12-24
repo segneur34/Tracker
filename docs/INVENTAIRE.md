@@ -25,6 +25,7 @@ Une ligne par fichier : son rôle et ses points d'entrée principaux. Les signat
 - `kinematics.ts` : Haversine, cap, détection de l'unité de la vitesse appareil, point dont la position saute puis revient (`detourSpikes`, §10, point 104), faux départ du GPS (`findFalseStart`, point 392), `computeKinematics` (vitesse retenue et lissée ; points d'une même seconde répartis, trou de trace marqué par `gapDistanceM`).
 - `positionSpeed.ts` (+ test) : à pied, vitesse retenue tirée des positions (`positionSpeedsFrom` : corde centrée de 4 s, garde des sauts, garde des arrêts), et jusqu'où elle lit après un point, pour la reprise du direct (`positionSpeedReachS`).
 - `watchCompare.ts` (+ test, lot 296) : trace de la montre comparée à celle du téléphone, pur : montre ramenée aux points du téléphone, écarts de cœur, de trace et de vitesse, lequel croire, chiffres de la montre, phrases ; seuils `SportProfile.watchCompare`.
+- `watchView.ts` (+ test, lot 296) : comparaison montre et téléphone mise en forme pour l'écran, pur : courbes de la montre au rythme des points du téléphone, bornes d'un écart sur la carte et les graphes (`gapPoints`).
 - `watchHeartRate.ts` (+ test, lot 296) : FC de la montre, pur : mesures rangées par écarts dans la fiche, posées sur les points à la place de la ceinture (jamais au-delà de `gapS`), part de la sortie couverte, choix ceinture ou montre (`chooseWatchHeart`, `WATCH_HEART_RULES`).
 - `lostSpeed.ts` : `recoverLostSpeeds`, vitesse perdue par le téléphone sur l'eau (0 écrit alors que les positions avancent, le corps cachant le signal GPS), reprise des positions par suites de 3 à 30 s ; reprenable par curseur ; lu par `runKinematics`, en voile et en surf seulement.
 - `sessionMarks.ts` : repères du bouton « Note » (`SessionMark`, lecture défensive `readSessionMarks`, `sortMarks`, `marksWithin`, `locateMarks` : point le plus proche dans le temps et distance depuis le départ).
@@ -220,6 +221,7 @@ Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue e
 - `watchIntake.ts` (+ test, lot 295) : montre branchée au PC, côté page et pur : classement de chaque fichier jamais vu au regard de la mémoire (nouveau, doublon, chevauchement gardé pour plus tard), effet de la réponse, phrase du bandeau ; et (lot 306) les sessions de la montre arrivées avant l'enregistrement du téléphone de la même sortie (part couverte, liste retenue sur l'ordinateur, bandeau du retrait).
 - `watchTraces.ts` (+ test, lot 296) : traces de la montre des sorties que le téléphone a enregistrées aussi, pur : nom, traces d'une session, couverture, suivi, purge.
 - `watchHeart.ts` (+ test, lot 296) : la FC de la montre d'une fiche, pour l'analyse et le résumé (`watchHeartOf`), et l'origine d'une trace (`isWatchGpx`).
+- `watchComparison.ts` (+ test, lot 296) : traces de la montre lues pour une session, triées et vérifiées (origine), avant la comparaison.
 - `syncChoice.ts` (+ test, lot 304) : ce que fait « Synchroniser » à flèche selon ce qui est relié (tout, téléphone seulement, montre seulement), et si la synchronisation part seule après l'import de la montre (lot 297), avec ses phrases ; pur.
 - `folderLayout.ts` : noms des fichiers et sous-dossiers du dossier (`sessions/`, `itineraires/`, `reglages/`), marqueur, `LISEZMOI.txt`.
 
@@ -316,6 +318,7 @@ Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue e
 - `useSessionJumps.ts` : sauts d'une session de voile, de course ou de vélo, repris de la fiche ou calculés depuis son `.imu` à l'ouverture de l'analyse, puis rangés (§10, point 91).
 - `useIntervalTimer.ts` : le compteur du fractionné, hors des composants (§10, point 89) : `startIntervals`, `pauseIntervals`, `resumeIntervals`, `skipIntervalPhase`, `stopIntervals`, `closeIntervals`, `useIntervalTimer` ; séance gardée sur l'appareil (`tracker.intervalRun`) et reprise, programme des sons confié au téléphone à chaque commande, séance confiée à l'enregistreur pendant un enregistrement.
 - `useStopwatch.ts` : le chronomètre, hors des composants, lancé par `startStopwatchStore` dans `main.tsx` (`tracker.stopwatch`, `startStopwatchRun`, `lapStopwatch`, `pauseStopwatch`, `resumeStopwatch`, `resetStopwatch`, `useStopwatch`, `useStopwatchOpen`, `isStopwatchRunning`), indépendant du compteur et de l'enregistrement.
+- `useWatchCompare.ts` (lot 296) : interrupteur « Montre » d'une analyse, ordinateur seulement : trace de la montre listée à l'ouverture, lue et comparée au premier allumage, jetée au changement de session ; écart choisi.
 - `useFitnessTest.ts` : le test guidé en direct, hors des composants, lancé par `startFitnessTestGuide` dans `main.tsx` : avance à chaque position comme `useMarkGuide`, joue les bips, note le test dans le journal (point 144).
 - `useZoneAlert.ts` : bips de zone cardio en direct, hors des composants, lancé par `startZoneAlertGuide` dans `main.tsx` ; `armZoneAlert` pose la zone visée (point 226).
 - `restingHrFile.ts` : tests de FC repos recopiés à la racine du dossier mémoire (fusion à l'ouverture, écriture à chaque ajout ou retrait).
@@ -486,6 +489,13 @@ Propres à la voile (les pièces partagées restent dans `components/` à plat) 
 - `sailing/ManeuversPanel.tsx` : onglet « manœuvres » (tableau, par amure, explications sous le « ? », « Détails » : podiums et liste de toutes les manœuvres) ; vues et cases de la carte tenues par le module.
 - `sailing/VmgPanel.tsx`, `sailing/WindPanel.tsx`, `sailing/SailingGraphsPanel.tsx`, `sailing/SailingSettingsPanel.tsx` : onglets « vmg », « vent », « graphiques » (vitesse, FC, polaire, repliables à part) et « réglages ».
 - `sailing/sailingPanelIds.test.ts` : les `id` des panneaux de la voile, clé de leur taille mémorisée, figurent chacun une fois.
+
+### `components/watch/` : montre et téléphone comparés, pièces communes aux analyses (lot 296)
+
+- `watch/WatchSwitch.tsx`, `watch/WatchGapBand.tsx`, `watch/WatchLegend.tsx` : interrupteur sur la carte, bande des écarts sous elle, légende « téléphone, montre » ; posés par `AnalysisShell`.
+- `watch/WatchTraceLayers.tsx` : les deux traces, l'écart choisi et la montre au point survolé.
+- `watch/watchChartParts.tsx`, `watch/WatchReadout.tsx` : seconde courbe et écarts en violet d'un graphe, lecture à deux valeurs au-dessus de lui.
+- `watch/watchTexts.ts` (+ test) : lignes « montre » des chiffres et textes des écarts.
 
 ### `components/map/` : composants maison sur `leaflet`, à la place de `react-leaflet` (lot 189)
 

@@ -79,3 +79,19 @@ Un écart choisi cadre la carte (`MapFocus`) et zoome les graphes (`zoom.set` su
 - Seuils sans réglage à l'écran.
 
 **Question majeure pour l'utilisateur** : aucune.
+
+## 8. Écran, en deux passages (lancé le 22/12 au soir)
+
+3a et 3b sont dans `main`, 296-2 et 330 aussi : plus rien n'attend. Les seuils sont réglés, ne pas y retoucher.
+
+1. **3c-1** : lecture paresseuse (§2), pièces partagées (§3), `AnalysisShell`, `GeneralStats`, graphes communs, branchement de `LandModule` (à pied, à vélo, fractionné à trace). Script de banc neuf `montre-comparaison.mjs`.
+2. **3c-2** : voile (`SailingModule`, `SailingGraphsPanel`, `SailingCharts`, `sailingChartParts`, `useSailingChartRows`) et surf (`SurfModule`), sans copie des pièces ; le script de banc couvre les quatre familles.
+
+Précisions :
+- Trace du téléphone en bleu uni et montre en orange, allumé seulement (DECISIONS §8 prime sur la maquette, qui gardait les couleurs de vitesse). La légende de vitesse laisse alors la place à « téléphone » et « montre ».
+- Distance au poignet : une ligne de plus sous « Distance », « au poignet 6,37 km », seulement si la trace la porte (`watchDistanceOf`). Plusieurs traces : leur somme, si toutes la portent ; coupée à la session, la bande dit « sur toute sa sortie ».
+- Aucun écart : la bande garde la phrase de synthèse, sans flèches.
+- Écart choisi : les flèches s'arrêtent au premier et au dernier, « Tout voir » rend la carte et les graphes entiers.
+- Séance de musculation, session importée, session de la montre seule : aucun interrupteur.
+- Au téléphone (application ou disposition étroite) : rien de neuf, hors l'origine du cœur déjà montrée par l'étape 2.
+- Image de partage : jamais la montre ni le bleu uni.

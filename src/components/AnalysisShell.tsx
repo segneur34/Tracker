@@ -11,6 +11,7 @@ import { useScrollToTopOnMount } from '../hooks/useRetainedScroll';
 import { useNarrowScreen } from '../hooks/useNarrowScreen';
 import { useThemedShade } from '../hooks/useTheme';
 import type { useSessionDraft } from '../hooks/useSessionDraft';
+import type { WatchCompareView } from '../hooks/useWatchCompare';
 import AnalysisMap, { ANALYSIS_MAP_ANCHOR, type AnalysisMapProps } from './AnalysisMap';
 import CollapsibleSectionTabs from './CollapsibleSectionTabs';
 import type { SectionDefinition } from './SectionTabs';
@@ -23,6 +24,10 @@ import { hasField } from './fieldFamilies';
 import PageField from './PageField';
 import RecordingInterruptedNotice from './RecordingInterruptedNotice';
 import PageHeader from './ui/PageHeader';
+import WatchGapBand from './watch/WatchGapBand';
+import WatchLegend from './watch/WatchLegend';
+import WatchSwitch from './watch/WatchSwitch';
+import type { WatchUnits } from './watch/watchTexts';
 
 /** Carte de la page : les props d'`AnalysisMap` (l'ancre est posée ici), et le plan de sa rangée (la voile garde `zIndex: 0`). */
 type ShellMap = Omit<AnalysisMapProps, 'anchorId'> & { rowZIndex?: number };
@@ -67,6 +72,8 @@ interface AnalysisShellProps<K extends string> {
   /** Rangée de la carte ; absente pour une session sans trace. */
   map?: ShellMap;
   tabs: ShellTabs<K> | null;
+  /** Interrupteur « Montre » (`useWatchCompare`), et les unités de ses phrases ; sans lui, la page n'en porte rien. */
+  watch?: { view: WatchCompareView | null; units: WatchUnits };
   /** Couleur de fiche de l'activité de la session : trait des cadres de la page (lot 243) ; à défaut, celle de la famille. */
   frameColor?: string;
 }
@@ -79,6 +86,17 @@ const mapRow = ({ rowZIndex, ...props }: ShellMap, saveBar: ReactNode) => (
 );
 
 /**
+ * Carte avec l'interrupteur « Montre » : caché tant qu'un réglage est posé sur elle (vent, vagues) ; son cadrage passe
+ * après celui d'une surbrillance ; allumé, la légende dit les deux appareils à la place de la couleur de la trace.
+ */
+const withWatch = (map: ShellMap, view: WatchCompareView): ShellMap => ({
+  ...map,
+  overlay: map.overlay ? map.overlay : <WatchSwitch view={view} />,
+  focus: map.focus ?? view.focus,
+  legend: view.result ? <WatchLegend /> : map.legend,
+});
+
+/**
  * Mise en page commune des analyses (`docs/MISE_EN_PAGE.md`) : feuille de
  * l'en-tête, barre du brouillon, alertes, phrase « Aucune session ouverte »
  * ou « Lecture de la session… », rangée de la carte, puis colonne des onglets et de leurs panneaux. Rendu
@@ -87,8 +105,9 @@ const mapRow = ({ rowZIndex, ...props }: ShellMap, saveBar: ReactNode) => (
  * sont celles d'`analysisMobile.css`.
  */
 function AnalysisShell<K extends string>({
-  title, family, backLabel, file, share, error, draft, loadError, alerts, empty, reading = false, map, tabs, frameColor,
+  title, family, backLabel, file, share, error, draft, loadError, alerts, empty, reading = false, map, tabs, watch, frameColor,
 }: AnalysisShellProps<K>) {
+  const watchView = watch?.view ?? null;
   // Le filtre d'activité de la bibliothèque d'où l'on vient (lot 158) est rendu au retour ; ouverte depuis les activités
   // récentes, le retour y ramène (lot 285b).
   const { search } = useLocation();
@@ -147,7 +166,9 @@ function AnalysisShell<K extends string>({
         </p>
       )}
 
-      {map && mapRow(map, saveBarInMap && draft ? <SessionSaveBar draft={draft} /> : undefined)}
+      {map && mapRow(watchView ? withWatch(map, watchView) : map, saveBarInMap && draft ? <SessionSaveBar draft={draft} /> : undefined)}
+
+      {map && watch && watchView?.on && <WatchGapBand view={watchView} units={watch.units} />}
 
       {tabs && (
         <div className="an-carte-col" style={map ? undefined : { marginTop: '10px' }}>

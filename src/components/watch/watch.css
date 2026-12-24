@@ -1,0 +1,174 @@
+/* « Montre » dans une analyse (lot 296, étape 3) : interrupteur et « Tout voir » posés sur la carte, légende des deux
+   traces, bande des écarts sous la carte, lectures à deux valeurs au-dessus des graphes. Sur ordinateur seulement
+   (`useWatchCompare`). Les couleurs des deux appareils : `--compare-phone`, `--compare-watch` (`theme/tokens.css`). */
+
+.watch-tool {
+  position: absolute;
+  top: var(--space-3);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--touch-target);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-s);
+  font-weight: 600;
+  box-shadow: var(--shadow-tool);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.watch-tool:focus-visible,
+.watch-band__arrow:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.watch-tool--switch {
+  right: var(--space-3);
+}
+
+/* À droite du zoom et du choix du fond de carte. */
+.watch-tool--all {
+  left: 56px;
+}
+
+.watch-tool__track {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  border-radius: var(--radius-pill);
+  background: var(--muted);
+}
+
+.watch-tool__track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.watch-tool--switch[aria-checked='true'] .watch-tool__track {
+  background: var(--compare-watch);
+}
+
+.watch-tool--switch[aria-checked='true'] .watch-tool__track::after {
+  left: 18px;
+}
+
+/* Du gabarit de la légende de vitesse (`SpeedGradientLegend.css`), dont elle prend la place. */
+.watch-legend {
+  display: flex;
+  gap: var(--space-3);
+  padding: 0 5px;
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.watch-legend__key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Bande sous la carte, de sa largeur : elle remonte dans la marge que la rangée de la carte laisse avant les onglets. */
+.watch-band {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: var(--analysis-map-width);
+  min-height: 62px;
+  margin: calc(-1 * var(--space-2)) auto var(--space-3);
+  padding: var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+}
+
+.watch-band__arrow {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.watch-band__arrow[aria-disabled='true'] {
+  color: var(--faint);
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .watch-tool:hover,
+  .watch-band__arrow:not([aria-disabled='true']):hover {
+    background: var(--surface-hover);
+  }
+}
+
+.watch-band__text {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 var(--space-1);
+}
+
+.watch-band__title {
+  display: block;
+  font-size: var(--text-s);
+  font-weight: 600;
+}
+
+.watch-band__detail {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+/* Une valeur par appareil : un trait à la couleur de sa courbe, le nom, la valeur en gras. */
+.watch-readout > * + * {
+  margin-left: var(--space-3);
+}
+
+.watch-readout__value {
+  color: var(--ink-2);
+}
+
+.watch-readout__value::before {
+  content: '';
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  margin-right: 5px;
+  border-radius: 2px;
+  background: var(--compare-phone);
+  vertical-align: middle;
+}
+
+.watch-readout__value--watch::before {
+  background: var(--compare-watch);
+}
+
+.watch-readout__value strong {
+  color: var(--ink);
+}

@@ -49,7 +49,13 @@ export interface TrackChartRowsInput {
   heartRate: ReadonlyArray<number | null | undefined>;
   /** Cadence lissée, `null` là où elle manque ; `null` sans cadence dans la session. */
   cadence: ReadonlyArray<number | null> | null;
+  /** Séries tracées en plus, lues par l'`index` des lignes (la montre) : leurs extrêmes gardent aussi leur ligne. */
+  alongside?: readonly ReadonlyArray<number | null>[];
 }
+
+/** Vitesse d'un graphe dans l'unité choisie ; en min/km, l'arrêt tend vers l'infini : un trou plutôt qu'une valeur absurde. */
+export const chartSpeedValue = (ms: number, { speedUnit, distanceUnit, inverse }: Pick<TrackChartRowsInput, 'speedUnit' | 'distanceUnit' | 'inverse'>): number | null =>
+  (inverse && ms < CHART_PACE_MIN_SPEED_MS ? null : toFixedNumber(toDisplaySpeed(ms, speedUnit, distanceUnit), 2));
 
 /**
  * Séries des graphes sur la plage visible, `CHART_MAX_POINTS` à pas régulier
@@ -58,7 +64,7 @@ export interface TrackChartRowsInput {
  * lissée. Zoomer montre plus de détail.
  */
 export const trackChartRows = ({
-  pointCount, dist, view, speedMs, altitude: altitudes, hasElevation, grades, speedUnit, distanceUnit, inverse, heartRate, cadence,
+  pointCount, dist, view, speedMs, altitude: altitudes, hasElevation, grades, speedUnit, distanceUnit, inverse, heartRate, cadence, alongside = [],
 }: TrackChartRowsInput): TrackChartRow[] => {
   if (pointCount === 0) return [];
   const [first, last] = visibleIndexRange(dist, view);
@@ -66,15 +72,14 @@ export const trackChartRows = ({
   const kept: ArrayLike<number | null | undefined>[] = [speedMs, heartRate];
   if (hasElevation) kept.push(altitudes);
   if (cadence !== null) kept.push(cadence);
+  kept.push(...alongside);
   return sampledIndicesKeeping(first, last, CHART_MAX_POINTS, kept).map((i): TrackChartRow => {
     const altitude = altitudes[i];
     const ms = speedMs[i];
-    // En min/km, l'arrêt tend vers l'infini : on laisse un trou plutôt qu'une valeur absurde.
-    const speed = inverse && ms < CHART_PACE_MIN_SPEED_MS ? null : toFixedNumber(toDisplaySpeed(ms, speedUnit, distanceUnit), 2);
     return {
       index: i,
       dist: toFixedNumber(dist[i], 3),
-      speed,
+      speed: chartSpeedValue(ms, { speedUnit, distanceUnit, inverse }),
       speedMs: ms,
       altitude: hasElevation && isFinite(altitude) ? Math.round(altitude) : null,
       grade: isFinite(grades[i]) ? grades[i] : null,

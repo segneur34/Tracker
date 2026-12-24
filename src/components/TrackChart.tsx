@@ -1,5 +1,5 @@
 import { Fragment, type CSSProperties, type ReactNode } from 'react';
-import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, YAxis, type AxisDomainItem, type DotItemDotProps, type Margin } from 'recharts';
+import { Area, CartesianGrid, ComposedChart, DefaultZIndexes, Line, ResponsiveContainer, Tooltip, YAxis, type AxisDomainItem, type DotItemDotProps, type Margin } from 'recharts';
 import type { ChartZoom } from '../hooks/useChartZoom';
 import type { GradientStop } from '../core/speedGradient';
 import { chartXAxis, type ChartXSpec } from './chartAxes';
@@ -34,6 +34,12 @@ export interface TrackYAxis {
 export interface TrackSeries<R> {
   kind: 'line' | 'area' | 'step';
   key: keyof R & string;
+  /** Clé de rendu d'une courbe de plus sur la même `key` (la montre, `watchSeries`) ; sinon `key`. */
+  id?: string;
+  /** Valeur d'une ligne, quand elle n'y est pas rangée (lue par son `index`) ; sinon le champ `key`. */
+  read?: (row: R) => number | null;
+  /** Sous les autres courbes, même ajoutée après elles : Recharts range chaque plan dans l'ordre d'arrivée, pas dans celui des séries. */
+  under?: boolean;
   name: string;
   yAxisId?: string;
   color: string;
@@ -129,19 +135,21 @@ export default function TrackChart<R>(props: TrackChartProps<R>) {
           {series.map((s) => {
             const yAxis = s.yAxisId !== undefined ? { yAxisId: s.yAxisId } : {};
             const paint = s.gradient ? `url(#${s.gradient.id})` : s.color;
-            const dataKey: string = s.key;
+            const renderKey = s.id ?? s.key;
+            // Un champ de la ligne ou une fonction : Recharts prend l'un comme l'autre, son type refuse leur union.
+            const dataKey = (s.read ?? s.key) as (row: R) => number | null;
             const activeDot = s.activeDotR === false ? false : { r: s.activeDotR };
             const dot = s.dot ?? false;
             const connectNulls = s.connectNulls ?? false;
             return s.kind === 'area' ? (
-              <Fragment key={s.key}>
+              <Fragment key={renderKey}>
                 {s.gradient && gradeGradientDefs(s.gradient.id, s.gradient.stops)}
                 <Area {...yAxis} type="monotone" name={s.name} dataKey={dataKey} stroke={paint} strokeWidth={s.width}
                   fill={paint} {...(s.fillOpacity !== undefined ? { fillOpacity: s.fillOpacity } : {})}
                   dot={dot} activeDot={activeDot} connectNulls={connectNulls} isAnimationActive={false} />
               </Fragment>
             ) : (
-              <Line key={s.key} {...yAxis} type={s.kind === 'step' ? 'stepAfter' : 'monotone'} name={s.name} dataKey={dataKey} stroke={paint} strokeWidth={s.width}
+              <Line key={renderKey} {...yAxis} {...(s.under ? { zIndex: DefaultZIndexes.line - 1 } : {})} type={s.kind === 'step' ? 'stepAfter' : 'monotone'} name={s.name} dataKey={dataKey} stroke={paint} strokeWidth={s.width}
                 dot={dot} activeDot={activeDot} connectNulls={connectNulls} isAnimationActive={false} />
             );
           })}

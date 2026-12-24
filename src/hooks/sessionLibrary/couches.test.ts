@@ -19,7 +19,7 @@ const SRC = new URL('../../', import.meta.url);
 /** Les couches, de la plus basse à la plus haute. */
 const LAYERS = [
   'store', 'memory', 'summarySettings', 'recordWrites', 'cache', 'scan', 'summaryQueue', 'deviceSettings', 'placeQueue',
-  'trash', 'addSession', 'pending', 'importer', 'incoming', 'watchHeart', 'watchTraces', 'watchPlug', 'sessionRecords', 'trashSettle', 'lifecycle', 'trashRestore',
+  'trash', 'addSession', 'pending', 'importer', 'incoming', 'watchHeart', 'watchTraces', 'watchCompare', 'watchPlug', 'sessionRecords', 'trashSettle', 'lifecycle', 'trashRestore',
   'watchDuplicates', 'syncFiles', 'syncRouteFiles', 'sync', 'phoneSync', 'syncConnected', 'reset',
 ] as const;
 
@@ -33,6 +33,7 @@ const ENTRY_VALUES = [
   'importSettingsFile', 'keepOwnSettings', 'librarySession', 'loadFullSession', 'loadSessionGpx', 'openLibrary', 'queueOutdatedRefresh',
   'readLibraryState', 'readSessionExport', 'readSessionGpx', 'readSessionMotion', 'reconnectFolder', 'refreshLibrary',
   'removeSession', 'renameDevice', 'reportStartupError', 'saveRecordedSession', 'settingsUpgraded', 'startIncomingFiles', 'startLibraryUi',
+  'listSessionWatchTraces', 'readSessionWatchTraces',
   'startPlaceSearch', 'answerWatchQuestion', 'startWatchPlug', 'startWatchAutoSync', 'syncConnected', 'useWatchRereading',
   'summarizeGpxText', 'switchToBrowserMemory', 'updateSessionRecord', 'useLibraryFields', 'useLibrarySelector',
   'useLibrarySession', 'usePhoneSync', 'useSessionName',

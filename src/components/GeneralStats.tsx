@@ -1,5 +1,6 @@
 import type { ShareStat } from '../core/shareImage';
 import StatTile from './ui/StatTile';
+import type { TileNote } from './watch/watchTexts';
 
 /** Onglet qu'ouvre une tuile (lot 234) : son nom, lu par l'accessibilité, s'il est ouvert, et de quoi l'ouvrir ou le refermer. */
 export interface TileLink {
@@ -8,9 +9,9 @@ export interface TileLink {
   onToggle: () => void;
 }
 
-/** Nom du bouton d'une tuile reliée, lu par l'accessibilité : son chiffre, et ce que fera le toucher. */
-const tileAriaLabel = (stat: ShareStat, link: TileLink): string =>
-  `${stat.label} : ${stat.value}. ${link.open ? 'Fermer' : 'Ouvrir'} l'onglet ${link.tabLabel}`;
+/** Nom du bouton d'une tuile reliée, lu par l'accessibilité : son chiffre, ses lignes, et ce que fera le toucher. */
+const tileAriaLabel = (stat: ShareStat, link: TileLink, notes: readonly TileNote[]): string =>
+  `${[`${stat.label} : ${stat.value}`, ...notes.map((note) => note.text)].join(', ')}. ${link.open ? 'Fermer' : 'Ouvrir'} l'onglet ${link.tabLabel}`;
 
 /**
  * Chiffres de l'onglet « général » d'une analyse. La même liste est proposée
@@ -18,17 +19,23 @@ const tileAriaLabel = (stat: ShareStat, link: TileLink): string =>
  * `pairs` : couples de clés voisines gardés côte à côte sur une même ligne
  * (un bloc de deux colonnes), quel que soit le nombre de tuiles avant eux.
  * `linkOf` : onglet qu'ouvre puis referme la tuile d'une clé (`tileTab`), `null` pour un simple bloc.
+ * `notes` : lignes sous le chiffre d'une clé (« montre 6,41 », `watchTileNotes`), à l'écran seulement, jamais dans l'image.
  */
-function GeneralStats({ stats, pairs = [], linkOf }: {
+function GeneralStats({ stats, pairs = [], linkOf, notes }: {
   stats: ReadonlyArray<ShareStat>;
   pairs?: ReadonlyArray<readonly [string, string]>;
   linkOf?: (statKey: string) => TileLink | null;
+  notes?: Readonly<Record<string, readonly TileNote[]>> | null;
 }) {
   const tile = (stat: ShareStat) => {
     const link = linkOf?.(stat.key) ?? null;
+    const lines = notes?.[stat.key] ?? [];
     return (
       <StatTile key={stat.key} label={stat.label} value={stat.value} title={stat.title}
-        onToggle={link?.onToggle} expanded={link?.open} ariaLabel={link ? tileAriaLabel(stat, link) : undefined} />
+        below={lines.map(({ text, watch }) => (
+          <span key={text} className={watch ? 'an-sheet__stat-note an-sheet__stat-note--watch' : 'an-sheet__stat-note'}>{text}</span>
+        ))}
+        onToggle={link?.onToggle} expanded={link?.open} ariaLabel={link ? tileAriaLabel(stat, link, lines) : undefined} />
     );
   };
   return (

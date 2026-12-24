@@ -48,6 +48,17 @@
   font-size: var(--text-l);
 }
 
+/* Lignes sous un chiffre de « général », « Montre » allumé (`watchTileNotes`) : la montre à la couleur de sa courbe. */
+.an-sheet__stat-note {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.an-sheet__stat-note--watch {
+  color: var(--compare-watch);
+  font-weight: 600;
+}
+
 /* Tuile de « général » qui ouvre puis referme son onglet (`StatTile`, `onToggle`, lot 234) : un bouton à la même
    place que le bloc, signalé par un fond à peine teinté et un petit chevron à l'encre atténuée au bout du libellé.
    La teinte est posée sur un pseudo-élément qui déborde de la tuile (`::before`) : libellés et valeurs restent

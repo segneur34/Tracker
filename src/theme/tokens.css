@@ -228,6 +228,10 @@
      en trait dans un graphe, éclairci en sombre. */
   --shown: #7b1fa2;
   --chart-shown: var(--shown);
+  /* Téléphone et montre comparés (`components/watch/`) : courbes des deux appareils, et texte des chiffres de la montre ;
+     contraste d'au moins 4,5 sur une carte. Sur la carte, `highlightColors.ts`. */
+  --compare-phone: #1565c0;
+  --compare-watch: #c25700;
 
   /* Champ de traînées de la voile (`PageField.css`, lot 243) : opacité de l'image (cuite sur --bg), et voile de
      lisibilité des blocs sans fond propre posés dessus (il laisse voir le champ à 20 %). */
@@ -310,6 +314,8 @@
   --chart-mark: #b0bec5;
   --chart-cursor: rgb(255 255 255 / 0.06);
   --chart-shown: #dc9bea;
+  --compare-phone: #8cc4ff;
+  --compare-watch: #ffb265;
 
   --field-opacity: 0.85;
   --field-veil: color-mix(in srgb, var(--bg) 80%, transparent);

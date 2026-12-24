@@ -727,7 +727,7 @@ function StatisticsPage() {
                         </button>
                       ) : voileWithoutResults > 0 && (
                         <span style={noteStyle}>
-                          Réussite connue des sessions rouvertes dans l'analyse depuis la version 0.3.5 : {plural(voileWithoutResults, 'session')} à rouvrir.
+                          {plural(voileWithoutResults, 'session')} sans vent connu : réglez leur vent dans l'analyse pour compter leurs manœuvres.
                         </span>
                       )}
                     </div>

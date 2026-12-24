@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import { MISSING } from '../../core/units';
+import type { DeviceOverview, WatchComparison } from '../../core/watchCompare';
+import { gapHeading, heartPairText, restHint, speedPairText, watchTileNotes, type WatchUnits } from './watchTexts';
+
+const KMH: WatchUnits = { speed: 'kmh', distance: 'km' };
+const PACE: WatchUnits = { speed: 'minkm', distance: 'km' };
+const texts = (notes: Record<string, { text: string }[]>, key: string) => notes[key]?.map(({ text }) => text);
+
+const watch: DeviceOverview = {
+  distanceM: 6410, durationMs: 48 * 60_000, activeTimeMs: 47 * 60_000, avgSpeedMs: 2.25, activeAvgSpeedMs: 2.5, maxSpeedMs: 4,
+  topsMs: { '1km': 3, '5km': null }, heart: { avgBpm: 143.6 } as DeviceOverview['heart'],
+};
+const compared = (heart: WatchComparison['heart'], patch: Partial<DeviceOverview> = {}) => ({ watch: { ...watch, ...patch }, heart });
+
+describe('watchTileNotes', () => {
+  it('met les chiffres de la montre dans l\'unité de l\'activité, sans la répéter', () => {
+    const notes = watchTileNotes(compared('compare'), null, KMH);
+    expect(texts(notes, 'distance')).toEqual(['montre 6,41']);
+    expect(texts(notes, 'totalTime')).toEqual(['montre 48 min']);
+    expect(texts(notes, 'activeTime')).toEqual(['montre 47 min']);
+    expect(texts(notes, 'movingAverage')).toEqual(['montre 9,0']);
+    expect(texts(notes, 'overallAverage')).toEqual(['montre 8,1']);
+    expect(texts(notes, 'maxSpeed')).toEqual(['montre 14,4']);
+    expect(texts(notes, 'top-1km')).toEqual(['montre 10,8']);
+    expect(texts(watchTileNotes(compared('compare'), null, PACE), 'movingAverage')).toEqual(['montre 6:40']);
+  });
+
+  it('ajoute la distance lue au poignet, avec son unité', () => {
+    expect(texts(watchTileNotes(compared('compare'), 6370, KMH), 'distance')).toEqual(['montre 6,41', 'au poignet 6,37 km']);
+  });
+
+  it('dit d\'où vient le cœur ; une session sans cœur d\'un côté n\'en dit rien', () => {
+    expect(watchTileNotes(compared('compare'), null, KMH).heartRate).toEqual([{ text: 'ceinture', watch: false }, { text: 'montre 144', watch: true }]);
+    expect(watchTileNotes(compared('montre'), null, KMH).heartRate).toEqual([{ text: 'montre', watch: true }]);
+    expect(watchTileNotes(compared('absent'), null, KMH).heartRate).toBeUndefined();
+  });
+
+  it('met un tiret pour une valeur que la montre n\'a pas, et rien sous les tuiles qui ne se comparent pas', () => {
+    const notes = watchTileNotes(compared('compare', { avgSpeedMs: null }), null, PACE);
+    expect(texts(notes, 'top-5km')).toEqual([`montre ${MISSING}`]);
+    expect(texts(notes, 'overallAverage')).toEqual([`montre ${MISSING}`]);
+    expect(notes.elevation).toBeUndefined();
+  });
+});
+
+describe('speedPairText', () => {
+  it('l\'écart est celui des deux valeurs affichées', () => {
+    expect(speedPairText(8 / 3.6, 8.8 / 3.6, KMH)).toEqual({ phone: '8,0', watch: '8,8', gap: '+0,8', unit: 'km/h' });
+    expect(speedPairText(10.04 / 3.6, 9.96 / 3.6, KMH)).toMatchObject({ phone: '10,0', watch: '10,0', gap: '0,0' });
+    expect(speedPairText(10 / 3.6, 8.8 / 3.6, KMH).gap).toBe('−1,2');
+  });
+
+  it('en min/km, l\'écart est en minutes et secondes, et l\'arrêt n\'a pas de valeur', () => {
+    expect(speedPairText(1000 / 360, 1000 / 345, PACE)).toMatchObject({ phone: '6:00', watch: '5:45', gap: '−0:15' });
+    expect(speedPairText(0.01, 1000 / 345, PACE)).toMatchObject({ phone: MISSING, watch: '5:45', gap: null });
+  });
+
+  it('sans valeur de la montre, pas d\'écart', () => {
+    expect(speedPairText(2, null, KMH)).toMatchObject({ watch: MISSING, gap: null });
+  });
+});
+
+describe('heartPairText', () => {
+  it('ceinture, montre et écart ; la montre seule quand la session a déjà son cœur', () => {
+    expect(heartPairText(153.4, 143.6, false)).toEqual({ phone: '153', watch: '144', gap: '−9', unit: 'bpm' });
+    expect(heartPairText(143, 143, false).gap).toBe('0');
+    expect(heartPairText(143, 143, true)).toEqual({ phone: null, watch: '143', gap: null, unit: 'bpm' });
+    expect(heartPairText(null, 143, false)).toMatchObject({ phone: MISSING, gap: null });
+  });
+});
+
+describe('bande sous la carte', () => {
+  it('titre d\'un écart : son rang, son heure dans la session, ce que c\'est', () => {
+    expect(gapHeading(1, 3, 1_292_000, 'La trace, pendant 100 s')).toBe('2 sur 3 · 21:32 · La trace, pendant 100 s');
+    expect(gapHeading(0, 1, -400, 'Le cœur')).toBe('1 sur 1 · 0:00 · Le cœur');
+  });
+
+  it('au repos : combien d\'endroits, et la montre coupée à la session', () => {
+    expect(restHint(0, false, 6370, KMH)).toBeNull();
+    expect(restHint(1, false, null, KMH)).toBe('1 endroit à regarder : la flèche y mène.');
+    expect(restHint(3, false, null, KMH)).toBe('3 endroits à regarder : les flèches y mènent.');
+    expect(restHint(0, true, 6370, KMH)).toContain('sauf la distance au poignet (6,37 km)');
+    expect(restHint(0, true, null, KMH)).not.toContain('poignet');
+  });
+});

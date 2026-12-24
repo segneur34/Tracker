@@ -37,10 +37,17 @@ export interface StackChart<R, K extends string> {
    * dégradé d'une aire, unique dans la page.
    */
   separate:
-    | { axis: TrackYAxis; series: (v: StackView<R>, gradientId: string) => TrackSeries<R> }
+    | {
+      axis: TrackYAxis;
+      series: (v: StackView<R>, gradientId: string) => TrackSeries<R>;
+      /** Courbe de plus, dessous, sur le même axe (la montre). */
+      under?: TrackSeries<R>;
+    }
     | { render: (v: StackView<R>, showReset: boolean) => ReactNode };
   /** Dans le graphe superposé : son axe (`overlayAxes`) et sa courbe. */
   overlay: OverlayAxisSpec & { series: (v: StackView<R>, gradientId: string) => TrackSeries<R> };
+  /** Séparés : lecture à la place de celle de la pile (deux courbes, `WatchReadout`) ; `label` si rien ne nomme le graphe. */
+  readout?: (view: XRange | null, label: string | undefined) => ReactNode;
   /** Posé sous le graphe tant qu'il est montré, dans les deux dispositions (légende de la pente). */
   below?: ReactNode;
 }
@@ -96,9 +103,9 @@ export default function TrackChartStack<R extends { index: number }, K extends s
   /** Un graphe de la pile, Séparés ; « Tout voir » sur le premier montré, « Afficher » ou « +carte » sur chacun. */
   const separateChart = (c: StackChart<R, K>, v: StackView<R>, showReset: boolean): ReactNode => {
     if ('render' in c.separate) return c.separate.render(v, showReset);
-    const { axis: yAxis, series } = c.separate;
+    const { axis: yAxis, series, under } = c.separate;
     return (
-      <TrackChart rows={v.rows} zoom={v.z} x={x} yAxes={[yAxis]} series={[series(v, `${gradientId}-separe${idSuffix}`)]}
+      <TrackChart rows={v.rows} zoom={v.z} x={x} yAxes={[yAxis]} series={[...(under ? [under] : []), series(v, `${gradientId}-separe${idSuffix}`)]}
         syncId={syncId} showReset={showReset} onShowOnMap={onShowOnMap} style={chartBox(CHART_HEIGHT_PX)}>
         {marks?.(yAxis.id)}
       </TrackChart>
@@ -131,7 +138,8 @@ export default function TrackChartStack<R extends { index: number }, K extends s
             {/* Nom du graphe (son repli) et sa lecture à droite. */}
             <div className="chart-head" style={{ marginTop: k > 0 ? '8px' : 0 }}>
               {fold(c)}
-              {isOpen(c.key) && <HoverReadout read={readout(z.view, [c])} label={foldable ? undefined : c.label} color={c.color} />}
+              {isOpen(c.key) && (c.readout ? c.readout(z.view, foldable ? undefined : c.label)
+                : <HoverReadout read={readout(z.view, [c])} label={foldable ? undefined : c.label} color={c.color} />)}
             </div>
             {isOpen(c.key) && (
               <>

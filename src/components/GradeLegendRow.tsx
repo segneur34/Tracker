@@ -16,7 +16,8 @@ export default function GradeLegendRow({ label, gradeRange, onMap, onToggleMap }
   /** Bornes de la pente, en fraction (0,05 pour 5 %). */
   gradeRange: { min: number; max: number };
   onMap: boolean;
-  onToggleMap: () => void;
+  /** Absent : pas de bouton (la trace a sa couleur imposée, « Montre » allumé). */
+  onToggleMap?: () => void;
 }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', color: 'var(--muted)', fontSize: 'var(--text-xs)', marginTop: '6px', flexShrink: 0 }}>
@@ -33,9 +34,11 @@ export default function GradeLegendRow({ label, gradeRange, onMap, onToggleMap }
         end={`${Math.round(gradientBlackAt(gradeRange.min, gradeRange.max) * 100)} %`}
         className="gradient-scale--row"
       />
-      <Button size="s" aria-pressed={onMap} onClick={onToggleMap} className="ui-ml-auto">
-        {onMap ? 'Masquer de la carte' : 'Voir sur la carte'}
-      </Button>
+      {onToggleMap && (
+        <Button size="s" aria-pressed={onMap} onClick={onToggleMap} className="ui-ml-auto">
+          {onMap ? 'Masquer de la carte' : 'Voir sur la carte'}
+        </Button>
+      )}
     </div>
   );
 }
