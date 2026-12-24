@@ -1,0 +1,141 @@
+/* Séance du compteur en cours (`IntervalRing.tsx`, lot 333) ; `--ivl-color`, la couleur de la phase, vient de la carte
+   (`IntervalCard.css`). */
+
+.ivl-ring {
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Nom entier de la phase, pour les lecteurs d'écran : l'œil lit l'anneau et les points. */
+.ivl-ring__spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ivl-ring__dial {
+  position: relative;
+  width: min(240px, 100%);
+  aspect-ratio: 1;
+}
+
+.ivl-ring__dial svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ivl-ring__track,
+.ivl-ring__fill {
+  fill: none;
+  stroke: var(--ivl-color);
+  stroke-linecap: round;
+}
+
+.ivl-ring__track {
+  opacity: 0.18;
+}
+
+.ivl-ring--paused .ivl-ring__fill {
+  opacity: 0.5;
+}
+
+.ivl-ring__middle {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.ivl-ring__name {
+  max-width: 160px;
+  color: var(--ivl-color);
+  font-size: var(--text-l);
+  font-weight: 700;
+  letter-spacing: var(--title-spacing);
+  line-height: 1.15;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.ivl-ring .ivl-ring__clock {
+  font-size: calc(var(--text-display) * 1.6);
+}
+
+/* « 12:34 » et plus : tient dans l'anneau. */
+.ivl-ring .ivl-ring__clock--long {
+  font-size: calc(var(--text-display) * 1.2);
+}
+
+.ivl-ring__left {
+  color: var(--muted);
+  font-size: var(--text-s);
+}
+
+.ivl-ring__dots {
+  --dot: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: var(--space-1);
+}
+
+.ivl-ring__dots--many {
+  --dot: 10px;
+  gap: 5px;
+}
+
+.ivl-ring__dots > span {
+  box-sizing: border-box;
+  width: var(--dot);
+  height: var(--dot);
+  border: 2px solid var(--muted);
+  border-radius: 50%;
+}
+
+.ivl-ring__dots > .is-done {
+  border-color: var(--fractionne);
+  background: var(--fractionne);
+}
+
+.ivl-ring__dots > .is-current {
+  border: calc(var(--dot) / 4) solid var(--fractionne-ink);
+}
+
+.ivl-ring__reps {
+  font-weight: 700;
+  text-align: center;
+}
+
+.ivl-ring__next {
+  box-sizing: border-box;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+}
+
+.ivl-ring__next > span {
+  color: var(--ink-2);
+}
+
+.ivl-ring__next > strong {
+  text-align: right;
+}
+
+.ivl-ring__next > .ivl-ring__next--travail {
+  color: var(--fractionne-ink);
+}
+
+.ivl-ring__next > .ivl-ring__next--repos {
+  color: var(--success);
+}

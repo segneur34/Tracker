@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  handsOverToRecording, INTERVAL_TONE_MS, MAX_INTERVAL_PRESETS, addPreset, intervalStepAt, isRunClosed, lapsWithin, newPresetId, phaseName, readIntervalRun, readIntervalSeries, replacePreset,
+  handsOverToRecording, INTERVAL_TONE_MS, MAX_INTERVAL_PRESETS, addPreset, intervalStepAt, isRunClosed, lapsWithin, newPresetId, nextPhase, nextPhaseName, phaseName, phaseRepsText, readIntervalRun, readIntervalSeries, replacePreset,
   readStoredIntervalRun, runCommand, runLaps, runToResume, sameWorkout, sanitizePresets, sanitizeWorkout, seriesBlocks, seriesWithin, startRun, storedIntervalRun,
   timerStateAt, upcomingSchedule,
   withoutPreset, workoutBlocks, workoutDurationS, workoutFromBlocks, workoutLabel, workoutPhases,
@@ -370,6 +370,37 @@ describe('fin de séance et étape (26/10)', () => {
     // Échauffement 3-63, travail 63-93, repos 93-108, travail 108-138, récupération 138-158, travail 158-168, travail 168-178.
     expect([10, 70, 100, 120, 150, 160, 170].map((s) => intervalStepAt(multiRun, at(s))?.rep)).toEqual([0, 1, 1, 2, 2, 3, 4]);
     expect(intervalStepAt(multiRun, at(70))?.of).toBe(4);
+  });
+});
+
+describe('ce que montre le compteur en cours (lot 333)', () => {
+  it('la phase à venir, « Passer » compris ; aucune après la dernière', () => {
+    const next = (r: IntervalRun, s: number) => {
+      const p = nextPhase(r.workout, timerStateAt(r, at(s)).phase!);
+      return p && `${p.kind} ${p.rep}`;
+    };
+    expect([1, 10, 70, 100, 160].map((s) => next(run, s))).toEqual(['travail 1', 'repos 1', 'travail 2', 'repos 2', 'travail 3']);
+    expect(next(run, 200)).toBeNull();
+    expect(next(withCommands(run, ['skip', 10]), 11)).toBe('travail 2');
+    expect(next(withCommands(run, ['pause', 10]), 500)).toBe('repos 1');
+  });
+
+  it('la répétition en toutes lettres, au travail et au repos', () => {
+    expect(workoutPhases(workout).map(phaseRepsText)).toEqual([
+      null, 'Répétition 1 sur 3', '1 répétition faite sur 3', 'Répétition 2 sur 3', '2 répétitions faites sur 3', 'Répétition 3 sur 3',
+    ]);
+  });
+
+  it('plusieurs séries : la série est dite, et dans la suite seulement si elle change', () => {
+    const phases = workoutPhases(workoutFromBlocks([
+      { kind: 'series', reps: 2, workS: 30, restS: 15 },
+      { kind: 'libre', label: 'Récupération', durationS: 20 },
+      { kind: 'series', reps: 1, workS: 10, restS: 0 },
+    ])!);
+    expect(phaseRepsText(phases[1])).toBe('Série 1 sur 2 · Répétition 1 sur 2');
+    expect(phases.slice(1).map((p, i) => nextPhaseName(p, phases[i]))).toEqual([
+      'Série 1 · Travail 1', 'Repos', 'Travail 2', 'Récupération', 'Série 2 · Travail 1',
+    ]);
   });
 });
 

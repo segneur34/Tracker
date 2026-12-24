@@ -2448,7 +2448,10 @@ intervalStepAt | src/recording/intervalTimer.ts | Étape à l'instant `nowMs`, p
 isRunClosed | src/recording/intervalTimer.ts | Séance close, finie ou arrêtée : il n'en reste que l'écran « terminée »,
 lapsWithin | src/recording/intervalTimer.ts | Phases ramenées à une fenêtre (celle d'un enregistrement) : celles qui la touchent, bornées à elle.
 newPresetId | src/recording/intervalTimer.ts | Identifiant libre pour une nouvelle séance gardée.
+nextPhase | src/recording/intervalTimer.ts | Phase qui suit `phase` dans la séance ; `null` après la dernière.
+nextPhaseName | src/recording/intervalTimer.ts | Nom court de la phase à venir : « Travail 4 », « Repos », un bloc libre ; la série n'est dite que s…
 phaseName | src/recording/intervalTimer.ts | Nom d'une phase : « Départ », « Travail 3/10 », « Repos 3/10 », le nom d'un
+phaseRepsText | src/recording/intervalTimer.ts | Où l'on en est dans la série, en toutes lettres (lot 333) : « Répétition 3 sur 10 » au travail, « 3…
 readIntervalRun | src/recording/intervalTimer.ts | Séance relue d'une ligne de journal ; `null` si elle n'en est pas une.
 readIntervalSeries | src/recording/intervalTimer.ts | Séances d'une fiche ; une entrée abîmée est écartée, une liste sans séance valable rend `null`.
 readStoredIntervalRun | src/recording/intervalTimer.ts | Séance relue de l'appareil (`storedIntervalRun`) ; une séance gardée avant la marque n'était pas co…

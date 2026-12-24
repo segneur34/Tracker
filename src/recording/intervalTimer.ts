@@ -416,6 +416,31 @@ export const timerStateAt = (run: IntervalRun, nowMs: number): IntervalTimerStat
   return { status, phase, remainingMs: Math.max(0, (phase.endS - elapsedS) * 1000), elapsedS };
 };
 
+/** Phase qui suit `phase` dans la séance ; `null` après la dernière. */
+export const nextPhase = (workout: IntervalWorkout, phase: IntervalPhase): IntervalPhase | null =>
+  workoutPhases(workout).find((p) => p.startS === phase.endS) ?? null;
+
+/**
+ * Où l'on en est dans la série, en toutes lettres (lot 333) : « Répétition 3 sur 10 » au travail, « 3 répétitions
+ * faites sur 10 » au repos, précédé de « Série 2 sur 3 » s'il y en a plusieurs ; `null` hors d'une série.
+ */
+export const phaseRepsText = (phase: IntervalPhase): string | null => {
+  if (phase.kind !== 'travail' && phase.kind !== 'repos') return null;
+  const s = phase.rep > 1 ? 's' : '';
+  const reps = phase.kind === 'travail'
+    ? `Répétition ${phase.rep} sur ${phase.of}`
+    : `${phase.rep} répétition${s} faite${s} sur ${phase.of}`;
+  return phase.seriesCount > 1 ? `Série ${phase.series} sur ${phase.seriesCount} · ${reps}` : reps;
+};
+
+/** Nom court de la phase à venir : « Travail 4 », « Repos », un bloc libre ; la série n'est dite que si elle change. */
+export const nextPhaseName = (next: IntervalPhase, current: IntervalPhase): string => {
+  if (next.kind === 'pret' || next.kind === 'libre') return phaseName(next);
+  if (next.kind === 'repos') return 'Repos';
+  const name = `Travail ${next.rep}`;
+  return next.seriesCount > 1 && next.series !== current.series ? `Série ${next.series} · ${name}` : name;
+};
+
 /**
  * Séance close, finie ou arrêtée : il n'en reste que l'écran « terminée »,
  * qu'on ne revoit pas en revenant sur la page (26/10).

@@ -25,5 +25,6 @@ Ce qui n'est pas clair : le décompte pendant la séance (quelle phase, quelle r
 ## Reprise
 
 - Fait (24/12) : maquette à trois propositions, à côté de l'affichage actuel : https://claude.ai/artifact/S9tHSX2yLZ5g5Zci7Regsd (1 · Fond de couleur, 2 · Anneau et points, 3 · Déroulé de la séance).
-- Reste : le choix de l'utilisateur, avant tout code.
-- Fichiers touchés : aucun.
+- Reste : l'essai 275.
+- Fichiers touchés : `src/components/IntervalRing.tsx`, `IntervalCard.tsx`, `ui/HoldButton.tsx`, `src/recording/intervalTimer.ts`, banc `confirmation` et `timer`.
+- Choix (24/12) : proposition 2, anneau et points. Code écrit (`IntervalRing.tsx`, calculs dans `intervalTimer.ts`) ; bouton « Arrêter / le timer » demandé en route ; vérifié, relu sans défaut, banc passé.

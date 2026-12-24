@@ -65,6 +65,31 @@ await closed();
 check('« Confirmer » : la séance part', Boolean(await waitFor(`Boolean(document.querySelector('.ivl-live'))`, { timeout: 3000 })));
 await wait(300);
 check('aucune seconde question', (await windows()) === 0);
+// Séance en cours (lot 333) : l'anneau, un point par répétition, la suite ; travail puis repos.
+const ring = () => evaluate(`({ nom: document.querySelector('.ivl-ring__name')?.textContent, points: document.querySelectorAll('.ivl-ring__dots > span').length,
+  faits: document.querySelectorAll('.ivl-ring__dots > .is-done').length, reps: document.querySelector('.ivl-ring__reps')?.textContent,
+  suite: document.querySelector('.ivl-ring__next strong')?.textContent, arret: document.querySelector('.ivl .ui-btn--hold')?.textContent })`);
+const shows = async (what, expected) => {
+  const seen = await ring();
+  check(`compteur en cours, ${what}`, JSON.stringify(seen) === JSON.stringify({ ...expected, arret: 'Arrêter le timer' }), JSON.stringify(seen));
+};
+await waitFor(`document.querySelector('.ivl-ring__name')?.textContent === 'Travail'`, { timeout: 6000 });
+await shows('travail', { nom: 'Travail', points: 10, faits: 0, reps: 'Répétition 1 sur 10', suite: 'Repos · 1:00' });
+await evaluate(`document.querySelector('.ivl').scrollIntoView({ block: 'center' })`);
+await shoot('compteur-travail');
+await clickText('Passer');
+await wait(400);
+await shows('repos', { nom: 'Repos', points: 10, faits: 1, reps: '1 répétition faite sur 10', suite: 'Travail 2 · 1:00' });
+await evaluate(`document.documentElement.dataset.theme = 'dark'`);
+await wait(300);
+await shoot('compteur-repos-sombre');
+await evaluate(`document.documentElement.dataset.theme = 'light'`);
+for (const width of [320, 390]) {
+  await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 2, mobile: true });
+  await wait(200);
+  check(`compteur en cours, ${width} px : rien ne déborde`, await evaluate(`document.documentElement.scrollWidth <= document.documentElement.clientWidth`));
+  if (width === 320) await shoot('compteur-repos-320');
+}
 
 // 1 bis. Écran quitté sans changer de page (« ?minuterie ») : la question part avec lui.
 await evaluate(`localStorage.removeItem('tracker.intervalRun')`);

@@ -15,12 +15,13 @@ import {
 } from '../hooks/useStopwatch';
 import { removeIntervalPreset, saveIntervalPreset, useIntervalSettings } from '../hooks/useSportSettings';
 import {
-  INTERVAL_LEAD_IN_S, MAX_INTERVAL_PRESETS, formatIntervalClock, phaseName, sameWorkout, workoutBlocks, workoutDurationS, workoutFromBlocks, workoutLabel,
+  INTERVAL_LEAD_IN_S, MAX_INTERVAL_PRESETS, nextPhase, phaseName, sameWorkout, workoutBlocks, workoutDurationS, workoutFromBlocks, workoutLabel,
   type IntervalBlock, type WorkoutKind,
 } from '../recording/intervalTimer';
 import { formatStopwatch, type StopwatchState } from '../recording/stopwatch';
 import { counterLaunchQuestion, type CounterKind } from '../recording/unrecordedCounter';
 import { WORKOUT_LISTS } from '../recording/workoutLists';
+import IntervalRing from './IntervalRing';
 import WorkoutBlocksEditor from './WorkoutBlocksEditor';
 import './IntervalCard.css';
 
@@ -147,26 +148,20 @@ function CounterView({ kind, recording, muscu, timer, stopRecording }: {
 
   const phase = state.phase!;
   const paused = state.status === 'paused';
-  const phaseMs = (phase.endS - phase.startS) * 1000;
-  const done = phaseMs > 0 ? Math.min(1, 1 - state.remainingMs / phaseMs) : 1;
   // Reste de la séance, compte à rebours du départ ôté.
   const leftS = Math.min(workoutDurationS(run.workout), workoutDurationS(run.workout) + INTERVAL_LEAD_IN_S - state.elapsedS);
   return (
     <>
-      <div className="ivl-live" aria-live="polite">
-        <span className="ivl-live__phase">{phaseName(phase)}{paused ? ' · en pause' : ''}</span>
-        <span className="ivl-live__clock num">{formatIntervalClock(state.remainingMs / 1000)}</span>
-        <span className="ivl-live__bar" aria-hidden="true"><span style={{ width: `${Math.round(done * 100)}%` }} /></span>
-        <span className="ivl-live__left">{workoutLabel(run.workout)} · reste {formatIntervalClock(leftS)}</span>
-      </div>
-      <div className="ivl-actions">
+      <IntervalRing phase={phase} next={nextPhase(run.workout, phase)} remainingMs={state.remainingMs} leftS={leftS} paused={paused}
+        summary={workoutBlocks(run.workout).length > 1 ? workoutLabel(run.workout) : null} />
+      <div className="ivl-actions ivl-actions--live">
         {paused ? (
           <Button variant="primary" onClick={resumeIntervals}><IconPlay size={18} />Reprendre</Button>
         ) : (
           <Button onClick={pauseIntervals}><IconPause size={18} />Pause</Button>
         )}
         <Button onClick={skipIntervalPhase}>Passer</Button>
-        <HoldButton onHold={stopIntervals} getHoldMs={counterStopHoldMs} label="Arrêter" dialTitle="Arrêter la séance" />
+        <HoldButton onHold={stopIntervals} getHoldMs={counterStopHoldMs} label="Arrêter" sub="le timer" dialTitle="Arrêter le timer" />
         {kind === 'timer' && <Button variant="ghost" onClick={askEdit}>Modifier</Button>}
       </div>
       {error && <div className="ui-alert ui-alert--danger">{error}</div>}

@@ -56,6 +56,16 @@
   margin-top: var(--space-3);
 }
 
+/* Séance en cours (lot 333) : « Pause », « Passer » et « Arrêter » sur une rangée, qu'ils remplissent. */
+.ivl-actions--live {
+  justify-content: center;
+}
+
+.ivl-actions--live > .ui-btn {
+  flex: 1 1 auto;
+  padding-inline: 10px;
+}
+
 .ivl-launch {
   flex: 1 1 14em;
 }
@@ -135,20 +145,6 @@
   font-size: var(--text-display);
   font-weight: 700;
   line-height: 1.1;
-}
-
-.ivl-live__bar {
-  display: block;
-  height: 6px;
-  border-radius: var(--radius-pill);
-  background: var(--surface-sunken);
-  overflow: hidden;
-}
-
-.ivl-live__bar > span {
-  display: block;
-  height: 100%;
-  background: var(--ivl-color);
 }
 
 .ivl-live__left {

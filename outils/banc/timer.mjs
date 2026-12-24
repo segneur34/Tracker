@@ -200,12 +200,12 @@ console.log('bandeau :', await evaluate(`(() => { const b = document.querySelect
 await wait(600);
 check('le bandeau ramène au mode Timer', (await where()) === '/enregistrer?minuterie=1' && (await raw('.ui-page h1')) === 'Timer', await where());
 // « Arrêter » du compteur se tient 1 s (25/10) : un appui court ne fait que rappeler le geste.
-console.log('appui court :', await clickText('Arrêter', '.ivl button'));
+console.log('appui court :', await clickText('Arrêter le timer', '.ivl button'));
 await wait(300);
 check('appui court : la séance continue, le geste rappelé', /Travail/.test(await text('.ivl-live__phase'))
   && (await evaluate(`[...document.querySelectorAll('.ivl button')].some((b) => b.textContent === 'Maintenir 1 s pour arrêter')`)), await text('.ivl-live__phase'));
 const actions = await evaluate(`[...document.querySelectorAll('.ivl .ivl-actions button')].map((b) => b.textContent.trim()).join(', ')`);
-check("« Modifier » à droite d'« Arrêter »", /(Arrêter|Maintenir 1 s pour arrêter), Modifier$/.test(actions), actions);
+check("« Modifier » à droite d'« Arrêter »", /(Arrêter le timer|Maintenir 1 s pour arrêter), Modifier$/.test(actions), actions);
 console.log('modifier :', await clickText('Modifier', '.ivl button'));
 await wait(400);
 check('modifier : séance arrêtée et oubliée', (await evaluate(`JSON.parse(localStorage.getItem('tracker.intervalRun') ?? 'null') === null`)) === true
