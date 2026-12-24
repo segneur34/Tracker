@@ -1,0 +1,7 @@
+<resources>
+    <strings>
+        <!-- Écrans ronds de 454 pixels : la forme courte, « máx en 30 s » ne tenant pas à côté de « viento fijado »
+             (resources-round-454x454). -->
+        <string id="Max30s">máx 30 s</string>
+    </strings>
+</resources>

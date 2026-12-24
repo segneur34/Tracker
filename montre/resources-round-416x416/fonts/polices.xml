@@ -1,0 +1,7 @@
+<resources>
+    <!-- Écrit par node montre/polices.mjs : chiffres d'Inter (licence SIL OFL 1.1, montre/LICENCE-INTER.txt). -->
+    <fonts>
+        <font id="ChiffresGrands" filename="chiffres-grands.fnt" antialias="true"/>
+        <font id="ChiffresMoyens" filename="chiffres-moyens.fnt" antialias="true"/>
+    </fonts>
+</resources>

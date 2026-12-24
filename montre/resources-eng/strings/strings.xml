@@ -1,0 +1,66 @@
+<resources>
+    <strings>
+        <!-- Textes en anglais. -->
+        <string id="AppName">Tracker</string>
+        <string id="ActiviteWing">Wing</string>
+        <string id="ActiviteKite">Kite</string>
+        <string id="ActivitePlanche">Windsurf</string>
+        <string id="ActiviteSurf">Surf</string>
+        <string id="ActivitePaddle">Paddle</string>
+        <string id="ActivitePaddleFoil">Paddle foil</string>
+        <string id="ActivitePumping">Pumping</string>
+        <string id="ActiviteSurfFoil">Surf foil</string>
+        <string id="TitreSport">Sport</string>
+        <string id="Quitter">exit</string>
+        <string id="OrientationVent">WIND direction</string>
+        <string id="SansVent">no wind</string>
+        <string id="LibelleVent">wind</string>
+        <string id="OrientationVagues">WAVE direction</string>
+        <string id="SansVagues">no waves</string>
+        <string id="LibelleVagues">waves</string>
+        <!-- Séparateur décimal de l'anglais : le point, comme dans l'application. -->
+        <string id="SeparateurDecimal">.</string>
+        <string id="UniteNoeuds">kn</string>
+        <string id="UniteKm">km</string>
+        <string id="Max30s">max over 30 s</string>
+        <string id="MaxBord">leg max</string>
+        <string id="NomVitesse">GENERAL</string>
+        <string id="EnPause">PAUSED</string>
+        <string id="NomVent">VMG</string>
+        <string id="NomPumping">PUMPING</string>
+        <string id="VentSaisi">wind set</string>
+        <string id="VentCalcule">wind computed</string>
+        <string id="VentInconnu">wind unknown</string>
+        <string id="AideSaisirVent">set it in the menu</string>
+        <string id="Tribord">starboard</string>
+        <string id="Babord">port</string>
+        <string id="Vmg">VMG</string>
+        <string id="VmgMoyenne">avg</string>
+        <string id="UniteCoups">pumps</string>
+        <string id="UniteParMinute">/min</string>
+        <string id="LibelleVitesse">speed</string>
+        <string id="AideMenu">Bottom right: menu</string>
+        <string id="AideDemarrer">Top right: start</string>
+        <string id="AideSport">Bottom right: sport</string>
+        <string id="PuisQuitter">then exit</string>
+        <string id="GpsRecherche">Searching GPS</string>
+        <string id="GpsPret">GPS ready</string>
+        <string id="GpsPerdu">GPS lost</string>
+        <string id="EnregistrementRefuse">Not saved</string>
+        <string id="TitreMenu">Menu</string>
+        <string id="MenuQuitter">Exit</string>
+        <string id="MenuRetour">Back</string>
+        <string id="MenuVent">Wind</string>
+        <string id="EffacerVent">Clear wind</string>
+        <string id="MenuVagues">Waves</string>
+        <string id="EffacerVagues">Clear waves</string>
+        <string id="RoseDesVents">N,NNE,NE,ENE,E,ESE,SE,SSE,S,SSW,SW,WSW,W,WNW,NW,NNW</string>
+        <string id="Valider">OK</string>
+        <string id="Annuler">cancel</string>
+        <string id="SessionEnregistree">Session saved</string>
+        <string id="SessionSupprimee">Session discarded</string>
+        <string id="Enregistrer">Save</string>
+        <string id="Supprimer">Discard</string>
+        <string id="ConfirmerSuppression">Discard the session?</string>
+    </strings>
+</resources>

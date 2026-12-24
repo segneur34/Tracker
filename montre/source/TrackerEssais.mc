@@ -1,0 +1,1674 @@
+import Toybox.Activity;
+import Toybox.Application;
+import Toybox.Lang;
+import Toybox.Math;
+import Toybox.Position;
+import Toybox.System;
+import Toybox.Test;
+import Toybox.Time;
+import Toybox.WatchUi;
+
+// Essais de l'application, compilés seulement avec l'option --unit-test et joués par « monkeydo … /t » sous Windows,
+// « -t » ailleurs (node montre/montre.mjs essais). Une fonction d'essai rend vrai quand elle passe. Les suites de
+// positions sont synthétiques : cadence d'une seconde, cadence irrégulière, trou de trace, valeurs absentes, pause.
+
+// Les aides des essais (enMs, proche, verifierProche, verifierCap, verifierLignes) sont des fonctions static de la
+// classe Planche, annotée (:test) : elles ne partent dans aucune autre construction.
+
+// Essai témoin : il prouve que la chaîne des essais tourne jusqu'à son résumé.
+(:test)
+function essaiTemoin(logger as Logger) as Boolean {
+    var largeur = 260;
+    Test.assertEqual(largeur / 2, 130);
+    return true;
+}
+
+// Distance à une position par seconde : la vitesse lue multipliée par la durée de chaque pas.
+(:test)
+function essaiDistanceCadenceSeconde(logger as Logger) as Boolean {
+    var m = new Mesures(true);
+    for (var i = 0; i <= 100; i++) {
+        m.ajouter(i.toFloat(), 5.0f, null, null);
+    }
+    Planche.verifierProche(logger, "distance", m.distanceM, 500.0f, 0.01f);
+    return true;
+}
+
+// Cadence irrégulière : la même vitesse donne la même distance, quel que soit le découpage du temps.
+(:test)
+function essaiDistanceCadenceIrreguliere(logger as Logger) as Boolean {
+    var m = new Mesures(true);
+    var dates = [0.0f, 0.2f, 1.0f, 1.4f, 4.0f, 4.2f, 9.0f, 10.0f] as Array<Float>;
+    for (var i = 0; i < dates.size(); i++) {
+        m.ajouter(dates[i], 4.0f, null, null);
+    }
+    Planche.verifierProche(logger, "distance", m.distanceM, 40.0f, 0.01f);
+    return true;
+}
+
+// Sans vitesse lue, la corde du pas : 0,001 rad de latitude font 6 371 m.
+(:test)
+function essaiDistanceSansVitesse(logger as Logger) as Boolean {
+    var m = new Mesures(true);
+    m.ajouter(0.0f, null, 0.0d, 0.0d);
+    m.ajouter(5.0f, null, 0.0001d, 0.0d);
+    Planche.verifierProche(logger, "distance", m.distanceM, 637.1f, 0.1f);
+    return true;
+}
+
+// Trou de la trace : la vitesse lue à la reprise ne compte pas sur tout le silence, la corde × 1,5 la borne ; sans
+// position d'un côté, le trou ne compte rien.
+(:test)
+function essaiDistanceTrou(logger as Logger) as Boolean {
+    var m = new Mesures(true);
+    m.ajouter(0.0f, 5.0f, 0.0d, 0.0d);
+    // 60 s de silence, 100 m de corde (100 / 6 371 000 rad), reprise lue à 10 m/s : 150 m au plus, pas 600.
+    m.ajouter(60.0f, 10.0f, 100.0d / RAYON_TERRE_M, 0.0d);
+    Planche.verifierProche(logger, "trou borné", m.distanceM, 150.0f, 0.1f);
+    // Trou plus court que sa borne : la vitesse lue. 20 s à 1 m/s, corde de 100 m : 20 m.
+    m.ajouter(80.0f, 1.0f, 200.0d / RAYON_TERRE_M, 0.0d);
+    Planche.verifierProche(logger, "trou court", m.distanceM, 170.0f, 0.1f);
+    // Position absente à la reprise : rien.
+    m.ajouter(100.0f, 8.0f, null, null);
+    Planche.verifierProche(logger, "trou sans position", m.distanceM, 170.0f, 0.1f);
+    return true;
+}
+
+// Valeurs absentes : un point sans vitesse ni position ne fait rien parcourir, la vitesse du moment devient absente,
+// et un point qui ne fait pas avancer le temps est ignoré.
+(:test)
+function essaiValeursAbsentes(logger as Logger) as Boolean {
+    var m = new Mesures(true);
+    m.ajouter(0.0f, 3.0f, null, null);
+    m.ajouter(1.0f, null, null, null);
+    Planche.verifierProche(logger, "distance", m.distanceM, 0.0f, 0.001f);
+    Test.assert(m.vitesseMs == null);
+    m.ajouter(2.0f, 3.0f, null, null);
+    m.ajouter(2.0f, 50.0f, null, null);
+    m.ajouter(1.5f, 50.0f, null, null);
+    Planche.verifierProche(logger, "distance", m.distanceM, 3.0f, 0.001f);
+    Planche.verifierProche(logger, "vitesse", m.vitesseMs, 3.0f, 0.001f);
+    Test.assert(new Mesures(true).maxRecent(0.0f) == null);
+    Test.assertEqual(formaterNoeuds(null, ","), MANQUANT);
+    return true;
+}
+
+// Pause : le pas de la reprise ne compte rien, et aucune fenêtre du max ne la franchit.
+(:test)
+function essaiPause(logger as Logger) as Boolean {
+    var m = new Mesures(true);
+    for (var i = 0; i <= 3; i++) {
+        m.ajouter(i.toFloat(), 2.0f, null, null);
+    }
+    m.reprendre();
+    m.ajouter(4.0f, 30.0f, null, null);
+    m.ajouter(5.0f, 3.0f, null, null);
+    Planche.verifierProche(logger, "distance", m.distanceM, 9.0f, 0.001f);
+    // Fenêtres possibles : 0-2, 1-3 (2 m/s) ; 2-4 et 3-5 franchissent la reprise.
+    Planche.verifierProche(logger, "max", m.maxRecent(5.0f), 2.0f, 0.001f);
+    return true;
+}
+
+// Max récent à une position par seconde : la meilleure moyenne sur 2 s, pas le point le plus haut.
+(:test)
+function essaiMaxCadenceSeconde(logger as Logger) as Boolean {
+    var m = new Mesures(true);
+    var noeuds = [15.0f, 16.0f, 30.0f, 16.0f, 22.0f, 22.0f, 15.0f] as Array<Float>;
+    for (var i = 0; i < noeuds.size(); i++) {
+        m.ajouter(i.toFloat(), Planche.enMs(noeuds[i]), null, null);
+    }
+    // Fenêtres : (16+30)/2 = 23, (30+16)/2 = 23, (16+22)/2 = 19, (22+22)/2 = 22, (22+15)/2 = 18,5.
+    Planche.verifierProche(logger, "max", m.maxRecent(6.0f), Planche.enMs(23.0f), 0.001f);
+    return true;
+}
+
+// Max récent sur 30 s : une pointe plus vieille sort de la fenêtre ; sans fenêtre récente, rien.
+(:test)
+function essaiMaxFenetre(logger as Logger) as Boolean {
+    var m = new Mesures(true);
+    for (var i = 0; i <= 60; i++) {
+        m.ajouter(i.toFloat(), (i >= 5 && i <= 7) ? 12.0f : 6.0f, null, null);
+    }
+    Planche.verifierProche(logger, "max sans la pointe", m.maxRecent(60.0f), 6.0f, 0.001f);
+    Test.assert(m.maxRecent(200.0f) == null);
+    Test.assert(m.pointsGardes() <= 31);
+    var n = new Mesures(true);
+    for (var i = 0; i <= 40; i++) {
+        n.ajouter(i.toFloat(), (i >= 25 && i <= 27) ? 12.0f : 6.0f, null, null);
+    }
+    Planche.verifierProche(logger, "max avec la pointe", n.maxRecent(40.0f), 12.0f, 0.001f);
+    return true;
+}
+
+// Max récent à cadence lente ou irrégulière : une fenêtre de 2 s peut tenir entre deux points, sa fin est interpolée.
+(:test)
+function essaiMaxCadenceIrreguliere(logger as Logger) as Boolean {
+    var m = new Mesures(true);
+    // Un point toutes les 5 s : chaque fenêtre tient dans un seul pas, sa vitesse est celle du pas.
+    var vitesses = [4.0f, 4.0f, 8.0f, 6.0f] as Array<Float>;
+    for (var i = 0; i < vitesses.size(); i++) {
+        m.ajouter(i * 5.0f, vitesses[i], null, null);
+    }
+    Planche.verifierProche(logger, "max lent", m.maxRecent(15.0f), 8.0f, 0.001f);
+    // Un point toutes les 0,2 s, puis 1 s : même vitesse, même max.
+    var n = new Mesures(true);
+    var dates = [0.0f, 0.2f, 0.4f, 0.6f, 0.8f, 1.0f, 2.0f, 3.0f, 4.0f] as Array<Float>;
+    for (var i = 0; i < dates.size(); i++) {
+        n.ajouter(dates[i], 5.0f, null, null);
+    }
+    Planche.verifierProche(logger, "max rapide", n.maxRecent(4.0f), 5.0f, 0.001f);
+    return true;
+}
+
+// Trou dans la fenêtre : la fenêtre qui le franchit est écartée.
+(:test)
+function essaiMaxTrou(logger as Logger) as Boolean {
+    var m = new Mesures(true);
+    m.ajouter(0.0f, 3.0f, 0.0d, 0.0d);
+    m.ajouter(1.0f, 3.0f, 0.0d, 0.0d);
+    m.ajouter(2.0f, 3.0f, 0.0d, 0.0d);
+    m.ajouter(15.0f, 20.0f, 1000.0d / RAYON_TERRE_M, 0.0d);
+    m.ajouter(16.0f, 4.0f, 1000.0d / RAYON_TERRE_M, 0.0d);
+    m.ajouter(17.0f, 4.0f, 1000.0d / RAYON_TERRE_M, 0.0d);
+    Planche.verifierProche(logger, "max", m.maxRecent(17.0f), 4.0f, 0.001f);
+    return true;
+}
+
+// Ce que pèsent en mémoire, en octets, les mesures d'une session de vent (anneaux du max, des bords et de la VMG),
+// celles d'une session sans vent (anneaux du max seuls), l'activité choisie et les huit de la table si elles étaient
+// toutes gardées : la mémoire employée relevée avant et après leur création, imprimée dans la sortie des essais. L'essai
+// échoue au-delà de plafonds fixés d'après la mesure sur l'Instinct 3 AMOLED (5 560, 1 304, 144 et 1 216 octets), avec une marge d'environ 10 % : un anneau agrandi ou un objet de plus se voit ici.
+(:test)
+function essaiPoidsMemoire(logger as Logger) as Boolean {
+    var avant = System.getSystemStats().usedMemory;
+    var vent = new Mesures(true);
+    var poidsVent = System.getSystemStats().usedMemory - avant;
+    avant = System.getSystemStats().usedMemory;
+    var sansVent = new Mesures(false);
+    var poidsSansVent = System.getSystemStats().usedMemory - avant;
+    avant = System.getSystemStats().usedMemory;
+    var choisie = activiteDIndice(0);
+    var poidsActivite = System.getSystemStats().usedMemory - avant;
+    avant = System.getSystemStats().usedMemory;
+    var table = [] as Array<Activite>;
+    for (var i = 0; i < NOMBRE_ACTIVITES; i++) {
+        table.add(activiteDIndice(i));
+    }
+    var poidsTable = System.getSystemStats().usedMemory - avant;
+    System.println("Poids en mémoire (octets) : mesures de vent " + poidsVent + ", sans vent " + poidsSansVent + ", activité choisie " + poidsActivite + ", huit activités " + poidsTable);
+    Test.assert(vent.bords != null && sansVent.bords == null && choisie.code == 1 && table.size() == NOMBRE_ACTIVITES);
+    Test.assert(poidsVent <= 6100);
+    Test.assert(poidsSansVent <= 1450);
+    Test.assert(poidsActivite <= 160);
+    Test.assert(poidsTable <= 1350);
+    return true;
+}
+
+// Mémoire bornée : à cadence très rapide, jamais plus de CAPACITE_MAX points gardés.
+(:test)
+function essaiMemoireBornee(logger as Logger) as Boolean {
+    var m = new Mesures(true);
+    for (var i = 0; i < 300; i++) {
+        m.ajouter(i * 0.1f, 5.0f, null, null);
+    }
+    Test.assert(m.pointsGardes() <= CAPACITE_MAX);
+    Planche.verifierProche(logger, "max", m.maxRecent(29.9f), 5.0f, 0.001f);
+    return true;
+}
+
+// GPS perdu : la vitesse du moment devient absente quand la qualité tombe ou que les positions cessent plus de
+// SILENCE_GPS_MAX_S secondes, et revient avec le signal. Distance et max n'en dépendent pas.
+(:test)
+function essaiGpsPerdu(logger as Logger) as Boolean {
+    var m = new Mesures(true);
+    var gps = new SuiviGps();
+    Test.assert(gps.perdu(0));
+    for (var t = 0; t <= 10; t++) {
+        m.ajouter(t.toFloat(), 8.0f, null, null);
+        gps.recevoir(t, true);
+    }
+    Test.assert(!gps.perdu(10));
+    Planche.verifierProche(logger, "vitesse", gps.vitesseDuMoment(m, 10), 8.0f, 0.001f);
+    // Les positions cessent : la vitesse tient le silence permis, puis devient absente.
+    Planche.verifierProche(logger, "silence permis", gps.vitesseDuMoment(m, 10 + SILENCE_GPS_MAX_S), 8.0f, 0.001f);
+    Test.assert(gps.vitesseDuMoment(m, 11 + SILENCE_GPS_MAX_S) == null);
+    Test.assert(gps.perdu(11 + SILENCE_GPS_MAX_S));
+    // La qualité tombe (dernière position connue) : absente aussitôt, même si les positions arrivent.
+    gps.recevoir(12, true);
+    m.ajouter(12.0f, 9.0f, null, null);
+    Planche.verifierProche(logger, "retour", gps.vitesseDuMoment(m, 12), 9.0f, 0.001f);
+    gps.recevoir(13, false);
+    Test.assert(gps.vitesseDuMoment(m, 13) == null);
+    gps.recevoir(14, false);
+    Test.assert(gps.perdu(14));
+    // Le signal revient : la vitesse aussi.
+    gps.recevoir(15, true);
+    m.ajouter(15.0f, 7.0f, null, null);
+    Test.assert(!gps.perdu(15));
+    Planche.verifierProche(logger, "revenue", gps.vitesseDuMoment(m, 15), 7.0f, 0.001f);
+    return true;
+}
+
+// Mise en forme : virgule ou point selon la langue, une décimale, tiret long pour une valeur absente.
+(:test)
+function essaiFormats(logger as Logger) as Boolean {
+    Test.assertEqual(formaterDecimale(18.44f, ","), "18,4");
+    Test.assertEqual(formaterDecimale(18.46f, "."), "18.5");
+    Test.assertEqual(formaterDecimale(0.0f, ","), "0,0");
+    Test.assertEqual(formaterDecimale(null, ","), MANQUANT);
+    Test.assertEqual(formaterNoeuds(Planche.enMs(23.1f), ","), "23,1");
+    Test.assertEqual(formaterKm(12360.0f, ","), "12,4");
+    Test.assertEqual(formaterKm(null, ","), MANQUANT);
+    Test.assertEqual(formaterDuree(84 * 60000 + 59000), "1 h 24");
+    Test.assertEqual(formaterDuree(2 * 3600000 + 5 * 60000), "2 h 05");
+    Test.assertEqual(formaterDuree(37 * 60000), "37 min");
+    Test.assertEqual(formaterDuree(0), "0 min");
+    Test.assertEqual(formaterDuree(null), MANQUANT);
+    Test.assertEqual(formaterDuree(-1), MANQUANT);
+    return true;
+}
+
+// L'heure de « Général » : sur 24 heures, sur 12 heures (midi, minuit, après-midi), minutes sur deux chiffres.
+(:test)
+function essaiFormatHeure(logger as Logger) as Boolean {
+    Test.assertEqual(formaterHeure(14, 32, true), "14:32");
+    Test.assertEqual(formaterHeure(9, 5, true), "9:05");
+    Test.assertEqual(formaterHeure(0, 0, true), "0:00");
+    Test.assertEqual(formaterHeure(23, 59, true), "23:59");
+    Test.assertEqual(formaterHeure(14, 32, false), "2:32");
+    Test.assertEqual(formaterHeure(9, 5, false), "9:05");
+    Test.assertEqual(formaterHeure(0, 7, false), "12:07");
+    Test.assertEqual(formaterHeure(12, 0, false), "12:00");
+    Test.assertEqual(formaterHeure(23, 59, false), "11:59");
+    return true;
+}
+
+// Découpage d'un texte en chiffres (polices de l'application) et lettres (police du système).
+(:test)
+function essaiDecouperChiffres(logger as Logger) as Boolean {
+    var m = decouperChiffres("1 h 24");
+    Test.assertEqual(m.size(), 3);
+    Test.assertEqual(m[0][0], "1");
+    Test.assert(m[0][1]);
+    Test.assertEqual(m[1][0], " h ");
+    Test.assert(!m[1][1]);
+    Test.assertEqual(m[2][0], "24");
+    var d = decouperChiffres("12,4 km");
+    Test.assertEqual(d.size(), 2);
+    Test.assertEqual(d[0][0], "12,4");
+    Test.assertEqual(d[1][0], " km");
+    var a = decouperChiffres(MANQUANT);
+    Test.assertEqual(a.size(), 1);
+    Test.assert(a[0][1]);
+    Test.assertEqual(decouperChiffres("37 min")[1][0], " min");
+    Test.assertEqual(decouperChiffres("").size(), 0);
+    return true;
+}
+
+// Mise en forme des écrans « VMG » et « Pumping » : degrés, amure, sens de la flèche, côté du repère, tirets quand
+// une mesure manque.
+(:test)
+function essaiFormatsVoile(logger as Logger) as Boolean {
+    Test.assertEqual(formaterDegres(240, true), "240°");
+    Test.assertEqual(formaterDegres(-120, true), "240°");
+    Test.assertEqual(formaterDegres(360, true), "0°");
+    Test.assertEqual(formaterDegres(52, false), "52°");
+    Test.assertEqual(formaterDegres(null, true), MANQUANT);
+    Test.assertEqual(normaliserDegres(725), 5);
+    Test.assertEqual(texteAmure(:tribord, "tribord", "bâbord"), "tribord");
+    Test.assertEqual(texteAmure(:babord, "tribord", "bâbord"), "bâbord");
+    Test.assertEqual(texteAmure(null, "tribord", "bâbord"), MANQUANT);
+    Test.assertEqual(sensFleche(true), 1);
+    Test.assertEqual(sensFleche(false), -1);
+    Test.assertEqual(sensFleche(null), 0);
+    Test.assert(angleDuRepere(52, :tribord) == 52);
+    Test.assert(angleDuRepere(145, :babord) == -145);
+    Test.assert(angleDuRepere(null, :tribord) == null);
+    Test.assert(angleDuRepere(52, null) == null);
+    Test.assertEqual(formaterCadence(48), "48");
+    Test.assertEqual(formaterCadence(null), MANQUANT);
+    var m = new MesuresVoile();
+    Test.assert(!m.ventConnu());
+    Test.assert(m.vmgMs == null && m.cadenceParMin == null && m.amure == null);
+    m.directionVentDeg = 240;
+    m.origineVent = :saisi;
+    Test.assert(m.ventConnu());
+    return true;
+}
+
+// Une planche synthétique : elle avance par morceaux (cap tenu ou virage régulier, vitesse constante) à hz positions
+// par seconde, et donne chaque position à des mesures, avec la vitesse lue et sans cap du GPS. Positions et vitesse
+// cohérentes ; clapot optionnel, en degrés, sur le cap.
+(:test)
+class Planche {
+
+    var mesures as Mesures = new Mesures(true);
+    hidden var _hz as Number;
+    hidden var _pas as Number = 0;
+    hidden var _decalageS as Float = 0.0f;
+    hidden var _lat as Double = 0.759d;
+    hidden var _lon as Double = 0.068d;
+    hidden var _clapotDeg as Float;
+
+    function initialize(hz as Number, clapotDeg as Float) {
+        _hz = hz;
+        _clapotDeg = clapotDeg;
+    }
+
+    // La première position, à la vitesse donnée.
+    function partir(vitesse as Float) as Void {
+        mesures.ajouter(date(), vitesse, _lat, _lon);
+    }
+
+    function date() as Float {
+        return _decalageS + _pas.toFloat() / _hz;
+    }
+
+    // dureeS secondes de cap capDe à capA (le plus court), à vitesse constante, une position à chaque pas.
+    function naviguer(dureeS as Float, capDe as Float, capA as Float, vitesse as Float) as Void {
+        var n = (dureeS * _hz + 0.5f).toNumber();
+        var virage = ecartDegres(capA, capDe);
+        for (var k = 1; k <= n; k++) {
+            _pas += 1;
+            var t = date();
+            var cap = capDe + virage * k / n + _clapotDeg * Math.sin(t / 3.0f).toFloat();
+            deplacer(cap, vitesse / _hz);
+            mesures.ajouter(t, vitesse, _lat, _lon);
+        }
+    }
+
+    // dureeS secondes de cap tenu sans aucune position reçue (enregistreur muet), puis une position lue à vitesse.
+    function silence(dureeS as Float, cap as Float, vitesseMuette as Float, vitesse as Float) as Void {
+        deplacer(cap, vitesseMuette * dureeS);
+        _decalageS += dureeS;
+        mesures.ajouter(date(), vitesse, _lat, _lon);
+    }
+
+    // Une pause de dureeS secondes, sans bouger, puis la reprise à vitesse.
+    function pause(dureeS as Float, vitesse as Float) as Void {
+        mesures.pause();
+        mesures.reprendre();
+        _decalageS += dureeS;
+        mesures.ajouter(date(), vitesse, _lat, _lon);
+    }
+
+    // Un bruit de position à l'arrêt : la position saute de metres dans la direction cap, vitesse lue presque nulle.
+    function sautiller(cap as Float, metres as Float, vitesseLue as Float) as Void {
+        _pas += 1;
+        deplacer(cap, metres);
+        mesures.ajouter(date(), vitesseLue, _lat, _lon);
+    }
+
+    hidden function deplacer(capDeg as Float, metres as Float) as Void {
+        var a = Math.toRadians(capDeg.toDouble());
+        _lat = (_lat + metres.toDouble() * Math.cos(a) / RAYON_TERRE_M).toDouble();
+        _lon = (_lon + metres.toDouble() * Math.sin(a) / (RAYON_TERRE_M * Math.cos(_lat))).toDouble();
+    }
+
+    // Virement : 120 s à 45° et 8 m/s, virage de 6 s jusqu'à 315° à 4 m/s, 90 s à 315° et 7 m/s.
+    static function virer(hz as Number) as Bords {
+        var p = new Planche(hz, 0.0f);
+        p.partir(8.0f);
+        p.naviguer(120.0f, 45.0f, 45.0f, 8.0f);
+        p.naviguer(6.0f, 45.0f, 315.0f, 4.0f);
+        p.naviguer(90.0f, 315.0f, 315.0f, 7.0f);
+        return p.bords();
+    }
+
+    // Des pas récents synthétiques : cap tenu à vitesse donnée pendant 10 s.
+    static function pasAuCap(capDeg as Float, vitesse as Float) as [Float, Float, Float, Float] {
+        var a = Math.toRadians(capDeg.toDouble());
+        var d = vitesse * 10.0f;
+        return [(d * Math.sin(a)).toFloat(), (d * Math.cos(a)).toFloat(), d, 10.0f];
+    }
+
+    // Vérifie l'allure tirée d'un cap tenu 10 s à 10 m/s et d'un vent : angle au vent, amure, VMG moyenne et max (m/s,
+    // positive au près).
+    static function verifierAllure(logger as Logger, capDeg as Float, ventDeg as Number, angle as Number, amure as Symbol, vmg as Float) as Void {
+        var v = new MesuresVoile();
+        var pas = pasAuCap(capDeg, 10.0f);
+        remplirAllure(v, pas, ventDeg);
+        if (v.angleAuVentDeg != angle || v.amure != amure) {
+            logger.error("cap " + capDeg + ", vent " + ventDeg + " : " + v.angleAuVentDeg + " " + v.amure);
+        }
+        Test.assert(v.angleAuVentDeg == angle && v.amure == amure);
+        var recente = new VmgRecente();
+        for (var k = 0; k < 10; k++) {
+            recente.ajouterPas(k.toFloat(), (k + 1).toFloat(), pas[0] / 10.0f, pas[1] / 10.0f, pas[2] / 10.0f);
+        }
+        remplirVmg(v, recente, ventDeg);
+        Planche.verifierProche(logger, "VMG", v.vmgMs, vmg.abs(), 0.01f);
+        Planche.verifierProche(logger, "VMG max", v.vmgMaxMs, vmg.abs(), 0.01f);
+        Test.assert(v.remonte == (vmg >= 0.0f));
+    }
+
+    // La VMG des mesures d'une planche, pour un vent donné.
+    static function vmgDe(p as Planche, ventDeg as Number) as MesuresVoile {
+        var v = new MesuresVoile();
+        remplirVmg(v, p.mesures.vmg, ventDeg);
+        return v;
+    }
+
+    // Les bords des mesures de la planche, celles d'une activité de vent.
+    function bords() as Bords {
+        return mesures.bords as Bords;
+    }
+
+    // Nœuds en m/s, pour écrire les suites dans l'unité du marin.
+    static function enMs(noeuds as Float) as Float {
+        return noeuds / NOEUDS_PAR_MS;
+    }
+
+    // Vrai si a et b diffèrent de moins de tolerance.
+    static function proche(a as Float or Double or Null, b as Float or Double, tolerance as Float or Double) as Boolean {
+        if (a == null) {
+            return false;
+        }
+        var ecart = a - b;
+        return ecart < tolerance && -ecart < tolerance;
+    }
+
+    // Vérifie qu'une valeur est proche de l'attendue, en le disant dans le journal sinon.
+    static function verifierProche(logger as Logger, nom as String, valeur as Float or Double or Null, attendu as Float or Double, tolerance as Float or Double) as Void {
+        if (!proche(valeur, attendu, tolerance)) {
+            logger.error(nom + " : " + valeur + " au lieu de " + attendu);
+        }
+        Test.assert(proche(valeur, attendu, tolerance));
+    }
+
+    // Un cap proche de l'attendu, à tolerance degrés près, en passant par 360 s'il le faut.
+    static function verifierCap(logger as Logger, nom as String, cap as Float or Null, attendu as Float, tolerance as Float) as Void {
+        var bon = cap != null && ecartDegres(cap, attendu).abs() < tolerance;
+        if (!bon) {
+            logger.error(nom + " : " + cap + " au lieu de " + attendu);
+        }
+        Test.assert(bon);
+    }
+
+    // Vérifie les lignes d'un menu, dans l'ordre, en les disant dans le journal sinon.
+    static function verifierLignes(logger as Logger, lignes as Array<Symbol>, attendues as Array<Symbol>) as Void {
+        var pareilles = lignes.size() == attendues.size();
+        for (var i = 0; pareilles && i < lignes.size(); i++) {
+            pareilles = lignes[i] == attendues[i];
+        }
+        if (!pareilles) {
+            logger.error("menu : " + lignes + " au lieu de " + attendues);
+        }
+        Test.assert(pareilles);
+    }
+}
+
+
+// Ligne droite : un seul bord, au cap de la route, aucun bord fini ; à 1 Hz et à 5 Hz.
+(:test)
+function essaiBordDroit(logger as Logger) as Boolean {
+    var hz = [1, 5] as Array<Number>;
+    for (var i = 0; i < hz.size(); i++) {
+        var p = new Planche(hz[i], 0.0f);
+        p.partir(8.0f);
+        p.naviguer(180.0f, 80.0f, 80.0f, 8.0f);
+        var b = p.bords();
+        Test.assert(!b.aUnBordFini() && !b.enVirage());
+        Planche.verifierCap(logger, "cap", b.capBordEnCours(), 80.0f, 0.5f);
+        Planche.verifierProche(logger, "max du bord", b.maxBordEnCours(), 8.0f, 0.01f);
+        Test.assert(b.maxDernierBord() == null);
+    }
+    return true;
+}
+
+// Virement : le bord se ferme au virage, le suivant s'ouvre après ; les mêmes bords à 1 Hz et à 5 Hz.
+(:test)
+function essaiVirement(logger as Logger) as Boolean {
+    var hz = [1, 5] as Array<Number>;
+    for (var i = 0; i < hz.size(); i++) {
+        var b = Planche.virer(hz[i]);
+        Test.assert(b.aUnBordFini() && !b.enVirage());
+        Planche.verifierCap(logger, "bord fini", b.capDernierBord(), 45.0f, 1.0f);
+        Planche.verifierProche(logger, "max du bord fini", b.maxDernierBord(), 8.0f, 0.01f);
+        Planche.verifierCap(logger, "bord en cours", b.capBordEnCours(), 315.0f, 2.0f);
+        Planche.verifierProche(logger, "max du bord en cours", b.maxBordEnCours(), 7.0f, 0.01f);
+    }
+    return true;
+}
+
+// Empannage : 100 s à 100°, virage de 10 s jusqu'à 20°, 60 s à 20° ; une pointe de vitesse dans le premier bord est
+// son max, pas celui du second.
+(:test)
+function essaiEmpannage(logger as Logger) as Boolean {
+    var p = new Planche(1, 0.0f);
+    p.partir(7.0f);
+    p.naviguer(40.0f, 100.0f, 100.0f, 7.0f);
+    p.naviguer(4.0f, 100.0f, 100.0f, 11.0f);
+    p.naviguer(56.0f, 100.0f, 100.0f, 7.0f);
+    p.naviguer(10.0f, 100.0f, 20.0f, 6.0f);
+    p.naviguer(60.0f, 20.0f, 20.0f, 6.5f);
+    var b = p.bords();
+    Planche.verifierCap(logger, "bord fini", b.capDernierBord(), 100.0f, 1.0f);
+    Planche.verifierProche(logger, "pointe du bord fini", b.maxDernierBord(), 11.0f, 0.01f);
+    Planche.verifierCap(logger, "bord en cours", b.capBordEnCours(), 20.0f, 2.0f);
+    Planche.verifierProche(logger, "max du bord en cours", b.maxBordEnCours(), 6.5f, 0.01f);
+    return true;
+}
+
+// Manœuvre lente : pendant le virage, aucun bord en cours ; le bord d'avant est fini.
+(:test)
+function essaiVirageLent(logger as Logger) as Boolean {
+    var p = new Planche(1, 0.0f);
+    p.partir(8.0f);
+    p.naviguer(120.0f, 45.0f, 45.0f, 8.0f);
+    p.naviguer(20.0f, 45.0f, 195.0f, 6.0f);
+    var b = p.bords();
+    Test.assert(b.enVirage());
+    Test.assert(b.capBordEnCours() == null && b.maxBordEnCours() == null);
+    Planche.verifierCap(logger, "bord fini", b.capDernierBord(), 45.0f, 1.0f);
+    return true;
+}
+
+// Clapot : le cap qui oscille de ±20° ne coupe pas le bord.
+(:test)
+function essaiClapot(logger as Logger) as Boolean {
+    var p = new Planche(1, 20.0f);
+    p.partir(8.0f);
+    p.naviguer(300.0f, 200.0f, 200.0f, 8.0f);
+    var b = p.bords();
+    Test.assert(!b.aUnBordFini());
+    Planche.verifierCap(logger, "cap", b.capBordEnCours(), 200.0f, 5.0f);
+    return true;
+}
+
+// Arrêt, cap bruité : la position saute de 2 m dans tous les sens, la vitesse lue est presque nulle. Les pas pèsent leur
+// distance (la vitesse lue), donc presque rien : ni cap, ni bord fini, ni angle au vent.
+(:test)
+function essaiArretBruite(logger as Logger) as Boolean {
+    var p = new Planche(1, 0.0f);
+    p.partir(0.05f);
+    for (var k = 0; k < 90; k++) {
+        p.sautiller((k * 137 % 360).toFloat(), 2.0f, 0.05f);
+    }
+    var b = p.bords();
+    Test.assert(!b.aUnBordFini() && !b.enVirage());
+    Test.assert(b.capBordEnCours() == null);
+    var v = new MesuresVoile();
+    remplirAllure(v, b.pasRecents(ALLURE_FENETRE_S, ALLURE_PART_MIN), 240);
+    remplirVmg(v, p.mesures.vmg, 240);
+    Test.assert(v.angleAuVentDeg == null && v.amure == null && v.vmgMs == null);
+    return true;
+}
+
+// Cadence irrégulière : des pas de 0,2 s à 3 s donnent les mêmes bords que la seconde.
+(:test)
+function essaiBordsCadenceIrreguliere(logger as Logger) as Boolean {
+    var p = new Planche(5, 0.0f);
+    p.partir(8.0f);
+    var cap = 45.0f;
+    // Morceaux de durées inégales : chaque appel de 0,2 s à 3 s ne donne qu'une position.
+    var durees = [0.2f, 1.0f, 3.0f, 0.4f, 2.2f, 0.6f, 1.6f] as Array<Float>;
+    var t = 0.0f;
+    var k = 0;
+    while (t < 216.0f) {
+        var d = durees[k % durees.size()];
+        k += 1;
+        var vitesse = 8.0f;
+        var capFin = cap;
+        if (t >= 120.0f && t < 126.0f) {
+            capFin = 315.0f;
+            vitesse = 4.0f;
+        } else if (t >= 126.0f) {
+            cap = 315.0f;
+            capFin = 315.0f;
+            vitesse = 7.0f;
+        }
+        p.silence(d, capFin, vitesse, vitesse);
+        cap = capFin;
+        t += d;
+    }
+    var b = p.bords();
+    Planche.verifierCap(logger, "bord fini", b.capDernierBord(), 45.0f, 1.0f);
+    Planche.verifierCap(logger, "bord en cours", b.capBordEnCours(), 315.0f, 2.0f);
+    Planche.verifierProche(logger, "max du bord fini", b.maxDernierBord(), 8.0f, 0.01f);
+    return true;
+}
+
+// Virage entier dans un seul pas : l'enregistreur se tait 22 s pendant le virage (un trou de la trace). Les deux bords
+// sont reconnus, et aucune fenêtre du max ne franchit le trou.
+(:test)
+function essaiVirageUnSeulPas(logger as Logger) as Boolean {
+    var p = new Planche(1, 0.0f);
+    p.partir(5.0f);
+    p.naviguer(120.0f, 45.0f, 45.0f, 5.0f);
+    p.silence(22.0f, 180.0f, 3.0f, 3.0f);
+    p.naviguer(120.0f, 315.0f, 315.0f, 5.0f);
+    var b = p.bords();
+    Planche.verifierCap(logger, "bord fini", b.capDernierBord(), 45.0f, 1.0f);
+    Planche.verifierCap(logger, "bord en cours", b.capBordEnCours(), 315.0f, 1.0f);
+    Planche.verifierProche(logger, "max du bord en cours", b.maxBordEnCours(), 5.0f, 0.01f);
+    return true;
+}
+
+// Trou de la trace en ligne droite : une reprise lue très vite ne gonfle pas le max du bord ; la VMG est absente tant
+// que sa fenêtre franchit le trou, puis revient.
+(:test)
+function essaiTrouBords(logger as Logger) as Boolean {
+    var p = new Planche(1, 0.0f);
+    p.partir(6.0f);
+    p.naviguer(60.0f, 240.0f, 240.0f, 6.0f);
+    p.silence(20.0f, 240.0f, 6.0f, 15.0f);
+    var b = p.bords();
+    Test.assert(b.pasRecents(ALLURE_FENETRE_S, ALLURE_PART_MIN) == null);
+    Test.assert(Planche.vmgDe(p, 240).vmgMs == null);
+    p.naviguer(12.0f, 240.0f, 240.0f, 6.0f);
+    Test.assert(!b.aUnBordFini());
+    Planche.verifierProche(logger, "max du bord", b.maxBordEnCours(), 6.0f, 0.01f);
+    Planche.verifierProche(logger, "VMG revenue", Planche.vmgDe(p, 240).vmgMs, 6.0f, 0.01f);
+    var v = new MesuresVoile();
+    remplirAllure(v, b.pasRecents(ALLURE_FENETRE_S, ALLURE_PART_MIN), 240);
+    Test.assert(v.angleAuVentDeg == 0);
+    return true;
+}
+
+// Pause : elle ferme le bord, qui devient le dernier bord fini ; la reprise en ouvre un autre.
+(:test)
+function essaiPauseFermeBord(logger as Logger) as Boolean {
+    var p = new Planche(1, 0.0f);
+    p.partir(8.0f);
+    p.naviguer(100.0f, 90.0f, 90.0f, 8.0f);
+    p.pause(300.0f, 6.0f);
+    var b = p.bords();
+    Test.assert(b.aUnBordFini());
+    Planche.verifierProche(logger, "max du bord fini", b.maxDernierBord(), 8.0f, 0.01f);
+    p.naviguer(60.0f, 90.0f, 90.0f, 6.0f);
+    Planche.verifierProche(logger, "max du bord en cours", b.maxBordEnCours(), 6.0f, 0.01f);
+    Planche.verifierProche(logger, "max gardé", b.maxDernierBord(), 8.0f, 0.01f);
+    // Distance : la pause n'est pas parcourue.
+    Planche.verifierProche(logger, "distance", p.mesures.distanceM, 1160.0f, 0.5f);
+    return true;
+}
+
+// Max à montrer : celui des 30 dernières secondes avant le premier bord fini, puis celui du dernier bord fini, gardé
+// jusqu'à la fin du suivant.
+(:test)
+function essaiMaxAMontrer(logger as Logger) as Boolean {
+    var p = new Planche(1, 0.0f);
+    p.partir(8.0f);
+    p.naviguer(120.0f, 45.0f, 45.0f, 8.0f);
+    var b = p.bords();
+    var avant = maxAMontrer(b, p.mesures.maxRecent(p.date()));
+    Test.assert(avant[0] == :recent);
+    Planche.verifierProche(logger, "max récent", avant[1], 8.0f, 0.01f);
+    p.naviguer(6.0f, 45.0f, 315.0f, 4.0f);
+    p.naviguer(60.0f, 315.0f, 315.0f, 10.0f);
+    var apres = maxAMontrer(b, p.mesures.maxRecent(p.date()));
+    Test.assert(apres[0] == :bord);
+    Planche.verifierProche(logger, "max du bord fini, pas le récent", apres[1], 8.0f, 0.01f);
+    p.naviguer(6.0f, 315.0f, 45.0f, 4.0f);
+    p.naviguer(30.0f, 45.0f, 45.0f, 6.0f);
+    Planche.verifierProche(logger, "bord suivant fini", maxAMontrer(b, null)[1], 10.0f, 0.01f);
+    return true;
+}
+
+// Mémoire bornée : à dix positions par seconde, jamais plus de CAPACITE_BORDS points gardés, et le bord tient.
+(:test)
+function essaiMemoireBords(logger as Logger) as Boolean {
+    var p = new Planche(10, 0.0f);
+    p.partir(5.0f);
+    p.naviguer(100.0f, 30.0f, 30.0f, 5.0f);
+    var b = p.bords();
+    Test.assert(b.pointsGardes() <= CAPACITE_BORDS);
+    Test.assert(!b.aUnBordFini());
+    Planche.verifierProche(logger, "max", b.maxBordEnCours(), 5.0f, 0.01f);
+    var q = new Planche(1, 0.0f);
+    q.partir(5.0f);
+    q.naviguer(300.0f, 30.0f, 30.0f, 5.0f);
+    Test.assert(q.bords().pointsGardes() <= 16);
+    return true;
+}
+
+// Angle au vent, amure et VMG aux quatre allures et aux bornes : face au vent, vent arrière, passage par 360°.
+(:test)
+function essaiAllure(logger as Logger) as Boolean {
+    var cos50 = 10.0f * Math.cos(Math.toRadians(50.0d)).toFloat();
+    var cos145 = 10.0f * Math.cos(Math.toRadians(145.0d)).toFloat();
+    // Vent du 240 : au près tribord (vent reçu à droite) et bâbord, au portant tribord et bâbord.
+    Planche.verifierAllure(logger, 190.0f, 240, 50, :tribord, cos50);
+    Planche.verifierAllure(logger, 290.0f, 240, 50, :babord, cos50);
+    Planche.verifierAllure(logger, 95.0f, 240, 145, :tribord, cos145);
+    Planche.verifierAllure(logger, 25.0f, 240, 145, :babord, cos145);
+    // Face au vent : 0°, toute la vitesse en VMG ; vent arrière : 180°, toute la vitesse vers le bas.
+    Planche.verifierAllure(logger, 240.0f, 240, 0, :babord, 10.0f);
+    Planche.verifierAllure(logger, 60.0f, 240, 180, :tribord, -10.0f);
+    // Passage par 360° : vent du 5, cap 355 ; vent du 355, cap 15.
+    Planche.verifierAllure(logger, 355.0f, 5, 10, :tribord, 10.0f * Math.cos(Math.toRadians(10.0d)).toFloat());
+    Planche.verifierAllure(logger, 15.0f, 355, 20, :babord, 10.0f * Math.cos(Math.toRadians(20.0d)).toFloat());
+    Planche.verifierAllure(logger, 0.0f, 0, 0, :babord, 10.0f);
+    // Absents : vent inconnu, pas manquants, et à l'arrêt ; à 3 m/s, angle et amure présents.
+    var v = new MesuresVoile();
+    remplirAllure(v, Planche.pasAuCap(190.0f, 10.0f), null);
+    Test.assert(v.vmgMs == null && v.angleAuVentDeg == null && v.amure == null && v.remonte == null);
+    remplirAllure(v, null, 240);
+    Test.assert(v.vmgMs == null && v.angleAuVentDeg == null);
+    remplirAllure(v, Planche.pasAuCap(190.0f, 3.0f), 240);
+    Test.assert(v.vmgMs == null && v.remonte == null && v.angleAuVentDeg == 50 && v.amure == :tribord);
+    remplirAllure(v, Planche.pasAuCap(190.0f, 0.5f), 240);
+    Test.assert(v.angleAuVentDeg == null && v.amure == null);
+    return true;
+}
+
+// VMG sur une suite constante, à 1 Hz et à 5 Hz : absente avant 10 s de mesures, puis moyenne et max égaux à la vitesse
+// multipliée par le cosinus de l'angle au vent ; angle et amure suivent le cap.
+(:test)
+function essaiVmgConstante(logger as Logger) as Boolean {
+    var hz = [1, 5] as Array<Number>;
+    var attendue = 9.0f * Math.cos(Math.toRadians(50.0d)).toFloat();
+    for (var i = 0; i < hz.size(); i++) {
+        var p = new Planche(hz[i], 0.0f);
+        p.partir(9.0f);
+        p.naviguer(9.0f, 190.0f, 190.0f, 9.0f);
+        Test.assert(Planche.vmgDe(p, 240).vmgMs == null);
+        p.naviguer(1.0f, 190.0f, 190.0f, 9.0f);
+        Planche.verifierProche(logger, "VMG à 10 s", Planche.vmgDe(p, 240).vmgMs, attendue, 0.01f);
+        p.naviguer(30.0f, 190.0f, 190.0f, 9.0f);
+        var v = Planche.vmgDe(p, 240);
+        Planche.verifierProche(logger, "VMG moyenne", v.vmgMs, attendue, 0.01f);
+        Planche.verifierProche(logger, "VMG max", v.vmgMaxMs, attendue, 0.01f);
+        Test.assert(v.remonte == true);
+        remplirAllure(v, p.bords().pasRecents(ALLURE_FENETRE_S, ALLURE_PART_MIN), 240);
+        Test.assert(v.amure == :tribord && v.angleAuVentDeg == 50);
+        // À pied, 1,5 m/s au près : une VMG et son max ; à l'arrêt (0,3 m/s), un tiret.
+        var marche = new Planche(hz[i], 0.0f);
+        marche.partir(1.5f);
+        marche.naviguer(30.0f, 190.0f, 190.0f, 1.5f);
+        var aPied = Planche.vmgDe(marche, 240);
+        Planche.verifierProche(logger, "VMG à pied", aPied.vmgMs, 1.5f * Math.cos(Math.toRadians(50.0d)).toFloat(), 0.01f);
+        Planche.verifierProche(logger, "max à pied", aPied.vmgMaxMs, 1.5f * Math.cos(Math.toRadians(50.0d)).toFloat(), 0.01f);
+        Test.assert(aPied.remonte == true);
+        var arret = new Planche(hz[i], 0.0f);
+        arret.partir(0.3f);
+        arret.naviguer(30.0f, 190.0f, 190.0f, 0.3f);
+        Test.assert(Planche.vmgDe(arret, 240).vmgMs == null && Planche.vmgDe(arret, 240).vmgMaxMs == null);
+        Test.assertEqual(formaterNoeuds(Planche.vmgDe(arret, 240).vmgMs, ","), MANQUANT);
+    }
+    return true;
+}
+
+// Un bord au près, avec une pointe de 5 s, puis un bord au portant : le max suit le sens de la moyenne (la plus haute
+// au près, la meilleure descente au portant), la flèche le signe de la moyenne ; à 1 Hz et à 5 Hz.
+(:test)
+function essaiVmgPresPuisPortant(logger as Logger) as Boolean {
+    var hz = [1, 5] as Array<Number>;
+    var pres = Math.cos(Math.toRadians(50.0d)).toFloat();
+    var portant = Math.cos(Math.toRadians(145.0d)).toFloat();
+    for (var i = 0; i < hz.size(); i++) {
+        var p = new Planche(hz[i], 0.0f);
+        p.partir(9.0f);
+        p.naviguer(20.0f, 190.0f, 190.0f, 9.0f);
+        p.naviguer(5.0f, 190.0f, 190.0f, 12.0f);
+        p.naviguer(15.0f, 190.0f, 190.0f, 9.0f);
+        var v = Planche.vmgDe(p, 240);
+        Test.assert(v.remonte == true);
+        Planche.verifierProche(logger, "moyenne au près", v.vmgMs, (5.0f * 12.0f + 25.0f * 9.0f) / 30.0f * pres, 0.01f);
+        Planche.verifierProche(logger, "max au près", v.vmgMaxMs, 12.0f * pres, 0.01f);
+        // Demi-fenêtre au portant : la moyenne descend déjà, le max est la meilleure descente.
+        p.naviguer(15.0f, 95.0f, 95.0f, 9.0f);
+        v = Planche.vmgDe(p, 240);
+        Test.assert(v.remonte == false);
+        Planche.verifierProche(logger, "moyenne mêlée", v.vmgMs, -(15.0f * 9.0f * pres + 15.0f * 9.0f * portant) / 30.0f, 0.02f);
+        Planche.verifierProche(logger, "max au portant", v.vmgMaxMs, -9.0f * portant, 0.01f);
+        p.naviguer(20.0f, 95.0f, 95.0f, 9.0f);
+        v = Planche.vmgDe(p, 240);
+        Planche.verifierProche(logger, "moyenne au portant", v.vmgMs, -9.0f * portant, 0.01f);
+        Test.assert(sensFleche(v.remonte) == -1);
+    }
+    return true;
+}
+
+// La fenêtre grandit de 10 à 30 s, puis glisse : vent dans l'axe du cap, la VMG est la vitesse.
+(:test)
+function essaiVmgFenetreGrandit(logger as Logger) as Boolean {
+    var p = new Planche(1, 0.0f);
+    p.partir(6.0f);
+    p.naviguer(10.0f, 240.0f, 240.0f, 6.0f);
+    Planche.verifierProche(logger, "10 s", Planche.vmgDe(p, 240).vmgMs, 6.0f, 0.01f);
+    p.naviguer(10.0f, 240.0f, 240.0f, 6.0f);
+    p.naviguer(10.0f, 240.0f, 240.0f, 10.0f);
+    Planche.verifierProche(logger, "30 s", Planche.vmgDe(p, 240).vmgMs, (20.0f * 6.0f + 10.0f * 10.0f) / 30.0f, 0.01f);
+    p.naviguer(15.0f, 240.0f, 240.0f, 10.0f);
+    var v = Planche.vmgDe(p, 240);
+    Planche.verifierProche(logger, "fenêtre glissée", v.vmgMs, (5.0f * 6.0f + 25.0f * 10.0f) / 30.0f, 0.01f);
+    Planche.verifierProche(logger, "max", v.vmgMaxMs, 10.0f, 0.01f);
+    return true;
+}
+
+// Cadence irrégulière (pas de 0,2 à 3 s) : les mêmes moyenne et max qu'à la seconde.
+(:test)
+function essaiVmgCadenceIrreguliere(logger as Logger) as Boolean {
+    var p = new Planche(1, 0.0f);
+    p.partir(7.0f);
+    var durees = [0.2f, 1.0f, 3.0f, 0.4f, 2.2f, 0.6f, 1.6f] as Array<Float>;
+    var t = 0.0f;
+    var k = 0;
+    while (t < 45.0f) {
+        var d = durees[k % durees.size()];
+        p.silence(d, 240.0f, 7.0f, 7.0f);
+        t += d;
+        k += 1;
+    }
+    var v = Planche.vmgDe(p, 240);
+    Planche.verifierProche(logger, "moyenne", v.vmgMs, 7.0f, 0.01f);
+    Planche.verifierProche(logger, "max", v.vmgMaxMs, 7.0f, 0.01f);
+    return true;
+}
+
+// Trou de la trace, GPS perdu (pas de 6 s) et pause : la VMG ne les franchit pas, elle repart de zéro et revient après
+// 10 s de mesures.
+(:test)
+function essaiVmgCoupures(logger as Logger) as Boolean {
+    var p = new Planche(1, 0.0f);
+    p.partir(7.0f);
+    p.naviguer(30.0f, 240.0f, 240.0f, 7.0f);
+    p.silence(20.0f, 240.0f, 7.0f, 7.0f);
+    p.naviguer(9.0f, 240.0f, 240.0f, 7.0f);
+    Test.assert(Planche.vmgDe(p, 240).vmgMs == null);
+    p.naviguer(1.0f, 240.0f, 240.0f, 7.0f);
+    Planche.verifierProche(logger, "après le trou", Planche.vmgDe(p, 240).vmgMs, 7.0f, 0.01f);
+    p.silence(6.0f, 240.0f, 7.0f, 7.0f);
+    Test.assert(Planche.vmgDe(p, 240).vmgMs == null);
+    p.naviguer(10.0f, 240.0f, 240.0f, 7.0f);
+    Planche.verifierProche(logger, "après le GPS perdu", Planche.vmgDe(p, 240).vmgMs, 7.0f, 0.01f);
+    p.pause(120.0f, 7.0f);
+    p.naviguer(9.0f, 240.0f, 240.0f, 7.0f);
+    Test.assert(Planche.vmgDe(p, 240).vmgMs == null);
+    p.naviguer(1.0f, 240.0f, 240.0f, 7.0f);
+    Planche.verifierProche(logger, "après la pause", Planche.vmgDe(p, 240).vmgMs, 7.0f, 0.01f);
+    return true;
+}
+
+// Changement de vent saisi en session : la VMG repart de zéro ; le même vent validé de nouveau ne la coupe pas.
+(:test)
+function essaiVmgChangementDeVent(logger as Logger) as Boolean {
+    var e = new Enregistreur();
+    e.activite = 0;
+    e.saisirDirection(240);
+    // Les mesures d'une session partie, sans session de la montre.
+    var p = new Planche(1, 0.0f);
+    e.mesures = p.mesures;
+    var vmg = p.mesures.vmg as VmgRecente;
+    p.partir(7.0f);
+    p.naviguer(30.0f, 240.0f, 240.0f, 7.0f);
+    Test.assert(vmg.moyenne() != null);
+    e.saisirDirection(240);
+    Test.assert(vmg.moyenne() != null);
+    e.saisirDirection(250);
+    Test.assert(vmg.moyenne() == null);
+    p.naviguer(10.0f, 240.0f, 240.0f, 7.0f);
+    Planche.verifierProche(logger, "nouveau vent", Planche.vmgDe(p, 250).vmgMs, 7.0f * Math.cos(Math.toRadians(10.0d)).toFloat(), 0.01f);
+    e.effacerDirection();
+    Test.assert(vmg.moyenne() == null);
+    return true;
+}
+
+// Dates avant l'origine (une position datée un peu avant l'heure de la montre qui a fixé l'origine) : les cases des
+// secondes négatives sont rangées comme les autres, sans sortir du tableau.
+(:test)
+function essaiVmgDatesNegatives(logger as Logger) as Boolean {
+    var r = new VmgRecente();
+    for (var k = -20; k < 20; k++) {
+        r.ajouterPas(k.toFloat() - 0.5f, k.toFloat() + 0.5f, 0.0f, 6.0f, 6.0f);
+    }
+    var v = new MesuresVoile();
+    remplirVmg(v, r, 0);
+    Planche.verifierProche(logger, "moyenne", v.vmgMs, 6.0f, 0.01f);
+    Planche.verifierProche(logger, "max", v.vmgMaxMs, 6.0f, 0.01f);
+    Test.assert(r.cases() <= VMG_MOYENNE_S);
+    return true;
+}
+
+// Mémoire bornée : à dix positions par seconde pendant 100 s, jamais plus de VMG_MOYENNE_S cases, mêmes chiffres.
+(:test)
+function essaiVmgMemoire(logger as Logger) as Boolean {
+    var p = new Planche(10, 0.0f);
+    p.partir(8.0f);
+    p.naviguer(100.0f, 240.0f, 240.0f, 8.0f);
+    Test.assert((p.mesures.vmg as VmgRecente).cases() <= VMG_MOYENNE_S);
+    var v = Planche.vmgDe(p, 240);
+    Planche.verifierProche(logger, "moyenne", v.vmgMs, 8.0f, 0.01f);
+    Planche.verifierProche(logger, "max", v.vmgMaxMs, 8.0f, 0.01f);
+    return true;
+}
+
+// Saisie du vent par pas de 5°, en boucle à 360° ; rose des vents ; cap entre deux positions ; écart de caps.
+(:test)
+function essaiSaisieVent(logger as Logger) as Boolean {
+    Test.assertEqual(pasSaisieVent(240, 1), 245);
+    Test.assertEqual(pasSaisieVent(240, -1), 235);
+    Test.assertEqual(pasSaisieVent(355, 1), 0);
+    Test.assertEqual(pasSaisieVent(0, -1), 355);
+    var noms = "N,NNE,NE,ENE,E,ESE,SE,SSE,S,SSO,SO,OSO,O,ONO,NO,NNO";
+    var attendus = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSO", "SO", "OSO", "O", "ONO", "NO", "NNO"];
+    // Les seize directions, chacune au milieu de son secteur de 22,5° (0, 22, 45, 67…).
+    for (var i = 0; i < 16; i++) {
+        Test.assertEqual(roseDesVents(i * 45 / 2, noms), attendus[i]);
+    }
+    Test.assertEqual(roseDesVents(11, noms), "N");
+    Test.assertEqual(roseDesVents(12, noms), "NNE");
+    Test.assertEqual(roseDesVents(240, noms), "OSO");
+    // Passage par 360° : le dernier secteur rejoint le nord, un angle négatif ou d'un tour de plus est ramené.
+    Test.assertEqual(roseDesVents(348, noms), "NNO");
+    Test.assertEqual(roseDesVents(349, noms), "N");
+    Test.assertEqual(roseDesVents(355, noms), "N");
+    Test.assertEqual(roseDesVents(360, noms), "N");
+    Test.assertEqual(roseDesVents(-120, noms), "OSO");
+    // Cas limites : direction absente, texte d'un seul nom, texte trop court pour le rang cherché.
+    Test.assertEqual(roseDesVents(null, noms), MANQUANT);
+    Test.assertEqual(roseDesVents(0, "N"), "N");
+    Test.assertEqual(roseDesVents(90, "N,NNE"), MANQUANT);
+    var r = Math.PI / 180.0d;
+    Planche.verifierCap(logger, "nord", capEntre(0.0d, 0.0d, r, 0.0d), 0.0f, 0.01f);
+    Planche.verifierCap(logger, "est", capEntre(0.0d, 0.0d, 0.0d, r), 90.0f, 0.01f);
+    Planche.verifierCap(logger, "sud", capEntre(r, 0.0d, 0.0d, 0.0d), 180.0f, 0.01f);
+    Planche.verifierCap(logger, "ouest", capEntre(0.0d, r, 0.0d, 0.0d), 270.0f, 0.01f);
+    Planche.verifierProche(logger, "écart", ecartDegres(10.0f, 350.0f), 20.0f, 0.001f);
+    Planche.verifierProche(logger, "écart négatif", ecartDegres(350.0f, 10.0f), -20.0f, 0.001f);
+    Planche.verifierProche(logger, "demi-tour", ecartDegres(180.0f, 0.0f), -180.0f, 0.001f);
+    return true;
+}
+
+// Cap et corde d'un pas d'une seconde, à 43° N et 3° E : à 1, 3, 6 et 10 m/s, aux caps 0°, 45°, 90°, 200° et 315°,
+// le cap est juste à moins d'un demi-degré et la corde à 1 % près ; de même pour un pas qui franchit le méridien 180°.
+(:test)
+function essaiCapPasCourt(logger as Logger) as Boolean {
+    var lat = Math.toRadians(43.0d).toDouble();
+    var lon = Math.toRadians(3.0d).toDouble();
+    var vitesses = [1.0d, 3.0d, 6.0d, 10.0d] as Array<Double>;
+    var caps = [0.0d, 45.0d, 90.0d, 200.0d, 315.0d] as Array<Double>;
+    var pire = 0.0f;
+    for (var i = 0; i < vitesses.size(); i++) {
+        for (var j = 0; j < caps.size(); j++) {
+            var a = Math.toRadians(caps[j]);
+            var lat2 = (lat + vitesses[i] * Math.cos(a) / RAYON_TERRE_M).toDouble();
+            var lon2 = (lon + vitesses[i] * Math.sin(a) / (RAYON_TERRE_M * Math.cos(lat))).toDouble();
+            var ecart = ecartDegres(capEntre(lat, lon, lat2, lon2), caps[j].toFloat()).abs();
+            if (ecart > pire) {
+                pire = ecart;
+            }
+            Planche.verifierProche(logger, "corde", distanceEntre(lat, lon, lat2, lon2), vitesses[i], vitesses[i] / 100.0d);
+        }
+    }
+    logger.debug("pire erreur de cap : " + pire + "°");
+    Test.assert(pire < 0.5f);
+    // Vers l'est à travers le méridien 180° : de 180° - 0,5 µrad à -180° + 0,5 µrad, à l'équateur (6,4 m).
+    var demiTour = 3.141592653589793d;
+    var ouest = demiTour - 0.0000005d;
+    var est = -demiTour + 0.0000005d;
+    Planche.verifierCap(logger, "méridien vers l'est", capEntre(0.0d, ouest, 0.0d, est), 90.0f, 0.5f);
+    Planche.verifierCap(logger, "méridien vers l'ouest", capEntre(0.0d, est, 0.0d, ouest), 270.0f, 0.5f);
+    Planche.verifierProche(logger, "corde au méridien", distanceEntre(0.0d, ouest, 0.0d, est), 6.371d, 0.07d);
+    return true;
+}
+
+// La table des activités : huit activités, leurs codes (fixés, uniques), ce qui dépend du vent, ce que saisit la
+// boussole, rangement chez Garmin, logos (tous distincts, ou aucun) ; voisines en boucle ; dernière activité gardée en
+// mémoire (par son code, ou par l'identifiant d'un calcul de Tracker, qui désigne la première activité de ce calcul ;
+// absente, illisible, inconnue : le wing) ; options de la session selon le choix, qui ne change plus une fois la
+// session partie.
+(:test)
+function essaiActivites(logger as Logger) as Boolean {
+    var table = [] as Array<Activite>;
+    for (var i = 0; i < NOMBRE_ACTIVITES; i++) {
+        table.add(activiteDIndice(i));
+    }
+    Test.assertEqual(table.size(), 8);
+    for (var i = 0; i < table.size(); i++) {
+        Test.assertEqual(table[i].code, i + 1);
+        for (var j = 0; j < i; j++) {
+            Test.assert(table[j].code != table[i].code);
+        }
+        // Les trois premières sont de vent.
+        Test.assert(table[i].avecVent() == (i < 3));
+    }
+    // Les cinq sans vent saisissent les vagues : surf, paddle, paddle foil et surf foil à la boussole de l'ouverture, le
+    // pumping au menu seulement.
+    Test.assert(table[3].saisie == :vagues && table[4].saisie == :vagues && table[5].saisie == :vagues && table[7].saisie == :vagues);
+    Test.assert(table[6].saisie == :vaguesAuMenu);
+    for (var i = 0; i < table.size(); i++) {
+        Test.assert(table[i].saisitDirection());
+        Test.assert(table[i].boussoleALOuverture() == (i != 6));
+    }
+    // Logos : chaque activité a le sien dans chaque encre, tous distincts (le paddle foil n'emprunte pas celui du
+    // paddle) ; rien pour un code inconnu.
+    var vus = [] as Array<ResourceId>;
+    for (var i = 0; i < table.size(); i++) {
+        for (var encre = 0; encre < 2; encre++) {
+            var id = ressourceLogo(table[i].code, encre == 1);
+            Test.assert(id != null);
+            if (id != null) {
+                for (var k = 0; k < vus.size(); k++) {
+                    Test.assert(vus[k] != id);
+                }
+                vus.add(id);
+            }
+        }
+    }
+    Test.assert(ressourceLogo(0, false) == null && ressourceLogo(9, true) == null);
+    Test.assertEqual(activiteVoisine(0, 1, 8), 1);
+    Test.assertEqual(activiteVoisine(7, 1, 8), 0);
+    Test.assertEqual(activiteVoisine(0, -1, 8), 7);
+    Test.assertEqual(activiteDeMemoire(null), 0);
+    Test.assertEqual(activiteDeMemoire(42), 0);
+    Test.assertEqual(activiteDeMemoire(0), 0);
+    Test.assertEqual(activiteDeMemoire("planche"), 0);
+    Test.assertEqual(activiteDeMemoire(2), 1);
+    Test.assertEqual(activiteDeMemoire(6), 5);
+    Test.assertEqual(activiteDeMemoire(8), 7);
+    Test.assertEqual(activiteDeMemoire("wingfoil"), 0);
+    Test.assertEqual(activiteDeMemoire("kite"), 1);
+    Test.assertEqual(activiteDeMemoire("windsurf"), 2);
+    Test.assertEqual(activiteDeMemoire("surf"), 3);
+    Test.assert(sportGarmin(table[0].rangement) == Activity.SPORT_WINDSURFING);
+    Test.assert(sportGarmin(table[2].rangement) == Activity.SPORT_WINDSURFING);
+    if (Activity has :SPORT_KITESURFING) {
+        Test.assert(sportGarmin(table[1].rangement) == Activity.SPORT_KITESURFING);
+    }
+    if (Activity has :SPORT_SURFING) {
+        Test.assert(sportGarmin(table[3].rangement) == Activity.SPORT_SURFING);
+        Test.assert(sportGarmin(table[6].rangement) == Activity.SPORT_SURFING);
+        Test.assert(sportGarmin(table[7].rangement) == Activity.SPORT_SURFING);
+    }
+    if (Activity has :SPORT_STAND_UP_PADDLEBOARDING) {
+        Test.assert(sportGarmin(table[4].rangement) == Activity.SPORT_STAND_UP_PADDLEBOARDING);
+        Test.assert(sportGarmin(table[5].rangement) == Activity.SPORT_STAND_UP_PADDLEBOARDING);
+    }
+    var e = new Enregistreur();
+    e.activite = 0;
+    e.changerActivite(1);
+    Test.assertEqual(e.activiteCourante().code, 2);
+    var options = e.optionsDeSession();
+    Test.assert(options[:sport] == sportGarmin(:kite));
+    Test.assertEqual(options[:name] as String, WatchUi.loadResource(Rez.Strings.ActiviteKite) as String);
+    e.changerActivite(-1);
+    e.changerActivite(-1);
+    Test.assertEqual(e.activiteCourante().code, 8);
+    Test.assertEqual(e.optionsDeSession()[:name] as String, WatchUi.loadResource(Rez.Strings.ActiviteSurfFoil) as String);
+    e.etat = EN_COURS;
+    e.changerActivite(1);
+    Test.assertEqual(e.activiteCourante().code, 8);
+    return true;
+}
+
+// Une activité de vagues (le surf) : « Sport », la boussole des vagues, « Prêt » ; le vent retenu pour un sport de vent
+// choisi avant est oublié, et ni bords ni VMG : « Général » seul ; le menu s'ouvre sur « Vagues ». « sans vagues » les
+// laisse inconnues. Le paddle et le paddle foil passent aussi par la boussole des vagues. Le pumping va de « Sport » à
+// « Prêt » sans boussole, sans direction, mais son menu porte « Vagues » ; une direction saisie par le menu y vaut
+// comme en surf (« Effacer les vagues », la direction écrite au champ). Revenue à un sport de vent, la boussole du vent
+// revient, les vagues oubliées, et avec le vent « VMG » et les lignes de la direction.
+(:test)
+function essaiOuvertureSansVent(logger as Logger) as Boolean {
+    var e = new Enregistreur();
+    e.activite = 2;
+    e.ouverture.validerSport(e);
+    Test.assert(e.ouverture.phase == :vent);
+    e.ouverture.valider(e, 240);
+    Test.assert(e.voile.ventConnu());
+    Test.assert(e.directionSaisie() == 240);
+    Test.assert(e.ouverture.revenirAuSport(e));
+    e.ouverture.changerSport(e, 1);
+    Test.assertEqual(e.activiteCourante().code, 4);
+    e.ouverture.validerSport(e);
+    Test.assert(e.ouverture.phase == :vagues);
+    Test.assert(!e.voile.ventConnu() && e.directionSaisie() == null);
+    e.ouverture.valider(e, 120);
+    Test.assert(e.ouverture.phase == :pret);
+    Test.assert(e.directionSaisie() == 120 && e.directionVaguesDeg == 120);
+    Test.assert(!e.voile.ventConnu());
+    Test.assert(!e.activiteCourante().avecVent() && e.activiteCourante().saisitDirection());
+    Planche.verifierLignes(logger, lignesDuMenu(AVANT_DEPART, e.activiteCourante().saisitDirection(), e.directionSaisie() != null), [:direction, :effacerDirection, :quitter] as Array<Symbol>);
+    var ecrans = ecransOfferts(e.activiteCourante());
+    Test.assert(ecrans.size() == 1 && ecrans[0].nom() == :vitesse);
+    // « sans vagues » : inconnues, le menu sans la ligne qui les efface.
+    Test.assert(e.ouverture.revenirAuSport(e));
+    e.ouverture.validerSport(e);
+    Test.assert(e.ouverture.phase == :vagues);
+    e.ouverture.sansDirection(e);
+    Test.assert(e.ouverture.phase == :pret && e.directionSaisie() == null);
+    Planche.verifierLignes(logger, lignesDuMenu(EN_COURS, e.activiteCourante().saisitDirection(), e.directionSaisie() != null), [:direction, :enregistrer, :supprimer] as Array<Symbol>);
+    // Le paddle, après les vagues du 120 du surf : la boussole des vagues, la direction du surf oubliée.
+    Test.assert(e.ouverture.revenirAuSport(e));
+    e.ouverture.validerSport(e);
+    e.ouverture.valider(e, 120);
+    Test.assert(e.ouverture.revenirAuSport(e));
+    e.ouverture.changerSport(e, 1);
+    Test.assertEqual(e.activiteCourante().code, 5);
+    e.ouverture.validerSport(e);
+    Test.assert(e.ouverture.phase == :vagues);
+    Test.assert(e.directionSaisie() == null && e.directionVaguesDeg == null && !e.voile.ventConnu());
+    e.ouverture.valider(e, 90);
+    Test.assert(e.ouverture.phase == :pret && e.directionSaisie() == 90);
+    Planche.verifierLignes(logger, lignesDuMenu(AVANT_DEPART, e.activiteCourante().saisitDirection(), e.directionSaisie() != null), [:direction, :effacerDirection, :quitter] as Array<Symbol>);
+    // Le paddle foil de même, et « sans vagues ».
+    Test.assert(e.ouverture.revenirAuSport(e));
+    e.ouverture.changerSport(e, 1);
+    Test.assertEqual(e.activiteCourante().code, 6);
+    e.ouverture.validerSport(e);
+    Test.assert(e.ouverture.phase == :vagues && e.directionSaisie() == null);
+    e.ouverture.sansDirection(e);
+    Test.assert(e.ouverture.phase == :pret && e.directionSaisie() == null);
+    // Le pumping, après les vagues du 90 du paddle : « Prêt » directement, sans direction, le menu sur « Vagues ».
+    Test.assert(e.ouverture.revenirAuSport(e));
+    e.ouverture.changerSport(e, -1);
+    e.ouverture.validerSport(e);
+    e.ouverture.valider(e, 90);
+    Test.assert(e.ouverture.revenirAuSport(e));
+    e.ouverture.changerSport(e, 1);
+    e.ouverture.changerSport(e, 1);
+    Test.assertEqual(e.activiteCourante().code, 7);
+    e.ouverture.validerSport(e);
+    Test.assert(e.ouverture.phase == :pret);
+    Test.assert(e.directionSaisie() == null && e.directionVaguesDeg == null && !e.voile.ventConnu());
+    Test.assert(e.activiteCourante().saisitDirection() && !e.activiteCourante().boussoleALOuverture());
+    Planche.verifierLignes(logger, lignesDuMenu(AVANT_DEPART, e.activiteCourante().saisitDirection(), e.directionSaisie() != null), [:direction, :quitter] as Array<Symbol>);
+    Planche.verifierLignes(logger, lignesDuMenu(EN_COURS, e.activiteCourante().saisitDirection(), e.directionSaisie() != null), [:direction, :enregistrer, :supprimer] as Array<Symbol>);
+    // Les vagues saisies par le menu du pumping (la fonction qu'appelle son « OK ») : connues comme en surf, le champ
+    // des vagues les écrit (directionSaisie), le vent reste inconnu, « Général » seul.
+    e.saisirDirection(240);
+    Test.assert(e.directionSaisie() == 240 && e.directionVaguesDeg == 240 && !e.voile.ventConnu());
+    Planche.verifierLignes(logger, lignesDuMenu(EN_COURS, e.activiteCourante().saisitDirection(), e.directionSaisie() != null), [:direction, :effacerDirection, :enregistrer, :supprimer] as Array<Symbol>);
+    ecrans = ecransOfferts(e.activiteCourante());
+    Test.assert(ecrans.size() == 1 && ecrans[0].nom() == :vitesse);
+    e.effacerDirection();
+    Test.assert(e.directionSaisie() == null);
+    // Retour au wing : la boussole, le vent, « VMG ».
+    Test.assert(e.ouverture.revenirAuSport(e));
+    for (var i = 0; i < 2; i++) {
+        e.ouverture.changerSport(e, 1);
+    }
+    Test.assertEqual(e.activiteCourante().code, 1);
+    e.ouverture.validerSport(e);
+    Test.assert(e.ouverture.phase == :vent);
+    e.ouverture.valider(e, 200);
+    Test.assert(e.voile.directionVentDeg == 200 && e.directionSaisie() == 200 && e.directionVaguesDeg == null);
+    ecrans = ecransOfferts(e.activiteCourante());
+    Test.assert(ecrans.size() >= 2 && ecrans[0].nom() == :vitesse && ecrans[1].nom() == :vent);
+    Planche.verifierLignes(logger, lignesDuMenu(AVANT_DEPART, e.activiteCourante().saisitDirection(), true), [:direction, :effacerDirection, :quitter] as Array<Symbol>);
+    // Du wing au surf foil, les vagues validées en dernier : le vent est oublié, la VMG ne lit plus rien.
+    Test.assert(e.ouverture.revenirAuSport(e));
+    e.ouverture.changerSport(e, -1);
+    Test.assertEqual(e.activiteCourante().code, 8);
+    e.ouverture.validerSport(e);
+    Test.assert(e.ouverture.phase == :vagues);
+    e.ouverture.valider(e, 300);
+    Test.assert(e.directionSaisie() == 300 && e.voile.directionVentDeg == null && e.voile.origineVent == null);
+    return true;
+}
+
+// Le vent et les vagues gardés à part dans la mémoire de l'application : la boussole de chacun repart de sa dernière
+// direction validée, jamais de celle de l'autre ; une direction effacée reste en mémoire. Les textes de la direction
+// suivent la saisie de l'activité.
+(:test)
+function essaiMemoireVentEtVagues(logger as Logger) as Boolean {
+    var e = new Enregistreur();
+    e.activite = 3;
+    Test.assertEqual(e.activiteCourante().texte(TEXTE_NOM), Rez.Strings.MenuVagues);
+    Test.assertEqual(e.activiteCourante().texte(TEXTE_EFFACER), Rez.Strings.EffacerVagues);
+    Test.assertEqual(activiteDIndice(0).texte(TEXTE_SANS), Rez.Strings.SansVent);
+    if (!(Application has :Storage)) {
+        return true;
+    }
+    var ventGarde = Application.Storage.getValue(CLE_DERNIER_VENT);
+    var vaguesGardees = Application.Storage.getValue(CLE_DERNIERES_VAGUES);
+    e.saisirDirection(250);
+    e.activite = 0;
+    e.saisirDirection(30);
+    Test.assert(e.derniereDirection() == 30);
+    e.activite = 7;
+    Test.assert(e.derniereDirection() == 250);
+    e.effacerDirection();
+    Test.assert(e.derniereDirection() == 250 && e.directionSaisie() == null);
+    // Le pumping, qui saisit les vagues au menu seulement, partage leur mémoire et leurs textes.
+    e.activite = 6;
+    Test.assert(e.derniereDirection() == 250);
+    Test.assertEqual(e.activiteCourante().texte(TEXTE_NOM), Rez.Strings.MenuVagues);
+    Test.assertEqual(e.activiteCourante().texte(TEXTE_SANS), Rez.Strings.SansVagues);
+    e.saisirDirection(90);
+    Test.assert(e.directionSaisie() == 90 && e.derniereDirection() == 90);
+    e.activite = 0;
+    Test.assert(e.derniereDirection() == 30);
+    var lus = [Application.Storage.getValue(CLE_DERNIER_VENT), Application.Storage.getValue(CLE_DERNIERES_VAGUES)] as Array<Application.PropertyValueType>;
+    // La mémoire d'avant l'essai est remise.
+    var cles = [CLE_DERNIER_VENT, CLE_DERNIERES_VAGUES] as Array<String>;
+    var gardes = [ventGarde, vaguesGardees] as Array<Application.PropertyValueType>;
+    for (var i = 0; i < 2; i++) {
+        if (gardes[i] != null) {
+            Application.Storage.setValue(cles[i], gardes[i]);
+        } else {
+            Application.Storage.deleteValue(cles[i]);
+        }
+    }
+    Test.assert(lus[0] == 30 && lus[1] == 90);
+    return true;
+}
+
+// Sans vent, ni bords ni VMG ne sont calculés : la distance et le max des dernières secondes restent, le max montré
+// est celui des dernières secondes. À une et à cinq positions par seconde.
+(:test)
+function essaiMesuresSansVent(logger as Logger) as Boolean {
+    var cadences = [1, 5] as Array<Number>;
+    for (var c = 0; c < cadences.size(); c++) {
+        var p = new Planche(cadences[c], 0.0f);
+        p.mesures = new Mesures(false);
+        p.partir(8.0f);
+        p.naviguer(120.0f, 45.0f, 45.0f, 8.0f);
+        p.naviguer(6.0f, 45.0f, 315.0f, 4.0f);
+        p.naviguer(90.0f, 315.0f, 315.0f, 7.0f);
+        var m = p.mesures;
+        Test.assert(m.bords == null && m.vmg == null);
+        Planche.verifierProche(logger, "distance sans vent", m.distanceM, 120.0f * 8.0f + 6.0f * 4.0f + 90.0f * 7.0f, 1.0f);
+        var max = maxAMontrer(m.bords, m.maxRecent(p.date()));
+        Test.assert(max[0] == :recent);
+        Planche.verifierProche(logger, "max sans vent", max[1], 7.0f, 0.01f);
+    }
+    return true;
+}
+
+// L'ouverture : « Sport », la boussole du vent, puis « Prêt » ; « OK » retient le vent, « sans vent » le laisse
+// inconnu ; de « Prêt », le retour à « Sport » garde l'activité choisie, et une nouvelle validation repasse par la
+// boussole ; l'activité choisie arrive jusqu'aux options de la session ; rien ne change une fois la session partie.
+(:test)
+function essaiOuverture(logger as Logger) as Boolean {
+    var e = new Enregistreur();
+    e.activite = 0;
+    Test.assert(e.ouverture.phase == :sport);
+    // La sélection en boucle, sur « Sport » seulement.
+    e.ouverture.changerSport(e, -1);
+    Test.assertEqual(e.activiteCourante().code, 8);
+    e.ouverture.changerSport(e, 1);
+    e.ouverture.changerSport(e, 1);
+    Test.assertEqual(e.activiteCourante().code, 2);
+    e.ouverture.validerSport(e);
+    Test.assert(e.ouverture.phase == :vent);
+    e.ouverture.changerSport(e, 1);
+    Test.assertEqual(e.activiteCourante().code, 2);
+    e.ouverture.valider(e, 240);
+    Test.assert(e.ouverture.phase == :pret);
+    Test.assert(e.voile.ventConnu() && e.voile.directionVentDeg == 240);
+    e.ouverture.changerSport(e, 1);
+    Test.assertEqual(e.activiteCourante().code, 2);
+    Test.assert(e.optionsDeSession()[:sport] == sportGarmin(:kite));
+    // Retour à « Sport » : l'activité en cours de choix reste en évidence ; puis une autre, la boussole, « sans vent ».
+    Test.assert(e.ouverture.revenirAuSport(e));
+    Test.assert(e.ouverture.phase == :sport);
+    Test.assertEqual(e.activiteCourante().code, 2);
+    Test.assert(!e.ouverture.revenirAuSport(e));
+    e.ouverture.changerSport(e, 1);
+    e.ouverture.validerSport(e);
+    Test.assert(e.ouverture.phase == :vent);
+    e.ouverture.sansDirection(e);
+    Test.assert(e.ouverture.phase == :pret);
+    Test.assert(!e.voile.ventConnu());
+    var options = e.optionsDeSession();
+    Test.assert(options[:sport] == Activity.SPORT_WINDSURFING);
+    Test.assertEqual(options[:name] as String, WatchUi.loadResource(Rez.Strings.ActivitePlanche) as String);
+    // Session partie : plus de retour à « Sport », l'activité ne change plus.
+    e.etat = EN_COURS;
+    Test.assert(!e.ouverture.revenirAuSport(e));
+    Test.assert(e.ouverture.phase == :pret);
+    e.ouverture.changerSport(e, 1);
+    Test.assertEqual(e.activiteCourante().code, 3);
+    return true;
+}
+
+// La sélection de départ de « Sport » : la dernière activité utilisée, gardée en mémoire par son code (ou par
+// l'identifiant de son calcul) ; le wing sans mémoire.
+(:test)
+function essaiSportDeMemoire(logger as Logger) as Boolean {
+    if (!(Application has :Storage)) {
+        return true;
+    }
+    var gardee = Application.Storage.getValue(CLE_DERNIERE_ACTIVITE);
+    Application.Storage.setValue(CLE_DERNIERE_ACTIVITE, "kite");
+    var e = new Enregistreur();
+    Application.Storage.setValue(CLE_DERNIERE_ACTIVITE, 7);
+    var p = new Enregistreur();
+    Application.Storage.deleteValue(CLE_DERNIERE_ACTIVITE);
+    var f = new Enregistreur();
+    if (gardee != null) {
+        Application.Storage.setValue(CLE_DERNIERE_ACTIVITE, gardee as Application.PropertyValueType);
+    }
+    Test.assertEqual(e.activiteCourante().code, 2);
+    Test.assert(e.ouverture.phase == :sport);
+    Test.assertEqual(p.activiteCourante().code, 7);
+    Test.assertEqual(f.activiteCourante().code, 1);
+    return true;
+}
+
+// Bouton tenu pendant la saisie : rien avant le délai (l'appui court ne fait qu'un pas), 5° par battement de 200 ms
+// jusqu'à 2 s, 10° ensuite ; bouclage à 360° dans les deux sens ; un demi-tour en moins de cinq secondes.
+(:test)
+function essaiDefilement(logger as Logger) as Boolean {
+    Test.assertEqual(pasDeDefilement(0), 0);
+    Test.assertEqual(pasDeDefilement(DEFILEMENT_DELAI_MS - 1), 0);
+    Test.assertEqual(pasDeDefilement(DEFILEMENT_DELAI_MS), 5);
+    Test.assertEqual(pasDeDefilement(DEFILEMENT_RAPIDE_MS - 1), 5);
+    Test.assertEqual(pasDeDefilement(DEFILEMENT_RAPIDE_MS), 10);
+    // Un appui tenu : le pas de l'enfoncement, puis un battement toutes les BOUSSOLE_PERIODE_MS, jusqu'au demi-tour
+    // parcouru (les pas de 10° peuvent finir à 5° de la cible : un appui court la règle).
+    var parcouru = PAS_SAISIE_VENT_DEG;
+    var tenue = 0;
+    while (parcouru < 180 && tenue < 20000) {
+        tenue += BOUSSOLE_PERIODE_MS;
+        parcouru += pasDeDefilement(tenue);
+    }
+    if (tenue > 5000) {
+        logger.error("demi-tour en " + tenue + " ms");
+    }
+    Test.assert(tenue <= 5000);
+    // Les valeurs restent des multiples de 5°.
+    Test.assertEqual(pasDeDefilement(2600) % 5, 0);
+    return true;
+}
+
+// Le bouton du bas à gauche tenu ne fait qu'un pas (−5°), la montre prenant ce bouton tenu pour elle ; celui du milieu
+// tenu défile, et un appui bref sur le bas pendant ce temps retire un pas sans couper le défilement. La boussole passe
+// par 360° vers le haut.
+(:test)
+function essaiBasTenuUnPas(logger as Logger) as Boolean {
+    var vue = new SaisieDirectionVue("Vent", null, "", "annuler", 240, new Palette());
+    var boutons = new SaisieVentBoutons(new Enregistreur(), vue, false);
+    var bas = new WatchUi.KeyEvent(WatchUi.KEY_DOWN, WatchUi.PRESS_TYPE_DOWN);
+    Test.assert(boutons.onKeyPressed(bas));
+    Test.assertEqual(vue.degres, 235);
+    var debut = System.getTimer();
+    vue.avancer(debut + DEFILEMENT_DELAI_MS + 100, null);
+    vue.avancer(debut + DEFILEMENT_RAPIDE_MS + 100, null);
+    Test.assertEqual(vue.degres, 235);
+    Test.assert(boutons.onKeyReleased(bas));
+    // Le milieu tenu.
+    var milieu = new WatchUi.KeyEvent(WatchUi.KEY_UP, WatchUi.PRESS_TYPE_DOWN);
+    Test.assert(boutons.onKeyPressed(milieu));
+    Test.assertEqual(vue.degres, 240);
+    debut = System.getTimer();
+    vue.avancer(debut + DEFILEMENT_DELAI_MS + 100, null);
+    Test.assertEqual(vue.degres, 245);
+    boutons.onKeyPressed(bas);
+    boutons.onKeyReleased(bas);
+    Test.assertEqual(vue.degres, 240);
+    vue.avancer(debut + DEFILEMENT_DELAI_MS + 300, null);
+    Test.assertEqual(vue.degres, 245);
+    // Relâché : plus rien.
+    Test.assert(boutons.onKeyReleased(milieu));
+    vue.avancer(debut + DEFILEMENT_DELAI_MS + 500, null);
+    Test.assertEqual(vue.degres, 245);
+    // Passage par 360°, vers le haut.
+    vue.degres = 355;
+    boutons.appuyer(1);
+    Test.assertEqual(vue.degres, 0);
+    debut = System.getTimer();
+    vue.avancer(debut + DEFILEMENT_DELAI_MS + 100, null);
+    Test.assertEqual(vue.degres, 5);
+    boutons.relacher();
+    return true;
+}
+
+// La boussole de la saisie : nord en haut, montre tournée d'un quart de tour, passage par 360°, boussole absente. La
+// flèche a sa queue du côté d'où vient le vent et sa pointe à l'opposé, placées par rapport au nord dessiné.
+(:test)
+function essaiBoussoleSaisie(logger as Logger) as Boolean {
+    // Nord en haut (haut de la montre au nord) : vent du 240, queue à 240° de l'écran, pointe à 60°.
+    Planche.verifierProche(logger, "nord en haut", angleSurEcran(0.0f, 0.0f), 0.0f, 0.001f);
+    var f = flecheDeDirection(240, 0.0f);
+    Planche.verifierProche(logger, "queue", f[0], 240.0f, 0.001f);
+    Planche.verifierProche(logger, "pointe", f[1], 60.0f, 0.001f);
+    // Montre tournée d'un quart de tour vers l'est : le nord passe à gauche (270°), tout tourne de -90°.
+    Planche.verifierProche(logger, "nord à gauche", angleSurEcran(0.0f, 90.0f), 270.0f, 0.001f);
+    f = flecheDeDirection(240, 90.0f);
+    Planche.verifierProche(logger, "queue tournée", f[0], 150.0f, 0.001f);
+    Planche.verifierProche(logger, "pointe tournée", f[1], 330.0f, 0.001f);
+    // La queue reste à 240° du nord dessiné, dans le sens des aiguilles d'une montre.
+    Planche.verifierProche(logger, "queue depuis le nord", normaliserAngle(f[0] - angleSurEcran(0.0f, 90.0f)), 240.0f, 0.001f);
+    // Passage par 360° : montre au 350, vent du 10 : queue à 20°, nord à 10° ; montre au 10, vent du 5 : queue à 355°.
+    Planche.verifierProche(logger, "par 360 (queue)", flecheDeDirection(10, 350.0f)[0], 20.0f, 0.001f);
+    Planche.verifierProche(logger, "par 360 (nord)", angleSurEcran(0.0f, 350.0f), 10.0f, 0.001f);
+    Planche.verifierProche(logger, "par 360 (arrière)", flecheDeDirection(5, 10.0f)[0], 355.0f, 0.001f);
+    Planche.verifierProche(logger, "pointe par 360", flecheDeDirection(200, 0.0f)[1], 20.0f, 0.001f);
+    // Boussole absente : nord fixe en haut.
+    Planche.verifierProche(logger, "sans boussole (nord)", angleSurEcran(0.0f, null), 0.0f, 0.001f);
+    Planche.verifierProche(logger, "sans boussole (queue)", flecheDeDirection(240, null)[0], 240.0f, 0.001f);
+    Planche.verifierProche(logger, "normaliser", normaliserAngle(-370.0f), 350.0f, 0.001f);
+    return true;
+}
+
+// Les lignes du menu de l'application selon le moment, l'activité et sa direction : pour une activité qui saisit le
+// vent ou les vagues, la direction d'abord ; sinon « Retour » en tête ; puis « Quitter » avant le départ,
+// « Enregistrer » et « Supprimer » en session comme en pause ; jamais « Reprendre ».
+(:test)
+function essaiLignesDuMenu(logger as Logger) as Boolean {
+    Planche.verifierLignes(logger, lignesDuMenu(AVANT_DEPART, true, false), [:direction, :quitter] as Array<Symbol>);
+    Planche.verifierLignes(logger, lignesDuMenu(AVANT_DEPART, true, true), [:direction, :effacerDirection, :quitter] as Array<Symbol>);
+    Planche.verifierLignes(logger, lignesDuMenu(EN_COURS, true, false), [:direction, :enregistrer, :supprimer] as Array<Symbol>);
+    Planche.verifierLignes(logger, lignesDuMenu(EN_COURS, true, true), [:direction, :effacerDirection, :enregistrer, :supprimer] as Array<Symbol>);
+    Planche.verifierLignes(logger, lignesDuMenu(EN_PAUSE, true, true), [:direction, :effacerDirection, :enregistrer, :supprimer] as Array<Symbol>);
+    Planche.verifierLignes(logger, lignesDuMenu(EN_PAUSE, true, false), [:direction, :enregistrer, :supprimer] as Array<Symbol>);
+    Planche.verifierLignes(logger, lignesDuMenu(AVANT_DEPART, false, false), [:retour, :quitter] as Array<Symbol>);
+    Planche.verifierLignes(logger, lignesDuMenu(EN_COURS, false, true), [:retour, :enregistrer, :supprimer] as Array<Symbol>);
+    Planche.verifierLignes(logger, lignesDuMenu(EN_PAUSE, false, false), [:retour, :enregistrer, :supprimer] as Array<Symbol>);
+    return true;
+}
+
+// Le bas droit une fois la session partie, d'après la table des activités : en session en cours, la saisie de la
+// direction, celle de la ligne « Vent » ou « Vagues » du menu, pour le wing (le vent), le surf (les vagues) et le
+// pumping (les vagues, qu'il ne saisit qu'au menu) ; en pause, le menu, pour toutes ; rien en session pour une activité
+// qui ne saisirait rien, ni avant le départ (« Prêt » revient d'abord à « Sport »). La saisie validée ne touche pas à
+// la session, qui continue.
+(:test)
+function essaiBasDroitEnSession(logger as Logger) as Boolean {
+    var e = new Enregistreur();
+    // Le wing, le surf et le pumping : rangs 0, 3 et 6 de la table, codes 1, 4 et 7.
+    var rangs = [0, 3, 6] as Array<Number>;
+    var saisies = [:vent, :vagues, :vaguesAuMenu] as Array<Symbol>;
+    for (var i = 0; i < rangs.size(); i++) {
+        e.activite = rangs[i];
+        var activite = e.activiteCourante();
+        Test.assertEqual(activite.code, rangs[i] + 1);
+        Test.assert(activite.saisie == saisies[i]);
+        Test.assert(basDroitEnSession(EN_COURS, activite.saisitDirection()) == :direction);
+        Test.assert(basDroitEnSession(EN_PAUSE, activite.saisitDirection()) == :menu);
+        Test.assert(basDroitEnSession(AVANT_DEPART, activite.saisitDirection()) == null);
+        // « OK » de la saisie : la direction retenue, la session toujours en cours.
+        e.etat = EN_COURS;
+        e.saisirDirection(200 + 10 * i);
+        Test.assert(e.etat == EN_COURS && e.directionSaisie() == 200 + 10 * i);
+        e.etat = AVANT_DEPART;
+    }
+    // Toute la table : le raccourci pour chaque activité qui saisit une direction, le menu en pause pour toutes.
+    for (var i = 0; i < NOMBRE_ACTIVITES; i++) {
+        var saisit = activiteDIndice(i).saisitDirection();
+        Test.assert(basDroitEnSession(EN_COURS, saisit) == (saisit ? :direction : null));
+        Test.assert(basDroitEnSession(EN_PAUSE, saisit) == :menu);
+    }
+    // Une activité qui ne saisirait rien (aucune aujourd'hui) : rien en session, le menu en pause.
+    Test.assert(basDroitEnSession(EN_COURS, false) == null);
+    Test.assert(basDroitEnSession(EN_PAUSE, false) == :menu);
+    return true;
+}
+
+
+// « Enregistrer » choisi pendant que la session tourne : elle s'arrête d'abord (en pause, chronomètre et fenêtres
+// arrêtés), puis, gardée par la montre, elle est oubliée et l'application se ferme. Refusée : elle reste gardée, en
+// pause, « Non enregistrée » au bandeau, et l'on peut réessayer. Les essais n'ont pas de session de la montre : la
+// suite est donnée telle quelle (finirEnregistrement), et la fermeture n'est pas lancée.
+(:test)
+function essaiEnregistrerEnSession(logger as Logger) as Boolean {
+    var e = new Enregistreur();
+    e.quitterALaFin = false;
+    e.etat = EN_COURS;
+    e.arreter();
+    Test.assert(e.etat == EN_PAUSE && !e.fermeture);
+    e.finirEnregistrement(true);
+    Test.assert(e.etat == AVANT_DEPART && e.fermeture && !e.sessionGardee());
+    Test.assertEqual(e.message, WatchUi.loadResource(Rez.Strings.SessionEnregistree) as String);
+    // Refus depuis la session en cours : en pause, rien d'annoncé comme enregistré, le menu rouvert efface le message.
+    var r = new Enregistreur();
+    r.quitterALaFin = false;
+    r.etat = EN_COURS;
+    r.arreter();
+    r.finirEnregistrement(false);
+    Test.assert(r.etat == EN_PAUSE && !r.fermeture);
+    Test.assertEqual(r.message, WatchUi.loadResource(Rez.Strings.EnregistrementRefuse) as String);
+    Planche.verifierLignes(logger, lignesDuMenu(r.etat, true, false), [:direction, :enregistrer, :supprimer] as Array<Symbol>);
+    // Arrêter une session déjà en pause ou pas commencée ne change rien.
+    r.arreter();
+    Test.assert(r.etat == EN_PAUSE);
+    var p = new Enregistreur();
+    p.arreter();
+    Test.assert(p.etat == AVANT_DEPART);
+    // Le nouvel essai réussit : l'application se ferme.
+    r.enregistrer();
+    Test.assert(r.etat == AVANT_DEPART && r.fermeture);
+    return true;
+}
+
+// « Supprimer » (après confirmation), depuis la session en cours comme depuis la pause : la session est oubliée et
+// l'application se ferme.
+(:test)
+function essaiSupprimer(logger as Logger) as Boolean {
+    var etats = [EN_COURS, EN_PAUSE] as Array<EtatSession>;
+    for (var i = 0; i < etats.size(); i++) {
+        var e = new Enregistreur();
+        e.quitterALaFin = false;
+        e.etat = etats[i];
+        e.supprimer();
+        Test.assert(e.etat == AVANT_DEPART && e.fermeture && !e.sessionGardee());
+        Test.assertEqual(e.message, WatchUi.loadResource(Rez.Strings.SessionSupprimee) as String);
+    }
+    return true;
+}
+
+// Le message d'un refus d'enregistrement ne survit ni à une reprise, ni à une nouvelle pause, ni au menu rouvert.
+(:test)
+function essaiMessageEfface(logger as Logger) as Boolean {
+    var e = new Enregistreur();
+    e.etat = EN_PAUSE;
+    e.message = "Non enregistrée";
+    e.reprendre();
+    Test.assert(e.message == null && e.etat == EN_COURS);
+    e.message = "Non enregistrée";
+    e.mettreEnPause();
+    Test.assert(e.message == null && e.etat == EN_PAUSE);
+    e.message = "Non enregistrée";
+    e.effacerMessage();
+    Test.assert(e.message == null);
+    return true;
+}
+
+// Distance entre deux positions : un degré de latitude vaut 111,19 km sur la sphère de l'application.
+(:test)
+function essaiHaversine(logger as Logger) as Boolean {
+    var unDegre = Math.PI / 180.0d;
+    Planche.verifierProche(logger, "degré", distanceEntre(0.0d, 0.0d, unDegre, 0.0d), 111194.9d, 1.0d);
+    Planche.verifierProche(logger, "nul", distanceEntre(0.5d, 0.5d, 0.5d, 0.5d), 0.0d, 0.001d);
+    return true;
+}
+
+// Le battement de la seconde ne demande un dessin que si aucune position ne l'a fait depuis le précédent, et jamais sur
+// « Sport » ni sur la boussole.
+(:test)
+function essaiDessinALaSeconde(logger as Logger) as Boolean {
+    Test.assert(dessinALaSeconde(false, false));
+    Test.assert(!dessinALaSeconde(false, true));
+    Test.assert(!dessinALaSeconde(true, false));
+    Test.assert(!dessinALaSeconde(true, true));
+    return true;
+}
+
+// La boussole ne se redessine que si quelque chose a changé : le premier affichage, le cap lu d'au moins 1° (à travers
+// 360° compris, et la boussole qui apparaît ou disparaît), la valeur saisie, un bouton tenu qui fait défiler ; rien
+// avant le délai du défilement, ni après sa fin.
+(:test)
+function essaiBoussoleRedessin(logger as Logger) as Boolean {
+    Test.assert(!capChange(0.0f, 0.9f) && capChange(0.0f, 1.0f) && capChange(10.0f, 8.5f));
+    Test.assert(!capChange(359.6f, 0.4f) && capChange(359.5f, 0.6f));
+    Test.assert(!capChange(null, null) && capChange(null, 0.0f) && capChange(0.0f, null));
+    var vue = new SaisieDirectionVue("Vent", null, "d'où", "annuler", 240, new Palette());
+    var t = System.getTimer();
+    Test.assert(vue.avancer(t, 0.0f));
+    vue.retenirDessin(0.0f);
+    Test.assert(!vue.avancer(t + 200, 0.0f));
+    Test.assert(!vue.avancer(t + 400, 0.5f));
+    Test.assert(vue.avancer(t + 600, 1.5f));
+    vue.retenirDessin(1.5f);
+    // Valeur changée par un bouton (appui court).
+    vue.degres = 245;
+    Test.assert(vue.avancer(t + 800, 1.5f));
+    vue.retenirDessin(1.5f);
+    // Bouton tenu : rien avant le délai, un pas par battement ensuite ; relâché, plus rien.
+    vue.commencerTenue();
+    var debut = System.getTimer();
+    Test.assert(!vue.avancer(debut + DEFILEMENT_DELAI_MS - 200, 1.5f));
+    Test.assert(vue.avancer(debut + DEFILEMENT_DELAI_MS + 100, 1.5f));
+    Test.assertEqual(vue.degres, 250);
+    vue.retenirDessin(1.5f);
+    vue.arreterTenue();
+    Test.assert(!vue.avancer(debut + DEFILEMENT_DELAI_MS + 300, 1.5f));
+    Test.assertEqual(vue.degres, 250);
+    // Relâchement perdu : arrêt après DEFILEMENT_MAX_MS tenu.
+    vue.commencerTenue();
+    debut = System.getTimer();
+    Test.assert(!vue.avancer(debut + DEFILEMENT_MAX_MS + 300, 1.5f));
+    Test.assertEqual(vue.degres, 250);
+    return true;
+}
+
+// voileCourante ne refait son calcul qu'avec une entrée nouvelle (position, pause, reprise, vent saisi ou effacé) ;
+// entre-temps, elle rend le dernier résultat. Un chiffre posé à la main dans ce résultat le montre : il reste tant que
+// rien n'est reçu, il est remplacé à la première entrée nouvelle.
+(:test)
+function essaiVoileSansRecalcul(logger as Logger) as Boolean {
+    var e = new Enregistreur();
+    e.activite = 0;
+    e.saisirDirection(240);
+    // Une session partie, sans session de la montre ; vers le nord à 7 m/s, par l'entrée du GPS.
+    e.mesures = new Mesures(true);
+    e.etat = EN_COURS;
+    var t0 = Time.now().value();
+    var k = 0;
+    for (; k < 20; k++) {
+        e.recevoirPosition(t0 + k, 7.0f, 0.8d + k * 1.1e-6d, 0.1d, 0.0f, Position.QUALITY_GOOD);
+    }
+    var v = e.voileCourante();
+    Test.assert(v.vmgMs != null && v.angleAuVentDeg != null);
+    var marque = -99.0f;
+    v.vmgMs = marque;
+    Test.assert(e.voileCourante().vmgMs == marque);
+    Test.assert(e.voileCourante().vmgMs == marque);
+    e.recevoirPosition(t0 + k, 7.0f, 0.8d + k * 1.1e-6d, 0.1d, 0.0f, Position.QUALITY_GOOD);
+    Test.assert(e.voileCourante().vmgMs != marque);
+    v.vmgMs = marque;
+    e.arreter();
+    Test.assert(e.voileCourante().vmgMs != marque);
+    v.vmgMs = marque;
+    Test.assert(e.voileCourante().vmgMs == marque);
+    e.reprendre();
+    Test.assert(e.voileCourante().vmgMs != marque);
+    v.vmgMs = marque;
+    e.saisirDirection(200);
+    Test.assert(e.voileCourante().vmgMs != marque);
+    v.vmgMs = marque;
+    e.effacerDirection();
+    Test.assert(e.voileCourante().vmgMs != marque);
+    return true;
+}
+
+// Le max de « Général » : celui du dernier bord fini sans relire les dernières secondes, sinon celui-ci.
+(:test)
+function essaiMaxAMontrerMaintenant(logger as Logger) as Boolean {
+    var e = new Enregistreur();
+    var p = new Planche(1, 0.0f);
+    e.mesures = p.mesures;
+    e.etat = EN_COURS;
+    p.partir(8.0f);
+    p.naviguer(60.0f, 90.0f, 90.0f, 8.0f);
+    Test.assert(e.maxAMontrerMaintenant()[0] == :recent);
+    p.pause(300.0f, 6.0f);
+    var max = e.maxAMontrerMaintenant();
+    Test.assert(max[0] == :bord);
+    Planche.verifierProche(logger, "max du bord fini", max[1], 8.0f, 0.01f);
+    return true;
+}

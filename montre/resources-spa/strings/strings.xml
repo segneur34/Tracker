@@ -1,0 +1,66 @@
+<resources>
+    <strings>
+        <!-- Textes en espagnol. -->
+        <string id="AppName">Tracker</string>
+        <string id="ActiviteWing">Wing</string>
+        <string id="ActiviteKite">Kite</string>
+        <string id="ActivitePlanche">Windsurf</string>
+        <string id="ActiviteSurf">Surf</string>
+        <string id="ActivitePaddle">Paddle</string>
+        <string id="ActivitePaddleFoil">Paddle foil</string>
+        <string id="ActivitePumping">Pumping</string>
+        <string id="ActiviteSurfFoil">Surf foil</string>
+        <string id="TitreSport">Deporte</string>
+        <string id="Quitter">salir</string>
+        <string id="OrientationVent">orientación VIENTO</string>
+        <string id="SansVent">sin viento</string>
+        <string id="LibelleVent">viento</string>
+        <string id="OrientationVagues">orientación OLA</string>
+        <string id="SansVagues">sin olas</string>
+        <string id="LibelleVagues">olas</string>
+        <!-- Séparateur décimal de l'espagnol : la virgule, comme dans l'application. -->
+        <string id="SeparateurDecimal">,</string>
+        <string id="UniteNoeuds">kn</string>
+        <string id="UniteKm">km</string>
+        <string id="Max30s">máx en 30 s</string>
+        <string id="MaxBord">máx bordo</string>
+        <string id="NomVitesse">GENERAL</string>
+        <string id="EnPause">PAUSA</string>
+        <string id="NomVent">VMG</string>
+        <string id="NomPumping">PUMPING</string>
+        <string id="VentSaisi">viento fijado</string>
+        <string id="VentCalcule">viento calculado</string>
+        <string id="VentInconnu">viento desconocido</string>
+        <string id="AideSaisirVent">fíjalo en el menú</string>
+        <string id="Tribord">estribor</string>
+        <string id="Babord">babor</string>
+        <string id="Vmg">VMG</string>
+        <string id="VmgMoyenne">media</string>
+        <string id="UniteCoups">golpes</string>
+        <string id="UniteParMinute">/min</string>
+        <string id="LibelleVitesse">velocidad</string>
+        <string id="AideMenu">Abajo derecha: menú</string>
+        <string id="AideDemarrer">Arriba derecha: iniciar</string>
+        <string id="AideSport">Abajo derecha: deporte</string>
+        <string id="PuisQuitter">y salir</string>
+        <string id="GpsRecherche">Buscando GPS</string>
+        <string id="GpsPret">GPS listo</string>
+        <string id="GpsPerdu">GPS perdido</string>
+        <string id="EnregistrementRefuse">No guardada</string>
+        <string id="TitreMenu">Menú</string>
+        <string id="MenuQuitter">Salir</string>
+        <string id="MenuRetour">Volver</string>
+        <string id="MenuVent">Viento</string>
+        <string id="EffacerVent">Borrar viento</string>
+        <string id="MenuVagues">Olas</string>
+        <string id="EffacerVagues">Borrar olas</string>
+        <string id="RoseDesVents">N,NNE,NE,ENE,E,ESE,SE,SSE,S,SSO,SO,OSO,O,ONO,NO,NNO</string>
+        <string id="Valider">OK</string>
+        <string id="Annuler">cancelar</string>
+        <string id="SessionEnregistree">Sesión guardada</string>
+        <string id="SessionSupprimee">Sesión descartada</string>
+        <string id="Enregistrer">Guardar</string>
+        <string id="Supprimer">Descartar</string>
+        <string id="ConfirmerSuppression">¿Descartar la sesión?</string>
+    </strings>
+</resources>

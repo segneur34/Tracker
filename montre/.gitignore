@@ -1,0 +1,9 @@
+# Sorties de compilation, captures et copies des fichiers de la montre (données réelles)
+bin/
+*.prg
+*.iq
+
+# Clé de signature du développeur : elle vit hors du dépôt (montre/LISEZMOI.md), jamais ici
+*.der
+*.pem
+*.key

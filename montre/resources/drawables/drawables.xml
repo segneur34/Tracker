@@ -1,0 +1,6 @@
+<resources>
+    <drawables>
+        <!-- Icône de lancement : celle de l'application Android (mipmap-hdpi, 72 × 72), mise à la taille du modèle par le compilateur. -->
+        <bitmap id="LauncherIcon" filename="launcher_icon.png"/>
+    </drawables>
+</resources>

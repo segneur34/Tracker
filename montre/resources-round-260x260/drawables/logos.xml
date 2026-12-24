@@ -1,0 +1,21 @@
+<resources>
+    <!-- Écrit par node montre/logos.mjs : les dessins des activités de l'application, repris tels quels. -->
+    <drawables>
+        <bitmap id="LogoWingNoir" filename="logo-wing-noir.png" dithering="none"/>
+        <bitmap id="LogoWingBlanc" filename="logo-wing-blanc.png" dithering="none"/>
+        <bitmap id="LogoKiteNoir" filename="logo-kite-noir.png" dithering="none"/>
+        <bitmap id="LogoKiteBlanc" filename="logo-kite-blanc.png" dithering="none"/>
+        <bitmap id="LogoPlancheNoir" filename="logo-planche-noir.png" dithering="none"/>
+        <bitmap id="LogoPlancheBlanc" filename="logo-planche-blanc.png" dithering="none"/>
+        <bitmap id="LogoSurfNoir" filename="logo-surf-noir.png" dithering="none"/>
+        <bitmap id="LogoSurfBlanc" filename="logo-surf-blanc.png" dithering="none"/>
+        <bitmap id="LogoPaddleNoir" filename="logo-paddle-noir.png" dithering="none"/>
+        <bitmap id="LogoPaddleBlanc" filename="logo-paddle-blanc.png" dithering="none"/>
+        <bitmap id="LogoPaddleFoilNoir" filename="logo-paddle-foil-noir.png" dithering="none"/>
+        <bitmap id="LogoPaddleFoilBlanc" filename="logo-paddle-foil-blanc.png" dithering="none"/>
+        <bitmap id="LogoPumpingNoir" filename="logo-pumping-noir.png" dithering="none"/>
+        <bitmap id="LogoPumpingBlanc" filename="logo-pumping-blanc.png" dithering="none"/>
+        <bitmap id="LogoSurfFoilNoir" filename="logo-surf-foil-noir.png" dithering="none"/>
+        <bitmap id="LogoSurfFoilBlanc" filename="logo-surf-foil-blanc.png" dithering="none"/>
+    </drawables>
+</resources>

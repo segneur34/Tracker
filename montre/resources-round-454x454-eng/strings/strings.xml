@@ -1,0 +1,7 @@
+<resources>
+    <strings>
+        <!-- Écrans ronds de 454 pixels : la forme courte, « max over 30 s » ne tenant pas à côté de « wind set »
+             (resources-round-454x454). -->
+        <string id="Max30s">max 30 s</string>
+    </strings>
+</resources>

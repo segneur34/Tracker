@@ -1,0 +1,191 @@
+import Toybox.Graphics;
+import Toybox.Lang;
+import Toybox.WatchUi;
+
+// L'écran « Sport », le premier de l'application : une liste des activités de la table (activiteDIndice) qui défile
+// sous une sélection fixe, au milieu. Trois lignes visibles, chacune avec son nom, précédé de son logo (logoDe,
+// EcranCouleur.mc) : l'activité choisie au milieu, en grand, dans la pastille vert vif à texte et logo noirs
+// (dessinerSelection, comme sur « Prêt ») ; la précédente au-dessus et la suivante au-dessous, plus petites, à l'encre de
+// l'écran ; la liste tourne en boucle. Un titre et un repère de position (« 4/8 ») ; les aides de la boussole
+// (dessinerAidesSaisie) : deux triangles à gauche, « OK » près du haut droit, « quitter » près du bas droit. Tout se
+// place en fractions de l'écran.
+//
+// Rien n'est rechargé à chaque dessin : textes fixes lus une fois, et les trois lignes visibles (nom, police, logo)
+// préparées seulement quand la sélection change (preparer).
+class SportVue extends WatchUi.View {
+
+    hidden var _enregistreur as Enregistreur;
+    hidden var _palette as Palette;
+    hidden var _titre as String;
+    hidden var _quitter as String;
+    // Indice de l'activité au milieu pour laquelle les lignes sont prêtes ; -1 avant le premier dessin.
+    hidden var _centre as Number = -1;
+    // Les trois lignes visibles, de haut en bas (précédente, choisie, suivante) : texte (null : ligne absente, avec moins
+    // de trois activités), police, logo (null sans logos), largeur du logo et du texte ensemble, centre vertical.
+    hidden var _textes as Array<String or Null> = [null, null, null] as Array<String or Null>;
+    hidden var _polices as Array<FontType> = [Graphics.FONT_XTINY, Graphics.FONT_XTINY, Graphics.FONT_XTINY] as Array<FontType>;
+    hidden var _logos as Array<BitmapResource or Null> = [null, null, null] as Array<BitmapResource or Null>;
+    hidden var _largeurs as Array<Number> = [0, 0, 0] as Array<Number>;
+    hidden var _ys as Array<Number> = [0, 0, 0] as Array<Number>;
+    // Centre horizontal des lignes, taille de la sélection, police du titre, repère de position.
+    hidden var _cx as Number = 0;
+    hidden var _largeurSelection as Number = 0;
+    hidden var _hauteurSelection as Number = 0;
+    hidden var _policeTitre as FontType = Graphics.FONT_XTINY;
+    hidden var _baseTitre as Number = 0;
+    hidden var _repere as String = "";
+
+    function initialize(enregistreur as Enregistreur, palette as Palette) {
+        View.initialize();
+        _enregistreur = enregistreur;
+        _palette = palette;
+        _titre = WatchUi.loadResource(Rez.Strings.TitreSport) as String;
+        _quitter = WatchUi.loadResource(Rez.Strings.Quitter) as String;
+    }
+
+    function onUpdate(dc as Dc) as Void {
+        var palette = _palette;
+        var w = dc.getWidth();
+        var h = dc.getHeight();
+        if (_enregistreur.activite != _centre) {
+            preparer(dc, _enregistreur.activite);
+        }
+        palette.effacer(dc);
+        // Le titre au-dessus de la liste (preparer) ; le repère sous la liste.
+        palette.prendreEncre(dc);
+        ecrireSurLigne(dc, w / 2, _baseTitre, _policeTitre, _titre, Graphics.TEXT_JUSTIFY_CENTER);
+        palette.prendreEncreDouce(dc);
+        ecrireSurLigne(dc, w / 2, h * 88 / 100, Graphics.FONT_XTINY, _repere, Graphics.TEXT_JUSTIFY_CENTER);
+        dessinerAidesSaisie(dc, palette, _quitter, false);
+        var ecart = w * 2 / 100;
+        for (var k = 0; k < 3; k++) {
+            var texte = _textes[k];
+            if (texte == null) {
+                continue;
+            }
+            var cy = _ys[k];
+            if (k == 1) {
+                dessinerSelection(dc, _cx, cy, _largeurSelection, _hauteurSelection);
+            } else {
+                palette.prendreEncre(dc);
+            }
+            var debut = dessinerLogo(dc, _logos[k], _cx - _largeurs[k] / 2, cy, ecart);
+            dc.drawText(debut, cy, _polices[k], texte, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+        }
+    }
+
+    // Les trois lignes autour de l'activité choisie : noms et logos de ces seules activités, la plus grande police du
+    // système où chaque nom tient avec son logo (au milieu jusqu'à la plus grande, autour au plus d'un cran sous celle du
+    // milieu), un nom trop long même dans la plus petite abrégé ; places et taille de la sélection.
+    hidden function preparer(dc as Dc, choisie as Number) as Void {
+        var w = dc.getWidth();
+        var h = dc.getHeight();
+        var nombre = NOMBRE_ACTIVITES;
+        // Places, en fractions de l'écran, et hauteurs au plus des lettres (au-dessus de la ligne de base) : la sélection
+        // au milieu de l'écran, entre les triangles, les voisines assez étroites pour laisser « OK » et « quitter ».
+        _cx = w / 2;
+        var largeurCentre = w * 74 / 100;
+        var largeurCote = w * 52 / 100;
+        var hauteurCentre = h * 12 / 100;
+        var hauteurCote = h * 7 / 100;
+        _repere = (choisie + 1).toString() + "/" + nombre;
+        var marge = w * 3 / 100;
+        var ecart = w * 2 / 100;
+        var indices = [activiteVoisine(choisie, -1, nombre), choisie, activiteVoisine(choisie, 1, nombre)] as Array<Number>;
+        var rangCentre = 0;
+        for (var k = 1; k < 4; k++) {
+            // Le milieu d'abord : la police des voisines en dépend.
+            var j = k % 3;
+            var i = indices[j];
+            // Moins de trois activités : pas de ligne en double, ni de ligne qui répète la choisie.
+            if (j != 1 && (i == choisie || (j == 0 && i == indices[2]))) {
+                _textes[j] = null;
+                continue;
+            }
+            var activite = activiteDIndice(i);
+            // Logo noir sur la pastille, blanc sur le fond noir.
+            var logo = logoDe(activite, j != 1);
+            var nom = WatchUi.loadResource(activite.nom) as String;
+            var place = (j == 1 ? largeurCentre - 2 * marge : largeurCote) - placeDuLogo(logo, ecart);
+            var polices = j == 1 ? POLICES_TEXTE : POLICES_TEXTE.slice(rangCentre + 1 < POLICES_TEXTE.size() ? rangCentre + 1 : rangCentre, null);
+            var police = policeQuiTient(dc, polices, nom, place, j == 1 ? hauteurCentre : hauteurCote);
+            if (j == 1) {
+                rangCentre = POLICES_TEXTE.indexOf(police);
+            }
+            var texte = abregerPourLargeur(dc, nom, police, place);
+            _textes[j] = texte;
+            _polices[j] = police;
+            _logos[j] = logo;
+            _largeurs[j] = placeDuLogo(logo, ecart) + dc.getTextWidthInPixels(texte, police);
+        }
+        // Hauteurs des lignes : celle de la plus grande police permise, la même pour toutes les activités ; la sélection
+        // un peu plus haute que ses lettres. Les logos ont tous la même taille.
+        var logoChoisi = _logos[1];
+        var logoHauteur = logoChoisi != null ? logoChoisi.getHeight() : 0;
+        var hauteurLigne = dc.getFontHeight(policeTexte(dc, "", w, hauteurCote));
+        if (hauteurLigne < logoHauteur) {
+            hauteurLigne = logoHauteur;
+        }
+        _hauteurSelection = dc.getFontHeight(policeTexte(dc, "", w, hauteurCentre));
+        if (_hauteurSelection < logoHauteur) {
+            _hauteurSelection = logoHauteur;
+        }
+        _hauteurSelection += h * 3 / 100;
+        var pas = _hauteurSelection / 2 + h * 1 / 100 + hauteurLigne / 2;
+        var milieu = h / 2;
+        _ys = [milieu - pas, milieu, milieu + pas] as Array<Number>;
+        // Le titre : la plus grande police du système qui tient, jambages compris (comptés à ceux de la plus grande),
+        // entre son haut permis et la première ligne de la liste ; centré, au plus d'une demi-largeur, sous 9 % de la
+        // hauteur, où le cercle est plus large que lui. Calé d'abord juste au-dessus de la liste, il remonte ensuite de la
+        // moitié de la place libre au-dessus de lui, jamais au-dessus de son haut permis, ni plus bas que calé.
+        var dessus = _ys[0] - hauteurLigne / 2 - h * 2 / 100;
+        var hautPermis = h * 9 / 100;
+        _policeTitre = policeTexte(dc, _titre, w / 2, dessus - Graphics.getFontDescent(Graphics.FONT_LARGE) - hautPermis);
+        var hautLettres = Graphics.getFontAscent(_policeTitre);
+        var haut = dessus - Graphics.getFontDescent(_policeTitre) - hautLettres;
+        var remonte = haut / 2 > hautPermis ? haut / 2 : hautPermis;
+        _baseTitre = (remonte < haut ? remonte : haut) + hautLettres;
+        // La sélection : une pastille à la mesure du nom, au plus la place du milieu.
+        var pastille = largeurPastille(_largeurs[1], w);
+        _largeurSelection = pastille < largeurCentre ? pastille : largeurCentre;
+        _centre = choisie;
+    }
+}
+
+// Les boutons de « Sport » ; le toucher est ignoré. Milieu à gauche : l'activité précédente (la mise en évidence monte),
+// bas à gauche : la suivante (elle descend), en boucle ; haut droit : la boussole de l'activité choisie ; bas droit :
+// quitter l'application (la montre la ferme, « Sport » étant seul dans la pile). Le geste « menu » (milieu à gauche
+// tenu) et toute autre touche hors de la lumière sont avalés.
+class SportBoutons extends BoutonsSansToucher {
+
+    function initialize(enregistreur as Enregistreur) {
+        BoutonsSansToucher.initialize(enregistreur);
+    }
+
+    // Un bouton de gauche (aussi appelé par la démonstration) : sens -1 l'activité précédente, 1 la suivante.
+    function changer(sens as Number) as Void {
+        _enregistreur.ouverture.changerSport(_enregistreur, sens);
+        WatchUi.requestUpdate();
+    }
+
+    // « OK » (aussi appelé par la démonstration) : l'activité est choisie, sa boussole s'ouvre.
+    function valider() as Void {
+        _enregistreur.ouverture.validerSport(_enregistreur);
+        montrerPhase();
+    }
+
+    function onKey(evenement as WatchUi.KeyEvent) as Boolean {
+        var touche = evenement.getKey();
+        if (touche == WatchUi.KEY_UP) {
+            changer(-1);
+        } else if (touche == WatchUi.KEY_DOWN) {
+            changer(1);
+        } else if (touche == WatchUi.KEY_ENTER || touche == WatchUi.KEY_START) {
+            valider();
+        } else {
+            // Le bas droit (retour) quitte l'application, la lumière reste à la montre ; le reste est avalé.
+            return touche != WatchUi.KEY_ESC && touche != WatchUi.KEY_LIGHT;
+        }
+        return true;
+    }
+}

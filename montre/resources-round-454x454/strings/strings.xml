@@ -1,0 +1,9 @@
+<resources>
+    <strings>
+        <!-- Écrans ronds de 454 pixels (fēnix 8 de 47 mm, Forerunner 965) : leur plus petite police est grande ; sur
+             « VMG », le libellé long (« max sur 30 s ») touche « vent saisi », à sa droite. La forme courte y reste, en
+             français (ici), en anglais et en espagnol (resources-round-454x454-eng et -spa, que le jungle par défaut du
+             SDK ajoute de lui-même). -->
+        <string id="Max30s">max 30 s</string>
+    </strings>
+</resources>

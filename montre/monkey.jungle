@@ -1,0 +1,15 @@
+# Projet Connect IQ de l'application Tracker pour montre Garmin.
+project.manifest = manifest.xml
+
+# Contrôle des types au niveau 2, « informatif » (0 silencieux, 1 graduel, 2 informatif, 3 strict).
+project.typecheck = 2
+
+# Sources : le dossier source, nommé, car par défaut tout le dossier du projet serait lu, sorties comprises. Le second
+# jungle de l'outil (montre/bin/simulateur.jungle) n'y touche pas : le choix vaut pour toutes les constructions.
+base.sourcePath = source
+
+# Scénario et écran de la démonstration (source/TrackerDemo.mc) : aucun scénario, l'application tourne sur les mesures
+# de la montre ; écran « Général » (nommé vitesse dans le code et l'outil, « VMG » y étant vent). node montre/montre.mjs
+# capture … --demo <nom> --ecran <nom> en garde d'autres par un second jungle, écrit dans bin. Le relevé de la mémoire
+# (annotation memoire, TrackerApp.mc) est écarté, sa jumelle vide gardée ; lancer … --memoire fait l'inverse.
+base.excludeAnnotations = memoire;scenario_avant;scenario_marche;scenario_pause;scenario_fin;scenario_perdu;scenario_inconnu;scenario_descente;scenario_rapide;scenario_enregistrer;scenario_menu;scenario_saisie;scenario_saisie70;scenario_saisie200;scenario_saisie20;scenario_saisiefixe;scenario_refus;scenario_tenue;scenario_apied;scenario_ouverture;scenario_kite;scenario_planche;scenario_sansvent;scenario_recherche;scenario_sport;scenario_sportkite;scenario_retour;scenario_menupret;scenario_sportsurf;scenario_surf;scenario_vagues;scenario_surfsansvagues;scenario_surfmarche;scenario_surfmenu;scenario_sportpaddlefoil;scenario_paddlefoil;scenario_basdroit;scenario_surfbasdroit;ecran_vent;ecran_pumping

@@ -1,0 +1,81 @@
+# Application Tracker pour montre Garmin
+
+Application Connect IQ (Monkey C) de la montre de l'utilisateur, l'Instinct 3 AMOLED de 45 mm. Reprise le 24/12/2026 de celle de Gtracker (dernier commit `373023a`, plus l'heure sur « Général », jamais commitée là-bas), sous un nouvel identifiant : les deux peuvent être sur la même montre. L'application de Gtracker n'est plus suivie. Le code vit ici ; les décisions, la feuille de route et les limites dans `docs/montre/LISEZMOI.md` et les documents qu'il nomme, les pièges dans `docs/montre/PIEGES.md`.
+
+Sans rapport avec l'application du téléphone : rien de `src/` n'est importé, rien d'ici ne part dans l'APK.
+
+## Contenu
+
+| Fichier | Rôle |
+|---|---|
+| `manifest.xml` | identifiant (ne change plus), cinq produits, permissions, langues |
+| `monkey.jungle` | le projet : sources, scénario « aucun » par défaut |
+| `source/TrackerApp.mc` | point d'entrée : GPS, minuteur d'une seconde, écran de la phase de l'ouverture |
+| `source/Activites.mc` | la table des activités (`activiteDIndice`), le parcours de l'ouverture (`Ouverture`), le sport Garmin |
+| `source/Enregistreur.mc` | la session : départ, pause, enregistrement, champs du fichier FIT |
+| `source/Calculs.mc`, `Bords.mc`, `Vmg.mc`, `Voile.mc` | calculs purs, en SI, fenêtres en secondes |
+| `source/Boussole.mc`, `SaisieVent.mc` | saisie du vent ou des vagues sur une boussole vivante |
+| `source/EcranSport.mc`, `TrackerVue.mc`, `EcranVitesse.mc`, `EcransVoile.mc` | « Sport », « Prêt », « Général », « VMG », « Pumping » (apparence seule) |
+| `source/Dessin.mc`, `EcranCouleur.mc` | palette, polices, textes et tracés communs, logos, heure, repère du vent |
+| `source/TrackerBoutons.mc` | boutons de la vue principale, menu de l'application |
+| `source/TrackerDemo.mc` | démonstration `(:debug)`, un scénario par annotation |
+| `source/TrackerEssais.mc` | essais `(:test)` |
+| `resources*/` | textes (français par défaut, anglais, espagnol), polices et logos par taille d'écran |
+| `montre.mjs`, `montre-capture.ps1`, `montre-mtp.ps1` | l'outil ; `montre.test.mjs`, ses essais |
+| `polices.mjs`, `logos.mjs`, `logos-traces.mjs`, `logo-paddle-foil.mjs` | générateurs, à relancer seulement si un dessin ou une taille change ; leurs sorties sont versionnées |
+
+Tous les produits ont un écran rond en couleur. L'Instinct 2, l'Instinct 3 Solar (deux couleurs) et la vívoactive 6 (deux boutons) sont abandonnés, avec leur code et leurs ressources.
+
+## Poste
+
+SDK Connect IQ 9.3.0 et modèles sous `%APPDATA%\Garmin\ConnectIQ` (par le SDK Manager de Garmin), Java 21 dans le PATH. `node montre/montre.mjs etat` dit ce qui manque.
+
+**Clé de signature** : `%USERPROFILE%\gtracker-signing\montre\developer_key.der`, faite pour Gtracker, elle signe aussi cette application. Hors dépôt, jamais versionnée (`montre/.gitignore` écarte `*.der`, `*.pem`, `*.key`), jamais refaite. `TRACKER_MONTRE_CLE` donne un autre chemin, `TRACKER_MONTRE_SDK` un autre SDK.
+
+## Commandes, depuis la racine du dépôt
+
+| Commande | Rôle |
+|---|---|
+| `node montre/montre.mjs etat` | SDK, produits, clé, Java |
+| `… construire [modèle] [--release]` | compile `montre/bin/tracker.prg` ; `--release` : celle de la montre, sans démonstration |
+| `… essais [modèle]` | essais Monkey C dans le simulateur ; seul le résumé `PASSED` fait foi |
+| `… lancer [modèle] [--demo s] [--ecran e] [--langue l] [--memoire] [--secondes N]` | joue l'application, imprime ses messages |
+| `… capture …` | idem, puis image de l'écran dans `montre/bin/captures/` |
+| `… installer [modèle]` | construit et copie sur la montre branchée : **jamais sans l'accord de l'utilisateur** |
+| `… journaux`, `… sessions [--nombre N]` | recopient les journaux et les `.fit` de la montre dans `montre/bin/` (données réelles, hors de git) |
+| `npx vitest run montre/montre.test.mjs` | essais de l'outil |
+
+Sans modèle : le premier du manifeste. `montre/bin/` est ignoré par git.
+
+## Vérifier un changement
+
+1. Les cinq produits compilent en `--release`.
+2. Essais Monkey C sur l'Instinct 3 AMOLED et une autre famille d'écran (fēnix 7), essais de l'outil.
+3. Captures comparées au pixel : copier `montre/` d'avant dans un dossier temporaire (l'outil construit le dossier où il se trouve), capturer les mêmes scénarios des deux côtés, comparer. Les écrans d'ouverture se comparent tels quels (`--secondes 8`). Les écrans de session changent avec l'instant : figer l'horloge de la même façon dans les deux copies (heure de `heureDeLaMontre`, dates de `Demonstration.maintenant` et d'`Enregistreur`, arrêt de `Demonstration.seconde` après quelques battements). Seul `tenue` reste variable (valeur finale à un ou deux pas près).
+4. Une capture trop tôt après un changement de modèle est refusée : allonger `--secondes`.
+
+## L'application aujourd'hui
+
+Parcours : « Sport » (la dernière activité au milieu) → boussole du vent ou des vagues (sauf le pumping) → « Prêt » → session. L'étape suivante remplace la liste des activités par les cinq familles (`docs/montre/APPLICATION.md`).
+
+| Moment | Haut droit | Bas droit | Milieu gauche | Bas gauche | Milieu gauche tenu |
+|---|---|---|---|---|---|
+| « Sport » | OK | quitter | activité précédente | activité suivante | rien |
+| Boussole | OK | « sans vent », « sans vagues » ; au menu : annuler | +5° | −5° | fait défiler |
+| « Prêt » | démarrer | retour à « Sport » | rien | rien | menu |
+| Session en cours | pause | saisie du vent ou des vagues | écran précédent | écran suivant | menu |
+| Pause | reprendre | menu | écran précédent | écran suivant | menu |
+
+Le menu (`lignesDuMenu`) : direction, l'effacer si elle est connue, puis « Quitter » sur « Prêt », « Enregistrer » et « Supprimer » en session ; ces trois ferment l'application. Une application fermée par la montre en pleine session l'enregistre.
+
+| Chiffre | Définition |
+|---|---|
+| Max sur 30 s | meilleure vitesse tenue 2 s dans les 30 dernières secondes |
+| Max bord | le même max, du dernier bord fini (activité de vent), qui le remplace |
+| Bord | cap tenu ; fermé quand le cap des 12 dernières secondes s'écarte de 60° du cap moyen (`src/recording/liveLegs.ts`) |
+| Distance | intégrale de la vitesse ; un trou de plus de 10 s borné à 1,5 fois la corde |
+| VMG | moyenne sur 30 s, affichée dès 10 s et 0,8 m/s ; max tenu 5 s |
+| Angle au vent, amure | sur les 10 dernières secondes |
+| Heure | celle de la montre, à son format, sur « Général » seulement |
+
+Fichier FIT : sport de Garmin d'après la table (`sportGarmin`), sous-sport générique, et trois champs ajoutés à la session, entiers de 16 bits, 65535 pour inconnu : `activite` (n° 0, le code de la table), `vent` (n° 1), `vagues` (n° 2), d'où ils viennent, en degrés. Codes, jamais réemployés : 1 wing, 2 kite, 3 planche à voile, 4 surf, 5 paddle, 6 paddle foil, 7 pumping, 8 surf foil.

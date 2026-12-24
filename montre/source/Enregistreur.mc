@@ -1,0 +1,558 @@
+import Toybox.Activity;
+import Toybox.ActivityRecording;
+import Toybox.Application;
+import Toybox.Attention;
+import Toybox.FitContributor;
+import Toybox.Lang;
+import Toybox.Position;
+import Toybox.System;
+import Toybox.Time;
+import Toybox.Timer;
+import Toybox.WatchUi;
+
+// États de l'enregistrement.
+enum EtatSession {
+    AVANT_DEPART,
+    EN_COURS,
+    EN_PAUSE
+}
+
+// Champ ajouté au résumé de la session : la vraie activité, que Garmin ne connaît pas, par son code (Activite.code,
+// table des activités), un entier de 16 bits sans signe ; identifiant du champ propre à l'application.
+const CHAMP_ACTIVITE_ID = 0;
+// Second champ ajouté au résumé de la session, pour une activité qui saisit une direction : « vent » (d'où vient le
+// vent, activité de vent) ou « vagues » (d'où viennent les vagues, activité de vagues), en degrés, la dernière connue à
+// l'enregistrement ; DIRECTION_ABSENTE_FIT (la valeur « absente » d'un entier de 16 bits sans signe d'un fichier FIT)
+// si elle est inconnue. Chacun son identifiant, jamais réemployé.
+const CHAMP_VENT_ID = 1;
+const CHAMP_VAGUES_ID = 2;
+const DIRECTION_ABSENTE_FIT = 0xFFFF;
+// Clés de la mémoire de l'application où sont gardés le dernier vent et les dernières vagues validés, chacun à part,
+// pour pré-remplir la saisie.
+const CLE_DERNIER_VENT = "dernierVentDeg";
+const CLE_DERNIERES_VAGUES = "dernieresVaguesDeg";
+// Vibration courte au départ, à la pause, à la reprise et à l'enregistrement : force (%) et durée (ms).
+const VIBRATION_FORCE = 50;
+const VIBRATION_MS = 200;
+// Durée d'un message bref (session enregistrée ou supprimée), en secondes.
+const MESSAGE_S = 4;
+// Durée du message d'un enregistrement refusé par la montre, en secondes.
+const MESSAGE_ERREUR_S = 10;
+// Temps laissé au message de fin avant la fermeture de l'application, en millisecondes.
+const FERMETURE_MS = 1500;
+
+// Une ligne dans la sortie du simulateur, dans les constructions de mise au point seulement (suivre l'enregistrement
+// d'une session) ; rien dans celle de la montre.
+(:debug)
+function journalDeMiseAuPoint(texte as String) as Void {
+    System.println(texte);
+}
+
+(:release)
+function journalDeMiseAuPoint(texte as String) as Void {
+}
+
+// Vrai quand la démonstration simule un enregistrement refusé par la montre (scénario « refus », la première fois
+// seulement : un nouvel essai réussit), dans les constructions de mise au point seulement ; jamais dans celle de la
+// montre.
+(:debug)
+var refusDejaSimule as Boolean = false;
+
+(:debug)
+function refusSimule() as Boolean {
+    if (scenarioDemo() != :refus || refusDejaSimule) {
+        return false;
+    }
+    refusDejaSimule = true;
+    return true;
+}
+
+(:release)
+function refusSimule() as Boolean {
+    return false;
+}
+
+// L'enregistrement d'une session : l'activité de la montre (fichier Garmin ordinaire), ses mesures (Mesures) et ce
+// que l'écran en montre. Positions, fréquence cardiaque et durée lui sont données de l'extérieur (recevoir…), par la
+// montre ou par la démonstration des constructions de mise au point.
+class Enregistreur {
+
+    var etat as EtatSession = AVANT_DEPART;
+    // Les mesures de la session : créées au départ, oubliées à la fin ; null hors session, rien ne les lisant alors.
+    var mesures as Mesures or Null = null;
+    // Qualité du GPS, Position.QUALITY_* ; la recherche tant qu'aucune position utilisable n'est reçue.
+    var qualiteGps as Number = Position.QUALITY_NOT_AVAILABLE;
+    // Suivi des positions reçues, pour dire le GPS perdu en session.
+    var gps as SuiviGps = new SuiviGps();
+    // Mesures des écrans « VMG » et « Pumping » : le vent saisi, et ce qui en est tiré (voileCourante).
+    var voile as MesuresVoile = new MesuresVoile();
+    // D'où viennent les vagues saisies, en degrés, pour une activité de vagues ; null tant qu'elles sont inconnues.
+    var directionVaguesDeg as Number or Null = null;
+    // Le champ de la direction saisie (« vent » ou « vagues ») de la session en cours.
+    hidden var _champDirection as FitContributor.Field or Null = null;
+    hidden var _champActivite as FitContributor.Field or Null = null;
+    // Fréquence cardiaque, en battements par minute ; null sans mesure.
+    var fcBpm as Number or Null = null;
+    // Durée de la session au chronomètre, pauses exclues, en millisecondes ; null avant le départ.
+    var dureeMs as Number or Null = null;
+    // Message bref à montrer, et date (s) jusqu'à laquelle le montrer.
+    var message as String or Null = null;
+    hidden var _messageJusquA as Number = 0;
+    // Origine des dates données aux mesures, en secondes depuis 1970 : la première date reçue.
+    hidden var _origineS as Number or Null = null;
+    // Version des entrées de voileCourante, augmentée à chaque changement des mesures, de l'état ou du vent (position
+    // ajoutée, départ, pause, reprise, fin, vent saisi ou effacé), et la clé de son dernier calcul : la version, deux
+    // fois, plus un si le GPS était perdu (il le devient avec le temps, sans rien recevoir).
+    hidden var _versionEntrees as Number = 0;
+    hidden var _cleVoile as Number = -1;
+
+    hidden var _session as ActivityRecording.Session or Null = null;
+    // Vrai entre la fin de la session par le menu et la fermeture de l'application : l'écran ne montre que le message,
+    // les boutons ne font rien.
+    var fermeture as Boolean = false;
+    hidden var _minuteurFermeture as Timer.Timer or Null = null;
+    // Vrai quand la fin de la session ferme l'application ; faux dans les essais, que la fermeture couperait.
+    var quitterALaFin as Boolean = true;
+    // L'indice dans la table de l'activité choisie : la dernière utilisée, le wing sinon.
+    var activite as Number = 0;
+    // L'activité choisie, faite par activiteCourante, et son indice : la seule de la table gardée en mémoire.
+    hidden var _choisie as Activite or Null = null;
+    hidden var _choisieDe as Number = -1;
+    // Où en est l'ouverture : « Sport », la boussole du vent ou des vagues, puis « Prêt ».
+    var ouverture as Ouverture = new Ouverture();
+
+    function initialize() {
+        if (Application has :Storage) {
+            activite = activiteDeMemoire(Application.Storage.getValue(CLE_DERNIERE_ACTIVITE));
+        }
+    }
+
+    // Une position de la montre (ou de la démonstration). dateS : date du point, en secondes depuis 1970 ; cap du GPS
+    // en degrés, null s'il manque.
+    function recevoirPosition(dateS as Number, vitesse as Float or Null, lat as Double or Null, lon as Double or Null, capGps as Float or Null, qualite as Number) as Void {
+        qualiteGps = qualite;
+        var utilisable = qualite >= Position.QUALITY_POOR;
+        gps.recevoir(Time.now().value(), utilisable);
+        var m = mesures;
+        if (etat == EN_COURS && utilisable && m != null) {
+            m.ajouterAvecCap(secondesDepuisOrigine(dateS), vitesse, lat, lon, capGps);
+            _versionEntrees += 1;
+        }
+    }
+
+    // La direction saisie aux boutons pour l'activité choisie, d'où viennent le vent ou les vagues selon sa saisie, en
+    // degrés. Gardée dans la mémoire de l'application, à part pour le vent et pour les vagues, pour la prochaine saisie,
+    // et écrite dans le champ ajouté de la session en cours. Le vent seul nourrit les mesures de voile : un vent changé
+    // fait repartir la VMG de zéro, celle d'avant ne se rapportant pas au même vent.
+    function saisirDirection(degres as Number) as Void {
+        var direction = normaliserDegres(degres);
+        var saisie = activiteCourante().saisie;
+        _versionEntrees += 1;
+        if (saisie == :vent) {
+            if (direction != voile.directionVentDeg) {
+                couperVmg();
+            }
+            voile.directionVentDeg = direction;
+            voile.origineVent = :saisi;
+        } else if (saisie != :aucune) {
+            directionVaguesDeg = direction;
+        } else {
+            return;
+        }
+        if (Application has :Storage) {
+            Application.Storage.setValue(cleDeMemoire(saisie), direction);
+        }
+        ecrireDirection();
+    }
+
+    // Le vent et les vagues redeviennent inconnus ; les dernières saisies restent en mémoire pour pré-remplir les
+    // suivantes.
+    function effacerDirection() as Void {
+        _versionEntrees += 1;
+        couperVmg();
+        voile.directionVentDeg = null;
+        voile.origineVent = null;
+        directionVaguesDeg = null;
+        ecrireDirection();
+    }
+
+    // La VMG de la session en cours repart de zéro ; rien hors session ni pour une activité sans vent.
+    hidden function couperVmg() as Void {
+        var m = mesures;
+        if (m != null) {
+            var recente = m.vmg;
+            if (recente != null) {
+                recente.couper();
+            }
+        }
+    }
+
+    // La direction connue de ce que saisit l'activité choisie (le vent ou les vagues) ; null si elle est inconnue ou
+    // si l'activité ne saisit rien.
+    function directionSaisie() as Number or Null {
+        var saisie = activiteCourante().saisie;
+        if (saisie == :vent) {
+            return voile.ventConnu() ? voile.directionVentDeg : null;
+        }
+        return saisie != :aucune ? directionVaguesDeg : null;
+    }
+
+    // La dernière direction validée pour ce que saisit l'activité choisie, gardée dans la mémoire de l'application ;
+    // null s'il n'y en a jamais eu.
+    function derniereDirection() as Number or Null {
+        if (!(Application has :Storage)) {
+            return null;
+        }
+        var valeur = Application.Storage.getValue(cleDeMemoire(activiteCourante().saisie));
+        if (valeur instanceof Lang.Number) {
+            return valeur;
+        }
+        return null;
+    }
+
+    // La clé de la mémoire de la dernière direction validée d'une sorte de saisie : celle du vent, ou celle des vagues,
+    // qu'elles se saisissent à l'ouverture ou au menu seulement.
+    hidden function cleDeMemoire(saisie as Symbol) as String {
+        return saisie == :vent ? CLE_DERNIER_VENT : CLE_DERNIERES_VAGUES;
+    }
+
+    // Les mesures de voile à montrer, recalculées avec le vent saisi : VMG moyenne et max des VMG_MOYENNE_S dernières
+    // secondes (remplirVmg), angle au vent et amure des ALLURE_FENETRE_S dernières (remplirAllure) ; absents hors
+    // session en cours et quand le GPS est perdu. Rien n'y dépend de l'heure : sans entrée nouvelle depuis le dernier
+    // calcul (_versionEntrees, GPS perdu), le dernier résultat est rendu tel quel.
+    function voileCourante() as MesuresVoile {
+        var perdu = gpsPerdu();
+        var cle = _versionEntrees * 2 + (perdu ? 1 : 0);
+        if (cle == _cleVoile) {
+            return voile;
+        }
+        _cleVoile = cle;
+        var pas = null as [Float, Float, Float, Float] or Null;
+        var recente = null as VmgRecente or Null;
+        var m = mesures;
+        if (etat == EN_COURS && !perdu && m != null) {
+            var bords = m.bords;
+            if (bords != null) {
+                pas = bords.pasRecents(ALLURE_FENETRE_S, ALLURE_PART_MIN);
+            }
+            recente = m.vmg;
+        }
+        remplirAllure(voile, pas, voile.directionVentDeg);
+        remplirVmg(voile, recente, voile.directionVentDeg);
+        return voile;
+    }
+
+    // Le max à montrer sur l'écran « Général » et lequel (maxAMontrer, Bords.mc) : celui du dernier bord fini, sinon
+    // celui des dernières secondes, calculé seulement quand il sert, sans bord fini à montrer.
+    function maxAMontrerMaintenant() as [Symbol, Float or Null] {
+        var m = mesures;
+        var bords = m != null ? m.bords : null;
+        return maxAMontrer(bords, bords != null && bords.aUnBordFini() ? null : maxRecent());
+    }
+
+    // Vrai quand la session tourne et que le GPS est perdu (SuiviGps) : l'écran le dit.
+    function gpsPerdu() as Boolean {
+        return etat == EN_COURS && gps.perdu(Time.now().value());
+    }
+
+    // La vitesse du moment, en m/s ; absente quand le GPS est perdu, que la dernière position n'en portait pas, ou hors
+    // session.
+    function vitesseDuMoment() as Float or Null {
+        var m = mesures;
+        return m != null ? gps.vitesseDuMoment(m, Time.now().value()) : null;
+    }
+
+    // La distance de la session, en mètres ; nulle hors session.
+    function distanceM() as Float {
+        var m = mesures;
+        return m != null ? m.distanceM : 0.0f;
+    }
+
+    // Une date en secondes depuis l'ouverture de l'application. Les mesures travaillent en nombres à virgule de 32 bits,
+    // qui ne distinguent plus deux secondes autour de 1,8 milliard (les dates depuis 1970) : elles reçoivent des
+    // secondes comptées depuis une origine proche.
+    hidden function secondesDepuisOrigine(dateS as Number) as Float {
+        if (_origineS == null) {
+            _origineS = dateS;
+        }
+        return (dateS - (_origineS as Number)).toFloat();
+    }
+
+    function recevoirFc(bpm as Number or Null) as Void {
+        fcBpm = bpm;
+    }
+
+    function recevoirDuree(ms as Number or Null) as Void {
+        dureeMs = ms;
+    }
+
+    // Vrai quand le GPS donne des positions utilisables.
+    function gpsPret() as Boolean {
+        return qualiteGps >= Position.QUALITY_USABLE;
+    }
+
+    // Meilleure vitesse récente, en m/s, rapportée à l'heure de la montre ; absente hors session.
+    function maxRecent() as Float or Null {
+        var m = mesures;
+        return m != null ? m.maxRecent(secondesDepuisOrigine(Time.now().value())) : null;
+    }
+
+    // Le message bref, s'il est encore à montrer.
+    function messageCourant() as String or Null {
+        if (message != null && Time.now().value() > _messageJusquA) {
+            message = null;
+        }
+        return message;
+    }
+
+    // Bouton du haut à droite : démarrer, mettre en pause, reprendre.
+    function demarrerOuPause() as Void {
+        if (etat == AVANT_DEPART) {
+            demarrer();
+        } else if (etat == EN_COURS) {
+            mettreEnPause();
+        } else {
+            reprendre();
+        }
+    }
+
+    // L'activité choisie (table des activités, Activites.mc), refaite seulement quand l'indice choisi change.
+    function activiteCourante() as Activite {
+        var choisie = _choisie;
+        if (choisie == null || _choisieDe != activite) {
+            choisie = activiteDIndice(activite);
+            _choisie = choisie;
+            _choisieDe = activite;
+        }
+        return choisie;
+    }
+
+    // L'activité voisine, en boucle (boutons de gauche de « Sport », par Ouverture) ; sans effet une fois la session
+    // partie.
+    function changerActivite(sens as Number) as Void {
+        if (etat == AVANT_DEPART) {
+            activite = activiteVoisine(activite, sens, NOMBRE_ACTIVITES);
+        }
+    }
+
+    // Les options de la session de la montre pour l'activité choisie : son nom, l'activité de Garmin qui la range.
+    function optionsDeSession() as { :name as String, :sport as Activity.Sport, :subSport as Activity.SubSport } {
+        var choisie = activiteCourante();
+        return {
+            :name => WatchUi.loadResource(choisie.nom) as String,
+            :sport => sportGarmin(choisie.rangement),
+            :subSport => Activity.SUB_SPORT_GENERIC
+        };
+    }
+
+    function demarrer() as Void {
+        if (!(Toybox has :ActivityRecording)) {
+            return;
+        }
+        var choisie = activiteCourante();
+        var session = ActivityRecording.createSession(optionsDeSession());
+        ecrireActivite(session, choisie.code);
+        if (choisie.saisitDirection()) {
+            creerChampDirection(session, choisie.saisie != :vent);
+        }
+        // L'activité utilisée est proposée à l'ouverture suivante.
+        if (Application has :Storage) {
+            Application.Storage.setValue(CLE_DERNIERE_ACTIVITE, choisie.code);
+        }
+        session.start();
+        _session = session;
+        mesures = new Mesures(choisie.avecVent());
+        _versionEntrees += 1;
+        dureeMs = 0;
+        message = null;
+        etat = EN_COURS;
+        vibrer();
+    }
+
+    // La vraie activité, par son code, dans un champ ajouté au résumé de la session, pour que Tracker la relise. Le
+    // champ reste tenu jusqu'à la fin de la session (_champActivite) : un champ que plus rien ne tient n'est pas écrit.
+    hidden function ecrireActivite(session as ActivityRecording.Session, code as Number) as Void {
+        if (!(Toybox has :FitContributor)) {
+            return;
+        }
+        var champ = session.createField("activite", CHAMP_ACTIVITE_ID, FitContributor.DATA_TYPE_UINT16, {
+            :mesgType => FitContributor.MESG_TYPE_SESSION
+        });
+        champ.setData(code);
+        _champActivite = champ;
+    }
+
+    // Le champ de la direction saisie au résumé de la session, « vagues » pour une activité de vagues, « vent » sinon,
+    // rempli de la direction connue au départ.
+    hidden function creerChampDirection(session as ActivityRecording.Session, vagues as Boolean) as Void {
+        if (!(Toybox has :FitContributor)) {
+            return;
+        }
+        _champDirection = session.createField(vagues ? "vagues" : "vent", vagues ? CHAMP_VAGUES_ID : CHAMP_VENT_ID, FitContributor.DATA_TYPE_UINT16, {
+            :mesgType => FitContributor.MESG_TYPE_SESSION,
+            :units => "deg"
+        });
+        ecrireDirection();
+    }
+
+    // La direction connue, dans le champ de la session en cours ; la valeur absente du format si elle est inconnue.
+    hidden function ecrireDirection() as Void {
+        var champ = _champDirection;
+        if (champ != null) {
+            var direction = directionSaisie();
+            champ.setData(direction != null ? direction : DIRECTION_ABSENTE_FIT);
+        }
+    }
+
+    // Le message bref s'efface : il ne vaut que pour l'état où il est né (un refus d'enregistrement ne se lit plus après
+    // une reprise, une nouvelle pause ou le menu rouvert).
+    function effacerMessage() as Void {
+        message = null;
+    }
+
+    // Bouton du haut à droite, la session en cours : en pause, avec une vibration.
+    function mettreEnPause() as Void {
+        effacerMessage();
+        arreter();
+        vibrer();
+    }
+
+    function reprendre() as Void {
+        effacerMessage();
+        var session = _session;
+        if (session != null && !session.isRecording()) {
+            session.start();
+        }
+        var m = mesures;
+        if (m != null) {
+            m.reprendre();
+        }
+        _versionEntrees += 1;
+        etat = EN_COURS;
+        vibrer();
+    }
+
+    // Termine la session en l'enregistrant, depuis la session en cours comme depuis la pause, puis ferme l'application.
+    // Si la montre refuse l'enregistrement, la session reste en pause et gardée : l'écran le dit, le menu permet de
+    // réessayer ou de supprimer, et une fermeture de l'application réessaie d'elle-même (sauverAvantFermeture).
+    function enregistrer() as Void {
+        arreter();
+        var session = _session;
+        finirEnregistrement(session == null || sauver(session));
+    }
+
+    // La session en cours s'arrête sans vibrer (celle de l'enregistrement suit) : chronomètre et fenêtres comme à une
+    // pause, d'où elle reste si l'enregistrement est refusé.
+    function arreter() as Void {
+        if (etat != EN_COURS) {
+            return;
+        }
+        arreterSession(_session);
+        var m = mesures;
+        if (m != null) {
+            m.pause();
+        }
+        _versionEntrees += 1;
+        etat = EN_PAUSE;
+    }
+
+    // La session de la montre s'arrête, si elle enregistre.
+    hidden function arreterSession(session as ActivityRecording.Session or Null) as Void {
+        if (session != null && session.isRecording()) {
+            session.stop();
+        }
+    }
+
+    // La suite d'« Enregistrer », la session arrêtée : gardee, vrai quand la montre l'a enregistrée (ou qu'il n'y en
+    // avait pas), et l'application se ferme ; faux quand elle a refusé, et la session reste en pause, gardée.
+    function finirEnregistrement(gardee as Boolean) as Void {
+        if (!gardee) {
+            journalDeMiseAuPoint("enregistrement refuse");
+            montrerMessage(Rez.Strings.EnregistrementRefuse, MESSAGE_ERREUR_S);
+            vibrer();
+            return;
+        }
+        if (_session != null) {
+            _session = null;
+            journalDeMiseAuPoint("session enregistree (menu)");
+        }
+        vibrer();
+        terminerEtQuitter(Rez.Strings.SessionEnregistree);
+    }
+
+    // Vrai tant qu'une session commencée n'est ni enregistrée ni supprimée : la fermeture de l'application
+    // l'enregistrerait.
+    function sessionGardee() as Boolean {
+        return _session != null;
+    }
+
+    // Enregistre la session dans la montre ; faux si la montre refuse (ou si la démonstration simule un refus).
+    hidden function sauver(session as ActivityRecording.Session) as Boolean {
+        if (refusSimule()) {
+            return false;
+        }
+        try {
+            return session.save();
+        } catch (erreur) {
+            return false;
+        }
+    }
+
+    hidden function montrerMessage(texte as ResourceId, dureeS as Number) as Void {
+        message = WatchUi.loadResource(texte) as String;
+        _messageJusquA = Time.now().value() + dureeS;
+        WatchUi.requestUpdate();
+    }
+
+    // Termine la session sans la garder, puis ferme l'application.
+    function supprimer() as Void {
+        var session = _session;
+        _session = null;
+        if (session != null) {
+            arreterSession(session);
+            session.discard();
+            journalDeMiseAuPoint("session supprimee (menu)");
+        }
+        terminerEtQuitter(Rez.Strings.SessionSupprimee);
+    }
+
+    // La session est déjà enregistrée ou supprimée (et oubliée : la fermeture ne l'enregistre pas une seconde fois) :
+    // le message bref reste à l'écran FERMETURE_MS, puis l'application rend la main à la montre, comme les activités
+    // d'origine de la montre.
+    hidden function terminerEtQuitter(texte as ResourceId) as Void {
+        etat = AVANT_DEPART;
+        _versionEntrees += 1;
+        mesures = null;
+        dureeMs = null;
+        _champDirection = null;
+        _champActivite = null;
+        fermeture = true;
+        if (quitterALaFin) {
+            var minuteur = new Timer.Timer();
+            minuteur.start(method(:quitter), FERMETURE_MS, false);
+            _minuteurFermeture = minuteur;
+        }
+        montrerMessage(texte, MESSAGE_S);
+    }
+
+    // Ferme l'application ; onStop de l'application suit, sans session à enregistrer.
+    function quitter() as Void {
+        System.exit();
+    }
+
+    // Fermeture de l'application avec une session commencée : elle est enregistrée plutôt que perdue.
+    function sauverAvantFermeture() as Void {
+        var session = _session;
+        _session = null;
+        if (session != null) {
+            arreterSession(session);
+            journalDeMiseAuPoint(sauver(session) ? "session enregistree (fermeture)" : "enregistrement refuse (fermeture)");
+        }
+    }
+
+    hidden function vibrer() as Void {
+        if (Attention has :vibrate) {
+            Attention.vibrate([new Attention.VibeProfile(VIBRATION_FORCE, VIBRATION_MS)]);
+        }
+    }
+}
