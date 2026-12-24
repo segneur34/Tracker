@@ -2,6 +2,10 @@
     <strings>
         <!-- Textes en espagnol. -->
         <string id="AppName">Tracker</string>
+        <string id="FamilleVoile">Vela</string>
+        <string id="FamilleAPied">A pie</string>
+        <string id="FamilleVelo">Bici</string>
+        <string id="FamilleEntrainement">Entrenamiento</string>
         <string id="ActiviteWing">Wing</string>
         <string id="ActiviteKite">Kite</string>
         <string id="ActivitePlanche">Windsurf</string>
@@ -12,6 +16,7 @@
         <string id="ActiviteSurfFoil">Surf foil</string>
         <string id="TitreSport">Deporte</string>
         <string id="Quitter">salir</string>
+        <string id="RetourFamilles">volver</string>
         <string id="OrientationVent">orientación VIENTO</string>
         <string id="SansVent">sin viento</string>
         <string id="LibelleVent">viento</string>
@@ -21,6 +26,7 @@
         <!-- Séparateur décimal de l'espagnol : la virgule, comme dans l'application. -->
         <string id="SeparateurDecimal">,</string>
         <string id="UniteNoeuds">kn</string>
+        <string id="UniteKmh">km/h</string>
         <string id="UniteKm">km</string>
         <string id="Max30s">máx en 30 s</string>
         <string id="MaxBord">máx bordo</string>

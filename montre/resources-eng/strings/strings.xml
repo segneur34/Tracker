@@ -2,6 +2,10 @@
     <strings>
         <!-- Textes en anglais. -->
         <string id="AppName">Tracker</string>
+        <string id="FamilleVoile">Sailing</string>
+        <string id="FamilleAPied">On foot</string>
+        <string id="FamilleVelo">Bike</string>
+        <string id="FamilleEntrainement">Training</string>
         <string id="ActiviteWing">Wing</string>
         <string id="ActiviteKite">Kite</string>
         <string id="ActivitePlanche">Windsurf</string>
@@ -12,6 +16,7 @@
         <string id="ActiviteSurfFoil">Surf foil</string>
         <string id="TitreSport">Sport</string>
         <string id="Quitter">exit</string>
+        <string id="RetourFamilles">back</string>
         <string id="OrientationVent">WIND direction</string>
         <string id="SansVent">no wind</string>
         <string id="LibelleVent">wind</string>
@@ -21,6 +26,7 @@
         <!-- Séparateur décimal de l'anglais : le point, comme dans l'application. -->
         <string id="SeparateurDecimal">.</string>
         <string id="UniteNoeuds">kn</string>
+        <string id="UniteKmh">km/h</string>
         <string id="UniteKm">km</string>
         <string id="Max30s">max over 30 s</string>
         <string id="MaxBord">leg max</string>

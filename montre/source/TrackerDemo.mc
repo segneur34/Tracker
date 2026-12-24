@@ -25,46 +25,78 @@ function scenarioDemo() as Symbol {
     return :aucun;
 }
 
-// « Prêt », après le wing validé sur « Sport » et « OK » à la boussole de l'ouverture (vent du 240), GPS prêt.
+// « Prêt », après la voile validée sur « Sport » et « OK » à la boussole de l'ouverture (vent du 240), GPS prêt.
 (:scenario_avant)
 function scenarioDemo() as Symbol {
     return :avant;
 }
 
-// L'écran « Sport », premier de l'application, le wing choisi.
+// L'écran « Sport », premier de l'application : les cinq familles, la voile choisie.
 (:scenario_sport)
 function scenarioDemo() as Symbol {
     return :sport;
 }
 
-// L'écran « Sport », la sélection descendue sur le kite (un appui sur le bouton du bas à gauche).
-(:scenario_sportkite)
+// L'écran « Sport », la sélection descendue sur « À pied », « Vélo » ou « Entraînement » (sportsurf, plus bas, pour le
+// surf), par autant d'appuis sur le bouton du bas à gauche (Demonstration.APPUIS).
+(:scenario_sportpied)
 function scenarioDemo() as Symbol {
-    return :sportkite;
+    return :sportpied;
 }
 
-// « Prêt » avec le kite, puis le bouton du bas à droite : « Sport », le kite toujours choisi.
+(:scenario_sportvelo)
+function scenarioDemo() as Symbol {
+    return :sportvelo;
+}
+
+(:scenario_sportentrainement)
+function scenarioDemo() as Symbol {
+    return :sportentrainement;
+}
+
+// « Prêt » à pied, puis le bouton du bas à droite : « Sport », « À pied » toujours choisi.
 (:scenario_retour)
 function scenarioDemo() as Symbol {
     return :retour;
 }
 
-// La boussole de l'ouverture, après le wing validé sur « Sport », vent du 240.
+// La boussole de l'ouverture, après la voile validée sur « Sport », vent du 240.
 (:scenario_ouverture)
 function scenarioDemo() as Symbol {
     return :ouverture;
 }
 
-// « Prêt » avec le kite (choisi sur « Sport » par un appui sur le bouton du bas à gauche).
-(:scenario_kite)
+// « Prêt » à pied, à vélo, en entraînement : aucune direction, sans boussole avant.
+(:scenario_pied)
 function scenarioDemo() as Symbol {
-    return :kite;
+    return :pied;
 }
 
-// « Prêt » avec la planche à voile (choisie sur « Sport » par deux appuis sur le bouton du bas à gauche).
-(:scenario_planche)
+(:scenario_velo)
 function scenarioDemo() as Symbol {
-    return :planche;
+    return :velo;
+}
+
+(:scenario_entrainement)
+function scenarioDemo() as Symbol {
+    return :entrainement;
+}
+
+// Session en cours à pied, vers 10 km/h, et à vélo, vers 30 km/h : « Général » seul, en km/h.
+(:scenario_piedmarche)
+function scenarioDemo() as Symbol {
+    return :piedmarche;
+}
+
+(:scenario_velomarche)
+function scenarioDemo() as Symbol {
+    return :velomarche;
+}
+
+// Session en cours à pied, menu de l'application ouvert comme par les vrais boutons : sur « Retour ».
+(:scenario_piedmenu)
+function scenarioDemo() as Symbol {
+    return :piedmenu;
 }
 
 // « Prêt » après « sans vent » à la boussole de l'ouverture.
@@ -226,7 +258,7 @@ function scenarioDemo() as Symbol {
     return :surfmenu;
 }
 
-// Session de wing en cours, puis le bouton du bas à droite, par la fonction qu'il appelle : la saisie du vent.
+// Session de voile en cours, puis le bouton du bas à droite, par la fonction qu'il appelle : la saisie du vent.
 (:scenario_basdroit)
 function scenarioDemo() as Symbol {
     return :basdroit;
@@ -236,18 +268,6 @@ function scenarioDemo() as Symbol {
 (:scenario_surfbasdroit)
 function scenarioDemo() as Symbol {
     return :surfbasdroit;
-}
-
-// L'écran « Sport », la sélection descendue sur le paddle foil (cinq appuis sur le bouton du bas à gauche).
-(:scenario_sportpaddlefoil)
-function scenarioDemo() as Symbol {
-    return :sportpaddlefoil;
-}
-
-// « Prêt » avec le paddle foil et les vagues du 240, venu par la boussole des vagues et la fonction de son « OK ».
-(:scenario_paddlefoil)
-function scenarioDemo() as Symbol {
-    return :paddlefoil;
 }
 
 // L'écran de données montré par la démonstration, choisi à la construction comme le scénario (annotations
@@ -286,6 +306,17 @@ module Demonstration {
     const NOEUDS_VIRAGE = 8.0f;
     // Vitesse à pied du scénario « apied », rapportée au parcours de wing : environ 1,5 m/s.
     const FACTEUR_A_PIED = 0.16f;
+    // Vitesses des familles à terre, rapportées au même parcours : environ 10 et 30 km/h.
+    const FACTEUR_COURSE = 0.3f;
+    const FACTEUR_VELO = 0.9f;
+    // Appuis sur le bouton du bas à gauche de « Sport », depuis la voile, pour choisir la famille d'un scénario ; un
+    // scénario absent reste en voile.
+    const APPUIS = {
+        :sportpied => 1, :pied => 1, :retour => 1, :piedmarche => 1, :piedmenu => 1,
+        :sportvelo => 2, :velo => 2, :velomarche => 2,
+        :sportsurf => 3, :surf => 3, :surfmarche => 3, :surfmenu => 3, :vagues => 3, :surfsansvagues => 3, :surfbasdroit => 3,
+        :sportentrainement => 4, :entrainement => 4
+    } as Dictionary<Symbol, Number>;
     // Durée de l'appui tenu du scénario « tenue », en secondes (battements de seconde()).
     const SECONDES_TENUE = 3;
     const SECONDES_PASSEES = 140;
@@ -350,35 +381,17 @@ module Demonstration {
         }
         simulerBoussole();
         var app = Application.getApp() as TrackerApp;
-        // L'écran « Sport », depuis le wing : le laisser à l'écran, ou y choisir l'activité par les fonctions des boutons
-        // de gauche, puis valider.
+        // L'écran « Sport », depuis la voile : y choisir la famille par les fonctions des boutons de gauche, puis le
+        // laisser à l'écran, ou valider.
         var sport = app.sport();
         if (sport != null) {
-            e.activite = 0;
-            if (_scenario == :sport) {
-                e.recevoirFc(FC_REPOS);
-                WatchUi.requestUpdate();
-                return;
+            e.activite = FAMILLE_VOILE;
+            WatchUi.requestUpdate();
+            var appuis = APPUIS[_scenario];
+            for (var i = 0; appuis != null && i < appuis; i++) {
+                sport.changer(1);
             }
-            if (_scenario == :kite || _scenario == :sportkite || _scenario == :retour) {
-                sport.changer(1);
-            } else if (_scenario == :planche) {
-                // La planche à voile est la troisième : deux appuis sur le bouton du bas à gauche.
-                sport.changer(1);
-                sport.changer(1);
-            } else if (_scenario == :sportsurf || _scenario == :surf || _scenario == :surfmarche || _scenario == :surfmenu
-                    || _scenario == :vagues || _scenario == :surfsansvagues || _scenario == :surfbasdroit) {
-                // Le surf, quatrième de la table : trois appuis sur le bouton du bas à gauche.
-                for (var i = 0; i < 3; i++) {
-                    sport.changer(1);
-                }
-            } else if (_scenario == :sportpaddlefoil || _scenario == :paddlefoil) {
-                // Le paddle foil, sixième de la table : cinq appuis sur le bouton du bas à gauche.
-                for (var i = 0; i < 5; i++) {
-                    sport.changer(1);
-                }
-            }
-            if (_scenario == :sportkite || _scenario == :sportsurf || _scenario == :sportpaddlefoil) {
+            if (_scenario == :sport || _scenario == :sportpied || _scenario == :sportvelo || _scenario == :sportsurf || _scenario == :sportentrainement) {
                 e.recevoirFc(FC_REPOS);
                 return;
             }
@@ -407,7 +420,7 @@ module Demonstration {
                 new TrackerBoutons(e, vue).boutonRetour();
             }
         }
-        if (_scenario == :avant || _scenario == :kite || _scenario == :planche || _scenario == :sansvent || _scenario == :recherche || _scenario == :retour || _scenario == :menupret || _scenario == :surf || _scenario == :surfsansvagues || _scenario == :paddlefoil) {
+        if (_scenario == :avant || _scenario == :pied || _scenario == :velo || _scenario == :entrainement || _scenario == :sansvent || _scenario == :recherche || _scenario == :retour || _scenario == :menupret || _scenario == :surf || _scenario == :surfsansvagues) {
             e.recevoirFc(FC_REPOS);
             if (_scenario == :menupret) {
                 // Le menu de l'appui long du milieu à gauche, sur « Quitter » pour que la capture le montre (le menu
@@ -471,8 +484,8 @@ module Demonstration {
         var vue = (Application.getApp() as TrackerApp).vue();
         if (vue != null) {
             vue.montrer(ecranDemo());
-            if (_scenario == :menu || _scenario == :surfmenu) {
-                // Comme les vrais boutons : sur « Vent », ou sur « Vagues » pour le surf.
+            if (_scenario == :menu || _scenario == :surfmenu || _scenario == :piedmenu) {
+                // Comme les vrais boutons : sur « Vent », sur « Vagues » pour le surf, sur « Retour » à pied.
                 ouvrirMenu(e, vue.palette(), :direction);
             } else if (_scenario == :fin) {
                 // Le menu du bouton du bas à droite, sur « Enregistrer » pour que la capture montre les sous-libellés ;
@@ -536,7 +549,8 @@ module Demonstration {
     // Cap (degrés) et vitesse (nœuds) à la seconde k du parcours : premier bord, virage régulier, second bord, avec
     // un peu de clapot. Au près (scénarios ordinaires) : tribord à 50° du vent, virement, bâbord à 50°, un peu moins
     // vite. Au portant (descente) : tribord à 145°, empannage, bâbord à 145°. À grande vitesse (rapide) : bâbord à 40°.
-    // À pied (apied) : le même parcours au près, vers 1,5 m/s.
+    // À pied (apied) : le même parcours au près, vers 1,5 m/s ; familles à terre (piedmarche, velomarche) : le même, à
+    // leur vitesse.
     function capEtNoeuds(k as Number) as [Float, Float] {
         var capPremier = 190.0f;
         var capSecond = 290.0f;
@@ -545,6 +559,12 @@ module Demonstration {
         if (_scenario == :apied) {
             facteurPremier = FACTEUR_A_PIED;
             facteurSecond = FACTEUR_A_PIED;
+        } else if (_scenario == :piedmarche || _scenario == :piedmenu) {
+            facteurPremier = FACTEUR_COURSE;
+            facteurSecond = FACTEUR_COURSE;
+        } else if (_scenario == :velomarche) {
+            facteurPremier = FACTEUR_VELO;
+            facteurSecond = FACTEUR_VELO;
         } else if (_scenario == :descente) {
             capPremier = 95.0f;
             capSecond = 25.0f;

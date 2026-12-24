@@ -17,5 +17,13 @@
         <bitmap id="LogoPumpingBlanc" filename="logo-pumping-blanc.png" dithering="none"/>
         <bitmap id="LogoSurfFoilNoir" filename="logo-surf-foil-noir.png" dithering="none"/>
         <bitmap id="LogoSurfFoilBlanc" filename="logo-surf-foil-blanc.png" dithering="none"/>
+        <bitmap id="LogoVoileNoir" filename="logo-voile-noir.png" dithering="none"/>
+        <bitmap id="LogoVoileBlanc" filename="logo-voile-blanc.png" dithering="none"/>
+        <bitmap id="LogoPiedNoir" filename="logo-pied-noir.png" dithering="none"/>
+        <bitmap id="LogoPiedBlanc" filename="logo-pied-blanc.png" dithering="none"/>
+        <bitmap id="LogoVeloNoir" filename="logo-velo-noir.png" dithering="none"/>
+        <bitmap id="LogoVeloBlanc" filename="logo-velo-blanc.png" dithering="none"/>
+        <bitmap id="LogoEntrainementNoir" filename="logo-entrainement-noir.png" dithering="none"/>
+        <bitmap id="LogoEntrainementBlanc" filename="logo-entrainement-blanc.png" dithering="none"/>
     </drawables>
 </resources>

@@ -175,9 +175,10 @@ function essaiMaxTrou(logger as Logger) as Boolean {
 }
 
 // Ce que pèsent en mémoire, en octets, les mesures d'une session de vent (anneaux du max, des bords et de la VMG),
-// celles d'une session sans vent (anneaux du max seuls), l'activité choisie et les huit de la table si elles étaient
-// toutes gardées : la mémoire employée relevée avant et après leur création, imprimée dans la sortie des essais. L'essai
-// échoue au-delà de plafonds fixés d'après la mesure sur l'Instinct 3 AMOLED (5 560, 1 304, 144 et 1 216 octets), avec une marge d'environ 10 % : un anneau agrandi ou un objet de plus se voit ici.
+// celles d'une session sans vent (anneaux du max seuls), le choix en cours et les cinq familles si elles étaient toutes
+// gardées : la mémoire employée relevée avant et après leur création, imprimée dans la sortie des essais. L'essai échoue
+// au-delà de plafonds fixés d'après la mesure sur l'Instinct 3 AMOLED (5 560, 1 304, 144 et 780 octets), avec une marge
+// d'environ 10 % : un anneau agrandi ou un objet de plus se voit ici.
 (:test)
 function essaiPoidsMemoire(logger as Logger) as Boolean {
     var avant = System.getSystemStats().usedMemory;
@@ -187,20 +188,20 @@ function essaiPoidsMemoire(logger as Logger) as Boolean {
     var sansVent = new Mesures(false);
     var poidsSansVent = System.getSystemStats().usedMemory - avant;
     avant = System.getSystemStats().usedMemory;
-    var choisie = activiteDIndice(0);
+    var choisie = activiteDeCode(FAMILLE_VOILE);
     var poidsActivite = System.getSystemStats().usedMemory - avant;
     avant = System.getSystemStats().usedMemory;
     var table = [] as Array<Activite>;
-    for (var i = 0; i < NOMBRE_ACTIVITES; i++) {
-        table.add(activiteDIndice(i));
+    for (var i = 0; i < FAMILLES.size(); i++) {
+        table.add(activiteDeCode(FAMILLES[i]));
     }
     var poidsTable = System.getSystemStats().usedMemory - avant;
-    System.println("Poids en mémoire (octets) : mesures de vent " + poidsVent + ", sans vent " + poidsSansVent + ", activité choisie " + poidsActivite + ", huit activités " + poidsTable);
-    Test.assert(vent.bords != null && sansVent.bords == null && choisie.code == 1 && table.size() == NOMBRE_ACTIVITES);
+    System.println("Poids en mémoire (octets) : mesures de vent " + poidsVent + ", sans vent " + poidsSansVent + ", choix en cours " + poidsActivite + ", cinq familles " + poidsTable);
+    Test.assert(vent.bords != null && sansVent.bords == null && choisie.code == FAMILLE_VOILE && table.size() == 5);
     Test.assert(poidsVent <= 6100);
     Test.assert(poidsSansVent <= 1450);
     Test.assert(poidsActivite <= 160);
-    Test.assert(poidsTable <= 1350);
+    Test.assert(poidsTable <= 860);
     return true;
 }
 
@@ -257,6 +258,8 @@ function essaiFormats(logger as Logger) as Boolean {
     Test.assertEqual(formaterDecimale(0.0f, ","), "0,0");
     Test.assertEqual(formaterDecimale(null, ","), MANQUANT);
     Test.assertEqual(formaterNoeuds(Planche.enMs(23.1f), ","), "23,1");
+    Test.assertEqual(formaterKmh(2.5f, ","), "9,0");
+    Test.assertEqual(formaterKmh(null, ","), MANQUANT);
     Test.assertEqual(formaterKm(12360.0f, ","), "12,4");
     Test.assertEqual(formaterKm(null, ","), MANQUANT);
     Test.assertEqual(formaterDuree(84 * 60000 + 59000), "1 h 24");
@@ -886,7 +889,7 @@ function essaiVmgCoupures(logger as Logger) as Boolean {
 (:test)
 function essaiVmgChangementDeVent(logger as Logger) as Boolean {
     var e = new Enregistreur();
-    e.activite = 0;
+    e.activite = FAMILLE_VOILE;
     e.saisirDirection(240);
     // Les mesures d'une session partie, sans session de la montre.
     var p = new Planche(1, 0.0f);
@@ -1005,18 +1008,131 @@ function essaiCapPasCourt(logger as Logger) as Boolean {
     return true;
 }
 
-// La table des activités : huit activités, leurs codes (fixés, uniques), ce qui dépend du vent, ce que saisit la
-// boussole, rangement chez Garmin, logos (tous distincts, ou aucun) ; voisines en boucle ; dernière activité gardée en
-// mémoire (par son code, ou par l'identifiant d'un calcul de Tracker, qui désigne la première activité de ce calcul ;
-// absente, illisible, inconnue : le wing) ; options de la session selon le choix, qui ne change plus une fois la
-// session partie.
+// Les cinq familles : leur ordre, leurs codes (fixés, écrits dans le fichier), ce que chacune saisit, son unité, son sport
+// Garmin, ses écrans, ses logos ; la famille d'un code, activités de Gtracker et codes à venir compris ; la famille
+// gardée en mémoire (absente ou illisible : la voile) ; options de la session selon le choix, qui ne change plus une fois
+// la session partie.
+(:test)
+function essaiFamilles(logger as Logger) as Boolean {
+    Test.assertEqual(FAMILLES.size(), 5);
+    var codes = [9, 20, 40, 60, 80] as Array<Number>;
+    var saisies = [:vent, :aucune, :aucune, :vagues, :aucune] as Array<Symbol>;
+    var sports = [
+        (Activity has :SPORT_SAILING) ? Activity.SPORT_SAILING : Activity.SPORT_GENERIC,
+        Activity.SPORT_RUNNING,
+        Activity.SPORT_CYCLING,
+        (Activity has :SPORT_SURFING) ? Activity.SPORT_SURFING : Activity.SPORT_GENERIC,
+        Activity.SPORT_RUNNING
+    ] as Array<Activity.Sport>;
+    var e = new Enregistreur();
+    e.activite = FAMILLES[0];
+    for (var i = 0; i < 5; i++) {
+        var famille = activiteDeCode(FAMILLES[i]);
+        Test.assertEqual(famille.code, codes[i]);
+        Test.assertEqual(familleDeCode(codes[i]), codes[i]);
+        Test.assert(famille.saisie == saisies[i]);
+        // La voile et le surf en nœuds, avec leur boussole ; les autres en km/h, sans boussole.
+        Test.assert(famille.enNoeuds() == (i == 0 || i == 3));
+        Test.assert(famille.boussoleALOuverture() == (i == 0 || i == 3));
+        Test.assert(ressourceLogo(codes[i], true) != null && ressourceLogo(codes[i], false) != null);
+        // « VMG » pour la voile seule.
+        Test.assert((ecransOfferts(famille).size() > 1) == (i == 0));
+        // Aucune activité reçue du téléphone.
+        Test.assertEqual(activitesDe(codes[i]).size(), 0);
+        // Le bouton du bas à gauche les parcourt dans cet ordre ; nom et sport de la session.
+        Test.assertEqual(e.activiteCourante().code, codes[i]);
+        var options = e.optionsDeSession();
+        Test.assert(options[:sport] == sports[i]);
+        Test.assertEqual(options[:name] as String, WatchUi.loadResource(famille.nom) as String);
+        e.changerActivite(FAMILLES, 1);
+    }
+    Test.assertEqual(e.activite, FAMILLE_VOILE);
+    e.changerActivite(FAMILLES, -1);
+    Test.assertEqual(e.activite, FAMILLE_ENTRAINEMENT);
+    e.etat = EN_COURS;
+    e.changerActivite(FAMILLES, 1);
+    Test.assertEqual(e.activite, FAMILLE_ENTRAINEMENT);
+    // Les plages de codes : activités de Gtracker (1 à 8), puis celles à venir.
+    var deCodes = [1, 3, 4, 8, 19, 21, 39, 59, 79, 99] as Array<Number>;
+    var attendues = [9, 9, 60, 60, 9, 20, 20, 40, 60, 80] as Array<Number>;
+    for (var i = 0; i < deCodes.size(); i++) {
+        Test.assertEqual(familleDeCode(deCodes[i]), attendues[i]);
+    }
+    // Un code que la table ne connaît pas encore : comme sa famille, sous son propre code.
+    Test.assertEqual(activiteDeCode(25).code, 25);
+    Test.assert(activiteDeCode(25).rangement == :course && ressourceLogo(25, true) == null);
+    Test.assertEqual(familleDeMemoire(null), FAMILLE_VOILE);
+    Test.assertEqual(familleDeMemoire(0), FAMILLE_VOILE);
+    Test.assertEqual(familleDeMemoire("velo"), FAMILLE_VOILE);
+    Test.assertEqual(familleDeMemoire(40), FAMILLE_VELO);
+    Test.assertEqual(familleDeMemoire(7), FAMILLE_SURF);
+    return true;
+}
+
+// Le second niveau : sans activités reçues, « OK » sur une famille va droit à la suite (essaiOuverture) ; avec elles, il
+// ouvre leur liste, la première ou la dernière utilisée en évidence ; le bouton du bas à droite y ramène aux familles, et
+// de « Prêt » à la liste. Les activités reçues sont remises à vide.
+(:test)
+function essaiActivitesRecues(logger as Logger) as Boolean {
+    var garde = (Application has :Storage) ? Application.Storage.getValue(CLE_DERNIERE_ACTIVITE) : null;
+    if (Application has :Storage) {
+        Application.Storage.deleteValue(CLE_DERNIERE_ACTIVITE);
+    }
+    activitesRecues = { FAMILLE_VOILE => [1, 2, 3] as Array<Number>, FAMILLE_A_PIED => [25] as Array<Number> } as Dictionary<Number, Array<Number>>;
+    var e = new Enregistreur();
+    var o = e.ouverture;
+    Test.assert(!o.revenirAuxFamilles(e));
+    o.validerSport(e);
+    var premiere = e.activite;
+    var phaseListe = o.phase;
+    var choix = o.choix(e);
+    o.changerSport(e, -1);
+    var voisine = e.activite;
+    o.validerSport(e);
+    var phaseBoussole = o.phase;
+    o.valider(e, 240);
+    var revenu = o.revenirAuSport(e);
+    var phaseRevenue = o.phase;
+    var remonte = o.revenirAuxFamilles(e);
+    var familleRevenue = e.activite;
+    // La dernière utilisée, gardée en mémoire : le kite ; au lancement, sa famille.
+    var derniere = 2;
+    if (Application has :Storage) {
+        Application.Storage.setValue(CLE_DERNIERE_ACTIVITE, 2);
+        var f = new Enregistreur();
+        Test.assertEqual(f.activite, FAMILLE_VOILE);
+        f.ouverture.validerSport(f);
+        derniere = f.activite;
+        Application.Storage.deleteValue(CLE_DERNIERE_ACTIVITE);
+    }
+    // À pied, une activité que la table ne connaît pas : « Prêt » sans boussole, sous son code.
+    o.changerSport(e, 1);
+    o.validerSport(e);
+    o.validerSport(e);
+    var phaseAPied = o.phase;
+    var codeAPied = e.activiteCourante().code;
+    activitesRecues = {} as Dictionary<Number, Array<Number>>;
+    if (garde != null) {
+        Application.Storage.setValue(CLE_DERNIERE_ACTIVITE, garde as Application.PropertyValueType);
+    }
+    Test.assert(phaseListe == :activite && premiere == 1 && choix.size() == 3);
+    Test.assertEqual(voisine, 3);
+    Test.assert(phaseBoussole == :vent);
+    Test.assert(revenu && phaseRevenue == :activite);
+    Test.assert(remonte && familleRevenue == FAMILLE_VOILE);
+    Test.assertEqual(derniere, 2);
+    Test.assert(phaseAPied == :pret && codeAPied == 25);
+    return true;
+}
+
+// Les huit activités de Gtracker, que Tracker sait lire : leurs codes (fixés, uniques), ce qui dépend du vent, ce que
+// saisit la boussole, rangement chez Garmin, logos (tous distincts) ; rangs voisins en boucle.
 (:test)
 function essaiActivites(logger as Logger) as Boolean {
     var table = [] as Array<Activite>;
-    for (var i = 0; i < NOMBRE_ACTIVITES; i++) {
-        table.add(activiteDIndice(i));
+    for (var code = 1; code <= 8; code++) {
+        table.add(activiteDeCode(code));
     }
-    Test.assertEqual(table.size(), 8);
     for (var i = 0; i < table.size(); i++) {
         Test.assertEqual(table[i].code, i + 1);
         for (var j = 0; j < i; j++) {
@@ -1048,21 +1164,10 @@ function essaiActivites(logger as Logger) as Boolean {
             }
         }
     }
-    Test.assert(ressourceLogo(0, false) == null && ressourceLogo(9, true) == null);
-    Test.assertEqual(activiteVoisine(0, 1, 8), 1);
-    Test.assertEqual(activiteVoisine(7, 1, 8), 0);
-    Test.assertEqual(activiteVoisine(0, -1, 8), 7);
-    Test.assertEqual(activiteDeMemoire(null), 0);
-    Test.assertEqual(activiteDeMemoire(42), 0);
-    Test.assertEqual(activiteDeMemoire(0), 0);
-    Test.assertEqual(activiteDeMemoire("planche"), 0);
-    Test.assertEqual(activiteDeMemoire(2), 1);
-    Test.assertEqual(activiteDeMemoire(6), 5);
-    Test.assertEqual(activiteDeMemoire(8), 7);
-    Test.assertEqual(activiteDeMemoire("wingfoil"), 0);
-    Test.assertEqual(activiteDeMemoire("kite"), 1);
-    Test.assertEqual(activiteDeMemoire("windsurf"), 2);
-    Test.assertEqual(activiteDeMemoire("surf"), 3);
+    Test.assert(ressourceLogo(0, false) == null && ressourceLogo(10, true) == null);
+    Test.assertEqual(rangVoisin(0, 1, 5), 1);
+    Test.assertEqual(rangVoisin(4, 1, 5), 0);
+    Test.assertEqual(rangVoisin(0, -1, 5), 4);
     Test.assert(sportGarmin(table[0].rangement) == Activity.SPORT_WINDSURFING);
     Test.assert(sportGarmin(table[2].rangement) == Activity.SPORT_WINDSURFING);
     if (Activity has :SPORT_KITESURFING) {
@@ -1077,41 +1182,29 @@ function essaiActivites(logger as Logger) as Boolean {
         Test.assert(sportGarmin(table[4].rangement) == Activity.SPORT_STAND_UP_PADDLEBOARDING);
         Test.assert(sportGarmin(table[5].rangement) == Activity.SPORT_STAND_UP_PADDLEBOARDING);
     }
-    var e = new Enregistreur();
-    e.activite = 0;
-    e.changerActivite(1);
-    Test.assertEqual(e.activiteCourante().code, 2);
-    var options = e.optionsDeSession();
-    Test.assert(options[:sport] == sportGarmin(:kite));
-    Test.assertEqual(options[:name] as String, WatchUi.loadResource(Rez.Strings.ActiviteKite) as String);
-    e.changerActivite(-1);
-    e.changerActivite(-1);
-    Test.assertEqual(e.activiteCourante().code, 8);
-    Test.assertEqual(e.optionsDeSession()[:name] as String, WatchUi.loadResource(Rez.Strings.ActiviteSurfFoil) as String);
-    e.etat = EN_COURS;
-    e.changerActivite(1);
-    Test.assertEqual(e.activiteCourante().code, 8);
     return true;
 }
 
-// Une activité de vagues (le surf) : « Sport », la boussole des vagues, « Prêt » ; le vent retenu pour un sport de vent
-// choisi avant est oublié, et ni bords ni VMG : « Général » seul ; le menu s'ouvre sur « Vagues ». « sans vagues » les
-// laisse inconnues. Le paddle et le paddle foil passent aussi par la boussole des vagues. Le pumping va de « Sport » à
-// « Prêt » sans boussole, sans direction, mais son menu porte « Vagues » ; une direction saisie par le menu y vaut
-// comme en surf (« Effacer les vagues », la direction écrite au champ). Revenue à un sport de vent, la boussole du vent
-// revient, les vagues oubliées, et avec le vent « VMG » et les lignes de la direction.
+// La famille Surf : « Sport », la boussole des vagues, « Prêt » ; le vent retenu pour la voile choisie avant est oublié,
+// et ni bords ni VMG : « Général » seul ; le menu s'ouvre sur « Vagues ». « sans vagues » les laisse inconnues. À pied, à
+// vélo et en entraînement : « Prêt » sans boussole ni direction, le menu sur « Retour », le bas droit sans effet en
+// session. Le pumping, qui ne saisit les vagues qu'au menu : « Prêt » sans boussole, mais son menu porte « Vagues » ; une
+// direction saisie par le menu y vaut comme en surf (« Effacer les vagues », la direction écrite au champ). Revenue à la
+// voile, la boussole du vent revient, les vagues oubliées, et avec le vent « VMG » et les lignes de la direction.
 (:test)
 function essaiOuvertureSansVent(logger as Logger) as Boolean {
     var e = new Enregistreur();
-    e.activite = 2;
+    e.activite = FAMILLE_VOILE;
     e.ouverture.validerSport(e);
     Test.assert(e.ouverture.phase == :vent);
     e.ouverture.valider(e, 240);
     Test.assert(e.voile.ventConnu());
     Test.assert(e.directionSaisie() == 240);
     Test.assert(e.ouverture.revenirAuSport(e));
-    e.ouverture.changerSport(e, 1);
-    Test.assertEqual(e.activiteCourante().code, 4);
+    for (var i = 0; i < 3; i++) {
+        e.ouverture.changerSport(e, 1);
+    }
+    Test.assertEqual(e.activiteCourante().code, FAMILLE_SURF);
     e.ouverture.validerSport(e);
     Test.assert(e.ouverture.phase == :vagues);
     Test.assert(!e.voile.ventConnu() && e.directionSaisie() == null);
@@ -1130,36 +1223,35 @@ function essaiOuvertureSansVent(logger as Logger) as Boolean {
     e.ouverture.sansDirection(e);
     Test.assert(e.ouverture.phase == :pret && e.directionSaisie() == null);
     Planche.verifierLignes(logger, lignesDuMenu(EN_COURS, e.activiteCourante().saisitDirection(), e.directionSaisie() != null), [:direction, :enregistrer, :supprimer] as Array<Symbol>);
-    // Le paddle, après les vagues du 120 du surf : la boussole des vagues, la direction du surf oubliée.
+    // Les familles à terre, après les vagues du 120 du surf : « Prêt » directement, la direction du surf oubliée, rien à
+    // saisir, ni au menu ni au bas droit ; une direction donnée quand même est ignorée.
+    var terre = [FAMILLE_ENTRAINEMENT, FAMILLE_A_PIED, FAMILLE_VELO] as Array<Number>;
+    for (var i = 0; i < terre.size(); i++) {
+        Test.assert(e.ouverture.revenirAuSport(e));
+        e.activite = FAMILLE_SURF;
+        e.ouverture.validerSport(e);
+        e.ouverture.valider(e, 120);
+        Test.assert(e.ouverture.revenirAuSport(e));
+        e.activite = terre[i];
+        e.ouverture.validerSport(e);
+        Test.assert(e.ouverture.phase == :pret);
+        Test.assert(e.directionSaisie() == null && e.directionVaguesDeg == null && !e.voile.ventConnu());
+        e.saisirDirection(90);
+        Test.assert(e.directionSaisie() == null && e.directionVaguesDeg == null && !e.voile.ventConnu());
+        var saisit = e.activiteCourante().saisitDirection();
+        Planche.verifierLignes(logger, lignesDuMenu(AVANT_DEPART, saisit, false), [:retour, :quitter] as Array<Symbol>);
+        Planche.verifierLignes(logger, lignesDuMenu(EN_COURS, saisit, false), [:retour, :enregistrer, :supprimer] as Array<Symbol>);
+        Test.assert(basDroitEnSession(EN_COURS, saisit) == null);
+        ecrans = ecransOfferts(e.activiteCourante());
+        Test.assert(ecrans.size() == 1 && ecrans[0].nom() == :vitesse);
+    }
+    // Le pumping, après les vagues du 90 du surf : « Prêt » directement, sans direction, le menu sur « Vagues ».
     Test.assert(e.ouverture.revenirAuSport(e));
+    e.activite = FAMILLE_SURF;
     e.ouverture.validerSport(e);
-    e.ouverture.valider(e, 120);
-    Test.assert(e.ouverture.revenirAuSport(e));
-    e.ouverture.changerSport(e, 1);
-    Test.assertEqual(e.activiteCourante().code, 5);
-    e.ouverture.validerSport(e);
-    Test.assert(e.ouverture.phase == :vagues);
-    Test.assert(e.directionSaisie() == null && e.directionVaguesDeg == null && !e.voile.ventConnu());
     e.ouverture.valider(e, 90);
-    Test.assert(e.ouverture.phase == :pret && e.directionSaisie() == 90);
-    Planche.verifierLignes(logger, lignesDuMenu(AVANT_DEPART, e.activiteCourante().saisitDirection(), e.directionSaisie() != null), [:direction, :effacerDirection, :quitter] as Array<Symbol>);
-    // Le paddle foil de même, et « sans vagues ».
     Test.assert(e.ouverture.revenirAuSport(e));
-    e.ouverture.changerSport(e, 1);
-    Test.assertEqual(e.activiteCourante().code, 6);
-    e.ouverture.validerSport(e);
-    Test.assert(e.ouverture.phase == :vagues && e.directionSaisie() == null);
-    e.ouverture.sansDirection(e);
-    Test.assert(e.ouverture.phase == :pret && e.directionSaisie() == null);
-    // Le pumping, après les vagues du 90 du paddle : « Prêt » directement, sans direction, le menu sur « Vagues ».
-    Test.assert(e.ouverture.revenirAuSport(e));
-    e.ouverture.changerSport(e, -1);
-    e.ouverture.validerSport(e);
-    e.ouverture.valider(e, 90);
-    Test.assert(e.ouverture.revenirAuSport(e));
-    e.ouverture.changerSport(e, 1);
-    e.ouverture.changerSport(e, 1);
-    Test.assertEqual(e.activiteCourante().code, 7);
+    e.activite = 7;
     e.ouverture.validerSport(e);
     Test.assert(e.ouverture.phase == :pret);
     Test.assert(e.directionSaisie() == null && e.directionVaguesDeg == null && !e.voile.ventConnu());
@@ -1175,12 +1267,14 @@ function essaiOuvertureSansVent(logger as Logger) as Boolean {
     Test.assert(ecrans.size() == 1 && ecrans[0].nom() == :vitesse);
     e.effacerDirection();
     Test.assert(e.directionSaisie() == null);
-    // Retour au wing : la boussole, le vent, « VMG ».
+    // Retour à la voile : la boussole, le vent, « VMG ».
     Test.assert(e.ouverture.revenirAuSport(e));
+    Test.assert(e.ouverture.revenirAuxFamilles(e));
+    Test.assertEqual(e.activite, FAMILLE_SURF);
     for (var i = 0; i < 2; i++) {
         e.ouverture.changerSport(e, 1);
     }
-    Test.assertEqual(e.activiteCourante().code, 1);
+    Test.assertEqual(e.activiteCourante().code, FAMILLE_VOILE);
     e.ouverture.validerSport(e);
     Test.assert(e.ouverture.phase == :vent);
     e.ouverture.valider(e, 200);
@@ -1188,10 +1282,11 @@ function essaiOuvertureSansVent(logger as Logger) as Boolean {
     ecrans = ecransOfferts(e.activiteCourante());
     Test.assert(ecrans.size() >= 2 && ecrans[0].nom() == :vitesse && ecrans[1].nom() == :vent);
     Planche.verifierLignes(logger, lignesDuMenu(AVANT_DEPART, e.activiteCourante().saisitDirection(), true), [:direction, :effacerDirection, :quitter] as Array<Symbol>);
-    // Du wing au surf foil, les vagues validées en dernier : le vent est oublié, la VMG ne lit plus rien.
+    // De la voile au surf, les vagues validées en dernier : le vent est oublié, la VMG ne lit plus rien.
     Test.assert(e.ouverture.revenirAuSport(e));
     e.ouverture.changerSport(e, -1);
-    Test.assertEqual(e.activiteCourante().code, 8);
+    e.ouverture.changerSport(e, -1);
+    Test.assertEqual(e.activiteCourante().code, FAMILLE_SURF);
     e.ouverture.validerSport(e);
     Test.assert(e.ouverture.phase == :vagues);
     e.ouverture.valider(e, 300);
@@ -1205,31 +1300,31 @@ function essaiOuvertureSansVent(logger as Logger) as Boolean {
 (:test)
 function essaiMemoireVentEtVagues(logger as Logger) as Boolean {
     var e = new Enregistreur();
-    e.activite = 3;
+    e.activite = FAMILLE_SURF;
     Test.assertEqual(e.activiteCourante().texte(TEXTE_NOM), Rez.Strings.MenuVagues);
     Test.assertEqual(e.activiteCourante().texte(TEXTE_EFFACER), Rez.Strings.EffacerVagues);
-    Test.assertEqual(activiteDIndice(0).texte(TEXTE_SANS), Rez.Strings.SansVent);
+    Test.assertEqual(activiteDeCode(FAMILLE_VOILE).texte(TEXTE_SANS), Rez.Strings.SansVent);
     if (!(Application has :Storage)) {
         return true;
     }
     var ventGarde = Application.Storage.getValue(CLE_DERNIER_VENT);
     var vaguesGardees = Application.Storage.getValue(CLE_DERNIERES_VAGUES);
     e.saisirDirection(250);
-    e.activite = 0;
+    e.activite = FAMILLE_VOILE;
     e.saisirDirection(30);
     Test.assert(e.derniereDirection() == 30);
-    e.activite = 7;
+    e.activite = 8;
     Test.assert(e.derniereDirection() == 250);
     e.effacerDirection();
     Test.assert(e.derniereDirection() == 250 && e.directionSaisie() == null);
     // Le pumping, qui saisit les vagues au menu seulement, partage leur mémoire et leurs textes.
-    e.activite = 6;
+    e.activite = 7;
     Test.assert(e.derniereDirection() == 250);
     Test.assertEqual(e.activiteCourante().texte(TEXTE_NOM), Rez.Strings.MenuVagues);
     Test.assertEqual(e.activiteCourante().texte(TEXTE_SANS), Rez.Strings.SansVagues);
     e.saisirDirection(90);
     Test.assert(e.directionSaisie() == 90 && e.derniereDirection() == 90);
-    e.activite = 0;
+    e.activite = FAMILLE_VOILE;
     Test.assert(e.derniereDirection() == 30);
     var lus = [Application.Storage.getValue(CLE_DERNIER_VENT), Application.Storage.getValue(CLE_DERNIERES_VAGUES)] as Array<Application.PropertyValueType>;
     // La mémoire d'avant l'essai est remise.
@@ -1269,61 +1364,59 @@ function essaiMesuresSansVent(logger as Logger) as Boolean {
 }
 
 // L'ouverture : « Sport », la boussole du vent, puis « Prêt » ; « OK » retient le vent, « sans vent » le laisse
-// inconnu ; de « Prêt », le retour à « Sport » garde l'activité choisie, et une nouvelle validation repasse par la
-// boussole ; l'activité choisie arrive jusqu'aux options de la session ; rien ne change une fois la session partie.
+// inconnu ; de « Prêt », le retour à « Sport » garde la famille choisie, et une nouvelle validation repasse par la
+// boussole ; la famille choisie arrive jusqu'aux options de la session ; rien ne change une fois la session partie. Le
+// sens du glissement suit celui du parcours.
 (:test)
 function essaiOuverture(logger as Logger) as Boolean {
     var e = new Enregistreur();
-    e.activite = 0;
-    Test.assert(e.ouverture.phase == :sport);
+    e.activite = FAMILLE_VOILE;
+    Test.assert(e.ouverture.phase == :famille);
     // La sélection en boucle, sur « Sport » seulement.
     e.ouverture.changerSport(e, -1);
-    Test.assertEqual(e.activiteCourante().code, 8);
+    Test.assertEqual(e.activite, FAMILLE_ENTRAINEMENT);
     e.ouverture.changerSport(e, 1);
-    e.ouverture.changerSport(e, 1);
-    Test.assertEqual(e.activiteCourante().code, 2);
+    Test.assertEqual(e.activite, FAMILLE_VOILE);
     e.ouverture.validerSport(e);
-    Test.assert(e.ouverture.phase == :vent);
+    Test.assert(e.ouverture.phase == :vent && !e.ouverture.enArriere);
     e.ouverture.changerSport(e, 1);
-    Test.assertEqual(e.activiteCourante().code, 2);
+    Test.assertEqual(e.activite, FAMILLE_VOILE);
     e.ouverture.valider(e, 240);
-    Test.assert(e.ouverture.phase == :pret);
+    Test.assert(e.ouverture.phase == :pret && !e.ouverture.enArriere);
     Test.assert(e.voile.ventConnu() && e.voile.directionVentDeg == 240);
     e.ouverture.changerSport(e, 1);
-    Test.assertEqual(e.activiteCourante().code, 2);
-    Test.assert(e.optionsDeSession()[:sport] == sportGarmin(:kite));
-    // Retour à « Sport » : l'activité en cours de choix reste en évidence ; puis une autre, la boussole, « sans vent ».
+    Test.assertEqual(e.activite, FAMILLE_VOILE);
+    // Retour à « Sport » : la famille en cours de choix reste en évidence ; de nouveau la boussole, « sans vent ».
     Test.assert(e.ouverture.revenirAuSport(e));
-    Test.assert(e.ouverture.phase == :sport);
-    Test.assertEqual(e.activiteCourante().code, 2);
-    Test.assert(!e.ouverture.revenirAuSport(e));
-    e.ouverture.changerSport(e, 1);
+    Test.assert(e.ouverture.phase == :famille && e.ouverture.enArriere);
+    Test.assertEqual(e.activite, FAMILLE_VOILE);
+    Test.assert(!e.ouverture.revenirAuSport(e) && !e.ouverture.revenirAuxFamilles(e));
     e.ouverture.validerSport(e);
-    Test.assert(e.ouverture.phase == :vent);
+    Test.assert(e.ouverture.phase == :vent && !e.ouverture.enArriere);
     e.ouverture.sansDirection(e);
     Test.assert(e.ouverture.phase == :pret);
     Test.assert(!e.voile.ventConnu());
     var options = e.optionsDeSession();
-    Test.assert(options[:sport] == Activity.SPORT_WINDSURFING);
-    Test.assertEqual(options[:name] as String, WatchUi.loadResource(Rez.Strings.ActivitePlanche) as String);
-    // Session partie : plus de retour à « Sport », l'activité ne change plus.
+    Test.assert(options[:sport] == sportGarmin(:voile));
+    Test.assertEqual(options[:name] as String, WatchUi.loadResource(Rez.Strings.FamilleVoile) as String);
+    // Session partie : plus de retour à « Sport », la famille ne change plus.
     e.etat = EN_COURS;
     Test.assert(!e.ouverture.revenirAuSport(e));
     Test.assert(e.ouverture.phase == :pret);
     e.ouverture.changerSport(e, 1);
-    Test.assertEqual(e.activiteCourante().code, 3);
+    Test.assertEqual(e.activite, FAMILLE_VOILE);
     return true;
 }
 
-// La sélection de départ de « Sport » : la dernière activité utilisée, gardée en mémoire par son code (ou par
-// l'identifiant de son calcul) ; le wing sans mémoire.
+// La sélection de départ de « Sport » : la famille de la dernière session, gardée en mémoire par son code ou celui de
+// son activité ; la voile sans mémoire.
 (:test)
 function essaiSportDeMemoire(logger as Logger) as Boolean {
     if (!(Application has :Storage)) {
         return true;
     }
     var gardee = Application.Storage.getValue(CLE_DERNIERE_ACTIVITE);
-    Application.Storage.setValue(CLE_DERNIERE_ACTIVITE, "kite");
+    Application.Storage.setValue(CLE_DERNIERE_ACTIVITE, FAMILLE_VELO);
     var e = new Enregistreur();
     Application.Storage.setValue(CLE_DERNIERE_ACTIVITE, 7);
     var p = new Enregistreur();
@@ -1332,10 +1425,10 @@ function essaiSportDeMemoire(logger as Logger) as Boolean {
     if (gardee != null) {
         Application.Storage.setValue(CLE_DERNIERE_ACTIVITE, gardee as Application.PropertyValueType);
     }
-    Test.assertEqual(e.activiteCourante().code, 2);
-    Test.assert(e.ouverture.phase == :sport);
-    Test.assertEqual(p.activiteCourante().code, 7);
-    Test.assertEqual(f.activiteCourante().code, 1);
+    Test.assertEqual(e.activiteCourante().code, FAMILLE_VELO);
+    Test.assert(e.ouverture.phase == :famille);
+    Test.assertEqual(p.activiteCourante().code, FAMILLE_SURF);
+    Test.assertEqual(f.activiteCourante().code, FAMILLE_VOILE);
     return true;
 }
 
@@ -1453,20 +1546,18 @@ function essaiLignesDuMenu(logger as Logger) as Boolean {
 }
 
 // Le bas droit une fois la session partie, d'après la table des activités : en session en cours, la saisie de la
-// direction, celle de la ligne « Vent » ou « Vagues » du menu, pour le wing (le vent), le surf (les vagues) et le
-// pumping (les vagues, qu'il ne saisit qu'au menu) ; en pause, le menu, pour toutes ; rien en session pour une activité
-// qui ne saisirait rien, ni avant le départ (« Prêt » revient d'abord à « Sport »). La saisie validée ne touche pas à
-// la session, qui continue.
+// direction, celle de la ligne « Vent » ou « Vagues » du menu, pour la voile (le vent), le surf (les vagues) et le
+// pumping (les vagues, qu'il ne saisit qu'au menu) ; en pause, le menu, pour toutes ; rien en session pour une famille
+// qui ne saisit rien, ni avant le départ (« Prêt » revient d'abord à « Sport »). La saisie validée ne touche pas à la
+// session, qui continue.
 (:test)
 function essaiBasDroitEnSession(logger as Logger) as Boolean {
     var e = new Enregistreur();
-    // Le wing, le surf et le pumping : rangs 0, 3 et 6 de la table, codes 1, 4 et 7.
-    var rangs = [0, 3, 6] as Array<Number>;
+    var codes = [FAMILLE_VOILE, FAMILLE_SURF, 7] as Array<Number>;
     var saisies = [:vent, :vagues, :vaguesAuMenu] as Array<Symbol>;
-    for (var i = 0; i < rangs.size(); i++) {
-        e.activite = rangs[i];
+    for (var i = 0; i < codes.size(); i++) {
+        e.activite = codes[i];
         var activite = e.activiteCourante();
-        Test.assertEqual(activite.code, rangs[i] + 1);
         Test.assert(activite.saisie == saisies[i]);
         Test.assert(basDroitEnSession(EN_COURS, activite.saisitDirection()) == :direction);
         Test.assert(basDroitEnSession(EN_PAUSE, activite.saisitDirection()) == :menu);
@@ -1477,15 +1568,9 @@ function essaiBasDroitEnSession(logger as Logger) as Boolean {
         Test.assert(e.etat == EN_COURS && e.directionSaisie() == 200 + 10 * i);
         e.etat = AVANT_DEPART;
     }
-    // Toute la table : le raccourci pour chaque activité qui saisit une direction, le menu en pause pour toutes.
-    for (var i = 0; i < NOMBRE_ACTIVITES; i++) {
-        var saisit = activiteDIndice(i).saisitDirection();
-        Test.assert(basDroitEnSession(EN_COURS, saisit) == (saisit ? :direction : null));
-        Test.assert(basDroitEnSession(EN_PAUSE, saisit) == :menu);
-    }
-    // Une activité qui ne saisirait rien (aucune aujourd'hui) : rien en session, le menu en pause.
-    Test.assert(basDroitEnSession(EN_COURS, false) == null);
-    Test.assert(basDroitEnSession(EN_PAUSE, false) == :menu);
+    // Les familles à terre : rien en session, le menu en pause.
+    Test.assert(basDroitEnSession(EN_COURS, activiteDeCode(FAMILLE_A_PIED).saisitDirection()) == null);
+    Test.assert(basDroitEnSession(EN_PAUSE, activiteDeCode(FAMILLE_A_PIED).saisitDirection()) == :menu);
     return true;
 }
 
@@ -1622,7 +1707,7 @@ function essaiBoussoleRedessin(logger as Logger) as Boolean {
 (:test)
 function essaiVoileSansRecalcul(logger as Logger) as Boolean {
     var e = new Enregistreur();
-    e.activite = 0;
+    e.activite = FAMILLE_VOILE;
     e.saisirDirection(240);
     // Une session partie, sans session de la montre ; vers le nord à 7 m/s, par l'entrée du GPS.
     e.mesures = new Mesures(true);

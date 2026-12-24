@@ -58,15 +58,21 @@ function dessinerRepereVent(dc as Dc, palette as Palette, angle as Number or Nul
     dc.fillPolygon(triangleAuCap(cx, cy, rf * 0.87f, rf * 0.99f, angle, DEMI_ANGLE_REPERE_CADRAN_DEG));
 }
 
-// La ressource du logo d'une activité, d'après son code (activiteDIndice), en encre blanche ou noire (montre/logos.mjs) ;
-// null pour un code inconnu.
+// Les codes qui ont un logo, dans l'ordre des tableaux de ressourceLogo ; la famille Surf prend celui du surf.
+const CODES_LOGOS = [1, 2, 3, 4, 5, 6, 7, 8, FAMILLE_VOILE, FAMILLE_A_PIED, FAMILLE_VELO, FAMILLE_SURF, FAMILLE_ENTRAINEMENT] as Array<Number>;
+
+// La ressource du logo d'une famille ou d'une activité, d'après son code (activiteDeCode), en encre blanche ou noire
+// (montre/logos.mjs) ; null pour un code inconnu.
 function ressourceLogo(code as Number, blanc as Boolean) as ResourceId or Null {
     var logos = blanc
         ? [Rez.Drawables.LogoWingBlanc, Rez.Drawables.LogoKiteBlanc, Rez.Drawables.LogoPlancheBlanc, Rez.Drawables.LogoSurfBlanc,
-            Rez.Drawables.LogoPaddleBlanc, Rez.Drawables.LogoPaddleFoilBlanc, Rez.Drawables.LogoPumpingBlanc, Rez.Drawables.LogoSurfFoilBlanc]
+            Rez.Drawables.LogoPaddleBlanc, Rez.Drawables.LogoPaddleFoilBlanc, Rez.Drawables.LogoPumpingBlanc, Rez.Drawables.LogoSurfFoilBlanc,
+            Rez.Drawables.LogoVoileBlanc, Rez.Drawables.LogoPiedBlanc, Rez.Drawables.LogoVeloBlanc, Rez.Drawables.LogoSurfBlanc, Rez.Drawables.LogoEntrainementBlanc]
         : [Rez.Drawables.LogoWingNoir, Rez.Drawables.LogoKiteNoir, Rez.Drawables.LogoPlancheNoir, Rez.Drawables.LogoSurfNoir,
-            Rez.Drawables.LogoPaddleNoir, Rez.Drawables.LogoPaddleFoilNoir, Rez.Drawables.LogoPumpingNoir, Rez.Drawables.LogoSurfFoilNoir];
-    return code >= 1 && code <= logos.size() ? logos[code - 1] as ResourceId : null;
+            Rez.Drawables.LogoPaddleNoir, Rez.Drawables.LogoPaddleFoilNoir, Rez.Drawables.LogoPumpingNoir, Rez.Drawables.LogoSurfFoilNoir,
+            Rez.Drawables.LogoVoileNoir, Rez.Drawables.LogoPiedNoir, Rez.Drawables.LogoVeloNoir, Rez.Drawables.LogoSurfNoir, Rez.Drawables.LogoEntrainementNoir];
+    var rang = CODES_LOGOS.indexOf(code);
+    return rang >= 0 ? logos[rang] as ResourceId : null;
 }
 
 // Le dernier logo chargé, gardé : la boussole se redessine plusieurs fois par seconde.

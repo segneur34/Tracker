@@ -81,7 +81,7 @@ class TrackerApp extends Application.AppBase {
             return;
         }
         var ecran = ecranDeLOuverture(vue);
-        var glisse = _enregistreur.ouverture.phase == :sport ? WatchUi.SLIDE_RIGHT : WatchUi.SLIDE_LEFT;
+        var glisse = _enregistreur.ouverture.enArriere ? WatchUi.SLIDE_RIGHT : WatchUi.SLIDE_LEFT;
         WatchUi.switchToView(ecran[0], ecran[1], glisse);
     }
 
@@ -91,7 +91,7 @@ class TrackerApp extends Application.AppBase {
         var phase = _enregistreur.ouverture.phase;
         _ouverture = null;
         _sport = null;
-        if (phase == :sport) {
+        if (phase == :famille || phase == :activite) {
             var boutons = new SportBoutons(_enregistreur);
             _sport = boutons;
             return [new SportVue(_enregistreur, vue.palette()), boutons];

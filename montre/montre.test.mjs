@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import {
   CARACTERES,
@@ -19,7 +19,7 @@ import {
   xmlPolices,
 } from './polices.mjs'
 import { TRACE_PADDLE_FOIL } from './logo-paddle-foil.mjs'
-import { COTES, ENCRES, LOGOS, fichierLogo, imageLogo, xmlLogos } from './logos.mjs'
+import { COTES, ENCRES, LOGOS, dessinDeTracker, fichierLogo, imageLogo, xmlLogos } from './logos.mjs'
 import {
   ECRANS_DEMO,
   ErreurMontre,
@@ -72,6 +72,14 @@ import {
   verdictEssais,
   versionDuSdk,
 } from './montre.mjs'
+
+/** Un fichier de `source/`, où qu'il soit rangé (dossiers `commun`, `voile`…). */
+const lireSource = (nom) => {
+  const racine = new URL('./source/', import.meta.url)
+  const chemin = readdirSync(racine, { recursive: true }).find((f) => basename(f) === nom)
+  if (!chemin) throw new Error(`${nom} introuvable dans montre/source`)
+  return readFileSync(new URL(chemin.replaceAll('\\', '/'), racine), 'utf8')
+}
 
 // Dossiers temporaires dont le nom porte une espace, comme le chemin du dépôt sur le poste.
 const TEMP = mkdtempSync(join(tmpdir(), 'montre essai '))
@@ -724,7 +732,7 @@ describe('constructions pour le simulateur et pour la montre', () => {
 
   it('écrit le second jungle : ne garde que le scénario et l’écran voulus, et remplace les textes anglais par les français', () => {
     const pause = jungleSimulateur({ demo: 'pause', langue: 'fre' })
-    expect(pause).toContain('base.excludeAnnotations = scenario_aucun;scenario_avant;scenario_marche;scenario_fin;scenario_perdu;scenario_inconnu;scenario_descente;scenario_rapide;scenario_enregistrer;scenario_menu;scenario_saisie;scenario_refus;scenario_saisie70;scenario_saisie200;scenario_saisie20;scenario_saisiefixe;scenario_tenue;scenario_apied;scenario_ouverture;scenario_kite;scenario_planche;scenario_sansvent;scenario_recherche;scenario_sport;scenario_sportkite;scenario_retour;scenario_menupret;scenario_sportsurf;scenario_surf;scenario_vagues;scenario_surfsansvagues;scenario_surfmarche;scenario_surfmenu;scenario_sportpaddlefoil;scenario_paddlefoil;scenario_basdroit;scenario_surfbasdroit;ecran_vent;ecran_pumping;memoire\n')
+    expect(pause).toContain('base.excludeAnnotations = scenario_aucun;scenario_avant;scenario_marche;scenario_fin;scenario_perdu;scenario_inconnu;scenario_descente;scenario_rapide;scenario_enregistrer;scenario_menu;scenario_saisie;scenario_refus;scenario_saisie70;scenario_saisie200;scenario_saisie20;scenario_saisiefixe;scenario_tenue;scenario_apied;scenario_ouverture;scenario_sansvent;scenario_recherche;scenario_sport;scenario_sportpied;scenario_sportvelo;scenario_sportsurf;scenario_sportentrainement;scenario_pied;scenario_velo;scenario_entrainement;scenario_retour;scenario_piedmarche;scenario_velomarche;scenario_piedmenu;scenario_menupret;scenario_surf;scenario_vagues;scenario_surfsansvagues;scenario_surfmarche;scenario_surfmenu;scenario_basdroit;scenario_surfbasdroit;ecran_vent;ecran_pumping;memoire\n')
     expect(pause).toContain('base.lang.eng = resources/strings\n')
     expect(jungleSimulateur({ demo: 'marche', ecran: 'vent', langue: 'eng' })).toContain(';ecran_vitesse;ecran_pumping;memoire\n')
     // Le relevé de la mémoire, sans démonstration : tous les scénarios écartés, sauf « aucun », et la jumelle vide.
@@ -761,7 +769,7 @@ describe('constructions pour le simulateur et pour la montre', () => {
       'memoire',
     ].sort())
     expect([...jungle.matchAll(/^.*\.sourcePath = .*$/gm)].map((m) => m[0])).toEqual(['base.sourcePath = source'])
-    const demo = readFileSync(new URL('./source/TrackerDemo.mc', import.meta.url), 'utf8')
+    const demo = lireSource('TrackerDemo.mc')
     for (const s of SCENARIOS_DEMO) expect(demo).toContain(`(:scenario_${s})`)
     for (const e of ECRANS_DEMO) expect(demo).toContain(`(:ecran_${e})`)
   })
@@ -861,9 +869,14 @@ describe('polices de chiffres', () => {
 
 describe('logos des activités', () => {
   it('chaque logo a un tracé valide, distinct des autres ; le paddle foil a le sien', () => {
-    for (const l of LOGOS) expect(l.trace).toMatch(/^m\d.*z$/i)
+    for (const l of LOGOS) expect(l.trace).toMatch(/^m\d[\d\s.a-z-]+$/i)
     expect(new Set(LOGOS.map((l) => l.trace)).size).toBe(LOGOS.length)
     expect(LOGOS.find((l) => l.id === 'PaddleFoil').trace).toBe(TRACE_PADDLE_FOIL)
+  })
+
+  it('lit les dessins de Tracker avec leur repère, et refuse un dessin absent', () => {
+    expect(dessinDeTracker('course', "  'course': { w: 129, h: 162, d: 'm1 2z' },")).toEqual({ trace: 'm1 2z', w: 129, h: 162 })
+    expect(() => dessinDeTracker('ski', "'course': { w: 1, h: 2, d: 'm1 2z' }")).toThrow('ski')
   })
 
   it("met l'encre partout et la couverture dans l'alpha", () => {
@@ -873,7 +886,7 @@ describe('logos des activités', () => {
   it('a une taille par famille d’écran, et y déclare chaque logo dans chaque encre, que le code nomme', () => {
     expect(Object.keys(COTES).sort()).toEqual(Object.keys(TAILLES).sort())
     const xml = xmlLogos()
-    const code = readFileSync(new URL('./source/EcranCouleur.mc', import.meta.url), 'utf8')
+    const code = lireSource('EcranCouleur.mc')
     for (const l of LOGOS) {
       for (const e of ENCRES) {
         expect(xml).toContain(`<bitmap id="Logo${l.id}${e.id}" filename="${fichierLogo(l, e)}" dithering="none"/>`)

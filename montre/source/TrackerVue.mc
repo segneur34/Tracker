@@ -49,8 +49,8 @@ function ecransEnPreparation() as Array<Ecran> {
 class TrackerVue extends WatchUi.View {
 
     hidden var _enregistreur as Enregistreur;
-    // Les écrans offerts pour l'activité d'indice _ecransDe (-1 : pas encore faits) ; refaits quand l'activité choisie
-    // sur « Sport » change, au plus une fois par choix, jamais en session.
+    // Les écrans offerts pour le choix de code _ecransDe (-1 : pas encore faits) ; refaits quand le choix fait sur « Sport »
+    // change, au plus une fois par choix, jamais en session.
     hidden var _ecrans as Array<Ecran> = [] as Array<Ecran>;
     hidden var _ecransDe as Number = -1;
     hidden var _avantDepart as EcranAvantDepart;

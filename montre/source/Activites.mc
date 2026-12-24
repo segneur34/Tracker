@@ -2,24 +2,33 @@ import Toybox.Activity;
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-// Les activités proposées à l'ouverture, et ce qui en dépend : une seule table (activiteDIndice), lue partout ;
-// aucun comportement n'est décidé ailleurs par le nom d'une activité. La première est celle par défaut.
+// Ce que l'on choisit à l'ouverture, et ce qui en dépend : une seule table (activiteDeCode), lue partout ; aucun
+// comportement n'est décidé ailleurs par le nom d'une activité. Deux niveaux : les cinq familles de Tracker, puis, sous
+// chacune, les activités que le téléphone aura envoyées (activitesRecues, vide tant qu'aucune liaison ne la remplit).
+// Sans elles, on choisit la famille seule, et l'activité précise se choisit ensuite dans Tracker.
 
-// Clé de la mémoire de l'application où est gardée la dernière activité utilisée (son code).
+// Clé de la mémoire de l'application où est gardé le code du dernier choix utilisé, une famille ou une activité.
 const CLE_DERNIERE_ACTIVITE = "derniereActivite";
-// Nombre d'activités de la table.
-const NOMBRE_ACTIVITES = 8;
 
-// Une activité de la montre.
+// Codes des familles, écrits dans le fichier de la session comme ceux des activités (Activite.code) : chacun le premier
+// de la plage où se rangeront les activités de sa famille (familleDeCode). La voile et le surf ont aussi les codes 1 à 8,
+// ceux des activités de Gtracker.
+const FAMILLE_VOILE = 9;
+const FAMILLE_A_PIED = 20;
+const FAMILLE_VELO = 40;
+const FAMILLE_SURF = 60;
+const FAMILLE_ENTRAINEMENT = 80;
+// Les familles, dans l'ordre de la liste ; la première est celle par défaut.
+const FAMILLES = [FAMILLE_VOILE, FAMILLE_A_PIED, FAMILLE_VELO, FAMILLE_SURF, FAMILLE_ENTRAINEMENT] as Array<Number>;
+
+// Un choix de l'ouverture : une famille, ou une activité d'une famille.
 class Activite {
-    // Code de l'activité, écrit dans le champ « activite » du fichier de la session pour que Tracker la reconnaisse
-    // (les mêmes que dans l'application de Gtracker, dont celle-ci est reprise) ; fixé une fois pour toutes, jamais
-    // réemployé pour une autre activité, même retirée.
+    // Code écrit dans le champ « activite » du fichier de la session pour que Tracker la reconnaisse ; fixé une fois pour
+    // toutes, jamais réemployé pour une autre activité, même retirée.
     var code as Number;
     // Nom affiché, traduit, qui nomme aussi la session dans la montre et dans Garmin Connect.
     var nom as ResourceId;
-    // Activité de Garmin sous laquelle la session est rangée (sportGarmin) : :planche (planche à voile), :kite
-    // (kitesurf), :surf (surf) ou :paddle (stand-up paddle) ; Garmin n'a pas de wing.
+    // Activité de Garmin sous laquelle la session est rangée (sportGarmin).
     var rangement as Symbol;
     // La direction que saisit l'activité : :vent, :vagues (d'où viennent les vagues), :vaguesAuMenu (les vagues, saisies
     // par le menu seulement, sans boussole à l'ouverture ni « sans vagues » sur « Prêt » tant qu'elles sont inconnues)
@@ -47,10 +56,15 @@ class Activite {
         return saisie != :aucune;
     }
 
-    // Vrai pour une activité dont la boussole s'ouvre après « Sport » : « Prêt » porte alors sa direction, ou « sans
+    // Vrai pour une activité dont la boussole s'ouvre après le choix : « Prêt » porte alors sa direction, ou « sans
     // vent », « sans vagues ».
     function boussoleALOuverture() as Boolean {
         return saisie == :vent || saisie == :vagues;
+    }
+
+    // Vrai pour une activité dont la vitesse se lit en nœuds (sur l'eau), faux en km/h (à terre).
+    function enNoeuds() as Boolean {
+        return saisitDirection();
     }
 
     // Un texte de la direction que saisit l'activité, celui du vent ou celui des vagues ; le seul endroit qui choisit
@@ -80,65 +94,94 @@ enum TexteDeSaisie {
     TEXTE_EFFACER
 }
 
-// La table des activités : celle d'indice i (de 0 à NOMBRE_ACTIVITES - 1), faite à la demande, aucune n'étant gardée
-// en mémoire hors de l'activité choisie (Enregistreur.activiteCourante). Dans l'ordre de la liste de « Sport » : les
-// trois de vent (wing, par défaut, kite, planche à voile), puis les cinq sans vent, qui saisissent les vagues, à la
-// boussole de l'ouverture, ou au menu seulement pour le pumping. À chaque ligne, en commentaire,
-// l'identifiant du calcul de l'application Tracker (src/core/sportProfiles.ts) qui l'analyse, les cinq sans vent par
-// celui du surf, et le troisième écran prévu pour elle (pumping, sauts ; pas encore offert).
-function activiteDIndice(i as Number) as Activite {
-    switch (i) {
+// La table : la famille ou l'activité d'un code, faite à la demande, aucune n'étant gardée en mémoire hors de celle
+// choisie (Enregistreur.activiteCourante). D'abord les cinq familles ; la voile saisit le vent et le surf les vagues à la
+// boussole de l'ouverture, les autres rien. Puis les activités de Gtracker, que Tracker sait lire ; aucune n'est proposée
+// tant que le téléphone ne l'envoie pas. Un code inconnu : comme la famille de sa plage, sous son propre code.
+function activiteDeCode(code as Number) as Activite {
+    switch (code) {
+        case FAMILLE_VOILE:
+            return new Activite(code, Rez.Strings.FamilleVoile, :voile, :vent);
+        case FAMILLE_A_PIED:
+            return new Activite(code, Rez.Strings.FamilleAPied, :course, :aucune);
+        case FAMILLE_VELO:
+            return new Activite(code, Rez.Strings.FamilleVelo, :velo, :aucune);
+        case FAMILLE_SURF:
+            return new Activite(code, Rez.Strings.ActiviteSurf, :surf, :vagues);
+        case FAMILLE_ENTRAINEMENT:
+            // Rangé en course chez Garmin : le premier entraînement de Tracker est le fractionné à pied.
+            return new Activite(code, Rez.Strings.FamilleEntrainement, :course, :aucune);
         case 1:
-            // Calcul kite ; troisième écran prévu : sauts.
-            return new Activite(2, Rez.Strings.ActiviteKite, :kite, :vent);
+            return new Activite(code, Rez.Strings.ActiviteWing, :planche, :vent);
         case 2:
-            // Calcul windsurf.
-            return new Activite(3, Rez.Strings.ActivitePlanche, :planche, :vent);
+            return new Activite(code, Rez.Strings.ActiviteKite, :kite, :vent);
         case 3:
-            // Calcul surf.
-            return new Activite(4, Rez.Strings.ActiviteSurf, :surf, :vagues);
+            return new Activite(code, Rez.Strings.ActivitePlanche, :planche, :vent);
         case 4:
-            // Calcul surf.
-            return new Activite(5, Rez.Strings.ActivitePaddle, :paddle, :vagues);
+            return new Activite(code, Rez.Strings.ActiviteSurf, :surf, :vagues);
         case 5:
-            // Calcul surf.
-            return new Activite(6, Rez.Strings.ActivitePaddleFoil, :paddle, :vagues);
+            return new Activite(code, Rez.Strings.ActivitePaddle, :paddle, :vagues);
         case 6:
-            // Calcul surf ; troisième écran prévu : pumping.
-            return new Activite(7, Rez.Strings.ActivitePumping, :surf, :vaguesAuMenu);
+            return new Activite(code, Rez.Strings.ActivitePaddleFoil, :paddle, :vagues);
         case 7:
-            // Calcul surf.
-            return new Activite(8, Rez.Strings.ActiviteSurfFoil, :surf, :vagues);
+            return new Activite(code, Rez.Strings.ActivitePumping, :surf, :vaguesAuMenu);
+        case 8:
+            return new Activite(code, Rez.Strings.ActiviteSurfFoil, :surf, :vagues);
         default:
-            // Calcul wingfoil ; troisième écran prévu : pumping.
-            return new Activite(1, Rez.Strings.ActiviteWing, :planche, :vent);
+            var activite = activiteDeCode(familleDeCode(code));
+            activite.code = code;
+            return activite;
     }
 }
 
-// L'activité voisine dans la table, en boucle : sens 1 la suivante, -1 la précédente.
-function activiteVoisine(indice as Number, sens as Number, nombre as Number) as Number {
-    return ((indice + sens) % nombre + nombre) % nombre;
+// La famille d'un code, le sien compris : voile 1 à 3 et 9 à 19, à pied 20 à 39, vélo 40 à 59, surf 4 à 8 et 60 à 79,
+// entraînement dès 80.
+function familleDeCode(code as Number) as Number {
+    if (code >= FAMILLE_ENTRAINEMENT) {
+        return FAMILLE_ENTRAINEMENT;
+    }
+    if (code >= FAMILLE_SURF || (code >= 4 && code <= 8)) {
+        return FAMILLE_SURF;
+    }
+    if (code >= FAMILLE_VELO) {
+        return FAMILLE_VELO;
+    }
+    return code >= FAMILLE_A_PIED ? FAMILLE_A_PIED : FAMILLE_VOILE;
 }
 
-// L'indice de l'activité gardée en mémoire : un nombre est son code ; un texte, l'identifiant d'un calcul de Tracker,
-// désigne la première activité de ce calcul (mémoire écrite par une version qui gardait l'identifiant) : wingfoil,
-// kite, windsurf et surf, rangés pour que leur place plus un soit le code de cette activité. La première activité (le
-// wing) si la valeur manque ou ne désigne aucune activité de la table.
-function activiteDeMemoire(valeur as Object or Null) as Number {
-    if (valeur instanceof Lang.String) {
-        valeur = ["wingfoil", "kite", "windsurf", "surf"].indexOf(valeur) + 1;
-    }
-    for (var i = 0; i < NOMBRE_ACTIVITES; i++) {
-        if (activiteDIndice(i).code == valeur) {
-            return i;
-        }
-    }
-    return 0;
+// Le second niveau : les codes des activités de l'utilisateur, par code de famille, que le téléphone enverra. Vide
+// aujourd'hui, rien ne la remplit : le choix de la famille suffit alors.
+var activitesRecues as Dictionary<Number, Array<Number>> = {} as Dictionary<Number, Array<Number>>;
+
+// Les activités reçues d'une famille ; aucune sans liaison.
+function activitesDe(famille as Number) as Array<Number> {
+    var codes = activitesRecues[famille];
+    return codes != null ? codes : [] as Array<Number>;
 }
 
-// L'activité de Garmin d'un rangement de la table, quand la montre la connaît : kitesurf (sinon planche à voile), surf
-// ou stand-up paddle (sinon l'activité générique) ; planche à voile pour le reste.
+// Le rang voisin dans une liste de nombre éléments, en boucle : sens 1 le suivant, -1 le précédent.
+function rangVoisin(rang as Number, sens as Number, nombre as Number) as Number {
+    return ((rang + sens) % nombre + nombre) % nombre;
+}
+
+// La famille du dernier choix gardé en mémoire ; la première si la valeur manque ou n'est pas un code.
+function familleDeMemoire(valeur as Object or Null) as Number {
+    return valeur instanceof Lang.Number && valeur > 0 ? familleDeCode(valeur) : FAMILLES[0];
+}
+
+// L'activité de Garmin d'un rangement de la table, quand la montre la connaît : voile, course, vélo, kitesurf (sinon
+// planche à voile), surf ou stand-up paddle ; l'activité générique pour une activité que la montre ne connaît pas ;
+// planche à voile pour le reste (Garmin n'a pas de wing).
 function sportGarmin(rangement as Symbol) as Activity.Sport {
+    if (rangement == :voile) {
+        return (Activity has :SPORT_SAILING) ? Activity.SPORT_SAILING : Activity.SPORT_GENERIC;
+    }
+    if (rangement == :course) {
+        return Activity.SPORT_RUNNING;
+    }
+    if (rangement == :velo) {
+        return Activity.SPORT_CYCLING;
+    }
     if (rangement == :kite && (Activity has :SPORT_KITESURFING)) {
         return Activity.SPORT_KITESURFING;
     }
@@ -151,31 +194,48 @@ function sportGarmin(rangement as Symbol) as Activity.Sport {
     return Activity.SPORT_WINDSURFING;
 }
 
-// L'ouverture de l'application, le seul endroit qui décide de son parcours : l'écran « Sport » (:sport), où l'on
-// choisit l'activité ; la boussole de ce que saisit l'activité d'après la table (phase :vent ou :vagues, la saisie
-// elle-même), sautée quand elle ne la demande pas à l'ouverture (boussoleALOuverture) ; « Prêt » (:pret), où l'on
-// démarre. Trois appuis quand rien ne change pour une activité qui passe par la boussole, deux sans. La direction validée à la boussole est retenue, « sans vent »
-// ou « sans vagues » la laisse inconnue ; de « Prêt », le bouton du bas à droite revient à « Sport » tant que la session
-// n'est pas partie. L'application montre l'écran de la phase (TrackerApp.suivreOuverture).
+// L'ouverture de l'application, le seul endroit qui décide de son parcours : l'écran « Sport », où l'on choisit la
+// famille (:famille), puis l'une des activités reçues du téléphone pour elle (:activite, sautée sans elles) ; la
+// boussole de ce que saisit ce choix d'après la table (phase :vent ou :vagues, la saisie elle-même), sautée quand il ne la
+// demande pas (boussoleALOuverture) ; « Prêt » (:pret), où l'on démarre. Sans activités reçues, trois appuis quand rien
+// ne change pour une famille qui passe par la boussole, deux sans. La direction validée à la boussole est retenue, « sans
+// vent » ou « sans vagues » la laisse inconnue ; de « Prêt », le bouton du bas à droite revient à « Sport » tant que la
+// session n'est pas partie. L'application montre l'écran de la phase (TrackerApp.suivreOuverture).
 class Ouverture {
 
-    var phase as Symbol = :sport;
+    var phase as Symbol = :famille;
+    // Vrai quand la dernière phase a été atteinte en revenant en arrière : l'écran glisse alors dans l'autre sens.
+    var enArriere as Boolean = false;
 
     function initialize() {
     }
 
-    // Boutons de gauche de « Sport » : l'activité voisine, en boucle ; sans effet ailleurs.
+    // Les codes proposés par « Sport », dans l'ordre : les familles, ou les activités reçues de la famille choisie.
+    function choix(enregistreur as Enregistreur) as Array<Number> {
+        return phase == :activite ? activitesDe(familleDeCode(enregistreur.activite)) : FAMILLES;
+    }
+
+    // Boutons de gauche de « Sport » : le choix voisin, en boucle ; sans effet ailleurs.
     function changerSport(enregistreur as Enregistreur, sens as Number) as Void {
-        if (phase == :sport) {
-            enregistreur.changerActivite(sens);
+        if (phase == :famille || phase == :activite) {
+            enregistreur.changerActivite(choix(enregistreur), sens);
         }
     }
 
-    // « OK » de « Sport » : la boussole de ce que saisit l'activité choisie, ou « Prêt » directement. Une direction
-    // retenue pour une activité choisie avant ne vaut rien ici (ni montrée, ni proposée, ni écrite) : elle est oubliée,
-    // et la boussole repart de la dernière validée pour cette sorte de saisie.
+    // « OK » de « Sport » : les activités reçues de la famille choisie, s'il y en a, la dernière utilisée en évidence ;
+    // sinon la boussole de ce que saisit le choix, ou « Prêt » directement. Une direction retenue pour un choix d'avant ne
+    // vaut rien ici (ni montrée, ni proposée, ni écrite) : elle est oubliée, et la boussole repart de la dernière validée
+    // pour cette sorte de saisie.
     function validerSport(enregistreur as Enregistreur) as Void {
-        if (phase != :sport) {
+        if (phase != :famille && phase != :activite) {
+            return;
+        }
+        enArriere = false;
+        var recues = activitesDe(enregistreur.activite);
+        if (phase == :famille && recues.size() > 0) {
+            var derniere = enregistreur.dernierChoix();
+            enregistreur.activite = derniere != null && recues.indexOf(derniere) >= 0 ? derniere : recues[0];
+            phase = :activite;
             return;
         }
         enregistreur.effacerDirection();
@@ -186,22 +246,37 @@ class Ouverture {
     // « OK » à la boussole : la direction est retenue.
     function valider(enregistreur as Enregistreur, degres as Number) as Void {
         enregistreur.saisirDirection(degres);
+        enArriere = false;
         phase = :pret;
     }
 
     // « sans vent » ou « sans vagues » à la boussole : la direction reste inconnue.
     function sansDirection(enregistreur as Enregistreur) as Void {
         enregistreur.effacerDirection();
+        enArriere = false;
         phase = :pret;
     }
 
-    // Bouton du bas à droite de « Prêt » : retour à « Sport », l'activité choisie toujours en évidence. Vrai si la phase a
-    // changé ; faux une fois la session partie.
+    // Bouton du bas à droite de « Prêt » : retour à « Sport », le choix toujours en évidence. Vrai si la phase a changé ;
+    // faux une fois la session partie.
     function revenirAuSport(enregistreur as Enregistreur) as Boolean {
         if (phase != :pret || enregistreur.etat != AVANT_DEPART) {
             return false;
         }
-        phase = :sport;
+        enArriere = true;
+        phase = FAMILLES.indexOf(enregistreur.activite) >= 0 ? :famille : :activite;
+        return true;
+    }
+
+    // Bouton du bas à droite de « Sport » : des activités reçues, retour aux familles. Vrai si la phase a changé ; faux
+    // aux familles, d'où ce bouton quitte l'application.
+    function revenirAuxFamilles(enregistreur as Enregistreur) as Boolean {
+        if (phase != :activite) {
+            return false;
+        }
+        enregistreur.activite = familleDeCode(enregistreur.activite);
+        enArriere = true;
+        phase = :famille;
         return true;
     }
 }

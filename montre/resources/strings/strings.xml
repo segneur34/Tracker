@@ -3,8 +3,12 @@
         <!-- Textes en français, la langue par défaut ; resources-eng et resources-spa portent l'anglais et l'espagnol. -->
         <!-- Nom de l'application dans la liste des applications de la montre : le même dans toutes les langues. -->
         <string id="AppName">Tracker</string>
-        <!-- Les activités (table des activités) : nom affiché, qui nomme aussi la session dans la montre et dans Garmin
-             Connect. -->
+        <!-- Les familles, puis les activités (table des activités) : nom affiché, qui nomme aussi la session dans la montre
+             et dans Garmin Connect. La famille Surf porte le nom de l'activité Surf. -->
+        <string id="FamilleVoile">Voile</string>
+        <string id="FamilleAPied">À pied</string>
+        <string id="FamilleVelo">Vélo</string>
+        <string id="FamilleEntrainement">Entraînement</string>
         <string id="ActiviteWing">Wing</string>
         <string id="ActiviteKite">Kite</string>
         <string id="ActivitePlanche">Planche à voile</string>
@@ -13,9 +17,11 @@
         <string id="ActivitePaddleFoil">Paddle foil</string>
         <string id="ActivitePumping">Pumping</string>
         <string id="ActiviteSurfFoil">Surf foil</string>
-        <!-- Écran « Sport », le premier : son titre, et le bouton du bas à droite, qui quitte l'application. -->
+        <!-- Écran « Sport », le premier : son titre, et le bouton du bas à droite, qui quitte l'application, ou revient des
+             activités d'une famille aux familles. -->
         <string id="TitreSport">Sport</string>
         <string id="Quitter">quitter</string>
+        <string id="RetourFamilles">retour</string>
         <!-- Boussole : ce qui se saisit, la direction d'où vient le vent (sous le nom de l'activité à l'ouverture, en
              titre au menu), et le bouton du bas à droite de l'ouverture, qui laisse le vent inconnu ;
              « Prêt » : le libellé du vent retenu. -->
@@ -29,6 +35,7 @@
         <!-- Séparateur décimal de la langue, comme dans l'application : virgule en français et en espagnol. -->
         <string id="SeparateurDecimal">,</string>
         <string id="UniteNoeuds">nds</string>
+        <string id="UniteKmh">km/h</string>
         <string id="UniteKm">km</string>
         <string id="Max30s">max sur 30 s</string>
         <!-- Le max du dernier bord fini, à la place de « max sur 30 s » dès qu'un bord est fini. -->

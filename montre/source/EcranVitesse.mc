@@ -146,9 +146,15 @@ class EcranDonnees extends Ecran {
         }
         var x = w * g.centreX / 100;
         ecrireSurLigne(dc, x, base, palette.grands, valeur, Graphics.TEXT_JUSTIFY_CENTER);
-        var largeur = dc.getTextWidthInPixels(valeur, palette.grands);
+        var gauche = x + dc.getTextWidthInPixels(valeur, palette.grands) / 2 + w * 2 / 100;
+        // « km/h », plus long que « nds », prend une police plus petite s'il dépasse le bord du cadran.
+        var police = policeUnite(dc, palette, unite);
+        var place = w * 96 / 100 - gauche;
+        if (dc.getTextWidthInPixels(unite, police) > place) {
+            police = policeTexte(dc, unite, place, w);
+        }
         palette.prendreEncreDouce(dc);
-        ecrireSurLigne(dc, x + largeur / 2 + w * 2 / 100, base, policeUnite(dc, palette, unite), unite, Graphics.TEXT_JUSTIFY_LEFT);
+        ecrireSurLigne(dc, gauche, base, police, unite, Graphics.TEXT_JUSTIFY_LEFT);
     }
 
     // GPS perdu en session : à la place du chiffre principal, le tiret long d'une valeur absente, et sous lui le mot
@@ -234,7 +240,7 @@ class EcranDonnees extends Ecran {
 }
 
 // Écran « Général » (classe EcranVitesse, nom :vitesse pour le code et l'outil) : la vitesse du moment en très grand,
-// en nœuds ; en haut le max (du dernier bord fini, sinon des 30 dernières secondes : maxAMontrer, Bords.mc) et la
+// en nœuds, ou en km/h à terre (Activite.enNoeuds) ; en haut le max (du dernier bord fini, sinon des 30 dernières secondes : maxAMontrer, Bords.mc) et la
 // fréquence cardiaque ; en bas la distance totale et la durée de la session ; l'heure de la montre sous elles. En
 // pause, le mot « pause » prend la place de la vitesse ; GPS perdu, la vitesse est absente et le mot « GPS perdu » est
 // écrit sous elle.
@@ -255,11 +261,18 @@ class EcranVitesse extends EcranDonnees {
     function dessinerHautGauche(dc as Dc, enregistreur as Enregistreur, palette as Palette, g as Gabarit) as Void {
         var max = enregistreur.maxAMontrerMaintenant();
         var libelle = max[0] == :bord ? Rez.Strings.MaxBord : Rez.Strings.Max30s;
-        dessinerHaut(dc, palette, g, WatchUi.loadResource(libelle) as String, formaterNoeuds(max[1], palette.separateur));
+        dessinerHaut(dc, palette, g, WatchUi.loadResource(libelle) as String, vitesse(max[1], enregistreur, palette));
     }
 
     function dessinerMilieu(dc as Dc, enregistreur as Enregistreur, palette as Palette, g as Gabarit) as Void {
-        dessinerCentre(dc, palette, g, formaterNoeuds(enregistreur.vitesseDuMoment(), palette.separateur), palette.noeuds);
+        var unite = enregistreur.activiteCourante().enNoeuds() ? palette.noeuds : palette.kmh;
+        dessinerCentre(dc, palette, g, vitesse(enregistreur.vitesseDuMoment(), enregistreur, palette), unite);
+    }
+
+    // Une vitesse en m/s, dite dans l'unité de l'activité choisie, sans l'unité.
+    hidden function vitesse(ms as Float or Null, enregistreur as Enregistreur, palette as Palette) as String {
+        var sep = palette.separateur;
+        return enregistreur.activiteCourante().enNoeuds() ? formaterNoeuds(ms, sep) : formaterKmh(ms, sep);
     }
 
     // La distance et la durée ; l'heure dessous (dessinerHeure, EcranCouleur.mc).
@@ -289,7 +302,7 @@ const HEURE_LA_PLUS_LARGE = "88:88";
 // l'activité. Une session terminée par le menu : son message seul, le temps que l'application se ferme.
 class EcranAvantDepart extends EcranDonnees {
 
-    // Textes fixes, lus une fois ; nom de l'activité d'indice _nomDe et textes de sa direction (« vent », « sans vent »
+    // Textes fixes, lus une fois ; nom de l'activité de code _nomDe et textes de sa direction (« vent », « sans vent »
     // ou ceux des vagues), relus quand l'activité choisie change.
     hidden var _invitation as String;
     hidden var _retour as String;

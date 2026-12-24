@@ -2,7 +2,7 @@
 
 Application Connect IQ (Monkey C) de la montre de l'utilisateur, l'Instinct 3 AMOLED de 45 mm. Reprise le 24/12/2026 de celle de Gtracker (dernier commit `373023a`, plus l'heure sur « Général », jamais commitée là-bas), sous un nouvel identifiant : les deux peuvent être sur la même montre. L'application de Gtracker n'est plus suivie. Le code vit ici ; les décisions, la feuille de route et les limites dans `docs/montre/LISEZMOI.md` et les documents qu'il nomme, les pièges dans `docs/montre/PIEGES.md`.
 
-Sans rapport avec l'application du téléphone : rien de `src/` n'est importé, rien d'ici ne part dans l'APK.
+Sans rapport avec l'application du téléphone : rien de `src/` n'est importé (seul `logos.mjs` y lit deux dessins, quand on le relance), rien d'ici ne part dans l'APK.
 
 ## Contenu
 
@@ -11,7 +11,7 @@ Sans rapport avec l'application du téléphone : rien de `src/` n'est importé, 
 | `manifest.xml` | identifiant (ne change plus), cinq produits, permissions, langues |
 | `monkey.jungle` | le projet : sources, scénario « aucun » par défaut |
 | `source/TrackerApp.mc` | point d'entrée : GPS, minuteur d'une seconde, écran de la phase de l'ouverture |
-| `source/Activites.mc` | la table des activités (`activiteDIndice`), le parcours de l'ouverture (`Ouverture`), le sport Garmin |
+| `source/Activites.mc` | les cinq familles et les activités (`activiteDeCode`), le parcours de l'ouverture (`Ouverture`), le sport Garmin |
 | `source/Enregistreur.mc` | la session : départ, pause, enregistrement, champs du fichier FIT |
 | `source/Calculs.mc`, `Bords.mc`, `Vmg.mc`, `Voile.mc` | calculs purs, en SI, fenêtres en secondes |
 | `source/Boussole.mc`, `SaisieVent.mc` | saisie du vent ou des vagues sur une boussole vivante |
@@ -56,17 +56,27 @@ Sans modèle : le premier du manifeste. `montre/bin/` est ignoré par git.
 
 ## L'application aujourd'hui
 
-Parcours : « Sport » (la dernière activité au milieu) → boussole du vent ou des vagues (sauf le pumping) → « Prêt » → session. L'étape suivante remplace la liste des activités par les cinq familles (`docs/montre/APPLICATION.md`).
+Parcours : « Sport » (les cinq familles, celle de la dernière session au milieu) → boussole du vent en voile, des vagues en surf, rien ailleurs → « Prêt » → session. L'activité précise se choisit ensuite dans Tracker.
+
+| Famille | Code | Sport Garmin | Saisie | Écrans | Vitesse |
+|---|---|---|---|---|---|
+| Voile | 9 | voile | vent | « Général », « VMG » | nœuds |
+| À pied | 20 | course | — | « Général » | km/h |
+| Vélo | 40 | vélo | — | « Général » | km/h |
+| Surf | 60 | surf | vagues | « Général » | nœuds |
+| Entraînement | 80 | course | — | « Général » | km/h |
+
+Second niveau, prévu et vide : quand la liaison remplira `activitesRecues` (codes d'activités par famille), « OK » sur une famille ouvrira leur liste sur le même écran, titrée du nom de la famille, et le bas droit y ramènera aux familles. Un code que la table ne connaît pas se comporte comme la famille de sa plage (`familleDeCode`).
 
 | Moment | Haut droit | Bas droit | Milieu gauche | Bas gauche | Milieu gauche tenu |
 |---|---|---|---|---|---|
-| « Sport » | OK | quitter | activité précédente | activité suivante | rien |
+| « Sport » | OK | quitter | famille précédente | famille suivante | rien |
 | Boussole | OK | « sans vent », « sans vagues » ; au menu : annuler | +5° | −5° | fait défiler |
 | « Prêt » | démarrer | retour à « Sport » | rien | rien | menu |
-| Session en cours | pause | saisie du vent ou des vagues | écran précédent | écran suivant | menu |
+| Session en cours | pause | saisie du vent ou des vagues ; rien à terre | écran précédent | écran suivant | menu |
 | Pause | reprendre | menu | écran précédent | écran suivant | menu |
 
-Le menu (`lignesDuMenu`) : direction, l'effacer si elle est connue, puis « Quitter » sur « Prêt », « Enregistrer » et « Supprimer » en session ; ces trois ferment l'application. Une application fermée par la montre en pleine session l'enregistre.
+Le menu (`lignesDuMenu`) : direction, l'effacer si elle est connue (à terre, « Retour » à leur place), puis « Quitter » sur « Prêt », « Enregistrer » et « Supprimer » en session ; ces trois ferment l'application. Une application fermée par la montre en pleine session l'enregistre.
 
 | Chiffre | Définition |
 |---|---|
@@ -78,4 +88,4 @@ Le menu (`lignesDuMenu`) : direction, l'effacer si elle est connue, puis « Quit
 | Angle au vent, amure | sur les 10 dernières secondes |
 | Heure | celle de la montre, à son format, sur « Général » seulement |
 
-Fichier FIT : sport de Garmin d'après la table (`sportGarmin`), sous-sport générique, et trois champs ajoutés à la session, entiers de 16 bits, 65535 pour inconnu : `activite` (n° 0, le code de la table), `vent` (n° 1), `vagues` (n° 2), d'où ils viennent, en degrés. Codes, jamais réemployés : 1 wing, 2 kite, 3 planche à voile, 4 surf, 5 paddle, 6 paddle foil, 7 pumping, 8 surf foil.
+Fichier FIT : sport de Garmin d'après la table (`sportGarmin`), sous-sport générique, et trois champs ajoutés à la session, entiers de 16 bits, 65535 pour inconnu : `activite` (n° 0, le code de la table), `vent` (n° 1), `vagues` (n° 2), d'où ils viennent, en degrés. Codes, jamais réemployés : ceux des familles (plus haut), et ceux des activités de Gtracker, 1 wing, 2 kite, 3 planche à voile, 4 surf, 5 paddle, 6 paddle foil, 7 pumping, 8 surf foil. Plages des activités à venir : voile 10 à 19, à pied 21 à 39, vélo 41 à 59, surf 61 à 79, entraînement 81 à 99. Tracker traduit un code dans `src/library/watchActivities.ts` : y ajouter tout code neuf.

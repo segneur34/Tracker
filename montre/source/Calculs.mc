@@ -14,6 +14,8 @@ const FACTEUR_CORDE_TROU = 1.5f;
 const RAYON_TERRE_M = 6371000.0d;
 // Nœuds par mètre par seconde (un nœud vaut 1 852 m à l'heure).
 const NOEUDS_PAR_MS = 1.9438445f;
+// Kilomètres à l'heure par mètre par seconde.
+const KMH_PAR_MS = 3.6f;
 // Fenêtre du max récent, en secondes : la meilleure vitesse des 30 dernières secondes.
 const FENETRE_MAX_S = 30.0f;
 // Durée tenue de la vitesse max, en secondes : une meilleure moyenne sur 2 s, pas un point isolé, comme le chiffre
@@ -348,6 +350,11 @@ function formaterDecimale(valeur as Float or Null, separateur as String) as Stri
 // Une vitesse en m/s, dite en nœuds avec une décimale ; MANQUANT si elle manque.
 function formaterNoeuds(vitesse as Float or Null, separateur as String) as String {
     return formaterDecimale(vitesse != null ? vitesse * NOEUDS_PAR_MS : null, separateur);
+}
+
+// Une vitesse en m/s, dite en km/h avec une décimale ; MANQUANT si elle manque.
+function formaterKmh(vitesse as Float or Null, separateur as String) as String {
+    return formaterDecimale(vitesse != null ? vitesse * KMH_PAR_MS : null, separateur);
 }
 
 // Une distance en mètres, dite en kilomètres avec une décimale, sans l'unité ; MANQUANT si elle manque.

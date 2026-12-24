@@ -37,6 +37,7 @@ class Palette {
 
     var separateur as String;
     var noeuds as String;
+    var kmh as String;
     var km as String;
     // « OK », écrit près du bouton du haut à droite sur « Sport » et les boussoles, redessinées plusieurs fois par
     // seconde.
@@ -47,6 +48,7 @@ class Palette {
         moyens = WatchUi.loadResource(Rez.Fonts.ChiffresMoyens) as FontType;
         separateur = WatchUi.loadResource(Rez.Strings.SeparateurDecimal) as String;
         noeuds = WatchUi.loadResource(Rez.Strings.UniteNoeuds) as String;
+        kmh = WatchUi.loadResource(Rez.Strings.UniteKmh) as String;
         km = WatchUi.loadResource(Rez.Strings.UniteKm) as String;
         valider = WatchUi.loadResource(Rez.Strings.Valider) as String;
     }

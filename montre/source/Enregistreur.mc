@@ -113,18 +113,22 @@ class Enregistreur {
     hidden var _minuteurFermeture as Timer.Timer or Null = null;
     // Vrai quand la fin de la session ferme l'application ; faux dans les essais, que la fermeture couperait.
     var quitterALaFin as Boolean = true;
-    // L'indice dans la table de l'activité choisie : la dernière utilisée, le wing sinon.
-    var activite as Number = 0;
-    // L'activité choisie, faite par activiteCourante, et son indice : la seule de la table gardée en mémoire.
+    // Le code du choix fait sur « Sport », une famille ou une activité (table des activités, Activites.mc) : au lancement,
+    // la famille de la dernière session, la voile sinon.
+    var activite as Number = FAMILLE_VOILE;
+    // L'activité choisie, faite par activiteCourante : la seule de la table gardée en mémoire.
     hidden var _choisie as Activite or Null = null;
-    hidden var _choisieDe as Number = -1;
     // Où en est l'ouverture : « Sport », la boussole du vent ou des vagues, puis « Prêt ».
     var ouverture as Ouverture = new Ouverture();
 
     function initialize() {
-        if (Application has :Storage) {
-            activite = activiteDeMemoire(Application.Storage.getValue(CLE_DERNIERE_ACTIVITE));
-        }
+        activite = familleDeMemoire(dernierChoix());
+    }
+
+    // Le code de la dernière session partie, gardé dans la mémoire de l'application ; null s'il n'y en a jamais eu.
+    function dernierChoix() as Number or Null {
+        var valeur = (Application has :Storage) ? Application.Storage.getValue(CLE_DERNIERE_ACTIVITE) : null;
+        return valeur instanceof Lang.Number ? valeur : null;
     }
 
     // Une position de la montre (ou de la démonstration). dateS : date du point, en secondes depuis 1970 ; cap du GPS
@@ -316,22 +320,21 @@ class Enregistreur {
         }
     }
 
-    // L'activité choisie (table des activités, Activites.mc), refaite seulement quand l'indice choisi change.
+    // L'activité choisie (table des activités, Activites.mc), refaite seulement quand le code choisi change.
     function activiteCourante() as Activite {
         var choisie = _choisie;
-        if (choisie == null || _choisieDe != activite) {
-            choisie = activiteDIndice(activite);
+        if (choisie == null || choisie.code != activite) {
+            choisie = activiteDeCode(activite);
             _choisie = choisie;
-            _choisieDe = activite;
         }
         return choisie;
     }
 
-    // L'activité voisine, en boucle (boutons de gauche de « Sport », par Ouverture) ; sans effet une fois la session
-    // partie.
-    function changerActivite(sens as Number) as Void {
+    // Le choix voisin dans une liste de codes, en boucle (boutons de gauche de « Sport », par Ouverture) ; sans effet une
+    // fois la session partie.
+    function changerActivite(choix as Array<Number>, sens as Number) as Void {
         if (etat == AVANT_DEPART) {
-            activite = activiteVoisine(activite, sens, NOMBRE_ACTIVITES);
+            activite = choix[rangVoisin(choix.indexOf(activite), sens, choix.size())];
         }
     }
 
@@ -355,7 +358,7 @@ class Enregistreur {
         if (choisie.saisitDirection()) {
             creerChampDirection(session, choisie.saisie != :vent);
         }
-        // L'activité utilisée est proposée à l'ouverture suivante.
+        // Le choix utilisé est proposé à l'ouverture suivante.
         if (Application has :Storage) {
             Application.Storage.setValue(CLE_DERNIERE_ACTIVITE, choisie.code);
         }

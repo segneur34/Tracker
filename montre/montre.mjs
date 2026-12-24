@@ -321,17 +321,19 @@ export function argumentsMonkeyc({ appareil, jungle, sortie, cle, essais = false
  * ouverte, la session en pause), `saisie70` et `saisie200` (saisie ouverte, la montre tournée au 70 ou au 200), `saisie20` (vent du
  * 20, montre au 70), `saisiefixe` (saisie ouverte, sans boussole), `tenue` (saisie ouverte, bouton du milieu à
  * gauche tenu trois secondes : la valeur défile), `apied` (session en cours à pied, vers 1,5 m/s, au près),
- * `ouverture` (la boussole du vent, après le wing validé sur « Sport »), `kite` et `planche` (« Prêt » avec cette
- * activité), `sansvent` (« Prêt » après « sans vent »), `recherche` (« Prêt » pendant la recherche du GPS), `sport`
- * (l'écran « Sport », premier de l'application, le wing choisi), `sportkite` (« Sport », la sélection sur le kite),
- * `retour` (« Prêt » avec le kite, puis le bas droit : « Sport », le kite choisi), `sportsurf` (« Sport », la sélection
- * sur le surf), `vagues` (la boussole des vagues, après le surf validé sur « Sport »), `surf` (« Prêt » avec le surf et
- * les vagues du 240), `surfsansvagues` (« Prêt » avec le surf après « sans vagues »), `surfmarche` (session en cours en
- * surf : « Général » seul), `surfmenu` (session en cours en surf, menu ouvert sur « Vagues »), `sportpaddlefoil` (« Sport », la sélection sur le paddle foil), `paddlefoil` (« Prêt » avec le paddle foil), `basdroit` (session de wing en cours, puis le bas droit :
- * la saisie du vent), `surfbasdroit` (session de surf en cours, puis le bas droit : la saisie des vagues) ; `avant` est
- * « Prêt » avec le wing et le vent du 240.
+ * `ouverture` (la boussole du vent, après la voile validée sur « Sport »), `sansvent` (« Prêt » après « sans vent »),
+ * `recherche` (« Prêt » pendant la recherche du GPS), `sport` (l'écran « Sport », premier de l'application, la voile
+ * choisie), `sportpied`, `sportvelo`, `sportsurf` et `sportentrainement` (« Sport », la sélection sur cette famille),
+ * `pied`, `velo` et `entrainement` (« Prêt » avec cette famille), `retour` (« Prêt » à pied, puis le bas droit :
+ * « Sport », « À pied » choisi), `piedmarche` et `velomarche` (session en cours à pied, à vélo : « Général » seul, en
+ * km/h), `piedmenu` (session en cours à pied, menu ouvert sur « Retour »), `vagues` (la boussole des vagues, après le
+ * surf validé sur « Sport »), `surf` (« Prêt » avec le surf et les vagues du 240), `surfsansvagues` (« Prêt » avec le
+ * surf après « sans vagues »), `surfmarche` (session en cours en surf : « Général » seul), `surfmenu` (session en cours
+ * en surf, menu ouvert sur « Vagues »), `basdroit` (session de voile en cours, puis le bas droit : la saisie du vent),
+ * `surfbasdroit` (session de surf en cours, puis le bas droit : la saisie des vagues) ; `avant` est « Prêt » avec la
+ * voile et le vent du 240.
  */
-export const SCENARIOS_DEMO = ['aucun', 'avant', 'marche', 'pause', 'fin', 'perdu', 'inconnu', 'descente', 'rapide', 'enregistrer', 'menu', 'saisie', 'refus', 'saisie70', 'saisie200', 'saisie20', 'saisiefixe', 'tenue', 'apied', 'ouverture', 'kite', 'planche', 'sansvent', 'recherche', 'sport', 'sportkite', 'retour', 'menupret', 'sportsurf', 'surf', 'vagues', 'surfsansvagues', 'surfmarche', 'surfmenu', 'sportpaddlefoil', 'paddlefoil', 'basdroit', 'surfbasdroit']
+export const SCENARIOS_DEMO = ['aucun', 'avant', 'marche', 'pause', 'fin', 'perdu', 'inconnu', 'descente', 'rapide', 'enregistrer', 'menu', 'saisie', 'refus', 'saisie70', 'saisie200', 'saisie20', 'saisiefixe', 'tenue', 'apied', 'ouverture', 'sansvent', 'recherche', 'sport', 'sportpied', 'sportvelo', 'sportsurf', 'sportentrainement', 'pied', 'velo', 'entrainement', 'retour', 'piedmarche', 'velomarche', 'piedmenu', 'menupret', 'surf', 'vagues', 'surfsansvagues', 'surfmarche', 'surfmenu', 'basdroit', 'surfbasdroit']
 
 /**
  * Écrans de données que la démonstration peut montrer, chacun gardé par son annotation `ecran_<nom>` ; `vitesse`, le
