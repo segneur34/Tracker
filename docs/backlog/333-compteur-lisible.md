@@ -21,3 +21,9 @@ Une présentation plus nette du compteur, dans la DA de l'application. Maquette 
 ## Réponse (24/12)
 
 Ce qui n'est pas clair : le décompte pendant la séance (quelle phase, quelle répétition, ce qui vient après). La préparation de la séance n'est pas visée.
+
+## Reprise
+
+- Fait (24/12) : maquette à trois propositions, à côté de l'affichage actuel : https://claude.ai/artifact/S9tHSX2yLZ5g5Zci7Regsd (1 · Fond de couleur, 2 · Anneau et points, 3 · Déroulé de la séance).
+- Reste : le choix de l'utilisateur, avant tout code.
+- Fichiers touchés : aucun.

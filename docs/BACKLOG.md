@@ -33,7 +33,7 @@ APK 1.1.13 et installeur Windows 1.1.13 construits le 22/12 à 21 h 16 dans livr
 
 ## Ensuite
 
-1. 333 · [idée] Compteur de fractionné plus lisible pendant la séance (page Enregistrer) : le décompte dans une présentation plus nette (réponse du 24/12) ; maquette avant tout code ; résultat attendu : la séance se comprend d'un coup d'œil · noté 24/12 · petit · Opus/medium · détail : docs/backlog/333-compteur-lisible.md
+1. 333 · [idée] Compteur de fractionné plus lisible pendant la séance (page Enregistrer) : le décompte dans une présentation plus nette (réponse du 24/12) ; maquette avant tout code ; résultat attendu : la séance se comprend d'un coup d'œil · noté 24/12 · petit · Opus/medium · à étudier · détail : docs/backlog/333-compteur-lisible.md
 
 ## Ça attend une occasion
 
