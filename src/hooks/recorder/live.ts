@@ -14,6 +14,12 @@ import { isBusy, pausePositionListeners, subscribe } from './store';
  */
 export const isGpsSettling = (): boolean => rec.settlingFix !== null;
 
+/**
+ * Vrai entre la levée d'une pause manuelle (« Continuer » compris) et le premier point gardé ensuite : la durée des
+ * statistiques ne retranche pas encore cette pause (`chronoStartMs`, le chronomètre de la notification).
+ */
+export const isManualResumePending = (): boolean => rec.manualBreakAutoPartMs !== null;
+
 /** Test relu du journal ou tenu à jour, pour le guidage repris (`useFitnessTest`) ; `null` sans test. */
 export const getRecordedTest = (): SessionTest | null => rec.currentTest;
 

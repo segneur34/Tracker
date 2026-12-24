@@ -6,7 +6,8 @@
 //     « Max (2 s) », rangée dans les réglages ;
 //  2. un rejeu ×10 de voile : titre « Voile », chiffres choisis, chronomètre de durée, et au moins 5 s entre deux
 //     envois sans changement d'état ;
-//  3. pause manuelle : envoi immédiat, « en pause », durée figée, posé seul ; reprise : envoi immédiat sans « en pause » ;
+//  3. pause manuelle : envoi immédiat, « en pause », durée figée, posé seul ; reprise : envoi immédiat sans « en pause »,
+//     chronomètre reparti de la durée figée, puis base avancée de la durée de la pause au premier point gardé (lot 338) ;
 //  4. arrêt : notification effacée ;
 //  5. compteur du fractionné pendant un enregistrement (rejeu ×1 daté de maintenant) : phase au titre et décompte ; « Étape » d'office (26/10) ;
 //  6. la moyenne en voile (lot 150) : « Moyenne active » dans les menus de Réglages, « Moy. act. » dans un rejeu.
@@ -164,7 +165,11 @@ const gaps = steady.slice(1).map((s, i) => s.atMs - steady[i].atMs);
 check('5 s au moins entre deux envois', gaps.length >= 1 && gaps.every((g) => g >= 4900), `${run.length} envois, écarts ${gaps.join(', ')} ms`);
 
 // 3. Pause manuelle, puis reprise.
+/** Instant de base du chronomètre d'un envoi, en ms ; `null` sans lui. */
+const chronoBase = (text) => { const m = /\[durée (\d+)\]/.exec(text ?? ''); return m ? Number(m[1]) : null; };
+const baseBefore = chronoBase(run[run.length - 1]?.text);
 let mark = sent.length;
+const pausedAt = Date.now();
 console.log('Pause :', await clickText('Pause'));
 await wait(800);
 const paused = sent.slice(mark);
@@ -173,11 +178,25 @@ check('pause : envoi immédiat, « en pause », durée figée, posé seul', paus
 await wait(3000);
 check('rien pendant la pause', sent.length === mark + 1);
 mark = sent.length;
+const resumedAt = Date.now();
 console.log('Reprendre :', await clickText('Reprendre'));
 await wait(1500);
 const resumed = sent.slice(mark);
 check('reprise : envoi immédiat, sans « en pause »', resumed.length >= 1 && resumed[0].text.startsWith('Voile | Vit. ') && !resumed[0].text.includes('(seule)'),
   resumed.map((s) => s.text).join(' // '));
+// Lot 338 : le chronomètre repart de la durée figée dès l'appui, puis, au premier point gardé, sa base avance de la durée de la
+// pause (en temps de trace, ×10 ici) ; elle restait sinon au premier point, et la pause se comptait dans la durée affichée.
+const frozen = /en pause (\d+):(\d\d):(\d\d)/.exec(paused[0]?.text ?? '');
+const frozenS = frozen ? Number(frozen[1]) * 3600 + Number(frozen[2]) * 60 + Number(frozen[3]) : null;
+const firstBase = chronoBase(resumed[0]?.text);
+const restartS = firstBase === null ? null : (resumed[0].atMs - firstBase) / 1000;
+check('reprise : le chronomètre repart de la durée figée', frozenS !== null && restartS !== null && Math.abs(restartS - frozenS) <= 2.5,
+  `figée ${frozenS} s, chronomètre ${restartS} s`);
+const baseAfter = chronoBase(resumed[resumed.length - 1]?.text);
+const pauseS = ((resumedAt - pausedAt) / 1000) * 10;
+const shiftS = baseAfter === null || baseBefore === null ? null : (baseAfter - baseBefore) / 1000;
+check('premier point gardé : second envoi, base avancée de la durée de la pause', resumed.length >= 2 && shiftS !== null && Math.abs(shiftS - pauseS) <= 15,
+  `${resumed.length} envois, pause ${pauseS.toFixed(0)} s de trace, base avancée de ${shiftS} s`);
 
 // 4. Arrêt.
 mark = sent.length;

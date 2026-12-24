@@ -18,6 +18,7 @@ import type { WatchSession } from '../../library/watchActivities';
 import type { AnalysisValues } from '../../library/record';
 import { scheduleCacheUpdate } from './cache';
 import { addGpx, type AddResult } from './addSession';
+import { ensureRecordWritten } from './recordWrites';
 
 /**
  * Import de sessions et rangement d'un enregistrement (lot 113) : GPX ou FIT choisis, dossier mémoire entier, session
@@ -33,7 +34,9 @@ import { addGpx, type AddResult } from './addSession';
  * avec ses capteurs et sa fiche (activité, foil, séances, repères, test),
  * rangées avec elle dès qu'un dossier est là (`flushPending`). Une session
  * déjà dans la mémoire (fiche coupée par un arrêt de l'application) reçoit
- * de l'enregistrement ce qui manque à sa fiche (`completeRecord`). `kept` : faux si la
+ * de l'enregistrement ce qui manque à sa fiche (`completeRecord`), écrite
+ * avant de rendre la main ; en échec, une erreur, même à un second essai où
+ * plus rien ne lui manque en mémoire (`ensureRecordWritten`). `kept` : faux si la
  * session n'a été rangée nulle part (ni mémoire ni attente), seulement rendue pour être téléchargée. Une session
  * refusée pour son contenu lève une erreur marquée `refused: true` : un nouvel essai n'y changerait rien,
  * contrairement à une écriture en échec (lot 232, journaux mis de côté).
@@ -60,6 +63,9 @@ export const saveRecordedSession = async (
       // Fiche de la session déjà rangée non relue ou en lecture seule : rien n'y est ajouté, l'enregistreur garde son journal.
       if (result.recordNotRead) throw new Error('session déjà dans la mémoire, mais sa fiche n\'a pas pu être relue pour la compléter');
       if (result.recordReadOnly) throw new Error('session déjà dans la mémoire, mais sa fiche y est en lecture seule (non lue, illisible ou plus récente)');
+      // Complétée en mémoire, elle doit l'être sur le disque avant que l'enregistreur efface son journal (lot 338). Un
+      // nouvel essai peut réussir : pas `refused`.
+      if (result.file !== null && !(await ensureRecordWritten(result.file))) throw new Error('session déjà dans la mémoire, mais sa fiche n\'a pas pu être écrite');
       return { file: result.file, location: 'déjà dans la mémoire', kept: true };
     case 'pending':
       return { file: null, location: 'en attente d\'un dossier mémoire (dossier privé de l\'application)', kept: true };

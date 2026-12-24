@@ -5,8 +5,8 @@ import {
   journalStopLine, parseJournal,
 } from './journal';
 import {
-  NO_RECOVERY_SERVICES, continuedPause, interruptedAtMs, interruptedNotice, journalExtras, rebuildRecordingStats, recoveryDecision, resumedPhase, sessionFromJournal,
-  type RecoveryFacts,
+  NO_RECOVERY_SERVICES, continuedPause, interruptedAtMs, interruptedNotice, journalExtras, rebuildRecordingStats, recordedSessionGpx, recoveryDecision, resumedPhase,
+  sessionFromJournal, type RecoveryFacts,
 } from './resume';
 import { EMPTY_RECORDING_STATS, addFixAfterManualPause, addFixToStats, recordingDurationMs, displayedDurationMs, sessionFileName, type RecordingStats } from './session';
 
@@ -251,6 +251,9 @@ describe('session reconstruite d’un journal relu (lot 232)', () => {
     const muscu = sessionFromJournal(parseJournal(journalHeaderLine('muscu', T0) + hr(0, 90) + hr(1, 95) + hr(2, 100)), [], 1000)!;
     expect(muscu.pointCount).toBe(3);
     expect(muscu.content).not.toContain('lat=');
+    // Une seule mesure, sans le point de l'arrêt : aucune durée, rien à garder.
+    expect(recordedSessionGpx(baseActivity('muscu'), { segments: [], heart: [[{ timeMs: T0, heartRateBpm: 90 }]] }, 1000)).toBeNull();
+    expect(recordedSessionGpx(baseActivity('muscu'), { segments: [], heart: [[{ timeMs: T0, heartRateBpm: 90 }, { timeMs: T0 + 500 }]] }, 1000)?.pointCount).toBe(1);
     const clockOnly = journalHeaderLine('muscu', T0, undefined, { withoutBelt: true });
     expect(sessionFromJournal(parseJournal(clockOnly + hr(0) + hr(0.5)), [], 1000)).toBeNull();
     expect(sessionFromJournal(parseJournal(clockOnly + hr(0) + hr(1)), [], 1000)?.pointCount).toBe(0);

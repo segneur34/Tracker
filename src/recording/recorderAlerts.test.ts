@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ALERT_ORDER, BELT_LOST_ERROR, GPS_LOST_ERROR, NO_ALERTS, NOTIFICATIONS_OFF_WARNING, joinMessages, recorderAlertText, withAlert,
-  type RecorderAlerts,
+  ALERT_ORDER, BELT_LOST_ERROR, GPS_LOST_ERROR, NO_ALERTS, NOTIFICATIONS_OFF_WARNING, gpxFailureText, joinMessages, rangeFailureText, recorderAlertText,
+  unrangedSessionText, withAlert, type RecorderAlerts,
 } from './recorderAlerts';
 
 describe('alerte de la page Enregistrer, par cause (lot 313)', () => {
@@ -42,6 +42,27 @@ describe('alerte de la page Enregistrer, par cause (lot 313)', () => {
     expect(withAlert(a, 'belt', null)).toBe(a);
     expect(withAlert(NO_ALERTS, 'journal', null)).toBe(NO_ALERTS);
     expect(withAlert(a, 'gps', null)).not.toBe(a);
+  });
+
+  it('session pas rangée, journal entier sur l\'appareil : les phrases d\'avant, au mot près', () => {
+    expect(rangeFailureText('écriture refusée', true))
+      .toBe("Rangement de la session impossible : écriture refusée. Rien n'est perdu, son journal reste sur l'appareil.");
+    expect(rangeFailureText(null, true)).toBe(
+      "Rangement de la session trop long : réessayez, ou il sera repris à la prochaine ouverture de l'application. Rien n'est perdu, son journal reste sur l'appareil."
+    );
+    expect(gpxFailureText('texte trop long', true))
+      .toBe('Construction du GPX impossible : texte trop long. Le journal est gardé et sera repris au prochain démarrage.');
+  });
+
+  it('journal pas entier (stockage plein, lot 338) : plus rien de rassurant, ne pas fermer et libérer de la place', () => {
+    const warning = "Une partie de la trace n'est pas encore écrite sur l'appareil : ne fermez pas l'application, libérez de la place, puis « Réessayer »";
+    expect(unrangedSessionText(false)).toBe(warning);
+    expect(rangeFailureText('ENOSPC', false)).toBe(`Rangement de la session impossible : ENOSPC. ${warning}.`);
+    expect(rangeFailureText(null, false)).toBe(`Rangement de la session trop long. ${warning}.`);
+    for (const text of [rangeFailureText('ENOSPC', false), rangeFailureText(null, false)]) expect(text).not.toMatch(/Rien n'est perdu|prochaine ouverture/);
+    expect(gpxFailureText('texte trop long', false)).toBe(
+      "Construction du GPX impossible : texte trop long. Le journal est gardé et sera repris au prochain démarrage, mais la fin de la trace n'a pas pu y être écrite."
+    );
   });
 
   it('deux messages à la suite, l\'un ou l\'autre absent', () => {

@@ -8,9 +8,11 @@ import static org.junit.Assert.fail;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
@@ -34,7 +36,8 @@ import org.junit.rules.TemporaryFolder;
  * Ce test n'écrit jamais la référence (`ImuReference`, pour la refaire).
  *
  * Il garde aussi la reprise d'un fichier après une coupure (`ImuWriter.readExisting`
- * et le second constructeur, lot 232) : la suite s'ajoute sans abîmer ce qui précède.
+ * et le constructeur qui le complète, lot 232) : la suite s'ajoute sans abîmer ce qui précède ; et un paquet écrit à
+ * moitié en route (stockage plein, lot 338) : ce qui le suit se relit.
  */
 public class ImuFormatTest {
 
@@ -155,6 +158,118 @@ public class ImuFormatTest {
             fail("En-tête coupé accepté.");
         } catch (IOException expected) {
             assertArrayEquals(cutHeader, Files.readAllBytes(shortHeader.toPath()));
+        }
+    }
+
+    /**
+     * Stockage plein un instant (lot 338) : un paquet n'est écrit qu'à moitié. Le fichier est recoupé à la fin du
+     * paquet d'avant, et tout ce qui suit se relit ; seule la seconde en échec manque.
+     */
+    @Test
+    public void unPaquetEcritAMoitieNAbimePasLaSuite() throws IOException {
+        File file = folder.newFile("plein.imu");
+        FlakyOutput out = new FlakyOutput(file);
+        long kept;
+        try (ImuWriter writer = new ImuWriter(out, ImuReference.HEADER_JSON, streams())) {
+            packet(writer, 0);
+            writer.flushChunk();
+            kept = writer.bytes();
+            out.tearNextWrite = true;
+            packet(writer, 1);
+            flushFails(writer);
+            assertEquals("Recoupé aussitôt à la fin du dernier paquet entier.", kept, file.length());
+            assertEquals(kept, writer.bytes());
+            packet(writer, 2);
+            writer.flushChunk();
+            packet(writer, 3);
+        }
+        assertPacketsAre(file, 0, 2, 3);
+    }
+
+    /** La coupe échoue aussi : rien ne s'écrit derrière le reste du paquet tant qu'elle n'est pas faite. */
+    @Test
+    public void coupeRefuseePuisFaiteAvantLePaquetSuivant() throws IOException {
+        File file = folder.newFile("coupe-refusee.imu");
+        FlakyOutput out = new FlakyOutput(file);
+        try (ImuWriter writer = new ImuWriter(out, ImuReference.HEADER_JSON, streams())) {
+            packet(writer, 0);
+            writer.flushChunk();
+            long kept = writer.bytes();
+            out.tearNextWrite = true;
+            out.refusedCuts = 2;
+            packet(writer, 1);
+            flushFails(writer);
+            long tornLength = file.length();
+            assertTrue("Le reste du paquet est encore là.", tornLength > kept);
+            packet(writer, 2);
+            flushFails(writer);
+            assertEquals("Rien d'écrit derrière lui.", tornLength, file.length());
+            assertEquals(kept, writer.bytes());
+            packet(writer, 3);
+        }
+        assertPacketsAre(file, 0, 3);
+    }
+
+    private static void flushFails(ImuWriter writer) {
+        try {
+            writer.flushChunk();
+        } catch (IOException expected) {
+            return;
+        }
+        fail("L'échec de l'écriture doit remonter.");
+    }
+
+    /** Le fichier garde exactement ces paquets de `packet`, comme s'il avait été écrit d'un trait. */
+    private void assertPacketsAre(File file, int... numbers) throws IOException {
+        File whole = folder.newFile("attendu.imu");
+        try (ImuWriter writer = new ImuWriter(whole, ImuReference.HEADER_JSON, streams())) {
+            for (int number : numbers) {
+                packet(writer, number);
+                writer.flushChunk();
+            }
+        }
+        ImuContent expected = ImuContent.read(Files.readAllBytes(whole.toPath()));
+        ImuContent written = ImuContent.read(Files.readAllBytes(file.toPath()));
+        assertArrayEquals(expected.head, written.head);
+        assertEquals("Nombre de paquets relus.", numbers.length, written.packets.size());
+        for (int i = 0; i < numbers.length; i++) {
+            assertArrayEquals("Paquet n° " + numbers[i] + ".", expected.packets.get(i), written.packets.get(i));
+        }
+    }
+
+    /** Fichier dont une écriture s'arrête à mi-chemin, à la demande, et dont les coupes peuvent être refusées. */
+    private static final class FlakyOutput extends FileOutputStream {
+        boolean tearNextWrite = false;
+        int refusedCuts = 0;
+        private final File file;
+
+        FlakyOutput(File file) throws IOException {
+            super(file);
+            this.file = file;
+        }
+
+        @Override
+        public void write(byte[] data) throws IOException {
+            if (!tearNextWrite) {
+                super.write(data);
+                return;
+            }
+            tearNextWrite = false;
+            super.write(data, 0, data.length / 2);
+            throw new IOException("ENOSPC");
+        }
+
+        @Override
+        public FileChannel getChannel() {
+            if (refusedCuts == 0) return super.getChannel();
+            refusedCuts -= 1;
+            // Un canal déjà fermé : toute coupe y lève une erreur d'écriture.
+            try (FileChannel closed = FileChannel.open(file.toPath(), StandardOpenOption.WRITE)) {
+                closed.close();
+                return closed;
+            } catch (IOException e) {
+                throw new AssertionError(e);
+            }
         }
     }
 

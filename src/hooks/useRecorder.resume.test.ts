@@ -3,7 +3,7 @@ import { baseActivity } from '../core/activities';
 import type { LocationFix, LocationSource, StopLocation } from '../platform/location';
 import { parseJournal } from '../recording/journal';
 import { NATIVE_LOG_FORMAT, NATIVE_LOG_VERSION } from '../recording/nativeLog';
-import { EMPTY_RECORDING_STATS, addFixAfterManualPause, addFixToStats, displayedDurationMs, type RecordingStats } from '../recording/session';
+import { EMPTY_RECORDING_STATS, addFixAfterManualPause, addFixToStats, displayedDurationMs, splitIntoSegments, type RecordingStats } from '../recording/session';
 import { recorderAlertText, type RecorderAlerts } from '../recording/recorderAlerts';
 
 /** Texte de l'alerte rouge de la page, tel qu'affiché ; `null` sans alerte. */
@@ -20,6 +20,8 @@ const journal = vi.hoisted(() => {
     text: null as string | null,
     writes: 0,
     readFails: false,
+    /** Stockage plein : `append` refusé, sans rien écrire (`whole`) ou en laissant le début d'une ligne (`torn`). */
+    appendFails: null as 'whole' | 'torn' | null,
     read: async () => {
       if (file.readFails) throw new Error('lecture impossible');
       return file.text;
@@ -29,6 +31,8 @@ const journal = vi.hoisted(() => {
       file.text = text;
     },
     append: async (text: string) => {
+      if (file.appendFails === 'torn') file.text = (file.text ?? '') + text.trimStart().slice(0, 12);
+      if (file.appendFails) throw new Error('ENOSPC');
       file.text = (file.text ?? '') + text;
     },
     remove: async () => {
@@ -80,6 +84,8 @@ const gpsService = vi.hoisted(() => ({
   adoptFails: false,
   stops: 0,
   orphanStops: 0,
+  /** Ce qui se passe pendant l'arrêt du service laissé seul (positions encore écrites, horloge qui avance). */
+  onOrphanStop: null as (() => void) | null,
   log: null as string | null,
   logReads: [] as (number | null)[],
   cleared: 0,
@@ -121,6 +127,7 @@ vi.mock('../platform/location', async (importOriginal) => {
     },
     stopOrphanedDeviceLocation: async () => {
       gpsService.orphanStops += 1;
+      gpsService.onOrphanStop?.();
     },
     readLoggedFixes: async (afterMs: number | null) => {
       gpsService.logReads.push(afterMs);
@@ -377,6 +384,7 @@ beforeEach(async () => {
   journal.text = null;
   journal.writes = 0;
   journal.readFails = false;
+  journal.appendFails = null;
   services.gps = false;
   services.belt = false;
   services.asked = [];
@@ -387,6 +395,7 @@ beforeEach(async () => {
   gpsService.adoptFails = false;
   gpsService.stops = 0;
   gpsService.orphanStops = 0;
+  gpsService.onOrphanStop = null;
   gpsService.log = null;
   gpsService.logReads = [];
   gpsService.cleared = 0;
@@ -651,6 +660,113 @@ describe.each([[1], [5]])('reprise silencieuse après une chute du moteur, à %i
     gpsService.onFix!(fixAt(21, 3, 50));
     expect(fresh.getRecorderState().settlingAccuracyM).toBeNull();
     expect(fresh.getLiveFixes().at(-1)?.timeMs).toBe(T0 + 21_000);
+  });
+});
+
+describe('stockage plein (lot 338)', () => {
+  const REASSURING = "Rien n'est perdu";
+  const WARNING = "Une partie de la trace n'est pas encore écrite sur l'appareil : ne fermez pas l'application";
+
+  /** Sortie de `toS` secondes dont le journal ne s'écrit plus après `fullS`, arrêtée ; `torn` : l'échec laisse un bout de ligne. */
+  const stoppedFull = async (hz: number, torn: boolean, fullS = 60, toS = 3600) => {
+    const source = fakeSource();
+    await recorder.startRecording(activity, source);
+    run(source.emit, 0, fullS, hz);
+    await settle();
+    journal.appendFails = torn ? 'torn' : 'whole';
+    library.fails = true;
+    for (let s = fullS; s < toS; s += 600) {
+      run(source.emit, s + 1 / hz, Math.min(s + 600, toS), hz);
+      await settle();
+    }
+    await recorder.stopRecording();
+    return parseJournal(journal.text!).fixes.length;
+  };
+
+  it.each([[1, false], [5, true]] as const)('à %i Hz (ligne coupée : %s) : l\'arrêt ne rassure pas ; journal d\'abord au « Réessayer », puis toute la sortie à la réouverture', async (hz, torn) => {
+    const total = 3600 * hz + 1;
+    expect(await stoppedFull(hz, torn)).toBe(60 * hz + 1);
+    let state = recorder.getRecorderState();
+    expect(state.pending?.pointCount).toBe(total);
+    expect(state.rangeFailed).toBe(true);
+    expect(state.pending?.unwrittenJournal).not.toBe('');
+    expect(alertOf(state)).toContain(WARNING);
+    expect(alertOf(state)).not.toContain(REASSURING);
+
+    // Encore plein : rien ne change, ni dans la session ni dans ce qui est dit.
+    expect(await recorder.savePendingSession()).toBeNull();
+    expect(alertOf(recorder.getRecorderState())).toContain(WARNING);
+
+    // Place rendue, mais le rangement seul échoue : le journal est entier, l'application peut être fermée.
+    journal.appendFails = null;
+    expect(await recorder.savePendingSession()).toBeNull();
+    state = recorder.getRecorderState();
+    expect(state.pending?.unwrittenJournal).toBe('');
+    expect(alertOf(state)).toBe("Rangement de la session impossible : écriture refusée. Rien n'est perdu, son journal reste sur l'appareil.");
+    const written = parseJournal(journal.text!);
+    expect(written.fixes).toHaveLength(total);
+    expect(written.stoppedAtMs).toBe(T0 + 3_600_000);
+    expect(written.breaks).toEqual([]);
+
+    library.fails = false;
+    const fresh = await reload();
+    await fresh.recoverInterruptedRecording();
+    expect(fresh.getRecorderState().saved).toMatchObject({ pointCount: total, rangedBy: 'recovery' });
+  });
+
+  it('« Réessayer » réussi sans fermer : toute la sortie rangée, journal entier au rangement, plus aucune alerte', async () => {
+    await stoppedFull(1, false);
+    journal.appendFails = null;
+    library.fails = false;
+    expect((await recorder.savePendingSession())?.pointCount).toBe(3601);
+    expect(parseJournal(library.journals[library.journals.length - 1]!).fixes).toHaveLength(3601);
+    expect(recorder.getRecorderState().pending).toBeNull();
+    expect(alertOf(recorder.getRecorderState())).toBeNull();
+    expect(journal.text).toBeNull();
+  });
+
+  it('journal impossible mais session rangée du premier coup : l\'alerte du journal ne reste pas sur la carte de fin', async () => {
+    const source = fakeSource();
+    await recorder.startRecording(activity, source);
+    run(source.emit, 0, 60, 1);
+    await settle();
+    journal.appendFails = 'whole';
+    run(source.emit, 61, 120, 1);
+    await settle();
+    expect(alertOf(recorder.getRecorderState())).toContain('Écriture du journal impossible');
+    await recorder.stopRecording();
+    expect(recorder.getRecorderState().saved?.pointCount).toBe(121);
+    expect(alertOf(recorder.getRecorderState())).toBeNull();
+  });
+
+  it('écriture en échec un moment puis réussie : l\'alerte s\'efface seule, les autres restent, rien ne manque au journal', async () => {
+    const source = fakeSource();
+    await recorder.startRecording(activity, source);
+    run(source.emit, 0, 20, 1);
+    await settle();
+    journal.appendFails = 'whole';
+    run(source.emit, 21, 31, 1);
+    await settle();
+    expect(alertOf(recorder.getRecorderState())).toBe('Écriture du journal impossible : ENOSPC');
+    journal.appendFails = null;
+    run(source.emit, 32, 120, 1);
+    await settle();
+    expect(alertOf(recorder.getRecorderState())).toBeNull();
+    expect(parseJournal(journal.text!).fixes.length).toBeGreaterThan(110);
+  });
+
+  it('« Supprimer la session » : ses lignes pas écrites partent avec elle, la suivante n\'en a rien', async () => {
+    await stoppedFull(1, false, 60, 120);
+    journal.appendFails = null;
+    expect(await recorder.discardFailedSession()).toBe(true);
+    library.fails = false;
+    const next = fakeSource();
+    await recorder.startRecording(activity, next);
+    run(next.emit, 200, 220, 1);
+    await settle();
+    await recorder.stopRecording();
+    expect(parseJournal(library.journals[library.journals.length - 1]!).fixes).toHaveLength(21);
+    expect(recorder.getRecorderState().saved?.pointCount).toBe(21);
   });
 });
 
@@ -1209,6 +1325,38 @@ describe('« Continuer l\'enregistrement », application tuée puis rouverte', (
     fresh = await reload();
     await fresh.recoverInterruptedRecording();
     expect(displayedDurationMs(fresh.getRecorderState().stats, null, T0)).toBe(29_000);
+  });
+
+  it('muscu, ceinture muette après la reprise puis après « Continuer » : ni la pause ni le temps hors de l\'application ne comptent (lot 338)', async () => {
+    belt.saved = { address: 'a', name: 'b' };
+    await recorder.startRecording(muscu, null, { heartRate: belt.saved });
+    for (let s = 0; s <= 60; s++) {
+      vi.setSystemTime(T0 + s * 1000);
+      belt.emit(T0 + s * 1000, 100);
+    }
+    await recorder.pauseRecording();
+    vi.setSystemTime(T0 + 360_000);
+    await recorder.resumeRecording();
+    await settle();
+    // Tuée après la reprise, la ceinture n'ayant plus rien mesuré : le point de la reprise est au journal.
+    expect(parseJournal(journal.text!).heartFixes.map((f) => [(f.timeMs - T0) / 1000, f.heartRateBpm]).slice(-2)).toEqual([[60, 100], [360, undefined]]);
+    vi.setSystemTime(T0 + 500_000);
+    const fresh = await reload();
+    await fresh.recoverInterruptedRecording();
+    expect(fresh.getRecorderState().pending?.canContinue).toBe(true);
+    expect(fresh.isManualResumePending()).toBe(false);
+    await fresh.continuePendingSession(null);
+    const continued = fresh.getRecorderState();
+    expect(continued.status).toBe('recording');
+    expect(displayedDurationMs(continued.stats, null, Date.now())).toBe(60_000);
+    expect(fresh.isManualResumePending()).toBe(false);
+    vi.setSystemTime(T0 + 530_000);
+    await fresh.stopRecording();
+    // 60 s avant la pause, 30 s après « Continuer » : ni les 5 min de pause, ni les 140 s hors de l'application.
+    const parsed = parseJournal(library.journals[0]!);
+    const segments = splitIntoSegments(parsed.heartFixes, parsed.heartBreaks);
+    expect(segments.map((seg) => (seg[seg.length - 1].timeMs - seg[0].timeMs) / 1000)).toEqual([60, 0, 30]);
+    expect(fresh.getRecorderState().saved?.pointCount).toBe(61);
   });
 
   it('la source ne démarre pas : session toujours en attente, journal gardé', async () => {
@@ -2020,6 +2168,107 @@ describe('application balayée, cas du service de position (lot 232, étape 2)',
     expect(gpsService.log).toBeNull();
     // Arrêtée : jamais rejointe, même vue en route un instant avant.
     expect(gpsService.adoptions).toBe(0);
+  });
+
+  describe('« Continuer » : l\'âge se compte depuis la coupure, pas depuis la dernière ligne de la page (lot 338)', () => {
+    /** Sortie de 60 s, pause de 30 min pendant laquelle le service écrit toujours, puis application tuée ; rouverte à `openedS`. */
+    const killedAfterLongPause = async (pause: 'manual' | 'auto', hz: number, openedS: number, extra: string[] = []) => {
+      const source = fakeSource();
+      await recorder.startRecording(activity, source);
+      run(source.emit, 0, 60, hz);
+      await settle();
+      const log = serviceFixes(0, 60, hz);
+      if (pause === 'manual') {
+        await recorder.pauseRecording();
+        log.push(`["pause",${T0 + 60_000}]\n`);
+      }
+      for (let k = 60 * hz + 1; k <= 1860 * hz; k++) {
+        const fix = { ...fixAt(60), timeMs: T0 + round((k / hz) * 1000), speedMs: 0 };
+        log.push(serviceFix(fix));
+        vi.setSystemTime(fix.timeMs);
+        if (pause === 'auto') source.emit(k / hz, 0);
+      }
+      await settle();
+      expect(recorder.getRecorderState()).toMatchObject({ status: 'paused', pausedReason: pause });
+      gpsService.log = serviceLog(sessionId(), [...log, ...extra]);
+      vi.setSystemTime(T0 + openedS * 1000);
+      const fresh = await reload();
+      await fresh.recoverInterruptedRecording();
+      return fresh.getRecorderState();
+    };
+
+    it.each([['manual', 1], ['manual', 5], ['auto', 1], ['auto', 5]] as const)('pause %s de 30 min, à %i Hz, tuée 1 min avant la réouverture : proposé', async (pause, hz) => {
+      const state = await killedAfterLongPause(pause, hz, 1920);
+      expect(state.pending?.canContinue).toBe(true);
+      expect(state.saved).toBeNull();
+      expect(state.landOnRecording).toBe(true);
+    });
+
+    it.each([
+      ['en pause', true, 3000, true], ['hors pause', false, 3000, true],
+      ['en pause, horloge du téléphone reculée d\'une heure', true, -3_600_000, false], ['hors pause, horloge reculée d\'une heure', false, -3_600_000, false],
+    ] as const)('reprise échouée pendant que le service écrit encore, %s', async (_label, paused, clockShiftMs, offered) => {
+      const source = fakeSource();
+      await recorder.startRecording(activity, source);
+      run(source.emit, 0, 60, 1);
+      await settle();
+      const log = serviceFixes(0, 60, 1);
+      if (paused) {
+        await recorder.pauseRecording();
+        log.push(`["pause",${T0 + 60_000}]\n`);
+      }
+      gpsService.log = serviceLog(sessionId(), [...log, ...serviceFixes(61, 120, 1)]);
+      services.gps = true;
+      gpsService.adoptFails = true;
+      vi.setSystemTime(T0 + 120_000);
+      // Le temps que la reprise échoue et que le service s'arrête, il a encore écrit 2 s de positions.
+      gpsService.onOrphanStop = () => {
+        gpsService.log += serviceFixes(121, 122, 1).join('');
+        vi.setSystemTime(T0 + 120_000 + clockShiftMs);
+      };
+      const fresh = await reload();
+      await fresh.recoverInterruptedRecording();
+      const state = fresh.getRecorderState();
+      expect(gpsService.orphanStops).toBe(1);
+      expect(state.pending?.canContinue ?? false).toBe(offered);
+      expect(state.saved === null).toBe(offered);
+    });
+
+    it('coupure elle-même ancienne (15 min) : rangée d\'office, comme avant', async () => {
+      const state = await killedAfterLongPause('manual', 1, 1860 + 15 * 60);
+      expect(state.pending).toBeNull();
+      expect(state.saved).toMatchObject({ rangedBy: 'recovery', interruptedAtMs: T0 + 60_000 });
+    });
+
+    it('arrêtée par la garde pendant la pause : jamais proposé, même à l\'instant', async () => {
+      const state = await killedAfterLongPause('manual', 1, 1920, [`["stop",${T0 + 1_860_000},"still"]\n`]);
+      expect(state.pending).toBeNull();
+      expect(state.saved).toMatchObject({ rangedBy: 'recovery', stopReason: 'still' });
+    });
+
+    it('sans journal du service, et en muscu, qui n\'en a pas : la dernière ligne de la page compte seule', async () => {
+      const source = fakeSource();
+      await recorder.startRecording(activity, source);
+      run(source.emit, 0, 60, 1);
+      await recorder.pauseRecording();
+      vi.setSystemTime(T0 + 1_920_000);
+      let fresh = await reload();
+      await fresh.recoverInterruptedRecording();
+      expect(fresh.getRecorderState().pending).toBeNull();
+      expect(fresh.getRecorderState().saved?.rangedBy).toBe('recovery');
+
+      vi.setSystemTime(T0);
+      await fresh.startRecording(muscu, null, { heartRate: null });
+      vi.setSystemTime(T0 + 60_000);
+      await fresh.pauseRecording();
+      // Un journal du service traîne, de cette heure-là : une muscu ne le lit pas.
+      gpsService.log = serviceLog(sessionId(), serviceFixes(0, 1900, 1));
+      vi.setSystemTime(T0 + 1_920_000);
+      fresh = await reload();
+      await fresh.recoverInterruptedRecording();
+      expect(fresh.getRecorderState().pending).toBeNull();
+      expect(fresh.getRecorderState().saved?.rangedBy).toBe('recovery');
+    });
   });
 
   it('journal du service d\'une autre session : rien n\'est ajouté, « Continuer » proposé comme avant', async () => {

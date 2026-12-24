@@ -1,8 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { baseActivity } from '../core/activities';
+import { heartRateHistogram, heartRateStats, smoothHeartRate } from '../core/heartRate';
+import { activeDurationS, heartRatePointsFrom, type HeartRateSessionPoint } from '../core/heartRateSession';
+import { nightHrResults } from '../core/nightHeartRate';
+import { getSportProfile } from '../core/sportProfiles';
 import type { LocationFix, LocationSource, LocationWatchOptions, StopLocation } from '../platform/location';
 import type { MotionCapture } from '../platform/motion';
-import { recordingDurationMs } from '../recording/session';
+import { chronoStartMs, displayedDurationMs, recordingDurationMs, splitIntoSegments } from '../recording/session';
+import { NIGHT_HR_TEST } from '../recording/nightHrTest';
 import { journalFixLine, parseJournal } from '../recording/journal';
 import { beltRetryOffer } from '../recording/recordingRetry';
 import { recorderAlertText } from '../recording/recorderAlerts';
@@ -382,6 +387,30 @@ describe('enregistreur', () => {
     expect(content.split('<trkseg>')[2]).toContain(new Date(T0 + 140_000).toISOString().slice(0, 19));
   });
 
+  it('chronomètre de la notification (lot 338) : reprise en attente jusqu\'au premier point, et l\'abonné prévenu par lui la voit retombée', async () => {
+    const source = fakeSource();
+    await recorder.startRecording(activity, source);
+    for (let s = 0; s <= 60; s++) source.emit(s);
+    expect(recorder.isManualResumePending()).toBe(false);
+    await recorder.pauseRecording();
+    await recorder.resumeRecording();
+    expect(recorder.isManualResumePending()).toBe(true);
+    const seen: { points: number; pending: boolean; startMs: number | null }[] = [];
+    const nowMs = T0 + 960_000;
+    const unsubscribe = recorder.subscribeToRecorder(() => {
+      const { stats } = recorder.getRecorderState();
+      const pending = recorder.isManualResumePending();
+      seen.push({ points: stats.pointCount, pending, startMs: chronoStartMs(stats, pending, nowMs) });
+    });
+    source.emit(960);
+    unsubscribe();
+    // 15 min de pause retranchées dès cet envoi : la durée de la page, 60 s.
+    expect(seen.filter((s) => s.points === 62)).toEqual([{ points: 62, pending: false, startMs: T0 + 900_000 }]);
+    expect(recordingDurationMs(recorder.getRecorderState().stats)).toBe(60_000);
+    await recorder.stopRecording();
+    expect(recorder.isManualResumePending()).toBe(false);
+  });
+
   it('le direct couvre la position qui vient d\'arriver (D-B4)', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(T0);
@@ -633,6 +662,13 @@ describe('enregistreur sans position (muscu, lot I du 25/10)', () => {
   const ceinture = { address: '00:11:22:33:44:55', name: 'Ceinture' };
   /** Mesure à `s` secondes de T0. */
   const at = (s: number, bpm = 100, contact: boolean | null = true) => belt.emit(T0 + s * 1000, bpm, contact);
+  /** Une mesure par seconde de `from` à `to`, horloge simulée à leur heure. */
+  const beats = (from: number, to: number, bpm = 100) => {
+    for (let s = from; s <= to; s++) {
+      vi.setSystemTime(T0 + s * 1000);
+      at(s, bpm);
+    }
+  };
 
   it('sans ceinture (lot 210) : séance chronométrée, un point d’heure seule au départ puis un par seconde, à la pause et à la reprise', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
@@ -751,19 +787,132 @@ describe('enregistreur sans position (muscu, lot I du 25/10)', () => {
   });
 
   it('pause manuelle : mesures ignorées, la reprise ouvre un segment ; « Note » à l’heure seule', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(T0);
     await recorder.startRecording(muscu, null, { heartRate: ceinture });
-    for (let s = 0; s < 5; s++) at(s);
+    beats(0, 4);
     const note = recorder.addRecordingMark();
     expect(note?.mark.lat).toBeNull();
     await recorder.pauseRecording();
-    for (let s = 5; s < 10; s++) at(s);
+    beats(5, 9);
+    vi.setSystemTime(T0 + 19_000);
     await recorder.resumeRecording();
-    for (let s = 20; s < 25; s++) at(s);
-    expect(recorder.getRecorderState().stats.pointCount).toBe(10);
+    beats(20, 24);
+    // Dix mesures, et le point d'heure seule de la reprise (lot 338).
+    expect(recorder.getRecorderState().stats.pointCount).toBe(11);
     await recorder.stopRecording();
     const saved = recorder.getRecorderState().saved!;
     expect(saved.content.match(/<trkseg>/g)).toHaveLength(2);
+    expect(saved.pointCount).toBe(10);
     expect(saved.marks).toHaveLength(1);
+  });
+
+  describe('la ceinture se tait autour d’une pause (lot 338)', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(T0);
+    });
+    const goTo = (s: number) => vi.setSystemTime(T0 + s * 1000);
+    /** Points du GPX rangé, tels que l'analyse les lit : heure, FC éventuelle, reprise. */
+    const savedPoints = (content: string): HeartRateSessionPoint[] =>
+      heartRatePointsFrom(content.split('<trkseg>').slice(1).flatMap((segment) =>
+        [...segment.matchAll(/<trkpt>(.*?)<\/trkpt>/gs)].map((m, i) => {
+          const hr = /<gpxtpx:hr>(\d+)</.exec(m[1])?.[1];
+          return { time: /<time>([^<]+)</.exec(m[1])![1], ...(hr ? { hr: Number(hr) } : {}), ...(i === 0 ? { segmentStart: true as const } : {}) };
+        })));
+    const saved = () => recorder.getRecorderState().saved!;
+    /** Secondes comptées par l'analyse, pauses retirées. */
+    const savedS = () => activeDurationS(savedPoints(saved().content));
+    const { heartRate } = getSportProfile('muscu');
+    const smoothed = (points: HeartRateSessionPoint[]) => smoothHeartRate(points, heartRate.smoothS, heartRate.gapS);
+
+    it('« Finir » avant une nouvelle mesure : la pause ne compte pas', async () => {
+      await recorder.startRecording(muscu, null, { heartRate: ceinture });
+      beats(1, 60);
+      await recorder.pauseRecording();
+      goTo(660);
+      await recorder.resumeRecording();
+      goTo(690);
+      await recorder.stopRecording();
+      expect(savedS()).toBe(89);
+      expect(saved().pointCount).toBe(60);
+      expect(saved().content.match(/<trkseg>/g)).toHaveLength(2);
+      // La même durée au journal, tel qu'il était au rangement : une chute n'y changerait rien.
+      const parsed = parseJournal(library.journals[0]!);
+      const heart = splitIntoSegments(parsed.heartFixes, parsed.heartBreaks);
+      expect(heart.reduce((s, seg) => s + (seg[seg.length - 1].timeMs - seg[0].timeMs) / 1000, 0)).toBe(89);
+    });
+
+    it('muette 5 min avant la pause : ces minutes comptent, à l’écran comme dans la session', async () => {
+      await recorder.startRecording(muscu, null, { heartRate: ceinture });
+      beats(1, 60);
+      goTo(360);
+      await recorder.pauseRecording();
+      const paused = recorder.getRecorderState();
+      expect(displayedDurationMs(paused.stats, paused.pauseClock, Date.now())).toBe(359_000);
+      goTo(400);
+      await recorder.stopRecording();
+      expect(savedS()).toBe(359);
+    });
+
+    it('muette, pause, reprise, mesures de nouveau : rien de perdu, FC moyenne et charge inchangées, « FC perdue » aussi', async () => {
+      await recorder.startRecording(muscu, null, { heartRate: ceinture });
+      beats(1, 60);
+      beltWatch.arms = [];
+      goTo(120);
+      beltWatch.expire?.();
+      expect(recorder.getRecorderState().beltLost).toBe(true);
+      goTo(360);
+      await recorder.pauseRecording();
+      goTo(400);
+      await recorder.resumeRecording();
+      // Un point d'heure seule n'est pas une mesure : la veille repart de la reprise, pas d'un retour de la ceinture.
+      expect(recorder.getRecorderState().stats.pointCount).toBe(62);
+      beats(401, 460, 140);
+      expect(recorder.getRecorderState().beltLost).toBe(false);
+      const { stats } = recorder.getRecorderState();
+      expect(recordingDurationMs(stats)).toBe(419_000);
+      await recorder.stopRecording();
+      expect(savedS()).toBe(419);
+      const points = savedPoints(saved().content);
+      const measured = points.filter((p) => p.hr !== undefined);
+      expect(measured).toHaveLength(120);
+      expect(heartRateStats(points, smoothed(points), heartRate.gapS)).toEqual(heartRateStats(measured, smoothed(measured), heartRate.gapS));
+      expect(heartRateHistogram(points, smoothed(points), heartRate.gapS)).toEqual(heartRateHistogram(measured, smoothed(measured), heartRate.gapS));
+    });
+
+    it('aucune mesure de toute la séance : pause et reprise ne gardent rien, « Session trop courte » comme avant', async () => {
+      await recorder.startRecording(muscu, null, { heartRate: ceinture });
+      goTo(60);
+      await recorder.pauseRecording();
+      goTo(120);
+      await recorder.resumeRecording();
+      expect(recorder.getRecorderState().stats.pointCount).toBe(0);
+      goTo(180);
+      await recorder.stopRecording();
+      expect(recorder.getRecorderState().saved).toBeNull();
+      expect(alertOf(recorder.getRecorderState())).toBe('Session trop courte : rien à enregistrer.');
+    });
+
+    it('FC de nuit, même chemin : les chiffres de la nuit ne lisent que les mesures', async () => {
+      await recorder.startRecording(baseActivity('night-hr'), null, { heartRate: ceinture });
+      beats(1, 1800, 52);
+      goTo(1900);
+      await recorder.pauseRecording();
+      goTo(2200);
+      await recorder.resumeRecording();
+      beats(2201, 4000, 48);
+      await recorder.stopRecording();
+      const points = savedPoints(saved().content);
+      const added = points.filter((p, i) => p.hr === undefined && i < points.length - 1);
+      expect(added.map((p) => (p.timeMs - T0) / 1000)).toEqual([1900, 2200]);
+      const { curve: _curve, quality, ...night } = nightHrResults(points, NIGHT_HR_TEST)!;
+      // Les mêmes mesures sans les points d'heure seule : la reprise passe alors à la mesure suivante.
+      const bare = points.filter((p) => !added.includes(p)).map((p) => (p.timeMs === T0 + 2_201_000 ? { ...p, segmentStart: true as const } : p));
+      const { curve: _bareCurve, quality: bareQuality, ...bareNight } = nightHrResults(bare, NIGHT_HR_TEST)!;
+      expect(night).toEqual(bareNight);
+      expect(quality).toEqual(bareQuality);
+    });
   });
 
   it('une seule mesure : gardée avec sa durée jusqu’à l’arrêt (lot 210) ; aucune : rien à garder, et le dit', async () => {

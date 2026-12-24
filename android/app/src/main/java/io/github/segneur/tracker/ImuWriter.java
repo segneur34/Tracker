@@ -85,12 +85,20 @@ final class ImuWriter implements Closeable {
 
     private final FileOutputStream out;
     private final Stream[] streams;
+    /** Octets écrits en entier : avancé une fois l'écriture faite, donc toujours la fin du dernier paquet entier. */
     private long bytes = 0;
+    /** Un paquet n'a été écrit qu'en partie, et ce qu'il en reste n'a pas encore été coupé (`cutTorn`). */
+    private boolean torn = false;
 
     /** Nouveau fichier : `file` est remplacé, marque et en-tête écrits d'abord. */
     ImuWriter(File file, String headerJson, Stream[] streams) throws IOException {
+        this(new FileOutputStream(file), headerJson, streams);
+    }
+
+    /** Nouveau fichier sur un flux déjà ouvert et vide : celui que les essais font échouer. */
+    ImuWriter(FileOutputStream out, String headerJson, Stream[] streams) throws IOException {
         this.streams = streams;
-        out = new FileOutputStream(file);
+        this.out = out;
         byte[] header = headerJson.getBytes(StandardCharsets.UTF_8);
         write(MAGIC);
         write(uint32(header.length));
@@ -150,7 +158,12 @@ final class ImuWriter implements Closeable {
         }
     }
 
-    /** Écrit les mesures en attente en un paquet ; sans effet s'il n'y en a pas. */
+    /**
+     * Écrit les mesures en attente en un paquet, longueur et données d'une seule écriture ; sans effet s'il n'y en a
+     * pas. Un paquet écrit à moitié (stockage plein) rendrait illisible tout ce qui le suit : le fichier est recoupé
+     * aussitôt à la fin du dernier paquet entier, ou, si la coupe échoue elle aussi, avant le paquet suivant, qui n'est
+     * pas écrit tant qu'elle n'est pas faite. Les mesures du paquet en échec sont perdues, celles d'après non.
+     */
     void flushChunk() throws IOException {
         ByteArrayOutputStream payload = new ByteArrayOutputStream();
         for (Stream s : streams) {
@@ -169,12 +182,35 @@ final class ImuWriter implements Closeable {
                 int n = deflater.deflate(buffer);
                 compressed.write(buffer, 0, n);
             }
-            write(uint32(compressed.size()));
-            write(compressed.toByteArray());
-            out.flush();
+            byte[] packet = new byte[4 + compressed.size()];
+            System.arraycopy(uint32(compressed.size()), 0, packet, 0, 4);
+            System.arraycopy(compressed.toByteArray(), 0, packet, 4, compressed.size());
+            writePacket(packet);
         } finally {
             deflater.end();
         }
+    }
+
+    private void writePacket(byte[] packet) throws IOException {
+        if (torn) cutTorn();
+        try {
+            write(packet);
+            out.flush();
+        } catch (IOException e) {
+            torn = true;
+            try {
+                cutTorn();
+            } catch (IOException ignored) {
+                // Coupe refusée : retentée avant le paquet suivant.
+            }
+            throw e;
+        }
+    }
+
+    /** Recoupe le fichier à la fin de son dernier paquet entier ; la suite s'écrit là. */
+    private void cutTorn() throws IOException {
+        out.getChannel().truncate(bytes);
+        torn = false;
     }
 
     /** Taille du fichier jusqu'ici, ce qu'il gardait avant une reprise compris. */

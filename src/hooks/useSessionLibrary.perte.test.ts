@@ -287,6 +287,110 @@ describe('application tuée entre le GPX et sa fiche (3)', () => {
   });
 });
 
+describe('fiche complétée en mémoire mais pas encore écrite (lot 338)', () => {
+  const RECORD_PATH = `sessions/${sessionFileName(START, 'running').replace(/\.gpx$/, '.json')}`;
+  /** La session est déjà rangée, avec une fiche neuve (sans activité, repères, séances ni test). */
+  const rangedBare = async (): Promise<string> => {
+    const name = sessionFileName(START, 'running');
+    files.set(`sessions/${name}`, gpxAt(0));
+    opened = 'folder';
+    await settle(await openFresh());
+    expect(recordOf(files, name).activityId).toBeNull();
+    return name;
+  };
+
+  it.each([['sous son nom', false], ['temporaire d\'une écriture interrompue', true]])('session en attente (%s) : rien d\'effacé tant que la fiche n\'est pas écrite, même au second passage', async (_label, temp) => {
+    const name = await rangedBare();
+    await saveOffline();
+    if (temp) {
+      pendingFiles.set(`${name}.tmp`, pendingFiles.get(name)!);
+      pendingFiles.delete(name);
+    }
+    const waiting = [...pendingFiles.keys()].sort();
+    expect(waiting).toContain(name.replace(/\.gpx$/, '.json'));
+    refused.add(RECORD_PATH);
+    opened = 'folder';
+    const library = await openFresh();
+    await settle(library);
+    // Complète à l'écran, mais seulement en mémoire : l'application tuée ici, l'attente est la seule copie.
+    expectRecordingFields(library.librarySession(name)?.record as unknown as Record<string, unknown>);
+    expect(recordOf(files, name).activityId).toBeNull();
+    expect([...pendingFiles.keys()].sort()).toEqual(waiting);
+    expect(library.readLibraryState().error).toContain("sa fiche n'a pas pu y être écrite : laissée en attente");
+
+    // Second passage dans la même vie de l'application : plus rien ne manque à la fiche en mémoire, rien n'est écrit pour autant.
+    await library.refreshLibrary();
+    await (await import('./sessionLibrary/pending')).flushPending();
+    expect(recordOf(files, name).activityId).toBeNull();
+    expect([...pendingFiles.keys()].sort()).toEqual(waiting);
+
+    refused.clear();
+    await (await import('./sessionLibrary/pending')).flushPending();
+    expectRecordingFields(recordOf(files, name));
+    expect([...pendingFiles.keys()]).toEqual([]);
+    expect([...files.keys()].filter((path) => path.endsWith('.gpx'))).toEqual([`sessions/${name}`]);
+  });
+
+  it('fiche du disque devenue illisible : la session passe en lecture seule, et rien n\'est effacé, deux essais de suite', async () => {
+    const name = await rangedBare();
+    await saveOffline();
+    const waiting = new Map(pendingFiles);
+    pendingFiles.clear();
+    opened = 'folder';
+    // Sans cache : la fiche est lue en entier à l'ouverture, puis s'abîme sur le disque avant que l'attente se range.
+    stored.clear();
+    const library = await openFresh();
+    await settle(library);
+    expect(library.librarySession(name)).toMatchObject({ readOnly: false });
+    expect(library.librarySession(name)?.partial).not.toBe(true);
+    for (const [path, text] of waiting) pendingFiles.set(path, text);
+    files.set(RECORD_PATH, BROKEN_RECORD);
+    const { flushPending } = await import('./sessionLibrary/pending');
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await flushPending();
+      expect(library.librarySession(name)?.readOnly).toBe(true);
+      expectRecordingFields(library.librarySession(name)?.record as unknown as Record<string, unknown>);
+      expect(files.get(RECORD_PATH)).toBe(BROKEN_RECORD);
+      expect([...pendingFiles.keys()].sort()).toEqual([...waiting.keys()].sort());
+    }
+    const save = () => library.saveRecordedSession(gpxAt(0), 'running', 'a-marche', INTERVALS, null, MARKS, true, TEST);
+    for (let attempt = 0; attempt < 2; attempt++) await expect(save()).rejects.toThrow("sa fiche n'a pas pu être écrite");
+  });
+
+  it('fiche d\'une version plus récente qui a déjà tout : la session en attente s\'efface, comme avant', async () => {
+    const name = await rangedBare();
+    await saveOffline();
+    const own = JSON.parse(pendingFiles.get(name.replace(/\.gpx$/, '.json'))!) as object;
+    files.set(RECORD_PATH, JSON.stringify({ ...own, version: 99 }));
+    opened = 'folder';
+    stored.clear();
+    const library = await openFresh();
+    await settle(library);
+    expect(library.librarySession(name)?.readOnly).toBe(true);
+    expect([...pendingFiles.keys()]).toEqual([]);
+    expect(library.readLibraryState().error).toBeNull();
+  });
+
+  it("enregistreur : l'erreur remonte à chaque « Réessayer » tant que la fiche n'est pas écrite, sans être dite refusée", async () => {
+    const name = await rangedBare();
+    const library = await openFresh();
+    await settle(library);
+    refused.add(RECORD_PATH);
+    const save = () => library.saveRecordedSession(gpxAt(0), 'running', 'a-marche', INTERVALS, null, MARKS, true, TEST);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const failure: unknown = await save().then(() => null, (err: unknown) => err);
+      expect(failure).toBeInstanceOf(Error);
+      expect((failure as Error).message).toContain("sa fiche n'a pas pu être écrite");
+      // `refused` ferait copier un journal mis de côté comme illisible, puis l'effacer.
+      expect(failure).not.toHaveProperty('refused');
+      expect(recordOf(files, name).activityId).toBeNull();
+    }
+    refused.clear();
+    expect(await save()).toEqual({ file: name, location: 'déjà dans la mémoire', kept: true });
+    expectRecordingFields(recordOf(files, name));
+  });
+});
+
 /** Entrée d'un import de dossier, lue à la demande. */
 const entry = (name: string, text: string) => ({
   name,

@@ -85,9 +85,10 @@ const keepPoint = <P extends HeartRateFix>(fix: P, kept: P[], breaks: number[], 
   }
   kept.push(fix);
   rec.pendingLines += line;
-  const afterManualPause = rec.manualBreakAutoPartMs !== null;
-  setState({ stats: afterManualPause ? addFixAfterManualPause(state.stats, fix, rec.manualBreakAutoPartMs ?? 0) : addFixToStats(state.stats, fix) });
+  // Retombé avant de prévenir les abonnés : la notification cale son chronomètre dès ce point (`isManualResumePending`).
+  const autoPartMs = rec.manualBreakAutoPartMs;
   rec.manualBreakAutoPartMs = null;
+  setState({ stats: autoPartMs === null ? addFixToStats(state.stats, fix) : addFixAfterManualPause(state.stats, fix, autoPartMs) });
   if (shouldFlushJournal(rec.lastFlushMs, fix.timeMs, journalFlushS)) {
     rec.lastFlushMs = fix.timeMs;
     void flushJournal();
@@ -191,17 +192,25 @@ export const receiveHeartSample = (sample: HeartRateSample): void => {
 };
 
 /**
- * Battement du minuteur d'une session sans ceinture (lot 210) : un point
- * d'heure seule, gardé comme une mesure de la ceinture l'est (journal compris),
- * un par intervalle au plus. Ignoré en pause.
+ * Garde un point d'heure seule à cet instant, dans une session sans position : comme une mesure de la ceinture l'est
+ * (journal compris), un par intervalle au plus ; ignoré en pause. Avec la ceinture, il ne sert qu'à la pause et à la
+ * reprise (lot 338) : le segment va jusqu'à la pause même si elle s'était tue, et repart de la reprise sans attendre sa
+ * mesure suivante, pour que ni le temps d'avant ne se perde, ni la pause ne se compte. Jamais avant une première
+ * mesure : une séance où la ceinture n'a rien donné n'a rien à garder.
  */
-export const receiveClockTick = (): void => {
+export const keepTimePoint = (): void => {
   const recording = rec.currentProfile;
-  if (!rec.heartOnly || !rec.withoutBelt || recording === null || (state.status !== 'starting' && state.status !== 'recording')) return;
+  if (!rec.heartOnly || recording === null || (state.status !== 'starting' && state.status !== 'recording')) return;
+  if (!rec.withoutBelt && rec.heartFixes.length === 0) return;
   const fix = keepClockTick(rec.lastReceivedMs, Date.now(), recording.intervalMs);
   if (fix === null) return;
   rec.lastReceivedMs = fix.timeMs;
   keepPoint(fix, rec.heartFixes, rec.heartBreaks, journalHeartRateLine(fix), recording.journalFlushS);
+};
+
+/** Battement du minuteur d'une session sans ceinture (lot 210) : un point d'heure seule. Avec la ceinture, sans effet. */
+const receiveClockTick = (): void => {
+  if (rec.withoutBelt) keepTimePoint();
 };
 
 /**

@@ -11,6 +11,7 @@ import { useGearGroups } from '../hooks/useSportSettings';
 import { DISCARD_HOLD_MS } from '../library/discardOutcome';
 import { canDownloadFiles, downloadTextFile } from '../platform/files';
 import { deviceLocationSource } from '../platform/location';
+import { unrangedSessionText } from '../recording/recorderAlerts';
 import { interruptedNotice } from '../recording/resume';
 import SavedSessionShare from './SavedSessionShare';
 import { IconTrash } from './icons';
@@ -84,13 +85,13 @@ function EndHeading({ title, content, activity, fileName, libraryFile }: {
 
 /**
  * Session hors de la mémoire : rangement en cours (dès l'arrêt), en échec (« Réessayer », « Télécharger le GPX »,
- * journal gardé), ou session interrompue fraîche (« Continuer l'enregistrement », « Finir », même chemin que l'arrêt).
+ * journal gardé, ou pas encore entier sur l'appareil, ce que dit alors le texte), ou session interrompue fraîche (« Continuer l'enregistrement », « Finir », même chemin que l'arrêt).
  */
 export function PendingSessionCard({ pending, analyzing, rangeFailed }: { pending: PendingSession; analyzing: boolean; rangeFailed: boolean }) {
   const title = rangeFailed ? 'Rangement impossible' : pending.recovered ? 'Session interrompue récupérée' : 'Session terminée';
   const what = `${pending.activity?.name ?? 'À classer'}, ${keptText(pending.sport, pending.pointCount)}.`;
   const explanation = rangeFailed
-    ? "Elle n'a pas pu être rangée dans la mémoire. Rien n'est perdu, son journal reste sur l'appareil ; aucun nouvel enregistrement avant qu'elle soit rangée ou supprimée."
+    ? `Elle n'a pas pu être rangée dans la mémoire. ${unrangedSessionText(pending.unwrittenJournal === '')} ; aucun nouvel enregistrement avant qu'elle soit rangée ou supprimée.`
     : pending.canContinue
       ? "Coupée il y a peu : « Continuer l'enregistrement » la reprend, « Finir » la range dans la mémoire."
       : 'Rangement dans la mémoire…';

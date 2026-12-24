@@ -48,6 +48,35 @@ export const recorderAlertText = (alerts: RecorderAlerts): string | null => {
 export const joinMessages = (first: string | null | undefined, second: string | null | undefined): string | null =>
   first && second ? `${first} ${second}` : first || second || null;
 
+/**
+ * Ce que devient une session pas rangée dans la mémoire, sans son point final. `journalWritten` : son journal est
+ * entier sur l'appareil, l'application peut être fermée ; faux (stockage plein, lot 338) : la fin de la trace n'est
+ * encore qu'en mémoire vive, et fermer l'application la perdrait.
+ */
+export const unrangedSessionText = (journalWritten: boolean): string =>
+  journalWritten
+    ? "Rien n'est perdu, son journal reste sur l'appareil"
+    : "Une partie de la trace n'est pas encore écrite sur l'appareil : ne fermez pas l'application, libérez de la place, puis « Réessayer »";
+
+/**
+ * Échec du rangement d'une session terminée. `why` : sa raison, ou `null` pour un résumé arrêté au délai du calcul de
+ * fond (lot 245), où rien n'est illisible : le journal est rangé par « Réessayer » ou repris à la prochaine ouverture,
+ * ce qui n'est promis que s'il est entier (`unrangedSessionText`).
+ */
+export const rangeFailureText = (why: string | null, journalWritten: boolean): string => {
+  const failed = why !== null
+    ? `Rangement de la session impossible : ${why}.`
+    : journalWritten
+      ? "Rangement de la session trop long : réessayez, ou il sera repris à la prochaine ouverture de l'application."
+      : 'Rangement de la session trop long.';
+  return `${failed} ${unrangedSessionText(journalWritten)}.`;
+};
+
+/** GPX de la session impossible à construire à l'arrêt : seul son journal la garde, `journalWritten` faux si sa fin n'a pas pu y être écrite. */
+export const gpxFailureText = (why: string, journalWritten: boolean): string =>
+  `Construction du GPX impossible : ${why}. Le journal est gardé et sera repris au prochain démarrage${
+    journalWritten ? '' : ", mais la fin de la trace n'a pas pu y être écrite"}.`;
+
 /** Alerte de la page Enregistrer quand le GPS se tait (lot 115). */
 export const GPS_LOST_ERROR = "GPS perdu : plus aucune position. L'enregistrement continue, la trace reprendra au retour du GPS.";
 /** Message de la perte de la fréquence cardiaque, posé comme « GPS perdu ». */

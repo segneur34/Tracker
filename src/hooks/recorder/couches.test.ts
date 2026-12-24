@@ -26,7 +26,7 @@ const LAYERS = [
 const ENTRY_VALUES = [
   'BELT_LOST_ERROR', 'GPS_LOST_ERROR', 'acknowledgeRecordingLanding', 'addRecordingMark', 'changeRecordingActivity', 'continuePendingSession',
   'discardFailedSession', 'dismissRecorderResult', 'getLastFix', 'getLiveFixes', 'getLiveHeadingFixes', 'getLiveHeartSegments', 'getLivePosition',
-  'getLiveSegmentCount', 'getLiveSegments', 'getRecordedTest', 'getRecorderState', 'isGpsSettling', 'isRecordingActive', 'motionCaptureWarning',
+  'getLiveSegmentCount', 'getLiveSegments', 'getRecordedTest', 'getRecorderState', 'isGpsSettling', 'isManualResumePending', 'isRecordingActive', 'motionCaptureWarning',
   'noteFitnessTest', 'noteIntervalRun', 'openRecordingLocationSettings', 'pauseRecording', 'recoverInterruptedRecording', 'resumeRecording',
   'retakeRecordingBelt', 'retryLeftCapture', 'retryRecordingBelt', 'retryRecordingGps', 'savePendingSession', 'startRecording', 'stopRecording',
   'stopRecordingBeltSearch', 'subscribeToFixes', 'subscribeToRecorder', 'togglePauseRecording', 'useLivePosition', 'useRecorderSelector',

@@ -4,6 +4,7 @@ import {
   EMPTY_RECORDING_STATS,
   addFixAfterManualPause,
   addFixToStats,
+  chronoStartMs,
   displayedDurationMs,
   evaluateAutoPause,
   fixesFromRawPoints,
@@ -237,6 +238,49 @@ describe('displayedDurationMs', () => {
   it("reste figée en pause manuelle, la pause automatique d'avant comprise", () => {
     expect(displayedDurationMs(stats, { sinceMs: wall, frozenAtMs: wall }, wall + 999_000)).toBe(600_000);
     expect(displayedDurationMs(stats, { sinceMs: wall, frozenAtMs: wall + 60_000 }, wall + 999_000)).toBe(660_000);
+  });
+});
+
+describe('chronoStartMs : le chronomètre de la notification dit la durée de la page (lot 338)', () => {
+  /** Points de `from` à `to` secondes, à `hz`, sur des statistiques en cours. */
+  const run = (stats: typeof EMPTY_RECORDING_STATS, from: number, to: number, hz: number) => {
+    let next = stats;
+    for (let k = Math.round(from * hz); k <= Math.round(to * hz); k++) next = addFixToStats(next, fixAt(k / hz));
+    return next;
+  };
+  /** Ce qu'Android affiche : il compte seul depuis l'instant donné. */
+  const chronoMs = (stats: typeof EMPTY_RECORDING_STATS, resumePending: boolean, nowMs: number) => nowMs - chronoStartMs(stats, resumePending, nowMs)!;
+
+  it('aucun avant le premier point', () => {
+    expect(chronoStartMs(EMPTY_RECORDING_STATS, false, T0)).toBeNull();
+    expect(chronoStartMs(EMPTY_RECORDING_STATS, true, T0)).toBeNull();
+  });
+
+  it.each([1, 5])('à %i Hz : 10 min, pause manuelle de 15 min, 1 min de plus : 11:00, comme la page', (hz) => {
+    const before = run(EMPTY_RECORDING_STATS, 0, 600, hz);
+    const after = run(addFixAfterManualPause(before, fixAt(1500)), 1500 + 1 / hz, 1560, hz);
+    const now = T0 + 1_560_000;
+    expect(chronoMs(after, false, now)).toBe(660_000);
+    expect(chronoMs(after, false, now)).toBe(displayedDurationMs(after, null, now));
+  });
+
+  it('une pause automatique reste comptée, avant ou après une pause manuelle', () => {
+    const auto = addFixToStats(run(EMPTY_RECORDING_STATS, 0, 60, 1), fixAt(360));
+    expect(chronoStartMs(auto, false, T0 + 360_000)).toBe(T0);
+    expect(chronoMs(auto, false, T0 + 360_000)).toBe(360_000);
+    // Automatique de 60 s à 160 s (comptée), devenue manuelle jusqu'à 360 s.
+    const both = addFixAfterManualPause(run(EMPTY_RECORDING_STATS, 0, 60, 1), fixAt(360), 100_000);
+    expect(chronoMs(both, false, T0 + 360_000)).toBe(160_000);
+  });
+
+  it('reprise sans point encore gardé : repart de la durée figée, sans sauter de la pause ; le premier point la confirme', () => {
+    const before = run(EMPTY_RECORDING_STATS, 0, 600, 1);
+    const resumedAt = T0 + 1_500_000;
+    expect(chronoMs(before, true, resumedAt)).toBe(600_000);
+    // Le même départ, lu 2 s plus tard par Android : la durée tourne.
+    expect(resumedAt + 2000 - chronoStartMs(before, true, resumedAt)!).toBe(602_000);
+    const first = addFixAfterManualPause(before, { timeMs: resumedAt + 2000 });
+    expect(chronoMs(first, false, resumedAt + 2000)).toBe(600_000);
   });
 });
 

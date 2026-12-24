@@ -19,6 +19,8 @@ const dirs = new Set<string>();
 const log: string[] = [];
 /** Chemins dont la lecture échoue. */
 const broken = new Set<string>();
+/** Chemins dont l'écriture échoue. */
+const writeRefused = new Set<string>();
 /** Sorte du dossier ouvert. */
 const shell = vi.hoisted(() => ({ kind: 'disk' as MemoryFolder['kind'] }));
 const encoder = new TextEncoder();
@@ -49,7 +51,10 @@ const folder = (): MemoryFolder => ({
     if (broken.has(path)) throw new Error('illisible');
     return files.get(path) ?? null;
   },
-  writeText: async (path, text) => put(path, text),
+  writeText: async (path, text) => {
+    if (writeRefused.has(path)) throw new Error('écriture refusée');
+    put(path, text);
+  },
   readBytes: async (path) => {
     if (broken.has(path)) throw new Error('illisible');
     return files.has(path) ? encoder.encode(files.get(path)) : null;
@@ -120,6 +125,7 @@ beforeEach(() => {
   dirs.clear();
   log.length = 0;
   broken.clear();
+  writeRefused.clear();
   shell.kind = 'disk';
   files.set(GPX, gpxAt(0));
   files.set(IMU, 'capteurs');
@@ -451,6 +457,29 @@ describe('réglage automatique des sessions revenues (corbeilles jumelles)', () 
     await pass;
     // La synchronisation n'a commencé qu'une fois la session revenue réglée.
     expect(seen).toBe(0);
+  });
+
+  it('fiche complétée mais pas écrite (lot 338) : l’entrée reste, au second passage aussi, et part une fois la fiche écrite', async () => {
+    shell.kind = 'device';
+    const library = await openFresh();
+    await drain(library);
+    const first = library.readLibraryState().sessions.find((x) => x.file === FIRST)!;
+    const json = FIRST.replace('.gpx', '.json');
+    const named = JSON.stringify({ ...JSON.parse(files.get(`sessions/${json}`)!), name: 'Sortie du matin' });
+    putEntry(first.record.summary.startMs, FIRST, { [FIRST]: files.get(GPX)!, [json]: named });
+    const { settleReturnedTrash } = await tools();
+    writeRefused.add(`sessions/${json}`);
+    for (let pass = 0; pass < 2; pass++) {
+      await settleReturnedTrash();
+      expect(library.librarySession(FIRST)?.record.name).toBe('Sortie du matin');
+      expect(JSON.parse(files.get(`sessions/${json}`)!).name).toBeNull();
+      expect(index().entries).toHaveLength(1);
+    }
+    writeRefused.clear();
+    await settleReturnedTrash();
+    await drain(library);
+    expect(JSON.parse(files.get(`sessions/${json}`)!).name).toBe('Sortie du matin');
+    expect(index().entries).toEqual([]);
   });
 
   it('une autre trace du même départ ne reçoit ni fiche ni capteurs, et l’entrée reste', async () => {

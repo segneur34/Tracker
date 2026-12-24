@@ -86,7 +86,8 @@ public class RecordingNotificationPlugin extends Plugin {
                 // Lignes illisibles : le texte replié suffit.
             }
         }
-        Double chronoMs = call.getDouble("chronoMs");
+        // Une heure en millisecondes arrive en Long, que `getDouble` rendrait nulle : ni durée ni décompte affichés.
+        Double chronoMs = RecordingPlugin.number(call, "chronoMs");
         boolean countDown = Boolean.TRUE.equals(call.getBoolean("countDown", false));
 
         NotificationCompat.Builder builder = RecordingNotifications.ongoingBuilder(context, title, text);

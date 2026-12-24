@@ -300,9 +300,17 @@ const EXITS: Record<string, (recorder: Recorder) => Promise<Recorder>> = {
   'arrêt, écriture du journal refusée': async (recorder) => {
     await dirtyOuting(recorder);
     journal.appendFails = true;
+    // Dite pendant l'arrêt, puis retirée avec la session rangée : son journal n'a plus rien à recevoir (lot 338).
+    let said = '';
+    const unsubscribe = recorder.subscribeToRecorder(() => {
+      said = recorder.getRecorderState().alerts.write ?? said;
+    });
     await recorder.stopRecording();
+    unsubscribe();
     journal.appendFails = false;
-    expect(recorder.getRecorderState().alerts.write).toContain('disque plein');
+    expect(said).toContain('disque plein');
+    expect(recorder.getRecorderState().saved).not.toBeNull();
+    expect(recorder.getRecorderState().alerts.write).toBeUndefined();
     return recorder;
   },
   'arrêt pendant le calage du GPS': async (recorder) => {

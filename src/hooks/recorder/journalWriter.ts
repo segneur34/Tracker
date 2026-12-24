@@ -16,6 +16,26 @@ const enqueueWrite = (write: () => Promise<void>): Promise<void> => {
   return writes;
 };
 
+/** Ajoute des lignes au fichier ; réussi, l'alerte d'une écriture impossible d'avant n'a plus lieu d'être. */
+const appendLines = async (lines: string): Promise<void> => {
+  await recordingJournal.append(lines);
+  setAlert('write', null);
+};
+
+/**
+ * Écrit au journal les lignes d'une session terminée que son arrêt n'avait pas pu écrire
+ * (`PendingSession.unwrittenJournal`), à leur tour dans la file ; rend vrai si elles y sont. Un saut de ligne les
+ * précède : la dernière écriture a pu s'arrêter au milieu d'une ligne. Celles déjà écrites sont écartées à la lecture.
+ */
+export const appendJournal = async (lines: string): Promise<boolean> => {
+  let written = false;
+  await enqueueWrite(async () => {
+    await appendLines(lines.startsWith('\n') ? lines : `\n${lines}`);
+    written = true;
+  });
+  return written;
+};
+
 /**
  * Écrit les lignes en attente, prises au moment de l'écriture (pas de
  * l'appel) : des écritures enchaînées gardent l'ordre. Une écriture qui échoue
@@ -29,7 +49,7 @@ export const flushJournal = (): Promise<void> => {
     if (lines === '') return;
     rec.pendingLines = '';
     try {
-      await recordingJournal.append(lines);
+      await appendLines(lines);
     } catch (err) {
       rec.pendingLines = '\n' + lines + rec.pendingLines;
       throw err;

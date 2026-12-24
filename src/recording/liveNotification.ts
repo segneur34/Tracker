@@ -10,10 +10,11 @@ import { liveFieldLabel, liveFieldShortLabel, liveFieldValue, type LiveFieldCont
  * - Titre : l'activité, puis l'état s'il y en a un : « GPS perdu » (lot 115), « FC perdue » (lot 177),
  *   la phase du compteur du fractionné (« Travail 3/8 »), la pause.
  * - Chronomètre d'Android dans l'en-tête, qui tourne seul : le décompte de la
- *   phase du compteur quand elle avance, sinon la durée de la session (depuis
- *   son premier point, pauses comprises, comme `recordingDurationMs`). Aucun
- *   en pause manuelle : la durée figée passe dans le titre, après « en pause »,
- *   pour que la ligne repliée garde ses deux chiffres.
+ *   phase du compteur quand elle avance, sinon la durée de la session, celle de
+ *   la page : pauses manuelles retranchées, pauses automatiques comprises
+ *   (`chronoStartMs`, comme `recordingDurationMs`). Aucun en pause manuelle : la
+ *   durée figée passe dans le titre, après « en pause », pour que la ligne
+ *   repliée garde ses deux chiffres.
  * - Ligne repliée : les chiffres choisis, libellé court et valeur.
  * - Texte déplié : un chiffre par ligne, libellé complet.
  */
@@ -56,7 +57,7 @@ export interface LiveNotificationInput {
   gpsLost: boolean;
   /** FC perdue : plus de mesure lisible d'une ceinture qui en donnait (`hooks/useRecorder.ts`). */
   beltLost: boolean;
-  /** Premier point de la session, en ms ; `null` avant lui. */
+  /** Départ du chronomètre de la durée, en ms (`chronoStartMs`) ; `null` avant le premier point. */
   startedAtMs: number | null;
   /** Séance du compteur qui court ou attend en pause, avec son nombre de répétitions ; `null` sinon. */
   interval: { state: IntervalTimerState } | null;
@@ -102,10 +103,12 @@ export const liveNotification = ({
 /**
  * État qui commande un envoi immédiat de la notification : statut et pause de
  * l'enregistreur, GPS perdu, activité, phase du compteur (`timer`, `null` sans séance),
- * et le premier calcul du direct (`computed`), pour ne pas attendre avec des
- * « — ». Deux états de même clé n'appellent pas d'envoi.
+ * le premier calcul du direct (`computed`), pour ne pas attendre avec des
+ * « — », et le premier point gardé après une pause manuelle (`resumePending`
+ * retombe) : le chronomètre se cale alors sur la durée de la page. Deux états
+ * de même clé n'appellent pas d'envoi.
  */
-export const notificationStateKey = ({ status, pausedReason, gpsLost, beltLost, activityId, timer, computed }: {
+export const notificationStateKey = ({ status, pausedReason, gpsLost, beltLost, activityId, timer, computed, resumePending }: {
   status: string;
   pausedReason: 'manual' | 'auto' | null;
   gpsLost: boolean;
@@ -113,9 +116,12 @@ export const notificationStateKey = ({ status, pausedReason, gpsLost, beltLost, 
   activityId: string | null;
   timer: IntervalTimerState | null;
   computed: boolean;
+  /** Pause manuelle levée, premier point pas encore gardé (`isManualResumePending`). */
+  resumePending: boolean;
 }): string => {
   const phase = timer?.phase ? `${timer.status}:${timer.phase.kind}:${timer.phase.rep}:${timer.phase.startS}` : '';
-  return `${status}|${pausedReason ?? ''}|${activityId ?? ''}|${phase}|${computed}${gpsLost ? '|gps-perdu' : ''}${beltLost ? '|fc-perdue' : ''}`;
+  const flags = `${gpsLost ? '|gps-perdu' : ''}${beltLost ? '|fc-perdue' : ''}${resumePending ? '|reprise' : ''}`;
+  return `${status}|${pausedReason ?? ''}|${activityId ?? ''}|${phase}|${computed}${flags}`;
 };
 
 /**

@@ -471,8 +471,12 @@ public class RecordingPlugin extends Plugin {
 
     // ---------- arguments ----------
 
-    /** Nombre donné par la page sous `name`, entier ou non ; `null` s'il manque ou n'en est pas un. */
-    private static Double number(PluginCall call, String name) {
+    /**
+     * Nombre donné par la page sous `name`, entier ou non ; `null` s'il manque ou n'en est pas un. Une heure en
+     * millisecondes dépasse un int : JSON la livre en Long, que `getDouble` et `getInt` de Capacitor ne lisent pas. Partagé
+     * avec les autres greffons.
+     */
+    static Double number(PluginCall call, String name) {
         Object value = call.getData().opt(name);
         if (!(value instanceof Number)) return null;
         double number = ((Number) value).doubleValue();

@@ -77,6 +77,8 @@ import { state, subscribe, type RecorderState, type RecorderStatus } from './rec
  * journal le dit (`withoutBelt`) pour qu'une reprise relance le minuteur. Un
  * service au premier plan tient l'application écran éteint (`keepBeltAlive`),
  * ceinture ou non. La pause manuelle garde la ceinture et ignore ses mesures ;
+ * là aussi, un point d'heure seule à la pause et un à la reprise bornent la
+ * durée quand la ceinture se tait (`keepTimePoint`, lot 338) ;
  * pas de pause automatique. À l'arrêt, un dernier point sans FC fait aller la
  * durée jusqu'à lui (`withStopPoint`).
  */
@@ -88,6 +90,7 @@ export {
 export type { InterruptedSession, LeftCapture, MotionLeft, PendingSession, RecorderState, RecorderStatus, SavedSession } from './recorder/store';
 export {
   getLastFix, getLiveFixes, getLiveHeadingFixes, getLiveHeartSegments, getLivePosition, getLiveSegmentCount, getLiveSegments, getRecordedTest, isGpsSettling,
+  isManualResumePending,
 } from './recorder/live';
 export { openRecordingLocationSettings, retryRecordingGps } from './recorder/watches';
 export { retakeRecordingBelt, retryRecordingBelt, stopRecordingBeltSearch } from './recorder/belt';

@@ -9,7 +9,7 @@ import { parseRouteRecord } from '../../planning/routeRecord';
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import { addGpx, type AddOptions } from './addSession';
 import { findSessionAt, lib } from './memory';
-import { writeRecordNow } from './recordWrites';
+import { ensureRecordWritten } from './recordWrites';
 import { holdTrashDuring, recordOptionsFromText, reloadTrash, trashFolderOf } from './trash';
 
 /**
@@ -26,7 +26,7 @@ export interface TrashCompletion {
   message: string;
   /**
    * Vrai seulement si la copie n'a plus rien que la mémoire ne tienne : la même trace, sa fiche lue et reçue (écrite
-   * sur le disque quand elle a complété quelque chose), ses capteurs déjà là. Faux : elle doit rester dans la corbeille.
+   * sur le disque si elle ne l'était pas encore, `ensureRecordWritten`), ses capteurs déjà là. Faux : elle doit rester dans la corbeille.
    */
   merged: boolean;
 }
@@ -61,7 +61,7 @@ export const completeFromTrash = async (f: MemoryFolder, entry: TrashEntry, { sa
   // Une fiche gardée telle quelle, ou dont un champ ne se lit pas, n'a pas pu être reprise en entier.
   const recordWhole = recordText === null || isBlankRecordText(recordText)
     || (options.record !== null && Object.keys(options.unreadable ?? {}).length === 0);
-  const recordTaken = recordWhole && !result.recordNotRead && !result.recordReadOnly && (!result.recordCompleted || (await writeRecordNow(file)));
+  const recordTaken = recordWhole && !result.recordNotRead && !result.recordReadOnly && (await ensureRecordWritten(file));
   const sameTrack = (await f.readText(sessionPath(file))) === gpx;
   const motionHere = motion === null || result.motionAdded === true ? null : await f.readBytes(sessionPath(imuFileName(file)));
   const motionHeld = motion === null || result.motionAdded === true || (motionHere !== null && sameBytes(motionHere, motion));

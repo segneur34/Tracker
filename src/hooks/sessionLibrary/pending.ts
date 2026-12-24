@@ -9,6 +9,7 @@ import { reportError } from './store';
 import { isServedFolder, lib, writableFolder } from './memory';
 import { scheduleCacheUpdate } from './cache';
 import { addGpx, countPending, pendingWriting, type AddOptions, type AddResult } from './addSession';
+import { ensureRecordWritten } from './recordWrites';
 
 /**
  * Sessions enregistrées en attente d'un dossier mémoire (téléphone ; lot 113), rangées dès qu'il y en a un, avec
@@ -74,6 +75,16 @@ const reportPendingNotCompleted = (gpx: string, result: AddResult): void =>
 /** Vrai si la session était déjà là et que sa fiche n'a pas reçu celle apportée (non relue, lecture seule). */
 const notCompleted = (result: AddResult): boolean => result.recordNotRead === true || result.recordReadOnly === true;
 
+/**
+ * Vrai si la session était déjà là et que sa fiche, complétée en mémoire, n'a pas pu être écrite : elle reste en attente
+ * avec la sienne, seule copie sur l'appareil de ce que celle-ci apporte, et c'est dit (lot 338).
+ */
+const notWritten = async (gpx: string, result: AddResult): Promise<boolean> => {
+  if (result.status !== 'duplicate' || result.file === null || (await ensureRecordWritten(result.file))) return false;
+  reportError(`Session en attente ${gpx} déjà dans la mémoire, mais sa fiche n'a pas pu y être écrite : laissée en attente`);
+  return true;
+};
+
 /** Sessions en attente en cours de rangement : leur GPX, et le dossier où elles entrent. */
 const ranging = new Set<{ gpx: string; into: MemoryFolder }>();
 
@@ -98,7 +109,8 @@ const busyPending = (): string[] => [...pendingWriting, ...[...ranging].map((r) 
  * y en a un, avec la fiche écrite à côté de chacune (activité, foil, séances,
  * repères, test). Une session qu'on ne peut ranger reste en attente, sans
  * retenir les autres, et l'échec est dit ; une fiche illisible ne la retient
- * pas : elle est rangée sans, et c'est dit ; des capteurs là mais illisibles la
+ * pas : elle est rangée sans, et c'est dit ; déjà dans la mémoire, elle n'est effacée
+ * qu'une fois sa fiche complétée écrite sur le disque (`notWritten`) ; des capteurs là mais illisibles la
  * retiennent (`readPendingImu`). Mémoire en lecture seule : tout reste en
  * attente d'un dossier où ranger. Les temporaires d'une écriture
  * interrompue par un plantage (`planPendingTemps`) : un GPX complet est rangé
@@ -153,6 +165,8 @@ export const flushPending = async (): Promise<void> => {
       const result = await addGpx(text, 'enregistrement', { motion: motion ?? undefined, ...record.options, into });
       if (notCompleted(result)) {
         reportPendingNotCompleted(name, result);
+      } else if (await notWritten(name, result)) {
+        continue;
       } else if (result.status === 'added' || result.status === 'duplicate') {
         ranged = true;
         // Le GPX d'abord : une coupure ensuite laisse une fiche seule, effacée au prochain passage.
@@ -206,6 +220,8 @@ export const flushPending = async (): Promise<void> => {
       const result = await addGpx(text, 'enregistrement', { motion: motion ?? undefined, ...record.options, into });
       if (notCompleted(result)) {
         reportPendingNotCompleted(session.gpx, result);
+      } else if (await notWritten(session.gpx, result)) {
+        continue;
       } else if (result.status === 'added' || result.status === 'duplicate') {
         ranged = true;
         await pending.remove(session.temp);

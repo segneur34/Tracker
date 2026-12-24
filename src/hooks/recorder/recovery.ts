@@ -84,14 +84,20 @@ const journalSession = (parsed: ParsedJournal): { sport: SportType; activity: Ac
   return activity && { sport: activity.base, activity };
 };
 
-/** Ce que `recoveryDecision` lit d'un journal, et le délai de l'offre de « Continuer ». */
-const recoveryFactsOf = (parsed: ParsedJournal): { journal: RecoveryJournal; offerMaxAgeS: number } => {
+/**
+ * Ce que `recoveryDecision` lit d'un journal, et le délai de l'offre de « Continuer ». `aliveMs` : dernière position du
+ * service de position (`NativeCatchUp.caughtUpToMs`), gardée ou non. L'âge se compte depuis la coupure, donc depuis la
+ * plus tardive des deux heures : pendant une pause, manuelle ou automatique, le journal de la page n'a plus de ligne
+ * alors que le service écrit toujours. Sans position (muscu), pas de journal du service : la dernière ligne seule.
+ */
+const recoveryFactsOf = (parsed: ParsedJournal, aliveMs: number | null = null): { journal: RecoveryJournal; offerMaxAgeS: number } => {
   const session = journalSession(parsed);
+  const { lastLineMs } = parsed;
   return {
     journal: {
       hasHeader: parsed.header !== null,
       stopped: parsed.stoppedAtMs !== null,
-      lastLineMs: parsed.lastLineMs,
+      lastLineMs: aliveMs === null ? lastLineMs : Math.max(aliveMs, lastLineMs ?? aliveMs),
       withPositions: session === null || hasPositions(session.sport),
     },
     offerMaxAgeS: (session ? effectiveRecordingProfile(session.activity) : DEFAULT_RECORDING).resumeOfferMaxAgeS,
@@ -347,9 +353,12 @@ const recoverOnce = async (): Promise<JournalRecovery> => {
     const { header } = parsed;
     const motion = header ? (orphan?.path.endsWith(`/${header.startedAtMs}.imu`) ? orphan : await findMotionCapture(header.startedAtMs)) : null;
     const pending = await recoveredPending(parsed, session?.activity ?? null, motion);
-    // Services arrêtés à présent : seul l'âge du journal complété décide, reprise échouée comprise. Arrêtée par la
-    // garde, la session porte une ligne `stop` : elle se range sans « Continuer ».
-    const canContinue = recoveryDecision({ ...recoveryFactsOf(parsed), services: NO_RECOVERY_SERVICES, nowMs }) === 'offer';
+    // Services arrêtés à présent : seul l'âge de la coupure décide, reprise échouée comprise. Arrêtée par la garde, la
+    // session porte une ligne `stop` : elle se range sans « Continuer ». L'heure est relue : pendant une reprise échouée,
+    // le service a pu écrire des positions d'après `nowMs`, et un âge négatif se lirait comme une horloge reculée.
+    const decidedAtMs = Date.now();
+    const facts = recoveryFactsOf(parsed, catchUp.caughtUpToMs);
+    const canContinue = recoveryDecision({ ...facts, services: NO_RECOVERY_SERVICES, nowMs: decidedAtMs }) === 'offer';
     if (!pending) return 'free';
     if (canContinue) {
       // Pas rangée : rangée puis continuée, elle passerait pour un doublon d'elle-même (même instant de départ).

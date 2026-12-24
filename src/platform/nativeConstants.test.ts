@@ -104,6 +104,18 @@ describe("notification de l'enregistrement : un seul propriétaire, notre servic
     }
   });
 
+  it('une heure en ms de la page arrive en Long : jamais lue par `getDouble`, `getInt` ni `getLong` de Capacitor (lot 338)', () => {
+    // `getDouble` et `getInt` rendraient `null` ; `getLong`, lui, refuserait un nombre à virgule.
+    const instants = /\bcall\.get(?:Double|Int|Long)\("(chronoMs|atMs|startedAtMs|afterMs|session)"/;
+    for (const name of [
+      'BeeperPlugin.java', 'GnssPlugin.java', 'HeartRatePlugin.java', 'MotionPlugin.java', 'RecordingNotificationPlugin.java', 'RecordingPlugin.java',
+    ]) {
+      expect(appJava(name), name).not.toMatch(instants);
+    }
+    expect('Double chronoMs = call.getDouble("chronoMs");').toMatch(instants);
+    expect(RECORDING_NOTIFICATION).toContain('Double chronoMs = RecordingPlugin.number(call, "chronoMs");');
+  });
+
   it('la ceinture sans position (muscu, nuit) prend le même numéro et le même canal : jamais deux notifications', () => {
     expect(HEART_RATE_SERVICE).toContain('startForeground(RecordingNotificationPlugin.NOTIFICATION_ID,');
     expect(HEART_RATE_SERVICE).toContain('RecordingNotifications.ongoingBuilder(');

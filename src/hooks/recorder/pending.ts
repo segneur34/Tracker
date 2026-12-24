@@ -8,11 +8,12 @@ import { clearLoggedFixes } from '../../platform/location';
 import { readMotionCapture, removeMotionCapture, type MotionCapture } from '../../platform/motion';
 import type { SessionTest } from '../../recording/fitnessTest';
 import type { IntervalSeries } from '../../recording/intervalTimer';
-import { NO_ALERTS, joinMessages } from '../../recording/recorderAlerts';
+import { NO_ALERTS, joinMessages, rangeFailureText } from '../../recording/recorderAlerts';
 import { recordedSessionGpx, recordedWithPositions, type RecordedTrack } from '../../recording/resume';
 import { effectiveFoil, effectiveRecordingProfile } from '../../settings/storedSettings';
 import { saveRecordedSession } from '../useSessionLibrary';
 import { withMeasuredCadence } from './capture';
+import { appendJournal } from './journalWriter';
 import { running } from './queue';
 import { alertsWith, isBusy, setState, state, type LeftCapture, type PendingSession, type SavedSession } from './store';
 
@@ -54,6 +55,7 @@ export const buildPendingSession = async (
   return {
     ...gpx, sport, activity, recovered, canContinue: false, intervals, marks,
     motion: withPositions ? motion : null, motionBytes: measured.bytes, test, warning: null, interruptedAtMs: null, stopReason: null,
+    unwrittenJournal: '',
   };
 };
 
@@ -61,18 +63,33 @@ export const buildPendingSession = async (
 const leftSessions = new Map<string, PendingSession>();
 
 /**
+ * Écrit d'abord au journal ce que l'arrêt n'avait pas pu y écrire (stockage plein, lot 338) : s'il n'y a de place que
+ * pour lui, plus rien ne se perd à fermer l'application. Rend la session, son journal entier ou non.
+ */
+const withJournalWritten = async (pending: PendingSession): Promise<PendingSession> => {
+  if (pending.unwrittenJournal === '' || !(await appendJournal(pending.unwrittenJournal))) return pending;
+  const written: PendingSession = { ...pending, unwrittenJournal: '' };
+  setState({ pending: written });
+  return written;
+};
+
+/**
  * Range la session dans la bibliothèque, puis efface le journal et la
- * capture. Rend la session rangée, ou `null` si l'écriture échoue : la
+ * capture. Le journal est d'abord complété s'il ne l'était pas
+ * (`withJournalWritten`) ; en échec, le rangement est tenté quand même. Rend la session rangée, ou `null` si l'écriture échoue : la
  * session reste alors hors de la mémoire (`pending`, `rangeFailed`), journal
- * compris, et l'alerte le dit. Une capture absente : rangée sans elle. Une
+ * compris, et l'alerte le dit, sans rassurer à tort tant que le journal n'est
+ * pas entier sur l'appareil (`rangeFailureText`). Une capture absente : rangée sans elle. Une
  * capture qui existe mais ne se lit pas : rangée sans elle aussi, mais le
  * fichier reste sur l'appareil, jamais effacé (`SavedSession.motionLeft`).
  * Réussi, le rangement garde l'alerte de l'arrêt (capteurs incomplets), sauf
- * après un échec, dont il efface le message.
+ * celle du journal, qui ne sert plus, et sauf après un échec, dont il efface le
+ * message.
  */
 const rangePendingSession = async (
-  pending: PendingSession, rangedBy: SavedSession['rangedBy']
+  stopped: PendingSession, rangedBy: SavedSession['rangedBy']
 ): Promise<SavedSession | null> => {
+  const pending = await withJournalWritten(stopped);
   let motion: Uint8Array | null = null;
   let unreadable: string | null = null;
   if (pending.motion) {
@@ -107,14 +124,12 @@ const rangePendingSession = async (
       const atMs = pending.interruptedAtMs;
       setState({ interruptions: [...state.interruptions.filter((c) => c.file !== file), { file, atMs, reason: pending.stopReason }] });
     }
-    setState({ pending: null, rangeFailed: false, saved, alerts: state.rangeFailed ? NO_ALERTS : state.alerts });
+    setState({ pending: null, rangeFailed: false, saved, alerts: state.rangeFailed ? NO_ALERTS : alertsWith('write', null) });
     return saved;
   } catch (err) {
     // Résumé arrêté au délai du calcul de fond (lot 245) : rien d'illisible, le journal gardé est rangé par « Réessayer »
     // ou repris à la prochaine ouverture (`recoverOnce`).
-    const failure = isTrackJobTimeout(err)
-      ? "Rangement de la session trop long : réessayez, ou il sera repris à la prochaine ouverture de l'application. Rien n'est perdu, son journal reste sur l'appareil."
-      : `Rangement de la session impossible : ${errorMessage(err, 'erreur inconnue')}. Rien n'est perdu, son journal reste sur l'appareil.`;
+    const failure = rangeFailureText(isTrackJobTimeout(err) ? null : errorMessage(err, 'erreur inconnue'), pending.unwrittenJournal === '');
     // Le premier échec s'ajoute au message de l'arrêt (capteurs incomplets), un nouvel échec le remplace seul.
     setState({ rangeFailed: true, alerts: alertsWith('outcome', state.rangeFailed ? failure : joinMessages(state.alerts.outcome, failure)) });
     return null;

@@ -4,12 +4,12 @@ import { intervalStepAt, timerStateAt } from '../recording/intervalTimer';
 import { travelHeading } from '../recording/heading';
 import type { LiveFieldContext } from '../recording/liveFields';
 import { liveNotification, liveNotificationKey, notificationDue, notificationFields, notificationStateKey, trainingStep } from '../recording/liveNotification';
-import { displayedDurationMs } from '../recording/session';
+import { chronoStartMs, displayedDurationMs } from '../recording/session';
 import { getFitnessTestView } from './useFitnessTest';
 import { getIntervalRun, subscribeToIntervalCommands } from './useIntervalTimer';
 import { getLiveRecording, liveStatsOptionsFor, subscribeToLiveRecording } from './useLiveRecording';
 import { getMarkGuideView } from './useMarkGuide';
-import { getLiveFixes, getRecorderState, subscribeToFixes, subscribeToRecorder } from './useRecorder';
+import { getLiveFixes, getRecorderState, isManualResumePending, subscribeToFixes, subscribeToRecorder } from './useRecorder';
 import { readHeartRateZoneBounds } from '../settings/storedProfile';
 import { effectiveDistanceUnit, effectiveNotificationFields, effectiveSpeedUnit } from '../settings/storedSettings';
 
@@ -24,7 +24,8 @@ import { effectiveDistanceUnit, effectiveNotificationFields, effectiveSpeedUnit 
  * toutes les `notificationMinUpdateS` du profil d'enregistrement (5 s ; 5 min
  * la nuit, lot 218), et seulement si le texte change ; tout de suite
  * à un changement d'état (pause, reprise, pause automatique, GPS perdu ou revenu, FC perdue ou revenue, activité), de
- * phase du compteur du fractionné, et au premier calcul du direct. Le chronomètre d'Android fait tourner la
+ * phase du compteur du fractionné, au premier calcul du direct, et au premier point gardé après une pause manuelle,
+ * où le chronomètre se cale sur la durée de la page. Le chronomètre d'Android fait tourner la
  * durée, ou le décompte de la phase, entre deux envois.
  *
  * Le service GPS pose sa propre notification à son démarrage, au départ : la
@@ -71,9 +72,11 @@ const update = (force: boolean) => {
   const run = getIntervalRun();
   const timer = run ? timerStateAt(run, nowMs) : null;
   const live = getLiveRecording();
+  const resumePending = isManualResumePending();
   // État qui commande un envoi immédiat ; les premiers chiffres du direct aussi.
   const stateKey = notificationStateKey({
     status, pausedReason: recorder.pausedReason, gpsLost: recorder.gpsLost, beltLost: recorder.beltLost, activityId: activity.id, timer, computed: live.updatedMs !== null,
+    resumePending,
   });
   const minUpdateS = getSportProfile(activity.base).recording.notificationMinUpdateS;
   if (!notificationDue({ force, stateChanged: stateKey !== sentStateKey, nowMs, sentAtMs, minUpdateS })) return;
@@ -107,7 +110,7 @@ const update = (force: boolean) => {
     paused,
     gpsLost: recorder.gpsLost,
     beltLost: recorder.beltLost,
-    startedAtMs: recorder.stats.firstMs,
+    startedAtMs: chronoStartMs(recorder.stats, resumePending, nowMs),
     interval: timer?.phase && run && counterActive ? { state: timer } : null,
     nowMs,
   });

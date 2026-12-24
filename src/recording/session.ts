@@ -218,6 +218,17 @@ export interface PauseClock {
 export const displayedDurationMs = (stats: RecordingStats, pause: PauseClock | null, nowMs: number): number =>
   recordingDurationMs(stats) + (pause === null ? 0 : Math.max(0, (pause.frozenAtMs ?? nowMs) - pause.sinceMs));
 
+/**
+ * Instant d'où le chronomètre d'Android compte la durée de la session (notification) : il tourne seul entre deux
+ * envois et dit la même durée que la page, pauses manuelles retranchées et pauses automatiques comprises. `null` avant
+ * le premier point. `resumePending` : une pause manuelle vient d'être levée et son premier point n'est pas encore
+ * gardé, `manualPausedMs` ne la compte donc pas encore ; le chronomètre repart alors de la durée figée.
+ */
+export const chronoStartMs = (stats: RecordingStats, resumePending: boolean, nowMs: number): number | null => {
+  if (stats.firstMs === null) return null;
+  return resumePending ? nowMs - recordingDurationMs(stats) : stats.firstMs + (stats.manualPausedMs ?? 0);
+};
+
 /** Une position, ou une mesure de la ceinture d'une session sans position : seules l'heure et la précision comptent. */
 export const addFixToStats = (stats: RecordingStats, fix: Pick<LocationFix, 'timeMs' | 'accuracyM'>): RecordingStats => {
   const gapS = stats.lastMs === null ? 0 : (fix.timeMs - stats.lastMs) / 1000;

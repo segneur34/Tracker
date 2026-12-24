@@ -56,6 +56,11 @@ export interface PendingSession {
   interruptedAtMs: number | null;
   /** Session interrompue arrêtée seule par la garde du service de position, application fermée : sa raison ; `null` sinon. */
   stopReason: NativeStopReason | null;
+  /**
+   * Lignes du journal que l'arrêt n'a pas pu écrire (stockage plein, lot 338), réécrites avant chaque rangement ; ''
+   * quand le journal est entier sur l'appareil. Tant qu'il en reste, fermer l'application perdrait la fin de la trace.
+   */
+  unwrittenJournal: string;
 }
 
 /**

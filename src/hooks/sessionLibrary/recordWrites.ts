@@ -1,7 +1,7 @@
 import { sessionPath } from '../../library/folderLayout';
 import { DAMAGED_RECORD_WARNING, FUTURE_RECORD_WARNING, isBlankRecordText } from '../../library/recordText';
 import {
-  carryRecordEdits, isWritableRecord, parseRecordWithRaw, recordFileName, sameJson, serializeRecord,
+  carryRecordEdits, completeRecord, isWritableRecord, parseRecordParts, parseRecordWithRaw, recordFileName, sameJson, serializeRecord,
   type LibrarySession, type SessionRecord,
 } from '../../library/record';
 import { addRecordEdits, conflictLabels, mergeChangedRecord, sameStamp } from '../../library/recordMerge';
@@ -227,6 +227,35 @@ export const cancelRecordWrite = (file: string): void => {
   const timer = recordTimers.get(file);
   if (timer !== undefined) clearTimeout(timer);
   recordTimers.delete(file);
+};
+
+/**
+ * Avant d'effacer une copie qui a complété cette fiche (session en attente, journal de l'enregistreur, corbeille) : vrai
+ * si le disque a tout ce que la mémoire en tient, ce qui restait à écrire l'étant tout de suite. Se lit sur l'écriture,
+ * pas sur ce que la copie vient d'apporter : à un second essai après un échec, la fiche est déjà complète en mémoire,
+ * rien ne lui manque plus, et rien n'est pourtant écrit (lot 338). Faux si l'écriture échoue : la copie reste. Une
+ * session en lecture seule ne s'écrit plus et n'a donc rien en attente : c'est son fichier qui répond (`heldOnDisk`).
+ */
+export const ensureRecordWritten = async (file: string): Promise<boolean> => {
+  if (isWritePending(file)) {
+    cancelRecordWrite(file);
+    return writeRecordNow(file);
+  }
+  const session = findSession(file);
+  return !session?.readOnly || heldOnDisk(session);
+};
+
+/**
+ * Vrai si la fiche du disque se lit et a déjà tout ce que `session` porte. Passée en lecture seule parce que sa fiche
+ * est devenue illisible (`reconcileWithDisk`), une session garde en mémoire ce qu'elle venait de recevoir et qui n'a pas
+ * pu être écrit : faux alors, à chaque essai. Une fiche d'une version plus récente et entière rend vrai.
+ */
+const heldOnDisk = async (session: LibrarySession): Promise<boolean> => {
+  const text = await lib.folder?.readText(sessionPath(recordFileName(session.file))).catch(() => null) ?? null;
+  const parts = text === null || isBlankRecordText(text) ? null : parseRecordParts(text);
+  if (!parts) return false;
+  const onDisk: SessionRecord = { ...parts, summary: parts.summary ?? session.record.summary };
+  return completeRecord(onDisk, session.record).record === onDisk;
 };
 
 /**
