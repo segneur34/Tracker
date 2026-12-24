@@ -18,7 +18,7 @@ const SRC = new URL('../../', import.meta.url);
 
 /** Les couches, de la plus basse à la plus haute. */
 const LAYERS = [
-  'store', 'session', 'live', 'journalWriter', 'queue', 'watches', 'reception', 'belt', 'capture', 'pending', 'catchUp', 'lifecycle', 'recovery', 'commands',
+  'store', 'session', 'live', 'journalWriter', 'queue', 'watches', 'reception', 'belt', 'capture', 'catchUp', 'pending', 'lifecycle', 'recovery', 'commands',
   'notes',
 ] as const;
 

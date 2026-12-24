@@ -74,6 +74,12 @@ describe('fiche d’une session qui entre dans la mémoire (lot 113)', () => {
     expect(record.intervals).toBeUndefined();
     expect(record.marks).toHaveLength(1);
     expect(record.test).toBe(TEST);
+    expect(record).not.toHaveProperty('speedAccuracy');
+  });
+
+  it('range dans la fiche la précision de la vitesse de l’enregistrement (lot 338)', () => {
+    const speedAccuracy = { version: 1 as const, cms: [30, -1] };
+    expect(recordFor('c.gpx', analyzed, 'enregistrement', { speedAccuracy }, context()).speedAccuracy).toEqual(speedAccuracy);
   });
 
   it('dit tout de suite « pas de sauts à chercher » pour une capture de la seule cadence', async () => {

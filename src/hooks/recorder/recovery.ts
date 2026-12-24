@@ -299,7 +299,7 @@ export const recoveredPending = async (parsed: ParsedJournal, activity: Activity
     heart: splitIntoSegments(parsed.heartFixes, parsed.heartBreaks),
   };
   const { intervals, marks: recoveredMarks, test } = journalExtras(parsed, recordedWithPositions(activity?.base ?? null, recorded));
-  return buildPendingSession(activity, recorded, true, intervals, recoveredMarks, motion, test);
+  return buildPendingSession(activity, recorded, true, intervals, recoveredMarks, motion, test, parsed.header?.startedAtMs ?? null);
 };
 
 /**

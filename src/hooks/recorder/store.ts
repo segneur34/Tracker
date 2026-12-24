@@ -6,7 +6,7 @@ import type { LocationFix } from '../../platform/location';
 import type { MotionCapture, MotionSetup } from '../../platform/motion';
 import type { SessionTest } from '../../recording/fitnessTest';
 import type { IntervalSeries } from '../../recording/intervalTimer';
-import type { NativeStopReason } from '../../recording/nativeLog';
+import type { NativeStopReason, SpeedAccuracy } from '../../recording/nativeLog';
 import { NO_ALERTS, withAlert, type RecorderAlertCause, type RecorderAlerts } from '../../recording/recorderAlerts';
 import type { BeltAside } from '../../recording/recordingRetry';
 import { EMPTY_RECORDING_STATS, type PauseClock, type RecordingStats } from '../../recording/session';
@@ -61,6 +61,8 @@ export interface PendingSession {
    * quand le journal est entier sur l'appareil. Tant qu'il en reste, fermer l'application perdrait la fin de la trace.
    */
   unwrittenJournal: string;
+  /** Précision de la vitesse de chaque point, en voile (`recordedSpeedAccuracy`), pour la fiche ; `null` sans elle. */
+  speedAccuracy: SpeedAccuracy | null;
 }
 
 /**

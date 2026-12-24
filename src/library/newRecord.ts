@@ -4,6 +4,7 @@ import { nightSessionName } from '../core/nightHeartRate';
 import type { SessionMark } from '../core/sessionMarks';
 import type { SessionTest } from '../recording/fitnessTest';
 import type { IntervalSeries } from '../recording/intervalTimer';
+import type { SpeedAccuracy } from '../recording/nativeLog';
 import {
   RECORD_FORMAT, RECORD_VERSION, findLegacyNotes, readAnalysis, type AnalysisValues, type RecordWithoutSummary, type SessionRecord,
   type SessionSource,
@@ -36,6 +37,8 @@ export interface NewRecordOptions {
   marks?: SessionMark[];
   /** Test guidé fait pendant l'enregistrement, rangé dans la fiche. */
   test?: SessionTest;
+  /** Précision de la vitesse du GPS, en voile, rangée dans la fiche. */
+  speedAccuracy?: SpeedAccuracy;
   /** Capteurs de l'enregistrement (`.imu`), rangés à côté du GPX. */
   motion?: Uint8Array;
   /** Foil de l'activité à l'enregistrement, rangé dans les réglages de la session. */
@@ -92,6 +95,7 @@ export const recordFor = (
     ...(options.intervals && options.intervals.length > 0 ? { intervals: options.intervals } : {}),
     ...(options.marks && options.marks.length > 0 ? { marks: options.marks } : {}),
     ...(options.test ? { test: options.test } : {}),
+    ...(options.speedAccuracy ? { speedAccuracy: options.speedAccuracy } : {}),
     ...(jumpsUnmeasured && !made.jumps
       ? { jumps: { version: JUMPS_CALC_VERSION, computedAt: new Date(context.now()).toISOString(), jumps: [], measured: false as const } }
       : {}),

@@ -1,11 +1,12 @@
 import type { Activity } from '../../core/activities';
 import { errorMessage } from '../../core/basics';
-import { getSportProfile, hasPositions } from '../../core/sportProfiles';
+import { getSportProfile, hasPositions, sportTreatment } from '../../core/sportProfiles';
 import { recordingJournal } from '../../platform/files';
 import { readLoggedFixes, type LocationFix } from '../../platform/location';
 import { parseJournal, type ParsedJournal } from '../../recording/journal';
 import {
-  catchUpFromNativeLog, parseNativeLog, withCaughtUpLines, type CatchUpSettings, type NativeCatchUp, type NativeLog,
+  catchUpFromNativeLog, parseNativeLog, speedAccuracyOf, withCaughtUpLines, type CatchUpSettings, type NativeCatchUp, type NativeLog,
+  type SpeedAccuracy,
 } from '../../recording/nativeLog';
 import { isNewerFix, roundFix, splitIntoSegments } from '../../recording/session';
 import { effectiveRecordingProfile } from '../../settings/storedSettings';
@@ -90,6 +91,34 @@ export const segmentsCaughtUpAtStop = async (activity: Activity): Promise<Locati
   } catch (err) {
     console.warn(`[arrêt] rattrapage impossible, la trace reçue est gardée : ${errorMessage(err, 'erreur inconnue')}`);
     return null;
+  }
+};
+
+/** Attente au plus de la lecture entière du journal du service : au-delà, la session se range sans la précision. */
+const SPEED_ACCURACY_READ_MS = 5000;
+
+/**
+ * Précision de la vitesse des points d'une session de voile qui se range (`speedAccuracyOf`, lot 338). Le journal du
+ * service est relu en entier : le rattrapage n'en lit que la fin. À appeler avant `clearLoggedFixes`. `null` hors
+ * voile, sans journal de cette session (`startedAtMs`), illisible ou trop long à venir : jamais d'erreur, la trace
+ * n'attend pas cette mesure annexe.
+ */
+export const recordedSpeedAccuracy = async (
+  activity: Activity | null, startedAtMs: number | null, segments: ReadonlyArray<ReadonlyArray<LocationFix>>
+): Promise<SpeedAccuracy | null> => {
+  if (activity === null || startedAtMs === null || sportTreatment(activity.base) !== 'voile') return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const tooLate = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('lecture trop longue')), SPEED_ACCURACY_READ_MS);
+    });
+    const log = parseNativeLog(await Promise.race([readLoggedFixes(null), tooLate]));
+    return log !== null && log.session === startedAtMs ? speedAccuracyOf(log, segments) : null;
+  } catch (err) {
+    console.warn(`[arrêt] précision de la vitesse non gardée : ${errorMessage(err, 'erreur inconnue')}`);
+    return null;
+  } finally {
+    clearTimeout(timer);
   }
 };
 

@@ -13,6 +13,7 @@ import { readSurfaceRuns, type SurfaceRuns } from '../planning/surface';
 import { isFitnessTestId, readSessionTest, type SessionTest } from '../recording/fitnessTest';
 import type { SummaryTest } from '../running/fitnessTestResults';
 import { readIntervalSeries, type IntervalSeries } from '../recording/intervalTimer';
+import type { SpeedAccuracy } from '../recording/nativeLog';
 import { isSportType } from '../core/sportProfiles';
 import { isValidCarriedLoad } from '../running/energy';
 import { readIntervalTargets, sameIntervalTargets, type IntervalTarget } from '../running/intervalTargets';
@@ -648,6 +649,11 @@ export interface SessionRecord {
   /** Mesures de la montre qui vont avec `hrSource` (`core/watchHeartRate.ts`), lourdes ; l'un sans l'autre ne vaut rien. */
   watchHr?: WatchHeartRate;
   /**
+   * Précision de la vitesse du GPS, point par point (lot 338), lourde : enregistrement de voile seulement, elle ne se
+   * tire pas du GPX. Absente sans elle, ou mal formée. Une version ancienne la garde sans la lire.
+   */
+  speedAccuracy?: SpeedAccuracy;
+  /**
    * Instant (ms, horloge de l'appareil) de la dernière saisie de chaque chemin de la fiche (`name`, `notes.comment` :
    * `RecordEdits`), posé à chaque changement (`withEditTimes`). La synchronisation y lit, pour un même champ changé
    * des deux côtés, la version écrite en dernier (`mergeSyncRecords`). Absent : aucune saisie datée (fiche d'avant
@@ -992,6 +998,13 @@ export const readSessionJumps = (raw: unknown): SessionJumps | null => {
   return { version: raw.version, computedAt: raw.computedAt, jumps: jumps as SessionJump[], ...(raw.measured === false ? { measured: false as const } : {}) };
 };
 
+/** Précision de la vitesse relue, `null` si elle est mal formée ou d'une version inconnue : son brut est alors gardé. */
+export const readSpeedAccuracy = (raw: unknown): SpeedAccuracy | null => {
+  if (!isObject(raw) || raw.version !== 1 || !Array.isArray(raw.cms) || raw.cms.length === 0) return null;
+  if (!raw.cms.every((value: unknown) => Number.isInteger(value) && (value as number) >= -1)) return null;
+  return { ...raw, version: 1, cms: raw.cms as number[] };
+};
+
 /**
  * Fiche relue sans son résumé, mal formé (un `NaN` écrit `null`, une retouche
  * à la main) : il se refait depuis le GPX, et le reste (nom, notes, réglages)
@@ -1023,7 +1036,7 @@ export type RecordUnreadable = Readonly<Record<string, UnreadableField>>;
 /** Champs de premier niveau dont la lecture peut perdre quelque chose. */
 const GUARDED_FIELDS = [
   'sport', 'activityId', 'source', 'addedAt', 'title', 'name', 'surfaces', 'terrainElevation', 'elevationSource', 'mapBase', 'intervals', 'jumps', 'marks', 'test',
-  'place', 'hrSource', 'watchHr',
+  'place', 'hrSource', 'watchHr', 'speedAccuracy',
 ] as const;
 /** Objets relus champ par champ : un champ illisible y est gardé seul ; l'objet entier s'il est illisible (sauf le résumé, refait depuis le GPX). */
 const GUARDED_OBJECTS = ['summary', 'analysis', 'notes'] as const;
@@ -1094,7 +1107,7 @@ const readRecordParts = (raw: unknown): RecordWithoutSummary | null => {
   if (!isObject(raw) || raw.format !== RECORD_FORMAT || !isFiniteNumber(raw.version)) return null;
   if (typeof raw.gpx !== 'string' || raw.gpx === '') return null;
   const summary = readSummary(raw.summary);
-  const { surfaces: rawSurfaces, terrainElevation: rawTerrain, elevationSource: rawSource, mapBase: rawMapBase, intervals: rawIntervals, jumps: rawJumps, marks: rawMarks, test: rawTest, place: rawPlace, hrSource: rawHrSource, watchHr: rawWatchHr, editedAt: rawEditedAt, ...rest } = raw;
+  const { surfaces: rawSurfaces, terrainElevation: rawTerrain, elevationSource: rawSource, mapBase: rawMapBase, intervals: rawIntervals, jumps: rawJumps, marks: rawMarks, test: rawTest, place: rawPlace, hrSource: rawHrSource, watchHr: rawWatchHr, speedAccuracy: rawSpeedAccuracy, editedAt: rawEditedAt, ...rest } = raw;
   const surfaces = readSessionSurfaces(rawSurfaces);
   const terrainElevation = readTerrainElevation(rawTerrain);
   const intervals = readIntervalSeries(rawIntervals);
@@ -1104,6 +1117,7 @@ const readRecordParts = (raw: unknown): RecordWithoutSummary | null => {
   const place = readSessionPlace(rawPlace);
   const hrSource = readHrSource(rawHrSource);
   const watchHr = readWatchHeartRate(rawWatchHr);
+  const speedAccuracy = readSpeedAccuracy(rawSpeedAccuracy);
   const editedAt = readEditTimes(rawEditedAt);
   return {
     ...rest,
@@ -1131,6 +1145,7 @@ const readRecordParts = (raw: unknown): RecordWithoutSummary | null => {
     ...(place ? { place } : {}),
     ...(hrSource ? { hrSource } : {}),
     ...(watchHr ? { watchHr } : {}),
+    ...(speedAccuracy ? { speedAccuracy } : {}),
     ...(editedAt ? { editedAt } : {}),
   };
 };
@@ -1230,7 +1245,7 @@ export const withoutCarriedSettings = <T extends SessionRecord>(record: T): T =>
  * Fiche de la mémoire complétée par celle d'une copie de la même session
  * (import d'un GPX complet, `library/sessionBundle.ts`, ou d'un GPX et de sa
  * fiche) : support et activité inconnus, séances du compteur, repères, test, nom,
- * notes, réglages, sauts, voies et altitude qu'elle n'a pas encore. Rien de ce
+ * notes, réglages, sauts, voies, altitude et précision de la vitesse qu'elle n'a pas encore. Rien de ce
  * qu'elle porte n'est écrasé ; rend la même fiche si rien ne manque.
  * `resummarize` : le résumé est à refaire (support, activité, réglages,
  * altitude ou test reçus).
@@ -1257,6 +1272,7 @@ export const completeRecord = (
   if (!existing.mapBase && incoming.mapBase) patch.mapBase = incoming.mapBase;
   if (!existing.place && incoming.place) patch.place = incoming.place;
   if (!existing.hrSource && incoming.hrSource && incoming.watchHr) Object.assign(patch, { hrSource: incoming.hrSource, watchHr: incoming.watchHr });
+  if (!existing.speedAccuracy && incoming.speedAccuracy) patch.speedAccuracy = incoming.speedAccuracy;
   if (Object.keys(patch).length === 0) return { record: existing, resummarize: false };
   // Les séances du compteur aussi : la VO2 max du fractionné à pied (voie B) ne lit que leurs répétitions (lot 263).
   const resummarize = ['sport', 'activityId', 'analysis', 'terrainElevation', 'elevationSource', 'test', 'intervals', 'hrSource'].some((key) => key in patch);

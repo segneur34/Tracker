@@ -87,6 +87,8 @@ const gpsService = vi.hoisted(() => ({
   /** Ce qui se passe pendant l'arrêt du service laissé seul (positions encore écrites, horloge qui avance). */
   onOrphanStop: null as (() => void) | null,
   log: null as string | null,
+  /** Lecture du journal entier à la place de `log` (précision de la vitesse, lot 338) ; `null` : `log`. */
+  readWhole: null as (() => Promise<string | null>) | null,
   logReads: [] as (number | null)[],
   cleared: 0,
   paused: false,
@@ -131,6 +133,7 @@ vi.mock('../platform/location', async (importOriginal) => {
     },
     readLoggedFixes: async (afterMs: number | null) => {
       gpsService.logReads.push(afterMs);
+      if (afterMs === null && gpsService.readWhole) return gpsService.readWhole();
       return gpsService.log;
     },
     clearLoggedFixes: async () => {
@@ -283,13 +286,14 @@ vi.mock('../platform/beeper', async (importOriginal) => ({
 
 /**
  * Rangement simulé : le journal tel qu'il était à chaque rangement (il est effacé ensuite) ; `fails` : l'écriture est
- * refusée ; `gate` : le rangement attend cette promesse.
+ * refusée ; `gate` : le rangement attend cette promesse ; `accuracies` : la précision de la vitesse reçue à chacun.
  */
-const library = vi.hoisted(() => ({ journals: [] as (string | null)[], fails: false, gate: null as Promise<void> | null }));
+const library = vi.hoisted(() => ({ journals: [] as (string | null)[], accuracies: [] as unknown[], fails: false, gate: null as Promise<void> | null }));
 vi.mock('./useSessionLibrary', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./useSessionLibrary')>()),
-  saveRecordedSession: async () => {
+  saveRecordedSession: async (...args: unknown[]) => {
     library.journals.push(journal.text);
+    library.accuracies.push(args[8]);
     if (library.gate) await library.gate;
     if (library.fails) throw new Error('écriture refusée');
     return { file: 'rangee.gpx', location: 'ici' };
@@ -398,6 +402,7 @@ beforeEach(async () => {
   gpsService.onOrphanStop = null;
   gpsService.log = null;
   gpsService.logReads = [];
+  gpsService.readWhole = null;
   gpsService.cleared = 0;
   gpsService.paused = false;
   gpsService.pauses = [];
@@ -414,6 +419,7 @@ beforeEach(async () => {
   sensors.gate = null;
   sensors.reads = [];
   library.journals = [];
+  library.accuracies = [];
   library.fails = false;
   library.gate = null;
   belt.listeners.clear();
@@ -2140,6 +2146,90 @@ describe.each([[1], [5]])('application balayée, service de position resté en r
     await settle();
     expect(fresh.getRecorderState().stats.pointCount).toBe(20 * hz + 1 + 8 * hz + 1);
     expect(lineCount('break')).toBe(1);
+  });
+});
+
+describe('précision de la vitesse gardée avec la session, en voile (lot 338)', () => {
+  const wing = baseActivity('wingfoil');
+  /** Journal du service avec la précision de la vitesse : 0,3 m/s, plus 1 cm/s par seconde. */
+  const accurateLog = (session: number, to: number): string =>
+    serviceLog(session, Array.from({ length: to + 1 }, (_, s) => {
+      const fix = fixAt(s);
+      return `${JSON.stringify([fix.timeMs, fix.lat, fix.lon, 4, null, 3, null, true, 0.3 + s / 100])}\n`;
+    }));
+  const expected = (to: number) => ({ version: 1, cms: Array.from({ length: to + 1 }, (_, s) => 30 + s) });
+  const sail = async (sport = wing) => {
+    const source = fakeSource();
+    await recorder.startRecording(sport, source);
+    run(source.emit, 0, 20, 1);
+    await settle();
+  };
+
+  it('à l\'arrêt : une valeur par point, le journal entier lu avant d\'être effacé, GPX et journal de la page sans elle', async () => {
+    await sail();
+    await recorder.stopRecording();
+    const without = recorder.getRecorderState().saved!.content;
+    const journalWithout = library.journals[0];
+    expect(library.accuracies).toEqual([null]);
+
+    vi.setSystemTime(T0);
+    await reload();
+    await sail();
+    gpsService.log = accurateLog(sessionId(), 20);
+    await recorder.stopRecording();
+    expect(library.accuracies[1]).toEqual(expected(20));
+    expect(recorder.getRecorderState().saved!.content).toBe(without);
+    expect(library.journals[1]).toBe(journalWithout);
+    expect(gpsService.log).toBeNull();
+  });
+
+  it('application tuée puis rouverte : gardée aussi, positions rattrapées comprises', async () => {
+    await sail();
+    gpsService.log = `${accurateLog(sessionId(), 30)}["stop",${T0 + 3_630_000},"still"]\n`;
+    vi.setSystemTime(T0 + 3_700_000);
+    const fresh = await reload();
+    await fresh.recoverInterruptedRecording();
+    expect(fresh.getRecorderState().saved).toMatchObject({ pointCount: 31 });
+    expect(library.accuracies).toEqual([expected(30)]);
+  });
+
+  it('lecture entière en échec, journal d\'une autre session : rangée sans elle, sans alerte', async () => {
+    for (const spoil of [
+      () => { gpsService.readWhole = () => Promise.reject(new Error('fichier illisible')); },
+      () => { gpsService.log = accurateLog(T0 - 60_000, 20); },
+    ]) {
+      vi.setSystemTime(T0);
+      gpsService.readWhole = null;
+      await reload();
+      await sail();
+      spoil();
+      await recorder.stopRecording();
+      expect(library.accuracies.at(-1)).toBeNull();
+      expect(recorder.getRecorderState()).toMatchObject({ status: 'idle', pending: null, rangeFailed: false, saved: { pointCount: 21 } });
+      expect(Object.values(recorder.getRecorderState().alerts).filter(Boolean)).toEqual([]);
+    }
+  });
+
+  it('lecture entière qui ne revient pas : la session se range au bout de 5 s', async () => {
+    await sail();
+    gpsService.readWhole = () => new Promise(() => undefined);
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const stopped = recorder.stopRecording();
+    await vi.advanceTimersByTimeAsync(4900);
+    expect(library.accuracies).toEqual([]);
+    await vi.advanceTimersByTimeAsync(200);
+    await stopped;
+    expect(library.accuracies).toEqual([null]);
+    expect(recorder.getRecorderState().saved).toMatchObject({ pointCount: 21 });
+  });
+
+  it('à pied : rien n\'est relu', async () => {
+    await sail(activity);
+    gpsService.log = accurateLog(sessionId(), 20);
+    gpsService.logReads = [];
+    await recorder.stopRecording();
+    expect(library.accuracies).toEqual([null]);
+    expect(gpsService.logReads).not.toContain(null);
   });
 });
 

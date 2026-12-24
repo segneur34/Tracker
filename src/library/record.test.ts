@@ -519,6 +519,31 @@ describe('fiche allégée du cache', () => {
     expect(mergeLightRecord(full, lightRecord(full))).toEqual(full);
   });
 
+  it('précision de la vitesse (lot 338) : relue, hors de la fiche allégée, gardée à la réécriture, compacte', () => {
+    const speedAccuracy = { version: 1 as const, cms: Array.from({ length: 10_800 }, (_, i) => (i % 50 === 0 ? -1 : 20 + (i % 90))) };
+    const sailed = record({ speedAccuracy });
+    expect(parseRecord(serializeRecord(sailed))).toEqual(sailed);
+    expect(lightRecord(sailed)).toEqual(record());
+    expect(mergeLightRecord(sailed, { ...lightRecord(sailed), name: 'Mistral' }).speedAccuracy?.cms).toHaveLength(10_800);
+    // Trois heures à 1 Hz.
+    expect(serializeRecord(sailed).length - serializeRecord(record()).length).toBeLessThan(40_000);
+  });
+
+  it('précision de la vitesse mal formée ou d\'une version future : écartée de la lecture, son brut réécrit', () => {
+    for (const raw of [{ version: 1, cms: [30, null] }, { version: 1, cms: [30, -2] }, { version: 1, cms: [] }, { version: 2, cms: [30], hz: 1 }]) {
+      const { parts, unreadable } = parseRecordWithRaw(JSON.stringify({ ...record(), speedAccuracy: raw }))!;
+      expect(parts).not.toHaveProperty('speedAccuracy');
+      expect(JSON.parse(serializeRecord({ ...record(), name: 'Neuf' }, unreadable))).toMatchObject({ name: 'Neuf', speedAccuracy: raw });
+    }
+  });
+
+  it('précision de la vitesse reçue d\'une copie : complétée sans refaire le résumé, jamais remplacée', () => {
+    const speedAccuracy = { version: 1 as const, cms: [30, -1] };
+    const completed = completeRecord(record(), record({ speedAccuracy }));
+    expect(completed).toEqual({ record: record({ speedAccuracy }), resummarize: false });
+    expect(completeRecord(completed.record, record({ speedAccuracy: { version: 1, cms: [99, 99] } })).record.speedAccuracy).toEqual(speedAccuracy);
+  });
+
   it('garde les saisies de la mémoire, y compris un champ léger retiré', () => {
     const { elevationSource: _removed, ...edited } = { ...lightRecord(full), name: 'Nouveau nom', notes: null };
     const merged = mergeLightRecord(full, edited as SessionRecord);

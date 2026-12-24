@@ -437,7 +437,8 @@ export const stopRecording = afterCurrent(async (): Promise<void> => {
   try {
     const intervals = seriesWithin([...rec.intervalRuns.values()], rec.startedAtMs, stoppedAtMs);
     built = await buildPendingSession(
-      activity, { segments: caughtUpSegments ?? splitIntoSegments(rec.fixes, rec.segmentBreaks), heart }, false, intervals, [...rec.marks], keptMotion, rec.currentTest
+      activity, { segments: caughtUpSegments ?? splitIntoSegments(rec.fixes, rec.segmentBreaks), heart }, false, intervals, [...rec.marks], keptMotion, rec.currentTest,
+      rec.startedAtMs
     );
     // L'alerte d'une capture incomplète suit la session jusqu'à son rangement, « Réessayer » compris ; de même les lignes
     // que le journal n'a pas pu recevoir (stockage plein), qui partiraient sinon avec la session en cours (`endSession`).

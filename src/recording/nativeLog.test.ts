@@ -7,7 +7,8 @@ import {
   type JournalPause, type ParsedJournal,
 } from './journal';
 import {
-  NATIVE_LOG_FORMAT, NATIVE_LOG_VERSION, catchUpFromNativeLog, parseNativeLog, withCaughtUpLines, type CatchUpPhase, type CatchUpSettings,
+  NATIVE_LOG_FORMAT, NATIVE_LOG_VERSION, catchUpFromNativeLog, parseNativeLog, speedAccuracyOf, withCaughtUpLines, type CatchUpPhase,
+  type CatchUpSettings,
 } from './nativeLog';
 import { judgeSettle } from './gpsSettle';
 import { rebuildRecordingStats } from './resume';
@@ -237,10 +238,12 @@ describe('parseNativeLog', () => {
     });
   });
 
-  it('vitesse connue et sa précision en fin de ligne : la même position qu\'un journal d\'avant elles', () => {
+  it('vitesse connue et sa précision en fin de ligne : la même position qu\'un journal d\'avant elles, la précision à côté', () => {
     const read = (end: string) => parseNativeLog(`${headerLine(SESSION)}\n[${at(1)},47.1,-3.1,4.25,null,0.0,null${end}]\n`);
+    const [before] = read('')!.entries;
     expect(read('')?.entries).toHaveLength(1);
-    expect(read(',true,1.5')).toEqual(read(''));
+    expect(read(',true,1.5')?.entries).toEqual([{ ...before, speedAccuracyMs: 1.5 }]);
+    expect(read(',true,1.5')?.entries[0]).toHaveProperty('fix', (before as { fix: LocationFix }).fix);
     expect(read(',false,null')).toEqual(read(''));
   });
 
@@ -267,6 +270,27 @@ describe('parseNativeLog', () => {
     expect(parseNativeLog(`${headerLine(SESSION).slice(0, 30)}\n[${at(1)},47.1,-3.1]\n`)).toBeNull();
     expect(parseNativeLog(`${JSON.stringify({ format: NATIVE_LOG_FORMAT, version: 2, session: SESSION })}\n`)).toBeNull();
     expect(parseNativeLog(`${JSON.stringify({ format: 'tracker-journal', version: 1, session: SESSION })}\n`)).toBeNull();
+  });
+});
+
+describe.each([1, 5])('speedAccuracyOf à %i Hz (lot 338)', (hz) => {
+  const line = (k: number, accuracy: number | null): string => JSON.stringify([at(k / hz) + 0.3, 47.1, -3.1, 4, null, 5, null, true, accuracy]);
+  const logOf = (lines: string[]) => parseNativeLog(`${[headerLine(SESSION), ...lines].join('\n')}\n`)!;
+  const kept = (k: number): LocationFix => ({ timeMs: at(k / hz), lat: 47.1, lon: -3.1 });
+
+  it('une valeur par point gardé, dans l\'ordre, en cm/s ; les positions écartées (pause) ne comptent pas', () => {
+    const log = logOf([0, 1, 2, 3, 4, 5].map((k) => line(k, 0.3 + k / 10)));
+    expect(speedAccuracyOf(log, [[kept(0), kept(1)], [kept(4), kept(5)]])).toEqual({ version: 1, cms: [30, 40, 70, 80] });
+  });
+
+  it('-1 pour un point sans précision ou absent du journal ; à la même heure, la première position', () => {
+    const log = logOf([line(0, null), line(1, 0.456), line(1, 9), line(2, -1)]);
+    expect(speedAccuracyOf(log, [[kept(0), kept(1), kept(2), kept(3)]])).toEqual({ version: 1, cms: [-1, 46, -1, -1] });
+  });
+
+  it('rien à garder : aucune précision connue, ou aucun point', () => {
+    expect(speedAccuracyOf(logOf([line(0, null), line(1, null)]), [[kept(0), kept(1)]])).toBeNull();
+    expect(speedAccuracyOf(logOf([line(0, 0.5)]), [])).toBeNull();
   });
 });
 

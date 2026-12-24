@@ -457,6 +457,16 @@ describe('ce que seul l’enregistrement a donné', () => {
     expect(merge(both)).toMatchObject({ computer: null, phone: null, conflicts: [] });
   });
 
+  it('première rencontre : la précision de la vitesse passe au côté qui ne l’a pas (lot 338)', () => {
+    const speedAccuracy = { version: 1 as const, cms: [30, -1] };
+    const now: Sides = { computer: onComputer(), phone: onPhone({ speedAccuracy }) };
+    const merged = merge(now);
+    expect(merged.phone).toBeNull();
+    const both = after(now, merged);
+    expect(both.computer.speedAccuracy).toEqual(speedAccuracy);
+    expect(merge(both)).toMatchObject({ computer: null, phone: null, conflicts: [] });
+  });
+
   it('séance de muscu ou nuit de FC, sans position : sa fiche se fond comme une autre', () => {
     const muscu = (patch: Partial<Loose>): Loose => ({ ...onPhone({ sport: 'muscu', activityId: 'muscu' }), ...patch });
     const start: Sides = { computer: { ...muscu({}), gpx: 'pc.gpx' }, phone: muscu({}) };

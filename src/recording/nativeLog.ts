@@ -38,9 +38,10 @@ import { evaluateAutoPause, isNewerFix, roundFix } from './session';
  *    heure de la position en millisecondes depuis 1970 (celle de la position, pas celle de sa réception), latitude et
  *    longitude en degrés, précision et altitude en mètres, vitesse en m/s, cap en degrés. Les trois premiers sont
  *    obligatoires, les quatre autres valent `null` quand le téléphone ne les donne pas. Pas de fréquence cardiaque.
- *    Les deux derniers ne servent qu'à comprendre une sortie après coup, la page ne les lit pas : `true` si le
- *    téléphone dit connaître la vitesse (il peut le dire et donner 0 quand le corps lui cache le signal GPS), et sa
- *    précision en m/s, ou `null`. Un journal d'avant eux, qui s'arrête au cap, se lit de même.
+ *    Les deux derniers n'entrent ni dans la trace ni dans le journal de la page : `true` si le téléphone dit connaître
+ *    la vitesse (il peut le dire et donner 0 quand le corps lui cache le signal GPS), que la page ne lit pas, et sa
+ *    précision en m/s, ou `null`, qui va dans la fiche en voile (`speedAccuracyOf`, lot 338). Un journal d'avant eux,
+ *    qui s'arrête au cap, se lit de même.
  * 3. Pause manuelle ouverte : `["pause", heure]` ; fermée : `["resume", heure]`. Une ligne à chaque ordre reçu de la
  *    page, même répété. L'heure est celle que la page donne avec l'ordre, la même que celle de sa propre ligne
  *    `pause` ou `resume` : c'est ce qui fait reconnaître un ordre déjà connu de son journal. À défaut, l'horloge du
@@ -68,7 +69,8 @@ export type NativeStopReason = 'still' | 'timeout';
 
 /** Une ligne lisible du journal du service, dans l'ordre du fichier. */
 export type NativeLogEntry =
-  | { kind: 'fix'; fix: LocationFix }
+  // La précision de la vitesse reste hors de `fix` : elle entrerait sinon dans le journal de la page et le GPX.
+  | { kind: 'fix'; fix: LocationFix; speedAccuracyMs?: number }
   | { kind: 'pause'; atMs: number }
   | { kind: 'resume'; atMs: number }
   | { kind: 'start'; atMs: number }
@@ -96,7 +98,7 @@ const toEntry = (value: unknown): NativeLogEntry | null => {
     if (head === 'stop') return { kind: 'stop', atMs, reason: third === 'still' || third === 'timeout' ? third : null };
     return null;
   }
-  const [, , , accuracyM, altitudeM, speedMs, bearingDeg] = value as unknown[];
+  const [, , , accuracyM, altitudeM, speedMs, bearingDeg, , speedAccuracyMs] = value as unknown[];
   const timeMs = finiteOr(head, null);
   const lat = finiteOr(second, null);
   const lon = finiteOr(third, null);
@@ -110,6 +112,7 @@ const toEntry = (value: unknown): NativeLogEntry | null => {
       speedMs: finiteOr(speedMs, undefined),
       bearingDeg: finiteOr(bearingDeg, undefined),
     },
+    speedAccuracyMs: finiteOr(speedAccuracyMs, undefined),
   };
 };
 
@@ -129,6 +132,36 @@ export const parseNativeLog = (text: string | null): NativeLog | null => {
     if (entry) entries.push(entry);
   }
   return { session, entries };
+};
+
+/**
+ * Précision de la vitesse du GPS, telle que le téléphone l'annonce, gardée dans la fiche d'une session de voile (lot
+ * 338) : le GPX ne la porte pas. Rien ne l'affiche ni ne la lit encore.
+ */
+export interface SpeedAccuracy {
+  version: 1;
+  /**
+   * Une valeur par point du GPX au rangement, dans son ordre, en cm/s ; -1 : inconnue. Aucune heure n'y est : qui s'en
+   * sert vérifie d'abord que la longueur est celle de la trace.
+   */
+  cms: number[];
+}
+
+/**
+ * Précision de la vitesse des points gardés (`segments`, ceux du GPX), lue du journal entier du service par l'heure des
+ * positions ; de deux positions à la même heure, la première, celle que la page a gardée. `null` si le journal n'en
+ * donne aucune (téléphone qui ne la dit pas, journal d'avant elle).
+ */
+export const speedAccuracyOf = (log: NativeLog, segments: ReadonlyArray<ReadonlyArray<LocationFix>>): SpeedAccuracy | null => {
+  const byTime = new Map<number, number>();
+  for (const entry of log.entries) {
+    if (entry.kind !== 'fix') continue;
+    const timeMs = Math.round(entry.fix.timeMs);
+    const accuracyMs = entry.speedAccuracyMs;
+    if (!byTime.has(timeMs)) byTime.set(timeMs, accuracyMs !== undefined && accuracyMs >= 0 ? Math.round(accuracyMs * 100) : -1);
+  }
+  const cms = segments.flatMap((segment) => segment.map((fix) => byTime.get(fix.timeMs) ?? -1));
+  return cms.some((value) => value >= 0) ? { version: 1, cms } : null;
 };
 
 /** Ce que le rattrapage lit du journal de la page, relu par `parseJournal`. */

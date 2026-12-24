@@ -11,6 +11,7 @@ import { readPickedBytes, readPickedFile } from '../../platform/files';
 import { pickFolderToImport, type ImportEntry } from '../../platform/memoryFolder';
 import type { IntervalSeries } from '../../recording/intervalTimer';
 import type { SessionTest } from '../../recording/fitnessTest';
+import type { SpeedAccuracy } from '../../recording/nativeLog';
 import { errorMessage } from '../../core/basics';
 import { libraryState, reportError, setState, type LibraryState } from './store';
 import { findSessionAt, hasSessionMotion, lib } from './memory';
@@ -28,7 +29,8 @@ import { ensureRecordWritten } from './recordWrites';
 /**
  * Range une session qui vient d'être enregistrée, avec les séances du
  * compteur faites pendant elle, ses repères (`marks`), ses capteurs (`motion`, le contenu du
- * `.imu`), le foil de son activité (`foil`, `null` hors voile et surf) et son test guidé (`test`). Rend son nom dans la mémoire et, en clair, l'endroit où elle se
+ * `.imu`), le foil de son activité (`foil`, `null` hors voile et surf) son test guidé (`test`) et la précision de sa vitesse
+ * (`speedAccuracy`, en voile). Rend son nom dans la mémoire et, en clair, l'endroit où elle se
  * trouve. Ne lève d'erreur que si l'écriture échoue : l'enregistreur garde
  * alors son journal. Une session mise en attente faute de dossier y attend
  * avec ses capteurs et sa fiche (activité, foil, séances, repères, test),
@@ -49,12 +51,14 @@ export const saveRecordedSession = async (
   motion: Uint8Array | null = null,
   marks: SessionMark[] = [],
   foil: boolean | null = null,
-  test: SessionTest | null = null
+  test: SessionTest | null = null,
+  speedAccuracy: SpeedAccuracy | null = null
 ): Promise<{ file: string | null; location: string; kept: boolean }> => {
   await lib.opening;
   const result = await addGpx(text, 'enregistrement', {
     // Calcul inconnu (journal sans en-tête) : rien de deviné, la session est rangée « à classer ».
     sport, activityId: activityId ?? undefined, intervals, marks, motion: motion ?? undefined, foil: foil ?? undefined, test: test ?? undefined,
+    speedAccuracy: speedAccuracy ?? undefined,
   });
   switch (result.status) {
     case 'added':

@@ -13,6 +13,7 @@ import { recordedSessionGpx, recordedWithPositions, type RecordedTrack } from '.
 import { effectiveFoil, effectiveRecordingProfile } from '../../settings/storedSettings';
 import { saveRecordedSession } from '../useSessionLibrary';
 import { withMeasuredCadence } from './capture';
+import { recordedSpeedAccuracy } from './catchUp';
 import { appendJournal } from './journalWriter';
 import { running } from './queue';
 import { alertsWith, isBusy, setState, state, type LeftCapture, type PendingSession, type SavedSession } from './store';
@@ -28,7 +29,8 @@ import { alertsWith, isBusy, setState, state, type LeftCapture, type PendingSess
  * deux positions au total (sans position : deux points à l'heure, FC ou non,
  * point de l'arrêt compris, lot 210 ; sans aucune FC, un intervalle du
  * minuteur hors pauses au moins) : aucune trace ne s'en tire, il n'y a rien à
- * garder.
+ * garder. `startedAtMs` : le départ de la session, qui reconnaît le journal du
+ * service, d'où vient la précision de la vitesse (`recordedSpeedAccuracy`).
  */
 export const buildPendingSession = async (
   activity: Activity | null,
@@ -37,7 +39,8 @@ export const buildPendingSession = async (
   intervals: IntervalSeries[],
   marks: SessionMark[],
   motion: MotionCapture | null,
-  test: SessionTest | null
+  test: SessionTest | null,
+  startedAtMs: number | null
 ): Promise<PendingSession | null> => {
   const sport = activity?.base ?? null;
   const withPositions = recordedWithPositions(sport, recorded);
@@ -56,6 +59,7 @@ export const buildPendingSession = async (
     ...gpx, sport, activity, recovered, canContinue: false, intervals, marks,
     motion: withPositions ? motion : null, motionBytes: measured.bytes, test, warning: null, interruptedAtMs: null, stopReason: null,
     unwrittenJournal: '',
+    speedAccuracy: withPositions ? await recordedSpeedAccuracy(activity, startedAtMs, measured.segments) : null,
   };
 };
 
@@ -104,7 +108,8 @@ const rangePendingSession = async (
     // Le foil de l'activité au moment de l'enregistrement : le matériel du jour, pas une supposition.
     const foil = pending.activity ? effectiveFoil(pending.activity) : null;
     const { file, location } = await saveRecordedSession(
-      pending.content, pending.sport, pending.activity?.id ?? null, pending.intervals, motion, pending.marks, foil, pending.test
+      pending.content, pending.sport, pending.activity?.id ?? null, pending.intervals, motion, pending.marks, foil, pending.test,
+      pending.speedAccuracy
     );
     await recordingJournal.remove();
     // Le journal du service n'a plus rien à compléter ; la notification laissée par sa garde part avec lui.
@@ -185,7 +190,8 @@ export const retryLeftCapture = async (file: string): Promise<boolean> => {
   try {
     const foil = session.activity ? effectiveFoil(session.activity) : null;
     await saveRecordedSession(
-      session.content, session.sport, session.activity?.id ?? null, session.intervals, bytes, session.marks, foil, session.test
+      session.content, session.sport, session.activity?.id ?? null, session.intervals, bytes, session.marks, foil, session.test,
+      session.speedAccuracy
     );
   } catch (err) {
     setLeftCapture(file, { status: 'failed', detail: errorMessage(err, 'erreur inconnue') });

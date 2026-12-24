@@ -93,13 +93,13 @@ const blankBlock = <T extends { savedAt: number }>(block: T | null): T | null =>
   block && (Object.fromEntries(Object.entries(block).map(([key, value]) => [key, key === 'savedAt' ? value : typeof value === 'string' ? '' : null])) as T);
 
 /**
- * La même fiche, sans rien de saisi ni de ce qui ne se tire pas du GPX seul (séances du compteur et test, faits pendant
- * l'enregistrement ; sauts, voies et altitude, calculés à part ; FC de la montre) : l'ancêtre supposé quand il n'y en a pas.
+ * La même fiche, sans rien de saisi ni de ce qui ne se tire pas du GPX seul (séances du compteur, test et précision de
+ * la vitesse, pris pendant l'enregistrement ; sauts, voies et altitude, calculés à part ; FC de la montre) : l'ancêtre supposé quand il n'y en a pas.
  */
 const blank = (record: SessionRecord): SessionRecord => {
   const {
     place: _place, marks: _marks, mapBase: _mapBase, jumps: _jumps, elevationSource: _source, intervals: _intervals, test: _test,
-    surfaces: _surfaces, terrainElevation: _terrain, hrSource: _hrSource, watchHr: _watchHr, ...rest
+    surfaces: _surfaces, terrainElevation: _terrain, hrSource: _hrSource, watchHr: _watchHr, speedAccuracy: _speedAccuracy, ...rest
   } = record;
   return { ...rest, sport: null, activityId: null, name: null, notes: blankBlock(record.notes), analysis: blankBlock(record.analysis) };
 };

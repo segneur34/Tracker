@@ -250,9 +250,9 @@ describe('journal des positions : ce que le Java écrit, la page le relit', () =
     const log = parseNativeLog(HEADER + LINES.join(''));
     expect(log?.session).toBe(1794819600000);
     expect(log?.entries).toEqual([
-      { kind: 'fix', fix: { timeMs: 1794819601000, lat: 48.123456789, lon: -4.5, accuracyM: 3.9, altitudeM: 12.25, speedMs: 5.14, bearingDeg: 271.5 } },
+      { kind: 'fix', fix: { timeMs: 1794819601000, lat: 48.123456789, lon: -4.5, accuracyM: 3.9, altitudeM: 12.25, speedMs: 5.14, bearingDeg: 271.5 }, speedAccuracyMs: 0.35 },
       { kind: 'fix', fix: { timeMs: 1000, lat: 48, lon: -4, accuracyM: undefined, altitudeM: undefined, speedMs: undefined, bearingDeg: undefined } },
-      { kind: 'fix', fix: { timeMs: 1, lat: 1e-5, lon: 0, accuracyM: 1e10, altitudeM: -0, speedMs: 1e-4, bearingDeg: 0 } },
+      { kind: 'fix', fix: { timeMs: 1, lat: 1e-5, lon: 0, accuracyM: 1e10, altitudeM: -0, speedMs: 1e-4, bearingDeg: 0 }, speedAccuracyMs: 0 },
       { kind: 'pause', atMs: 1794819700000 },
       { kind: 'resume', atMs: 1794819760000 },
       { kind: 'start', atMs: 1794819800000 },
