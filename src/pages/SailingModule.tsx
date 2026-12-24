@@ -34,7 +34,7 @@ import {
 import { flightGaps, flightGapSummary, longestFlightGaps } from '../sailing/flightGaps';
 import { MANEUVER_LOST_FLIGHT_S } from '../sailing/sailingConfig';
 import { polarExcludedPoints, speedPolar, type PolarBin } from '../sailing/wind';
-import { MANEUVER_LABELS, TACK_LABELS, oppositeTack, windInputWarning, type ManeuverMetric, type ManeuverTop } from '../sailing/sailingAnalytics';
+import { MANEUVER_LABELS, TACK_LABELS, oppositeTack, tackAngles, windInputWarning, type ManeuverMetric, type ManeuverTop } from '../sailing/sailingAnalytics';
 import type { ManeuverLocation } from '../sailing/maneuvers';
 import CardioTab from '../components/CardioTab';
 import NotesTab from '../components/NotesTab';
@@ -198,10 +198,11 @@ function SailingModule() {
 
   /** Support sur foil de la session : le sien s'il est réglé, sinon celui de l'activité. */
   const foil = edits.foil ?? activityFoil;
-  /** Mentions d'une manœuvre, les mêmes dans la bulle de la carte et la liste des détails : amures, vol perdu, décollage. */
+  /** Mentions d'une manœuvre, les mêmes dans la bulle de la carte et la liste des détails : amures, chute, vol perdu, décollage. */
   const maneuverNotes = useCallback((loc: ManeuverLocation): string[] => {
     const notes: string[] = [];
     if (loc.tack) notes.push(`${TACK_LABELS[loc.tack].toLowerCase()} → ${TACK_LABELS[oppositeTack(loc.tack)].toLowerCase()}`);
+    if (loc.fall) notes.push('chute');
     if (loc.lostFlightS > 0) notes.push(`${foil ? 'vol perdu' : 'sous le seuil'} ${formatDecimal(loc.lostFlightS, 1)} s`);
     if (loc.takeoff) notes.push('au décollage');
     return notes;
@@ -310,6 +311,9 @@ function SailingModule() {
     () => windInputWarning({ manualDeg: edits.windDeg === null ? null : normalizeDeg(edits.windDeg), autoWind: windEstimate, stats: maneuverStats }),
     [edits.windDeg, windEstimate, maneuverStats]
   );
+
+  /** Angle d'un bord de près à l'autre, sous le tableau de la VMG. */
+  const upwindAngles = useMemo(() => tackAngles(maneuverStats?.locations ?? []), [maneuverStats]);
 
   /** Podium de manœuvres sélectionné pour la carte. */
   const maneuverTopArray = useMemo((): ManeuverTop[] => {
@@ -680,7 +684,7 @@ function SailingModule() {
 
             {open.vmg && trackData.length > 0 && (vmgStats
               ? (
-                <VmgPanel vmg={vmgStats} open={open.vmg} onToggle={toggleOf('vmg')} showKn={showKn} chartShown={vmgChartShown} chartZoom={chartZoom}
+                <VmgPanel vmg={vmgStats} angles={upwindAngles} open={open.vmg} onToggle={toggleOf('vmg')} showKn={showKn} chartShown={vmgChartShown} chartZoom={chartZoom}
                   rows={chartRows} readers={chartReaders} timeX={timeX} markLines={markLines} onShowOnMap={() => zoomOnMap.show('vmg')} zoomText={zoomText}
                   selected={highlight.shownIn('vmg')} onSelect={(key) => highlight.show('vmg', key)} />
               )

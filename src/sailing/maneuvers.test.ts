@@ -8,7 +8,7 @@ import { trackToPointData, type PointData } from './pointData';
 import {
   WIND_LOCAL_MAX_GAP_MIN,
   classifyManeuvers,
-  maneuverAgreement,
+  orientationScore,
   stableSegment,
   tackOf,
   windSamplesFrom,
@@ -20,7 +20,7 @@ import {
 } from './maneuvers';
 import { sessionManeuverThresholds } from './sailingConfig';
 import { calculateWindStats, summarizeManeuvers, windChartRows } from './sailingAnalytics';
-import { buildWindTimeline, observeTurns, polarSampling, prepareWindPolar, type TurnObservation } from './wind';
+import { buildWindTimeline, observeTurns, polarSampling, prepareWindPolar, type PolarWindEstimate, type TurnObservation } from './wind';
 import { angleDiff, circularMean, normalizeDeg, toRad } from '../core/angles';
 import { M_PER_DEG_LAT, at as geoAt } from '../test/geo.fixture';
 // Détection, estimation et choix du vent aux seuils du wingfoil quand le test n'en donne pas : ces seuils sont
@@ -28,15 +28,18 @@ import { M_PER_DEG_LAT, at as geoAt } from '../test/geo.fixture';
 import {
   TRACK_START_MS,
   WINGFOIL_MANEUVER_THRESHOLDS,
+  analyzeSailing,
   buildLegSession,
   detectAndClassify,
   estimateWindWing as estimateWind,
   polarSpeed,
   prepareDetectionWing as prepareManeuverDetection,
+  segmentsRaw,
   selectWindCandidateWing as selectWindCandidate,
   slowPolar,
   upwindDownwindLegs,
   type Leg,
+  type TurnSegment,
 } from '../test/sailing.fixture';
 
 /**
@@ -490,7 +493,7 @@ describe('analyzeManeuvers, enregistrement économique', () => {
       }
       // Aucune n'alimente le vent : ni sa mesure, ni son orientation, ni sa courbe.
       expect(windSamplesFrom(stats)).toHaveLength(0);
-      expect(maneuverAgreement(stats).count).toBe(0);
+      expect(orientationScore(stats, prepareWindPolar(points).candidates[0])).toBeNull();
       expect(calculateWindStats(stats, 0)).toBeNull();
       // Le vent n'y change rien : le sens incertain ne le lit pas.
       expect(detectAndClassify(points, 120, { successThresholdKn: 8 })).toEqual(stats);
@@ -691,6 +694,23 @@ describe('analyzeManeuvers', () => {
     const stats = detectAndClassify(track, 0);
     expect(stats.locations).toHaveLength(1);
     expect(stats.locations[0].relaunchS).toBeNull();
+  });
+
+  it('laisse la relance indéfinie quand la vitesse revient après le délai, une minute après le creux (T1-6)', () => {
+    // Creux à 3 nœuds dès 30 s : revenue à 80 s, la vitesse est une relance ; revenue à 100 s, plus rien ne la relie au virage.
+    for (const stepS of [1, 0.2]) {
+      const relaunchAt = (backS: number) => {
+        const stats = detectAndClassify(buildTrack(140, stepS, singleTackThroughNorth, (t) => (t >= 30 && t < backS ? 3 : 10)), 0);
+        expect(stats.locations).toHaveLength(1);
+        return stats.locations[0];
+      };
+      const inTime = relaunchAt(80).relaunchS;
+      expect(inTime, `${stepS}`).toBeGreaterThan(48);
+      expect(inTime, `${stepS}`).toBeLessThan(52);
+      const late = relaunchAt(100);
+      expect(late.relaunchS, `${stepS}`).toBeNull();
+      expect(late.distanceM, `${stepS}`).toBeNull();
+    }
   });
 
   it('résume les manœuvres avec moyennes et podiums', () => {
@@ -995,6 +1015,28 @@ describe('summarizeManeuvers', () => {
     expect(jibe.tops.conservation.map((t) => t.index)).toEqual([1, 2, 3]);
   });
 
+  it('une chute compte dans les ratées, sans entrer dans le changement de cap, tronqué à l\'arrêt (lot 340)', () => {
+    const tack = (headingChange: number, changes: Partial<ManeuverLocation> = {}) => fakeManeuver({ type: 'tack', headingChange, conservation: 0.5, relaunchS: 5, distanceM: 60, ...changes });
+    const locations = [tack(100), tack(110), tack(75, { fall: true, success: false, conservation: 0.1, relaunchS: 41, distanceM: 160, windwardGainM: null }), tack(120)];
+    const statsOf = (kept: ManeuverLocation[]): ManeuverStats => ({
+      tackSuccess: 3, tackFail: kept.length - 3, jibeSuccess: 0, jibeFail: 0, undecided: 0,
+      rejected: { slowEntry: 0, incoherent: 0, still: 0, unclassified: 0, tooShort: 0, fullTurn: 0, noFlight: 0 },
+      rejectedTurns: [],
+      locations: kept,
+    });
+    const summary = summarizeManeuvers(statsOf(locations)).tack!;
+    expect(summary).toMatchObject({ count: 4, success: 3, fail: 1 });
+    expect(summary.averages.headingChange).toBe('110°');
+    expect(summary.tops.headingChange.map((t) => t.index)).toEqual([0, 1, 3]);
+    // Le reste se lit comme sur une ratée ordinaire : une vraie perte de vitesse, une vraie relance.
+    expect(summary.averages.conservation).toBe('40 %');
+    expect(summary.averages.relaunch).toBe('14,0 s');
+    expect(summary.averages.distance).toBe('85 m');
+    const ordinary = locations.map((m) => ({ ...m, fall: undefined }));
+    const { headingChange: _a, ...others } = summary.averages;
+    expect(summarizeManeuvers(statsOf(ordinary)).tack!.averages).toMatchObject(others);
+  });
+
   it('résume le sens incertain à part, avec ses moyennes, sans podium (lot 44)', () => {
     const stats: ManeuverStats = {
       tackSuccess: 1,
@@ -1119,10 +1161,16 @@ describe('estimateWind', () => {
   it('résiste à l\'absence totale de bords de largue', () => {
     const legs: Leg[] = [];
     for (let i = 0; i < 8; i++) legs.push({ twa: i % 2 === 0 ? 45 : -45, durationS: 150 });
-    const estimate = estimateWind(buildLegSession(legs, () => 120));
+    const track = buildLegSession(legs, () => 120);
+    const estimate = estimateWind(track, { flightThresholdKn: 8 });
 
     expect(distanceTo(estimate.direction, 120)).toBeLessThanOrEqual(10);
     expect(estimate.reliable).toBe(true);
+
+    // Sans seuil de vol, un bateau : que des virements ou que des empannages, la trace ne le dit pas, le vent est demandé (lot 340).
+    const boat = estimateWind(track);
+    expect(boat.reliable).toBe(false);
+    expect(boat.confidence).toBe(0);
   });
 
   it('ne dépend pas de la mesure affichée des manœuvres', () => {
@@ -1318,7 +1366,7 @@ describe('selectWindCandidate', () => {
     }
   });
 
-  it('retient le candidat de meilleur accord, même quand tous sont mauvais', () => {
+  it('retient le candidat le mieux noté, même quand tous sont mauvais', () => {
     // Session au portant pur : aucun virement pour ancrer l'orientation, et
     // une vitesse partout sous les 5 nœuds du critère de vol perdu. Aucun
     // candidat ne peut convaincre, mais une direction doit tout de même sortir,
@@ -1355,6 +1403,92 @@ describe('selectWindCandidate', () => {
     expect(Math.abs(angleDiff(stage.turnsDirection!, 0))).toBeLessThanOrEqual(10);
     const selection = selectWindCandidate(track, stage.polar, { polarStage: stage });
     expect(Math.abs(angleDiff(selection.direction, 0))).toBeLessThanOrEqual(10);
+  });
+
+  it('écarte un candidat qui classe moins de la moitié des manœuvres du plus fourni, si bien noté soit-il (lot 340)', () => {
+    const track = buildLegSession(upwindDownwindLegs(6), () => 0);
+    const stage = prepareWindPolar(track);
+    // Direction fausse de 90°, à qui la polaire donnerait une avance écrasante.
+    const right = stage.describe(0);
+    const wrong = { ...stage.describe(90), best: { score: 100, left: 1, right: 0, noGo: 0 } };
+    const [rightStats, wrongStats] = [0, 90].map((wind) => detectAndClassify(track, wind));
+    expect(wrongStats.locations.length).toBeGreaterThan(0);
+    expect(wrongStats.locations.length).toBeLessThan(rightStats.locations.length / 2);
+    expect(orientationScore(wrongStats, wrong)!).toBeGreaterThan(orientationScore(rightStats, right)!);
+
+    const polarStage = { ...stage, candidates: [wrong, right], turnsDirection: null };
+    expect(selectWindCandidate(track, stage.polar, { polarStage }).direction).toBe(0);
+  });
+
+  it('abaisse la certitude quand la direction opposée est presque aussi bien notée (lot 340)', () => {
+    const legs = upwindDownwindLegs(6);
+    const certaintyOf = (polar: (twa: number) => number) => {
+      const track = buildLegSession(legs, () => 0, { polar });
+      const stage = prepareWindPolar(track);
+      return { certainty: selectWindCandidate(track, stage.polar, { flightThresholdKn: 8 }).certainty, estimate: estimateWind(track, { flightThresholdKn: 8 }) };
+    };
+    // Virements à 3 nœuds sur 12, empannages en vol : le sens ne fait pas de doute.
+    const clear = certaintyOf((twa) => polarSpeed(0)(0, twa));
+    expect(clear.certainty).toBe(1);
+    expect(clear.estimate.reliable).toBe(true);
+    // Même vitesse à toutes les allures : rien ne distingue un virement d'un empannage, le vent est demandé.
+    const blurred = certaintyOf(() => 12);
+    expect(blurred.certainty).toBeLessThan(0.5);
+    expect(blurred.estimate.reliable).toBe(false);
+  });
+
+  it('sans seuil de vol (bateau), une seule classe de manœuvres ne donne jamais le sens (lot 340)', () => {
+    const upwind = Array.from({ length: 7 }, (_, i) => ({ twa: i % 2 === 0 ? 45 : -45, durationS: 150 }));
+    for (const legs of [upwind, downwindLegs(7)]) {
+      const track = buildLegSession(legs, () => 0);
+      const polar = prepareWindPolar(track).polar;
+      expect(selectWindCandidate(track, polar).certainty).toBe(0);
+      expect(selectWindCandidate(track, polar, { flightThresholdKn: 8 }).certainty).toBeGreaterThan(0);
+    }
+    // Les deux classes : le bateau a de quoi les comparer.
+    const both = buildLegSession(upwindDownwindLegs(6), () => 0);
+    expect(selectWindCandidate(both, prepareWindPolar(both).polar).certainty).toBeGreaterThan(0);
+  });
+});
+
+describe('orientationScore (lot 340)', () => {
+  const statsOf = (tacks: number[], jibes: number[]): ManeuverStats => {
+    const at = (type: 'tack' | 'jibe') => (conservation: number) => ({ type, windCriteria: { conservation, success: true } }) as ManeuverLocation;
+    return { locations: [...tacks.map(at('tack')), ...jibes.map(at('jibe'))] } as ManeuverStats;
+  };
+  /** Polaire sans avis : score nul. */
+  const flat = { best: { score: 0, left: 10, right: 10, noGo: 5 } } as PolarWindEstimate;
+
+  it('compare les empannages aux virements, en unités de bruit', () => {
+    // Quillard : 74 % de la vitesse gardée au virement, 88 % à l'empannage. 0,14 / 0,2 × √(4 × 4 / 8).
+    const keelboat = statsOf([0.74, 0.74, 0.74, 0.74], [0.88, 0.88, 0.88, 0.88]);
+    expect(orientationScore(keelboat, flat)).toBeCloseTo(0.7 * Math.SQRT2, 10);
+    // Les mêmes sous le vent opposé : la note contraire.
+    expect(orientationScore(statsOf([0.88, 0.88, 0.88, 0.88], [0.74, 0.74, 0.74, 0.74]), flat)).toBeCloseTo(-0.7 * Math.SQRT2, 10);
+  });
+
+  it('une classe vide prend la référence et compte pour une manœuvre', () => {
+    // Trois virements à 0,25 contre 0,55 : 0,3 / 0,2 × √(3 / 4).
+    expect(orientationScore(statsOf([0.25, 0.25, 0.25], []), flat)).toBeCloseTo(1.5 * Math.sqrt(3 / 4), 10);
+    expect(orientationScore(statsOf([], [0.85]), flat)).toBeCloseTo(1.5 * Math.sqrt(1 / 2), 10);
+  });
+
+  it('un écart plus mince que `clearGap` ne compte qu\'en proportion, un écart net et une classe vide en entier', () => {
+    const thin = statsOf([0.7, 0.7], [0.75, 0.75]);
+    expect(orientationScore(thin, flat)).toBeCloseTo(0.25, 10);
+    expect(orientationScore(thin, flat, 0.2)).toBeCloseTo(0.25 / 4, 10);
+    const clear = statsOf([0.3, 0.3], [0.8, 0.8]);
+    expect(orientationScore(clear, flat, 0.2)).toBe(orientationScore(clear, flat));
+    const oneClass = statsOf([0.5, 0.5], []);
+    expect(orientationScore(oneClass, flat, 0.2)).toBe(orientationScore(oneClass, flat));
+  });
+
+  it('ajoute l\'avance de la polaire, rapportée aux vitesses lues ; rien sans virement ni empannage', () => {
+    const ahead = { best: { score: 15, left: 10, right: 10, noGo: 5 } } as PolarWindEstimate;
+    const stats = statsOf([0.5], [0.5]);
+    expect(orientationScore(stats, ahead)! - orientationScore(stats, flat)!).toBeCloseTo(15 / 25, 10);
+    expect(orientationScore(statsOf([], []), ahead)).toBeNull();
+    expect(orientationScore({ locations: [{ type: 'undecided', windCriteria: { conservation: 0.2, success: false } }] } as ManeuverStats, ahead)).toBeNull();
   });
 });
 
@@ -1686,6 +1820,17 @@ describe('analyzeManeuvers, détection robuste au bruit de cap', () => {
     expect(signature(aside)).toEqual({ counted: [], fullTurn: 0, noFlight: 1 });
   });
 
+  it('en vol au franchissement de l\'axe mais retombé sous le seuil en sortie : toujours un demi-tour hors vol (T1-6)', () => {
+    // Le même empannage : 12 nœuds à l'axe (64 s), 5 nœuds avant la fin de la rotation.
+    const { durationS, headings } = SCENARIOS.decollagePendantLeVirage;
+    for (const stepS of [1, 0.2]) {
+      const points = scriptedSession(durationS, headings, [[0, 5], [60, 5], [63, 12], [65, 12], [66.5, 5]], stepS);
+      const stats = detectAndClassify(points, 0, FLIGHT_OPTIONS);
+      expect(signature(stats), `${stepS}`).toEqual({ counted: [], fullTurn: 0, noFlight: 1 });
+      expect(stats.rejectedTurns.find((r) => r.motif === 'noFlight')!.type).toBe('jibe');
+    }
+  });
+
   it('donne le même résultat à 1 Hz et à 5 Hz', () => {
     for (const name of Object.keys(SCENARIOS)) {
       expect(signature(scenarioStats(name, 0.2)), name).toEqual(signature(scenarioStats(name, 1)));
@@ -1717,6 +1862,164 @@ describe('analyzeManeuvers, détection robuste au bruit de cap', () => {
     expect(distanceTo(stats.locations[0].localWind, 0)).toBeLessThanOrEqual(10);
     // Les manœuvres nourrissent donc de nouveau l'estimation du vent.
     expect(windSamplesFrom(stats)).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Manœuvres enchaînées et tours complets (lot 340)
+// ---------------------------------------------------------------------------
+
+/** Bord tenu une minute à 14 nœuds, avant et après ce qu'on observe. */
+const LEG: TurnSegment = { durationS: 60, rateDegS: 0, speedKn: 14 };
+
+/** Manœuvres d'une trace scriptée par ses virages, par la chaîne réelle, vent du nord saisi, seuil de vol à 6 nœuds. */
+const scriptedTurns = (headingDeg: number, segments: TurnSegment[], hz: number): ManeuverStats =>
+  analyzeSailing(segmentsRaw(headingDeg, 14, segments, hz), { thresholdKn: 6, windDeg: 0 }).maneuvers!;
+
+describe.each([1, 5])('manœuvres enchaînées et tours complets, lot 340 (%s Hz)', (hz) => {
+  const turn = (durationS: number, rateDegS: number, speedKn: number): TurnSegment => ({ durationS, rateDegS, speedKn });
+
+  it('deux virements à 9 s d\'écart : les deux comptent', () => {
+    const stats = scriptedTurns(50, [LEG, turn(4, -25, 8), turn(5, 0, 14), turn(4, 25, 8), LEG], hz);
+    expect(signature(stats)).toEqual({ counted: ['tack:ok', 'tack:ok'], fullTurn: 0, noFlight: 0 });
+    expect(stats.tackSuccess).toBe(2);
+  });
+
+  it('un virement hésitant, arrêté 2 s à mi-chemin, reste un seul virement', () => {
+    const stats = scriptedTurns(50, [LEG, turn(2, -25, 10), turn(2, 0, 10), turn(2, -25, 10), LEG], hz);
+    expect(signature(stats)).toEqual({ counted: ['tack:ok'], fullTurn: 0, noFlight: 0 });
+  });
+
+  it('un 360 d\'une traite, en 14 s : un tour complet, aucune manœuvre', () => {
+    const stats = scriptedTurns(50, [LEG, turn(14, -360 / 14, 10), LEG], hz);
+    expect(signature(stats)).toEqual({ counted: [], fullTurn: 1, noFlight: 0 });
+  });
+
+  it('un 360 en deux moitiés, 2 s droit au milieu : un tour complet, et la première moitié n\'est plus comptée', () => {
+    const stats = scriptedTurns(90, [LEG, turn(6, -30, 10), turn(2, 0, 12), turn(6, -30, 10), LEG], hz);
+    expect(signature(stats)).toEqual({ counted: [], fullTurn: 1, noFlight: 0 });
+    expect(stats.tackSuccess + stats.tackFail + stats.jibeSuccess + stats.jibeFail).toBe(0);
+    const [whole] = stats.rejectedTurns.filter((r) => r.motif === 'fullTurn');
+    expect(whole.turnDeg).toBeGreaterThan(350);
+    expect(whole.turnDeg).toBeLessThan(370);
+  });
+
+  it('deux virages du même sens qui ne font pas un tour, même enchaînés à 2 s : le premier reste compté', () => {
+    // 100° puis 100° : 200° en tout, bien que le cap de sortie du premier se lise dans le second.
+    const stats = scriptedTurns(50, [LEG, turn(4, -25, 10), turn(2, 0, 12), turn(4, -25, 10), LEG], hz);
+    expect(stats.rejected.fullTurn).toBe(0);
+    expect(stats.tackSuccess).toBe(1);
+  });
+
+  it('un empannage puis un virement dans le même sens, 9 s droit entre les deux : deux manœuvres, pas un tour', () => {
+    const stats = scriptedTurns(90, [LEG, turn(6, 30, 10), turn(9, 0, 14), turn(6, 30, 10), LEG], hz);
+    expect(signature(stats)).toEqual({ counted: ['jibe:ok', 'tack:ok'], fullTurn: 0, noFlight: 0 });
+  });
+});
+
+describe.each([1, 5])('chute en plein virage, lot 340 (%s Hz)', (hz) => {
+  /** Virage de 100° en 4 s à 12 nœuds, 2 s sur l'élan, puis une minute à l'eau, qui dérive, avant de repartir. */
+  const fallAfter = (rateDegS: number, driftKn: number, swayDeg = 0): TurnSegment[] => [
+    LEG,
+    { durationS: 4, rateDegS, speedKn: 12 },
+    { durationS: 2, rateDegS: 0, speedKn: 0, tauS: 0.3 },
+    { durationS: 60, rateDegS: 0, speedKn: driftKn, tauS: 0.5, swayDeg },
+    { durationS: 4, rateDegS: 0, speedKn: 14 },
+    LEG,
+  ];
+
+  it('une fois l\'axe du vent passé en vol : ratée, que la planche reste sur place ou dérive', () => {
+    for (const [headingDeg, rateDegS, type] of [[50, -25, 'tack'], [130, 25, 'jibe']] as const) {
+      for (const [driftKn, swayDeg] of [[0, 0], [2, 0], [2, 40], [2, 90]]) {
+        const stats = scriptedTurns(headingDeg, fallAfter(rateDegS, driftKn, swayDeg), hz);
+        expect(signature(stats), `${type}, dérive ${driftKn} nd, cap ± ${swayDeg}°`).toEqual({ counted: [`${type}:raté`], fullTurn: 0, noFlight: 0 });
+        expect(type === 'tack' ? stats.tackFail : stats.jibeFail).toBe(1);
+      }
+    }
+  });
+
+  it('à l\'arrêt net, elle porte sa mention, se lit jusqu\'à l\'arrêt et n\'a pas de cap de sortie tenu', () => {
+    const stats = scriptedTurns(50, fallAfter(-25, 0), hz);
+    const [fall] = stats.locations;
+    expect(fall.fall).toBe(true);
+    expect(fall.tack).toBe('port');
+    expect(fall.stableHeadings).toBe(false);
+    expect(fall.windwardGainM).toBeNull();
+    expect(Math.abs(fall.headingChange - 100)).toBeLessThan(5);
+    expect(fall.entrySpeed).toBeGreaterThan(13);
+    expect(stats.rejected.still).toBe(0);
+  });
+
+  it('avant l\'axe, ou à peine dessus : pas une manœuvre', () => {
+    // 80° de virage : depuis 100°, arrêté à 20° du vent ; depuis 75°, 5° au-delà ; depuis 55°, 25° au-delà, la manœuvre compte.
+    const falling = [LEG, { durationS: 3.2, rateDegS: -25, speedKn: 12 }, { durationS: 60, rateDegS: 0, speedKn: 0, tauS: 0.3 }, LEG];
+    expect(scriptedTurns(100, falling, hz).locations).toHaveLength(0);
+    expect(scriptedTurns(75, falling, hz).locations).toHaveLength(0);
+    expect(scriptedTurns(55, falling, hz).locations.map((m) => m.fall)).toEqual([true]);
+  });
+
+  it('un 360 avec un creux bref, où que le creux tombe, reste un tour complet : ni chute ni manœuvre', () => {
+    // 14 s à 10 nœuds en tout, dont 3 s à 1 nœud, sous la vitesse d'entrée minimale de la session (2,2 nd), sans cesser de tourner.
+    const rateDegS = -360 / 14;
+    for (const headingDeg of [50, 90]) {
+      for (const beforeS of [4, 5.5, 7, 8.5]) {
+        const stats = scriptedTurns(headingDeg, [
+          LEG,
+          { durationS: beforeS, rateDegS, speedKn: 10 },
+          { durationS: 3, rateDegS, speedKn: 1, tauS: 0.3 },
+          { durationS: 11 - beforeS, rateDegS, speedKn: 10 },
+          LEG,
+        ], hz);
+        expect(signature(stats), `cap ${headingDeg}, creux à ${beforeS} s`).toEqual({ counted: [], fullTurn: 1, noFlight: 0 });
+      }
+    }
+  });
+
+  it('un virage suivi d\'un arrêt durable dont le cap dérive au-delà de 270° reste une chute, pas un tour complet', () => {
+    // 100° en vol, puis la planche à l'eau, qui pivote de 200° dans le même sens en dérivant à 2 nœuds.
+    const stats = scriptedTurns(50, [
+      LEG,
+      { durationS: 4, rateDegS: -25, speedKn: 12 },
+      { durationS: 10, rateDegS: -20, speedKn: 2, tauS: 0.3 },
+      { durationS: 40, rateDegS: 0, speedKn: 2 },
+      LEG,
+    ], hz);
+    expect(signature(stats)).toEqual({ counted: ['tack:raté'], fullTurn: 0, noFlight: 0 });
+    expect(stats.locations[0].fall).toBe(true);
+  });
+
+  it('un cap qui saute dans un creux bref, au milieu du virage, n\'en fait pas une chute', () => {
+    // Virage incohérent au moment du creux : la planche repart aussitôt et finit son tour.
+    const stats = scriptedTurns(50, [
+      LEG,
+      { durationS: 5, rateDegS: -26, speedKn: 10 },
+      { durationS: 3, rateDegS: -26, speedKn: 1, tauS: 0.3, swayDeg: 60 },
+      { durationS: 6, rateDegS: -26, speedKn: 10 },
+      LEG,
+    ], hz);
+    expect(stats.locations.filter((m) => m.fall)).toHaveLength(0);
+  });
+
+  it('un cap qui saute à l\'impact, sans virage : pas une manœuvre', () => {
+    const jump = [LEG, { durationS: 1, rateDegS: -150, speedKn: 2, tauS: 0.2 }, { durationS: 60, rateDegS: 0, speedKn: 0, tauS: 0.2 }, LEG];
+    expect(scriptedTurns(80, jump, hz).locations).toHaveLength(0);
+  });
+
+  it('ne lit pas le vent : ni la courbe, ni l\'estimation ne changent avec elle', () => {
+    const turn = (rateDegS: number): TurnSegment => ({ durationS: 4, rateDegS, speedKn: 9 });
+    // Quatre virements propres de part et d'autre du nord, puis la chute.
+    const segments = [LEG, turn(-25), LEG, turn(25), LEG, turn(-25), LEG, turn(25), ...fallAfter(-25, 0)];
+    const raw = segmentsRaw(50, 14, segments, hz);
+    const { maneuvers, points, windEstimate, activeKn, minEntrySpeedKn, polarMinSpeedKn } = analyzeSailing(raw, { thresholdKn: 6, windDeg: 0 });
+    expect(maneuvers!.tackFail).toBe(1);
+    const options = { successThresholdKn: activeKn, flightThresholdKn: activeKn, minEntrySpeedKn };
+    // Le classement que lit l'estimation, sans la chute.
+    const forWind = detectAndClassify(points, 0, options);
+    expect(forWind.locations).toHaveLength(4);
+    expect(windSamplesFrom(maneuvers!)).toEqual(windSamplesFrom(forWind));
+    expect(calculateWindStats(maneuvers, 0)!.samples).toEqual(calculateWindStats(forWind, 0)!.samples);
+    expect(windEstimate).toEqual(estimateWind(points, { ...options, minSpeedKn: polarMinSpeedKn }));
+    expect(windEstimate.maneuverCount).toBeLessThanOrEqual(4);
   });
 });
 

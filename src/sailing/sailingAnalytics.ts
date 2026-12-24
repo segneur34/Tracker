@@ -1,9 +1,11 @@
-import { median } from '../core/basics';
+import { median, medianOfSorted } from '../core/basics';
 import { firstIndexAtOrAfter } from '../core/search';
 import { pickTopWindows } from '../core/topSegments';
 import type { PointData } from './pointData';
 import { WIND_LOCAL_MAX_GAP_MIN, isDirected, windAt, type ManeuverKind, type ManeuverLocation, type ManeuverStats, type Tack, type WindReference } from './maneuvers';
-import { VMG_MIN_WINDOW_RATIO, VMG_WINDOW_S } from './sailingConfig';
+import {
+  TACK_ANGLE_MAX_DEG, TACK_ANGLE_MIN_COUNT, VMG_DOWNWIND_MIN_DEG, VMG_MIN_WINDOW_RATIO, VMG_UPWIND_MAX_DEG, VMG_WINDOW_S, WIND_TREND_MIN_SPAN_MIN,
+} from './sailingConfig';
 import { circularStats, interpolateDirection, type TimedDirection, type WindEstimate } from './wind';
 import { angleDiff, circularMean, normalizeDeg } from '../core/angles';
 import { MISSING, formatDecimal, msToKnots } from '../core/units';
@@ -11,8 +13,10 @@ import { MAX_GAP_S } from '../core/sportProfiles';
 
 /** Meilleure et moyenne VMG d'une allure et d'une amure, en nœuds, non arrondies : la page les formate dans son unité. */
 export interface VmgCell {
+  /** Sur toutes les fenêtres de ce côté du vent, travers compris. */
   max: number;
-  avg: number;
+  /** Sur les seules fenêtres vraiment au près (`VMG_UPWIND_MAX_DEG`) ou au portant (`VMG_DOWNWIND_MIN_DEG`) ; `null` sans aucune. */
+  avg: number | null;
 }
 
 export interface VmgStats {
@@ -62,7 +66,8 @@ export interface WindStats {
   range: number;
   /** Écart-type circulaire, en degrés. */
   stdDev: number;
-  slopePerHour: number;
+  /** Tendance, en degrés par heure ; `null` si les manœuvres couvrent moins de `WIND_TREND_MIN_SPAN_MIN` minutes. */
+  slopePerHour: number | null;
   count: number;
   /** Part des manœuvres dont les caps sont stabilisés de part et d'autre : un indicateur de qualité, plus un filtre. */
   stableShare: number;
@@ -110,7 +115,7 @@ export const withoutWindAt = (stats: WindStats): WindStatsData => {
  * Manœuvres retenues pour suivre le vent : toutes celles que la détection a
  * classées, virements et empannages, réussis ou non, caps stabilisés ou non ;
  * jamais un sens incertain, dont le vent local n'est qu'une supposition
- * (`isDirected`).
+ * (`isDirected`), ni une chute, sans cap de sortie (`fall`).
  *
  * Exiger des caps stabilisés de part et d'autre, comme le fait encore
  * `windSamplesFrom` pour l'estimation globale, n'en laissait passer qu'une sur
@@ -122,7 +127,7 @@ export const withoutWindAt = (stats: WindStats): WindStatsData => {
  */
 const maneuverSamples = (maneuverStats: ManeuverStats | null): ManeuverLocation[] => {
   if (!maneuverStats) return [];
-  return maneuverStats.locations.filter(isDirected).sort((a, b) => a.timeMs - b.timeMs);
+  return maneuverStats.locations.filter((m) => isDirected(m) && !m.fall).sort((a, b) => a.timeMs - b.timeMs);
 };
 
 /** Poids plancher d'une manœuvre très asymétrique : elle pèse peu, jamais rien. */
@@ -196,7 +201,7 @@ export const calculateWindStats = (
     maxWind: normalizeDeg(Math.round(stats.mean + stats.maxDev)),
     range: Math.round(stats.maxDev - stats.minDev),
     stdDev: Math.round(stats.stdDevDeg),
-    slopePerHour: den !== 0 ? (num / den) * 60 : 0,
+    slopePerHour: timesMin[timesMin.length - 1] >= WIND_TREND_MIN_SPAN_MIN && den !== 0 ? (num / den) * 60 : null,
     count: maneuvers.length,
     stableShare: maneuvers.filter((m) => m.stableHeadings).length / maneuvers.length,
     referenceDeg: reference,
@@ -290,7 +295,7 @@ export const MANEUVER_METRICS: {
   {
     key: 'headingChange',
     label: 'Changement de cap',
-    hint: 'Du cap d\'approche au cap de sortie. Un virement qui s\'ouvre à 120° a perdu du cap pour reprendre le vol. Pas de podium pour les empannages : leur cap de sortie est un choix d\'allure.',
+    hint: 'Du cap d\'approche au cap de sortie. Un virement qui s\'ouvre à 120° a perdu du cap pour reprendre le vol. Sans les chutes, arrêtées en plein virage. Pas de podium pour les empannages : leur cap de sortie est un choix d\'allure.',
     ranked: ['tack'],
   },
   {
@@ -356,6 +361,13 @@ export interface ManeuverSummary {
   byTack: Record<'tack' | 'jibe', ManeuversByTack>;
 }
 
+/**
+ * Valeur d'une métrique, `null` si la manœuvre n'en a pas. Une chute n'a pas de
+ * changement de cap : son virage s'arrête à l'eau, et 75° tournés passeraient
+ * pour un virement serré. Le reste se lit comme sur toute manœuvre ratée : la
+ * conservation avant l'arrêt et à l'arrêt, la relance et la distance jusqu'à la
+ * vitesse retrouvée, aucune ne lisant la fin du virage.
+ */
 const metricValue = (m: ManeuverLocation, metric: ManeuverMetric): number | null => {
   switch (metric) {
     case 'conservation':
@@ -363,7 +375,7 @@ const metricValue = (m: ManeuverLocation, metric: ManeuverMetric): number | null
     case 'relaunch':
       return m.relaunchS;
     case 'headingChange':
-      return m.headingChange;
+      return m.fall ? null : m.headingChange;
     case 'distance':
       return m.distanceM !== null && m.distanceM > 0 ? m.distanceM : null;
     case 'windwardGain':
@@ -559,6 +571,8 @@ const vmgSums = (trackData: PointData[], wind: WindReference, minSpeedKn: number
   const cumSpeedDt = new Float64Array(n);
   const cumVmgDt = new Float64Array(n);
   const cumStbdDt = new Float64Array(n);
+  // Écart absolu au vent, en degrés, pondéré par la durée.
+  const cumTwaDt = new Float64Array(n);
   // Nombre de points sous le minimum parmi les points 0..k.
   const cumBelow = new Int32Array(n);
   // Nombre d'intervalles en manœuvre, et d'intervalles plus longs que `maxGapS`, parmi les intervalles 1..k.
@@ -586,11 +600,12 @@ const vmgSums = (trackData: PointData[], wind: WindReference, minSpeedKn: number
     cumSpeedDt[k] = cumSpeedDt[k - 1] + speed * dt;
     cumVmgDt[k] = cumVmgDt[k - 1] + vmg * dt;
     cumStbdDt[k] = cumStbdDt[k - 1] + (diff < 0 ? dt : 0);
+    cumTwaDt[k] = cumTwaDt[k - 1] + Math.abs(diff) * dt;
     cumBelow[k] = cumBelow[k - 1] + (p.smoothedSpeed < minSpeedKn ? 1 : 0);
     cumManeuver[k] = cumManeuver[k - 1] + inManeuver[k];
     cumGap[k] = cumGap[k - 1] + (stepS > maxGapS ? 1 : 0);
   }
-  return { cumDt, cumSpeedDt, cumVmgDt, cumStbdDt, cumBelow, cumManeuver, cumGap };
+  return { cumDt, cumSpeedDt, cumVmgDt, cumStbdDt, cumTwaDt, cumBelow, cumManeuver, cumGap };
 };
 
 /**
@@ -615,7 +630,10 @@ export interface VmgOptions {
  * chacun pesant sa durée (règle 2 : une portion dense de points ne pèse pas
  * plus qu'une portion creuse de même durée ; le point `i` apportait le cap de
  * l'intervalle d'avant la fenêtre). Une fenêtre qui touche une manœuvre ne
- * compte ni dans les moyennes, ni dans les max, ni dans les podiums.
+ * compte ni dans les moyennes, ni dans les max, ni dans les podiums. Une
+ * fenêtre au travers (entre `VMG_UPWIND_MAX_DEG` et `VMG_DOWNWIND_MIN_DEG` du
+ * vent, en moyenne sur sa durée) reste dans les max et les podiums, pas dans
+ * les moyennes (24/12).
  */
 export const calculateVmgStats = (
   trackData: PointData[],
@@ -628,7 +646,7 @@ export const calculateVmgStats = (
 
   const windowMs = windowSeconds * 1000;
   const n = trackData.length;
-  const { cumDt, cumSpeedDt, cumVmgDt, cumStbdDt, cumBelow, cumManeuver } = vmgSums(trackData, wind, minSpeedKn, maxGapS, maneuvers);
+  const { cumDt, cumSpeedDt, cumVmgDt, cumStbdDt, cumTwaDt, cumBelow, cumManeuver } = vmgSums(trackData, wind, minSpeedKn, maxGapS, maneuvers);
 
   let maxUpStbd = 0, maxUpPort = 0, maxDownStbd = 0, maxDownPort = 0;
   let sumUpStbd = 0, sumUpPort = 0, sumDownStbd = 0, sumDownPort = 0;
@@ -668,7 +686,10 @@ export const calculateVmgStats = (
     if (avgSpeed >= minSpeedKn) {
       // Moyenne pondérée par la durée (règle 2) : chaque fenêtre pèse le pas de son point de départ, borné à la
       // fenêtre, pour qu'un passage dense en points ne pèse pas plus qu'un passage clairsemé de même durée.
-      const w = Math.min((trackData[i + 1].timeMs - trackData[i].timeMs) / 1000, windowSeconds);
+      // Au travers, elle ne pèse rien.
+      const twa = (cumTwaDt[j] - cumTwaDt[i]) / durationS;
+      const onCourse = avgVmg > 0 ? twa < VMG_UPWIND_MAX_DEG : twa > VMG_DOWNWIND_MIN_DEG;
+      const w = onCourse ? Math.min((trackData[i + 1].timeMs - trackData[i].timeMs) / 1000, windowSeconds) : 0;
       if (avgVmg > 0) {
         if (isStarboard) { if (avgVmg > maxUpStbd) maxUpStbd = avgVmg; sumUpStbd += avgVmg * w; cUpStbd += w; }
         else { if (avgVmg > maxUpPort) maxUpPort = avgVmg; sumUpPort += avgVmg * w; cUpPort += w; }
@@ -692,13 +713,38 @@ export const calculateVmgStats = (
   };
 
   return {
-    upStbd: { max: maxUpStbd, avg: cUpStbd > 0 ? sumUpStbd / cUpStbd : 0 },
-    upPort: { max: maxUpPort, avg: cUpPort > 0 ? sumUpPort / cUpPort : 0 },
-    downStbd: { max: maxDownStbd, avg: cDownStbd > 0 ? sumDownStbd / cDownStbd : 0 },
-    downPort: { max: maxDownPort, avg: cDownPort > 0 ? sumDownPort / cDownPort : 0 },
+    upStbd: { max: maxUpStbd, avg: cUpStbd > 0 ? sumUpStbd / cUpStbd : null },
+    upPort: { max: maxUpPort, avg: cUpPort > 0 ? sumUpPort / cUpPort : null },
+    downStbd: { max: maxDownStbd, avg: cDownStbd > 0 ? sumDownStbd / cDownStbd : null },
+    downPort: { max: maxDownPort, avg: cDownPort > 0 ? sumDownPort / cDownPort : null },
     topsUpwind: getTopVmg(true),
     topsDownwind: getTopVmg(false),
   };
+};
+
+/** Angle d'un bord de près à l'autre, en degrés : l'habituel (médiane) et le meilleur (dixième des virements les plus serrés). */
+export interface TackAngles {
+  medianDeg: number;
+  bestDeg: number;
+}
+
+/**
+ * Angle d'un bord de près à l'autre, lu sur le changement de cap des virements
+ * de près : un cap tenu de chaque côté (`stableHeadings`), et
+ * `TACK_ANGLE_MAX_DEG` au plus, un virement plus large allant d'un travers à
+ * l'autre. En caps seuls : ni le vent estimé ni ses bascules n'y entrent.
+ * `null` sous `TACK_ANGLE_MIN_COUNT` virements.
+ */
+export const tackAngles = (locations: readonly ManeuverLocation[]): TackAngles | null => {
+  const angles = locations
+    .filter((m) => m.type === 'tack' && m.stableHeadings && m.headingChange <= TACK_ANGLE_MAX_DEG)
+    .map((m) => m.headingChange)
+    .sort((a, b) => a - b);
+  if (angles.length < TACK_ANGLE_MIN_COUNT) return null;
+  // Premier décile, interpolé entre les deux virements qui l'encadrent.
+  const rank = (angles.length - 1) * 0.1;
+  const below = Math.floor(rank);
+  return { medianDeg: medianOfSorted(angles), bestDeg: angles[below] + (angles[below + 1] - angles[below]) * (rank - below) };
 };
 
 /**

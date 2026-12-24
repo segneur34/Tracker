@@ -2,7 +2,8 @@
 import { DOMParser as XmlDomParser } from '@xmldom/xmldom';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { parseGpx } from '../core/gpxParser';
-import { analyzeSailing, counts, degApart, jibesOf, komootRaw, rawToGpx, sailRaw, tacksOf, topSpeeds, upDownLegs, NO_NOISE, SAIL_T0 } from '../test/sailing.fixture';
+import type { RawTrackPoint } from '../core/types';
+import { analyzeSailing, counts, degApart, jibesOf, komootRaw, rawToGpx, sailRaw, slowPolar, tacksOf, topSpeeds, upDownLegs, wingPolar, NO_NOISE, SAIL_T0 } from '../test/sailing.fixture';
 import { windInputWarning } from './sailingAnalytics';
 import { prepareWindPolar } from './wind';
 
@@ -59,6 +60,97 @@ describe('vent : polaire seule, sans manœuvre qui départage (C1-2)', () => {
     expect(a.windEstimate.reliable).toBe(true);
     expect(degApart(a.windEstimate.direction, WIND)).toBeLessThanOrEqual(5);
     expect(jibesOf(a)).toBe(6);
+  });
+});
+
+describe('vent : le sens, d’après ce que gardent virements et empannages (lot 340)', () => {
+  const alternate = (twa: number, count: number) => Array.from({ length: count }, (_, i) => ({ twa: i % 2 === 0 ? twa : -twa, durationS: 100 }));
+  /** Quillard : 5,4 nd au près, 74 % gardés au virement ; 5,8 nd au portant, 88 % gardés à l'empannage. */
+  const keelPolar = (twa: number): number => (twa < 35 ? 5.4 * 0.74 : twa < 60 ? 5.4 : twa < 110 ? 6.2 : twa < 165 ? 5.8 : 5.8 * 0.88);
+
+  it.each([1, 5])('quillard qui garde 74 %% de sa vitesse au virement et 88 %% à l’empannage : le bon sens, ou le vent demandé (%s Hz)', (hz) => {
+    // Avant : à l'envers et « fiable » sur les neuf sessions, chaque virement comptant contre le bon vent.
+    const right: boolean[] = [];
+    for (const windDeg of [20, 200, 290]) {
+      const a = analyzeSailing(sailRaw({ windDeg, legs: upDownLegs(8, 120), polar: keelPolar, hz, seed: 3 }), { sport: 'bateau' });
+      const good = degApart(a.windEstimate.direction, windDeg) <= 10;
+      expect(good || !a.windEstimate.reliable, `${windDeg}`).toBe(true);
+      right.push(good && a.windEstimate.reliable);
+    }
+    expect(right.filter(Boolean).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it.each([1, 5])('quillard qui ne fait que virer, ou qu’empanner : le vent est demandé (%s Hz)', (hz) => {
+    for (const twa of [45, 135]) {
+      const a = analyzeSailing(sailRaw({ windDeg: WIND, legs: alternate(twa, 8), polar: keelPolar, hz, seed: 3 }), { sport: 'bateau' });
+      expect(a.windEstimate.reliable, `${twa}`).toBe(false);
+      expect(a.currentWind).toBeNull();
+    }
+  });
+
+  it.each([1, 5])('quatre virages seulement, dont une abattée : le vrai vent, pas celui à 90° qui en classe moins (%s Hz)', (hz) => {
+    const legs = [60, -60, -120, 120, 60, -60].map((twa) => ({ twa, durationS: 100 }));
+    for (const seed of [3, 11, 21]) {
+      const a = analyzeSailing(sailRaw({ windDeg: WIND, legs, hz, seed }));
+      expect(a.windEstimate.reliable).toBe(true);
+      expect(degApart(a.windEstimate.direction, WIND)).toBeLessThanOrEqual(15);
+    }
+  });
+
+  /**
+   * Six allers-retours au près par vent du nord, puis six au portant ; en m/s,
+   * vitesse des bords et creux des virages. Cap et vitesse ondulent lentement,
+   * sans bruit : la polaire ne penche ni d'un côté ni de l'autre.
+   */
+  const northWind = ({ upwind, tack, downwind, jibe }: { upwind: number; tack: number; downwind: number; jibe: number }, hz: number) => {
+    const raw: RawTrackPoint[] = [];
+    let north = 0;
+    let east = 0;
+    const push = (headingDeg: number, speedMs: number) => {
+      const rad = (headingDeg * Math.PI) / 180;
+      north += (speedMs * Math.cos(rad)) / hz;
+      east += (speedMs * Math.sin(rad)) / hz;
+      const time = new Date(SAIL_T0 + Math.round((raw.length * 1000) / hz)).toISOString();
+      raw.push({ lat: 43.5 + north / 111_195, lon: 3.95 + east / (111_195 * Math.cos((43.5 * Math.PI) / 180)), time, speedMs });
+    };
+    const leg = (headingDeg: number, speedMs: number) => {
+      for (let i = 0; i < 150 * hz; i++) push(headingDeg + 3 * Math.sin(i / hz / 7), speedMs + 0.5 * Math.sin(i / hz / 5));
+    };
+    const turn = (from: number, to: number, lowMs: number, highMs: number) => {
+      const steps = 6 * hz;
+      for (let i = 1; i <= steps; i++) push(from + ((to - from) * i) / steps, highMs - (highMs - lowMs) * Math.sin((Math.PI * i) / steps));
+    };
+    const backAndForth = (a: number, b: number, speedMs: number, lowMs: number) => {
+      for (let k = 0; k < 6; k++) {
+        leg(a, speedMs);
+        turn(a, b, lowMs, speedMs);
+        leg(b, speedMs);
+        turn(b, a, lowMs, speedMs);
+      }
+    };
+    backAndForth(45, -45, upwind, tack);
+    turn(45, 135, jibe, downwind);
+    backAndForth(135, 225, downwind, jibe);
+    return analyzeSailing(raw);
+  };
+
+  it.each([1, 5])('empannages et virements qui gardent presque autant de vitesse, sans avis de la polaire : le vent est demandé (%s Hz)', (hz) => {
+    // Avant : 182° à 0,89 (1 Hz), 184° à 0,66 (5 Hz), « fiables » et à l'envers, sur un écart de quelques centièmes.
+    const a = northWind({ upwind: 7, tack: 5, downwind: 9, jibe: 6 }, hz);
+    expect(a.windEstimate.reliable).toBe(false);
+    expect(a.currentWind).toBeNull();
+    // Le même parcours avec un écart net : le bon vent, fiable.
+    const b = northWind({ upwind: 7, tack: 3, downwind: 9, jibe: 7 }, hz);
+    expect(b.windEstimate.reliable).toBe(true);
+    expect(degApart(b.windEstimate.direction, 0)).toBeLessThanOrEqual(10);
+  });
+
+  it.each([1, 5])('une trace lente et une trace rapide donnent le même vent (%s Hz)', (hz) => {
+    for (const [sport, polar] of [['wingfoil', slowPolar], ['kite', (twa: number) => wingPolar(twa) * 1.5]] as const) {
+      const a = analyzeSailing(sailRaw({ windDeg: WIND, legs: upDownLegs(8, 90), polar, hz, seed: 11 }), { sport });
+      expect(a.windEstimate.reliable, sport).toBe(true);
+      expect(degApart(a.windEstimate.direction, WIND), sport).toBeLessThanOrEqual(5);
+    }
   });
 });
 

@@ -2708,8 +2708,8 @@ classifyManeuvers | src/sailing/maneuvers.ts | Classe virements et empannages d'
 estimateWind | src/sailing/maneuvers.ts | Estimation du vent sur toute la trace, par aller-retour entre la polaire et
 isDirected | src/sailing/maneuvers.ts | Vrai pour une manœuvre dont on connaît le sens : virement ou empannage. Un
 longestUnderMs | src/sailing/maneuvers.ts | Plus longue durée continue, en millisecondes, passée sous `thresholdKn` par
-maneuverAgreement | src/sailing/maneuvers.ts | Accord entre un vent candidat et la physique des manœuvres qu'il classe.
 measureRotation | src/sailing/maneuvers.ts | Mesure de la rotation d'un virage détecté, du cap d'approche au cap de
+orientationScore | src/sailing/maneuvers.ts | Note d'un vent candidat, d'après les manœuvres qu'il classe (`stats`) et la
 prepareManeuverDetection | src/sailing/maneuvers.ts | Prépare la détection des virages de `points`, une fois pour tous les vents.
 selectWindCandidate | src/sailing/maneuvers.ts | Choisit, parmi les centres d'angle mort proposés par la polaire, la
 stableSegment | src/sailing/maneuvers.ts | Segment stabilisé situé avant (`direction` = -1) ou après (`direction` = +1)
@@ -2725,6 +2725,7 @@ calculateWindStats | src/sailing/sailingAnalytics.ts | Variations du vent au fil
 formatMetric | src/sailing/sailingAnalytics.ts
 oppositeTack | src/sailing/sailingAnalytics.ts | L'autre amure : celle d'après un virement ou un empannage.
 summarizeManeuvers | src/sailing/sailingAnalytics.ts | Moyennes et podiums des métriques de qualité, par type de manœuvre, et le détail par amure.
+tackAngles | src/sailing/sailingAnalytics.ts | Angle d'un bord de près à l'autre, lu sur le changement de cap des virements
 vmgBridgedHoles | src/sailing/sailingAnalytics.ts | Points de la courbe de VMG que le trait franchit d'un seul tenant (05/11,
 vmgChartRows | src/sailing/sailingAnalytics.ts | Lignes du graphe de la VMG aux points `indices` de la trace (croissants, ceux
 vmgManeuverSpans | src/sailing/sailingAnalytics.ts | Ce que la VMG écarte d'une manœuvre : sa rotation seule (décidé le 05/11), la
@@ -2990,6 +2991,7 @@ sailRaw | src/test/sailing.fixture.ts | Session synthétique : le cap suit les b
 sailTrack | src/test/sailing.fixture.ts | La même, pour une session décrite par ses bords (`sailRaw`).
 sailTrackOf | src/test/sailing.fixture.ts | Cinématique d'une trace brute de voile (`computeKinematics` accordé à l'allure, règle 4), et son cu…
 seededRandom | src/test/sailing.fixture.ts | Générateur pseudo-aléatoire à graine (mulberry32).
+segmentsRaw | src/test/sailing.fixture.ts | Trace décrite par ses virages plutôt que par ses bords (lot 340) : manœuvres
 selectWindCandidateWing | src/test/sailing.fixture.ts | Choix du candidat de vent aux seuils du wingfoil sauf ceux que `options` donne.
 slowPolar | src/test/sailing.fixture.ts | La même polaire à l'échelle d'un support lent : 1,2 nœud dans le cône,
 tacksOf | src/test/sailing.fixture.ts

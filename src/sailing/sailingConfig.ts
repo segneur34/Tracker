@@ -94,9 +94,36 @@ export const TURN_STRIDE_MIN_S = 0.9;
 /**
  * Temps mort après une manœuvre validée, en secondes. Tout nouveau
  * franchissement d'axe pendant ce délai est ignoré : un virage hésitant ne
- * doit pas être compté deux fois.
+ * doit pas être compté deux fois. De 10 à 5 s au lot 340 : la seconde de deux
+ * manœuvres enchaînées disparaissait ; à 3 s, un virage hésitant se dédouble.
+ * C'est aussi l'écart le plus long entre les deux moitiés d'un tour complet
+ * (`classifyManeuvers`) : à 4 s aucun n'est reconnu, à 7 s et plus de vraies
+ * manœuvres enchaînées dans le même sens passent pour un tour.
  */
-export const MANEUVER_COOLDOWN_S = 10;
+export const MANEUVER_COOLDOWN_S = 5;
+
+/**
+ * Chute en plein virage (`readFall`, 24/12) : une fois l'axe du vent passé en
+ * vol, la manœuvre est ratée, quelle que soit la dérive de la planche ensuite.
+ *
+ * Dépassement de l'axe exigé, en degrés : en dessous, l'autre amure n'est pas
+ * prise pour de bon.
+ */
+export const MANEUVER_FALL_PAST_AXIS_DEG = 10;
+
+/** Durée minimale, en secondes, du début du virage à l'axe : plus court, c'est un cap qui saute à l'impact, pas un virage. */
+export const MANEUVER_FALL_MIN_TURN_S = 2;
+
+/**
+ * Durée minimale, en secondes, de l'arrêt avant que la planche ne reprenne son
+ * vol, celle au bout de laquelle le cap de sortie d'un virage est lu
+ * (`EXIT_HEADING_TO_S`). Plus bref, c'est un creux : la planche n'est pas à
+ * l'eau, et ce qui suit prolonge le même virage, un 360 compris.
+ */
+export const MANEUVER_FALL_MIN_STOP_S = 8;
+
+/** Durée maximale, en secondes, du pas de la trace qui franchit l'axe : plus long, rien ne dit qu'il l'a été en vol. */
+export const MANEUVER_FALL_MAX_STEP_S = 5;
 
 /** Vitesse minimale d'entrée de manœuvre, en nœuds. */
 export const MANEUVER_MIN_ENTRY_SPEED_KN = 4;
@@ -253,8 +280,35 @@ export const suggestSpeedRangeMs = (
 export const POLAR_TACK_FACE_WIND_DEG = 30;
 export const POLAR_TACK_FACE_WIND_MAX_S = 3;
 
+/**
+ * Durée minimale, en minutes, de la première à la dernière manœuvre pour que
+ * la tendance du vent se montre (24/12) : projetée à l'heure depuis quelques
+ * minutes, elle annonçait jusqu'à 85° par heure sur le seul bruit des mesures.
+ */
+export const WIND_TREND_MIN_SPAN_MIN = 30;
+
 /** Fenêtre de moyennage de la VMG, en secondes. */
 export const VMG_WINDOW_S = 10;
+
+/**
+ * Angle au vent, en degrés, sous lequel une fenêtre entre dans la VMG moyenne
+ * au près, et au-delà duquel elle entre dans celle au portant (24/12). Entre
+ * les deux, le travers, où l'on ne cherche ni à remonter ni à descendre : il
+ * faisait jusqu'aux trois quarts du temps « au près ». Les max, les podiums et
+ * la courbe lisent tout.
+ */
+export const VMG_UPWIND_MAX_DEG = 75;
+export const VMG_DOWNWIND_MIN_DEG = 105;
+
+/**
+ * Changement de cap, en degrés, au-delà duquel un virement ne va pas d'un bord
+ * de près à l'autre : il se lit dans la réussite, pas dans l'angle d'un bord à
+ * l'autre (`tackAngles`).
+ */
+export const TACK_ANGLE_MAX_DEG = 150;
+
+/** Nombre de virements de près sous lequel l'angle d'un bord à l'autre ne se dit pas. */
+export const TACK_ANGLE_MIN_COUNT = 5;
 
 /** Part de la fenêtre de VMG sous laquelle elle est trop courte (fin de trace, trou juste après le départ) et ignorée. */
 export const VMG_MIN_WINDOW_RATIO = 0.8;
@@ -266,12 +320,57 @@ export const WIND_ESTIMATION_MIN_SPEED_KN = 5;
  * Conservation de vitesse — vitesse minimale sur vitesse d'entrée — en dessous
  * de laquelle un virage est tenu pour un passage face au vent, vol perdu.
  *
- * C'est le seul ancrage physique qui empêche l'estimation du vent de s'inverser
- * de 180°. Il est exprimé en rapport, et non en nœuds, pour valoir aussi bien
- * sur un bateau à 4 nœuds que sur un kite à 30 : un virement s'arrête, un
- * empannage conserve, quelle que soit l'échelle du support.
+ * Il ne sert qu'aux votes des virages (`observeTurns`), qui proposent une
+ * direction et orientent la polaire seule. Il est exprimé en rapport, et non en
+ * nœuds, pour valoir à toutes les échelles. Le sens du vent, lui, se choisit en
+ * comparant virements et empannages entre eux (`orientationScore`,
+ * constantes suivantes) : un quillard garde les trois quarts de sa vitesse en
+ * virant, et ce seuil seul le lisait à l'envers (lot 340).
  */
 export const ORIENTATION_MAX_CONSERVATION = 0.5;
+
+/**
+ * Choix du sens du vent (`orientationScore`, `selectWindCandidate`, lot 340),
+ * réglé sur dix-neuf vraies sorties et leurs tranches de 8 à 40 min : milieu de
+ * la plage qui les donne toutes justes, pas le meilleur point.
+ *
+ * Conservation de vitesse prêtée à la classe vide, quand un candidat ne classe
+ * que des virements ou que des empannages (plage tenue : 0,45 à 0,6).
+ */
+export const ORIENTATION_REFERENCE_CONSERVATION = 0.55;
+
+/** Dispersion de la conservation d'une manœuvre à l'autre : l'unité dans laquelle se lit l'écart entre empannages et virements. */
+export const ORIENTATION_CONSERVATION_SPREAD = 0.2;
+
+/** Poids de l'avance de la polaire face à cet écart (plage tenue : 0,5 à 1,5). */
+export const ORIENTATION_POLAR_WEIGHT = 1;
+
+/**
+ * Part des manœuvres du candidat qui en classe le plus, sous laquelle un
+ * candidat est écarté : à 90° du vrai vent, il n'en classe qu'une ou deux, et
+ * une abattée bien conservée suffirait à le faire gagner.
+ */
+export const ORIENTATION_MIN_TURN_SHARE = 0.5;
+
+/**
+ * Avance sur la meilleure direction opposée à partir de laquelle le sens est
+ * tenu pour certain ; en dessous, la confiance de l'estimation baisse en
+ * proportion.
+ */
+export const ORIENTATION_FULL_MARGIN = 0.7;
+
+/**
+ * Écart de conservation entre empannages et virements à partir duquel il
+ * compte en entier dans la certitude du sens (jamais dans son choix). En
+ * dessous, il n'y compte qu'en proportion : quand les deux gardent autant de
+ * vitesse, douze manœuvres de chaque ne font pas une preuve, et à défaut d'un
+ * avis de la polaire le vent se saisit. Plage tenue : 0,11 à 0,5, aucune vraie
+ * sortie n'y perd ni son sens ni son vent fiable.
+ */
+export const ORIENTATION_CLEAR_CONSERVATION_GAP = 0.2;
+
+/** Écart, en degrés, au-delà duquel une autre direction est opposée à celle retenue. */
+export const ORIENTATION_OPPOSITE_DEG = 120;
 
 /** Poids total des votes des virages (`orientationVotes`) sous lequel ils ne tranchent pas l'orientation du vent. */
 export const ORIENTATION_MIN_VOTE_WEIGHT = 0.5;

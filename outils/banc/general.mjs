@@ -54,7 +54,7 @@ await blockNetwork(BLOCKED_URLS);
 
 // --- Sessions synthétiques ---
 const gpxOf = (type, pts) => `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="banc" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Banc</name><type>${type}</type><trkseg>\n${pts.join('\n')}\n</trkseg></trk></gpx>\n`;
-/** Wing : la trace de `make-gpx.mjs` (bords de près et de portant, virements et empannages, vent du nord), 8 m/s et plus. */
+/** Wing : la trace de `make-gpx.mjs` (bords de près et de portant, virements et empannages, vent du nord), en vol partout ; les empannages gardent plus de vitesse que les virements (lot 340 : à égalité, le vent se saisit). */
 const wingGpx = (t0) => {
   let lat = 43.5, lon = 3.95, t = 0;
   const R = 6371000;
@@ -72,7 +72,7 @@ const wingGpx = (t0) => {
   };
   for (let k = 0; k < 6; k++) { leg(45, 7, 150); turn(45, 315, 5, 7, 6); leg(315, 7, 150); turn(315, 45, 5, 7, 6); }
   turn(45, 135, 6, 9, 5);
-  for (let k = 0; k < 6; k++) { leg(135, 9, 150); turn(135, 225, 6, 9, 6); leg(225, 9, 150); turn(225, 135, 6, 9, 6); }
+  for (let k = 0; k < 6; k++) { leg(135, 9, 150); turn(135, 225, 8, 9, 6); leg(225, 9, 150); turn(225, 135, 8, 9, 6); }
   return gpxOf('wingfoil', pts);
 };
 /** Aller et retour vers l'est, en côte de `grade` à l'aller, à vitesse constante, avec altitude. */

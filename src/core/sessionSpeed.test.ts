@@ -71,6 +71,15 @@ describe('referenceSpeedMs', () => {
     expect(referenceSpeedMs(points)).toBeGreaterThan(5);
   });
 
+  it('ne donne pas à un pas très long plus de poids que le trou admis, sur une trace faite de trous (T1-6)', () => {
+    // Quarante pas de 15 s à 4 m/s, puis un seul de 50 minutes à 10 m/s : tous plus longs que `maxGapS`, donc tous
+    // gardés faute d'autre mesure. Pesé à sa durée entière, le dernier ferait à lui seul l'allure de la session.
+    const points = buildTrack(steady(40, 4), 15);
+    points.push({ lat: LAT, lon: 3.8 + (40 * 60 + 30_000) / M_PER_DEG_LON, time: new Date(START_MS + (600 + 3000) * 1000).toISOString() });
+
+    expect(referenceSpeedMs(points)).toBeCloseTo(4, 1);
+  });
+
   it('renvoie zéro sur une trace trop courte', () => {
     expect(referenceSpeedMs([])).toBe(0);
     expect(referenceSpeedMs(buildTrack([]))).toBe(0);

@@ -356,10 +356,15 @@
   pointer-events: auto;
 }
 
-/* Onglet « vmg » (voile) : première colonne du tableau, puis les deux podiums côte à côte. */
+/* Onglet « vmg » (voile) : première colonne du tableau, l'angle d'un bord à l'autre, puis les deux podiums côte à côte. */
 .an-vmg-allure {
   text-align: left;
   padding: 4px;
+}
+
+.an-vmg-angles {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-s);
 }
 
 .an-vmg-tops {

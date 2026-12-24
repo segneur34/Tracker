@@ -312,6 +312,53 @@ export const sailRaw = (spec: SailSpec): RawTrackPoint[] => {
   return raw;
 };
 
+/** Morceau d'une trace scriptée : durée, vitesse de rotation (positive vers la droite), vitesse visée. */
+export interface TurnSegment {
+  durationS: number;
+  rateDegS: number;
+  speedKn: number;
+  /** Inertie de la vitesse, en secondes : une chute s'arrête plus net qu'un virage ne ralentit. */
+  tauS?: number;
+  /** Balancement du cap, en degrés : planche à la dérive. */
+  swayDeg?: number;
+}
+
+/**
+ * Trace décrite par ses virages plutôt que par ses bords (lot 340) : manœuvres
+ * enchaînées, 360, chutes. Sans bruit, intégrée à 50 Hz puis échantillonnée à
+ * `hz`, vitesse Doppler écrite sur chaque point.
+ */
+export const segmentsRaw = (startHeadingDeg: number, startSpeedKn: number, segments: readonly TurnSegment[], hz: number): RawTrackPoint[] => {
+  const dt = 0.02;
+  let heading = startHeadingDeg;
+  let speedKn = startSpeedKn;
+  let north = 0;
+  let east = 0;
+  let s = 0;
+  let nextSampleS = 0;
+  const raw: RawTrackPoint[] = [];
+  for (const { durationS, rateDegS, speedKn: target, tauS = SPEED_TAU_S, swayDeg = 0 } of segments) {
+    const steps = Math.round(durationS / dt);
+    for (let k = 0; k < steps; k++) {
+      speedKn += ((target - speedKn) * dt) / tauS;
+      heading += rateDegS * dt;
+      const rad = ((heading + swayDeg * Math.sin(2.1 * s)) * Math.PI) / 180;
+      north += knotsToMs(speedKn) * Math.cos(rad) * dt;
+      east += knotsToMs(speedKn) * Math.sin(rad) * dt;
+      s += dt;
+      if (s < nextSampleS - 1e-9) continue;
+      raw.push({
+        lat: SAIL_ORIGIN.lat + north / M_PER_DEG_LAT,
+        lon: SAIL_ORIGIN.lon + east / mPerDegLon(SAIL_ORIGIN.lat),
+        time: new Date(SAIL_T0 + Math.round(s * 1000)).toISOString(),
+        speedMs: knotsToMs(speedKn),
+      });
+      nextSampleS += 1 / hz;
+    }
+  }
+  return raw;
+};
+
 export const rawTimeOf = (p: RawTrackPoint): number => (typeof p.time === 'string' ? Date.parse(p.time) : p.time.getTime());
 
 /** Trou : les points dont la date est dans ]fromS ; toS[ depuis le départ sont retirés. */

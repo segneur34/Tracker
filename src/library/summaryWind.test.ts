@@ -5,7 +5,7 @@ import type { SportType } from '../core/types';
 import { msToKnots } from '../core/units';
 import { resolveSailingThresholds } from '../sailing/sailingConfig';
 import { runSailingAnalysis } from '../sailing/sailingSession';
-import { gpxOf, sailRaw, slowPolar, upDownLegs, type SailSpec } from '../test/sailing.fixture';
+import { gpxOf, komootRaw, sailRaw, slowPolar, upDownLegs, type SailSpec } from '../test/sailing.fixture';
 import type { SessionAnalysis } from './record';
 import { analyzeGpx } from './summaryOptions';
 
@@ -91,6 +91,14 @@ describe('vent du résumé', () => {
   it('arrondi dans [0 ; 360[ : 359,7° s’écrit 0', () => {
     const gpx = gpxOf(sailRaw(fast));
     expect(summaryOf(gpx, 'wingfoil', { own: { windDeg: 359.7 } }).windDirDeg).toBe(0);
+  });
+
+  it('un demi-tour de sens incertain compte dans le nombre de manœuvres, pas dans la réussite (T1-6)', () => {
+    // Trois demi-tours de 176°, chacun dans un silence de 20 s de l'enregistreur : ni virement ni empannage.
+    const legs = [88, -88, 88, -88].map((twa) => ({ twa, durationS: 120 }));
+    const summary = summaryOf(gpxOf(komootRaw(WIND, legs, 20)), 'wingfoil', { own: { windDeg: WIND } });
+    expect(summary.maneuverResults).toEqual({ tackSuccess: 0, tackFail: 0, jibeSuccess: 0, jibeFail: 0 });
+    expect(summary.maneuverCount).toBe(3);
   });
 
   it('hors de la voile, un vent resté dans la fiche ne donne rien', () => {

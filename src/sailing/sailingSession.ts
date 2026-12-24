@@ -248,7 +248,8 @@ const classifyAtRetainedWind = (
     currentWindValue,
     WIND_LOCAL_MAX_GAP_MIN * 60 * 1000
   );
-  return { currentWindValue, maneuverStats: classifyManeuvers(detection, timeline, options) };
+  // Les chutes en plein virage ne se comptent qu'ici, une fois le vent connu : elles ne le lisent pas.
+  return { currentWindValue, maneuverStats: classifyManeuvers(detection, timeline, { ...options, countFalls: true }) };
 };
 
 /**

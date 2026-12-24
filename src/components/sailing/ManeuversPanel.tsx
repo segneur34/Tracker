@@ -220,7 +220,7 @@ export default function ManeuversPanel({
           {m.rejected.still > 0 && (
             <>
               <br />
-              <strong>{m.rejected.still}</strong> lu{m.rejected.still > 1 ? 's' : ''} planche arrêtée, avant ou après le virage : à l'arrêt le cap n'est que du bruit de position.
+              <strong>{m.rejected.still}</strong> lu{m.rejected.still > 1 ? 's' : ''} planche arrêtée, avant ou après le virage : à l'arrêt le cap n'est que du bruit de position. Une chute une fois l'axe du vent passé en vol n'y est pas : elle compte comme une manœuvre ratée.
             </>
           )}
           {m.rejected.tooShort > 0 && (

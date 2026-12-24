@@ -8,8 +8,8 @@ import { MISSING } from '../../core/units';
 import type { ChartZoomSource } from '../../hooks/useChartZoom';
 import type { SailingChartRows } from '../../hooks/useSailingChartRows';
 import type { TimeChartAxis } from '../../hooks/useTimeChartAxis';
-import { VMG_WINDOW_S } from '../../sailing/sailingConfig';
-import type { VmgStats } from '../../sailing/sailingAnalytics';
+import { TACK_ANGLE_MAX_DEG, TACK_ANGLE_MIN_COUNT, VMG_DOWNWIND_MIN_DEG, VMG_UPWIND_MAX_DEG, VMG_WINDOW_S } from '../../sailing/sailingConfig';
+import type { TackAngles, VmgCell, VmgStats } from '../../sailing/sailingAnalytics';
 import { HoverReadout } from '../ChartReadout';
 import { HelpText } from '../Help';
 import { PanelHeading } from '../PanelTitle';
@@ -23,6 +23,8 @@ import { FILL_STYLE, VMG_COLOR, type SailingChartReaders } from './sailingChartP
 
 interface VmgPanelProps {
   vmg: VmgStats;
+  /** Angle d'un bord de près à l'autre, `null` sans assez de virements de près. */
+  angles: TackAngles | null;
   open: boolean;
   onToggle: () => void;
   /** Vitesse en nœuds vers l'unité de l'activité, sans le symbole. */
@@ -44,8 +46,10 @@ interface VmgPanelProps {
 }
 
 export default function VmgPanel({
-  vmg: v, open, onToggle, showKn, chartShown, chartZoom, rows, readers, timeX, markLines, onShowOnMap, zoomText, selected, onSelect,
+  vmg: v, angles, open, onToggle, showKn, chartShown, chartZoom, rows, readers, timeX, markLines, onShowOnMap, zoomText, selected, onSelect,
 }: VmgPanelProps) {
+  /** Moyenne d'une case, « — » sans aucun passage à cette allure. */
+  const showAvg = ({ avg }: VmgCell): string => (avg === null ? MISSING : showKn(avg));
   /** Podium de VMG (près, portant) : les tops de vitesse passent par `TopsPanel`. */
   const renderTop3 = (title: string, topKey: string, values: Pick<TopSegment, 'val' | 'path'>[]) => (
     <div className="an-vmg-top">
@@ -68,6 +72,8 @@ export default function VmgPanel({
       <PanelHeading label="Analyse VMG" open={open} onToggle={onToggle} helpKey="voile:vmg" />
       <HelpText helpKey="voile:vmg" note>
         La VMG est la vitesse utile vers le vent, moyennée sur {VMG_WINDOW_S} s : sur la courbe, au-dessus de zéro au près, en dessous au portant.
+        Les moyennes du tableau ne gardent que le vrai près (moins de {VMG_UPWIND_MAX_DEG}° du vent) et le vrai portant (plus de {VMG_DOWNWIND_MIN_DEG}°), « {MISSING} » s'il n'y en a pas ; les max, les tops et la courbe comptent aussi le travers.
+        L'angle d'un bord à l'autre est le changement de cap des virements de {TACK_ANGLE_MAX_DEG}° ou moins, un cap tenu de chaque côté ; il se montre à partir de {TACK_ANGLE_MIN_COUNT}.
         Les manœuvres, le temps de la rotation, sont écartées des chiffres (moyennes, max, tops) comme de la courbe, qui les franchit d'un trait droit. Un arrêt ou un passage sous le seuil d'activité y laisse un trou. {zoomText}
       </HelpText>
       <table className="ui-table" style={{ textAlign: 'center' }}>
@@ -81,16 +87,21 @@ export default function VmgPanel({
         <tbody>
           <tr>
             <td className="an-vmg-allure">Près</td>
-            <td>{showKn(v.upPort.avg)} / <strong>{showKn(v.upPort.max)}</strong></td>
-            <td>{showKn(v.upStbd.avg)} / <strong>{showKn(v.upStbd.max)}</strong></td>
+            <td>{showAvg(v.upPort)} / <strong>{showKn(v.upPort.max)}</strong></td>
+            <td>{showAvg(v.upStbd)} / <strong>{showKn(v.upStbd.max)}</strong></td>
           </tr>
           <tr>
             <td className="an-vmg-allure">Portant</td>
-            <td>{showKn(v.downPort.avg)} / <strong>{showKn(v.downPort.max)}</strong></td>
-            <td>{showKn(v.downStbd.avg)} / <strong>{showKn(v.downStbd.max)}</strong></td>
+            <td>{showAvg(v.downPort)} / <strong>{showKn(v.downPort.max)}</strong></td>
+            <td>{showAvg(v.downStbd)} / <strong>{showKn(v.downStbd.max)}</strong></td>
           </tr>
         </tbody>
       </table>
+      {angles && (
+        <p className="an-vmg-angles">
+          Virements de près, d'un bord à l'autre : <strong>{Math.round(angles.medianDeg)}°</strong> d'habitude, <strong>{Math.round(angles.bestDeg)}°</strong> au mieux.
+        </p>
+      )}
       <div className="an-vmg-tops">
         <div>
           {renderTop3("Tops Près (10s)", "vmgUpwind", v.topsUpwind)}

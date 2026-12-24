@@ -284,6 +284,25 @@ describe('observeTurns', () => {
     expect(turns.filter((t) => t.slow)).toHaveLength(0);
   });
 
+  it('écarte un virage incohérent, même suivi d\'un cap tenu (T1-6)', () => {
+    // Cinq pas de 44° d'un côté, quatre de 29° de l'autre : 104° net pour 336° tournés, et toute part de plus de 60° net
+    // en tourne plus du double. Le cap tenu ensuite ne suffit pas : seule la cohérence l'écarte.
+    const zigzag = (back: number): PointData[] => {
+      const samples: { bearing: number; speed: number }[] = [];
+      for (let t = 0; t < 20; t++) samples.push({ bearing: 45, speed: 12 });
+      let bearing = 45;
+      for (let k = 0; k < 9; k++) {
+        bearing += k % 2 === 0 ? 44 : -back;
+        samples.push({ bearing, speed: 12 });
+      }
+      for (let t = 0; t < 20; t++) samples.push({ bearing, speed: 12 });
+      return buildPoints(samples);
+    };
+    expect(observeTurns(zigzag(29))).toHaveLength(0);
+    // Le même tracé à peine hésitant est relevé.
+    expect(observeTurns(zigzag(5)).length).toBeGreaterThan(0);
+  });
+
   it('lit l\'entrée comme la détection des manœuvres : plus de 4 nœuds, strictement (Q53, 04/11)', () => {
     // Jusqu'au 04/11, l'orientation exigeait la vitesse plancher de la
     // polaire, 5 nœuds, atteinte ou dépassée : un virage entré à 4,5 nœuds

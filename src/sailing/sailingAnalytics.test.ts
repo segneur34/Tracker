@@ -3,18 +3,19 @@ import type { PointData } from './pointData';
 import { MISSING } from '../core/units';
 import type { ManeuverLocation, ManeuverStats, WindReference } from './maneuvers';
 import {
-  calculateVmgStats, calculateWindStats, vmgBridgedHoles, vmgChartRows, vmgManeuverSpans, vmgSeries, windInputWarning, withWindAt, withoutWindAt,
-  type VmgStats,
+  calculateVmgStats, calculateWindStats, tackAngles, vmgBridgedHoles, vmgChartRows, vmgManeuverSpans, vmgSeries, windInputWarning, withWindAt, withoutWindAt,
+  type VmgCell, type VmgStats,
 } from './sailingAnalytics';
 
 /** Forme des copies gelées : cases en chaînes `toFixed(1)`, comme avant le lot 79. */
 type FrozenVmgStats = Omit<VmgStats, 'upStbd' | 'upPort' | 'downStbd' | 'downPort'> & Record<'upStbd' | 'upPort' | 'downStbd' | 'downPort', { max: string; avg: string }>;
 /** Le résultat d'aujourd'hui dans la forme gelée, pour le comparer à l'identique. */
 const asFrozen = (v: VmgStats): FrozenVmgStats => {
-  const cell = (c: { max: number; avg: number }) => ({ max: c.max.toFixed(1), avg: c.avg.toFixed(1) });
+  const cell = (c: VmgCell) => ({ max: c.max.toFixed(1), avg: c.avg === null ? MISSING : c.avg.toFixed(1) });
   return { ...v, upStbd: cell(v.upStbd), upPort: cell(v.upPort), downStbd: cell(v.downStbd), downPort: cell(v.downPort) };
 };
 import { angleDiff } from '../core/angles';
+import { analyzeSailing, segmentsRaw } from '../test/sailing.fixture';
 
 const START_MS = Date.parse('2026-01-01T10:00:00Z');
 
@@ -78,7 +79,8 @@ const legSession = (legS = 90, transitionS = 6) => {
 
 /**
  * Version d'avant le 27/10, moyennes par point : la référence que la version
- * en sommes cumulées doit retrouver sur une trace régulière.
+ * en sommes cumulées doit retrouver sur une trace régulière. Les fenêtres au
+ * travers sont sorties de ses moyennes comme du calcul (24/12).
  */
 const legacyVmgStats = (trackData: PointData[], wind: WindReference, minSpeedKn: number, windowSeconds = 10): FrozenVmgStats => {
   const resolveWind = (w: WindReference, timeMs: number): number => (typeof w === 'function' ? w(timeMs) : w);
@@ -87,17 +89,18 @@ const legacyVmgStats = (trackData: PointData[], wind: WindReference, minSpeedKn:
   let sumUpStbd = 0, sumUpPort = 0, sumDownStbd = 0, sumDownPort = 0;
   let cUpStbd = 0, cUpPort = 0, cDownStbd = 0, cDownPort = 0;
   const evaluateWindow = (i: number, j: number) => {
-    let sumVmg = 0, sumSpeed = 0, portCount = 0, stbdCount = 0, allAboveMin = true;
+    let sumVmg = 0, sumSpeed = 0, sumTwa = 0, portCount = 0, stbdCount = 0, allAboveMin = true;
     for (let k = i; k <= j; k++) {
       const p = trackData[k];
       if (p.smoothedSpeed < minSpeedKn) allAboveMin = false;
       sumSpeed += p.smoothedSpeed;
       const diff = angleDiff(p.bearing, resolveWind(wind, p.timeMs));
       sumVmg += p.smoothedSpeed * Math.cos(diff * (Math.PI / 180));
+      sumTwa += Math.abs(diff);
       if (diff < 0) stbdCount++; else portCount++;
     }
     const n = j - i + 1;
-    return { avgSpeed: sumSpeed / n, avgVmg: sumVmg / n, isStarboard: stbdCount > portCount, allAboveMin };
+    return { avgSpeed: sumSpeed / n, avgVmg: sumVmg / n, twa: sumTwa / n, isStarboard: stbdCount > portCount, allAboveMin };
   };
   const windows: { start: number; end: number; avgVmg: number; allAboveMin: boolean }[] = [];
   let j = 0;
@@ -111,13 +114,14 @@ const legacyVmgStats = (trackData: PointData[], wind: WindReference, minSpeedKn:
     const w = evaluateWindow(i, j);
     windows.push({ start: i, end: j, avgVmg: w.avgVmg, allAboveMin: w.allAboveMin });
     if (w.avgSpeed >= minSpeedKn) {
+      const c = (w.avgVmg > 0 ? w.twa < 75 : w.twa > 105) ? 1 : 0;
       if (w.avgVmg > 0) {
-        if (w.isStarboard) { if (w.avgVmg > maxUpStbd) maxUpStbd = w.avgVmg; sumUpStbd += w.avgVmg; cUpStbd++; }
-        else { if (w.avgVmg > maxUpPort) maxUpPort = w.avgVmg; sumUpPort += w.avgVmg; cUpPort++; }
+        if (w.isStarboard) { if (w.avgVmg > maxUpStbd) maxUpStbd = w.avgVmg; sumUpStbd += w.avgVmg * c; cUpStbd += c; }
+        else { if (w.avgVmg > maxUpPort) maxUpPort = w.avgVmg; sumUpPort += w.avgVmg * c; cUpPort += c; }
       } else {
         const absVmg = -w.avgVmg;
-        if (w.isStarboard) { if (absVmg > maxDownStbd) maxDownStbd = absVmg; sumDownStbd += absVmg; cDownStbd++; }
-        else { if (absVmg > maxDownPort) maxDownPort = absVmg; sumDownPort += absVmg; cDownPort++; }
+        if (w.isStarboard) { if (absVmg > maxDownStbd) maxDownStbd = absVmg; sumDownStbd += absVmg * c; cDownStbd += c; }
+        else { if (absVmg > maxDownPort) maxDownPort = absVmg; sumDownPort += absVmg * c; cDownPort += c; }
       }
     }
   }
@@ -205,7 +209,7 @@ describe('calculateVmgStats', () => {
     const middle = 10 * Math.cos(Math.PI / 4);
     expect(at1Hz.upStbd.avg).toBeCloseTo(middle, 0);
     // Pondérée par les points, la moyenne penchait vers le passage dense (écart d'environ 1,1 nœud ici) ; pondérée par la durée, elle reste au milieu.
-    expect(Math.abs(mixed.upStbd.avg - at1Hz.upStbd.avg)).toBeLessThan(0.15);
+    expect(Math.abs(mixed.upStbd.avg! - at1Hz.upStbd.avg!)).toBeLessThan(0.15);
   });
 
   it('compte tribord quand le cap est à gauche du vent, près positif et portant négatif', () => {
@@ -215,10 +219,10 @@ describe('calculateVmgStats', () => {
     // La vitesse ondule de ±1,5 nœud : la moyenne des fenêtres retombe sur la polaire, le max un peu au-dessus.
     const up = 12 * Math.cos(Math.PI / 4);
     const down = 15 * Math.cos(Math.PI / 4);
-    expect(Math.abs(v.upStbd.avg - up)).toBeLessThan(0.5);
-    expect(Math.abs(v.upPort.avg - up)).toBeLessThan(0.5);
-    expect(Math.abs(v.downPort.avg - down)).toBeLessThan(0.5);
-    expect(Math.abs(v.downStbd.avg - down)).toBeLessThan(0.5);
+    expect(Math.abs(v.upStbd.avg! - up)).toBeLessThan(0.5);
+    expect(Math.abs(v.upPort.avg! - up)).toBeLessThan(0.5);
+    expect(Math.abs(v.downPort.avg! - down)).toBeLessThan(0.5);
+    expect(Math.abs(v.downStbd.avg! - down)).toBeLessThan(0.5);
     expect(v.upStbd.max).toBeGreaterThan(up);
     expect(v.upStbd.max).toBeLessThan(up + 1.2);
     expect(v.downPort.max).toBeGreaterThan(down);
@@ -266,7 +270,7 @@ describe('calculateVmgStats', () => {
     // (8,485 partout) ; maintenant le trou pèse 6 nœuds : 60 s à 12 + 60 s à 6, sur 120 s, soit 9 nœuds de vitesse, 6,364 de VMG.
     expect(at1.upStbd.max).toBeLessThan(full - 1);
     expect(at1.upStbd.avg).toBeCloseTo(9 * Math.cos(Math.PI / 4), 0);
-    expect(at5.upStbd.avg).toBeCloseTo(at1.upStbd.avg, 1);
+    expect(at5.upStbd.avg).toBeCloseTo(at1.upStbd.avg!, 1);
   });
 
   it('rend null sans trace ou sans vent', () => {
@@ -323,6 +327,22 @@ describe('calculateWindStats', () => {
     expect(wind.maneuverIndices).toHaveLength(2);
   });
 
+  it('la tendance ne se dit qu\'à partir de 30 min de la première à la dernière manœuvre (24/12)', () => {
+    // Neuf virements dont le vent tourne de 10° à droite en tout.
+    const overMinutes = (minutes: number) =>
+      calculateWindStats({
+        tackSuccess: 9, tackFail: 0, jibeSuccess: 0, jibeFail: 0, undecided: 0,
+        rejected: { slowEntry: 0, incoherent: 0, still: 0, unclassified: 0, tooShort: 0, fullTurn: 0, noFlight: 0 },
+        rejectedTurns: [],
+        locations: Array.from({ length: 9 }, (_, k) => fakeManeuver((k * 10) / 8, START_MS + (k * minutes * 60_000) / 8)),
+      }, 5)!;
+    expect(overMinutes(10).slopePerHour).toBeNull();
+    expect(overMinutes(10).avgWind).toBe(5);
+    expect(overMinutes(29.9).slopePerHour).toBeNull();
+    expect(overMinutes(30).slopePerHour).toBeCloseTo(20, 6);
+    expect(overMinutes(40).slopePerHour).toBeCloseTo(15, 6);
+  });
+
   it('sans sa fonction, passé par un message puis rebâti par `withWindAt` : le même vent à chaque instant (lot 235)', () => {
     const stats: ManeuverStats = {
       tackSuccess: 4, tackFail: 0, jibeSuccess: 0, jibeFail: 0, undecided: 0,
@@ -348,7 +368,11 @@ describe('calculateWindStats', () => {
   });
 });
 
-/** Copie gelée de `calculateVmgStats` d'avant le lot 56 (objets par fenêtre, filtre et tri du podium). */
+/**
+ * Copie gelée de `calculateVmgStats` d'avant le lot 56 (objets par fenêtre, filtre et tri du podium). Ses moyennes ont
+ * suivi la décision du 24/12 : sans les fenêtres au travers (75° à 105° du vent), « — » sans aucune ; max et podiums
+ * restent ceux d'avant le lot 56.
+ */
 const frozenVmgStats = (trackData: PointData[], wind: WindReference, minSpeedKn: number, windowSeconds = 10): FrozenVmgStats | null => {
   if (trackData.length === 0) return null;
   const resolveWind = (w: WindReference, timeMs: number): number => (typeof w === 'function' ? w(timeMs) : w);
@@ -358,6 +382,7 @@ const frozenVmgStats = (trackData: PointData[], wind: WindReference, minSpeedKn:
   const cumSpeedDt = new Float64Array(n);
   const cumVmgDt = new Float64Array(n);
   const cumStbdDt = new Float64Array(n);
+  const cumTwaDt = new Float64Array(n);
   const cumBelow = new Int32Array(n);
   cumBelow[0] = trackData[0].smoothedSpeed < minSpeedKn ? 1 : 0;
   for (let k = 1; k < n; k++) {
@@ -369,6 +394,7 @@ const frozenVmgStats = (trackData: PointData[], wind: WindReference, minSpeedKn:
     cumSpeedDt[k] = cumSpeedDt[k - 1] + p.smoothedSpeed * dt;
     cumVmgDt[k] = cumVmgDt[k - 1] + vmg * dt;
     cumStbdDt[k] = cumStbdDt[k - 1] + (diff < 0 ? dt : 0);
+    cumTwaDt[k] = cumTwaDt[k - 1] + Math.abs(diff) * dt;
     cumBelow[k] = cumBelow[k - 1] + (p.smoothedSpeed < minSpeedKn ? 1 : 0);
   }
   let maxUpStbd = 0, maxUpPort = 0, maxDownStbd = 0, maxDownPort = 0;
@@ -391,13 +417,15 @@ const frozenVmgStats = (trackData: PointData[], wind: WindReference, minSpeedKn:
     const allAboveMin = cumBelow[j] - (i > 0 ? cumBelow[i - 1] : 0) === 0;
     windows.push({ start: i, end: j, avgVmg, allAboveMin });
     if (avgSpeed >= minSpeedKn) {
+      const twa = (cumTwaDt[j] - cumTwaDt[i]) / durationS;
+      const w = (avgVmg > 0 ? twa < 75 : twa > 105) ? 1 : 0;
       if (avgVmg > 0) {
-        if (isStarboard) { if (avgVmg > maxUpStbd) maxUpStbd = avgVmg; sumUpStbd += avgVmg; cUpStbd++; }
-        else { if (avgVmg > maxUpPort) maxUpPort = avgVmg; sumUpPort += avgVmg; cUpPort++; }
+        if (isStarboard) { if (avgVmg > maxUpStbd) maxUpStbd = avgVmg; sumUpStbd += avgVmg * w; cUpStbd += w; }
+        else { if (avgVmg > maxUpPort) maxUpPort = avgVmg; sumUpPort += avgVmg * w; cUpPort += w; }
       } else {
         const absVmg = -avgVmg;
-        if (isStarboard) { if (absVmg > maxDownStbd) maxDownStbd = absVmg; sumDownStbd += absVmg; cDownStbd++; }
-        else { if (absVmg > maxDownPort) maxDownPort = absVmg; sumDownPort += absVmg; cDownPort++; }
+        if (isStarboard) { if (absVmg > maxDownStbd) maxDownStbd = absVmg; sumDownStbd += absVmg * w; cDownStbd += w; }
+        else { if (absVmg > maxDownPort) maxDownPort = absVmg; sumDownPort += absVmg * w; cDownPort += w; }
       }
     }
   }
@@ -421,14 +449,96 @@ const frozenVmgStats = (trackData: PointData[], wind: WindReference, minSpeedKn:
     return tops;
   };
   return {
-    upStbd: { max: maxUpStbd.toFixed(1), avg: cUpStbd > 0 ? (sumUpStbd / cUpStbd).toFixed(1) : '0.0' },
-    upPort: { max: maxUpPort.toFixed(1), avg: cUpPort > 0 ? (sumUpPort / cUpPort).toFixed(1) : '0.0' },
-    downStbd: { max: maxDownStbd.toFixed(1), avg: cDownStbd > 0 ? (sumDownStbd / cDownStbd).toFixed(1) : '0.0' },
-    downPort: { max: maxDownPort.toFixed(1), avg: cDownPort > 0 ? (sumDownPort / cDownPort).toFixed(1) : '0.0' },
+    upStbd: { max: maxUpStbd.toFixed(1), avg: cUpStbd > 0 ? (sumUpStbd / cUpStbd).toFixed(1) : MISSING },
+    upPort: { max: maxUpPort.toFixed(1), avg: cUpPort > 0 ? (sumUpPort / cUpPort).toFixed(1) : MISSING },
+    downStbd: { max: maxDownStbd.toFixed(1), avg: cDownStbd > 0 ? (sumDownStbd / cDownStbd).toFixed(1) : MISSING },
+    downPort: { max: maxDownPort.toFixed(1), avg: cDownPort > 0 ? (sumDownPort / cDownPort).toFixed(1) : MISSING },
     topsUpwind: getTopVmg(true),
     topsDownwind: getTopVmg(false),
   };
 };
+
+describe('moyennes de VMG sans le travers (24/12)', () => {
+  /** Vent du nord : `[cap, vitesse]` tenus 120 s chacun. */
+  const legsAt = (legs: [number, number][], stepS: number) =>
+    buildTrackAt(regularTimes(legs.length * 120 - 1, stepS), (t) => legs[Math.floor(t / 120)][0], (t) => legs[Math.floor(t / 120)][1]);
+  const statsAt = (legs: [number, number][], stepS: number) => calculateVmgStats(legsAt(legs, stepS), 0, { minSpeedKn: MIN_KN })!;
+  const vmg = (kn: number, twa: number) => kn * Math.cos((twa * Math.PI) / 180);
+
+  it('un bord à 50° du vent puis à 85° : la moyenne ne lit que le premier, le max et les tops restent entiers', () => {
+    for (const stepS of [1, 0.2]) {
+      const v = statsAt([[50, 12], [85, 18]], stepS);
+      // Les fenêtres à cheval sur les deux bords, sous 75° en moyenne, y entrent encore pour quelques secondes.
+      expect(Math.abs(v.upPort.avg! - vmg(12, 50)), `${stepS}`).toBeLessThan(0.3);
+      expect(v.upPort.max).toBeCloseTo(vmg(12, 50), 6);
+      expect(v.topsUpwind[2].val).toBe(vmg(12, 50).toFixed(1));
+      // Le travers le plus rapide garde sa place au max quand il n'y a que lui.
+      const reach = statsAt([[85, 18]], stepS);
+      expect(reach.upPort.avg).toBeNull();
+      expect(reach.upPort.max).toBeCloseTo(vmg(18, 85), 6);
+      expect(reach.topsUpwind[0].val).toBe(vmg(18, 85).toFixed(1));
+    }
+  });
+
+  it('au portant de même : à 140° puis à 95°, seul le premier fait la moyenne', () => {
+    for (const stepS of [1, 0.2]) {
+      const v = statsAt([[220, 14], [265, 18]], stepS);
+      expect(Math.abs(v.downStbd.avg! + vmg(14, 140)), `${stepS}`).toBeLessThan(0.4);
+      expect(v.downStbd.max).toBeCloseTo(-vmg(14, 140), 6);
+      expect(statsAt([[265, 18]], stepS).downStbd.avg).toBeNull();
+      expect(v.upStbd.avg).toBeNull();
+      expect(v.upPort.avg).toBeNull();
+    }
+  });
+
+  it('les mêmes moyennes à 1 Hz et à 5 Hz, au près, au travers et au portant', () => {
+    const legs: [number, number][] = [[50, 12], [85, 18], [130, 15], [95, 17]];
+    const [one, five] = [1, 0.2].map((stepS) => statsAt(legs, stepS));
+    expect(Math.abs(one.upPort.avg! - five.upPort.avg!)).toBeLessThan(0.1);
+    expect(Math.abs(one.downPort.avg! - five.downPort.avg!)).toBeLessThan(0.1);
+    expectClose([one.upPort.max, one.downPort.max], [five.upPort.max, five.downPort.max], 0.05);
+  });
+
+  it('la courbe garde le travers', () => {
+    const series = vmgSeries(legsAt([[85, 18]], 1), 0, { minSpeedKn: MIN_KN });
+    expect(series[60]).toBeCloseTo(vmg(18, 85), 6);
+  });
+});
+
+describe('tackAngles : d\'un bord de près à l\'autre (24/12)', () => {
+  const tacks = (angles: number[], changes: Partial<ManeuverLocation> = {}) =>
+    angles.map((headingChange, k) => ({ ...fakeManeuver(0, START_MS + k * 60_000), headingChange, ...changes }));
+
+  it('la médiane et le dixième le plus serré, dès cinq virements de près', () => {
+    const angles = tackAngles(tacks([140, 100, 130, 110, 120]))!;
+    expect(angles.medianDeg).toBe(120);
+    expect(angles.bestDeg).toBeCloseTo(104, 10);
+    expect(tackAngles(tacks([100, 110, 120, 130]))).toBeNull();
+    expect(tackAngles([])).toBeNull();
+  });
+
+  it('ni les virements de travers à travers, ni ceux sans cap tenu, ni les empannages', () => {
+    const near = tacks([100, 110, 120, 130, 140]);
+    const others = [...tacks([151, 165, 190]), ...tacks([80, 85], { stableHeadings: false }), ...tacks([70, 75], { type: 'jibe' })];
+    expect(tackAngles([...near, ...others])).toEqual(tackAngles(near));
+    expect(tackAngles([...near.slice(1), ...others])).toBeNull();
+  });
+
+  it('zigzag au près sous un vent qui tourne de 40° : l\'angle des bords, sans le vent', () => {
+    for (const hz of [1, 5]) {
+      // Bords à 50° de part et d'autre d'un vent qui passe de 0 à 40° en six virements de 100°, chacun décalé de la bascule.
+      const shift = 40 / 6;
+      const leg = { durationS: 60, rateDegS: 0, speedKn: 14 };
+      const turns = Array.from({ length: 6 }, (_, k) => ({ durationS: 5, rateDegS: ((k % 2 === 0 ? 1 : -1) * 100 + shift) / 5, speedKn: 8 }));
+      const raw = segmentsRaw(310, 14, [leg, ...turns.flatMap((t) => [t, leg])], hz);
+      const { maneuvers } = analyzeSailing(raw, { thresholdKn: 6, windDeg: 20 });
+      expect(maneuvers!.tackSuccess).toBe(6);
+      const angles = tackAngles(maneuvers!.locations)!;
+      expect(Math.abs(angles.medianDeg - 100), `${hz} Hz`).toBeLessThan(2);
+      expect(Math.abs(angles.bestDeg - (100 - shift)), `${hz} Hz`).toBeLessThan(2);
+    }
+  });
+});
 
 describe('calculateVmgStats, podium sans tri (lot 56)', () => {
   const session = legSession();

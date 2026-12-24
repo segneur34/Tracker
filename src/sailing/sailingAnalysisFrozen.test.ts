@@ -55,20 +55,28 @@ const sha256 = async (text: string): Promise<string> => {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 };
 
-/** Longueur et empreinte de `JSON.stringify(sailingAnalysisResult(...))`, relevées avant le lot 253 (commit 9badc17). */
+/**
+ * Longueur et empreinte de `JSON.stringify(sailingAnalysisResult(...))`, relevées avant le lot 253 (commit 9badc17),
+ * puis au lot 340, chaque différence lue champ par champ :
+ * - partout sauf `wingEconomique` (ni VMG ni vent), les seules moyennes de VMG, sans le travers, et la tendance du
+ *   vent, retirée sous 30 min ;
+ * - `wingLent` : le vent estimé passe de 31° à 298° (300° en vrai), et tout ce qui en dépend ;
+ * - `wingEconomique`, `wingEconomiqueVentSaisi` et `bateauEconomiqueVentSaisi` : la seule estimation du vent, de 28°
+ *   à 299°, non fiable avant comme après ; mêmes manœuvres.
+ */
 const FROZEN: Record<keyof typeof CASES, string> = {
-  wing1Hz: '58690:db994658e3f411b637f5e158f6e1edb2966037653e822e4c96c7864859fbe820',
-  wing5Hz: '227188:70c6c8018686714d5cf2308c11b2edbdfc47bd03716b6bb8a0449f4a28d66afb',
-  wingEconomique: '3237:b85c4dc4b1cdf9eb1fb117bdd9625c50b0b67a355e6bca0a5a024159961f535a',
-  wingEconomiqueVentSaisi: '10340:0b77f2477d7b41731268ff3354c5186dc757f0497e752a25679cb770ffd5c689',
-  wingVentSaisi: '58693:44222d3f246b7b58a53f6cef9dc36dcceefdfafd6f74cd0acc63679d799bd72a',
-  wingLent: '51070:a5e2f726502361da83715a3fd493eb5410cf239f006dc39f556372937b7aba8d',
-  kite1Hz: '53374:704f312e8048266069fa2c67207e7337736704b11a141f37dd21ee89654e0e0e',
-  kite5HzVentSaisi: '227163:ef47644d6bea0e765a4ace4b89d632a7a330700f1c7dc512a8238a78a5158ea0',
-  planche1Hz: '55977:2802603ae68fb49bd2c8794e0264858f48cb286c3019eb45f27cd7cbcc8522a6',
-  planche5HzVentSaisi: '271694:351958787348243d495b1457229b1018d08dec54507ad393fca88e93022d7d18',
-  bateau1Hz: '54162:9f7e6ac2a8624ed3dc8a9c07b15fc0b276a9b2370853445835d494730896d5e4',
-  bateauEconomiqueVentSaisi: '12348:dac09e7ef834b0c5c900c5e5455ef8d356a8fcd42cd97169004ad507b904216d',
+  wing1Hz: '58675:8ecf6d7eccd65e11c797d0c7d048e3f67c2fb28471c26b6c32a52870ad5cd4b8',
+  wing5Hz: '227173:fb7dac0f4e4703ebec86f667633e807e3cc6e7ffcfcb7515aa6cc7a88c6e153f',
+  wingEconomique: '3243:edee5d6d36f6810a49e8dc5963e5409e981bd06f2a587d956ab0dbd4610fcccc',
+  wingEconomiqueVentSaisi: '10361:c4acc58bd84f807aad99243762cb42252e8bbd4a2fcff7f72a357dec19f87be7',
+  wingVentSaisi: '58678:fa23ab0a49c4f74120f4d749651a822633fa3898c4354b866207bc82aeb66120',
+  wingLent: '54531:d4d2778a94bb44597b8f2eef08c8005ef6dab8bd871c4b551ba05a41f5f87da9',
+  kite1Hz: '53360:e332befde7800e767b959c0e3cabf5f0b5fc7f73f05b8a105c54fc3c44a9e6d2',
+  kite5HzVentSaisi: '227148:9e4401b33db7982b592a9768b7c76f7199538f01be9963fedc404385e6e30208',
+  planche1Hz: '55965:fc14ad51ceb351634796b6528f6d164eabf8b5d6aaf7860f4d6fe68e638ddcba',
+  planche5HzVentSaisi: '271680:9f1228bf2728bfad3a5af50f50444bc20ffac4af01bace2ad5f877d902f1e8e3',
+  bateau1Hz: '54150:89d083a7193d6e0e2cc2baf756e60217540f0639748d0146fda14908652c7c07',
+  bateauEconomiqueVentSaisi: '12370:84c7f2076cc717ad75925d7110e7c4c1fb25a59a790df36ac07ffc5ad802d543',
 };
 
 describe('analyse de voile figée à l\'octet (garde du lot 253)', () => {

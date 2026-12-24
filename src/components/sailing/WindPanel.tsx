@@ -51,7 +51,10 @@ export default function WindPanel({ windStats, open, onToggle, chartZoom, rows, 
           <li><strong>Moyenne :</strong> {windStats.avgWind}°</li>
           <li><strong>Plage de variation :</strong> {windStats.range}° (de {windStats.minWind}° à {windStats.maxWind}°)</li>
           <li><strong>Régularité (écart-type circulaire) :</strong> ± {windStats.stdDev}° <em>(faible = vent laminaire, élevé = vent oscillant)</em></li>
-          <li><strong>Tendance temporelle :</strong> {formatDecimal(Math.abs(windStats.slopePerHour), 1)}°/heure ({windStats.slopePerHour > 0 ? 'rotation droite / horaire' : 'rotation gauche / anti-horaire'})</li>
+          {/* Sur moins d'une demi-heure de manœuvres, une tendance par heure ne veut rien dire : la ligne disparaît. */}
+          {windStats.slopePerHour !== null && (
+            <li><strong>Tendance temporelle :</strong> {formatDecimal(Math.abs(windStats.slopePerHour), 1)}°/heure ({windStats.slopePerHour > 0 ? 'rotation droite / horaire' : 'rotation gauche / anti-horaire'})</li>
+          )}
           <li style={{ color: 'var(--muted)', fontSize: 'var(--text-xs)' }}>
             {Math.round(windStats.stableShare * 100)}% des manœuvres ont des caps stabilisés avant et après : ce sont les mesures les plus nettes, mais toutes comptent.
           </li>

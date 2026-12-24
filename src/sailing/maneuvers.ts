@@ -5,6 +5,10 @@ import { rawSpeedKn, type PointData } from './pointData';
 import {
   MANEUVER_COOLDOWN_S,
   MANEUVER_CORE_RATE_DEG_S,
+  MANEUVER_FALL_MAX_STEP_S,
+  MANEUVER_FALL_MIN_STOP_S,
+  MANEUVER_FALL_MIN_TURN_S,
+  MANEUVER_FALL_PAST_AXIS_DEG,
   MANEUVER_FULL_TURN_DEG,
   MANEUVER_LOST_FLIGHT_S,
   MANEUVER_MIN_COHERENCE,
@@ -14,7 +18,14 @@ import {
   MANEUVER_MIN_TURN_DEG,
   MANEUVER_MIN_WINDOW_SHARE,
   MANEUVER_WINDOW_S,
-  ORIENTATION_MAX_CONSERVATION,
+  ORIENTATION_CLEAR_CONSERVATION_GAP,
+  ORIENTATION_CONSERVATION_SPREAD,
+  ORIENTATION_FULL_MARGIN,
+  ORIENTATION_MIN_TURN_SHARE,
+  ORIENTATION_OPPOSITE_DEG,
+  ORIENTATION_POLAR_WEIGHT,
+  ORIENTATION_REFERENCE_CONSERVATION,
+  TURN_EXTENSION_MAX_WINDOWS,
   TURN_STRIDE_MIN_S,
   WIND_CONFIDENCE_MIN,
   WIND_ESTIMATION_MIN_SPEED_KN,
@@ -66,6 +77,12 @@ export interface ManeuverOptions {
    * chute, n'est que du bruit de position.
    */
   stillSpeedKn?: number;
+  /**
+   * Compter ratée une chute en plein virage, l'axe du vent passé en vol
+   * (`ManeuverLocation.fall`). Donné au seul classement qu'on montre, jamais à
+   * ceux qui estiment le vent : une chute ne lit pas le vent (24/12).
+   */
+  countFalls?: boolean;
 }
 
 /**
@@ -115,6 +132,12 @@ export interface ManeuverLocation {
    */
   takeoff: boolean;
   /**
+   * Présent pour une chute en plein virage, l'axe du vent passé en vol
+   * (`countFalls`) : toujours ratée, lue jusqu'à l'arrêt, et hors du vent, son
+   * cap de sortie n'étant pas celui d'un bord.
+   */
+  fall?: true;
+  /**
    * Vitesse minimale, en nœuds, du début de la rotation jusqu'au retour à
    * 90 % de la vitesse d'approche, et au plus 10 s après la rotation : le
    * creux d'un virement vient souvent une fois le nouveau cap pris. Lue sur
@@ -139,11 +162,9 @@ export interface ManeuverLocation {
   stableHeadings: boolean;
   /**
    * Conservation et réussite telles que la détection les lit, pour la seule
-   * estimation du vent (`maneuverAgreement`, `windSamplesFrom`), réglée sur
-   * elles (§10, points 23 et 26). Les métriques affichées ne les remplacent
-   * pas : l'orientation du vent tient à un seuil de conservation de 50 %, et
-   * des virements de synthèse passés de 49 à 52 % par la mesure corrigée
-   * suffisaient à la faire tourner de 90° (§10, point 70).
+   * estimation du vent (`orientationScore`, `windSamplesFrom`), réglée sur
+   * elles (§10, points 23 et 26 ; lot 340). Les métriques affichées ne les
+   * remplacent pas (§10, point 70).
    */
   windCriteria: { conservation: number; success: boolean };
 
@@ -229,7 +250,11 @@ export interface ManeuverRejections {
   slowEntry: number;
   /** Rotation trop dispersée pour un virage : chute, hésitation. */
   incoherent: number;
-  /** Cap d'approche ou de sortie lu sous le plancher d'arrêt : planche arrêtée, le cap n'est que du bruit de position. */
+  /**
+   * Cap d'approche ou de sortie lu sous le plancher d'arrêt : planche arrêtée,
+   * le cap n'est que du bruit de position. Une chute après l'axe du vent n'y
+   * est pas (`countFalls`).
+   */
   still: number;
   /** Virage franc et net, mais dont la bissectrice ne tombe près d'aucun axe du vent. */
   unclassified: number;
@@ -326,7 +351,7 @@ const MANEUVER_CONFIDENCE_DISCOUNT = 0.9;
 /**
  * Vrai pour une manœuvre dont on connaît le sens : virement ou empannage. Un
  * sens incertain n'alimente jamais le vent, ni sa mesure (`windSamplesFrom`,
- * `calculateWindStats`) ni son orientation (`maneuverAgreement`).
+ * `calculateWindStats`) ni son orientation (`orientationScore`).
  */
 export const isDirected = (m: ManeuverLocation): m is ManeuverLocation & { type: 'tack' | 'jibe' } =>
   m.type === 'tack' || m.type === 'jibe';
@@ -338,37 +363,44 @@ export const windSamplesFrom = (stats: ManeuverStats): ManeuverLocation[] =>
   );
 
 /**
- * Accord entre un vent candidat et la physique des manœuvres qu'il classe.
+ * Note d'un vent candidat, d'après les manœuvres qu'il classe (`stats`) et la
+ * polaire lue dans sa direction ; `null` s'il ne classe aucun virement ni
+ * empannage.
  *
- * Avec le bon vent, un virage où le vol est perdu traverse l'axe du vent : il
- * est classé virement. Un virage qui conserve le vol traverse l'axe opposé :
- * empannage. Avec un vent faux de 180°, tout est inversé ; avec un vent faux
- * de 90°, les virages traversent les deux axes et ne sont plus classés du
- * tout. L'accord vaut donc 1 pour le bon vent et tend vers 0 pour les autres.
+ * Au virement on passe face au vent, à l'empannage dos au vent : avec le bon
+ * vent, les empannages gardent plus de vitesse que les virements ; avec un vent
+ * faux de 180°, c'est l'inverse. Les deux classes se comparent **entre elles**,
+ * jamais à un seuil : un wing perd le vol en virant, un quillard garde les
+ * trois quarts de sa vitesse, et tous deux en gardent plus en empannant. La
+ * note est l'écart de leurs moyennes, en unités de bruit (l'écart d'une
+ * manœuvre à l'autre, divisé par la racine de leur nombre), plus l'avance de la
+ * polaire : son score rapporté aux vitesses qu'il lit, 1 au mieux. Une classe
+ * vide prend la conservation de référence et compte pour une manœuvre.
  *
- * Le vol perdu se juge sur la **conservation** lue par la détection
- * (`windCriteria`), la vitesse minimale rapportée à la vitesse d'entrée, et non
- * sur une vitesse absolue. Un seuil en nœuds est une valeur de wingfoil : sur
- * une session de planche lente, toute manœuvre passe en dessous, tout est lu
- * comme un virement et l'estimation part à l'opposé. Un rapport, lui, vaut la même chose à toutes les échelles — c'est
- * ce qui rend ce critère juste du bateau au kite.
+ * La **conservation** est celle de la détection (`windCriteria`), un rapport,
+ * et non une vitesse : elle vaut la même chose à toutes les échelles.
+ *
+ * `clearGap` : écart entre deux classes peuplées sous lequel il ne compte qu'en
+ * proportion de sa taille ; 0, la note qui choisit le sens, le compte toujours
+ * en entier.
  */
-export const maneuverAgreement = (
-  stats: ManeuverStats
-): { agreement: number; count: number; consistent: number; inconsistent: number } => {
-  const all = stats.locations.filter(isDirected);
-  if (all.length === 0) return { agreement: 0, count: 0, consistent: 0, inconsistent: 0 };
-  let consistent = 0;
-  for (const m of all) {
-    const lostFlight = m.windCriteria.conservation < ORIENTATION_MAX_CONSERVATION;
-    if ((m.type === 'tack') === lostFlight) consistent++;
+export const orientationScore = (stats: ManeuverStats, polar: PolarWindEstimate, clearGap = 0): number | null => {
+  const conservation = { tack: { sum: 0, count: 0 }, jibe: { sum: 0, count: 0 } };
+  for (const m of stats.locations) {
+    if (!isDirected(m)) continue;
+    conservation[m.type].sum += m.windCriteria.conservation;
+    conservation[m.type].count++;
   }
-  return {
-    agreement: consistent / all.length,
-    count: all.length,
-    consistent,
-    inconsistent: all.length - consistent,
-  };
+  const { tack, jibe } = conservation;
+  if (tack.count + jibe.count === 0) return null;
+  const meanOf = ({ sum, count }: { sum: number; count: number }): number => (count > 0 ? sum / count : ORIENTATION_REFERENCE_CONSERVATION);
+  const tacks = Math.max(1, tack.count);
+  const jibes = Math.max(1, jibe.count);
+  const difference = meanOf(jibe) - meanOf(tack);
+  const share = clearGap > 0 && tack.count > 0 && jibe.count > 0 ? Math.min(1, Math.abs(difference) / clearGap) : 1;
+  const gap = ((difference * share) / ORIENTATION_CONSERVATION_SPREAD) * Math.sqrt((tacks * jibes) / (tacks + jibes));
+  const { score, left, right, noGo } = polar.best;
+  return gap + ORIENTATION_POLAR_WEIGHT * (score / Math.max(1, left + right + noGo));
 };
 
 /**
@@ -478,27 +510,36 @@ export interface CandidateSelection {
   /** Confiance polaire de la direction retenue : symétrie × couverture × netteté. */
   polarConfidence: number;
   /**
-   * Accord de la direction retenue, `consistent - 2 × inconsistent`. Négatif,
-   * il signale qu'aucun candidat ne convainc : la direction renvoyée est alors
-   * le moins mauvais d'entre eux, et la confiance qui l'accompagne le dit.
+   * Certitude du sens, de 0 à 1 : l'avance de la note retenue sur la meilleure
+   * direction opposée, pleine à partir d'`ORIENTATION_FULL_MARGIN`, un écart
+   * mince n'y comptant qu'à sa taille (`ORIENTATION_CLEAR_CONSERVATION_GAP`). Elle
+   * multiplie la confiance de l'estimation (`estimateWind`) et ne fait donc que
+   * l'abaisser. 1 quand les manœuvres n'ont rien départagé : la confiance de la
+   * polaire dit alors tout.
    */
-  agreementScore: number;
+  certainty: number;
 }
 
 /**
  * Choisit, parmi les centres d'angle mort proposés par la polaire, la
  * direction votée par les virages et leurs jumeaux au vent arrière, celui
- * dont le classement des manœuvres colle le mieux à la physique : vol perdu
- * au virement, conservé à l'empannage.
+ * dont les manœuvres et la polaire ont la meilleure note (`orientationScore`).
+ * À égalité, l'ordre des candidats, donc le score polaire, départage.
  *
- * Un classement incohérent pèse double en négatif : un candidat faux de 30° à
- * 40° attrape des abattées et des remontées comme fausses manœuvres, et
- * gagnerait sinon au nombre. À égalité, l'ordre des candidats, donc le score
- * polaire, départage.
+ * Un candidat qui classe moins d'`ORIENTATION_MIN_TURN_SHARE` des manœuvres du
+ * plus fourni est écarté : à 90° du vrai vent, une seule abattée prise pour un
+ * empannage lui donnerait sinon une bonne note.
+ *
+ * La direction renvoyée est toujours la mieux notée, même de peu ; la certitude
+ * qui l'accompagne dit de combien elle bat la direction opposée, et le vent est
+ * demandé plutôt qu'annoncé quand rien ne les départage vraiment.
+ *
+ * Sans seuil de vol (bateau), une seule classe de manœuvres ne suffit jamais :
+ * un quillard qui ne fait que virer ressemble à un quillard qui ne fait
+ * qu'empanner, l'un et l'autre gardant l'essentiel de sa vitesse.
  *
  * Chaque direction testée porte son propre descripteur, jumeau au vent arrière
- * compris : la confiance renvoyée est toujours celle de la direction renvoyée,
- * y compris quand l'accord des manœuvres est mauvais.
+ * compris : la confiance renvoyée est toujours celle de la direction renvoyée.
  */
 export const selectWindCandidate = (
   points: PointData[],
@@ -509,13 +550,13 @@ export const selectWindCandidate = (
     direction: polar.direction,
     orientedBy: polar.orientedBy,
     polarConfidence: polar.confidence,
-    agreementScore: 0,
+    certainty: 1,
   };
   if (points.length === 0) return fallback;
   const detection = detectionFor(points, options);
   const classification = classificationOptions(options);
 
-  // Candidats, dans cet ordre, qui départage à égalité d'accord : les maxima du
+  // Candidats, dans cet ordre, qui départage à égalité de note : les maxima du
   // score polaire ; la direction votée par les virages à vol perdu, le filet
   // quand la polaire désigne un trou de couverture à 90° du vrai vent (lot
   // 149, C1-2) ; puis le jumeau au vent arrière de chacun, que seules les
@@ -531,17 +572,15 @@ export const selectWindCandidate = (
     candidates.push(stage.candidates.find((c) => c.direction === direction) ?? stage.describe(direction));
   }
 
-  let chosen: PolarWindEstimate | null = null;
-  let bestScore = -Infinity;
+  /** Candidats qui classent au moins un virement ou un empannage, notés ; `cautious` ne compte un écart mince qu'à sa taille. */
+  const scored: { candidate: PolarWindEstimate; score: number; cautious: number; count: number; oneClass: boolean }[] = [];
   for (const candidate of candidates) {
     const stats = classifyManeuvers(detection, candidate.direction, classification);
-    const { count, consistent, inconsistent } = maneuverAgreement(stats);
-    if (count === 0) continue;
-    const score = consistent - 2 * inconsistent;
-    if (score > bestScore + 1e-9) {
-      bestScore = score;
-      chosen = candidate;
-    }
+    const score = orientationScore(stats, candidate);
+    const cautious = orientationScore(stats, candidate, ORIENTATION_CLEAR_CONSERVATION_GAP);
+    if (score === null || cautious === null) continue;
+    const directed = stats.locations.filter(isDirected);
+    scored.push({ candidate, score, cautious, count: directed.length, oneClass: directed.every((m) => m.type === directed[0].type) });
   }
 
   // Aucun candidat ne classe une seule manœuvre alors que la trace a des
@@ -549,22 +588,42 @@ export const selectWindCandidate = (
   // sa confiance est rabattue (`WIND_UNCHECKED_CONFIDENCE_FACTOR`) plutôt que
   // d'annoncer fiable une direction fausse de 90°. Sans aucun virage (cap
   // constant), la polaire répond seule, comme avant.
-  if (chosen === null) {
+  if (scored.length === 0) {
     return stage.turns.length > 0 ? { ...fallback, polarConfidence: fallback.polarConfidence * WIND_UNCHECKED_CONFIDENCE_FACTOR } : fallback;
   }
-  const agreementScore = bestScore;
-  if (chosen.direction === polar.direction) return { ...fallback, agreementScore };
+
+  // La meilleure note, parmi les candidats qui classent assez de manœuvres ;
+  // le premier de la liste à égalité.
+  const most = Math.max(...scored.map((s) => s.count));
+  const admitted = scored.filter((s) => s.count >= ORIENTATION_MIN_TURN_SHARE * most);
+  let retained = admitted[0];
+  for (const s of admitted) if (s.score > retained.score + 1e-9) retained = s;
+  const chosen = retained.candidate;
+
+  // Avance sur la meilleure direction opposée, qu'elle classe beaucoup de
+  // manœuvres ou non : aucune en face, rien ne conteste le sens. Elle se lit
+  // aussi sur les notes prudentes, et la plus petite des deux l'emporte :
+  // beaucoup de manœuvres grossissent un écart mince sans le rendre probant.
+  let opposite = -Infinity;
+  let oppositeCautious = -Infinity;
+  for (const s of scored) {
+    if (Math.abs(angleDiff(s.candidate.direction, chosen.direction)) <= ORIENTATION_OPPOSITE_DEG) continue;
+    opposite = Math.max(opposite, s.score);
+    oppositeCautious = Math.max(oppositeCautious, s.cautious);
+  }
+  const margin = Math.min(retained.score - opposite, retained.cautious - oppositeCautious);
+  const undecidable = classification.flightThresholdKn === undefined && retained.oneClass;
+  const certainty = undecidable ? 0 : Math.min(1, Math.max(0, margin / ORIENTATION_FULL_MARGIN));
+  if (chosen.direction === polar.direction) return { ...fallback, certainty };
 
   // Les manœuvres ont désigné une autre direction que le meilleur score
   // polaire : ce sont elles qui ont orienté, et la confiance annoncée est
-  // celle de ce candidat. Un accord négatif ne change pas la direction, qui
-  // reste choisie par comparaison, mais il abaisse la confiance affichée au
-  // lieu de laisser croire à celle d'une direction qui n'a pas été retenue.
+  // celle de ce candidat.
   return {
     direction: chosen.direction,
     orientedBy: 'virages',
     polarConfidence: chosen.symmetry * chosen.coverage * chosen.clarity,
-    agreementScore,
+    certainty,
   };
 };
 
@@ -573,10 +632,10 @@ export const selectWindCandidate = (
  * les manœuvres.
  *
  * 1. La polaire propose quelques centres d'angle mort candidats.
- * 2. Chaque candidat classe les manœuvres ; on retient celui dont le
- *    classement est le plus cohérent avec la perte du vol : vol perdu au
- *    virement, conservé à l'empannage. Sans manœuvre, le meilleur score
- *    polaire l'emporte, orienté comme avant.
+ * 2. Chaque candidat classe les manœuvres ; on retient celui dont les
+ *    empannages gardent le plus de vitesse face à ses virements, la polaire
+ *    aidant (`orientationScore`). Sans manœuvre, le meilleur score polaire
+ *    l'emporte, orienté comme avant.
  * 3. Les vents locaux des manœuvres, bissectrices des caps stabilisés, sont
  *    fusionnés avec la polaire, et le vent obtenu reclasse les manœuvres.
  *    Deux passes suffisent.
@@ -633,7 +692,9 @@ export const estimateWind = (
   // confiance annoncée se rabat sur le soutien de la trace (`polarSampling`),
   // jusqu'à demander le vent à l'utilisateur. Les poids ci-dessus n'en
   // tiennent pas compte : la direction reste la même, seule la confiance baisse.
-  const confidence = Math.max(polarConfidence, maneuverConfidence * MANEUVER_CONFIDENCE_DISCOUNT) * polarStage.sampling;
+  // De même quand la direction opposée est presque aussi bien notée
+  // (`certainty`) : des bissectrices bien groupées ne disent rien du sens.
+  const confidence = Math.max(polarConfidence, maneuverConfidence * MANEUVER_CONFIDENCE_DISCOUNT) * polarStage.sampling * selection.certainty;
 
   return {
     direction: roundBearingDeg(direction),
@@ -917,17 +978,20 @@ const strideHeadings = (
  * pas. Les caps sont déroulés pas à pas par l'arc court, d'un bout à l'autre :
  * l'écart des deux compte tout le virage, un tour complet valant 360°.
  *
+ * `stopsAtEnd` : la planche s'arrête après `endIndex` (chute). Rien n'est lu
+ * au-delà, et le cap de sortie est celui de `endIndex`.
+ *
  * Forcer le sens du virage sur un pas voisin de 180° n'aide pas : un virage vu
  * en un seul pas tient déjà son sens de ce pas, et sur une planche arrêtée,
  * où le cap saute d'un bord à l'autre, cela empilait les tours (385°).
  */
-const turnHeadings = (points: PointData[], startIndex: number, endIndex: number): TurnHeadings => {
+const turnHeadings = (points: PointData[], startIndex: number, endIndex: number, stopsAtEnd = false): TurnHeadings => {
   const startMs = points[startIndex].timeMs;
   const endMs = points[endIndex].timeMs;
   let first = startIndex;
   while (first > 0 && points[first - 1].timeMs >= startMs - APPROACH_HEADING_S * 1000) first--;
   let last = endIndex;
-  while (last + 1 < points.length && points[last + 1].timeMs <= endMs + EXIT_HEADING_TO_S * 1000) last++;
+  while (!stopsAtEnd && last + 1 < points.length && points[last + 1].timeMs <= endMs + EXIT_HEADING_TO_S * 1000) last++;
   const unwrapped = [points[first].bearing];
   for (let k = first + 1; k <= last; k++) {
     unwrapped.push(unwrapped[unwrapped.length - 1] + angleDiff(points[k].bearing, points[k - 1].bearing));
@@ -1198,6 +1262,12 @@ const measureSpeeds = (points: PointData[], from: number, rotationEnd: number): 
   };
 };
 
+/** Angle à tourner dans le sens du virage, de 0 à 360°, du cap d'approche à un axe du vent. */
+const degreesToAxis = (approachHeading: number, axisDeg: number, turnSign: number): number => {
+  const toAxis = turnSign * angleDiff(axisDeg, approachHeading);
+  return toAxis < 0 ? toAxis + 360 : toAxis;
+};
+
 /**
  * Décollage pendant le virage (04/11, option 1) : une manœuvre entamée sous le
  * seuil de vol compte quand même si la planche vole au franchissement de
@@ -1218,9 +1288,7 @@ const takeoffIndexOf = (
 ): number | null => {
   const { rotationStartIndex: start, rotationEndIndex: end, exitIndex } = rotation;
   const { headingAt, approach } = headings;
-  /** Angle, dans le sens du virage, du cap d'approche à l'axe. */
-  let toAxis = turnSign * angleDiff(axisDeg, approach.heading);
-  if (toAxis < 0) toAxis += 360;
+  const toAxis = degreesToAxis(approach.heading, axisDeg, turnSign);
   const turnedAt = (k: number): number => turnSign * (headingAt(k) - approach.heading);
 
   let crossing = end;
@@ -1369,7 +1437,7 @@ export type ManeuverDetectionOptions = Pick<
  * Réglages du seul classement, parmi `ManeuverOptions` : ceux qui vont avec le
  * vent ; le seuil de réussite, qui vient de la session, est obligatoire.
  */
-export type ManeuverClassificationOptions = Pick<ManeuverOptions, 'lostFlightSeconds' | 'flightThresholdKn' | 'cooldownSeconds'> &
+export type ManeuverClassificationOptions = Pick<ManeuverOptions, 'lostFlightSeconds' | 'flightThresholdKn' | 'cooldownSeconds' | 'countFalls'> &
   Required<Pick<ManeuverOptions, 'successThresholdKn'>>;
 
 const resolveDetectionSettings = (options: ManeuverDetectionOptions): DetectionSettings => ({
@@ -1418,7 +1486,7 @@ const NOTHING: WindowReading = { kind: 'nothing' };
 export type TurnReading =
   | { verdict: 'still' }
   | { verdict: 'small'; turn: number }
-  | { verdict: 'fullTurn'; turn: number; turnStart: number; turnEnd: number; turnEndMs: number }
+  | { verdict: 'fullTurn'; turn: number; turnStart: number; turnEnd: number; turnEndMs: number; headings: TurnHeadings }
   | {
       verdict: 'candidate';
       /** Virage du cap d'approche au cap de sortie, compté dans le sens du virage. */
@@ -1610,7 +1678,7 @@ export const prepareManeuverDetection = (points: PointData[], options: ManeuverD
     if (headings.approach.meanSpeed < stillSpeedKn || headings.exit.meanSpeed < stillSpeedKn) return STILL;
     const turn = turnSign * (headings.exit.heading - headings.approach.heading);
     if (turn <= minTurnDeg) return { verdict: 'small', turn };
-    if (turn >= fullTurnDeg) return { verdict: 'fullTurn', turn, turnStart, turnEnd, turnEndMs };
+    if (turn >= fullTurnDeg) return { verdict: 'fullTurn', turn, turnStart, turnEnd, turnEndMs, headings };
 
     const before = stableSegment(points, turnStart, -1) ?? medianStableSegment(headings.approach);
     const after = stableSegment(points, turnEnd, 1) ?? medianStableSegment(headings.exit);
@@ -1673,12 +1741,92 @@ export const prepareManeuverDetection = (points: PointData[], options: ManeuverD
   return { points, settings, windowAt, turnAt, rotationOf };
 };
 
+/** Virage interrompu par un arrêt, lu jusqu'au dernier point en mouvement. */
+interface FallReading {
+  turn: number;
+  turnSign: number;
+  turnStart: number;
+  turnEnd: number;
+  headings: TurnHeadings;
+}
+
+/**
+ * Virage de la fenêtre `i` lu jusqu'à l'arrêt de la planche, ou `null` : pas
+ * d'arrêt à temps, vitesse revenue à `resumeSpeedKn` moins de
+ * `MANEUVER_FALL_MIN_STOP_S` après lui (un creux, pas une chute), ou pas de
+ * virage franc avant lui.
+ *
+ * L'arrêt est le premier point sous la vitesse d'entrée minimale de la
+ * session, et non sous le plancher d'arrêt : à l'impact, le cap saute pendant
+ * que la vitesse tombe encore, et le saut passait pour la fin du virage. Les
+ * conditions d'un virage sont celles de la détection (`readWindow`) ; sa fin
+ * est le point où il a le plus tourné, avant que le cap ne reparte.
+ */
+const readFall = (points: PointData[], settings: DetectionSettings, i: number, lowest: number, resumeSpeedKn: number): FallReading | null => {
+  const { minEntrySpeedKn, windowMs, minTurnDeg, minCoherence, minDistanceM, coreRateDegS, stillSpeedKn, fullTurnDeg } = settings;
+  if (!(points[i].smoothedSpeed > minEntrySpeedKn)) return null;
+  const deadlineMs = points[i].timeMs + TURN_EXTENSION_MAX_WINDOWS * windowMs;
+  let stop = i + 1;
+  while (stop < points.length && points[stop].timeMs <= deadlineMs && points[stop].smoothedSpeed >= minEntrySpeedKn) stop++;
+  if (stop >= points.length || points[stop].timeMs > deadlineMs) return null;
+  for (let k = stop + 1; k < points.length && points[k].timeMs - points[stop].timeMs < MANEUVER_FALL_MIN_STOP_S * 1000; k++) {
+    if (points[k].smoothedSpeed >= resumeSpeedKn) return null;
+  }
+  const lastMoving = stop - 1;
+  if (lastMoving <= i) return null;
+
+  const { cumulativeTurn, totalRotation } = scanTurnWindow(points, i, points[lastMoving].timeMs - points[i].timeMs, 0);
+  if (!(Math.abs(cumulativeTurn) > minTurnDeg) || !(Math.abs(cumulativeTurn) / totalRotation >= minCoherence)) return null;
+  if (!(distanceBetween(points, i, lastMoving) >= minDistanceM)) return null;
+
+  const turnSign = Math.sign(cumulativeTurn);
+  const turnStart = turnCoreStart(points, lowest, lastMoving, turnSign, coreRateDegS) ?? i;
+  if (turnStart >= lastMoving) return null;
+  let turnEnd = lastMoving;
+  let turned = 0;
+  let mostTurned = -Infinity;
+  for (let k = turnStart + 1; k <= lastMoving; k++) {
+    turned += turnSign * angleDiff(points[k].bearing, points[k - 1].bearing);
+    if (turned > mostTurned) {
+      mostTurned = turned;
+      turnEnd = k;
+    }
+  }
+
+  const headings = turnHeadings(points, turnStart, turnEnd, true);
+  if (headings.approach.meanSpeed < stillSpeedKn) return null;
+  const turn = turnSign * (headings.exit.heading - headings.approach.heading);
+  return turn > minTurnDeg && turn < fullTurnDeg ? { turn, turnSign, turnStart, turnEnd, headings } : null;
+};
+
+/**
+ * Genre d'une chute : le premier axe du vent rencontré dans le sens du virage,
+ * le vent (virement) ou son opposé (empannage). `null` si l'axe n'a pas été
+ * passé en vol : pas dépassé, franchi sous `floorKn` ou dans un trou de la
+ * trace, ou atteint trop vite pour un virage. Une chute d'avant l'axe n'est
+ * donc jamais une manœuvre.
+ */
+const fallType = (points: PointData[], { turn, turnSign, turnStart, turnEnd, headings }: FallReading, windDeg: number, floorKn: number): 'tack' | 'jibe' | null => {
+  const approachHeading = headings.approach.heading;
+  const toWind = degreesToAxis(approachHeading, windDeg, turnSign);
+  const toDownwind = degreesToAxis(approachHeading, windDeg + 180, turnSign);
+  const toAxis = Math.min(toWind, toDownwind);
+  if (turn < toAxis + MANEUVER_FALL_PAST_AXIS_DEG) return null;
+  let crossing = turnStart + 1;
+  while (crossing < turnEnd && turnSign * (headings.headingAt(crossing) - approachHeading) < toAxis) crossing++;
+  if (points[crossing - 1].smoothedSpeed < floorKn) return null;
+  if (points[crossing].timeMs - points[crossing - 1].timeMs > MANEUVER_FALL_MAX_STEP_S * 1000) return null;
+  if (points[crossing].timeMs - points[turnStart].timeMs < MANEUVER_FALL_MIN_TURN_S * 1000) return null;
+  return toWind < toDownwind ? 'tack' : 'jibe';
+};
+
 /**
  * Classe virements et empannages d'une détection préparée, par le vent.
  *
  * Un virage doit changer d'amures (sinon c'est une abattée, un loff ou une
- * chute) ; un tour complet n'est pas compté, ni, quand le seuil de vol est
- * donné, un demi-tour entamé en dessous. Le temps mort ne se pose qu'après
+ * chute) ; un tour complet n'est pas compté, d'une traite ou en deux virages
+ * enchaînés dans le même sens, ni, quand le seuil de vol est donné, un
+ * demi-tour entamé en dessous. Le temps mort ne se pose qu'après
  * une manœuvre classée : le balayage lui-même dépend donc du vent, et c'est
  * ici qu'il se fait, sur les lectures mémorisées de la détection.
  */
@@ -1738,9 +1886,139 @@ export const classifyManeuvers = (
     turnDeg: number,
     speedKn: number,
     type?: 'tack' | 'jibe'
-  ): void => {
+  ): RejectedTurn => {
+    const entry: RejectedTurn = { motif, timeMs: points[index].timeMs, trackIndex: index, turnDeg, speedKn, type };
     stats.rejected[motif]++;
-    stats.rejectedTurns.push({ motif, timeMs: points[index].timeMs, trackIndex: index, turnDeg, speedKn, type });
+    stats.rejectedTurns.push(entry);
+    return entry;
+  };
+  /** Ajoute (1) ou retire (−1) un virement ou un empannage des comptes. */
+  const tally = (type: 'tack' | 'jibe', success: boolean, by: 1 | -1): void => {
+    stats[`${type}${success ? 'Success' : 'Fail'}`] += by;
+  };
+  /**
+   * Dernier virage compté ou mis de côté (`entry`), avec ce qui dit si le
+   * suivant le prolonge. `null` au départ et après un sens incertain, dont on ne
+   * sait pas de quel côté il a tourné.
+   */
+  let last: { turn: number; turnSign: number; endMs: number; exitHeading: number; entry: ManeuverLocation | RejectedTurn } | null = null;
+  /**
+   * Tour complet fait en deux virages : celui-ci tourne dans le même sens que
+   * le dernier, commence au plus un temps mort après sa fin, et du cap
+   * d'approche du premier au cap de sortie du second il y a un 360, jamais
+   * compté (décision du 28/10). Le dernier est alors retiré des comptes, et le
+   * virage entier rendu ; `null` sinon. Le cap de sortie du premier se lit
+   * jusqu'à 8 s après sa fin, donc souvent dans le second : la part que les
+   * deux ont en commun n'est comptée qu'une fois.
+   */
+  const fullTurnWithLast = (turn: number, turnSign: number, startMs: number, approachHeading: number): number | null => {
+    if (last === null || last.turnSign !== turnSign || startMs - last.endMs > cooldownMs) return null;
+    const { entry } = last;
+    const whole = last.turn + turn - turnSign * angleDiff(last.exitHeading, approachHeading);
+    if (whole < settings.fullTurnDeg) return null;
+    if ('motif' in entry) {
+      stats.rejected[entry.motif]--;
+      stats.rejectedTurns.splice(stats.rejectedTurns.indexOf(entry), 1);
+    } else {
+      stats.locations.splice(stats.locations.indexOf(entry), 1);
+      if (isDirected(entry)) tally(entry.type, entry.success, -1);
+    }
+    return whole;
+  };
+
+  /**
+   * Manœuvre comptée, ses métriques de qualité tirées de la mesure. Ratée si la
+   * vitesse est restée sous le seuil de réussite au moins `lostFlightMs`
+   * d'affilée ; la vitesse minimale reste la mesure (04/11).
+   */
+  const locationOf = (
+    measure: RotationMeasure,
+    read: { anchorIndex: number; turnStart: number; turnEnd: number; windCriteria: ManeuverLocation['windCriteria'] },
+    fields: Pick<ManeuverLocation, 'type' | 'localWind' | 'stableHeadings' | 'windwardGainM' | 'tack' | 'takeoff'>
+  ): ManeuverLocation => {
+    const { anchorIndex, turnStart, turnEnd, windCriteria } = read;
+    const underMs = measure.lostFlightMs(successThresholdKn);
+    // Repère sur la carte : le point le plus lent de la fenêtre, sauf s'il
+    // précède la rotation (planche qui accélère ou décolle en entrant dans
+    // le virage, 04/11) : alors le creux de la rotation elle-même. `timeMs`
+    // reste celui de la détection (courbe du vent).
+    const markerIndex = anchorIndex < measure.entryIndex ? measure.apexIndex : anchorIndex;
+    return {
+      lat: points[markerIndex].lat,
+      lon: points[markerIndex].lon,
+      type: fields.type,
+      success: underMs < lostFlightMs,
+      lostFlightS: underMs / 1000,
+      tack: fields.tack,
+      takeoff: fields.takeoff,
+      vmin: measure.vmin,
+      localWind: fields.localWind,
+      timeMs: points[anchorIndex].timeMs,
+      trackIndex: markerIndex,
+      stableHeadings: fields.stableHeadings,
+      windCriteria,
+      entrySpeed: measure.entrySpeed,
+      conservation: measure.conservation,
+      relaunchS: measure.relaunchS,
+      headingChange: measure.headingChange,
+      distanceM: measure.distanceM,
+      windwardGainM: fields.windwardGainM,
+      apexIndex: measure.apexIndex,
+      entryIndex: measure.entryIndex,
+      exitIndex: measure.exitIndex,
+      rotationEndIndex: measure.rotationEndIndex,
+      entryHeading: points[turnStart].bearing,
+      exitHeading: points[turnEnd].bearing,
+      path: points
+        .slice(measure.entryIndex, measure.exitIndex + 1)
+        .map((p) => [p.lat, p.lon] as [number, number]),
+    };
+  };
+
+  /**
+   * Borne basse de la recherche du cœur d'un virage : la fenêtre, relevée à la
+   * fin de la manœuvre précédente, qui dépend du vent.
+   */
+  const lowestFrom = (i: number): number => {
+    let lowest = i;
+    while (lowest > previousEndIndex && points[lowest - 1].timeMs >= points[i].timeMs - windowMs) lowest--;
+    return lowest;
+  };
+
+  /**
+   * Compte ratée la chute que la fenêtre `i` porte, s'il y en a une (`readFall`,
+   * `fallType`) : entrée en vol, axe du vent passé en vol, vol perdu ensuite.
+   * Essayée sur les virages qu'on écartait selon la dérive de la planche après
+   * l'arrêt, dont le cap ne dit rien. Vrai si elle est comptée.
+   */
+  const countFall = (i: number, lowest: number): boolean => {
+    if (!options.countFalls) return false;
+    const fall = readFall(points, settings, i, lowest, flightThresholdKn ?? settings.minEntrySpeedKn);
+    if (fall === null) return false;
+    const { turn, turnSign, turnStart, turnEnd, headings } = fall;
+    const windDeg = windAt(wind, points[turnEnd].timeMs);
+    const type = fallType(points, fall, windDeg, flightThresholdKn ?? settings.stillSpeedKn);
+    if (type === null) return false;
+    const rotation = measureRotation(points, turnStart, turnEnd, turnSign, headings);
+    if (flightThresholdKn !== undefined && rotation.entrySpeed < flightThresholdKn) return false;
+    if (rotation.lostFlightMs(successThresholdKn) < lostFlightMs) return false;
+    const bisector = headings.approach.heading + (turnSign * turn) / 2;
+    const read = { anchorIndex: turnEnd, turnStart, turnEnd, windCriteria: { conservation: rotation.conservation, success: false } };
+    const location = locationOf(rotation, read, {
+      type,
+      localWind: normalizeDeg(Math.round(type === 'tack' ? bisector : bisector + 180)),
+      stableHeadings: false,
+      windwardGainM: null,
+      tack: tackOf(headings.approach.heading, windDeg),
+      takeoff: false,
+    });
+    stats.locations.push({ ...location, fall: true });
+    tally(type, false, 1);
+    // Planche à l'eau : ce qui suit repart d'un autre bord, et ne prolonge pas ce virage en tour complet.
+    last = null;
+    ignoreUntilMs = points[turnEnd].timeMs + cooldownMs;
+    previousEndIndex = turnEnd;
+    return true;
   };
 
   for (let i = 0; i < points.length - 1; i++) {
@@ -1749,19 +2027,17 @@ export const classifyManeuvers = (
     const window = detection.windowAt(i);
     if (window.kind === 'nothing') continue;
     if (window.kind === 'rejected') {
+      if (window.motif === 'incoherent' && countFall(i, lowestFrom(i))) continue;
       countRejection(window.motif, i, window.endMs, window.turnDeg);
       continue;
     }
     const { j, cumulativeTurn, anchorIndex, anchorSpeed } = window;
-
-    // Borne basse de la recherche du cœur du virage : la fenêtre, relevée à
-    // la fin de la manœuvre précédente, qui dépend du vent.
-    let lowest = i;
-    while (lowest > previousEndIndex && points[lowest - 1].timeMs >= points[i].timeMs - windowMs) lowest--;
+    const lowest = lowestFrom(i);
     const reading = detection.turnAt(i, lowest);
 
     const timeMs = points[anchorIndex].timeMs;
     const windowEndMs = points[j].timeMs;
+    if ((reading.verdict === 'still' || reading.verdict === 'fullTurn') && countFall(i, lowest)) continue;
     if (reading.verdict === 'still') {
       countRejection('still', i, windowEndMs, cumulativeTurn);
       continue;
@@ -1771,8 +2047,12 @@ export const classifyManeuvers = (
       continue;
     }
     if (reading.verdict === 'fullTurn') {
-      setAside('fullTurn', anchorIndex, reading.turn, points[reading.turnStart].smoothedSpeed);
-      ignoreUntilMs = reading.turnEndMs + cooldownMs;
+      const { turnStart, turnEndMs, headings } = reading;
+      const { turnSign } = window;
+      const turn = fullTurnWithLast(reading.turn, turnSign, points[turnStart].timeMs, headings.approach.heading) ?? reading.turn;
+      const entry = setAside('fullTurn', anchorIndex, turn, points[turnStart].smoothedSpeed);
+      last = { turn, turnSign, endMs: turnEndMs, exitHeading: headings.exit.heading, entry };
+      ignoreUntilMs = turnEndMs + cooldownMs;
       previousEndIndex = reading.turnEnd;
       continue;
     }
@@ -1786,52 +2066,7 @@ export const classifyManeuvers = (
       conservation: windEntrySpeed > 0 ? Math.min(1, anchorSpeed / windEntrySpeed) : 0,
       success: anchorSpeed >= successThresholdKn,
     };
-    /**
-     * Manœuvre comptée, ses métriques de qualité tirées de la mesure. Ratée
-     * si la vitesse est restée sous le seuil de réussite au moins
-     * `lostFlightMs` d'affilée ; la vitesse minimale reste la mesure (04/11).
-     */
-    const locationOf = (
-      measure: RotationMeasure,
-      fields: Pick<ManeuverLocation, 'type' | 'localWind' | 'stableHeadings' | 'windwardGainM' | 'tack' | 'takeoff'>
-    ): ManeuverLocation => {
-      const underMs = measure.lostFlightMs(successThresholdKn);
-      // Repère sur la carte : le point le plus lent de la fenêtre, sauf s'il
-      // précède la rotation (planche qui accélère ou décolle en entrant dans
-      // le virage, 04/11) : alors le creux de la rotation elle-même. `timeMs`
-      // reste celui de la détection (courbe du vent).
-      const markerIndex = anchorIndex < measure.entryIndex ? measure.apexIndex : anchorIndex;
-      return {
-        lat: points[markerIndex].lat,
-        lon: points[markerIndex].lon,
-        type: fields.type,
-        success: underMs < lostFlightMs,
-        lostFlightS: underMs / 1000,
-        tack: fields.tack,
-        takeoff: fields.takeoff,
-        vmin: measure.vmin,
-        localWind: fields.localWind,
-        timeMs,
-        trackIndex: markerIndex,
-        stableHeadings: fields.stableHeadings,
-        windCriteria,
-        entrySpeed: measure.entrySpeed,
-        conservation: measure.conservation,
-        relaunchS: measure.relaunchS,
-        headingChange: measure.headingChange,
-        distanceM: measure.distanceM,
-        windwardGainM: fields.windwardGainM,
-        apexIndex: measure.apexIndex,
-        entryIndex: measure.entryIndex,
-        exitIndex: measure.exitIndex,
-        rotationEndIndex: measure.rotationEndIndex,
-        entryHeading: points[turnStart].bearing,
-        exitHeading: points[turnEnd].bearing,
-        path: points
-          .slice(measure.entryIndex, measure.exitIndex + 1)
-          .map((p) => [p.lat, p.lon] as [number, number]),
-      };
-    };
+    const read = { anchorIndex, turnStart, turnEnd, windCriteria };
 
     // Demi-tour vu en un seul pas, assez grand pour que l'arc long soit aussi
     // plausible que l'arc court : un virement passé par le lit du vent peut
@@ -1843,12 +2078,13 @@ export const classifyManeuvers = (
       const measure = detection.rotationOf(reading);
       ignoreUntilMs = turnEndMs + cooldownMs;
       previousEndIndex = measure.exitIndex;
+      last = null;
       if (flightThresholdKn !== undefined && measure.entrySpeed < flightThresholdKn) {
         setAside('noFlight', anchorIndex, turn, measure.entrySpeed);
         continue;
       }
       stats.locations.push(
-        locationOf(measure, {
+        locationOf(measure, read, {
           type: 'undecided',
           // Bissectrice de l'arc court, jamais lue : le vent ne lit que les manœuvres dirigées.
           localWind: normalizeDeg(Math.round(bisector)),
@@ -1878,6 +2114,17 @@ export const classifyManeuvers = (
       continue;
     }
 
+    // Seconde moitié d'un 360 : ni elle ni la première ne sont des manœuvres.
+    const exitHeading = headings.exit.heading;
+    const wholeTurn = fullTurnWithLast(turn, turnSign, points[turnStart].timeMs, headings.approach.heading);
+    if (wholeTurn !== null) {
+      const entry = setAside('fullTurn', anchorIndex, wholeTurn, points[turnStart].smoothedSpeed);
+      last = { turn: wholeTurn, turnSign, endMs: turnEndMs, exitHeading, entry };
+      ignoreUntilMs = turnEndMs + cooldownMs;
+      previousEndIndex = turnEnd;
+      continue;
+    }
+
     // Métriques de qualité, sur des bornes propres à la mesure : celles de
     // la détection ne servent qu'à trouver et classer le virage. Un virage
     // entamé avant le déclenchement se mesure depuis son début.
@@ -1893,14 +2140,15 @@ export const classifyManeuvers = (
     if (flightThresholdKn !== undefined && rotation.entrySpeed < flightThresholdKn) {
       const takeoffIndex = takeoffIndexOf(points, rotation, headings, turnSign, type === 'tack' ? windDeg : windDeg + 180, flightThresholdKn);
       if (takeoffIndex === null) {
-        setAside('noFlight', anchorIndex, turn, rotation.entrySpeed, type);
+        const entry = setAside('noFlight', anchorIndex, turn, rotation.entrySpeed, type);
+        last = { turn, turnSign, endMs: turnEndMs, exitHeading, entry };
         continue;
       }
       measure = { ...rotation, ...measureSpeeds(points, takeoffIndex, rotation.rotationEndIndex) };
       previousEndIndex = measure.exitIndex;
       takeoff = true;
     }
-    const location = locationOf(measure, {
+    const location = locationOf(measure, read, {
       type,
       // L'empannage se lit à l'opposé de la bissectrice : le vent y vient de l'arrière.
       // Arrondi puis normalisé : 359,7° donne 0, jamais 360.
@@ -1916,12 +2164,9 @@ export const classifyManeuvers = (
     });
     if (location.success) location.windwardGainM = windwardGainM(points, measure, type, windDeg);
 
-    if (type === 'tack') {
-      if (location.success) stats.tackSuccess++; else stats.tackFail++;
-    } else {
-      if (location.success) stats.jibeSuccess++; else stats.jibeFail++;
-    }
+    tally(type, location.success, 1);
     stats.locations.push(location);
+    last = { turn, turnSign, endMs: turnEndMs, exitHeading, entry: location };
   }
 
   return stats;

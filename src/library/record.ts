@@ -229,7 +229,14 @@ export const RECORD_VERSION = 1;
  * - Le plafond de vitesse accordé à l'allure ne passe plus sous deux fois le
  *   seuil d'activité du profil (`minCeilingPerThreshold`, lot 339) : une sortie
  *   peu volée retrouve son vol et sa vitesse max.
- * Surf, bateau, à pied et vélo ne bougent pas.
+ * - Le sens du vent estimé se choisit en comparant la vitesse gardée aux
+ *   virements et aux empannages (`orientationScore`, lot 340) : vent, nombre et
+ *   réussite des manœuvres peuvent changer sans vent saisi, bateau compris.
+ * - Manœuvres enchaînées à moins de 10 s toutes comptées, 360 en deux moitiés
+ *   retiré, chute après l'axe du vent toujours ratée (lot 340) : nombre et
+ *   réussite, vent saisi ou non.
+ * Surf, à pied et vélo ne bougent pas ; en bateau, rien que le vent et les
+ * manœuvres.
  */
 export const SUMMARY_CALC_VERSION = 33;
 
