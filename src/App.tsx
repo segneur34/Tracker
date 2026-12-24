@@ -1,6 +1,7 @@
 import { lazy, useEffect } from 'react';
 import { BrowserRouter as Router, Navigate, Routes, Route, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import AppShell from './components/AppShell';
+import ConfirmHost from './components/ConfirmHost';
 import { DevThrow } from './components/ErrorBoundary';
 import { HOME_PATH, LEGACY_PROFILE_PATH, PROFILE_PATH, RECENT_PATH, legacyRedirect } from './core/parentPage';
 import { hasPositions } from './core/sportProfiles';
@@ -143,6 +144,7 @@ function App() {
     <Router>
       <ComputerLinkLauncher />
       <LandOnRecording />
+      <ConfirmHost />
       <Routes>
         {/* Toutes les pages dans le même cadre : navigation et bandeau d'enregistrement. */}
         <Route element={<AppShell />}>

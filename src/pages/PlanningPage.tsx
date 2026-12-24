@@ -36,6 +36,7 @@ import { ALTITUDE_COLOR, SPEED_COLOR } from '../components/chartStyle';
 import { zoomHint } from '../components/zoomHint';
 import MapExpandedOverlay, { MapFocusControl } from '../components/MapExpandedOverlay';
 import ZoomPathLayer from '../components/ZoomPathLayer';
+import { askThen } from '../hooks/confirmDialog';
 import { useNarrowScreen } from '../hooks/useNarrowScreen';
 import { useExpandedAnalysisMap } from '../hooks/useExpandedAnalysisMap';
 import { traceColorToggles, useMapHighlight } from '../hooks/useMapHighlight';
@@ -900,12 +901,12 @@ function PlanningPage() {
    * Tronçons restés en ligne droite faute de calcul : on demande avant de les
    * enregistrer ou de les exporter tels quels (« Partir » suivrait la ligne droite).
    */
-  const confirmFailedLegs = (verb: string): boolean => {
+  const failedLegsQuestion = (verb: string): string | null => {
     const n = totals.errorLegs;
-    if (n === 0) return true;
-    return window.confirm(n > 1
+    if (n === 0) return null;
+    return n > 1
       ? `${n} tronçons n'ont pas pu être calculés : ils seront ${verb}s en ligne droite. Continuer ?`
-      : `Un tronçon n'a pas pu être calculé : il sera ${verb} en ligne droite. Continuer ?`);
+      : `Un tronçon n'a pas pu être calculé : il sera ${verb} en ligne droite. Continuer ?`;
   };
 
   /**
@@ -918,8 +919,8 @@ function PlanningPage() {
     });
   };
 
-  const handleSave = async () => {
-    if (!confirmFailedLegs('enregistré')) return;
+  const save = async () => {
+    if (saving) return;
     setSaving(true);
     setMessage(null);
     try {
@@ -938,10 +939,13 @@ function PlanningPage() {
     }
   };
 
-  const confirmDiscard = () => !dirty || window.confirm('L\'itinéraire en cours n\'est pas enregistré. L\'abandonner ?');
+  /** Fait `go` si l'itinéraire en cours peut être abandonné : rien à perdre, ou confirmé. */
+  const askDiscard = (go: () => void) =>
+    askThen(dirty ? 'L\'itinéraire en cours n\'est pas enregistré. L\'abandonner ?' : null, go, { danger: true });
 
-  const openSaved = (saved: SavedRoute) => {
-    if (!confirmDiscard()) return;
+  const openSaved = (saved: SavedRoute) => askDiscard(() => showSaved(saved));
+
+  const showSaved = (saved: SavedRoute) => {
     const known = findActivity(activities, saved.record.activityId);
     const openedActivity = known ?? activity;
     const openedMarkCourse = openedActivity !== null && usesMarkCourse(activityFamily(openedActivity));
@@ -984,9 +988,7 @@ function PlanningPage() {
     setMessage(null);
   };
 
-  const startNew = () => {
-    if (confirmDiscard()) blankPage();
-  };
+  const startNew = () => askDiscard(blankPage);
 
   /**
    * « Supprimer » en quittant : l'itinéraire en cours est oublié pour de bon. La page est vidée avant le départ, sinon
@@ -1025,6 +1027,29 @@ function PlanningPage() {
     setLocked(erased.locked);
   }
 
+  /** Montre un tracé lu dans un fichier, à la place de l'itinéraire en cours. */
+  const showLoaded = (loaded: PlannedRoute, trackType: string | undefined, loadedName: string) => {
+    // Activité devinée parmi celles qui se planifient (ni cachée, ni de l'Entraînement), ses types de voie cochés avec elle.
+    const sport = guessSport(trackType);
+    const guessed = sport ? activities.find((a) => a.base === sport && plannable(a)) : undefined;
+    // La trace reste telle quelle : pas de mode « Boucle ».
+    // Son altitude est demandée à l'IGN, au pas des analyses de l'activité (rien en voile ni en surf) ; sans activité, celui de la course.
+    planner.loadImported(loaded, terrainStepOf(guessed ?? activity), guessed ? activityMode(guessed) : undefined, false);
+    setLocked(false);
+    setCurrent(null);
+    setAwaited(null);
+    setSavedRoute(EMPTY_ROUTE);
+    setCourseGuide(null);
+    setName(loadedName);
+    if (guessed) setActivityId(guessed.id);
+    setSelected(null);
+    setCandidate(null);
+    setResults(null);
+    setMessage(null);
+    resetZooms();
+    fitTo(loaded);
+  };
+
   /**
    * Charge un GPX téléchargé ailleurs : sa trace devient un nouvel itinéraire,
    * gardée telle quelle entre le départ et l'arrivée (`routeFromTrack`), à
@@ -1042,26 +1067,7 @@ function PlanningPage() {
       const parsed = parseGpxPath(await readPickedFile(file));
       const loaded = routeFromTrack(parsed.points);
       if (!loaded) throw new Error(`${file.name} ne contient pas de trace : aucun point de trace ou de route.`);
-      if (!confirmDiscard()) return;
-      // Activité devinée parmi celles qui se planifient (ni cachée, ni de l'Entraînement), ses types de voie cochés avec elle.
-      const sport = guessSport(parsed.trackType);
-      const guessed = sport ? activities.find((a) => a.base === sport && plannable(a)) : undefined;
-      // La trace reste telle quelle : pas de mode « Boucle ».
-      // Son altitude est demandée à l'IGN, au pas des analyses de l'activité (rien en voile ni en surf) ; sans activité, celui de la course.
-      planner.loadImported(loaded, terrainStepOf(guessed ?? activity), guessed ? activityMode(guessed) : undefined, false);
-      setLocked(false);
-      setCurrent(null);
-      setAwaited(null);
-      setSavedRoute(EMPTY_ROUTE);
-      setCourseGuide(null);
-      setName(parsed.name ?? file.name.replace(/\.gpx$/i, ''));
-      if (guessed) setActivityId(guessed.id);
-      setSelected(null);
-      setCandidate(null);
-      setResults(null);
-      setMessage(null);
-      resetZooms();
-      fitTo(loaded);
+      askDiscard(() => showLoaded(loaded, parsed.trackType, parsed.name ?? file.name.replace(/\.gpx$/i, '')));
     } catch (err) {
       setLoadError(plainError(err, 'Lecture du fichier impossible.'));
     }
@@ -1085,8 +1091,7 @@ function PlanningPage() {
    * que rangé, le même GPX que « Partager le GPX » ; sur ordinateur, un tracé jamais rangé ou modifié part tel qu'à
    * l'écran, comme l'ancien export. Dans Téléchargements, téléphone compris ; la phrase dit l'issue.
    */
-  const downloadGpx = async () => {
-    if (!confirmFailedLegs('téléchargé')) return;
+  const download = async () => {
     setMessage(null);
     if (current && !dirty) {
       setMessage((await downloadRouteGpx(current)).text);
@@ -1100,6 +1105,14 @@ function PlanningPage() {
       setMessage(downloadFailed(err).text);
     }
   };
+
+  /** Écritures du dernier rendu : l'altitude ou un tronçon a pu arriver pendant que la question était posée. */
+  const latestWrites = useRef({ save, download });
+  useEffect(() => {
+    latestWrites.current = { save, download };
+  });
+  const handleSave = () => askThen(failedLegsQuestion('enregistré'), () => void latestWrites.current.save());
+  const downloadGpx = () => askThen(failedLegsQuestion('téléchargé'), () => void latestWrites.current.download());
 
   // Itinéraire demandé par l'adresse : ouvert une fois la liste lue et la carte prête, puis l'adresse est
   // nettoyée, pour qu'un retour sur la page ne le rouvre pas par-dessus un tracé en cours.
@@ -1253,7 +1266,7 @@ function PlanningPage() {
         aside={showMenu ? (
           <RouteMenu label="Plus d'actions sur l'itinéraire" blocked={shareBlocked}
             onShareImage={() => current && setSharingImage(current)} onShareGpx={() => void shareCurrent()}
-            downloadGpx={{ run: () => void downloadGpx(), title: waitTitle,
+            downloadGpx={{ run: downloadGpx, title: waitTitle,
               disabled: (shareBlocked && !canDownloadFiles()) || route.waypoints.length < 2 || computing }}
             onDelete={current ? () => void deleteSaved(current) : undefined} toTrash={toTrash} />
         ) : undefined}
@@ -1688,7 +1701,7 @@ function PlanningPage() {
               <div className="ui-alert ui-alert--warning">Cet itinéraire vient d'une version plus récente de l'application : il se consulte sans se modifier.</div>
             )}
             <div className="plan-actions">
-              <Button variant="primary" onClick={() => void handleSave()} disabled={!canSave || (current !== null && !dirty)} title={waitTitle}>
+              <Button variant="primary" onClick={handleSave} disabled={!canSave || (current !== null && !dirty)} title={waitTitle}>
                 {saving ? 'Enregistrement…' : current ? 'Enregistrer les modifications' : 'Enregistrer'}
               </Button>
               {current !== null && (

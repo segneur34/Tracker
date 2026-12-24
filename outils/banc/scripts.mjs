@@ -58,6 +58,8 @@ export const SCRIPTS = [
   { nom: 'chrono', args: ['{port}', '{captures?}'], pages: ['enregistrer'], solo: true },
   { nom: 'classer', args: ['{port}', '{travail}', '{captures?}'], pages: ['bibliotheque', 'course', 'velo'] },
   { nom: 'compteur-course', args: ['{port}', '{travail}', '{captures?}'], pages: ['enregistrer', 'fractionne', 'course'], solo: true, accelerable: true },
+  // Fenêtre de confirmation commune (lot 332), la vraie : rien sans « Confirmer », jamais deux fois ; brouillon quitté.
+  { nom: 'confirmation', args: ['{port}', '{captures?}'], pages: ['enregistrer', 'fractionne', 'reglages'], dev: true },
   { nom: 'coquille', args: ['{port}', '{captures?}'], pages: ['voile', 'course', 'velo', 'surf', 'fractionne'] },
   { nom: 'denivele-direct', args: ['{port}', '{travail}', '{captures?}'], pages: ['enregistrer'], solo: true },
   { nom: 'depense', args: ['{port}', '{captures?}'], pages: ['course', 'reglages'] },

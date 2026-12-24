@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { askThen } from '../hooks/confirmDialog';
 import Button from './ui/Button';
 import Card from './ui/Card';
 import HoldButton from './ui/HoldButton';
@@ -40,10 +41,8 @@ import './IntervalCard.css';
  */
 
 /** Sans enregistrement, lancer demande d'abord confirmation. */
-const mayLaunch = (what: CounterKind, recording: boolean): boolean => {
-  const question = counterLaunchQuestion(what, recording);
-  return question === null || window.confirm(question);
-};
+const askLaunch = (what: CounterKind, recording: boolean, launch: () => void): void =>
+  askThen(counterLaunchQuestion(what, recording), launch);
 
 /** Choix de la séance, séances gardées du genre, lancement. */
 function WorkoutEditor({ kind, recording, muscu }: { kind: WorkoutKind; recording: boolean; muscu: boolean }) {
@@ -57,10 +56,10 @@ function WorkoutEditor({ kind, recording, muscu }: { kind: WorkoutKind; recordin
     setNaming(null);
   };
   const launch = () => {
-    if (workout && mayLaunch('compteur', recording)) startIntervals(workout, kind);
+    if (workout) askLaunch('compteur', recording, () => startIntervals(workout, kind));
   };
   const askRemove = (id: string, name: string) => {
-    if (window.confirm(`Retirer la séance « ${name} » ?`)) removeIntervalPreset(kind, id);
+    askThen(`Retirer la séance « ${name} » ?`, () => removeIntervalPreset(kind, id), { danger: true });
   };
 
   return (
@@ -116,9 +115,7 @@ const COUNTER_STOP_HOLD_MS = 1000;
 const counterStopHoldMs = () => COUNTER_STOP_HOLD_MS;
 
 /** « Modifier » au Timer : la séance en cours s'arrête, après confirmation. */
-const askEdit = () => {
-  if (window.confirm('Arrêter la séance pour la modifier ?')) stopAndCloseIntervals();
-};
+const askEdit = () => askThen('Arrêter la séance pour la modifier ?', stopAndCloseIntervals);
 
 /**
  * Vue « Compteur » : la séance à lancer, ou celle en cours. `recording` : un enregistrement tourne.
@@ -187,7 +184,7 @@ function StopwatchView({ state, recording }: { state: StopwatchState | null; rec
           <span className="ivl-live__left">Libre, à côté du compteur et de l'enregistrement : départ, tours, arrêt.</span>
         </div>
         <div className="ivl-actions">
-          <Button variant="primary" size="l" className="ivl-launch" onClick={() => { if (mayLaunch('chrono', recording)) startStopwatchRun(); }}><IconPlay size={20} />Départ</Button>
+          <Button variant="primary" size="l" className="ivl-launch" onClick={() => askLaunch('chrono', recording, startStopwatchRun)}><IconPlay size={20} />Départ</Button>
         </div>
       </>
     );

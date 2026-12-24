@@ -156,9 +156,9 @@ describe('createHistoryGuard', () => {
   });
 });
 
-describe('createLeaveDesk, question du navigateur', () => {
+describe('createLeaveDesk, question de confirmation', () => {
   it('sans avertissement, on part tout de suite sans question', () => {
-    const confirm = vi.fn(() => false);
+    const confirm = vi.fn();
     const go = vi.fn();
     createLeaveDesk(confirm).leave(go);
     expect(go).toHaveBeenCalledTimes(1);
@@ -167,7 +167,7 @@ describe('createLeaveDesk, question du navigateur', () => {
 
   it('refusée, on reste et rien n\'est abandonné ; acceptée, le brouillon l\'est, puis on part', () => {
     const answers = [false, true];
-    const desk = createLeaveDesk(() => answers.shift() ?? false);
+    const desk = createLeaveDesk((_, onYes) => { if (answers.shift()) onYes(); });
     const steps: string[] = [];
     desk.set({ message: 'Quitter ?', discard: () => steps.push('abandonné') });
     desk.leave(() => steps.push('parti'));
@@ -177,6 +177,63 @@ describe('createLeaveDesk, question du navigateur', () => {
     expect(steps).toEqual(['abandonné', 'parti']);
     expect(desk.current()).toBeNull();
   });
+
+  /** Garde à question : la réponse est donnée plus tard par `yes`. */
+  const makeQuestionPage = () => {
+    let yes: (() => void) | null = null;
+    const asked: string[] = [];
+    const desk = createLeaveDesk((message, onYes) => {
+      asked.push(message);
+      yes = onYes;
+    });
+    return { desk, asked, yes: () => yes?.() };
+  };
+
+  it('retour d\'Android : retenu, puis on remonte une fois, le brouillon abandonné, seulement après le « oui »', () => {
+    const p = makeQuestionPage();
+    const discard = vi.fn();
+    const navigate = vi.fn(() => true);
+    const remove = setBackNavigator(navigate);
+    p.desk.set({ message: 'Quitter ?', discard });
+    expect(dispatchBack(p.desk.canLeave)).toBe('held');
+    expect(discard).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    p.yes();
+    expect(discard).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledTimes(1);
+    remove();
+  });
+
+  it('retour du navigateur : la garde est remise, puis le « oui » recule d\'une page, pas de deux', () => {
+    const p = makeQuestionPage();
+    const discard = vi.fn();
+    p.desk.set({ message: 'Quitter ?', discard });
+    const b = makeBrowser([], p.desk.canLeave);
+    b.guard.arm();
+    b.userBack();
+    expect(b.here()).toEqual({ href: '/s', guard: true, at: 2, length: 3 });
+    expect(discard).not.toHaveBeenCalled();
+    p.yes();
+    b.flush();
+    expect(b.here()).toEqual({ href: '/a', guard: false, at: 0, length: 3 });
+    expect(discard).toHaveBeenCalledTimes(1);
+  });
+
+  it('avertissement changé pendant la question : le nouveau redemande, rien n\'est abandonné ; levé, on part', () => {
+    const p = makeQuestionPage();
+    const discard = vi.fn();
+    const go = vi.fn();
+    p.desk.set({ message: 'Vent ?', discard });
+    p.desk.leave(go);
+    p.desk.set({ message: 'Vent, notes ?', discard });
+    p.yes();
+    expect(p.asked).toEqual(['Vent ?', 'Vent, notes ?']);
+    expect(go).not.toHaveBeenCalled();
+    p.desk.clear();
+    p.yes();
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(discard).not.toHaveBeenCalled();
+  });
 });
 
 /**
@@ -184,7 +241,7 @@ describe('createLeaveDesk, question du navigateur', () => {
  * fermée) ; `page` dit où l'on est ; `lost`, combien de fois l'itinéraire en cours a été supprimé.
  */
 const makeWindowPage = (kind: 'lien' | 'retour d\'Android' | 'retour du navigateur') => {
-  const confirm = vi.fn(() => true);
+  const confirm = vi.fn((_: string, onYes: () => void) => onYes());
   const desk = createLeaveDesk(confirm);
   const state = { choice: null as LeaveChoice | null, lost: 0 };
   desk.set({ ask: (choice) => { state.choice = choice; }, discard: () => { state.lost += 1; } });
@@ -280,7 +337,7 @@ describe('fenêtre à trois issues, historique et touche retour', () => {
   });
 
   it('avertissement levé par sa page : un autre, posé depuis, reste en place', () => {
-    const desk = createLeaveDesk(() => true);
+    const desk = createLeaveDesk(() => undefined);
     const first = { message: 'un', discard: () => undefined };
     const second = { message: 'deux', discard: () => undefined };
     desk.set(first);

@@ -6,6 +6,7 @@ import PageHeader from '../components/ui/PageHeader';
 import { IconChevronDown, IconChevronUp, IconPlay } from '../components/icons';
 import { FAMILY_ACCENT, activitiesOfFamily } from '../core/activities';
 import { isIntervalSport, trainingKind } from '../core/sportProfiles';
+import { askThen } from '../hooks/confirmDialog';
 import { isIntervalTimerActive, startIntervals } from '../hooks/useIntervalTimer';
 import { useRecorderStatus } from '../hooks/useRecorder';
 import {
@@ -74,19 +75,20 @@ function TrainingSessionsPage({ kind }: { kind: WorkoutKind }) {
   const launch = (preset: { workout: IntervalPreset['workout'] }) => {
     if (!launchPath) return;
     if (timer) {
-      const question = counterLaunchQuestion('compteur', recording, isIntervalTimerActive());
-      if (question !== null && !window.confirm(question)) return;
-      startIntervals(preset.workout, 'timer');
-    } else {
-      rememberIntervalWorkout(kind, preset.workout);
+      askThen(counterLaunchQuestion('compteur', recording, isIntervalTimerActive()), () => {
+        startIntervals(preset.workout, 'timer');
+        navigate(launchPath);
+      });
+      return;
     }
+    rememberIntervalWorkout(kind, preset.workout);
     navigate(launchPath);
   };
   const askRemove = (preset: IntervalPreset) => {
-    if (window.confirm(`Retirer la séance « ${preset.name} » ?`)) {
+    askThen(`Retirer la séance « ${preset.name} » ?`, () => {
       removeIntervalPreset(kind, preset.id);
       setOpenId(null);
-    }
+    }, { danger: true });
   };
   const full = presets.length >= MAX_INTERVAL_PRESETS;
   const accent = FAMILY_ACCENT.fractionne;

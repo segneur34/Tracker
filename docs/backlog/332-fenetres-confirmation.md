@@ -2,8 +2,8 @@
 
 ## Reprise
 
-- Fait (24/12) : repérage et plan, aucun code.
-- Reste : tout le code, tests, vérification, relecture, banc (`-j 2` au plus, sinon des pages ne s'ouvrent pas), commit.
+- Fait (24/12) : code de tous les appels, tests, relecture (un défaut corrigé), vérification, banc (`confirmation` neuf ; sept scripts existants au texte identique).
+- Reste : l'essai 274.
 
 ## Plan retenu
 
@@ -13,23 +13,23 @@
 - Valeurs périmées pendant que la fenêtre est ouverte : relire par une référence dans `GearGroupsEditor` (groupes), `PlanningPage` (enregistrer, télécharger), `RecordingPage` (`handleStart`, état de la ceinture).
 - Banc : dans `lib/cdp.mjs`, un script injecté répond à la fenêtre par `window.confirm(message)`, pour que les scripts existants marchent sans changement ; un script neuf éprouve la vraie fenêtre.
 
-## Appels à remplacer
+## Appels remplacés
 
-- [ ] `src/components/FitnessTestCard.tsx`, ligne 108
-- [ ] `src/components/FitnessTestCard.tsx`, ligne 112
-- [ ] `src/components/GearGroupsEditor.tsx`, ligne 89
-- [ ] `src/components/GearGroupsEditor.tsx`, ligne 95
-- [ ] `src/components/IntervalCard.tsx`, ligne 45
-- [ ] `src/components/IntervalCard.tsx`, ligne 63
-- [ ] `src/components/IntervalCard.tsx`, ligne 120
-- [ ] `src/hooks/leaveGuard.ts`, ligne 92
-- [ ] `src/pages/PlanningPage.tsx`, ligne 906
-- [ ] `src/pages/PlanningPage.tsx`, ligne 941
-- [ ] `src/pages/RecordingPage.tsx`, ligne 1023
-- [ ] `src/pages/RecordingPage.tsx`, ligne 1026
-- [ ] `src/pages/RecordingPage.tsx`, ligne 1038
-- [ ] `src/pages/SettingsPage.tsx`, ligne 850
-- [ ] `src/pages/SettingsPage.tsx`, ligne 857
-- [ ] `src/pages/SettingsPage.tsx`, ligne 1439
-- [ ] `src/pages/TrainingSessionsPage.tsx`, ligne 78
-- [ ] `src/pages/TrainingSessionsPage.tsx`, ligne 86
+- [x] `src/components/FitnessTestCard.tsx`, ligne 108
+- [x] `src/components/FitnessTestCard.tsx`, ligne 112
+- [x] `src/components/GearGroupsEditor.tsx`, ligne 89
+- [x] `src/components/GearGroupsEditor.tsx`, ligne 95
+- [x] `src/components/IntervalCard.tsx`, ligne 45
+- [x] `src/components/IntervalCard.tsx`, ligne 63
+- [x] `src/components/IntervalCard.tsx`, ligne 120
+- [x] `src/hooks/leaveGuard.ts`, ligne 92
+- [x] `src/pages/PlanningPage.tsx`, ligne 906
+- [x] `src/pages/PlanningPage.tsx`, ligne 941
+- [x] `src/pages/RecordingPage.tsx`, ligne 1023
+- [x] `src/pages/RecordingPage.tsx`, ligne 1026
+- [x] `src/pages/RecordingPage.tsx`, ligne 1038
+- [x] `src/pages/SettingsPage.tsx`, ligne 850
+- [x] `src/pages/SettingsPage.tsx`, ligne 857
+- [x] `src/pages/SettingsPage.tsx`, ligne 1439
+- [x] `src/pages/TrainingSessionsPage.tsx`, ligne 78
+- [x] `src/pages/TrainingSessionsPage.tsx`, ligne 86

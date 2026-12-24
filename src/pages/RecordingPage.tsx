@@ -1,6 +1,6 @@
 import { roundBearingDeg } from '../core/angles';
 import { errorMessage } from '../core/basics';
-import { Fragment, useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ChangeEvent } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { SETTINGS_SENSORS_PATH } from '../core/parentPage';
 import ActivitySelect from '../components/ActivitySelect';
@@ -29,6 +29,7 @@ import {
 import { formatClock, formatDistance, formatShortDistance, formatSpeed, formatMeters, formatDecimal } from '../core/units';
 import LiveMap from '../components/LiveMap';
 import { clearFollowedTrace, reverseFollowedTrace, useFollowedTrace } from '../hooks/useFollowedTrace';
+import { askThen, confirmDesk } from '../hooks/confirmDialog';
 import { armFitnessTest, useFitnessTest } from '../hooks/useFitnessTest';
 import { armHeartBand, armZoneAlert, setLiveBand, useZoneAlert } from '../hooks/useZoneAlert';
 import { useIntervalTimerOpen, useIntervalTimerRunning } from '../hooks/useIntervalTimer';
@@ -1014,16 +1015,26 @@ function RecordingScreen() {
     return what.join(' et ');
   })();
 
-  const handleStart = () => {
-    if (!chosen || !startActivity) return;
+  /** Dernier `start` rendu, relancé après la confirmation : la ceinture a pu se connecter entre-temps. */
+  const latestStart = useRef<(confirmed: boolean) => void>(() => undefined);
+  const askStart = (question: string) => askThen(question, () => latestStart.current(true));
+
+  /** Départ ; `confirmed` : l'utilisateur a accepté de partir sans la ceinture, dont l'état est relu à cet instant. */
+  const start = (confirmed: boolean) => {
+    if (!chosen || !startActivity || (confirmed && !canStart)) return;
     if (heartOnly) {
       const beltConnected = measureHeartRate && beltLive.state === 'connected';
       if (nightChosen) {
         // FC de nuit (lot 213) : sans ceinture connectée, case décochée comprise, on demande, sans bloquer.
-        if (!beltConnected && !window.confirm('Sans ceinture cardio connectée, ce test ne mesure rien. Démarrer quand même ?')) return;
-      } else if (measureHeartRate && !beltConnected
+        if (!confirmed && !beltConnected) {
+          askStart('Sans ceinture cardio connectée, ce test ne mesure rien. Démarrer quand même ?');
+          return;
+        }
+      } else if (!confirmed && measureHeartRate && !beltConnected) {
         // Case cochée, ceinture pas encore connectée : on demande avant de partir sans elle (lot 210).
-        && !window.confirm("La ceinture n'est pas connectée : partir sans elle ? La séance sera chronométrée, sans FC.")) return;
+        askStart("La ceinture n'est pas connectée : partir sans elle ? La séance sera chronométrée, sans FC.");
+        return;
+      }
       // Une nuit n'est pas une activité de la liste : la dernière enregistrée reste celle d'avant.
       if (!nightChosen) rememberRecordActivity(chosen.id);
       // Ni zone ni bornes pour une nuit (un test) : rien d'armé.
@@ -1035,10 +1046,11 @@ function RecordingScreen() {
     // Test de FC max sans ceinture connectée (ni FC dans le fichier rejoué) : on demande, sans bloquer. La VO2max (263b) s'en passe.
     const replayHasHr = sourceChoice === 'replay' && replay !== null && replay.fixes.some((f) => f.heartRateBpm !== undefined);
     const beltReady = native && sourceChoice === 'device' && measureHeartRate && beltLive.state === 'connected';
-    if (isTest && guidedTestId === 'fc-max' && !beltReady && !replayHasHr && !window.confirm(
-      `Aucune ceinture cardio connectée. Le test ${FITNESS_TESTS[guidedTestId].label} guide l'échauffement sur la FC et en mesure le maximum : `
-      + "sans elle, ni l'un ni l'autre. Démarrer quand même ?"
-    )) return;
+    if (!confirmed && isTest && guidedTestId === 'fc-max' && !beltReady && !replayHasHr) {
+      askStart(`Aucune ceinture cardio connectée. Le test ${FITNESS_TESTS[guidedTestId].label} guide l'échauffement sur la FC et en mesure le maximum : `
+        + "sans elle, ni l'un ni l'autre. Démarrer quand même ?");
+      return;
+    }
     rememberRecordActivity(chosen.id);
     if (isTest) armFitnessTest(guidedTestId);
     armHeartGuide();
@@ -1058,6 +1070,11 @@ function RecordingScreen() {
     const heartRate = native && sourceChoice === 'device' && measureHeartRate ? belt : null;
     void beltWarmup.handOver(() => startRecording(chosen, source, { motion, heartRate }));
   };
+  useEffect(() => {
+    latestStart.current = start;
+  });
+  // Écran quitté sans changer de page (« ?minuterie ») : sa question part avec lui.
+  useEffect(() => () => confirmDesk.dismiss(), []);
 
   return (
     // FC de nuit en cours (lot 213) : la page en sombre et sobre, sur les variables du thème sombre (`ui-dark-scope`).
@@ -1279,7 +1296,7 @@ function RecordingScreen() {
         // Au repos, la moitié du bouton choisit une trace à suivre ; l'un sous l'autre quand la place manque (écran
         // étroit, texte d'Android agrandi).
         <div className="rec-actions ui-row-10 ui-wrap">
-          <Button variant="record" size="l" className="rec-action-btn" onClick={handleStart} disabled={!canStart}>
+          <Button variant="record" size="l" className="rec-action-btn" onClick={() => start(false)} disabled={!canStart}>
             <span className="ui-record-dot" />
             Démarrer
           </Button>

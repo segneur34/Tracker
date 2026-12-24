@@ -207,7 +207,23 @@ const openSocket = async (url) => {
 // programme Windows), faux sur un onglet ouvert ici (le banc du navigateur) : `settle` n'y attend plus le script principal
 // d'un worker, dont la fin ne lui parvient jamais. Sur une page à laquelle on s'attache, le script de page est aussi posé
 // dans le document déjà chargé.
-export const connect = async ({ port, base = BASE, width, height, shotDir, logEntries = false, isolated = process.env.BANC_CONTEXTE === '1', lieux = false, horlogeVariable = false, ignorerWorkers = Boolean(process.env.BANC_WS) } = {}) => {
+/**
+ * Fenêtre de confirmation de l'application (`.ui-confirm`, lot 332) : sa question passe par `window.confirm`, acceptée
+ * par `connect` ou remplacée par le script, et la réponse est cliquée. Les scripts d'avant marchent ainsi sans
+ * changement, contre les deux versions ; `connect({ vraieConfirmation: true })` laisse la fenêtre au script.
+ */
+const CONFIRMATION_SCRIPT = `(() => {
+  const seen = new WeakSet();
+  new MutationObserver(() => {
+    const box = document.querySelector('.ui-confirm');
+    if (!box || seen.has(box)) return;
+    seen.add(box);
+    const buttons = box.querySelectorAll('.ui-dialog__actions button');
+    buttons[window.confirm(box.querySelector('p').textContent) ? 1 : 0].click();
+  }).observe(document, { childList: true, subtree: true });
+})()`;
+
+export const connect = async ({ port, base = BASE, width, height, shotDir, logEntries = false, isolated = process.env.BANC_CONTEXTE === '1', lieux = false, vraieConfirmation = false, horlogeVariable = false, ignorerWorkers = Boolean(process.env.BANC_WS) } = {}) => {
   const startedAt = Date.now();
   const ownTab = !process.env.BANC_WS;
   if (ownTab && !port) throw new Error('connect : port Chrome manquant');
@@ -285,6 +301,7 @@ export const connect = async ({ port, base = BASE, width, height, shotDir, logEn
 
   await send('Runtime.enable'); await send('Log.enable'); await send('Page.enable'); await send('Network.enable');
   await send('Page.addScriptToEvaluateOnNewDocument', { source: PAGE_SCRIPT });
+  if (!vraieConfirmation) await send('Page.addScriptToEvaluateOnNewDocument', { source: CONFIRMATION_SCRIPT });
   if (!lieux) await send('Page.addScriptToEvaluateOnNewDocument', { source: LIEUX_SCRIPT });
   if (MEMOIRE_DISQUE) {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: MEMOIRE_DISQUE_SCRIPT });

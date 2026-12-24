@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { newId, plural } from '../core/basics';
 import { MAX_GEAR_LABEL_LENGTH, cleanGearName, withGearItem } from '../settings/gear';
+import { askThen } from '../hooks/confirmDialog';
 import type { GearGroup } from '../library/notes';
 import Button from './ui/Button';
 import { IconChevronDown, IconChevronRight, IconClose } from './icons';
@@ -84,17 +85,25 @@ function GearGroupsEditor({ groups, onChange }: {
   const update = (groupId: string, change: (group: GearGroup) => GearGroup) =>
     onChange(groups.map((g) => (g.id === groupId ? change(g) : g)));
 
+  /** Liste et écriture du dernier rendu : lues après la confirmation, la liste a pu changer entre-temps. */
+  const latest = useRef({ groups, onChange });
+  useEffect(() => {
+    latest.current = { groups, onChange };
+  });
+
   const removeGroup = (group: GearGroup) => {
     const pieces = group.items.length > 0 ? ` et ses ${plural(group.items.length, 'pièce')}` : '';
-    if (window.confirm(`Supprimer le groupe « ${group.name} »${pieces} ? Les sessions qui les portent les gardent.`)) {
-      onChange(groups.filter((g) => g.id !== group.id));
-    }
+    askThen(`Supprimer le groupe « ${group.name} »${pieces} ? Les sessions qui les portent les gardent.`, () => {
+      const now = latest.current;
+      now.onChange(now.groups.filter((g) => g.id !== group.id));
+    }, { danger: true });
   };
 
   const removeItem = (group: GearGroup, itemId: string, name: string) => {
-    if (window.confirm(`Supprimer « ${name} » de « ${group.name} » ? Les sessions qui la portent la gardent.`)) {
-      update(group.id, (g) => ({ ...g, items: g.items.filter((item) => item.id !== itemId) }));
-    }
+    askThen(`Supprimer « ${name} » de « ${group.name} » ? Les sessions qui la portent la gardent.`, () => {
+      const now = latest.current;
+      now.onChange(now.groups.map((g) => (g.id === group.id ? { ...g, items: g.items.filter((item) => item.id !== itemId) } : g)));
+    }, { danger: true });
   };
 
   const addGroup = (name: string) => {

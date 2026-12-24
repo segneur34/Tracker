@@ -15,6 +15,7 @@ import {
   DISTANCE_UNIT_LABEL, DISTANCE_UNIT_SYMBOL, SPEED_UNIT_LABEL, speedUnitLabel, speedUnitSymbol, editSpeedUnit, formatPace, formatSpeedValue, fromDisplaySpeed, kmhToMs, msToKmh, toDisplaySpeed,
   type DistanceUnit, type SpeedUnit, commaDecimal, parseDecimal
 } from '../core/units';
+import { askThen } from '../hooks/confirmDialog';
 import { useFavoriteBackdrop } from '../hooks/useFavoriteBackdrop';
 import { useOpenSections } from '../hooks/useOpenSections';
 import { useTutorials } from '../hooks/useTutorials';
@@ -846,17 +847,14 @@ function SettingsPage() {
       return;
     }
     const pieces = groups?.reduce((n, g) => n + g.items.length, 0) ?? 0;
-    if (groups && groups.length > 0
-      && !window.confirm(`Couper le matériel enregistré de « ${a.name} » ? Sa liste (${plural(groups.length, 'groupe')}, ${plural(pieces, 'pièce')}) est effacée ; les sessions gardent le matériel choisi.`)) {
-      return;
-    }
-    setFor(a.id, 'gearGroups', null);
+    askThen(groups && groups.length > 0
+      ? `Couper le matériel enregistré de « ${a.name} » ? Sa liste (${plural(groups.length, 'groupe')}, ${plural(pieces, 'pièce')}) est effacée ; les sessions gardent le matériel choisi.`
+      : null, () => setFor(a.id, 'gearGroups', null), { danger: true });
   }, [setFor]);
 
   const askRemove = useCallback((a: Activity) => {
-    if (window.confirm(`Supprimer l'activité « ${a.name} » ? Ses sessions restent, rangées sous « ${SPORT_PROFILES[a.base].label} », et ses réglages sont effacés.`)) {
-      removeActivity(a.id);
-    }
+    askThen(`Supprimer l'activité « ${a.name} » ? Ses sessions restent, rangées sous « ${SPORT_PROFILES[a.base].label} », et ses réglages sont effacés.`,
+      () => removeActivity(a.id), { danger: true });
   }, [removeActivity]);
 
   /** Actions des cartes d'activité, les mêmes d'un rendu à l'autre (`ActivityCard`, mémoïsée). */
@@ -1436,9 +1434,8 @@ function OfflineMapsSettings() {
   const choices = TILE_CAP_CHOICES_MB.includes(capMb) ? TILE_CAP_CHOICES_MB : [...TILE_CAP_CHOICES_MB, capMb].sort((a, b) => a - b);
 
   const askClear = () => {
-    if (window.confirm("Effacer toutes les cartes gardées sur cet appareil ? Sans réseau, les cartes resteront vides jusqu'à ce qu'elles soient revues en ligne.")) {
-      void clear();
-    }
+    askThen("Effacer toutes les cartes gardées sur cet appareil ? Sans réseau, les cartes resteront vides jusqu'à ce qu'elles soient revues en ligne.",
+      () => void clear(), { danger: true });
   };
 
   return (

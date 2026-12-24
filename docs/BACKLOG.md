@@ -1,6 +1,6 @@
 # Reste à faire
 
-Tenu par Claude ; l'utilisateur n'a jamais à l'ouvrir. `node outils/backlog.mjs` vérifie la forme et imprime le tableau de bord : aucun résumé fait à la main ne le remplace. Prochains numéros : élément 336, essai 274, question Q95.
+Tenu par Claude ; l'utilisateur n'a jamais à l'ouvrir. `node outils/backlog.mjs` vérifie la forme et imprime le tableau de bord : aucun résumé fait à la main ne le remplace. Prochains numéros : élément 336, essai 275, question Q95.
 - Une ligne par élément : `- N · [type] Titre · noté jj/mm · petit|gros · Modèle/effort · état · dépend de : … · détail : chemin` (champs sans objet omis, ordre gardé). N unique, dans la suite des lots, jamais réutilisé ; type `[bogue]`, `[idée]`, `[dette]` ou `[outil]` ; petit = un lot Sonnet ou Opus, une session ; gros = plusieurs lots, ou des données réelles ; détail dans `docs/backlog/N-titre.md` quand la ligne ne suffit pas.
 - Quatre zones, un élément dans une seule : **Maintenant** (en cours ou à valider, sans limite de lots depuis le 25/11 ; un lot sans essai est clos par Claude, jamais soumis à l'utilisateur, depuis le 22/12 ; première ligne : l'APK installée) ; **Ensuite** (prêts, liste numérotée, l'ordre est la priorité, 7 au plus) ; **Ça attend une occasion** (sous une condition écrite en gras, hors de toute limite) ; **Plus tard** (daté, une phrase avec le résultat attendu ; proposé à l'abandon à la revue après 90 jours).
 - Rangement à la mise au propre, posé en clair à l'utilisateur : un chiffre faux ou un usage cassé → tête d'Ensuite ; « vous en servirez-vous à votre prochaine sortie ? » oui → Ensuite, non → Plus tard ; petit et utile passe avant gros et utile.
@@ -28,11 +28,12 @@ APK 1.1.13 et installeur Windows 1.1.13 construits le 22/12 à 21 h 16 dans livr
   - essai 269 : à la prochaine course avec le téléphone (et la montre si possible) → distance et vitesse en direct plausibles, sans à-coup, même distance à l'arrêt et dans l'analyse, et à 1 ou 2 % de la montre ; un fractionné avec compteur : les courbes montent dès le signal
 - 334 · [bogue] Mode sombre : traits et contours trop gris, on voit mal le bord des boutons en plein jour ; les éclaircir légèrement ; résultat attendu : des boutons bien détourés en sombre · noté 24/12 · petit · Sonnet/medium · à valider · détail : docs/backlog/334-traits-mode-sombre.md
   - essai 273 : prochaine APK, mode sombre dehors en plein jour, page Réglages → le bord des boutons se voit sans gêner ; dire si c'est assez ou trop clair
+- 332 · [idée] Fenêtres de confirmation dans la DA de l'application : aujourd'hui celles d'Android (`window.confirm`), à commencer par « L'enregistrement n'est pas lancé… » au lancement d'un compteur ou du chrono ; toutes les habiller (compteur, tests, matériel, itinéraires, réglages, enregistrement, brouillon quitté) avec `components/ui/Dialog` ; réponse du 24/12 : toutes ; résultat attendu : la même fenêtre partout · noté 24/12 · petit · Sonnet/medium · à valider · détail : docs/backlog/332-fenetres-confirmation.md
+  - essai 274 : prochaine APK, modifier une séance gardée puis geste retour → la fenêtre de l'application demande ; « Annuler » reste, « Confirmer » quitte ; un second geste retour ferme seulement la fenêtre
 
 ## Ensuite
 
-1. 332 · [idée] Fenêtres de confirmation dans la DA de l'application : aujourd'hui celles d'Android (`window.confirm`), à commencer par « L'enregistrement n'est pas lancé… » au lancement d'un compteur ou du chrono ; toutes les habiller (compteur, tests, matériel, itinéraires, réglages, enregistrement, brouillon quitté) avec `components/ui/Dialog` ; réponse du 24/12 : toutes ; résultat attendu : la même fenêtre partout · noté 24/12 · petit · Sonnet/medium · détail : docs/backlog/332-fenetres-confirmation.md
-2. 333 · [idée] Compteur de fractionné plus lisible pendant la séance (page Enregistrer) : le décompte dans une présentation plus nette (réponse du 24/12) ; maquette avant tout code ; résultat attendu : la séance se comprend d'un coup d'œil · noté 24/12 · petit · Opus/medium · détail : docs/backlog/333-compteur-lisible.md
+1. 333 · [idée] Compteur de fractionné plus lisible pendant la séance (page Enregistrer) : le décompte dans une présentation plus nette (réponse du 24/12) ; maquette avant tout code ; résultat attendu : la séance se comprend d'un coup d'œil · noté 24/12 · petit · Opus/medium · détail : docs/backlog/333-compteur-lisible.md
 
 ## Ça attend une occasion
 

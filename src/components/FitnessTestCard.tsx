@@ -6,6 +6,7 @@ import Card from './ui/Card';
 import SegmentedControl from './ui/SegmentedControl';
 import { FAMILY_ACCENT, type Activity } from '../core/activities';
 import { formatDecimal, formatLandSpeed, formatMeters, msToKmh } from '../core/units';
+import { askThen } from '../hooks/confirmDialog';
 import { finishFitnessRamp, fitnessTestRunner, startFitnessEffortNow, useFitnessTest, type FitnessTestView } from '../hooks/useFitnessTest';
 import { useRunnerProfile } from '../hooks/useRunnerProfile';
 import { effectiveDistanceUnit, effectiveSpeedUnit, saveFitnessTestSettings, useFitnessTestSettings } from '../hooks/useSportSettings';
@@ -105,11 +106,11 @@ function TestLive({ view, activity }: { view: FitnessTestView; activity: Activit
         ? `${formatMeters(view.effortDistanceM)} · ${formatLandSpeed(view.speedMs, unit, distanceUnit)} · FC ${bpm(view.hrBpm)}`
         : phase === 'recuperation' || phase === 'fini' ? `FC ${bpm(view.hrBpm)}` : null;
   const askFinish = () => {
-    if (window.confirm('Finir la rampe maintenant ? La récupération commence, et le dernier palier commencé ne compte pas.')) finishFitnessRamp();
+    askThen('Finir la rampe maintenant ? La récupération commence, et le dernier palier commencé ne compte pas.', finishFitnessRamp);
   };
   const askStart = () => {
     const minutes = view.effortS === null ? '' : ` de ${Math.round(view.effortS / 60)} min`;
-    if (window.confirm(`Partir maintenant ? L'effort${minutes} commence, à fond.`)) startFitnessEffortNow();
+    askThen(`Partir maintenant ? L'effort${minutes} commence, à fond.`, startFitnessEffortNow);
   };
   return (
     <>

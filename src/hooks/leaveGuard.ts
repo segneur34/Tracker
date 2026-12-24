@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { isNativeApp } from '../platform/runtime';
+import { askThen } from './confirmDialog';
 
 /**
  * Avertissement avant de quitter une page qui a des modifications non
@@ -12,9 +13,9 @@ import { isNativeApp } from '../platform/runtime';
  * d'Android (`installBackButton`), la fermeture ou le rechargement de
  * l'onglet, et le retour arrière du navigateur (`createHistoryGuard`).
  *
- * Deux façons de demander : la question du navigateur (`message`, partir ou rester), qui répond tout de suite ; ou une
- * fenêtre de la page (`ask`, garder, supprimer ou rester), qui répond plus tard : le départ est d'abord retenu, puis
- * rejoué si l'on choisit de partir. Une page à fenêtre garde son travail d'elle-même : la fermeture et le rechargement
+ * Deux façons de demander : la fenêtre de confirmation commune (`message`, partir ou rester, `confirmDialog.ts`,
+ * lot 332) ; ou une fenêtre de la page (`ask`, garder, supprimer ou rester). Les deux répondent plus tard : le départ
+ * est d'abord retenu, puis rejoué si l'on choisit de partir. Une page à fenêtre garde son travail d'elle-même : la fermeture et le rechargement
  * de l'onglet n'y demandent rien.
  */
 
@@ -41,13 +42,13 @@ interface LeaveWindow {
 
 export type LeaveWarning = LeaveQuestion | LeaveWindow;
 
-/** Avertissement en place et réponse à un départ ; `confirm` : la question du navigateur (injectée pour le test). */
-export const createLeaveDesk = (confirm: (message: string) => boolean) => {
+/** Avertissement en place et réponse à un départ ; `confirm` fait `onYes` si l'on accepte, plus tard (injectée pour le test). */
+export const createLeaveDesk = (confirm: (message: string, onYes: () => void) => void) => {
   let current: LeaveWarning | null = null;
 
   /**
-   * Vrai si l'on peut partir tout de suite : rien en attente, ou l'utilisateur l'accepte. Faux : on reste ; si une
-   * fenêtre est ouverte, `go` fera le départ retenu une fois qu'elle l'aura choisi, l'avertissement déjà levé.
+   * Vrai si l'on peut partir tout de suite : rien en attente. Faux : on reste, une fenêtre est ouverte ; `go` fera le
+   * départ retenu une fois qu'elle l'aura choisi, l'avertissement déjà levé.
    */
   const canLeave = (go: () => void): boolean => {
     const warning = current;
@@ -66,10 +67,17 @@ export const createLeaveDesk = (confirm: (message: string) => boolean) => {
       });
       return false;
     }
-    if (!confirm(warning.message)) return false;
-    current = null;
-    warning.discard();
-    return true;
+    confirm(warning.message, () => {
+      // Avertissement changé pendant que la fenêtre était ouverte : levé, on part ; un autre, il redemande.
+      if (current !== warning) {
+        if (canLeave(go)) go();
+        return;
+      }
+      current = null;
+      warning.discard();
+      go();
+    });
+    return false;
   };
 
   return {
@@ -89,7 +97,7 @@ export const createLeaveDesk = (confirm: (message: string) => boolean) => {
   };
 };
 
-const desk = createLeaveDesk((message) => window.confirm(message));
+const desk = createLeaveDesk(askThen);
 
 /**
  * Départ voulu par un bouton (session reçue, bibliothèque, autre module) : `go` part tout de suite s'il n'y a rien à
@@ -124,10 +132,9 @@ export interface HistoryPort {
  * Retour arrière du navigateur : tant qu'un avertissement est posé, une entrée
  * « garde » est empilée sur la même adresse. Le retour la dépile (le routeur
  * ne bouge pas, l'adresse est la même) : `popstate` demande alors confirmation.
- * Refusé, la garde est remise et l'on reste ; accepté, on recule d'une entrée
- * de plus pour partir vraiment (le brouillon est déjà abandonné par
- * `canLeave`). Retenu par une fenêtre, la garde est remise de même, et le départ
- * donné à `canLeave` la retire puis recule d'une entrée. Levée autrement
+ * Retenu par une fenêtre, la garde est remise et l'on reste ; accepté, le départ
+ * donné à `canLeave` la retire puis recule d'une entrée (le brouillon est déjà
+ * abandonné). Sans rien à demander, on recule aussitôt d'une entrée de plus. Levée autrement
  * (Enregistrer, Annuler), la garde est retirée si elle est en tête ; une garde
  * restée dessous (départ par un lien) est traversée sans bruit quand on y revient.
  */
@@ -226,7 +233,7 @@ export const installLeaveGuard = (): void => {
       const link = warning === null ? null : internalLink(event.target);
       if (warning === null || !link) return;
       // Ouvert dans un autre onglet, le lien ne quitte pas la page ; rejoué, il y perdrait sa touche.
-      if ('ask' in warning && (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) return;
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       // Le lien rejoué passe ici de nouveau, l'avertissement levé : il suit son cours, par le routeur.
       if (!desk.canLeave(() => link.click())) {
         event.preventDefault();

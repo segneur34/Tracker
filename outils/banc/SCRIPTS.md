@@ -108,6 +108,7 @@ Un script **à verdict** contrôle lui-même des chiffres ou des états attendus
   - la question posée sur la carte « Session terminée », en choix dessiné (lot 212, plus de fenêtre du navigateur), la session déjà rangée : passer en « Fractionné à pied » ou rester en « Course », puis « Ouvrir l'analyse » ;
   - oui : fiche en `run-intervals`, séances gardées, analyse ouverte dans le Fractionné avec l'onglet « fractionné » ;
   - non : fiche en `running`, séances gardées quand même, analyse à pied sans l'onglet « fractionné » (il n'existe plus qu'en famille Fractionné, Réglages compris).
+- `confirmation.mjs <port> [<dossier des captures>]` : la fenêtre de confirmation commune (lot 332), à 390×844, sans la réponse automatique de `lib/cdp.mjs` (`vraieConfirmation`). Compteur lancé sans enregistrement, activité supprimée, séance modifiée puis quittée (lien, retour d'Android, retour du navigateur) : « Annuler », ×, fond, Échap et retour ne font rien, un double appui n'ouvre qu'une fenêtre et ne confirme qu'une fois.
 - `chrono.mjs <port> [<dossier des captures>]` : chronomètre de la carte du compteur (lot 2 des demandes du 10-14/10), sur un profil neuf, sans réseau, à 390×844 puis à 1400×1000. Il vérifie :
   - la bascule « Compteur | Chrono » ;
   - sans enregistrement, la question posée avant le Départ du chrono et « Lancer le compteur » : refusée, rien ne part ;
