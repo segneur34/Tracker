@@ -21,10 +21,15 @@ import { fromDisplaySpeed, J_PER_KCAL, kmhToMs, knotsToMs, METERS_PER_DISTANCE_U
  * aux fonctions, et l'utilisateur peut la surcharger à tout moment.
  */
 
-/** Réglage du calcul de dénivelé. */
+/** D'où vient l'altitude d'une trace : le terrain (IGN), propre, ou le GPS, qui dérive de plusieurs mètres en une minute. */
+export type ElevationOrigin = 'terrain' | 'gps';
+
+/** Réglage du calcul de dénivelé et de pente. */
 export interface ElevationProfile {
-  /** Lissage passe-bas de l'altitude avant tout cumul, en secondes. */
-  smoothingSeconds: number;
+  /** Lissage de l'altitude dont se tirent la pente (donc l'énergie, les zones, la VO2max) et la courbe d'altitude, en secondes, quelle que soit la source. */
+  gradeSmoothingS: number;
+  /** Lissage de l'altitude dont se tirent les mètres de montée et de descente, en secondes, selon la source. */
+  gainSmoothingS: Record<ElevationOrigin, number>;
   /**
    * Écart minimal, en mètres, entre un creux local et l'altitude courante pour
    * qu'une montée soit comptabilisée. Sans ce seuil, le bruit de l'altitude
@@ -51,14 +56,16 @@ export const MAX_GAP_S = 10;
 export const TERRAIN_STEP_CHOICES_M = [5, 10, 20] as const;
 
 /**
- * Lissage de l'altitude et plus petit dénivelé compté. Le réglage « route »
- * sert partout depuis le 21/10 : l'altitude de l'IGN est déjà propre, et le
- * choix du terrain par activité et par session a été retiré ; « trail » reste
- * pour mémoire et pour les tests.
+ * Lissages de l'altitude et plus petit dénivelé compté. Le réglage « route »
+ * sert partout depuis le 21/10 : le choix du terrain par activité et par session
+ * a été retiré. Le dénivelé a depuis le 24/12 un lissage par source : 20 s
+ * rabotaient de 9 % celui de l'altitude du terrain (contre la montre, sept sorties),
+ * et laissaient du bruit dans celui du GPS (10 % de trop, 34 sorties, contre l'IGN
+ * à 5 s). À 35 s, le GPS rend le total de l'IGN et reste au plus près de la montre ;
+ * à 60 s, il en perdait 11 %.
  */
-export const ELEVATION_PRESETS: Record<'route' | 'trail', ElevationProfile> = {
-  route: { smoothingSeconds: 20, minGainM: 3 },
-  trail: { smoothingSeconds: 30, minGainM: 5 },
+export const ELEVATION_PRESETS: Record<'route', ElevationProfile> = {
+  route: { gradeSmoothingS: 20, gainSmoothingS: { terrain: 5, gps: 35 }, minGainM: 3 },
 };
 
 /** Pente locale et zones de pente (`running/runningAnalytics.ts`). */

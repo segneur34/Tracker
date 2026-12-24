@@ -39,9 +39,18 @@ const analysisSettingsText = (optionsKey: string | undefined): string => {
   return JSON.stringify([threshold, referenceSpeed, Array.isArray(bike) ? bike : null]);
 };
 
+/**
+ * Versions de suite du calcul qui donnent les mêmes chiffres de l'analyse : un seul sceau, celui de la première. La 32 n'a
+ * changé que le dénivelé, ni la pente ni la puissance. Une version de plus n'y entre que si elle ne les touche pas non plus.
+ */
+const SAME_VALUES_VERSIONS = { first: 31, last: 32 };
+
+const sealVersionOf = (calcVersion: number): number =>
+  (calcVersion >= SAME_VALUES_VERSIONS.first && calcVersion <= SAME_VALUES_VERSIONS.last ? SAME_VALUES_VERSIONS.first : calcVersion);
+
 /** Sceau des chiffres de l'analyse : version du calcul, réglages dont ils dépendent, valeurs. */
 const analysisSealOf = (source: Pick<SessionSummary, 'calcVersion' | 'optionsKey'>, values: AnalysisSummaryValues): string =>
-  `${source.calcVersion}|${analysisSettingsText(source.optionsKey)}|${analysisValuesText(values)}`;
+  `${sealVersionOf(source.calcVersion)}|${analysisSettingsText(source.optionsKey)}|${analysisValuesText(values)}`;
 
 /** Vrai si les chiffres de l'analyse de `from` valent pour le résumé `target` : même calcul, mêmes réglages, valeurs scellées. */
 export const analysisValuesFit = (from: SessionSummary, target: SessionSummary): boolean =>

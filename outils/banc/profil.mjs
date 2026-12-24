@@ -66,7 +66,8 @@ const gpxOf = (type, daysAgo, speedMs, climbM = 0) => {
 // Les quatre premières dans l'année en cours, les deux dernières l'an passé : le script n'a de sens qu'après le
 // 30 mars (une sortie à 92 jours) et avant que 345 jours ne repassent dans l'année (toujours vrai).
 const SESSIONS = [
-  ['running', 2, 3.4], ['running', 16, 3.0], ['cycling', 9, 6, 200], ['wingfoil', 92, 9],
+  // La sortie de wingfoil a elle aussi une altitude qui monte (dérive du GPS sur l'eau) : son D+ ne compte pas (lot 337).
+  ['running', 2, 3.4], ['running', 16, 3.0], ['cycling', 9, 6, 200], ['wingfoil', 92, 9, 300],
   ['running', 400, 3.0], ['cycling', 430, 6],
 ];
 const yearOf = (daysAgo) => new Date(day(daysAgo)).getFullYear();
@@ -146,7 +147,7 @@ check('plus de case « Temps »', !(await evaluate(`[...document.querySelectorAl
 check('sport préféré : la course, avec son dessin', (await favorite()) === 'Course'
   && (await evaluate(`!!document.querySelector('.profile-figure--link svg.profile-figure__art path')`)), await favorite());
 const gainM = parseFr(gain);
-check('D+ de l\'année : la côte', gain?.endsWith('m') && gainM > 150 && gainM < 230, gain);
+check('D+ de l\'année : la côte à vélo seule, sans l\'altitude relevée sur l\'eau', gain?.endsWith('m') && gainM > 150 && gainM < 230, gain);
 check('nombre de sessions (graphe)', (await chartCount()) === '4 sessions', await chartCount());
 const ordre = await evaluate(`[...document.querySelectorAll('.profile > *')].map((el) => (el.getAttribute('class') ?? '').split(' ')[0] || el.tagName).join(' > ')`);
 check('ordre : fond, en-tête, niveau, période, chiffres, répartition, graphe', /^page-field > ui-photo-banner > profile-level > ui-segmented.*profile-figures.*profile-split.*actchart/.test(ordre ?? ''), ordre);

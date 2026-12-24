@@ -603,7 +603,7 @@ initialMapView | src/core/displayConfig.ts | Cadrage initial d'une carte d'analy
 metersPerPixel | src/core/displayConfig.ts | Mètres par pixel d'une carte en tuiles de 256 px (Web Mercator) au zoom `zoom`, à la latitude `latD…
 trackBounds | src/core/displayConfig.ts | Rectangle qui englobe une trace, pour y cadrer la carte ; `null` sans point.
 accumulateElevation | src/core/elevation.ts | Cumul du dénivelé par détection de renversements confirmés (`forEachClimb`).
-computeElevationStats | src/core/elevation.ts
+computeElevationStats | src/core/elevation.ts | Dénivelé d'une trace, et ses deux altitudes lissées : celle de la pente et
 cumulativeElevation | src/core/elevation.ts | Dénivelés positif et négatif cumulés à chaque point, du même état que
 smoothElevation | src/core/elevation.ts | Altitude lissée sur une fenêtre temporelle, en ignorant les points sans altitude.
 smoothElevationAlong | src/core/elevation.ts | Altitude lissée sur une fenêtre de `windowM` mètres le long d'un tracé sans
@@ -1603,6 +1603,7 @@ readTerrainElevation | src/library/record.ts | Altitude du terrain relue, `null`
 recordFileName | src/library/record.ts | Nom de la fiche d'un GPX : même nom, extension `.json`.
 sameJson | src/library/record.ts | Vrai si les deux valeurs s'écrivent pareil en JSON, à l'ordre des champs près (`undefined` : absent…
 serializeRecord | src/library/record.ts | Texte de la fiche, indenté pour rester lisible dans un éditeur, tableaux de
+summaryToRedo | src/library/record.ts | Résumé à refaire (`isSummaryOutdated`) qui garde ses réglages portés (Q57) : sans empreinte, ces ré…
 withoutCarriedSettings | src/library/record.ts | Fiche sans empreinte ni réglages portés : activité ou calcul changé, le résumé est à refaire avec c…
 addRecordEdits | src/library/recordMerge.ts | Ajoute à `edits` les chemins qui diffèrent entre deux états de la fiche, chacun gardant sa valeur
 conflictLabels | src/library/recordMerge.ts | Ce qui a changé des deux côtés, en clair, sans doublon.
@@ -2037,7 +2038,10 @@ ignErrorMessage | src/planning/ignAltimetry.ts | Message en clair pour une répo
 ignRequestBody | src/planning/ignAltimetry.ts | Corps de la requête : longitudes et latitudes jointes par `|`.
 parseIgnElevations | src/planning/ignAltimetry.ts | Altitudes de la réponse, dans l'ordre des points demandés ; `null` hors
 applyImportedElevation | src/planning/importedElevation.ts | Itinéraire dont les tronçons `imported` portent l'altitude du terrain.
+hasImportedLeg | src/planning/importedElevation.ts | Vrai si une partie du tracé vient d'un GPX : la seule dont l'altitude se demande à l'IGN.
+importedElevationChange | src/planning/importedElevation.ts | `applyImportedElevation` en retouche d'itinéraire : le même itinéraire rend toujours le même objet,…
 importedSamplePoints | src/planning/importedElevation.ts | Positions à demander à l'IGN pour l'itinéraire qui vient d'être chargé :
+isSettledElevation | src/planning/importedElevation.ts
 computeLeg | src/planning/legCalculation.ts | Tronçon calculé ; l'échec rendu en clair, un abandon relancé.
 computeReturn | src/planning/legCalculation.ts | Retour d'une boucle : essais avec le couloir le long de l'aller, du poids
 isComputedLeg | src/planning/legJoin.ts | Tronçon que la carte calcule (type de voie), par opposition à une ligne droite ou une trace importé…
@@ -2128,6 +2132,7 @@ parseRouteRecord | src/planning/routeRecord.ts | Lit une fiche ; `null` si le te
 readRouteRecord | src/planning/routeRecord.ts | La même lecture, sur une fiche déjà sortie de son texte (itinéraire en cours, `routeDraft.ts`).
 recordToRoute | src/planning/routeRecord.ts | Itinéraire d'une fiche. Un tronçon illisible, ou des tronçons qui ne
 routeFileBase | src/planning/routeRecord.ts | Nom de fichier (sans extension) d'un nouvel itinéraire, tiré de son nom :
+routeImportedElevation | src/planning/routeRecord.ts | Source de l'altitude de la trace importée d'une fiche ; `null` : inconnue, à demander.
 routeMarkGuide | src/planning/routeRecord.ts | Bips d'approche propres au parcours, s'ils sont lisibles ; `null` : ceux de l'activité.
 routeToRecord | src/planning/routeRecord.ts | Fiche d'un itinéraire. `previous` : la fiche relue, dont les champs
 serializeRouteRecord | src/planning/routeRecord.ts | Texte de la fiche. Sans indentation : le tracé compte des milliers de points.
@@ -2420,7 +2425,7 @@ createFollowCursor | src/recording/followedTrace.ts | `followProgress` repris d'
 followProgress | src/recording/followedTrace.ts | Avancement le long de la trace suivie, rejoué sur toute la trace enregistrée
 followedTraceFromPoints | src/recording/followedTrace.ts | Trace faite des positions données ; `null` sous deux positions exploitables. Balises gardées s'il e…
 followedTraceFromRoute | src/recording/followedTrace.ts | Trace d'un itinéraire rangé : ses tronçons à la suite ; un tronçon jamais
-followedTraceFromSession | src/recording/followedTrace.ts | Trace d'une session déjà enregistrée. À terre (`land`), son altitude la suit :
+followedTraceFromSession | src/recording/followedTrace.ts | Trace d'une session déjà enregistrée. À terre (`land`), son altitude la suit,
 followedTraceLengthM | src/recording/followedTrace.ts | Longueur de la trace, en mètres.
 reverseFollowedTrace | src/recording/followedTrace.ts | Trace suivie dans l'autre sens (lot 222) : ses points et ses balises à
 splitFollowedTrace | src/recording/followedTrace.ts | Trace coupée à `progressM` : la partie faite et le reste, qui partagent le

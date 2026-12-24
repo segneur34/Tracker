@@ -1,4 +1,5 @@
 import { median } from '../core/basics';
+import { smoothElevationAlong } from '../core/elevation';
 import { cumulativeDistancesM, planeProjection, type PlanePoint } from '../core/geo';
 import { terrainSamplePoints } from '../land/terrainElevation';
 import type { LatLon } from '../core/types';
@@ -28,11 +29,43 @@ export const IMPORTED_ELEVATION_STATUSES = ['searching', 'ign', 'outside', 'erro
 export type ImportedElevationStatus = (typeof IMPORTED_ELEVATION_STATUSES)[number];
 
 /**
+ * Ce qu'une fiche d'itinéraire retient de la réponse de l'IGN (`routeRecord.ts`) : posée, ou hors de sa couverture. Une
+ * demande en cours, échouée ou jamais faite n'y laisse rien : elle est à refaire à l'ouverture.
+ */
+export type SettledElevation = Extract<ImportedElevationStatus, 'ign' | 'outside'>;
+
+export const isSettledElevation = (status: unknown): status is SettledElevation => status === 'ign' || status === 'outside';
+
+/** Vrai si une partie du tracé vient d'un GPX : la seule dont l'altitude se demande à l'IGN. */
+export const hasImportedLeg = (route: PlannedRoute): boolean => route.legs.some((leg) => leg.mode === 'imported');
+
+/**
  * Au-delà de cet écart à la ligne des échantillons, un point garde son altitude : il n'est pas sur la trace
  * chargée. Trente mètres : très au-dessus de l'écart d'un point de la trace à la corde de ses échantillons
  * (quelques mètres au pas de 20 m), très en dessous de l'écart entre deux voies voisines.
  */
 export const IMPORT_MAX_OFFSET_M = 30;
+
+/**
+ * Lissage de l'altitude du terrain le long d'un tracé sans heure, en mètres : la longueur qui rend, sur 36 vraies
+ * sorties, le D+ de leur analyse, elle lissée en secondes (`ElevationProfile.gainSmoothingS`), à 1 % près au total
+ * (24/12, lot 337). Sert aussi à la trace suivie d'une session (`recording/followedTrace.ts`).
+ */
+export const DEFAULT_TERRAIN_SMOOTHING_M = 12;
+
+/**
+ * Le lissage porte au moins sur un échantillon et ses deux voisins : plus court que deux pas, il ne changerait rien (au
+ * pas de 10 m, 10 % de D+ de trop). Un peu plus de deux, l'écart entre deux échantillons variant avec les virages.
+ */
+const MIN_SMOOTHING_STEPS = 2.2;
+
+/** Altitudes des échantillons lissées le long d'eux sur `smoothingM` mètres (`MIN_SMOOTHING_STEPS` au moins) ; `null` hors couverture. */
+const smoothSamples = (samples: ReadonlyArray<LatLon>, z: ReadonlyArray<number | null>, smoothingM: number): (number | null)[] => {
+  const cum = cumulativeDistancesM(samples);
+  const stepM = median(cum.slice(1).map((d, i) => d - cum[i]));
+  const smoothed = smoothElevationAlong(z.map((v) => v ?? NaN), cum, Math.max(smoothingM, MIN_SMOOTHING_STEPS * stepM));
+  return smoothed.map((v) => (isFinite(v) ? v : null));
+};
 
 /** Écart sous lequel la recherche près du dernier point trouvé suffit, sinon elle repart de tout le tracé. Dix mètres : trois fois l'écart d'une trace bien suivie, un point perdu (demi-tour, saut) le dépasse. */
 const NEAR_M = 10;
@@ -123,14 +156,18 @@ const legTerrain = (line: SampleLine, points: ReadonlyArray<RoutePoint>): (numbe
  * à la frontière, comme `applyTerrainElevation`. Un tronçon qui n'est pas
  * `imported` est rendu tel quel. `covered` est faux si aucun point n'est
  * couvert : l'itinéraire est alors rendu lui-même.
+ *
+ * L'altitude rendue est lissée sur `smoothingM` mètres le long des échantillons,
+ * avant d'être posée : la coupe des tronçons n'y change rien.
  */
 export const applyImportedElevation = (
   route: PlannedRoute,
   samples: ReadonlyArray<LatLon>,
-  z: ReadonlyArray<number | null>
+  z: ReadonlyArray<number | null>,
+  smoothingM: number = DEFAULT_TERRAIN_SMOOTHING_M
 ): { route: PlannedRoute; covered: boolean } => {
   if (samples.length < 2 || z.length !== samples.length || !z.some((v) => v !== null)) return { route, covered: false };
-  const line = buildLine(samples, z);
+  const line = buildLine(samples, smoothSamples(samples, z, smoothingM));
 
   let covered = false as boolean;
   const legs = route.legs.map((leg): RouteLeg => {
@@ -153,4 +190,23 @@ export const applyImportedElevation = (
     return { ...leg, points };
   });
   return covered ? { route: { ...route, legs }, covered } : { route, covered: false };
+};
+
+/**
+ * `applyImportedElevation` en retouche d'itinéraire : le même itinéraire rend toujours le même objet, qu'il soit celui de
+ * la carte, un de ceux de « Précédent » ou celui de la fiche ouverte. Comparés par leur objet, ils restent donc égaux :
+ * l'altitude reçue ne fait pas dire l'itinéraire « modifié ».
+ */
+export const importedElevationChange = (
+  samples: ReadonlyArray<LatLon>,
+  z: ReadonlyArray<number | null>
+): ((route: PlannedRoute) => PlannedRoute) => {
+  const done = new WeakMap<PlannedRoute, PlannedRoute>();
+  return (route) => {
+    const known = done.get(route);
+    if (known) return known;
+    const next = applyImportedElevation(route, samples, z).route;
+    done.set(route, next);
+    return next;
+  };
 };

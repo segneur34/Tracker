@@ -67,6 +67,17 @@ describe('résumé refait', () => {
     expect(next.analysisSeal).toBeUndefined();
   });
 
+  it('scellée par la version 31, qui donne les mêmes chiffres que la 32 : elle reste ; par la 30, elle tombe', () => {
+    const sealedBy = (calcVersion: number): SessionSummary => {
+      const old = summary({ calcVersion, avgPowerW: 180 });
+      return withAnalysisSeal(old, old);
+    };
+    const at32 = (before: SessionSummary): SessionSummary => withSummary({ ...sessionRecord(), summary: before }, summary({ calcVersion: 32 })).summary;
+    expect(powerShown(sealedBy(31))).toBe('180 W');
+    expect(powerShown(at32(sealedBy(31)))).toBe('180 W');
+    expect(at32(sealedBy(30)).avgPowerW).toBeUndefined();
+  });
+
   it('valeur sans sceau dans un résumé à jour (version ancienne) : elle tombe', () => {
     expect(redo(summary({ avgPowerW: 150 }), KEY).avgPowerW).toBeUndefined();
   });

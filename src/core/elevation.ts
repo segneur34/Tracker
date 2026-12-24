@@ -1,5 +1,5 @@
 import { linearSmoothByTime } from './speedFilter';
-import type { ElevationProfile } from './sportProfiles';
+import type { ElevationOrigin, ElevationProfile } from './sportProfiles';
 import type { TrackPoint } from './types';
 
 /**
@@ -23,10 +23,13 @@ export interface ElevationStats {
   gainM: number;
   /** Dénivelé négatif cumulé, en mètres. */
   lossM: number;
+  /** Extrêmes de la courbe d'altitude (`gradeEleM`). */
   minEleM: number;
   maxEleM: number;
-  /** Altitude lissée point par point, `NaN` là où l'altitude manque. */
-  smoothed: number[];
+  /** Altitude lissée de la pente et de la courbe (`gradeSmoothingS`), point par point, `NaN` là où elle manque. */
+  gradeEleM: number[];
+  /** Altitude lissée selon sa source (`gainSmoothingS`), dont se tirent tous les mètres de montée et de descente ; `NaN` là où elle manque. */
+  gainEleM: number[];
   /** Part des points portant une altitude. */
   coverage: number;
 }
@@ -36,7 +39,8 @@ export const EMPTY_ELEVATION: ElevationStats = {
   lossM: 0,
   minEleM: 0,
   maxEleM: 0,
-  smoothed: [],
+  gradeEleM: [],
+  gainEleM: [],
   coverage: 0,
 };
 
@@ -182,23 +186,30 @@ export const cumulativeElevation = (altitudes: readonly number[], minGainM: numb
   return { cumGainM, cumLossM };
 };
 
+/**
+ * Dénivelé d'une trace, et ses deux altitudes lissées : celle de la pente et
+ * celle des mètres montés. `origin` : la source de l'altitude, qui choisit le
+ * lissage de la seconde.
+ */
 export const computeElevationStats = (
   track: TrackPoint[],
-  profile: ElevationProfile
+  profile: ElevationProfile,
+  origin: ElevationOrigin
 ): ElevationStats => {
   if (track.length === 0) return EMPTY_ELEVATION;
 
   const withEle = track.filter((p) => p.ele !== undefined && isFinite(p.ele)).length;
   if (withEle < 2) return { ...EMPTY_ELEVATION, coverage: withEle / track.length };
 
-  const smoothed = smoothElevation(track, profile.smoothingSeconds);
-  const { gainM, lossM } = accumulateElevation(smoothed, profile.minGainM);
+  const gradeEleM = smoothElevation(track, profile.gradeSmoothingS);
+  const gainEleM = smoothElevation(track, profile.gainSmoothingS[origin]);
+  const { gainM, lossM } = accumulateElevation(gainEleM, profile.minGainM);
 
   // Boucle plutôt que Math.min(...tableau) : une longue trace dépasserait la
   // limite d'arguments d'un appel de fonction.
   let minEleM = Infinity;
   let maxEleM = -Infinity;
-  for (const a of smoothed) {
+  for (const a of gradeEleM) {
     if (!isFinite(a)) continue;
     if (a < minEleM) minEleM = a;
     if (a > maxEleM) maxEleM = a;
@@ -209,7 +220,8 @@ export const computeElevationStats = (
     lossM,
     minEleM,
     maxEleM,
-    smoothed,
+    gradeEleM,
+    gainEleM,
     coverage: withEle / track.length,
   };
 };

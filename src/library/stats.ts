@@ -9,7 +9,7 @@
 import type { Activity } from '../core/activities';
 import { ZONE_COUNT, histogramZoneTimes } from '../core/heartRate';
 import { repsDone } from '../land/heartRateSession';
-import { hasPositions, sportFamily, sportTreatment, type SportFamily, type Treatment } from '../core/sportProfiles';
+import { hasPositions, isLandTreatment, sportFamily, sportTreatment, type SportFamily, type Treatment } from '../core/sportProfiles';
 import { DAY_MS, addDays, addMonths, isoWeek, monthYearLong, monthYearShort, shortDate, stacksByActivity, startOfDay, startOfIsoWeek, startOfMonth } from '../core/calendar';
 import { CHART_PERIODS, chartPeriodBounds, type ChartRange } from './activityChart';
 import { effectiveGear, gearNameKey } from './gearMatch';
@@ -348,7 +348,7 @@ export interface StatsTotals {
   /** Distance en action de ces mêmes sessions : elle donne la vitesse moyenne en action. */
   movingDistanceM: number;
   distanceM: number;
-  /** D+ cumulé, sur les sessions qui en ont un (`elevationSessions`). */
+  /** D+ cumulé, sur les sessions à pied et à vélo (traitement) qui en ont un (`elevationSessions`). */
   elevationGainM: number;
   elevationSessions: number;
   maxSpeedMs: number | null;
@@ -379,7 +379,8 @@ export const statsTotals = (sessions: readonly StatSession[]): StatsTotals => {
       // La distance entière, le temps que la fiche soit recalculée (version 5 du résumé).
       t.movingDistanceM += s.movingDistanceM ?? s.distanceM;
     }
-    if (s.elevationGainM !== null) {
+    // Sur l'eau, l'altitude du GPS n'est que du bruit : seules les sessions à terre ont un D+.
+    if (s.elevationGainM !== null && isLandTreatment(s.treatment)) {
       t.elevationGainM += s.elevationGainM;
       t.elevationSessions++;
     }

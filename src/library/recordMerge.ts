@@ -1,5 +1,5 @@
 import type { FileStat } from '../platform/memoryFolder';
-import { sameJson, type RecordEditTimes, type RecordWithoutSummary, type SessionRecord, type SessionSummary } from './record';
+import { sameJson, summaryToRedo, type RecordEditTimes, type RecordWithoutSummary, type SessionRecord, type SessionSummary } from './record';
 import type { SessionPlace } from './sessionPlace';
 import { SEALED_ANALYSIS_FIELDS, analysisValuesFit, areAnalysisValuesSealed } from './summarySeals';
 
@@ -79,9 +79,16 @@ const ANALYSIS_VALUE_SETTINGS = [
   'sport', 'activityId', 'analysis.activeThreshold', 'analysis.referenceSpeedMs', 'analysis.foil', 'analysis.pumping', 'analysis.bikeWeightKg', 'analysis.loadKg',
 ] as const;
 
+/** Vrai si le résumé fondu est celui de la mémoire : refait ici, sauf si le disque vient d'un calcul plus récent. */
+const keepsMySummary = (disk: SessionSummary | null, mine: SessionSummary, edits: RecordEdits): boolean =>
+  !disk || (edits.has('summary') && mine.calcVersion >= disk.calcVersion);
+
+/** Altitude dont le résumé d'une fiche tire son dénivelé : ses échantillons du terrain, `null` à l'altitude du GPS. La date de la demande n'y compte pas. */
+const summaryElevation = ({ terrainElevation: terrain, elevationSource }: RecordWithoutSummary): unknown =>
+  terrain && elevationSource !== 'gps' ? [terrain.startMs, terrain.t, terrain.z] : null;
+
 /**
- * Résumé fondu : celui de la mémoire s'il a été refait ici, sauf si le disque vient d'un calcul plus récent ; sinon celui
- * du disque. Les chiffres posés par l'analyse et leur sceau vont ensemble : ceux du disque, sauf si l'analyse vient de
+ * Résumé fondu : celui de la mémoire s'il a été refait ici (`keepsMySummary`), sinon celui du disque. Les chiffres posés par l'analyse et leur sceau vont ensemble : ceux du disque, sauf si l'analyse vient de
  * les changer ici. Venus d'une version qui ne les scelle pas, ils ne remplacent pas ceux qui valent pour le résumé fondu.
  * Entre deux appareils (`otherDevice`), ceux de l'autre, faits à d'autres réglages ou retirés, ne les remplacent pas non
  * plus, sauf si la fonte apporte aussi un réglage dont ils dépendent (`settingsMoved`) : ceux du disque sont alors périmés.
@@ -89,9 +96,8 @@ const ANALYSIS_VALUE_SETTINGS = [
 const mergedSummary = (
   disk: SessionSummary | null, mine: SessionSummary, edits: RecordEdits, otherDevice: { settingsMoved: boolean } | null,
 ): SessionSummary => {
-  const ours = edits.has('summary') && (!disk || mine.calcVersion >= disk.calcVersion);
-  const base = ours || !disk ? mine : disk;
-  if (!disk) return base;
+  if (!disk) return mine;
+  const base = keepsMySummary(disk, mine, edits) ? mine : disk;
   const changedHere = SEALED_ANALYSIS_FIELDS.some((field) => edits.has(`summary.${field}`));
   const [wanted, other] = changedHere ? [mine, disk] : [disk, mine];
   const trusted = otherDevice ? !changedHere || otherDevice.settingsMoved || analysisValuesFit(mine, base) : areAnalysisValuesSealed(wanted);
@@ -168,7 +174,8 @@ export interface MergedRecord {
  * (champs d'une version plus récente compris) vient du disque. Un champ changé des deux côtés : en
  * notes et en réglages, le bloc au `savedAt` le plus récent ; le lieu par `mergedPlace` ; ailleurs (nom, repères), la mémoire. Résumé :
  * `mergedSummary`. Si les réglages du disque ont changé, l'empreinte rend la session à refaire
- * (`isSummaryOutdated`), comme pour une allure changée ici.
+ * (`isSummaryOutdated`), comme pour une allure changée ici ; de même si l'altitude reçue n'est pas celle du résumé gardé
+ * (`summaryToRedo`).
  *
  * `datedByClock` faux : `disk` et `mine` viennent de deux appareils dont les horloges ne se comparent pas
  * (synchronisation, `syncRecordMerge.ts`) ; en notes et en réglages, un champ changé des deux côtés prend alors la
@@ -199,7 +206,11 @@ export const mergeChangedRecord = (
   for (const block of DATED_BLOCKS) out[block] = mergedBlock(block, disk, mine, edits, conflicts, datedByClock);
   const fused = out as unknown as RecordWithoutSummary;
   const settingsMoved = ANALYSIS_VALUE_SETTINGS.some((path) => !sameJson(valueAt(disk, path) ?? null, valueAt(fused, path) ?? null));
-  out.summary = mergedSummary(disk.summary, mine.summary, edits, datedByClock ? null : { settingsMoved });
+  const summary = mergedSummary(disk.summary, mine.summary, edits, datedByClock ? null : { settingsMoved });
+  // Altitude du terrain, ou choix du GPS, venus de l'autre côté : le dénivelé du résumé gardé n'est pas celui de la fiche
+  // fondue. L'altitude n'est pas dans l'empreinte (absente de la fiche allégée) : l'empreinte tombe, et le résumé se refait.
+  const from = keepsMySummary(disk.summary, mine.summary, edits) ? mine : disk;
+  out.summary = sameJson(summaryElevation(from), summaryElevation(fused)) ? summary : summaryToRedo(summary, from);
   const editedAt = mergedEditTimes(disk, mine.editedAt, fused);
   if (editedAt) out.editedAt = editedAt;
   else delete out.editedAt;

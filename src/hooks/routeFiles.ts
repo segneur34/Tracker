@@ -5,12 +5,11 @@ import { ROUTES_DIR, routePath } from '../library/folderLayout';
 import { guessSport } from '../library/naming';
 import { routeDisplayName, routeFileLabel, routeRecordWithPlace, type RoutePlace } from '../library/routeName';
 import type { PlannedRoute } from '../planning/route';
-import type { MarkGuideSettings } from '../recording/markGuide';
 import { buildRouteGpx, markLabel, waypointLabel } from '../planning/routeGpx';
 import { importedRouteRecord } from '../planning/routeImport';
 import {
   isWritableRouteRecord, parseRouteRecord, recordToRoute, routeFileBase, routeToRecord, serializeRouteRecord,
-  type RouteRecord,
+  type RouteMeta, type RouteRecord,
 } from '../planning/routeRecord';
 import { createLoadedListStore } from './loadedListStore';
 import { currentMemoryFolder, stashRoute } from './useSessionLibrary';
@@ -111,7 +110,7 @@ const inRouteQueue = <T>(base: string, task: () => Promise<T>): Promise<T> => {
  */
 export const saveRoute = async (
   route: PlannedRoute,
-  meta: { name: string; activityId: string | null; markGuide?: MarkGuideSettings | null },
+  meta: RouteMeta,
   existing?: SavedRoute
 ): Promise<SavedRoute> => {
   if (existing?.readOnly) throw new Error('Cet itinéraire vient d\'une version plus récente de l\'application : rangez-le sous un autre nom.');

@@ -4,11 +4,11 @@ Journal des scripts de `outils/banc/` : ce que chacun éprouve, ses arguments, s
 
 ## Verdict ou neutralité
 
-Un script **à verdict** contrôle lui-même des chiffres ou des états attendus (`check` de `lib/cdp.mjs`, lignes `ok` et `ÉCHEC`, fin par `finish` en code 0 ou 1) : il prouve quelque chose seul, sans commit d'avant. Les autres n'impriment qu'un relevé : ils ne prouvent qu'une **neutralité** (`passe.mjs --avant HEAD`, relevé identique). 61 des 88 scripts du registre rendent un verdict (`niveau` depuis le lot 230, `carte-orientee` depuis le lot 225, `fc-nuit` depuis le lot 213, `surf`, `bench` et `balises` depuis le lot 159, `tutoriels` depuis le lot 147, `apropos` depuis le lot 151, `virages` depuis le lot 40).
+Un script **à verdict** contrôle lui-même des chiffres ou des états attendus (`check` de `lib/cdp.mjs`, lignes `ok` et `ÉCHEC`, fin par `finish` en code 0 ou 1) : il prouve quelque chose seul, sans commit d'avant. Les autres n'impriment qu'un relevé : ils ne prouvent qu'une **neutralité** (`passe.mjs --avant HEAD`, relevé identique). 61 des 88 scripts du registre rendent un verdict (compte d'avant le lot 337 ; `altitude` et `itineraire-altitude` depuis ce lot, `niveau` depuis le lot 230, `carte-orientee` depuis le lot 225, `fc-nuit` depuis le lot 213, `surf`, `bench` et `balises` depuis le lot 159, `tutoriels` depuis le lot 147, `apropos` depuis le lot 151, `virages` depuis le lot 40).
 
 | Sans verdict aujourd'hui | Scripts |
 |---|---|
-| Verdict possible (chiffres connus par construction ou états à contrôler) | `activite`, `allure-session`, `altitude`, `charge`, `chrono`, `classer`, `donnees`, `imports`, `library`, `library2`, `library3`, `miseajour`, `notes`, `planning`, `rename`, `vignettes-relance` |
+| Verdict possible (chiffres connus par construction ou états à contrôler) | `activite`, `allure-session`, `charge`, `chrono`, `classer`, `donnees`, `imports`, `library`, `library2`, `library3`, `miseajour`, `notes`, `planning`, `rename`, `vignettes-relance` |
 | Neutralité seulement (mesures, réseau, rendu) | `boucle`, `carte-perf`, `direct-long`, `fluidite`, `pentes`, `rendus`, `roulement`, `surface`, `survol`, `tailles`, `vignettes` |
 
 ## Scripts
@@ -61,11 +61,13 @@ Un script **à verdict** contrôle lui-même des chiffres ou des états attendus
   - une course synthétique le long du tracé, importée puis ouverte : l'onglet « surface » fait une requête à Overpass et range les voies ; après rechargement, mêmes chiffres, sans nouvelle requête.
 
   Overpass peut mettre plus d'une minute : ne pas le relancer en rafale.
-- `altitude.mjs <port> <dossier de travail> [<dossier des captures>]` : altitude de l'IGN (point 84), sur un profil neuf, avec réseau (data.geopf.fr). Le script écrit lui-même son GPX : une course au nord de Montpellier, altitude GPS plate et bruitée. Il vérifie :
-  - l'ouverture de l'analyse : une requête à l'IGN, l'altitude rangée dans la fiche, la ligne « Source : IGN » et le dénivelé changé ; après rechargement, aucune nouvelle requête ;
+- `altitude.mjs <port> <dossier de travail> [<dossier des captures>]` : altitude de l'IGN (point 84), à verdict depuis le lot 337, sur un profil neuf, sans réseau, environ 35 s : l'IGN est simulée par `lib/ign.mjs` (domaine `Fetch`, collines de 100 m tous les 2 400 m vers le nord, D+ exact connu, mode « panne »). Le script écrit lui-même son GPX : une course au nord de Montpellier, altitude GPS plate et bruitée. Il vérifie :
+  - à l'import, au GPS : aucun dénivelé, aucune requête ;
+  - l'ouverture de l'analyse : une requête à l'IGN, l'altitude rangée dans la fiche, la ligne « Source : IGN » et le D+ des collines (200 m) à 5 % près, le même dans le résumé ; après rechargement, aucune nouvelle requête ;
   - le passage au GPS puis le retour à l'IGN dans les réglages de la session, suivis par le dénivelé de l'analyse et le D+ de la liste ;
-  - un point tous les 20 m réglé dans Réglages : l'altitude est redemandée à la réouverture.
-- `pentes.mjs <port> <dossier de travail> [<dossier des captures>]` : pentes sur la carte et onglet énergie (point 85), sur un profil neuf, avec réseau (data.geopf.fr, brouter.de et overpass-api.de). Le script écrit lui-même ses GPX, une course et une sortie à vélo au nord de Montpellier. Il vérifie :
+  - un point tous les 20 m réglé dans Réglages : l'altitude est redemandée à la réouverture, même D+.
+- `itineraire-altitude.mjs <port> <dossier de travail>` (lot 337) : altitude d'un GPX entré par la page Itinéraires, à verdict, sur un profil neuf, sans réseau (IGN simulée, `lib/ign.mjs`), environ 20 s. Il vérifie : aucune requête à l'import ; à l'ouverture dans Planifier, une requête, « Altitude IGN. » et le D+ des collines, fiche inchangée, « Partir » et « Enregistrer les modifications » actifs, aucune question en quittant ; après « Enregistrer », la source dans la fiche et plus de requête à la réouverture ; service coupé, « l'IGN n'a pas répondu », « Partir » actif, puis nouvelle demande à la réouverture.
+- `pentes.mjs <port> <dossier de travail> [<dossier des captures>]` : pentes sur la carte et onglet énergie (point 85), sur un profil neuf, avec réseau (brouter.de et overpass-api.de ; l'IGN est simulée par `lib/ign.mjs` depuis le lot 337, relevés d'avant non comparables). Le script écrit lui-même ses GPX, une course et une sortie à vélo au nord de Montpellier. Il vérifie :
   - « Voir sur la carte » sous le graphe d'altitude : la trace prend les couleurs de la pente, la légende de pente se pose sur la carte, puis « Masquer » rend la vitesse ;
   - la colonne Puissance du tableau des zones d'énergie, et son repli « Énergie par zone de pente », gardé après rechargement ;
   - l'exclusion de la pente et du revêtement sur la carte, si Overpass répond dans les 3 min ;

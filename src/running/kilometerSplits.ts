@@ -27,7 +27,7 @@ export interface KilometerSplit {
 export interface KilometerSplitsOptions {
   /** Longueur d'une tranche, en m (1 000 m, ou 1 852 m en milles). */
   splitM: number;
-  /** Altitude lissée, une par point (`ElevationStats.smoothed`) ; absente : pas de dénivelé. */
+  /** Altitude lissée du dénivelé, une par point (`ElevationStats.gainEleM`), pour que les tranches fassent le total ; absente : pas de dénivelé. */
   elevation?: ReadonlyArray<number> | null;
   /** Hystérésis du dénivelé, en m (`ElevationProfile.minGainM`). */
   minGainM?: number;

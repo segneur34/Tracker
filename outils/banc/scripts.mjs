@@ -34,7 +34,8 @@ export const SCRIPTS = [
   { nom: 'activite', args: ['{port}', '{gpx}', '{captures?}'], pages: ['enregistrer', 'voile', 'course', 'planification'] },
   { nom: 'aides', args: ['{port}', '{captures?}'], pages: ['course', 'voile', 'statistiques', 'profil', 'accueil'] },
   { nom: 'allure-session', args: ['{port}', '{gpx}', '{gpx2}'], pages: ['voile', 'enregistrer'] },
-  { nom: 'altitude', args: ['{port}', '{travail}', '{captures?}'], pages: ['course', 'reglages'], reseau: true },
+  // IGN simulée par le domaine `Fetch` (lib/ign.mjs, lot 337) : sans réseau, de même `itineraire-altitude`.
+  { nom: 'altitude', args: ['{port}', '{travail}', '{captures?}'], pages: ['course', 'reglages'] },
   // À propos et licences de Réglages (lot 151) : `fetch` remplacé par une liste synthétique, puis le repli sans `licences.json`.
   { nom: 'apropos', args: ['{port}', '{captures?}'], pages: ['reglages'] },
   { nom: 'balises', args: ['{port}', '{travail}', '{captures?}'], pages: ['planification', 'enregistrer', 'reglages', 'voile'], solo: true },
@@ -87,6 +88,8 @@ export const SCRIPTS = [
   // Fichier reçu d'une autre application (lot 35) : bandeau, sur une fausse file privée à la place du greffon ; l'intention d'Android ne se prouve qu'au téléphone.
   { nom: 'fichier-recu', args: ['{port}', '{captures?}'], pages: ['bibliotheque', 'accueil', 'course'], dev: true },
   { nom: 'imports', args: ['{port}', '{captures?}'], pages: ['bibliotheque', 'voile', 'course', 'velo', 'surf'] },
+  // Altitude d'un GPX entré par la page Itinéraires, demandée à l'ouverture dans Planifier (lot 337) : IGN simulée.
+  { nom: 'itineraire-altitude', args: ['{port}', '{travail}'], pages: ['planification'] },
   // « Supprimer la session » (ex-« Jeter ») du menu « … » des analyses (lot 212) : appui court et appui long, confirmation, retour à la bibliothèque.
   { nom: 'jeter-analyse', args: ['{port}', '{captures?}'], pages: ['voile', 'course', 'velo', 'surf', 'fractionne', 'bibliotheque'] },
   { nom: 'library', args: ['{port}', '{dossierGpx}', '{captures?}'], pages: ['bibliotheque', 'reglages'],

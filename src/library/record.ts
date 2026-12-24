@@ -214,8 +214,13 @@ export const RECORD_VERSION = 1;
  * positions, celle que l'appareil écrit y étant en retard et fausse
  * (`positionSpeedsFrom`) : distance, temps en mouvement, vitesse max, meilleurs
  * temps et VO2max des sorties à pied changent. Vélo, voile et surf ne bougent pas.
+ * 32 (24 décembre 2026, lot 337) : dénivelé (`elevationGainM`) sur une altitude
+ * lissée selon sa source (`ElevationProfile.gainSmoothingS`), et repris d'après
+ * l'altitude du terrain, ou le choix du GPS, arrivés par la synchronisation sans
+ * que le résumé suive (`summaryToRedo`). La pente garde son lissage : les autres
+ * chiffres, puissance et VO2max comprises, ne bougent pas.
  */
-export const SUMMARY_CALC_VERSION = 31;
+export const SUMMARY_CALC_VERSION = 32;
 
 export type SessionSource = 'enregistrement' | 'import';
 
@@ -1203,6 +1208,16 @@ export const carriedSettings = (record: Pick<RecordWithoutSummary, 'sport' | 'an
  */
 const withCarriedSettingsFixed = <T extends SessionRecord>(record: T): T =>
   record.summary.activitySettings ? record : { ...record, summary: { ...record.summary, activitySettings: carriedSettings(record) } };
+
+/**
+ * Résumé à refaire (`isSummaryOutdated`) qui garde ses réglages portés (Q57) : sans empreinte, ces réglages figés
+ * d'abord depuis elle. `from` : la fiche d'où il vient, son empreinte ne se lisant qu'avec les réglages de celle-ci.
+ */
+export const summaryToRedo = (summary: SessionSummary, from: Pick<RecordWithoutSummary, 'sport' | 'analysis'>): SessionSummary => {
+  if (summary.optionsKey === undefined) return summary;
+  const { optionsKey: _key, ...others } = summary;
+  return { ...others, activitySettings: carriedSettings({ sport: from.sport, analysis: from.analysis, summary }) };
+};
 
 /** Fiche sans empreinte ni réglages portés : activité ou calcul changé, le résumé est à refaire avec ceux de l'appareil. */
 export const withoutCarriedSettings = <T extends SessionRecord>(record: T): T => {

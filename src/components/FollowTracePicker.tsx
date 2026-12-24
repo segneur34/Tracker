@@ -7,7 +7,7 @@ import { parseGpx } from '../core/gpxParser';
 import { hasPositions, isLandTreatment, sportTreatment } from '../core/sportProfiles';
 import { useRouteLibrary, type SavedRoute } from '../hooks/useRouteLibrary';
 import { followTrace } from '../hooks/useFollowedTrace';
-import { readSessionGpx, useLibraryFields } from '../hooks/useSessionLibrary';
+import { librarySession, loadSessionGpx, useLibraryFields } from '../hooks/useSessionLibrary';
 import { useVisibility } from '../hooks/useSportSettings';
 import { sessionDisplayName } from '../library/sessionName';
 import { routeDisplayName } from '../library/routeName';
@@ -97,9 +97,12 @@ function FollowTracePicker({ onClose, onPicked }: { onClose: () => void; onPicke
     setLoading(file);
     setError(null);
     try {
-      const text = await readSessionGpx(file);
+      const text = await loadSessionGpx(file);
       if (text === null) throw new Error('Session introuvable dans la mémoire.');
-      const trace = followedTraceFromSession(parseGpx(text).rawPoints, name, activityId, { land });
+      // Fiche relue en entier avec le GPX : celle de la liste est allégée, sans l'altitude du terrain.
+      const record = librarySession(file)?.record;
+      const terrain = record && record.elevationSource !== 'gps' ? record.terrainElevation : undefined;
+      const trace = followedTraceFromSession(parseGpx(text).rawPoints, name, activityId, { land, terrain });
       if (!trace) throw new Error('Cette session n\'a pas assez de points.');
       followTrace(trace);
       onPicked?.(trace);

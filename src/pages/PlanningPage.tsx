@@ -83,7 +83,7 @@ import type { RouteChartRow } from '../planning/routeChartRows';
 import { shownRoutes } from '../planning/routeShown';
 import { isAbortError } from '../planning/fetchJson';
 import { searchPlaces, type Place } from '../planning/geocoding';
-import type { ImportedElevationStatus } from '../planning/importedElevation';
+import { hasImportedLeg, isSettledElevation, type ImportedElevationStatus } from '../planning/importedElevation';
 import { WAY_TYPES } from '../planning/brouterProfile';
 import {
   DEFAULT_ROUTE_MODE, EMPTY_ROUTE, STRAIGHT_HINT, STRAIGHT_LABEL, WAY_TYPE_HINT, WAY_TYPE_LABEL, acceptLoopReturn, courseLegs, isLooped, isWaysMode,
@@ -94,7 +94,7 @@ import {
 import { wayTypesOf, waysMode } from '../planning/wayTypes';
 import { buildRouteGpx, markLabel, waypointLabel } from '../planning/routeGpx';
 import type { RouteDraft } from '../planning/routeDraft';
-import { recordToRoute, routeMarkGuide } from '../planning/routeRecord';
+import { recordToRoute, routeImportedElevation, routeMarkGuide } from '../planning/routeRecord';
 import { END_COLOR, ROUTE_COLOR, START_COLOR } from '../planning/routeColors';
 import { routeSurfacePaths, routeSurfaces, type SurfaceCategory } from '../planning/surface';
 import { beepStartM, simulatedApproachMs, validationRadiusM, type MarkGuideSettings } from '../recording/markGuide';
@@ -536,7 +536,7 @@ function PlanningPage() {
   const totals = useMemo(() => routeTotals(route, minGainM), [route, minGainM]);
   /** Source de l'altitude d'une trace chargée, dite tant qu'une trace importée est sur la carte. */
   const importedElevationText =
-    planner.importedElevation !== null && route.legs.some((l) => l.mode === 'imported') ? IMPORTED_ELEVATION_TEXT[planner.importedElevation] : null;
+    planner.importedElevation !== null && hasImportedLeg(route) ? IMPORTED_ELEVATION_TEXT[planner.importedElevation] : null;
   const surfaces = useMemo(() => routeSurfaces(route.legs), [route.legs]);
   /**
    * « Voir sur la carte » du bloc Surface, et celui de la pente sous le graphe
@@ -622,6 +622,13 @@ function PlanningPage() {
     ? route !== savedRoute || name.trim() !== current.record.name || (activity?.id ?? null) !== current.record.activityId
       || !sameGuide(courseGuide, routeMarkGuide(current.record))
     : route.waypoints.length > 0 || courseGuide !== null;
+  /** Source de l'altitude à ranger avec l'itinéraire ; `null` : inconnue, ou sans trace importée. */
+  const settledElevation = isSettledElevation(planner.importedElevation) && hasImportedLeg(route) ? planner.importedElevation : null;
+  /**
+   * Altitude de l'IGN reçue à l'ouverture d'un itinéraire enregistré qui ne l'avait pas : rien ne s'écrit seul, et ce n'est
+   * pas une modification (aucune question en quittant), mais « Enregistrer » peut la garder.
+   */
+  const elevationToSave = current !== null && settledElevation === 'ign' && routeImportedElevation(current.record) !== 'ign';
   /** Itinéraire en cours gardé sur l'appareil : pas enregistré, et au moins un point. */
   const keptAside = dirty && route.waypoints.length > 0;
   /** Départ retenu par la fenêtre « Itinéraire pas enregistré » ; `null` : fenêtre fermée. */
@@ -639,9 +646,20 @@ function PlanningPage() {
       }
       : null);
   }, [keptAside, route, mode, planner.loop, name, activity, courseGuide, locked, current, awaited, planner.importedElevation]);
+  /** Altitude reçue pendant une écriture en cours ; `null` : aucune. */
+  const adoptedWhileSaving = useRef<((r: PlannedRoute) => PlannedRoute) | null>(null);
+  /**
+   * Altitude de l'IGN reçue : les copies de l'itinéraire gardées par la page la prennent aussi. Sans cela, la fiche
+   * ouverte passerait pour modifiée, et « Précédent » ne rattacherait plus l'itinéraire effacé au sien.
+   */
+  const adoptElevation = (change: (r: PlannedRoute) => PlannedRoute) => {
+    adoptedWhileSaving.current = change;
+    setSavedRoute(change);
+    setErased((e) => e && { ...e, route: change(e.route), savedRoute: change(e.savedRoute) });
+  };
   // Trace chargée dont l'altitude était encore demandée à la fermeture : la demande est refaite.
   useEffect(() => {
-    if (draft?.importedElevation === 'searching') planner.loadImported(draft.route, terrainStepOf(activity));
+    if (draft?.importedElevation === 'searching') planner.loadImported(draft.route, terrainStepOf(activity), undefined, undefined, adoptElevation);
     // Une fois, à l'ouverture.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -923,12 +941,17 @@ function PlanningPage() {
     if (saving) return;
     setSaving(true);
     setMessage(null);
+    adoptedWhileSaving.current = null;
     try {
       // Sans nom saisi, la fiche garde un nom vide : le nom est donné d'office à la lecture.
       const finalName = name.trim();
-      const saved = await library.save(route, { name: finalName, activityId: activity?.id ?? null, markGuide: courseGuide }, current ?? undefined);
+      const saved = await library.save(
+        route, { name: finalName, activityId: activity?.id ?? null, markGuide: courseGuide, importedElevation: settledElevation }, current ?? undefined
+      );
       setCurrent(saved);
-      setSavedRoute(route);
+      // Altitude reçue pendant l'écriture : l'itinéraire rangé la prend aussi, sinon il passerait pour modifié.
+      const adopted = adoptedWhileSaving.current as ((r: PlannedRoute) => PlannedRoute) | null;
+      setSavedRoute(adopted ? adopted(route) : route);
       setName(finalName);
       locatePlace(saved);
       setMessage(`Enregistré dans ${ROUTES_DIR}/${saved.base}.json, avec son GPX.`);
@@ -955,7 +978,13 @@ function PlanningPage() {
     const opened = looping ? acceptLoopReturn(read) : read;
     // Un parcours de balises va de balise en balise : un tronçon calculé d'avant est redressé, à enregistrer.
     // Les cases sont celles de l'activité de l'itinéraire ; rien n'est recalculé.
-    planner.replace(openedMarkCourse ? straightenRoute(opened) : opened, known ? activityMode(known) : undefined, looping);
+    const shown = openedMarkCourse ? straightenRoute(opened) : opened;
+    const openedMode = known ? activityMode(known) : undefined;
+    // Trace d'un GPX dont la fiche ne dit pas d'où vient l'altitude : elle est demandée à l'IGN, comme au chargement d'un GPX.
+    const elevation = routeImportedElevation(saved.record);
+    const stepM = openedMarkCourse || saved.readOnly || elevation !== null || !hasImportedLeg(opened) ? null : terrainStepOf(openedActivity);
+    if (stepM !== null) planner.loadImported(shown, stepM, openedMode, looping, adoptElevation);
+    else planner.replace(shown, openedMode, looping, elevation);
     setCourseGuide(routeMarkGuide(saved.record));
     setLocked(true);
     setCurrent(saved);
@@ -1034,7 +1063,7 @@ function PlanningPage() {
     const guessed = sport ? activities.find((a) => a.base === sport && plannable(a)) : undefined;
     // La trace reste telle quelle : pas de mode « Boucle ».
     // Son altitude est demandée à l'IGN, au pas des analyses de l'activité (rien en voile ni en surf) ; sans activité, celui de la course.
-    planner.loadImported(loaded, terrainStepOf(guessed ?? activity), guessed ? activityMode(guessed) : undefined, false);
+    planner.loadImported(loaded, terrainStepOf(guessed ?? activity), guessed ? activityMode(guessed) : undefined, false, adoptElevation);
     setLocked(false);
     setCurrent(null);
     setAwaited(null);
@@ -1701,7 +1730,7 @@ function PlanningPage() {
               <div className="ui-alert ui-alert--warning">Cet itinéraire vient d'une version plus récente de l'application : il se consulte sans se modifier.</div>
             )}
             <div className="plan-actions">
-              <Button variant="primary" onClick={handleSave} disabled={!canSave || (current !== null && !dirty)} title={waitTitle}>
+              <Button variant="primary" onClick={handleSave} disabled={!canSave || (current !== null && !dirty && !elevationToSave)} title={waitTitle}>
                 {saving ? 'Enregistrement…' : current ? 'Enregistrer les modifications' : 'Enregistrer'}
               </Button>
               {current !== null && (

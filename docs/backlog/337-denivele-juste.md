@@ -10,7 +10,7 @@ Opus/high, avec plan et relecture. Dépend de : 336 (partie B, essais E2 et E6).
 |---|---|---|---|
 | L3-1, haute | `src/library/summaryOptions.ts` (`summaryOptionsKey`), `src/library/syncRecordMerge.ts` (`settle`) | l'altitude du terrain, ou le choix « GPS », reçue par la synchronisation ne refait pas le résumé | résumé refait sur l'appareil qui la reçoit |
 | V2-1, haute | `src/library/stats.ts` (`statsTotals`) | le D+ du Profil additionne le bruit d'altitude des sorties sur l'eau | seuls les traitements à terre comptent (`isLandTreatment(s.treatment)`), « sur N sessions » compris |
-| V6-2 + V2-3 | `src/core/sportProfiles.ts` (`ELEVATION_PRESETS`), `src/core/elevation.ts`, `src/library/summary.ts`, `src/pages/LandModule.tsx`, `src/recording/liveStats.ts` | un seul lissage de 20 s pour deux altitudes très différentes | 5 s et 3 m pour le terrain, 60 s et 3 m pour le GPS, direct compris |
+| V6-2 + V2-3 | `src/core/sportProfiles.ts` (`ELEVATION_PRESETS`), `src/core/elevation.ts`, `src/library/summary.ts`, `src/pages/LandModule.tsx`, `src/recording/liveStats.ts` | un seul lissage de 20 s pour deux altitudes très différentes | 5 s et 3 m pour le terrain, 35 s et 3 m pour le GPS, direct compris |
 | L7-3 | `src/planning/importedElevation.ts` (`applyImportedElevation`) | altitude de l'IGN posée sans lissage | lissée le long du tracé, au plus près de l'analyse |
 | L7-4 | `src/planning/routeImport.ts`, `src/hooks/routeFiles.ts`, `src/hooks/usePlannedRoute.ts` | un GPX entré par Itinéraires garde l'altitude du GPS | demandée à l'IGN à l'ouverture dans Planifier |
 | L7-6 | `src/components/FollowTracePicker.tsx`, `src/recording/followedTrace.ts` | suivre une de ses sorties : D+ restant tiré du GPS | altitude du terrain de sa fiche, sauf choix « GPS » |
@@ -37,6 +37,7 @@ Opus/high, avec plan et relecture. Dépend de : 336 (partie B, essais E2 et E6).
 - L3-1, terrain contre GPS : course du 15/10, 0 contre 243 m ; du 14/11, 175 contre 245 ; du 13/12, 148 contre 216 ; du 19/12, 0 contre 50.
 - V2-3 : −9 % contre la montre sur sept sorties sur sept ; 5 s et 3 m : 0 % au total, 3,4 m d'écart moyen contre 16,1. Total des 44 sorties : 4 443 à 4 897 m (+10 %).
 - V6-2 : direct +22 % (34 sorties, écart moyen 28 m) ; 60 s et 3 m fait mieux sur 29 sorties sur 34.
+- GPS à 35 s au lieu de 60 (tranché le 24/12) : 60 s visait l'ancienne analyse (20 s) ; contre la nouvelle, 60 s perd 11 % et 35 s 0 %, et contre la montre (sept sorties non plates) l'écart moyen est de 8,0 m à 35 s, 19,0 à 60 s.
 - L7-3 : 36 sorties, 5 183 m bruts dans Planifier contre 4 385 dans les fiches (+18 %).
 
 ## Tests à écrire
@@ -80,7 +81,7 @@ Le code confirme les constats. Quatre écarts avec le brief :
 - Itinéraire ouvert mais pas « modifié » : « Enregistrer » est grisé (PlanningPage.tsx:1704), donc l'altitude reçue ne pourrait pas être rangée.
 
 **1. Profil et lecteurs**
-- `core/sportProfiles.ts:24-62` : `type ElevationOrigin = 'terrain' | 'gps'` ; `ElevationProfile { gradeSmoothingS: 20; gainSmoothingS: { terrain: 5, gps: 60 }; minGainM: 3 }`. Garder `ELEVATION_PRESETS.route`, retirer `trail` (tests seuls, elevation.test.ts:73).
+- `core/sportProfiles.ts:24-62` : `type ElevationOrigin = 'terrain' | 'gps'` ; `ElevationProfile { gradeSmoothingS: 20; gainSmoothingS: { terrain: 5, gps: 35 }; minGainM: 3 }`. Garder `ELEVATION_PRESETS.route`, retirer `trail` (tests seuls, elevation.test.ts:73).
 - `core/elevation.ts:21-41, 185` : `computeElevationStats(track, profile, origin)`, origine obligatoire. `ElevationStats` : `gainM, lossM, minEleM, maxEleM, coverage`, plus `gradeEleM` (20 s) et `gainEleM` (selon la source) à la place de `smoothed`. D+ et D− sur `gainEleM` ; min et max sur `gradeEleM`, donc inchangés et accordés à la courbe.
 - Lecteurs de `gradeEleM` : LandModule.tsx:359 (pentes, donc énergie et zones), 676 et 681 (graphes), 704-705 (profil), 811 (lecture) ; library/summary.ts:269 (pentes, bests, VO2max) ; liveStats.ts:484.
 - Lecteurs de `gainEleM` : LandModule.tsx:496 et 502 (`kilometerSplits`) ; liveStats.ts:491-492 (récent, d'où la vitesse ascensionnelle, 541) et 496 puis 538 (`lastDistanceGain`, 227). Total du direct (487-488) : `gainM`/`lossM`.
@@ -91,7 +92,7 @@ Le code confirme les constats. Quatre écarts avec le brief :
 
 **2. Origine**
 - Résumé : à summary.ts:250, garder le résultat entier d'`applyTerrainElevation` ; `covered` donne `terrain`, sinon `gps`. Le choix « GPS » est déjà ôté par summaryOptions.ts:106.
-- Analyse : `useTerrainElevation` rend en plus `origin: applied?.covered ? 'terrain' : 'gps'` (son `source` actuel est le choix de l'utilisateur, ne pas le détourner). Demande en cours, erreur ou hors couverture : GPS, 60 s.
+- Analyse : `useTerrainElevation` rend en plus `origin: applied?.covered ? 'terrain' : 'gps'` (son `source` actuel est le choix de l'utilisateur, ne pas le détourner). Demande en cours, erreur ou hors couverture : GPS, 35 s.
 - Couverture partielle : `terrain` dès un point couvert, donc bouts GPS lissés 5 s et bruités. Copie des vraies sorties : 0 partielle sur 44.
 
 **3. L3-1**
@@ -116,7 +117,7 @@ Le code confirme les constats. Quatre écarts avec le brief :
 1. V2-1 : `library/stats.ts:382`, `isLandTreatment(s.treatment)`. Test : wing et course.
 2. L3-1 : `record.ts`, `recordMerge.ts`. Tests : syncRecordMerge, recordMerge, les deux cas de L3, X1 adapté ; altitude identique ; `activitySettings` gardé ; seconde synchronisation muette.
 3. V6-2 et V2-3 : `sportProfiles.ts`, `elevation.ts`, `sessionStats.ts`, `summary.ts`, `record.ts`, `summarySeals.ts`, `useTerrainElevation.ts`, `LandModule.tsx`, `liveStats.ts`, commentaire de `kilometerSplits.ts:30`.
-   - Attendus à revoir : summaryFrozen.test.ts (8 chaînes : version, et `30` peut bouger au dernier chiffre) ; elevation.test.ts:126-160 ; kilometerSplits.test.ts:73 ; liveStats.test.ts:78-82 (bornes D+ total et récent, sommets rabotés par 60 s).
+   - Attendus à revoir : summaryFrozen.test.ts (8 chaînes : version, et `30` peut bouger au dernier chiffre) ; elevation.test.ts:126-160 ; kilometerSplits.test.ts:73 ; liveStats.test.ts:78-82 (bornes D+ total et récent, sommets rabotés par 35 s).
    - À ajouter : la liste du brief, dont T1-9 R6 et R7.
 4. L7-3 (mesurer d'abord) : `importedElevation.ts`. Attendu à revoir : l'aller-retour « moins de 1 m » (sommet raboté).
 5. L7-6 : `followedTrace.ts`, `terrainElevation.ts`, `FollowTracePicker.tsx`.
@@ -130,7 +131,7 @@ Règles : 2, 3, 6, 10, 13. `recording/` peut importer `land/` et `planning/` (ar
 
 **7. Risques**
 - Premier lancement : tous les résumés refaits, et toutes les vignettes (leur empreinte contient la version, previewTracks.ts:77). À mesurer ensemble.
-- Direct : les 30 dernières secondes du D+ se corrigent encore (fenêtre centrée de 60 s).
+- Direct : les 17 dernières secondes environ du D+ se corrigent encore (fenêtre centrée de 35 s).
 - Ces réglages sont choisis et jugés en partie sur les mêmes sorties.
 
 Questions, toutes mineures :

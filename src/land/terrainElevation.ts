@@ -78,13 +78,13 @@ export const terrainSamplePoints = (
  * l'écart médian terrain − GPS des points couverts : pas de marche à la
  * frontière, l'altitude GPS d'Android étant au-dessus de l'ellipsoïde.
  * `covered` est faux si aucun point n'est couvert : la trace est alors rendue
- * telle quelle.
+ * telle quelle. Seuls l'instant et l'altitude des points sont lus.
  */
-export const applyTerrainElevation = (
-  track: ReadonlyArray<TrackPoint>,
+export const applyTerrainElevation = <P extends Pick<TrackPoint, 'timeMs' | 'ele'>>(
+  track: ReadonlyArray<P>,
   cumDist: ReadonlyArray<number>,
   samples: TerrainSamples
-): { track: TrackPoint[]; covered: boolean } => {
+): { track: P[]; covered: boolean } => {
   const n = samples.t.length;
   if (track.length === 0 || n === 0) return { track: [...track], covered: false };
 

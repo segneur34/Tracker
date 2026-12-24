@@ -3,7 +3,10 @@ import { partitionPoint } from '../core/search';
 import { projectOnSegment } from '../core/geoPlane';
 import { cumulativeDistancesM, haversineDistance } from '../core/geo';
 import { simplifyAlongElevation } from '../core/simplify';
-import type { LatLon } from '../core/types';
+import type { LatLon, RawTrackPoint } from '../core/types';
+import { rawPointTimeMs } from '../core/kinematics';
+import { applyTerrainElevation, type TerrainSamples } from '../land/terrainElevation';
+import { DEFAULT_TERRAIN_SMOOTHING_M } from '../planning/importedElevation';
 import { DEFAULT_IMPORT_SMOOTHING_M, routePoints } from '../planning/route';
 import { recordToRoute, routeMarkGuide, type RouteRecord } from '../planning/routeRecord';
 import type { MarkGuideSettings } from './markGuide';
@@ -77,20 +80,27 @@ export const followedTraceFromRoute = (record: RouteRecord, name: string): Follo
 };
 
 /**
- * Trace d'une session déjà enregistrée. À terre (`land`), son altitude la suit :
- * celle du GPS, bruitée de quelques mètres, lissée sur `smoothingM` mètres le
- * long de la trace comme un GPX chargé en itinéraire (`routeFromTrack`), sur la
- * distance et non le nombre de points (règle 2). Ailleurs, les positions seules.
+ * Trace d'une session déjà enregistrée. À terre (`land`), son altitude la suit,
+ * lissée le long de la trace, sur la distance et non le nombre de points (règle 2) :
+ * celle du terrain rangée dans sa fiche (`terrain`, absente si l'utilisateur garde
+ * celle du GPS), sur `terrainSmoothingM` mètres ; sinon celle du GPS, bruitée de
+ * quelques mètres, sur `smoothingM`. Les longueurs d'un GPX chargé en itinéraire
+ * (`applyImportedElevation`, `routeFromTrack`). Ailleurs, les positions seules.
  */
 export const followedTraceFromSession = (
-  points: ReadonlyArray<LatLon & { ele?: number }>,
+  points: ReadonlyArray<Pick<RawTrackPoint, 'lat' | 'lon' | 'ele' | 'time' | 'rawTimeMs'>>,
   name: string,
   activityId: string | null,
-  { land, smoothingM = DEFAULT_IMPORT_SMOOTHING_M }: { land: boolean; smoothingM?: number }
+  { land, terrain, smoothingM = DEFAULT_IMPORT_SMOOTHING_M, terrainSmoothingM = DEFAULT_TERRAIN_SMOOTHING_M }: {
+    land: boolean; terrain?: TerrainSamples; smoothingM?: number; terrainSmoothingM?: number;
+  }
 ): FollowedTrace | null => {
   if (!land) return followedTraceFromPoints(points, name, 'session', activityId);
-  const located = points.filter((p) => isFinite(p.lat) && isFinite(p.lon));
-  const smoothed = smoothElevationAlong(located.map((p) => p.ele ?? NaN), cumulativeDistancesM(located), smoothingM);
+  const read = points.filter((p) => isFinite(p.lat) && isFinite(p.lon))
+    .map((p) => ({ lat: p.lat, lon: p.lon, ele: p.ele, timeMs: rawPointTimeMs(p) }));
+  const cum = cumulativeDistancesM(read);
+  const { track: located, covered } = terrain ? applyTerrainElevation(read, cum, terrain) : { track: read, covered: false };
+  const smoothed = smoothElevationAlong(located.map((p) => p.ele ?? NaN), cum, covered ? terrainSmoothingM : smoothingM);
   return followedTraceFromPoints(located.map((p, i) => ({ lat: p.lat, lon: p.lon, eleM: smoothed[i] })), name, 'session', activityId);
 };
 

@@ -221,10 +221,10 @@ const lastDistanceSpeed = (tracks: TrackPoint[][], targetM: number): number | nu
 };
 
 /**
- * D+ des `targetM` derniers mètres, sur l'altitude lissée de chaque segment
- * (`smoothed`, dans l'ordre des segments) ; chaque segment est cumulé à part.
+ * D+ des `targetM` derniers mètres, sur l'altitude lissée du dénivelé de chaque segment
+ * (`gainEleM`, dans l'ordre des segments) ; chaque segment est cumulé à part.
  */
-const lastDistanceGain = (tracks: TrackPoint[][], smoothed: number[][], targetM: number, minGainM: number): number => {
+const lastDistanceGain = (tracks: TrackPoint[][], gainEleM: number[][], targetM: number, minGainM: number): number => {
   let dist = 0;
   let gainM = 0;
   for (let s = tracks.length - 1; s >= 0 && dist < targetM; s--) {
@@ -234,7 +234,7 @@ const lastDistanceGain = (tracks: TrackPoint[][], smoothed: number[][], targetM:
       dist += segmentDistanceM(track, start);
       start--;
     }
-    gainM += accumulateElevation(smoothed[s].slice(start), minGainM).gainM;
+    gainM += accumulateElevation(gainEleM[s].slice(start), minGainM).gainM;
   }
   return gainM;
 };
@@ -473,27 +473,28 @@ export const computeLiveStats = (
   let recentGainM = 0;
   // Temps enregistré dans la fenêtre récente, pauses exclues, en secondes.
   let recentTimeS = 0;
-  const smoothed: number[][] = [];
+  const gainEleM: number[][] = [];
   // Pente en chaque point, par segment ; sans altitude, vide : le modèle d'énergie compte alors plat.
   const grades: number[][] = active.map(() => []);
   if (hasElevation) {
     active.forEach((p, s) => {
       const { track } = p;
       p.elevation ??= (() => {
-        const stats = computeElevationStats(track, profile.elevation);
-        return { stats, grades: gradesUpToNow(computeGrades(stats.smoothed, p.cum, profile.grade.halfWindowM)) };
+        // Altitude du GPS, seule connue en direct : le dénivelé prend son lissage à elle, la pente garde le sien.
+        const stats = computeElevationStats(track, profile.elevation, 'gps');
+        return { stats, grades: gradesUpToNow(computeGrades(stats.gradeEleM, p.cum, profile.grade.halfWindowM)) };
       })();
       const elevation = p.elevation.stats;
       gainM += elevation.gainM;
       lossM += elevation.lossM;
       // Un segment fini avant la fenêtre récente n'y apporte rien.
       if (track[track.length - 1].timeMs >= sinceMs) {
-        const recent = elevation.smoothed.filter((_, i) => track[i].timeMs >= sinceMs);
+        const recent = elevation.gainEleM.filter((_, i) => track[i].timeMs >= sinceMs);
         recentGainM += accumulateElevation(recent, profile.elevation.minGainM).gainM;
         const firstRecent = track.find((q) => q.timeMs >= sinceMs);
         if (firstRecent) recentTimeS += (track[track.length - 1].timeMs - firstRecent.timeMs) / 1000;
       }
-      smoothed.push(elevation.smoothed);
+      gainEleM.push(elevation.gainEleM);
       grades[s] = p.elevation.grades;
     });
   }
@@ -535,7 +536,7 @@ export const computeLiveStats = (
     elevationLossM: hasElevation ? lossM : null,
     recentGainM: hasElevation ? recentGainM : null,
     recentDistanceGainM: hasElevation
-      ? lastDistanceGain(tracks, smoothed, options.recentDistanceM, profile.elevation.minGainM)
+      ? lastDistanceGain(tracks, gainEleM, options.recentDistanceM, profile.elevation.minGainM)
       : null,
     currentGrade: hasElevation ? lastFinite(grades[grades.length - 1]) : null,
     climbRateMh: hasElevation && recentTimeS >= options.minClimbWindowS ? (recentGainM / recentTimeS) * 3600 : null,

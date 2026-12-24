@@ -1,7 +1,8 @@
 // Banc de test : pentes sur la carte et onglet énergie (§10, point 85).
 // Usage : node pentes.mjs <port> <dossier de travail, chemin Windows> [<dossier des captures>]
 // `DUMP=fichier` relève le texte de la page d'analyse (après l'énergie).
-// Sur un profil neuf, avec réseau (data.geopf.fr pour l'altitude, brouter.de pour l'itinéraire). Le script :
+// Sur un profil neuf, avec réseau (brouter.de pour l'itinéraire, Overpass pour la surface) ; l'altitude des deux sorties vient
+// d'une IGN simulée (lib/ign.mjs, collines de 100 m, lot 337), jamais du vrai service. Le script :
 //  1. importe une course synthétique au nord de Montpellier et l'ouvre, onglets graphiques et énergie ouverts ;
 //  2. « Voir sur la carte » sous le graphe d'altitude : trace en couleurs de pente, légende de pente sur la carte ;
 //     « Masquer de la carte » : retour à la vitesse ;
@@ -12,6 +13,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { connect } from './lib/cdp.mjs';
+import { simulateIgn } from './lib/ign.mjs';
 import { ONGLETS } from './lib/onglets.mjs';
 
 const [port, workDir, shotDir] = process.argv.slice(2);
@@ -21,7 +23,8 @@ if (!port || !workDir) {
 }
 
 // --- Protocole (lib/cdp.mjs) ---
-const { send, evaluate, go, settle, waitFor, wait, importFiles, shoot, mouse, close, logs } = await connect({ port, width: 1400, height: 1000, shotDir });
+const { send, evaluate, go, settle, waitFor, wait, importFiles, shoot, mouse, onMessage, close, logs } = await connect({ port, width: 1400, height: 1000, shotDir });
+await simulateIgn({ send, onMessage });
 
 /** Clique le premier bouton de `scope` dont le texte vaut `text`. */
 const clickButton = (text, scope = 'body') => evaluate(`(() => {
@@ -68,7 +71,7 @@ await send('Page.addScriptToEvaluateOnNewDocument', { source: ONGLETS });
 /** La page se monte après le chargement (modules à la demande, bibliothèque relue) : on attend son premier élément, 3 s au plus comme l'ancien sommeil. */
 const ready = (selector) => waitFor(`document.querySelector(${JSON.stringify(selector)}) !== null`, { timeout: 3000, label: selector });
 
-// 1. Course synthétique vers le nord, de Grabels vers Saint-Gély-du-Fesc : l'IGN en donne le relief.
+// 1. Course synthétique vers le nord, de Grabels vers Saint-Gély-du-Fesc : l'IGN simulée en donne le relief.
 const t0 = Date.UTC(2026, 9, 7, 8, 0, 0);
 const fixes = [];
 for (let k = 0; k <= 1200; k++) fixes.push([43.655 + (3 * k) / 111_195, 3.8, 150]);

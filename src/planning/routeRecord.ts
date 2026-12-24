@@ -1,4 +1,5 @@
 import { sanitizeMarkGuide, type MarkGuideSettings } from '../recording/markGuide';
+import { isSettledElevation, type SettledElevation } from './importedElevation';
 import { DEFAULT_ROUTE_MODE, newLeg, readRouteMode, type PlannedRoute, type RouteLeg, type RouteMode, type RoutePoint, type Waypoint } from './route';
 import { readSurfaceRuns, type SurfaceRuns } from './surface';
 import { isFiniteNumber, isObject, parseJson } from '../core/basics';
@@ -70,6 +71,13 @@ export interface RouteRecord {
    * (`library/routeName.ts`), qui écarte un lieu mal formé.
    */
   place?: unknown;
+  /**
+   * D'où vient l'altitude de la trace d'un GPX (tronçons `imported`) : `ign`, celle du terrain, posée et lissée ;
+   * `outside`, celle du GPS, la trace étant hors de la couverture de l'IGN. Absent : jamais demandée ou sans réponse
+   * (GPX entré par la page Itinéraires, fiche d'une version d'avant), elle l'est à l'ouverture dans Planifier. À relire
+   * par `routeImportedElevation`.
+   */
+  importedElevation?: unknown;
   [unknown: string]: unknown;
 }
 
@@ -100,14 +108,23 @@ const readPoint = (raw: unknown): RoutePoint | null => {
 const readWaypoint = (raw: unknown): Waypoint | null =>
   isObject(raw) && isFiniteNumber(raw.lat) && isFiniteNumber(raw.lon) ? { lat: raw.lat, lon: raw.lon } : null;
 
+/** Ce que la fiche d'un itinéraire porte en plus de son tracé, donné par la page qui le range. */
+export interface RouteMeta {
+  name: string;
+  activityId: string | null;
+  markGuide?: MarkGuideSettings | null;
+  importedElevation?: SettledElevation | null;
+}
+
 /**
  * Fiche d'un itinéraire. `previous` : la fiche relue, dont les champs
  * inconnus sont gardés. `meta.markGuide` : bips propres au parcours ;
- * `null` les retire, absent garde ceux de `previous`.
+ * `null` les retire, absent garde ceux de `previous` ; de même
+ * `meta.importedElevation`, la source de l'altitude d'une trace importée.
  */
 export const routeToRecord = (
   route: PlannedRoute,
-  meta: { name: string; activityId: string | null; createdAt: string; updatedAt: string; markGuide?: MarkGuideSettings | null },
+  meta: RouteMeta & { createdAt: string; updatedAt: string },
   previous?: RouteRecord
 ): RouteRecord => {
   const record: RouteRecord = {
@@ -128,8 +145,14 @@ export const routeToRecord = (
   };
   if (meta.markGuide === null) delete record.markGuide;
   else if (meta.markGuide !== undefined) record.markGuide = meta.markGuide;
+  if (meta.importedElevation === null) delete record.importedElevation;
+  else if (meta.importedElevation !== undefined) record.importedElevation = meta.importedElevation;
   return record;
 };
+
+/** Source de l'altitude de la trace importée d'une fiche ; `null` : inconnue, à demander. */
+export const routeImportedElevation = (record: RouteRecord): SettledElevation | null =>
+  isSettledElevation(record.importedElevation) ? record.importedElevation : null;
 
 /** Bips d'approche propres au parcours, s'ils sont lisibles ; `null` : ceux de l'activité. */
 export const routeMarkGuide = (record: RouteRecord): MarkGuideSettings | null => sanitizeMarkGuide(record.markGuide);

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import type { PlannedRoute } from '../planning/route';
-import type { MarkGuideSettings } from '../recording/markGuide';
+import type { RouteMeta } from '../planning/routeRecord';
 import { importRouteGpx, removeRoute, routeShareFile, routeStore, saveRoute, type SavedRoute } from './routeFiles';
 import { useLibraryFields } from './useSessionLibrary';
 
@@ -29,11 +29,7 @@ export const useRouteLibrary = () => {
    * un nouveau nom. Rend l'itinéraire rangé.
    */
   const save = useCallback(
-    (
-      route: PlannedRoute,
-      meta: { name: string; activityId: string | null; markGuide?: MarkGuideSettings | null },
-      existing?: SavedRoute
-    ): Promise<SavedRoute> => saveRoute(route, meta, existing),
+    (route: PlannedRoute, meta: RouteMeta, existing?: SavedRoute): Promise<SavedRoute> => saveRoute(route, meta, existing),
     []
   );
 

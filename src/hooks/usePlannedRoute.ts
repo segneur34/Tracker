@@ -3,7 +3,7 @@ import { STORAGE_KEYS } from '../core/storageKeys';
 import { jsonStore } from '../platform/storage';
 import { fetchLeg, type ProfileIdStore } from '../planning/brouter';
 import { fetchIgnElevations } from '../planning/ignAltimetry';
-import { applyImportedElevation, importedSamplePoints, type ImportedElevationStatus } from '../planning/importedElevation';
+import { importedElevationChange, importedSamplePoints, type ImportedElevationStatus } from '../planning/importedElevation';
 import { computeLeg, computeReturn, type LegFetcher, type LegResult, type ReturnResult } from '../planning/legCalculation';
 import { LOOP_RETURN_DEFAULTS, type LoopReturnParams } from '../planning/loopReturn';
 import { plannedRouteReducer, type Edit, type PlannedRouteState, type Snapshot } from '../planning/plannedRouteReducer';
@@ -162,10 +162,10 @@ export const usePlannedRoute = (
   useEffect(() => () => elevationRequest.current?.abort(), []);
 
   const replace = useCallback(
-    (next: PlannedRoute, nextMode?: RouteMode, nextLoop?: boolean) => {
+    (next: PlannedRoute, nextMode?: RouteMode, nextLoop?: boolean, elevation: ImportedElevationStatus | null = null) => {
       elevationRequest.current?.abort();
       elevationRequest.current = null;
-      setImportedElevation(null);
+      setImportedElevation(elevation);
       dispatch({ type: 'replace', route: next, mode: nextMode, loop: nextLoop });
     },
     []
@@ -184,7 +184,8 @@ export const usePlannedRoute = (
     /**
      * Nouvel itinéraire (ouvert, chargé d'un GPX, effacé pour repartir), et les
      * types de voie à cocher et le mode « Boucle » s'ils changent : l'annulation
-     * repart de zéro, l'itinéraire est pris tel quel.
+     * repart de zéro, l'itinéraire est pris tel quel. `elevation` : la source de l'altitude de sa
+     * trace importée, déjà connue de sa fiche ; `null` sinon.
      */
     replace,
     /**
@@ -192,9 +193,14 @@ export const usePlannedRoute = (
      * l'altitude lissée du GPS le temps que l'IGN réponde (`stepM` : pas des échantillons, en
      * mètres), puis prend la sienne, sur l'itinéraire et sur ses « Précédent ». Pas de demande si
      * `stepM` est `null`. Rien ne se pose si un autre itinéraire a pris la place entre-temps.
+     * `onPosed` reçoit la même retouche, pour les copies de l'itinéraire que l'appelant garde
+     * (`importedElevationChange` : le même objet rendu pour le même itinéraire).
      */
     loadImported: useCallback(
-      (next: PlannedRoute, stepM: number | null, nextMode?: RouteMode, nextLoop?: boolean) => {
+      (
+        next: PlannedRoute, stepM: number | null, nextMode?: RouteMode, nextLoop?: boolean,
+        onPosed?: (change: (r: PlannedRoute) => PlannedRoute) => void
+      ) => {
         replace(next, nextMode, nextLoop);
         if (stepM === null) return;
         const samples = importedSamplePoints(next, stepM);
@@ -209,7 +215,9 @@ export const usePlannedRoute = (
               setImportedElevation('outside');
               return;
             }
-            dispatch({ type: 'retouch', change: (r) => applyImportedElevation(r, samples, z).route });
+            const change = importedElevationChange(samples, z);
+            dispatch({ type: 'retouch', change });
+            onPosed?.(change);
             setImportedElevation('ign');
           },
           () => {

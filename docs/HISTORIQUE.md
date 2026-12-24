@@ -2084,3 +2084,9 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Tests** : 19 erreurs glissées exprès passaient inaperçues (synchronisation, dénivelé, vitesse à pied, cœur, sauts) ; un essai attrape maintenant chacune, avant que les lots 337 à 340 ne changent ces calculs.
     - **Écartés** : vent d'un service météo (T4-4), durées sans les pauses en bibliothèque et Statistiques (V6-4) ; trois essais sans objet (S10, H2, H16) ; correction des vagues par les positions (ce jour-là, c'étaient les positions qui étaient fausses).
     - **Piège** : `vitest` garde les fichiers transformés dans `node_modules/.vitest-cache` ; une mutation faite par un greffon y reste, sauf `fsModuleCache: false`.
+429. Dénivelé juste partout (lot 337 ; accord de l'utilisateur et code du 24/12/2026, sans essai).
+    - **Décision** : un lissage par source, 5 s pour l'altitude du terrain, 35 s pour celle du GPS, seuil de 3 m gardé ; pente, énergie et VO2 max inchangées (20 s).
+    - **Pourquoi** : contre la montre, sept sorties sur sept étaient 9 % trop basses ; l'écart moyen passe de 16,1 à 3,4 m (1 226 m contre 1 222), et le direct à 8,0 m. Les 60 s d'abord retenus pour le GPS avaient été choisis contre l'ancienne analyse ; contre la nouvelle, ils comptaient 11 % de moins.
+    - **Avant et après** : 47 sorties à terre, 4 653 → 5 105 m ; le Profil ne compte plus 1 750 m « montés » sur l'eau ; Planifier de +6,1 à +0,8 % de l'analyse, trace suivie de −3,9 à +0,5 %.
+    - **Synchronisation** : une altitude reçue de l'autre appareil retire l'empreinte du résumé, refait ici ; comparer l'altitude effective, jamais la date de la demande, sinon les deux appareils se renvoient la balle. Téléphone et ordinateur sont à mettre à jour ensemble.
+    - **Piège** : une réponse qui arrive pendant une écriture ne doit pas se faire recouvrir par l'objet capturé au clic (Planifier, « modifié » à tort).

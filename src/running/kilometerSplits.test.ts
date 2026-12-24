@@ -68,16 +68,18 @@ describe('kilometerSplits', () => {
   it('les dénivelés des tranches s’additionnent au total de la session, à 1 Hz et à 5 Hz', () => {
     // Montée de 1 % ondulée de ±2 m, puis la descente : à chaque borne, une montée ou une ondulation en cours.
     const altitudeAt = (m: number) => 100 + 0.01 * (m < 4200 ? m : 8400 - m) + 2 * Math.sin(m / 60);
-    const totals = [1, 5].map((hz) => {
-      const track = steady(3, 2700, hz, { altitudeAt });
-      const { smoothed, gainM, lossM } = computeElevationStats(track, ELEVATION_PRESETS.route);
-      const splits = kilometerSplits(track, { splitM: 1000, elevation: smoothed, minGainM: ELEVATION_PRESETS.route.minGainM });
-      expect(sumOf(splits.map((s) => s.gainM!))).toBeCloseTo(gainM, 6);
-      expect(sumOf(splits.map((s) => s.lossM!))).toBeCloseTo(lossM, 6);
-      expect(splits.every((s) => s.gainM! >= 0 && s.lossM! >= 0)).toBe(true);
-      return splits;
-    });
-    totals[0].forEach((s, k) => expect(totals[1][k].gainM).toBeCloseTo(s.gainM!, 0));
+    for (const origin of ['terrain', 'gps'] as const) {
+      const totals = [1, 5].map((hz) => {
+        const track = steady(3, 2700, hz, { altitudeAt });
+        const { gainEleM, gainM, lossM } = computeElevationStats(track, ELEVATION_PRESETS.route, origin);
+        const splits = kilometerSplits(track, { splitM: 1000, elevation: gainEleM, minGainM: ELEVATION_PRESETS.route.minGainM });
+        expect(sumOf(splits.map((s) => s.gainM!))).toBeCloseTo(gainM, 6);
+        expect(sumOf(splits.map((s) => s.lossM!))).toBeCloseTo(lossM, 6);
+        expect(splits.every((s) => s.gainM! >= 0 && s.lossM! >= 0)).toBe(true);
+        return splits;
+      });
+      totals[0].forEach((s, k) => expect(totals[1][k].gainM).toBeCloseTo(s.gainM!, 0));
+    }
   });
 
   it('altitude absente autour d’une borne, et reste trop court oublié : le total est gardé', () => {

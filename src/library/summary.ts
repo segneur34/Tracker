@@ -247,11 +247,12 @@ export const summarizeSession = (
 
   const cum = buildCumulativeTrack(analyzed.track);
   const { cumDist } = cum;
-  const track = options.terrainElevation ? applyTerrainElevation(analyzed.track, cumDist, options.terrainElevation).track : analyzed.track;
+  const terrain = options.terrainElevation ? applyTerrainElevation(analyzed.track, cumDist, options.terrainElevation) : null;
+  const track = terrain ? terrain.track : analyzed.track;
   // Sans calcul connu : le profil neutre (valeurs communes, cardio de référence), le même résumé qu'avec la course.
   const profile = sport === null ? UNCLASSIFIED_PROFILE : getSportProfile(sport);
   const elevationProfile = options.elevation ?? profile.elevation;
-  const elevation = computeElevationStats(track, elevationProfile);
+  const elevation = computeElevationStats(track, elevationProfile, terrain?.covered ? 'terrain' : 'gps');
   // Vitesse max : la meilleure moyenne sur 2 s, comme partout (Q34) ; en surf, celle d'une vague, la même que sa
   // page. Aucune fenêtre ne tient (trace clairsemée, chaque pas plus long que `maxGapS` est un trou, règle 10) :
   // la plus haute vitesse lissée.
@@ -266,7 +267,7 @@ export const summarizeSession = (
   let grades: number[] | null = null;
   const gradeHalfWindowM = sport !== null ? getSportProfile(sport).grade.halfWindowM : null;
   const gradesOf = (): number[] => (grades ??= gradeHalfWindowM !== null && elevation.coverage >= MIN_ELEVATION_COVERAGE
-    ? computeGrades(elevation.smoothed, cum, gradeHalfWindowM, track)
+    ? computeGrades(elevation.gradeEleM, cum, gradeHalfWindowM, track)
     : []);
   // FC du poignet : ni FC max d'un test, ni VO2max ; ces calculs-là lisent une trace sans FC, comme sans ceinture.
   const beltTrack = options.hrSource ? withoutHeartRate(track) : track;

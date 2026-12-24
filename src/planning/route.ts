@@ -807,8 +807,9 @@ export interface RouteTotals {
  * Distance et dénivelés. `minGainM` : écart qui confirme une montée ou une
  * descente (`accumulateElevation`), passé par l'appelant (règle 3).
  * L'altitude d'un tracé calculé vient d'un modèle de terrain, déjà lisse, et
- * celle d'une trace chargée est lissée à la lecture (`routeFromTrack`) :
- * aucun lissage ici.
+ * celle d'une trace chargée est lissée quand elle se pose, au GPS
+ * (`routeFromTrack`) comme au terrain (`applyImportedElevation`) : aucun
+ * lissage ici.
  */
 export const routeTotals = (route: PlannedRoute, minGainM: number): RouteTotals => {
   const points = routePoints(route);

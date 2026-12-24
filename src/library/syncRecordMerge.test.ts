@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { SportType } from '../core/types';
 import {
   RECORD_VERSION, SUMMARY_CALC_VERSION, applyRecordPatch, serializeRecord, withoutCarriedSettings, type SessionAnalysis, type SessionRecord,
-  type StoredSessionNotes,
+  type SessionTerrainElevation, type StoredSessionNotes,
 } from './record';
-import { recordOptionsKey, withSummary, type ActivitySummarySettings } from './summaryOptions';
+import { isSummaryOutdated, recordOptionsKey, withSummary, type ActivitySummarySettings } from './summaryOptions';
 import { shownAnalysisValues, withAnalysisSeal, type AnalysisSummaryValues } from './summarySeals';
 import {
   FUTURE_SKEW_MS, inspectSyncRecord, mergeSyncRecords, renamedSyncRecord, syncRecordChanged, type SyncRecordMerge,
@@ -609,6 +609,75 @@ describe('chiffre de l’analyse et réglage dont il sort, d’un appareil à l�
     const values = { ...start.computer.summary, pumpingShare: 0.6 };
     const now: Sides = { ...start, computer: { ...start.computer, summary: withAnalysisSeal(values, { calcVersion: SUMMARY_CALC_VERSION, optionsKey: '[5,null,null,null]' }) } };
     expect(after(now, merge(now, start)).phone.summary.pumpingShare).toBe(0.3);
+  });
+});
+
+describe('altitude reçue de l’autre appareil : le dénivelé du résumé est à refaire (L3-1)', () => {
+  const activity: ActivitySummarySettings = { thresholdOverride: 0, foil: null };
+  const activityOf = (): ActivitySummarySettings => activity;
+  const terrain = (z: number[], fetchedAt = '2026-11-02T10:00:00.000Z'): SessionTerrainElevation =>
+    ({ source: 'ign', resource: 'r', version: 1, stepM: 10, fetchedAt, startMs: 0, t: z.map((_, i) => i * 1000), z });
+  /** Une course dont le résumé porte l'empreinte que son propre calcul lui a laissée. */
+  const ready = (record: Loose, patch: Partial<Loose> = {}): Loose => {
+    const run = { ...record, sport: 'running', ...patch, summary: { ...record.summary, activitySettings: { threshold: 0 } } } as Loose;
+    return { ...run, summary: { ...run.summary, optionsKey: recordOptionsKey(run, activityOf) } };
+  };
+  const outdated = (record: SessionRecord): boolean => isSummaryOutdated(record, activityOf);
+  const start = (patch: Partial<Loose> = {}): Sides => ({ computer: ready(onComputer(), patch), phone: ready(onPhone(), patch) });
+
+  const CASES: { what: string; from: Partial<Loose>; to: Partial<Loose> }[] = [
+    { what: 'altitude du terrain trouvée', from: {}, to: { terrainElevation: terrain([10, 60]) } },
+    { what: 'altitude redemandée à un autre pas', from: { terrainElevation: terrain([10, 60]) }, to: { terrainElevation: terrain([10, 30, 60]) } },
+    { what: 'altitude du GPS gardée', from: { terrainElevation: terrain([10, 60]) }, to: { elevationSource: 'gps' } },
+    { what: 'retour à celle du terrain', from: { terrainElevation: terrain([10, 60]), elevationSource: 'gps' }, to: { elevationSource: undefined } },
+  ];
+  for (const { what, from, to } of CASES) {
+    for (const [side, other] of [['computer', 'phone'], ['phone', 'computer']] as const) {
+      it(`${what} sur ${side === 'computer' ? 'l’ordinateur' : 'le téléphone'} : l’autre refait son résumé, réglages portés gardés, celui d’ici reste`, () => {
+        const before = start(from);
+        const now: Sides = { ...before, [side]: { ...before[side], ...to } };
+        expect(outdated(now[side])).toBe(false);
+        const both = after(now, merge(now, before));
+        expect(both[other].terrainElevation).toEqual(now[side].terrainElevation);
+        expect(both[other].elevationSource).toBe(now[side].elevationSource);
+        expect(outdated(both[other])).toBe(true);
+        expect(outdated(both[side])).toBe(false);
+        expect(both[other].summary.activitySettings).toEqual({ threshold: 0 });
+        // Refait, ce n'est pas un changement : la synchronisation suivante n'écrit rien, d'aucun côté.
+        const redone: Sides = { ...both, [other]: ready(both[other]) };
+        expect(syncRecordChanged(text(both[other]), text(redone[other]))).toBe(false);
+        expect(merge(redone, both)).toMatchObject({ computer: null, phone: null });
+      });
+    }
+  }
+
+  it('la même altitude demandée par les deux appareils, ou le terrain reçu sous « GPS » : rien n’est refait', () => {
+    const before = start();
+    const same: Sides = {
+      computer: { ...before.computer, terrainElevation: terrain([10, 60]) },
+      phone: { ...before.phone, terrainElevation: terrain([10, 60], '2026-11-03T10:00:00.000Z') },
+    };
+    const both = after(same, merge(same, before));
+    expect([outdated(both.computer), outdated(both.phone)]).toEqual([false, false]);
+    const gps = start({ elevationSource: 'gps' });
+    const received: Sides = { ...gps, computer: { ...gps.computer, terrainElevation: terrain([10, 60]) } };
+    expect(outdated(after(received, merge(received, gps)).phone)).toBe(false);
+  });
+
+  it('la puissance posée par l’analyse revient avec le résumé refait', () => {
+    const cycling: ActivitySummarySettings = { thresholdOverride: 0, foil: null, cycling: { bikeType: 'route', bikeKg: 9, riderKg: 75 } };
+    const keyOf = (record: SessionRecord): string | undefined => recordOptionsKey(record, () => cycling);
+    const ride = (record: Loose): Loose => {
+      const next = { ...record, sport: 'cycling', summary: { ...record.summary, activitySettings: { threshold: 0 } } } as Loose;
+      const summary = { ...next.summary, optionsKey: keyOf(next), avgPowerW: 150 };
+      return { ...next, summary: withAnalysisSeal(summary, summary) };
+    };
+    const before: Sides = { computer: ride(onComputer()), phone: ride(onPhone()) };
+    const now: Sides = { ...before, computer: { ...before.computer, terrainElevation: terrain([10, 60]) } };
+    const { phone } = after(now, merge(now, before));
+    expect(shownAnalysisValues(phone.summary).avgPowerW).toBeUndefined();
+    const { avgPowerW: _power, analysisSeal: _seal, ...fresh } = phone.summary;
+    expect(shownAnalysisValues(withSummary(phone, { ...fresh, optionsKey: keyOf(phone) }).summary).avgPowerW).toBe(150);
   });
 });
 

@@ -275,7 +275,7 @@ function LandModule({ family }: { family: LandFamily }) {
   /** Poids du vélo et des bagages, charge portée : ceux de la session (brouillon, puis fiche), sinon ceux de l'activité. */
   const bikeWeightKg = draft.edits.bikeWeightKg ?? activityBikeKg;
   const loadKg = draft.edits.loadKg ?? carriedLoadKg;
-  /** Lissage de l'altitude et plus petit dénivelé compté : le réglage « route », partout (21/10). */
+  /** Lissages de l'altitude (pente et courbe ; dénivelé, selon la source) et plus petit dénivelé compté : les mêmes partout. */
   const elevationProfile = ELEVATION_PRESETS.route;
 
   // Onglets de l'activité, rangée « avancé », point survolé effacé à chaque session. Une seule surbrillance
@@ -335,8 +335,8 @@ function LandModule({ family }: { family: LandFamily }) {
   );
 
   const elevation = useMemo(
-    () => computeElevationStats(terrainElevation.track, elevationProfile),
-    [terrainElevation.track, elevationProfile]
+    () => computeElevationStats(terrainElevation.track, elevationProfile, terrainElevation.origin),
+    [terrainElevation.track, elevationProfile, terrainElevation.origin]
   );
 
   // Seuil à 0 : aucun seuil réglé ; pauses de l'enregistrement, arrêts complets et trous immobiles ôtés d'office.
@@ -356,7 +356,7 @@ function LandModule({ family }: { family: LandFamily }) {
   }, [gpx.track, profile, activeThreshold, cumulative, activityMask, elevation]);
 
   const grades = useMemo(
-    () => (stats?.hasElevation ? computeGrades(elevation.smoothed, cumulative, profile.grade.halfWindowM, gpx.track) : []),
+    () => (stats?.hasElevation ? computeGrades(elevation.gradeEleM, cumulative, profile.grade.halfWindowM, gpx.track) : []),
     [stats, elevation, cumulative, profile.grade.halfWindowM, gpx.track]
   );
 
@@ -493,13 +493,13 @@ function LandModule({ family }: { family: LandFamily }) {
     () => (family !== 'fractionne' && open.tops && gpx.track.length > 1
       ? kilometerSplits(gpx.track, {
         splitM: METERS_PER_DISTANCE_UNIT[distanceUnit],
-        elevation: stats?.hasElevation ? elevation.smoothed : null,
+        elevation: stats?.hasElevation ? elevation.gainEleM : null,
         minGainM: elevationProfile.minGainM,
         active: activityMask,
         heartRate: heart.present ? { smoothed: heart.smoothed, gapS: profile.heartRate.gapS } : null,
       })
       : null),
-    [family, open.tops, gpx.track, distanceUnit, stats?.hasElevation, elevation.smoothed, elevationProfile.minGainM, activityMask, heart, profile.heartRate.gapS]
+    [family, open.tops, gpx.track, distanceUnit, stats?.hasElevation, elevation.gainEleM, elevationProfile.minGainM, activityMask, heart, profile.heartRate.gapS]
   );
 
   /** Meilleurs segments de l'onglet « général », en m/s : ceux de `OVERVIEW_TOP_KEYS`, onglet « tops » caché compris ; l'image de partage les reprend, « général » fermé compris. */
@@ -673,7 +673,7 @@ function LandModule({ family }: { family: LandFamily }) {
   const chartDataAt = useMemo(
     () => lastByRange((view): TrackChartRow[] => (chartRowsNeeded
       ? trackChartRows({
-          pointCount: gpx.track.length, dist: trackDist, view, speedMs: chartSpeed, altitude: elevation.smoothed,
+          pointCount: gpx.track.length, dist: trackDist, view, speedMs: chartSpeed, altitude: elevation.gradeEleM,
           hasElevation: Boolean(stats?.hasElevation), grades, speedUnit, distanceUnit, inverse, heartRate: heart.smoothed,
           cadence: cadencePresent ? cadence!.smoothed : null, alongside: watchedCurves ? [watchedCurves.speedMs, watchedCurves.bpm] : undefined,
         })
@@ -701,8 +701,8 @@ function LandModule({ family }: { family: LandFamily }) {
   const profileRowsAt = useMemo(() => lastByRange((view): ElevationProfileRow[] => {
     if (!open.general || !stats?.hasElevation || gpx.track.length < 2) return [];
     const [first, last] = visibleIndexRange(trackDist, view);
-    return sampledIndices(first, last, PROFILE_MAX_POINTS, elevation.smoothed).map((i) => {
-      const altitude = elevation.smoothed[i];
+    return sampledIndices(first, last, PROFILE_MAX_POINTS, elevation.gradeEleM).map((i) => {
+      const altitude = elevation.gradeEleM[i];
       return {
         index: i,
         dist: toFixedNumber(trackDist[i], 3),
@@ -808,7 +808,7 @@ function LandModule({ family }: { family: LandFamily }) {
         return { text: inverse && ms < CHART_PACE_MIN_SPEED_MS ? '—' : formatLandSpeed(ms, speedUnit, distanceUnit), color: SPEED_COLOR };
       }
       case 'altitude': {
-        const altitude = elevation.smoothed[i];
+        const altitude = elevation.gradeEleM[i];
         return { text: stats?.hasElevation && isFinite(altitude) ? `${Math.round(altitude)} m${gradeText(i)}` : '—', color: ALTITUDE_COLOR };
       }
       case 'fc': {

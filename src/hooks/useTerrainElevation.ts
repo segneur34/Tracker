@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { TERRAIN_ELEVATION_VERSION, applyTerrainElevation, roundTerrainZ, terrainSamplePoints } from '../land/terrainElevation';
+import type { ElevationOrigin } from '../core/sportProfiles';
 import type { TrackPoint } from '../core/types';
 import type { SessionTerrainElevation } from '../library/record';
 import { IGN_RESOURCE, fetchIgnElevations } from '../planning/ignAltimetry';
@@ -103,6 +104,8 @@ export const useTerrainElevation = (
   return {
     /** Trace dont l'altitude est celle retenue : du terrain si elle est appliquée, sinon du GPS. */
     track: applied?.covered ? applied.track : track,
+    /** D'où vient l'altitude de `track` : le terrain dès un point couvert, sinon le GPS (demande en cours, échec, hors couverture). */
+    origin: (applied?.covered ? 'terrain' : 'gps') as ElevationOrigin,
     status,
     source,
     setSource,

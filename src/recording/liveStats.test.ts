@@ -82,6 +82,16 @@ describe('computeLiveStats', () => {
     expect(stats.recentGainM!).toBeLessThan(32);
   });
 
+  it('marche à plat, altitude du GPS qui ondule lentement de ± 3 m : presque aucun D+, à 1 Hz et à 5 Hz', () => {
+    const ele = (t: number) => 50 + 3 * Math.sin((2 * Math.PI * t) / 50);
+    for (const hz of [1, 5]) {
+      const stats = computeLiveStats([trace(0, 1200, hz, () => 1.4, ele)], running);
+      expect(stats.elevationGainM!).toBeLessThan(6);
+      expect(stats.recentGainM!).toBeLessThan(6);
+      expect(stats.recentDistanceGainM!).toBeLessThan(6);
+    }
+  });
+
   it("laisse le dénivelé vide sans altitude", () => {
     const stats = computeLiveStats([trace(0, 300, 1, () => 3)], running);
     expect(stats.elevationGainM).toBeNull();
@@ -228,6 +238,20 @@ describe('computeLiveStats : derniers mètres, pente, vitesse ascensionnelle', (
     expect(stats.currentGrade!).toBeCloseTo(0.05, 2);
   });
 
+  it('pente du moment sur son altitude à elle (20 s), pas celle du dénivelé, et gardée quand l’altitude manque sur les derniers mètres', () => {
+    // Rampe à 8 % commencée il y a 32 s : les 35 s du dénivelé l'aplatiraient sous 7 %, les 20 s de la pente non.
+    const ele = (t: number) => (t <= 568 ? 100 : 100 + 0.24 * (t - 568));
+    for (const hz of [1, 5]) {
+      const fixes = trace(0, 600, hz, () => 3, ele);
+      const cut = fixes.map((f) => (f.timeMs > T0 + 588_000 ? { ...f, altitudeM: undefined } : f));
+      for (const segment of [fixes, cut]) {
+        const stats = computeLiveStats([segment], running);
+        expect(stats.currentGrade!).toBeGreaterThan(0.07);
+        expect(stats.currentGrade!).toBeLessThan(0.09);
+      }
+    }
+  });
+
   it('donne la vitesse ascensionnelle sur le temps enregistré, pause exclue', () => {
     const ele = (t: number) => 0.15 * t;
     const straight = computeLiveStats([trace(0, 600, 1, () => 3, ele)], running);
@@ -268,6 +292,14 @@ describe('computeLiveStats : puissance et énergie', () => {
     const stats = computeLiveStats([trace(0, 600, 1, () => 3, ele)], running, withEnergy({ family: 'course', params: noAir, massKg: 70 }));
     const expected = runningCostJkgM(0.1, noAir) * 0.25 * 3 * 70;
     expect(stats.recentPowerW! / expected).toBeCloseTo(1, 2);
+  });
+
+  it('lit la puissance sur les 15 dernières secondes seulement, à 1 Hz et à 5 Hz', () => {
+    // Dix minutes à 2 m/s, puis 30 s à 4 m/s : dix fois la fenêtre mêlerait les deux allures.
+    for (const hz of [1, 5]) {
+      const stats = computeLiveStats([trace(0, 630, hz, (t) => (t <= 600 ? 2 : 4))], running, withEnergy({ family: 'course', params: noAir, massKg: 75 }));
+      expect(stats.recentPowerW! / (4.18 * 0.25 * 4 * 75)).toBeCloseTo(1, 1);
+    }
   });
 
   it('donne des valeurs par kilo sans poids', () => {

@@ -234,6 +234,24 @@ describe('fiche changée sur le disque', () => {
       expect(mergeChangedRecord(disk, mine, editsOf(read, mine)).record.summary.distanceM).toBe(3000);
     });
 
+    it('altitude d’un autre que celui du résumé gardé : sans empreinte, réglages portés figés d’après la fiche d’où il vient', () => {
+      const terrainElevation = { source: 'ign' as const, resource: 'r', version: 1, stepM: 10, fetchedAt: '2026-11-02T10:00:00.000Z', startMs: 0, t: [0, 1000], z: [10, 60] };
+      const run: SessionRecord = { ...read, sport: 'running', summary: { ...read.summary, optionsKey: '[8,null,null,null]' } };
+      // Résumé refait ici pendant que le disque recevait l'altitude : le nôtre est gardé, à refaire.
+      const mine = { ...run, summary: { ...run.summary, distanceM: 2000 } };
+      const { summary } = mergeChangedRecord({ ...run, terrainElevation }, mine, editsOf(run, mine)).record;
+      expect(summary).toMatchObject({ distanceM: 2000, activitySettings: { threshold: 8 } });
+      expect(summary.optionsKey).toBeUndefined();
+      // Altitude posée ici, résumé du disque : de même.
+      const posed = { ...run, terrainElevation };
+      expect(mergeChangedRecord(run, posed, editsOf(run, posed)).record.summary.optionsKey).toBeUndefined();
+      // Altitude déjà des deux côtés, ou posée ici avec son résumé : rien à refaire.
+      const both = { ...posed, name: 'Ici' };
+      expect(mergeChangedRecord(posed, both, editsOf(posed, both)).record.summary).toEqual(posed.summary);
+      const redone = { ...posed, summary: { ...run.summary, elevationGainM: 50 } };
+      expect(mergeChangedRecord(run, redone, editsOf(run, redone)).record.summary).toEqual(redone.summary);
+    });
+
     it('résumé du disque illisible : celui de la mémoire', () => {
       const { summary } = mergeChangedRecord({ ...read, summary: null }, read, new Map()).record;
       expect(summary).toEqual(read.summary);

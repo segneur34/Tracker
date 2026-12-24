@@ -3,6 +3,7 @@ import { EMPTY_ROUTE, addWaypoint, legKey, withLegResult } from '../planning/rou
 import { routeToRecord } from '../planning/routeRecord';
 import { accumulateElevation } from '../core/elevation';
 import { ELEVATION_PRESETS } from '../core/sportProfiles';
+import type { TerrainSamples } from '../land/terrainElevation';
 import {
   createFollowCursor, FOLLOW_DEFAULTS, FOLLOWED_TRACE_ELEVATION_TOLERANCE_M, FOLLOWED_TRACE_TOLERANCE_M,
   followedTraceFromPoints, followedTraceFromRoute, followedTraceFromSession, followedTraceLengthM, followProgress,
@@ -432,8 +433,19 @@ describe('altitude de la trace suivie', () => {
     const noise = noiseFrom(7);
     return Array.from({ length: 2000 * hz + 1 }, (_, i) => {
       const d = (3 * i) / hz;
-      return { ...at(0, d), ele: twoHills(d) + 2 * noiseM * noise() };
+      return { ...at(0, d), time: new Date(SESSION_MS + (1000 * i) / hz), ele: twoHills(d) + 2 * noiseM * noise() };
     });
+  };
+  const SESSION_MS = Date.UTC(2026, 10, 2, 10);
+
+  /** Altitude du terrain rangée dans la fiche de `session` : un échantillon tous les `stepM` mètres, 500 m plus haut que le GPS, bruit de ±`noiseM`. */
+  const terrainOf = (stepM: number, noiseM = 0): TerrainSamples => {
+    const noise = noiseFrom(11);
+    const n = 6000 / stepM + 1;
+    return {
+      startMs: SESSION_MS, t: Array.from({ length: n }, (_, k) => Math.round((k * stepM * 1000) / 3)),
+      z: Array.from({ length: n }, (_, k) => 500 + twoHills(k * stepM) + 2 * noiseM * noise()),
+    };
   };
 
   it('garde l\'altitude d\'un itinéraire calculé', () => {
@@ -468,15 +480,33 @@ describe('altitude de la trace suivie', () => {
     expect(Math.abs(gainOf(at1Hz) - gainOf(at5Hz))).toBeLessThan(5);
   });
 
+  it('altitude du terrain dans la fiche : elle remplace celle du GPS, au D+ de la route, à 1 Hz et à 5 Hz ; sans elle, celle du GPS', () => {
+    const terrain = terrainOf(10, 0.5);
+    for (const hz of [1, 5]) {
+      // Altitude du GPS bruitée de ± 10 m : elle ne passe plus.
+      const trace = followedTraceFromSession(session(hz, 10), 'Sortie', 'course', { land: true, terrain })!;
+      expect(gainOf(trace)).toBeGreaterThan(98);
+      expect(gainOf(trace)).toBeLessThan(104);
+      expect(trace.points[trace.points.length >> 1].eleM!).toBeGreaterThan(590);
+    }
+    // « Altitude : GPS » : l'appelant ne passe pas le terrain.
+    const gps = followedTraceFromSession(session(1, 0), 'Sortie', 'course', { land: true })!;
+    expect(gps.points[0].eleM!).toBeLessThan(110);
+    // Terrain hors couverture partout : comme sans lui, lissage du GPS compris.
+    const outside = { ...terrain, z: terrain.z.map(() => null) };
+    expect(followedTraceFromSession(session(1, 3), 'Sortie', 'course', { land: true, terrain: outside }))
+      .toEqual(followedTraceFromSession(session(1, 3), 'Sortie', 'course', { land: true }));
+  });
+
   it('une session hors terre garde ses positions seules', () => {
-    const trace = followedTraceFromSession(session(1, 0), 'Sortie', 'wingfoil', { land: false })!;
+    const trace = followedTraceFromSession(session(1, 0), 'Sortie', 'wingfoil', { land: false, terrain: terrainOf(10) })!;
     expect(trace.points.every((p) => !('eleM' in p))).toBe(true);
     expect(trace.source).toBe('session');
     expect(trace.activityId).toBe('wingfoil');
   });
 
   it('une session à terre sans altitude reste sans altitude', () => {
-    const flat = session(1, 0).map(({ lat, lon }) => ({ lat, lon }));
+    const flat = session(1, 0).map(({ lat, lon, time }) => ({ lat, lon, time }));
     expect(followedTraceFromSession(flat, 'Sortie', 'course', { land: true })!.points.every((p) => !('eleM' in p))).toBe(true);
   });
 

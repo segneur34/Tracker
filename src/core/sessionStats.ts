@@ -342,7 +342,7 @@ export interface BaseSessionStatsOptions extends ActivityMaskOptions {
   activityMask?: boolean[];
   /** Réglage du dénivelé. Preset route par défaut. */
   elevation?: ElevationProfile;
-  /** Dénivelé déjà calculé, pour éviter un second parcours. */
+  /** Dénivelé déjà calculé, pour éviter un second parcours ; absent, l'altitude de la trace est celle du GPS. */
   elevationStats?: ElevationStats;
   /**
    * Masque du dénominateur du ratio : le ratio est alors le temps actif sur le
@@ -363,7 +363,7 @@ export const buildBaseSessionStats = (
   const cum = options.cumulative ?? buildCumulativeTrack(track);
   const mask = options.activityMask ?? computeActivityMask(track, options);
   const elevation =
-    options.elevationStats ?? computeElevationStats(track, options.elevation ?? ELEVATION_PRESETS.route);
+    options.elevationStats ?? computeElevationStats(track, options.elevation ?? ELEVATION_PRESETS.route, 'gps');
 
   const totalDistanceM = cum.cumDist[cum.cumDist.length - 1] ?? 0;
   const activeDistanceM = computeActiveDistanceM(track, mask);

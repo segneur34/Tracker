@@ -3,7 +3,7 @@ import { EMPTY_ROUTE, addWaypoint, legKey, routeFromTrack, setLegMode, withLegRe
 import { buildRouteGpx, waypointLabel } from './routeGpx';
 import { MARK_GUIDE_DEFAULTS } from '../recording/markGuide';
 import {
-  ROUTE_VERSION, isWritableRouteRecord, parseRouteRecord, recordToRoute, routeFileBase, routeMarkGuide, routeToRecord, serializeRouteRecord,
+  ROUTE_VERSION, isWritableRouteRecord, parseRouteRecord, recordToRoute, routeFileBase, routeImportedElevation, routeMarkGuide, routeToRecord, serializeRouteRecord,
 } from './routeRecord';
 
 const A = { lat: 43.6, lon: 3.8 };
@@ -60,6 +60,21 @@ describe('fiche d\'itinéraire', () => {
     // Illisibles : ceux de l'activité.
     expect(routeMarkGuide({ ...record, markGuide: { curve: 'non' } })).toBeNull();
     expect(routeMarkGuide({ ...record, markGuide: MARK_GUIDE_DEFAULTS })).toEqual(MARK_GUIDE_DEFAULTS);
+  });
+
+  it('source de l\'altitude d\'une trace importée : absente d\'une fiche d\'avant, rangée, gardée au renommage, retirée sur demande', () => {
+    const bare = parseRouteRecord(serializeRouteRecord(routeToRecord(sample(), META)))!;
+    expect(bare).not.toHaveProperty('importedElevation');
+    expect(routeImportedElevation(bare)).toBeNull();
+    for (const source of ['ign', 'outside'] as const) {
+      const record = parseRouteRecord(serializeRouteRecord(routeToRecord(sample(), { ...META, importedElevation: source })))!;
+      expect(routeImportedElevation(record)).toBe(source);
+      // Une fiche au champ de plus reste lue et réécrite par les versions d'avant : même version.
+      expect(record.version).toBe(ROUTE_VERSION);
+      expect(routeImportedElevation(routeToRecord(sample(), META, record))).toBe(source);
+      expect(routeToRecord(sample(), { ...META, importedElevation: null }, record)).not.toHaveProperty('importedElevation');
+    }
+    expect(routeImportedElevation({ ...bare, importedElevation: 'searching' })).toBeNull();
   });
 
   it('range les voies d\'un tronçon calculé, et écarte celles qui ne collent pas à son tracé', () => {

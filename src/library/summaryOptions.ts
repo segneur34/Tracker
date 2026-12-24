@@ -134,7 +134,8 @@ export const summaryOptions = (
  * celle d'avant ce réglage ; en voile, de même, le vent saisi, qui classe les manœuvres ; depuis le lot 296, en dernier
  * et seulement si elle est là, la FC de la montre, par sa trace : un texte, jamais une liste, que la cinquième place
  * ferait passer pour le vélo (`summarySeals.ts`). L'altitude du terrain et le test guidé n'y sont pas :
- * ils sont dans la fiche, et leur changement refait déjà le résumé (`applyRecordPatch`).
+ * ils sont dans la fiche, et leur changement ici refait déjà le résumé (`applyRecordPatch`) ; une altitude, ou le choix
+ * du GPS, reçus d'un autre appareil font tomber l'empreinte (`summaryToRedo`, `recordMerge.ts`).
  */
 export const summaryOptionsKey = (sport: SportType, options: SummaryOptions): string =>
   JSON.stringify([

@@ -58,6 +58,20 @@ describe('statsTotals', () => {
     expect(t.maneuverSessions).toBe(1);
   });
 
+  it('ne compte le D+ qu\'à terre : une sortie en wing n\'ajoute que son bruit d\'altitude', () => {
+    const t = statsTotals([
+      sailStatSession(at(2026, 3, 1), { elevationGainM: 80 }),
+      surfStatSession(at(2026, 3, 2), { elevationGainM: 40 }),
+      session(at(2026, 3, 3), { elevationGainM: 120 }),
+    ]);
+    expect(t.sessions).toBe(3);
+    expect(t.elevationGainM).toBe(120);
+    expect(t.elevationSessions).toBe(1);
+    // Le fractionné se range à part, mais se court ou se roule : il compte.
+    const intervals = statsTotals([session(at(2026, 3, 4), { family: 'fractionne', treatment: 'velo', elevationGainM: 30 })]);
+    expect([intervals.elevationGainM, intervals.elevationSessions]).toEqual([30, 1]);
+  });
+
   it('reprend la distance entière d\'une fiche pas encore recalculée', () => {
     const t = statsTotals([session(at(2026, 3, 1), { movingDistanceM: null })]);
     expect(t.movingDistanceM).toBe(10_000);
