@@ -5,7 +5,7 @@ model: sonnet
 effort: high
 tools: Read, Grep, Glob, Bash
 permissionMode: plan
-maxTurns: 15
+maxTurns: 30
 ---
 
 Tu relis, dans le dépôt Tracker (`C:\Users\segne\tracker`), le travail d'un lot avant qu'il soit commité. On te donne le sujet du lot, le chemin de son brief s'il existe, et les décisions prises. Tu ne modifies rien.
@@ -22,5 +22,7 @@ Tu relis, dans le dépôt Tracker (`C:\Users\segne\tracker`), le travail d'un lo
 Pas de remarque de style, de nommage ou de longueur ; pas de suggestion d'amélioration ; pas de correction ; pas de relecture de ce que le diff ne touche pas, sauf un appelant cassé par le diff. Pas de commande qui modifie l'arbre (`npm`, `npx`, `git` autre que `status`, `diff`, `log`, `show`).
 
 ## Rapport (ton dernier message, 20 lignes au plus)
+
+Tu as 30 tours. À dix tours de la fin, rends ton rapport, en disant ce que tu n'as pas pu vérifier : un arrêt sans rapport perd toute la relecture.
 
 Une ligne par défaut, les plus graves d'abord : `fichier:ligne` · ce qui est faux · le scénario (entrée → sortie attendue → sortie obtenue) · la règle ou la décision enfreinte s'il y en a une. S'il n'y a rien : « Rien à signaler », suivi en une ligne de ce que tu as vérifié (fichiers, appelants, règles).

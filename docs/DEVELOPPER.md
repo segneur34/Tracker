@@ -46,7 +46,7 @@ Trois règles de méthode. On n'accélère jamais un test en le faisant vérifie
    ./gradlew assembleRelease      (Windows : gradlew.bat)   APK : app/build/outputs/apk/release/Tracker-<version>.apk
    ./gradlew bundleRelease        AAB pour Google Play
    ```
-   La version de l'APK vient de `package.json` (`versionName`) et en tire `versionCode` ; elle se monte avant chaque APK diffusé.
+   La version de l'APK vient de `package.json` (`versionName`) et en tire `versionCode` ; une version par APK diffusé : elle augmente juste après sa construction, jamais lot par lot (§12 de `docs/ETAT_DU_PROJET.md`).
 
 ## Ce qu'un changement casse
 

@@ -13,7 +13,7 @@ Argument reçu : `$ARGUMENTS` (vide : « on reprend » sans précision ; sinon c
 
 ## 1. Lectures, dans cet ordre
 
-- La mémoire `point-de-reprise-cible-mobile.md` (`~/.claude/projects/c--Users-segne-tracker/memory/`) : paragraphes « Rythme » et « Pièges du poste » seulement ; l'état des lots n'y est pas.
+- La mémoire `point-de-reprise-cible-mobile.md` (`~/.claude/projects/c--Users-segne-tracker/memory/`) : paragraphes « Règles », « Pièges du poste » et « Quota » seulement ; l'état des lots n'y est pas.
 - `node outils/backlog.mjs`, lancé depuis la racine du dépôt : le tableau de bord (Vous, Claude, Ça attend une occasion, Plus tard, Alertes) ; puis `docs/BACKLOG.md` lui-même, zones Maintenant, Ensuite et Questions, pour le détail d'une ligne.
 - `git status --short`, `git log --oneline -8`, `git log --oneline origin/main..main` : travail non commité, derniers commits, commits non envoyés. Un fichier modifié non commité au début d'une session est un signe qu'une clôture a été manquée : dis-le.
 - Le dernier point de `docs/HISTORIQUE.md` (numéro, date), pour connaître le prochain.

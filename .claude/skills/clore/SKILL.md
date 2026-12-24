@@ -27,7 +27,7 @@ Relève, sans rien modifier :
 ## 2. Travail non commité
 
 Classe les fichiers modifiés :
-- **Code** (`src/`, `outils/`, `android/`, `package.json`, configuration) : lance `npm run verif` (vérification complète : lint, tous les tests, build). Si elle échoue : arrête-toi, donne la sortie à l'utilisateur, ne committe rien. Pour un lot codé par Opus, ou qui touche à la synchronisation, à la mémoire ou à une suppression, à l'enregistrement ou à un calcul, lance ensuite l'agent `relecture` sur le diff ; un défaut confirmé se corrige avant le commit, ou se note dans l'état de la ligne du lot si la session ne peut pas le corriger.
+- **Code** (`src/`, `outils/`, `android/`, `package.json`, configuration) : pour un lot codé par Opus, ou qui touche à la synchronisation, à la mémoire ou à une suppression, à l'enregistrement ou à un calcul, lance d'abord l'agent `relecture` sur le diff ; un défaut confirmé se corrige avant le commit, ou se note dans l'état de la ligne du lot si la session ne peut pas le corriger. Lance ensuite `npm run verif` (vérification complète : lint, tous les tests, build), une fois les corrections faites. Si elle échoue : arrête-toi, donne la sortie à l'utilisateur, ne committe rien ; un échec corrigé repasse par la vérification complète.
   - Si le travail est un lot entier (sujet fini, vérifié, banc joué si le brief le demandait) : version de `package.json` inchangée (une par APK, §12 d'ETAT) ; commit « à valider » dans le style des commits récents (`git log -5` : sujet du lot, décisions, tests, verif, banc, version) ; mets à jour la ligne du lot dans Maintenant (état « à valider (commit, version) »).
   - Si ce n'est pas un lot entier : ne committe pas. Note le lot « en cours » dans sa ligne, avec ce qui est fait et ce qui reste, et dis-le dans le compte rendu.
 - **Doc et outillage seuls** (`docs/`, `CLAUDE.md`, `.claude/`, mémoire) : commit direct, sans vérification, message court en français.
@@ -60,7 +60,7 @@ Sans résultats dans l'argument : pas de passe doc pour les lots qui ont des ess
 - Idées lancées en passant dans la session : une ligne en Plus tard, datée, une phrase avec le résultat attendu ; rien d'autre.
 - Questions de la session restées sans réponse : dans « Questions », chacune avec ta réponse par défaut et la date (cinq au plus).
 - Pas de journal : le compte rendu, git et HISTORIQUE suffisent. `node outils/backlog.mjs` doit finir sans erreur de forme.
-- Mémoire `point-de-reprise-cible-mobile.md` (`~/.claude/projects/c--Users-segne-tracker/memory/`) : rien à écrire, l'état est dans `docs/BACKLOG.md` ; seulement si le rythme de travail a changé dans la session, corriger son paragraphe « Rythme », sans journal.
+- Mémoire `point-de-reprise-cible-mobile.md` (`~/.claude/projects/c--Users-segne-tracker/memory/`) : rien à écrire, l'état est dans `docs/BACKLOG.md` ; seulement si le rythme de travail a changé dans la session, corriger son paragraphe « Règles », sans journal.
 
 ## 5. APK, si le téléphone est branché
 

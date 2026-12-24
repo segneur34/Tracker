@@ -247,6 +247,18 @@ describe('heartRateDrift', () => {
     expect(drift.driftPct).toBeLessThan(10);
   });
 
+  it('un arrêt de 15 min au milieu ne compte pas : dérive de 6,25 %', () => {
+    // 30 min à 3 m/s et 150, 15 min à l'arrêt (0,2 m/s, FC 100), 30 min à 3 m/s et 160.
+    // Moitiés du temps actif : 3/150 puis 3/160, soit une dérive de 1 − 150/160 = 6,25 %. FC non lissée.
+    for (const hz of [1, 5]) {
+      const points = series(0, 4500, hz, (t) => (t < 1800 ? 150 : t < 2700 ? 100 : 160));
+      const stopped = (p: HeartRatePoint) => p.timeMs >= T0 + 1_800_000 && p.timeMs < T0 + 2_700_000;
+      const speeds = points.map((p) => (stopped(p) ? 0.2 : 3));
+      const drift = heartRateDrift(points, points.map((p) => p.hr!), speeds, points.map((p) => !stopped(p)), P.gapS, P.driftMinS)!;
+      expect(drift.driftPct).toBeCloseTo(6.25, 1);
+    }
+  });
+
   it('ne dit rien sous la durée minimale', () => {
     const points = series(0, 600, 1, () => 150);
     expect(heartRateDrift(points, analyze(points), points.map(() => 3), points.map(() => true), P.gapS, P.driftMinS)).toBeNull();

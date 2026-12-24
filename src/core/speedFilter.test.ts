@@ -89,6 +89,15 @@ describe('clampByAcceleration', () => {
     expect(Math.max(...out)).toBeLessThanOrEqual(8);
   });
 
+  it('une vitesse au-dessus du maximum, sans retour à la normale, n\'est jamais acceptée', () => {
+    // 3 s à 3 m/s, puis 90 m/s jusqu'à la fin, pour un maximum de 20 ; à 1 Hz et à 5 Hz.
+    for (const hz of [1, 5]) {
+      const speeds = [...new Array(3 * hz).fill(3), ...new Array(10 * hz).fill(90)];
+      const out = clampByAcceleration(speeds, secondsToMs(speeds.length, 1 / hz), { maxAccel: 4, maxSpeedMs: 20 });
+      expect(out).toEqual(new Array(13 * hz).fill(3));
+    }
+  });
+
   it('accepte un premier point normal', () => {
     const speeds = [8, 8, 8, 8, 8];
     expect(clampByAcceleration(speeds, secondsToMs(5), 10)[0]).toBe(8);

@@ -22,7 +22,7 @@ Vérifié le 27/10/2026 sur `code.claude.com/docs` (model-config, sub-agents, co
 | Algorithmique du noyau (vent, manœuvres, cadence, sauts, pumping, résumé), bug sans cause connue (ex. pauses `trkseg` comptées dans la distance), refonte transverse (famille/traitement), audit général, décision d'architecture | Opus | high avec plan et relecture, xhigh si la première passe ne tranche pas | conversation `claude --model opus` |
 | Orchestrer un paquet du mode chaîne : lancer `lot`, `npm run verif`, `relecture`, le banc, construire l'APK, commiter, tenir `docs/BACKLOG.md`, trancher les questions mineures | Opus | medium, high si le paquet a un lot du noyau ou une question ouverte | conversation `/chaine` |
 
-Effort (`/effort`) : `low` pour un échange court qu'on relit à chaque pas (renommage), `medium` pour un travail cadré (défaut d'Opus et de Sonnet), `high` quand la vérification compte (bug), `xhigh` pour un raisonnement plus profond, `max` pour un problème dur, en session seulement. Une session d'Opus ou de Sonnet démarre à `medium`.
+Effort (`/effort`) : `low` pour un échange court qu'on relit à chaque pas (renommage), `medium` pour un travail cadré (défaut d'Opus et de Sonnet), `high` quand la vérification compte (bug), `xhigh` pour un raisonnement plus profond, `max` pour un problème dur, en session seulement. Une session d'Opus démarre à `medium`.
 
 ## En pratique
 
@@ -40,7 +40,7 @@ Tous repartent à froid, donc ils valent pour une étape autonome à sortie volu
 - `Explore` (Haiku, medium) : surcharge de l'agent intégré ; recherche en lecture seule, rend des `chemin:ligne`.
 - `Plan` (Opus, high) : surcharge de l'agent intégré ; plan d'exécution d'un lot, lecture seule.
 - `banc` (Sonnet, low, 40 tours) : lance `outils/banc/passe.mjs` et lit son diff du texte avant/après quand la sortie est longue ; compteurs, erreurs de console.
-- `relecture` (Sonnet, high) : relit le diff non commité d'un lot avant son commit, selon le risque (tableau) ; défauts confirmés seulement (scénario, appelant cassé, règle enfreinte), 20 lignes au plus ; ne corrige rien.
+- `relecture` (Sonnet, high, 30 tours) : relit le diff non commité d'un lot avant son commit, selon le risque (tableau) ; défauts confirmés seulement (scénario, appelant cassé, règle enfreinte), 20 lignes au plus ; ne corrige rien.
 - `doc` (Sonnet, medium) : la passe de documentation d'un lot validé ; ne touche pas au code, ne committe pas.
 - `lot` (Opus, high par défaut ; modèle et effort redonnés à chaque appel d'après la colonne « Modèle | Réflexion » du brief) : exécute un lot d'après son brief, lance `node outils/verif.mjs --rapide`, rend un rapport FAIT / BLOQUÉ / ÉCHEC ; ne committe pas, ne pose pas la version, ne tranche aucune décision de l'utilisateur. Son crochet (`.claude/hooks/garde-lot.mjs`, fonction pure `juger` testée par `garde-lot.test.mjs`) refuse les commandes git qui défont, déplacent ou rapatrient un travail ou créent un commit (`merge --ff-only` et la lecture exceptés), `rm` récursif hors du dossier temporaire, l'édition d'un fichier par un script dans Bash, l'écriture hors du dépôt (sauf dossier temporaire et `~/.claude/plans/`), dans `docs/` hors de `docs/backlog/`, dans `.claude/` et `package.json`, et hors de `.claude/lot-fichiers.json` quand l'orchestrateur l'a posé ; une copie `.claude/worktrees/<nom>/` s'écrit comme le dépôt. Non couvert : un script lancé depuis un fichier, `cp` ou `mv` hors de `.claude/`, `$(…)`, `eval`, `xargs`, `$var`. Un lot qui doit écrire dans `.claude/` part sur un agent général.
 
@@ -65,11 +65,7 @@ L'orchestrateur ne lit que des rapports bornés (40 lignes pour `lot`, 20 pour `
 
 - `model` : `opus` par défaut ; Sonnet se demande à l'ouverture (`claude --model sonnet`) pour un lot « medium ».
 - `env.CLAUDE_CODE_SUBAGENT_MODEL` : `sonnet`.
-- `modelSettings` : `medium` sur Opus et Sonnet.
-
-## Autres leviers, à décider
-
-Repérés le 24/10, pas appliqués : tests et banc en sortie résumée dans la conversation principale (fait le 29/10 : `npm run verif` et `passe.mjs`, sortie courte depuis la conversation) ; fait le 27/10 : `MEMORY.md` à 1 Ko, point de reprise sans état (`docs/BACKLOG.md` fait foi depuis le 28/10), `omitClaudeMd` sur `banc`, `Explore`, lectures partielles des gros fichiers dans les agents ; `CLAUDE.md` est sous les 200 lignes recommandées. Fait le 28/10 : hook `PreToolUse` propre à l'agent `lot` (`.claude/hooks/garde-lot.mjs`, branché dans son frontmatter) qui refuse `git commit`, `git push` et `package.json`. Le refus n'a pas été constaté dans la session où le hook est né : à éprouver dans une session neuve. Étendu au lot 244 (01/12, repris du lot 354 de Gtracker) : voir l'agent `lot` plus haut. Fait le 28/10 aussi : `/fewer-permission-prompts`, liste blanche du projet dans `.claude/settings.json` (typecheck et lint en forme exacte, lecture des docs Claude) ; les tests passent par `cmd //c`, qu'aucune règle sûre ne couvre.
+- `modelSettings` : effort `medium` par défaut (choix de l'utilisateur, 24/12), écrit pour Opus 5.6 ; Sonnet 5.6 n'y a pas de ligne : lire son effort par `/effort` à l'ouverture. `high` se demande par `/effort`, ou par l'en-tête ou l'appel d'un agent.
 
 ## Ajuster le tableau
 

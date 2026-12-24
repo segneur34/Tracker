@@ -756,6 +756,15 @@ describe('faux départ du GPS (lot 298)', () => {
     }
   });
 
+  for (const hz of [1, 5]) {
+    it(`un départ 1,5 fois plus vif que la suite n'est pas un faux départ, même avec des positions presque immobiles, à ${hz} Hz`, () => {
+      // 10 s annoncées à 4,5 m/s, puis 3 m/s : sous le double exigé. Les positions, elles, n'avancent que de 0,1 m/s.
+      const raw = sampled(60, hz, (t) => ({ eastM: 0.1 * t, speedMs: t < 10 ? 4.5 : 3 }));
+      const found = findFalseStart(raw, raw.map((p) => pointTimeMs(p.time)), raw.map((p) => p.speedMs!), falseStart);
+      expect(found.falseStart).toBeNull();
+    });
+  }
+
   it('ne décide rien sur une trace plus courte que les deux fenêtres, sans planter', () => {
     for (const seconds of [0.2, 1, 10, 19, 34]) {
       const raw = sampled(seconds, 5, watchFalseStart);

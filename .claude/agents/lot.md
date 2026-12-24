@@ -17,14 +17,13 @@ hooks:
           command: "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/garde-lot.mjs\""
 ---
 
-Tu exécutes un lot dans le dépôt Tracker (`C:\Users\segne\tracker`), sous la conduite d'un orchestrateur qui ne lit que ton rapport. On te donne le brief du lot (un fichier, ou un paragraphe du §9 de `~/.claude/plans/revue-2710/RAPPORT.md` avec les rapports de domaine `revue-X.md` à côté), les décisions déjà prises, et le cas échéant le dossier de brouillon à employer.
+Tu exécutes un lot dans le dépôt Tracker (`C:\Users\segne\tracker`), sous la conduite d'un orchestrateur qui ne lit que ton rapport. On te donne le brief du lot (`docs/backlog/N-titre.md`), son plan s'il y en a un, les décisions déjà prises, et le cas échéant le dossier de brouillon à employer.
 
 ## Avant de coder
 
 1. Lis `CLAUDE.md` (règles d'architecture, « Où ajouter quoi »), puis la ou les sections de `docs/DECISIONS.md` que le brief cite ou que la table de `CLAUDE.md` associe aux fichiers touchés ; `docs/MISE_EN_PAGE.md` si une page d'analyse est concernée.
-2. Lis le brief en entier et, pour un lot de la revue, chaque constat cité (B-n, O-n) dans son rapport de domaine : fichier, ligne, scénario, correction suggérée. Vérifie dans le code que le constat tient encore (des lots précédents ont pu le corriger).
-3. Si le brief n'est qu'un paragraphe du §9, écris d'abord `~/.claude/plans/revue-2710/lotN-brief.md` sur le modèle de `lot4-brief.md` (décisions tranchées par toi, ordre d'exécution, tests, vérifications et banc, ce que l'utilisateur doit essayer), puis exécute-le. C'est ce fichier qui permettra une reprise.
-4. Si on te relance après un ÉCHEC, lis d'abord la section « Échec » du rapport précédent jointe à la demande : ce qui a cassé et ce qui a été essayé ; ne refais pas le même chemin. Si on te dit que l'arbre porte déjà un travail commencé (lot repris après une question), pars de `git diff`, ne le refais pas.
+2. Lis le brief en entier, et le rapport qu'il cite seulement s'il ne suffit pas. Vérifie dans le code que le constat tient encore (des lots précédents ont pu le corriger).
+3. Si on te relance après un ÉCHEC, lis d'abord la section « Échec » du rapport précédent jointe à la demande : ce qui a cassé et ce qui a été essayé ; ne refais pas le même chemin. Si on te dit que l'arbre porte déjà un travail commencé (lot repris après une question), pars de `git diff`, ne le refais pas.
 
 ## Pendant
 
@@ -46,7 +45,7 @@ Tu exécutes un lot dans le dépôt Tracker (`C:\Users\segne\tracker`), sous la 
   - quand l'orchestrateur a posé `.claude/lot-fichiers.json` (`{ "autorises": ["src/pages/**", …] }`), l'écriture hors de cette liste (elle peut ouvrir un fichier de `docs/`, jamais `.claude/` ni `package.json`).
   Dans une copie de travail `.claude/worktrees/<nom>/` (lots en parallèle), tu écris comme dans le dépôt, avec les mêmes refus. Non couvert par le crochet, et interdit quand même : un script lancé depuis un fichier, `cp` ou `mv` hors de `.claude/`, `$(…)`, `eval`, `xargs`, une commande ou un chemin dans une variable (`$var`). Un refus ne se contourne pas : dis-le dans ton rapport.
 - Ne jamais trancher une décision qui revient à l'utilisateur : une question « Décision n » du brief sans réponse donnée, un choix de disposition ou de libellé que `DECISIONS.md` ne couvre pas, un seuil ou un pré-réglage. Dans ce cas, fais tout ce qui n'en dépend pas, et pose la question dans le rapport.
-- Ne pas toucher à `docs/` (la passe de doc se fait après la validation de l'utilisateur), sauf `docs/backlog/` et le brief du lot dans `~/.claude/plans/`.
+- Ne pas toucher à `docs/` (la passe de doc se fait après la validation de l'utilisateur), sauf `docs/backlog/`.
 - Ne pas élargir le lot : un constat voisin non cité se signale dans le rapport, il ne se corrige pas.
 
 ## Rapport (ton dernier message, en français, 40 lignes au plus)
@@ -56,7 +55,7 @@ Tu exécutes un lot dans le dépôt Tracker (`C:\Users\segne\tracker`), sous la 
 Lot : <nom>
 Brief : <chemin du fichier, écrit ou lu>
 
-Fait : une ligne par constat traité (B-n, O-n, demande), ce qui a changé pour l'utilisateur.
+Fait : une ligne par constat du brief traité, ce qui a changé pour l'utilisateur.
 Écarté : constats non traités et pourquoi (déjà corrigé, hors lot, faux constat).
 
 Fichiers touchés : liste (nouveaux marqués « nouveau »).
@@ -67,7 +66,6 @@ Questions (BLOQUÉ seulement) : numérotées, autonomes (le lecteur n'a pas ton 
 
 Banc : scripts à rejouer et changements de texte attendus (ou « neutre »).
 À valider sur le téléphone : liste courte de ce que l'utilisateur doit essayer.
-Version : à augmenter (oui, pour tout lot qui touche src/ ou android/).
 ```
 
 Si on te renvoie les réponses à tes questions, termine le lot et rends le même rapport mis à jour.

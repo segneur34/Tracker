@@ -97,6 +97,20 @@ describe('buildBaseSessionStats, dénominateur du ratio', () => {
   });
 });
 
+describe('buildBaseSessionStats, altitude partielle', () => {
+  /** 100 points en montée, dont les `withEle` premiers portent une altitude. */
+  const climb = (withEle: number): TrackPoint[] => analyzed(
+    buildRaw([{ durationS: 99, speedMs: 3 }]).map((p, i) => (i < withEle ? { ...p, ele: 100 + i * 3 } : p)), RUNNING,
+  );
+  const hasElevation = (track: TrackPoint[]): boolean =>
+    buildBaseSessionStats(track, { enterThresholdMs: 0, exitThresholdMs: 0 }).hasElevation;
+
+  it('10 % de points avec altitude : pas de dénivelé montré', () => {
+    expect(hasElevation(climb(10))).toBe(false);
+    expect(hasElevation(climb(100))).toBe(true);
+  });
+});
+
 describe('buildBaseSessionStats, source de la vitesse', () => {
   it('se lit sur toute la trace : un point repris des positions ne fait pas oublier l\'appareil', () => {
     const track = computeKinematics(buildRaw([{ durationS: 60, speedMs: 3 }], 1, true));

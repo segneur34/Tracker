@@ -10,7 +10,7 @@ import { computeSegmentParts, type SegmentMemory, type SegmentSettings } from '.
 import type { LocationFix } from '../platform/location';
 import { T0, at } from '../test/geo.fixture';
 import { sameData } from '../test/sameData';
-import { sampled, type Sample } from '../test/sampled.fixture';
+import { pointAt, sampled, type Sample } from '../test/sampled.fixture';
 
 const running = SPORT_PROFILES.running;
 const optionsOf = (profile: SportProfile) => kinematicsOptionsOf(profile, { scaleToSession: false, referenceMs: 0 });
@@ -157,6 +157,34 @@ describe.each([1, 5])('vitesse des positions, à %d Hz', (hz) => {
       lat: f.lat, lon: f.lon, speedMs: f.speedMs, time: new Date(f.timeMs), ...(i === cut ? { segmentStart: true as const } : {}),
     }));
     expect(live.distanceM).toBeCloseTo(distanceM(analysed), 6);
+  });
+});
+
+describe.each([1, 5])('vitesse des positions, gardes, à %d Hz', (hz) => {
+  it('marche à 2,5 km/h : jamais mise à zéro', () => {
+    const walkMs = 2.5 / 3.6;
+    const track = trackOf(sampled(120, hz, (t) => ({ eastM: walkMs * t, speedMs: walkMs })));
+    for (const p of track) expect(p.speedMs).toBeCloseTo(walkMs, 2);
+  });
+
+  it('trou de 61 s sans déplacement : la corde ne le traverse pas, 3 m/s jusqu\'à ses deux bords', () => {
+    // 0 à 19 s à 3 m/s (57 m), puis reprise à 80 s au même endroit.
+    const leg = (fromS: number, fromM: number): RawTrackPoint[] =>
+      Array.from({ length: 19 * hz + 1 }, (_, k) => ({ ...pointAt(fromM + (3 * k) / hz, fromS + k / hz), speedMs: 3 }));
+    const track = trackOf([...leg(0, 0), ...leg(80, 57)]);
+    expect(track[19 * hz].speedMs).toBeCloseTo(3, 2);
+    expect(track[19 * hz + 1].speedMs).toBeCloseTo(3, 2);
+  });
+
+  it('pic isolé de 6 m : écarté de la corde, 3 m/s partout', () => {
+    // Trop petit pour la garde des sauts de position : seul l'écart du pic le retire.
+    const spike = 20 * hz;
+    const raw = Array.from({ length: 39 * hz + 1 }, (_, k) => pointAt((3 * k) / hz, k / hz, k === spike ? 6 : 0));
+    const speeds = positionSpeedsFrom(
+      { points: raw, timesMs: raw.map((_, k) => T0 + (k * 1000) / hz), writtenMs: raw.map(() => 3), spikes: [spike], maxGapS: running.maxGapS },
+      positionSpeedOptionsOf(running)!, 0, null,
+    );
+    for (const v of speeds) expect(v).toBeCloseTo(3, 2);
   });
 });
 

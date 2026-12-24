@@ -79,6 +79,25 @@ describe('fitnessTestResults', () => {
     expect(r.hrAfterBpm).toBeNull();
   });
 
+  it('la FC max n\'est jamais prise avant le début du test', () => {
+    // 195 pendant la première minute, 120 ensuite ; le test part à 100 s.
+    for (const hz of [1, 5]) {
+      const points = track(hz).map((p) => ({ ...p, hr: p.timeMs < T0 + 60_000 ? 195 : 120 }));
+      expect(fitnessTestResults(points, { ...TEST, startMs: T0 + 100_000 }, PROTOCOL).hrMaxBpm).toBe(120);
+    }
+  });
+
+  it('enregistrement arrêté 46 s après la rampe : pas de récupération à 60 s', () => {
+    // Rampe finie à 870 s, dernier point à 916 s : 14 s avant la lecture de 930 s.
+    for (const hz of [1, 5]) {
+      const points = track(hz).filter((p) => p.timeMs <= T0 + 916_000);
+      const r = fitnessTestResults(points, { ...TEST, endMs: null }, PROTOCOL);
+      expect(r.hrAtRampEndBpm).not.toBeNull();
+      expect(r.hrAfterBpm).toBeNull();
+      expect(r.hrDropBpm).toBeNull();
+    }
+  });
+
   it('summaryOfTest garde la FC max, le palier et leur nombre', () => {
     const summary = summaryOfTest(fitnessTestResults(track(1), TEST, PROTOCOL));
     expect(summary?.steps).toBe(6);

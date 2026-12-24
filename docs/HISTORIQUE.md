@@ -2078,3 +2078,9 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Comment** : `hrSource` et `watchHr` dans la fiche, posés par l'ordinateur à la fin du rangement des traces ; le GPX n'est jamais réécrit.
     - **Piège** : la pose ne doit jamais écrire pendant un import ou une synchronisation (le plan voit une fiche changée et se dit incomplet), ni les faire attendre ; elle s'arrête et reprend à leur fin.
     - **Constat** : sur les vraies sorties recouvertes par une trace de la corbeille, la ceinture couvre de 87 à 100 % : rien n'y change.
+428. Relecture générale du 24/12/2026 : neuf lots (336 à 344), et consignes de Claude raccourcies (lot 336, sans rien à l'écran).
+    - **Décision** : les consignes portent les règles, pas l'histoire ; dans `CLAUDE.md`, « Couleur de trace » passe au §2 de `DECISIONS.md`, « Activités » et « Navigation » au §11, mot pour mot. Relecture d'un lot avant la vérification complète, qui porte ainsi sur le code commité.
+    - **Pourquoi** : `CLAUDE.md` et la mémoire sont relus par chaque conversation et chaque agent ; des consignes périmées se contredisaient (version par lot, revue du 27/10).
+    - **Tests** : 19 erreurs glissées exprès passaient inaperçues (synchronisation, dénivelé, vitesse à pied, cœur, sauts) ; un essai attrape maintenant chacune, avant que les lots 337 à 340 ne changent ces calculs.
+    - **Écartés** : vent d'un service météo (T4-4), durées sans les pauses en bibliothèque et Statistiques (V6-4) ; trois essais sans objet (S10, H2, H16) ; correction des vagues par les positions (ce jour-là, c'étaient les positions qui étaient fausses).
+    - **Piège** : `vitest` garde les fichiers transformés dans `node_modules/.vitest-cache` ; une mutation faite par un greffon y reste, sauf `fsModuleCache: false`.

@@ -79,6 +79,27 @@ describe('instants de saisie (lot 242-3)', () => {
 describe('fiche changée sur le disque', () => {
   const read = sessionRecord({ notes: notes({ comment: 'lu', conditions: 'lu' }) }, { maneuverCount: 5, distanceM: 1000 });
 
+  it('saisie facultative effacée ici : elle ne revient pas à la fusion', () => {
+    const analysis = {
+      windDeg: null, activeThreshold: null, referenceSpeedMs: null, speedRange: null, effortThresholdMs: null, foil: null, pumping: null,
+      waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, savedAt: 100,
+    };
+    const before = sessionRecord({ analysis: { ...analysis, intervalTargets: [{ atMs: 1000, speedMs: 4 }] } });
+    const after = sessionRecord({ analysis: { ...analysis, savedAt: 200 } });
+    const { record } = mergeChangedRecord(before, after, editsOf(before, after));
+    expect(record.analysis).toEqual({ ...analysis, savedAt: 200 });
+    expect(Object.keys(record.analysis!)).not.toContain('intervalTargets');
+  });
+
+  it('la date de saisie ne recule jamais à la fusion', () => {
+    const before = sessionRecord({ name: 'Lu' });
+    const mine = { ...before, name: 'Ici', editedAt: { name: 500 } };
+    const disk = { ...before, name: 'Là-bas', editedAt: { name: 900 } };
+    const { record } = mergeChangedRecord(disk, mine, editsOf(before, mine));
+    expect(record.name).toBe('Ici');
+    expect(record.editedAt).toEqual({ name: 900 });
+  });
+
   it('rien saisi ici : le disque, partout, champs inconnus compris', () => {
     const disk = { ...read, name: 'Autre', notes: notes({ comment: 'là-bas', savedAt: 300 }), futur: { a: 1 } };
     const { record, conflicts } = mergeChangedRecord(disk, read, new Map());

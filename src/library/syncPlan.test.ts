@@ -312,6 +312,29 @@ describe('fiches modifiées', () => {
     expect(pair.computer.text(sessionPath(imuFileName(fileOf(0))))).toHaveLength(48);
     expect((await sync(pair)).plan?.items).toEqual([]);
   });
+
+  it('mesures des capteurs changées seules : rien à copier, mais la base retient leur nouvelle taille', async () => {
+    const pair = await syncedPair(1, { imuBytes: 48 });
+    pair.phone.put(sessionPath(imuFileName(fileOf(0))), new Uint8Array(32));
+    const run = await sync(pair);
+    expect(itemAt(run, 0)).toMatchObject({ case: 'followed', ops: [] });
+    const line = readFixtureBase(pair.computer, pair.phone)?.sessions[0];
+    expect(line?.phone.imu?.size).toBe(32);
+    expect(line?.computer.imu?.size).toBe(48);
+    expect((await sync(pair)).plan?.items).toEqual([]);
+  });
+
+  it('GPX vidé d’une session suivie : elle attend, sa fiche n’est ni fondue ni recopiée', async () => {
+    const pair = await syncedPair(1);
+    pair.phone.put(sessionPath(fileOf(0)), '');
+    editSyncRecord(pair.computer, fileOf(0), (record) => ({ ...record, name: 'Saisi sur l’ordinateur' }));
+    const phoneRecord = pair.phone.text(sessionPath(recordFileName(fileOf(0))));
+    const computerGpx = pair.computer.text(sessionPath(fileOf(0)));
+    const run = await sync(pair);
+    expect(itemAt(run, 0)).toMatchObject({ left: 'emptyGpx', ops: [] });
+    expect(pair.phone.text(sessionPath(recordFileName(fileOf(0))))).toBe(phoneRecord);
+    expect(pair.computer.text(sessionPath(fileOf(0)))).toBe(computerGpx);
+  });
 });
 
 describe('suppressions', () => {
@@ -845,6 +868,19 @@ describe('dossiers et fiches qui ne se synchronisent pas tels quels', () => {
     expect(opKinds(third)).toEqual(['copyRecord']);
     expect(pair.computer.text(recordPath)).toBe(pair.phone.text(recordPath));
     expect((await sync(pair)).plan?.items).toEqual([]);
+  });
+
+  it('fiche d’une version plus récente, changée des deux côtés : la saisie de l’autre appareil n’est pas recouverte', async () => {
+    const pair = pairOf();
+    putBoth(pair, 0, { record: { name: 'Ordinateur' } }, { record: { version: RECORD_VERSION + 1, name: 'Téléphone' }, extra: { futur: [1] } });
+    const recordPath = sessionPath(recordFileName(fileOf(0)));
+    await sync(pair);
+    editSyncRecord(pair.computer, fileOf(0), (record) => ({ ...record, name: 'Saisi sur l’ordinateur' }));
+    pair.phone.put(recordPath, (pair.phone.text(recordPath) as string).replace('"Téléphone"', '"Saisi au téléphone"'));
+    const second = await sync(pair);
+    expect(itemAt(second, 0)).toMatchObject({ left: 'futureRecord', ops: [] });
+    expect(readSyncRecord(pair.computer, fileOf(0))?.name).toBe('Saisi sur l’ordinateur');
+    expect(readSyncRecord(pair.phone, fileOf(0))?.name).toBe('Saisi au téléphone');
   });
 });
 

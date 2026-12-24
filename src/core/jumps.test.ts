@@ -236,6 +236,27 @@ describe('sauts : ce qui n\'en est pas', () => {
     expect(jumpsOf(record({ durationS: 300, az: (t) => swell(t) + chop(t) * 0.5 }))).toEqual([]);
   });
 
+  /**
+   * Chute libre de 0,6 s à 30 s puis réception de 0,3 s, sans la moindre poussée juste avant ; une secousse de 0,35 g,
+   * sous le seuil de poussée, la précède de plus d'une seconde.
+   */
+  const dropWithoutPush = (t: number) => {
+    if (t >= 28.5 && t < 28.8) return 0.35 * G;
+    if (t >= 30 && t < 30.6) return -G;
+    if (t >= 30.6 && t < 30.9) return 2 * G;
+    return 0;
+  };
+
+  it('ne trouve rien dans une descente sans poussée', () => {
+    expect(jumpsOf(record({ durationS: 60, az: dropWithoutPush }))).toEqual([]);
+  });
+
+  it('ne trouve rien dans une poussée sans chute libre', () => {
+    // Poussée de 0,7 g, puis 1,4 s à −0,15 g seulement (il en faut −0,2), et réception : de quoi compter en hauteur et en durée.
+    const j = jump(30, 0.105 * G, 0.15 * G, 0.15, 0.15);
+    expect(jumpsOf(record({ durationS: 60, az: j.az }))).toEqual([]);
+  });
+
   it('ne range aucun pompage sur foil (1,5 Hz, ±1,4 m/s)', () => {
     const w = 2 * Math.PI * 1.5;
     const amplitude = 1.4 / w;

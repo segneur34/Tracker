@@ -43,6 +43,17 @@ describe('summarizeSession', () => {
     expect(hr).not.toHaveProperty('start');
   });
 
+  it('FC sur moins de 60 s d\'une sortie de 10 min : pas de FC moyenne au résumé, à 1 Hz comme à 5 Hz', () => {
+    for (const hz of [1, 5]) {
+      // FC à 90 pendant les `seconds` premières secondes, rien ensuite.
+      const heartRateOf = (seconds: number) => summarizeSession(
+        buildTrack([[600, 3]], hz).map((p, i) => (i < seconds * hz ? { ...p, hr: 90 } : p)), 'running',
+      )!.heartRate;
+      expect(heartRateOf(40)).toBeUndefined();
+      expect(heartRateOf(120)?.avgBpm).toBe(90);
+    }
+  });
+
   it('range le meilleur kilomètre à pied et les meilleures 5 min à vélo (version 17), à 1 Hz comme à 5 Hz', () => {
     for (const hz of [1, 5]) {
       // Course : 10 min à 3 m/s, dont 200 s à 4 m/s (800 m) ; le meilleur kilomètre : 800 m à 4 m/s et 200 m à 3 m/s.

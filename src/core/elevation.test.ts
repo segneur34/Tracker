@@ -38,6 +38,10 @@ describe('accumulateElevation', () => {
     expect(lossM).toBe(0);
   });
 
+  it('après une descente, un frémissement de 1 m ne compte pas en montée', () => {
+    expect(accumulateElevation([100, 90, 91, 90, 91, 90], 3)).toEqual({ gainM: 0, lossM: 10 });
+  });
+
   it('sépare montée et descente', () => {
     const { gainM, lossM } = accumulateElevation([...ramp(100, 150, 50), ...ramp(150, 120, 30)], 3);
     expect(gainM).toBeCloseTo(50, 6);
