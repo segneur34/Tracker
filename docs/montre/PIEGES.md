@@ -45,6 +45,7 @@ Une ligne chacun. Le détail est dans `D:\gong tracker\Gtracker\montre\LISEZMOI.
 - Le bas gauche tenu est pris par la montre.
 - On ne peut pas mettre l'application dans les raccourcis de boutons : la mettre en favori.
 - Une application ouverte depuis un aperçu est fermée après un moment d'inactivité.
+- Une unité longue (« km/h ») à droite des grands chiffres sort du cadran : `dessinerCentre` réduit sa police. Seule une capture le montre.
 
 ## Outil, simulateur, poste
 
@@ -58,6 +59,7 @@ Une ligne chacun. Le détail est dans `D:\gong tracker\Gtracker\montre\LISEZMOI.
 - Un `.bat` se lance par cmd, chaque chemin entre guillemets.
 - PowerShell confond `$fenetre` et `-Fenetre` (pas de casse).
 - Construire depuis une copie propre du commit quand un agent travaille dans l'arbre.
+- Un logo tiré de `activityArt.tsx` ne finit pas toujours par `z` : le remplissage ferme le tracé.
 
 ## Montre branchée (MTP)
 

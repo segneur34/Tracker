@@ -1,4 +1,4 @@
-# L'application de montre multi-familles (proposition, rien n'est codé)
+# L'application de montre multi-familles (menu des familles codé le 24/12, le reste est une proposition)
 
 Ébauche à discuter avec l'utilisateur. Les points marqués « à trancher » attendent sa réponse ; le reste est un choix d'implémentation.
 
@@ -8,7 +8,7 @@ Montres visées (réponse du 04/12) : Instinct 3 AMOLED 45 mm (celle de l'utilis
 
 Demande du 04/12 : un menu principal **Voile, À pied, Vélo, Surf, Entraînement** (ordre des familles de Tracker, sauf qu'ici le surf vient avant l'entraînement, comme demandé), puis les activités de la famille.
 
-**Décidé le 04/12 : avant le lien, la montre ne propose que les cinq familles**, sans activités dessous (« juste voile, à pied, vélo… et ensuite le détail une fois le lien fait »). Le menu des familles remplace donc la liste « Sport » de Gtracker, au même nombre d'appuis : famille, direction (vent pour la Voile, vagues pour le Surf, rien ailleurs), démarrer. Le fichier porte le code de la famille ; Tracker range la session sous l'activité de départ de la famille et l'utilisateur la change dans l'analyse s'il veut (Wing plutôt que Voile). Les activités de Gtracker (Wing, Kite, Planche, Paddle, Pumping…) ne sont pas proposées tant que le lien n'apporte pas la liste de l'utilisateur. Conséquence à vérifier : sans activité précise, la Voile prend les réglages de calcul de la voile de départ (le direct du wing en dépend peu : vitesse, max, VMG, bords).
+**Décidé le 04/12 : avant le lien, la montre ne propose que les cinq familles**, sans activités dessous (« juste voile, à pied, vélo… et ensuite le détail une fois le lien fait »). Le menu des familles remplace donc la liste « Sport » de Gtracker, au même nombre d'appuis : famille, direction (vent pour la Voile, vagues pour le Surf, rien ailleurs), démarrer. Le fichier porte le code de la famille ; Tracker range la session sous l'activité de départ de la famille et l'utilisateur la change dans l'analyse s'il veut (Wing plutôt que Voile). Les activités de Gtracker (Wing, Kite, Planche, Paddle, Pumping…) ne sont pas proposées tant que le lien n'apporte pas la liste de l'utilisateur. Conséquence à vérifier : sans activité précise, la Voile prend les réglages de calcul de la voile de départ (le direct du wing en dépend peu : vitesse, max, VMG, bords). Codé le 24/12 : code et sport Garmin de chaque famille dans `montre/LISEZMOI.md` ; second niveau prévu, vide (`activitesRecues`).
 
 Une fois le lien fait, le niveau des activités s'ajoute sous chaque famille. Le parcours de Gtracker fait trois appuis (activité, direction, démarrer). Ajouter un niveau en ferait quatre pour la voile, au-delà du « 2, mieux que 3 » de l'utilisateur. Proposition pour ce moment-là :
 
@@ -17,7 +17,7 @@ Une fois le lien fait, le niveau des activités s'ajoute sous chaque famille. Le
 - Une famille à une seule activité saute la liste des activités.
 - Le menu des familles réutilise l'écran « Sport » (`EcranSport.mc` : liste en boucle, 3 lignes, titre en grand) ; titre « Tracker », lignes = familles avec leur logo et, sur les écrans couleur, la couleur de la famille de Tracker (bleu voile #004aad, rouge à pied #d11a1a, vert vélo #2c7231, gris surf, orange entraînement) en pastille. À concilier avec le vert vif unique de la montre de Gtracker (à trancher : couleur de famille sur la pastille, ou vert vif partout).
 
-Dans `Activites.mc`, la classe `Ouverture` gagne une phase `:famille` avant `:sport`. Clés gardées : `derniereFamille`, `derniereActivite`.
+Dans `Activites.mc`, la classe `Ouverture` a une phase `:famille`, puis `:activite` (sautée tant qu'aucune activité n'est reçue). Une seule clé gardée, `derniereActivite` (le code choisi) : la famille s'en déduit (`familleDeCode`).
 
 ## Table des activités à deux niveaux
 
@@ -27,7 +27,7 @@ Aujourd'hui : `Activite(code, nom, rangement, saisie)`, les écrans déduits de 
 - **Activité** : `code` FIT stable, `nom`, `famille`, `calcul` (le traitement de Tracker : voile, course, vélo, surf, fractionné ; c'est lui qui choisit les calculs du direct), `ecrans` (liste explicite, au plus trois), `unite` (nœuds, km/h, allure min/km), `sport` et `sousSport` Garmin avec repli `has`, `saisie` (vent, vagues, vagues au menu, aucune).
 - La table reste un `switch` qui crée l'activité choisie à la demande (seule elle reste en mémoire).
 
-Codes FIT : garder 1 à 8 de Gtracker pour la voile et le surf (un fichier de la montre de Gtracker reste lisible), puis des plages par famille pour le reste : à pied 20 à 39, vélo 40 à 59, entraînement 80 à 99 ; voile et surf continuent à 9 à 19 et 60 à 79. Un code n'est jamais réemployé.
+Codes FIT : garder 1 à 8 de Gtracker pour la voile et le surf (un fichier de la montre de Gtracker reste lisible), puis des plages par famille pour le reste : à pied 20 à 39, vélo 40 à 59, entraînement 80 à 99 ; voile et surf continuent à 9 à 19 et 60 à 79. Le premier code de chaque plage (9, 20, 40, 60, 80) est celui de la famille. Un code n'est jamais réemployé.
 
 Activités de départ sur la montre (celles de Tracker, `core/activities.ts` et DECISIONS de Tracker) : Voile (Voile, Bateau, et les supports de Gtracker : Wing, Kite, Planche à voile), À pied (Course, Marche), Vélo (Route, Gravel, VTT), Surf (Surf, Surf foil, Paddle, Paddle foil, Pumping ; à trancher : Tracker a décidé le 26/11 que Paddle et Pumping ne s'ajoutent pas aux activités de surf de départ du téléphone, une session de la montre dans ces activités prend l'activité de départ de son calcul), Entraînement (Fractionné à pied, Fractionné vélo, Tests). Plus tard, la liste de l'utilisateur arrive par la liaison (voir LIAISON.md) ; les activités en dur sont alors le secours.
 
@@ -68,9 +68,9 @@ Entraînement : une séance (blocs, répétitions, travail, repos) vient du tél
 
 ```
 montre/
-  source/commun/        App, Ouverture, Enregistreur, Calculs, Dessin, Boutons, Vue, EcranSport, Gabarit
-  source/voile/         Bords, Vmg, Voile, Boussole, SaisieVent, EcransVoile
-  source/surf/          écrans du surf (la boussole des vagues vient de voile/ ou passe dans commun/)
+  source/commun/        App, Ouverture, Enregistreur, Calculs, Dessin, Boutons, Vue, EcranSport, Boussole, SaisieVent (fait), Gabarit
+  source/voile/         Bords, Vmg, Voile, EcransVoile (fait)
+  source/surf/          écrans du surf (la boussole des vagues est dans commun/)
   source/pied/          allure, dénivelé, pente, écrans
   source/velo/          écrans (dénivelé et pente partagés avec pied/ : les mettre dans commun/ ou terre/)
   source/entrainement/  minuteur d'intervalles, tests

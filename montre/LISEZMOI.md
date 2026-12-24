@@ -10,16 +10,17 @@ Sans rapport avec l'application du téléphone : rien de `src/` n'est importé (
 |---|---|
 | `manifest.xml` | identifiant (ne change plus), cinq produits, permissions, langues |
 | `monkey.jungle` | le projet : sources, scénario « aucun » par défaut |
-| `source/TrackerApp.mc` | point d'entrée : GPS, minuteur d'une seconde, écran de la phase de l'ouverture |
-| `source/Activites.mc` | les cinq familles et les activités (`activiteDeCode`), le parcours de l'ouverture (`Ouverture`), le sport Garmin |
-| `source/Enregistreur.mc` | la session : départ, pause, enregistrement, champs du fichier FIT |
-| `source/Calculs.mc`, `Bords.mc`, `Vmg.mc`, `Voile.mc` | calculs purs, en SI, fenêtres en secondes |
-| `source/Boussole.mc`, `SaisieVent.mc` | saisie du vent ou des vagues sur une boussole vivante |
-| `source/EcranSport.mc`, `TrackerVue.mc`, `EcranVitesse.mc`, `EcransVoile.mc` | « Sport », « Prêt », « Général », « VMG », « Pumping » (apparence seule) |
-| `source/Dessin.mc`, `EcranCouleur.mc` | palette, polices, textes et tracés communs, logos, heure, repère du vent |
-| `source/TrackerBoutons.mc` | boutons de la vue principale, menu de l'application |
-| `source/TrackerDemo.mc` | démonstration `(:debug)`, un scénario par annotation |
-| `source/TrackerEssais.mc` | essais `(:test)` |
+| `source/commun/TrackerApp.mc` | point d'entrée : GPS, minuteur d'une seconde, écran de la phase de l'ouverture |
+| `source/commun/Activites.mc` | les cinq familles et les activités (`activiteDeCode`), le parcours de l'ouverture (`Ouverture`), le sport Garmin |
+| `source/commun/Enregistreur.mc` | la session : départ, pause, enregistrement, champs du fichier FIT |
+| `source/commun/Calculs.mc`, `source/voile/Bords.mc`, `source/voile/Vmg.mc`, `source/voile/Voile.mc` | calculs purs, en SI, fenêtres en secondes |
+| `source/commun/Boussole.mc`, `source/commun/SaisieVent.mc` | saisie du vent ou des vagues sur une boussole vivante |
+| `source/commun/EcranSport.mc`, `source/commun/TrackerVue.mc`, `source/commun/EcranVitesse.mc`, `source/voile/EcransVoile.mc` | « Sport », « Prêt », « Général », « VMG », « Pumping » (apparence seule) |
+| `source/commun/Dessin.mc`, `source/commun/EcranCouleur.mc` | palette, polices, textes et tracés communs, logos, heure, repère du vent |
+| `source/commun/TrackerBoutons.mc` | boutons de la vue principale, menu de l'application |
+| `source/commun/TrackerDemo.mc` | démonstration `(:debug)`, un scénario par annotation |
+| `source/commun/TrackerEssais.mc` | essais `(:test)` |
+| `captures/` | le menu des familles, vu dans le simulateur (Instinct 3 AMOLED 45 mm) |
 | `resources*/` | textes (français par défaut, anglais, espagnol), polices et logos par taille d'écran |
 | `montre.mjs`, `montre-capture.ps1`, `montre-mtp.ps1` | l'outil ; `montre.test.mjs`, ses essais |
 | `polices.mjs`, `logos.mjs`, `logos-traces.mjs`, `logo-paddle-foil.mjs` | générateurs, à relancer seulement si un dessin ou une taille change ; leurs sorties sont versionnées |

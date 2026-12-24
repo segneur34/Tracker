@@ -310,7 +310,7 @@ export function argumentsMonkeyc({ appareil, jungle, sortie, cle, essais = false
 }
 
 /**
- * Scénarios de la démonstration (montre/source/TrackerDemo.mc), chacun gardé par son annotation `scenario_<nom>` :
+ * Scénarios de la démonstration (montre/source/commun/TrackerDemo.mc), chacun gardé par son annotation `scenario_<nom>` :
  * `aucun` (les mesures de la montre, celui de monkey.jungle), `avant` (avant le départ, GPS prêt), `marche` (session en
  * cours), `pause` (session en pause), `fin` (en pause, menu ouvert par le bas droit, sur « Enregistrer »), `perdu`
  * (session en cours, GPS perdu), `inconnu` (session en cours, vent inconnu), `descente` (session en cours, au portant,

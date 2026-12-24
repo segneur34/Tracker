@@ -8,7 +8,7 @@ project.typecheck = 2
 # jungle de l'outil (montre/bin/simulateur.jungle) n'y touche pas : le choix vaut pour toutes les constructions.
 base.sourcePath = source
 
-# Scénario et écran de la démonstration (source/TrackerDemo.mc) : aucun scénario, l'application tourne sur les mesures
+# Scénario et écran de la démonstration (source/commun/TrackerDemo.mc) : aucun scénario, l'application tourne sur les mesures
 # de la montre ; écran « Général » (nommé vitesse dans le code et l'outil, « VMG » y étant vent). node montre/montre.mjs
 # capture … --demo <nom> --ecran <nom> en garde d'autres par un second jungle, écrit dans bin. Le relevé de la mémoire
 # (annotation memoire, TrackerApp.mc) est écarté, sa jumelle vide gardée ; lancer … --memoire fait l'inverse.
