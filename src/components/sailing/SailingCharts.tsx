@@ -6,6 +6,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { ReferenceLine } from 'recharts';
 import type { SailingTab } from '../../core/analysisTabs';
+import type { SpeedUnit } from '../../core/units';
 import type { ChartZoom, ChartZoomSource } from '../../hooks/useChartZoom';
 import type { useAnalysisHeart } from '../../hooks/useAnalysisHeart';
 import type { SailingChartRows } from '../../hooks/useSailingChartRows';
@@ -20,8 +21,9 @@ import { SAILING_SPEED_COLOR } from '../chartStyle';
 import { HEART_RATE_COLOR } from '../heartRateColors';
 import {
   COMPANION_CHART_STYLE, SAILING_SYNC_ID, SPEED_AXES, SPEED_SERIES, VMG_AXES, VMG_COLOR, VMG_SERIES, WIND_AXES, WIND_COLOR, WIND_SERIES,
-  type SailingChartReaders,
+  watchedSpeedChart, type SailingChartReaders,
 } from './sailingChartParts';
+import type { WatchCharts } from '../watch/watchChartParts';
 
 type HrZones = ReturnType<typeof useAnalysisHeart>['hrZones'];
 
@@ -35,11 +37,15 @@ interface SailingChartProps {
   style: CSSProperties;
 }
 
-/** Graphe de vitesse : dans l'onglet « graphiques », et sous la carte en plein écran. */
-export function SailingSpeedChart({ rows, z, timeX, markLines, onShowOnMap, style }: SailingChartProps) {
+/** Graphe de vitesse : dans l'onglet « graphiques », et sous la carte en plein écran ; deux courbes avec `watch` (« Montre » allumé). */
+export function SailingSpeedChart({ rows, z, timeX, markLines, onShowOnMap, style, watch }: SailingChartProps & {
+  watch?: { charts: WatchCharts; speedUnit: SpeedUnit } | null;
+}) {
+  const { yAxes, series } = watch ? watchedSpeedChart(watch.charts, watch.speedUnit) : { yAxes: SPEED_AXES, series: SPEED_SERIES };
   return (
-    <TrackChart rows={rows.speedRowsAt(z.view)} zoom={z} x={timeX} yAxes={SPEED_AXES} series={SPEED_SERIES} syncId={SAILING_SYNC_ID}
+    <TrackChart rows={rows.speedRowsAt(z.view)} zoom={z} x={timeX} yAxes={yAxes} series={series} syncId={SAILING_SYNC_ID}
       onShowOnMap={onShowOnMap} style={style}>
+      {watch?.charts.speed.areas()}
       {markLines}
     </TrackChart>
   );
@@ -66,8 +72,12 @@ export function SailingVmgChart({ rows, z, timeX, markLines, onShowOnMap, style 
   );
 }
 
-/** Courbe de FC de « graphiques », sur le temps de la session ; ses boutons de zoom quand la vitesse est repliée (`showReset`). */
-export function SailingHeartChart({ rows, z, timeX, zones, showReset, hrMarkLines, onShowOnMap, style }: Omit<SailingChartProps, 'markLines'> & {
+/**
+ * Courbe de FC de « graphiques », sur le temps de la session ; ses boutons de zoom quand la vitesse est repliée
+ * (`showReset`) ; `watch` : la montre à côté, « Montre » allumé.
+ */
+export function SailingHeartChart({ rows, z, timeX, zones, showReset, hrMarkLines, onShowOnMap, style, watch }: Omit<SailingChartProps, 'markLines'> & {
+  watch?: WatchCharts['heart'];
   zones: HrZones;
   showReset: boolean;
   /** Traits des repères sur l'axe de la FC. */
@@ -75,7 +85,8 @@ export function SailingHeartChart({ rows, z, timeX, zones, showReset, hrMarkLine
 }) {
   return (
     <HeartRateChart data={rows.heartRowsAt(z.view)} zoom={z} x={timeX} zones={zones?.bounds ?? null} thresholds={zones ? { s1: zones.s1, s2: zones.s2 } : null}
-      syncId={SAILING_SYNC_ID} showReset={showReset} onShowOnMap={onShowOnMap} style={style}>
+      compare={watch?.compare} syncId={SAILING_SYNC_ID} showReset={showReset} onShowOnMap={onShowOnMap} style={style}>
+      {watch?.areas}
       {hrMarkLines}
     </HeartRateChart>
   );

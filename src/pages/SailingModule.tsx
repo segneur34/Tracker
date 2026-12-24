@@ -69,6 +69,10 @@ import SailingGraphsPanel from '../components/sailing/SailingGraphsPanel';
 import WindPanel from '../components/sailing/WindPanel';
 import VmgPanel from '../components/sailing/VmgPanel';
 import { SailingCompanionCharts } from '../components/sailing/SailingCharts';
+import WatchTraceLayers from '../components/watch/WatchTraceLayers';
+import { watchCharts } from '../components/watch/watchChartParts';
+import { watchTileNotes } from '../components/watch/watchTexts';
+import { useWatchCompare } from '../hooks/useWatchCompare';
 
 /** Champs du matériel en voile : l'aile ou la voile, plus le foil et le mât sur foil. */
 const SAILING_GEAR_FIELDS: GearField[] = [{ field: 'wing', label: 'Aile / voile', placeholder: 'ex. 5 m²' }];
@@ -153,6 +157,7 @@ function SailingModule() {
     activeThresholdKn,
     deviceThresholdKn,
     analysisPending,
+    trackSettled,
     mapSegments,
     hasActiveThreshold,
     defaultActiveThresholdKn,
@@ -455,8 +460,25 @@ function SailingModule() {
   const timeChart = useTimeChartAxis(trackData, sessionKey);
   const { minutes: trackMinutes, zoom: chartZoom, cardioZoom } = timeChart;
   const { timeX } = timeChart;
+  /**
+   * Interrupteur « Montre » (`useWatchCompare`) : `null` sans trace de la montre, ou au téléphone. Allumé, la carte,
+   * « général » et les graphes de vitesse et de FC montrent les deux appareils (`watched`). La comparaison se fait sur
+   * `track`, en SI ; `trackData`, que lisent les graphes, en a les mêmes indices (`pointData.test.ts`).
+   */
+  const watchView = useWatchCompare({
+    file: loadedFromMemory ? sessionFile : null, source: draftRecord?.source ?? null, track, settled: trackSettled, profile,
+    referenceSpeedMs, threshold: activeThresholdKn, hrFromWatch,
+    charts: [{ zoom: chartZoom, axis: trackMinutes }], highlight,
+  });
+  const watched = watchView?.result ?? null;
+  const shownUnits = useMemo(() => ({ speed: speedUnit, distance: distanceUnit }), [speedUnit, distanceUnit]);
+  const speedMs = useMemo(() => track.map((p) => p.smoothedSpeedMs), [track]);
+  const watchedCharts = watched && watchCharts({
+    result: watched, gap: watchView?.gap ?? null, track, maxGapS: profile.maxGapS, axis: trackMinutes, atLabel: timeChart.readAt, units: shownUnits,
+    speedMs, bpm: heart.smoothed,
+  });
   /** Lignes des graphes à la plage du zoom (`useSailingChartRows`), et lectures du point survolé. */
-  const chartRows = useSailingChartRows({ trackData, timeChart, heart, windStats, vmgSeries, maneuverStats, speedUnit });
+  const chartRows = useSailingChartRows({ trackData, timeChart, heart, windStats, vmgSeries, maneuverStats, speedUnit, watch: watched?.curves });
   const { vmgChartShown } = chartRows;
   const chartReaders = sailingChartReaders({ trackData, timeChart, heart, windStats, vmgSeries, speedUnit });
   /**
@@ -522,7 +544,8 @@ function SailingModule() {
   const mapLayers = (
     <AnalysisBaseLayers family="voile" file={sessionFile} track={trackData} zonePaths={hrZone.paths} zonePathsKey={hrZone.selectedZone}
       zoomPath={zoomOnMap.path} marks={marks.located} shownMark={shownMark}>
-      {trackData.length > 0 && <TrackSegmentsLayer segments={mapSegments} weight={5} family={'voile'} />}
+      {watched ? <WatchTraceLayers track={track} comparison={watched.comparison} gap={watchView?.gap ?? null} family="voile" />
+        : trackData.length > 0 && <TrackSegmentsLayer segments={mapSegments} weight={5} family={'voile'} />}
       {trackData.length > 0 && <TrackArrows track={trackData} />}
       {staticMapLayers}
       <JumpMapLayer track={trackData} jumps={jumps.jumps} shownJump={jumps.shownJump} podiumShown={jumps.podiumShown} />
@@ -584,6 +607,8 @@ function SailingModule() {
             slowLabel={`sous ${Math.round(toDisplaySpeed(colorRange.minMs, speedUnit))} ${speedSymbol}`} />
         ) : null,
       }}
+      // À seuil, « général » n'a que la distance active : la bande dit la distance entière, et celle du poignet.
+      watch={{ view: watchView, units: shownUnits, phoneDistanceM: hasActiveThreshold ? stats?.distanceM : null }}
       // Onglets sous la carte, et leurs panneaux deux par ligne sur ordinateur (`docs/MISE_EN_PAGE.md`).
       tabs={stats ? {
         sections: sailingPanels, open, onToggle: toggle, onCloseAll: closeAll, onOpenAll: openAll, advanced, panels: (
@@ -591,7 +616,8 @@ function SailingModule() {
             {open.general && (
               <ResizablePanel id="sailing.general" style={PANEL_BLOCK_STYLE}>
                 <PanelHeading label="Général" extra={<SessionDate track={trackData} />} open={open.general} onToggle={toggleOf('general')} />
-                <GeneralStats stats={overviewStats} pairs={GENERAL_PAIRS} linkOf={generalLinkOf} />
+                <GeneralStats stats={overviewStats} pairs={GENERAL_PAIRS} linkOf={generalLinkOf}
+                  notes={watched && watchTileNotes(watched.comparison, watched.wristM, shownUnits)} />
                 {/* Mini-boussole du vent ; « Régler » ouvre la grande sur la carte (22/10). */}
                 <div className="an-sheet__wind" style={{ display: 'flex', gap: '14px', alignItems: 'center' }}>
                   <WindCompass windAngle={shownWind ?? autoWind ?? 0} size={64} />
@@ -634,7 +660,7 @@ function SailingModule() {
             {open.graphiques && (
               <SailingGraphsPanel open={open.graphiques} onToggle={toggleOf('graphiques')} folds={graphFolds} heartChartShown={heartChartShown}
                 chartZoom={chartZoom} rows={chartRows} readers={chartReaders} timeX={timeX} markLines={markLines} hrMarkLines={hrMarkLines} zones={hrZones}
-                onShowOnMap={() => zoomOnMap.show('graphiques')} polar={polarGraphData} speedUnit={speedUnit} zoomText={zoomText} />
+                onShowOnMap={() => zoomOnMap.show('graphiques')} polar={polarGraphData} speedUnit={speedUnit} zoomText={zoomText} watch={watchedCharts} />
             )}
 
             {open.cardio && heart.present && (

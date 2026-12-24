@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { computeKinematics } from './kinematics';
 import { kinematicsOptionsOf } from './sessionSpeed';
-import { buildCumulativeTrack, computeActiveTimeMs, thresholdActivityMask } from './sessionStats';
-import { SPORT_PROFILES, type SportProfile } from './sportProfiles';
+import { buildCumulativeTrack, computeActiveDistanceM, computeActiveTimeMs, inMotionMask, thresholdActivityMask } from './sessionStats';
+import { SPORT_PROFILES, hasActiveThreshold, type SportProfile } from './sportProfiles';
 import type { TrackPoint } from './types';
 import { formatSpeed, kmhToMs } from './units';
 import {
@@ -291,12 +291,23 @@ describe('watchOverview', () => {
     const { watch } = compare(take(straight(3)), track);
     expect(watch.distanceM).toBe(buildCumulativeTrack(track).cumDist.at(-1));
     expect(watch.activeTimeMs).toBe(computeActiveTimeMs(track, thresholdActivityMask(track, running, 3)));
+    expect(watch.activeDistanceM).toBe(computeActiveDistanceM(track, thresholdActivityMask(track, running, 3)));
     expect(watch.avgSpeedMs).toBeCloseTo(2, 1);
     expect(watch.activeAvgSpeedMs).toBeCloseTo(3, 1);
     expect(watch.maxSpeedMs).toBeCloseTo(3, 1);
     expect(Object.keys(watch.topsMs)).toEqual(running.topTargets.map((t) => t.key));
     expect(watch.topsMs[running.topTargets[0].key]).toBeCloseTo(3, 1);
     expect(watch.heart).toMatchObject({ maxBpm: 140 });
+  });
+
+  it.each([1, 5])('bateau, sans seuil : le temps en mouvement, arrêts ôtés, comme sa tuile (%i Hz)', (hz) => {
+    const boat = Object.values(SPORT_PROFILES).find((p) => !hasActiveThreshold(p))!;
+    const stopped: Sortie = (t) => ({ eastM: t < 600 ? 3 * t : 1800, speedMs: t < 600 ? 3 : 0 });
+    const track = take(stopped, { hz, profile: boat });
+    const { watch } = compare(take(straight(3), { profile: boat }), track, boat);
+    expect(watch.activeTimeMs).toBe(computeActiveTimeMs(track, inMotionMask(track, boat)));
+    expect(Math.abs(watch.activeTimeMs / 1000 - 600)).toBeLessThan(10);
+    expect(watch.durationMs).toBe(900_000);
   });
 });
 

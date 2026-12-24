@@ -3,9 +3,11 @@ import { pointSegmentDistanceM } from './geoPlane';
 import { heartRateStats, smoothHeartRate, type HeartRateStats } from './heartRate';
 import { positionSpeedsFrom } from './positionSpeed';
 import { firstIndexAtOrAfterTime, lastIndexAtOrBeforeTime } from './search';
-import { buildCumulativeTrack, computeActiveDistanceM, computeActiveTimeMs, computeTotalTimeMs, segmentDistanceM, thresholdActivityMask } from './sessionStats';
+import {
+  buildCumulativeTrack, computeActiveDistanceM, computeActiveTimeMs, computeTotalTimeMs, inMotionMask, segmentDistanceM, thresholdActivityMask,
+} from './sessionStats';
 import { meanFilterByTime } from './speedFilter';
-import type { SportProfile } from './sportProfiles';
+import { hasActiveThreshold, type SportProfile } from './sportProfiles';
 import { bestWindowSpeedMs, computeAllTopSegments } from './topSegments';
 import type { CumulativeTrack, TrackPoint } from './types';
 import { formatDecimal, formatDuration } from './units';
@@ -452,7 +454,9 @@ export const findGaps = ({ phone, watch, alignment, offsetsM, phoneHeart }: Find
 export interface DeviceOverview {
   distanceM: number;
   durationMs: number;
-  /** Temps au-dessus du seuil d'activité de la session. */
+  /** Distance au-dessus du seuil d'activité de la session. */
+  activeDistanceM: number;
+  /** Temps au-dessus du seuil d'activité de la session ; sans seuil (bateau), le temps en mouvement, comme sa tuile. */
   activeTimeMs: number;
   avgSpeedMs: number | null;
   activeAvgSpeedMs: number | null;
@@ -475,14 +479,16 @@ export const watchOverview = (
   const mask = thresholdActivityMask(track, profile, threshold);
   const distanceM = cumulative.cumDist.at(-1) ?? 0;
   const durationMs = computeTotalTimeMs(track);
-  const activeTimeMs = computeActiveTimeMs(track, mask);
+  const activeDistanceM = computeActiveDistanceM(track, mask);
+  const maskTimeMs = computeActiveTimeMs(track, mask);
   const tops = computeAllTopSegments(track, cumulative, profile.topTargets, (speedMs) => speedMs, { count: 1 });
   return {
     distanceM,
     durationMs,
-    activeTimeMs,
+    activeDistanceM,
+    activeTimeMs: hasActiveThreshold(profile) ? maskTimeMs : computeActiveTimeMs(track, inMotionMask(track, profile)),
     avgSpeedMs: durationMs > 0 ? distanceM / (durationMs / 1000) : null,
-    activeAvgSpeedMs: activeTimeMs > 0 ? computeActiveDistanceM(track, mask) / (activeTimeMs / 1000) : null,
+    activeAvgSpeedMs: maskTimeMs > 0 ? activeDistanceM / (maskTimeMs / 1000) : null,
     maxSpeedMs: bestWindowSpeedMs(track, cumulative, profile.maxSpeedWindowS),
     topsMs: Object.fromEntries(Object.entries(tops).map(([key, [top]]) => [key, top?.speed ?? null])),
     heart: heartRateStats(track, bpm, profile.heartRate.gapS),

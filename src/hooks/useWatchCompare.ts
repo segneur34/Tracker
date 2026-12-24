@@ -42,8 +42,8 @@ export interface WatchCompareInput {
   threshold: number;
   /** La FC de la session vient déjà de la montre. */
   hrFromWatch: boolean;
-  /** Lissage de la vitesse des graphes de l'analyse, en secondes. */
-  chartSmoothingS: number;
+  /** Lissage de plus de la vitesse dans les graphes de l'analyse, en secondes ; 0 par défaut (voile, surf) : la vitesse de la trace. */
+  chartSmoothingS?: number;
   /** Graphes qui montrent la montre : un écart choisi les zoome. */
   charts: readonly ZoomedChart[];
   /** Surbrillance des onglets (`useMapHighlight`). */
@@ -122,7 +122,7 @@ const lazily = <T>(compute: () => T): (() => T) => {
 };
 
 export const useWatchCompare = ({
-  file, source, track, settled, profile, referenceSpeedMs, threshold, hrFromWatch, chartSmoothingS, charts, highlight,
+  file, source, track, settled, profile, referenceSpeedMs, threshold, hrFromWatch, chartSmoothingS = 0, charts, highlight,
 }: WatchCompareInput): WatchCompareView | null => {
   const narrow = useNarrowScreen();
   const [stored, setState] = useState(() => newState(file));

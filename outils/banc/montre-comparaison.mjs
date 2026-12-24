@@ -1,16 +1,21 @@
 // Banc de test : interrupteur « Montre » sur la carte d'une analyse (lot 296, étape 3), à verdict.
 // Usage : node montre-comparaison.mjs <port> [<dossier des captures>]
-// Sur un profil neuf, sans réseau. Dure environ 1 min 30. Le script :
-//  1. range par import cinq sorties (deux à pied, une à vélo, une en fractionné, une course importée d'ailleurs) ; quatre deviennent des
-//     enregistrements du téléphone dans leur fiche, et quatre traces de montre sont posées dans `montre/` : FC trop
-//     basse pendant 6 min, trace qui dérive pendant 2 min, position du téléphone qui saute de 38 m pendant 1 min ;
+// Sur un profil neuf, sans réseau. Dure environ 3 min 30. Le script :
+//  1. range par import sept sorties (deux à pied, une course importée d'ailleurs, une à vélo, une en fractionné, une en voile, une en surf) ;
+//     six deviennent des enregistrements du téléphone dans leur fiche, et six traces de montre sont posées dans `montre/` : FC trop
+//     basse pendant 6 min, trace qui dérive pendant 2 min, position du téléphone qui saute de 38 m pendant 1 min ; sur l'eau, vitesse
+//     de la montre trop haute pendant 1 min, FC trop basse, trace sur le côté ;
 //  2. sans trace de la montre, ou pour une session importée : ni interrupteur ni lecture, seulement un listage ;
 //  3. éteint : rien n'est lu ; allumé : légende, chiffres « montre », « au poignet », deux courbes et leur lecture ;
 //  4. écarts : flèches qui s'arrêtent aux deux bouts, violet sur la carte, « Afficher » d'un graphe qui remplace l'écart,
 //     « Tout voir » ;
 //  5. éteint : page revenue à l'identique (texte et structure), session non modifiée, aucun fichier écrit ;
 //  6. autre session pendant la lecture : rien de la première ne se montre ; trace disparue ou d'une autre origine : dit ;
-//  7. à 390×844 : pas d'interrupteur ; vélo et fractionné : allumé, chiffres et courbes.
+//  7. vélo et fractionné : allumé, chiffres et courbes ;
+//  8. voile et surf : tuiles comparées et celles qui ne le sont pas (manœuvres, vagues), distances dans la bande, vitesse et cœur à
+//     deux courbes, écarts, graphes du vent et de la VMG dessinés pareil, image de partage sans la montre, interrupteur caché
+//     pendant le réglage du vent ou des vagues, page revenue à l'identique une fois éteint ;
+//  9. à 390×844 : pas d'interrupteur, à pied et en voile.
 import { connect } from './lib/cdp.mjs';
 import { ONGLETS } from './lib/onglets.mjs';
 import { SCOPE, graphGestures } from './lib/graphes.mjs';
@@ -61,9 +66,33 @@ const cote = (m, a, b, rampe) => (t) => m * Math.max(0, Math.min(1, (t - a) / ra
 const rampe = cote;
 const cardiaque = (t) => 146 + 8 * Math.sin(t / 140);
 
-/** GPX d'un appareil : `montre` en écrit un comme Tracker d'après un FIT (secondes rondes, pas de cap). */
-const gpx = ({ type, t0, de = 0, a, vitesse, decale = () => 0, fc, montre = false, poignetM = null, createur = 'Tracker' }) => {
-  const lieu = parcours(vitesse);
+/** Phases `[secondes, vitesse, cap]` mises bout à bout : même forme que `parcours`, avec la vitesse `v` ; l'écart sur le côté va vers l'est. */
+const phases = (liste) => {
+  const lieux = [{ e: 0, n: 0, ne: 1, nn: 0, v: 0 }];
+  for (const [duree, v, cap = 0] of liste) {
+    for (let k = 0; k < duree; k++) {
+      const { e, n } = lieux.at(-1);
+      lieux.push({ e: e + v * Math.sin((cap * Math.PI) / 180), n: n + v * Math.cos((cap * Math.PI) / 180), ne: 1, nn: 0, v });
+    }
+  }
+  return { fin: lieux.length - 1, lieu: (t) => lieux[t] };
+};
+/** Virage de `de` à `a` degrés en 6 s, la vitesse creusée au milieu. */
+const virage = (de, a, v) => Array.from({ length: 6 }, (_, k) => [1, v - 4 * Math.sin((Math.PI * (k + 1)) / 7), (de + ((a - de) * (k + 1)) / 6 + 360) % 360]);
+/** Vent du nord : trois allers-retours de près, puis deux de portant. */
+const VOILE = phases([
+  ...Array.from({ length: 3 }, () => [[110, 7, 45], ...virage(45, -45, 7), [110, 7, 315], ...virage(-45, 45, 7)]).flat(),
+  ...virage(45, 135, 9), ...Array.from({ length: 2 }, () => [[110, 9, 135], ...virage(135, 225, 9), [110, 9, 225], ...virage(225, 135, 9)]).flat(),
+]);
+/** Trois vagues vers la plage, au sud ; rame et attente entre elles. */
+const SURF = phases([
+  [60, 0], [150, 1.1], [120, 0.1], [6, 1.6, 180], [12, 5, 200], [100, 1], [60, 0.1], [5, 1.5, 180], [20, 6, 165], [120, 1], [60, 0.1],
+  [5, 1.6, 180], [10, 4.5, 190], [120, 1], [60, 0.1],
+]);
+
+/** GPX d'un appareil : `montre` en écrit un comme Tracker d'après un FIT (secondes rondes, pas de cap) ; `enPlus` : vitesse écrite de trop. */
+const gpx = ({ type, t0, de = 0, a, vitesse, trajet = null, enPlus = () => 0, decale = () => 0, fc, montre = false, poignetM = null, createur = 'Tracker' }) => {
+  const lieu = trajet?.lieu ?? parcours(vitesse);
   const points = [];
   for (let t = de; t <= a; t++) {
     const p = lieu(t);
@@ -72,7 +101,7 @@ const gpx = ({ type, t0, de = 0, a, vitesse, decale = () => 0, fc, montre = fals
     const cap = montre ? '' : '<gpxtpx:course>90</gpxtpx:course>';
     points.push(`<trkpt lat="${(LAT0 + (p.n + d * p.nn) / M_LAT).toFixed(7)}" lon="${(LON0 + (p.e + d * p.ne) / M_LON).toFixed(7)}"><ele>50</ele>`
       + `<time>${new Date(t0 + t * 1000).toISOString()}</time><extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>${hr}</gpxtpx:hr>`
-      + `<gpxtpx:speed>${vitesse}</gpxtpx:speed>${cap}</gpxtpx:TrackPointExtension></extensions></trkpt>`);
+      + `<gpxtpx:speed>${trajet ? (p.v + enPlus(t)).toFixed(2) : vitesse}</gpxtpx:speed>${cap}</gpxtpx:TrackPointExtension></extensions></trkpt>`);
   }
   const poignet = poignetM === null ? '' : `<extensions><tracker:watchDistanceM xmlns:tracker="https://github.com/segneur34/Tracker/session">${poignetM}</tracker:watchDistanceM></extensions>`;
   return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="${createur}" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v2">`
@@ -89,6 +118,11 @@ const SORTIES = [
   { cle: 'importee', page: 'course', t0: jour(5), type: 'running', vitesse: 2.8, a: 900, telephone: false, montre: { a: 900, fc: cardiaque } },
   { cle: 'velo', page: 'velo', t0: jour(6), type: 'cycling', vitesse: 7, a: 1500, telephone: true, montre: { a: 1500, fc: fcBasse } },
   { cle: 'fractionne', page: 'fractionne', t0: jour(7), type: 'running', vitesse: 3, a: 1200, telephone: true, sport: 'fractionne', montre: { a: 1200, fc: cardiaque, poignetM: 3600 } },
+  // Sur l'eau : la vitesse de la montre trop haute pendant 60 s, son cœur trop bas, sa trace sur le côté pendant 80 s.
+  { cle: 'voile', page: 'voile', t0: jour(8), type: 'wingfoil', trajet: VOILE, a: VOILE.fin, telephone: true,
+    montre: { a: VOILE.fin, fc: fcBasse, enPlus: (t) => (t >= 260 && t < 320 ? 3 : 0), decale: cote(45, 930, 1010, 15), poignetM: 9000 } },
+  { cle: 'surf', page: 'surf', t0: jour(9), type: 'surf', trajet: SURF, a: SURF.fin, telephone: true,
+    montre: { a: SURF.fin, fc: fcBasse, enPlus: (t) => (t >= 100 && t < 160 ? 3 : 0), decale: cote(30, 240, 320, 15), poignetM: 1100 } },
 ];
 
 const ecrire = (chemin, texte) => evaluate(`(async () => {
@@ -102,11 +136,11 @@ const ecrire = (chemin, texte) => evaluate(`(async () => {
   return 'ok';
 })()`);
 const nomTrace = ({ t0, montre }) => `montre/${t0 + (montre.de ?? 0) * 1000}-${t0 + montre.a * 1000}.gpx-montre`;
-const traceMontre = (s, plus = {}) => gpx({ type: s.type, t0: s.t0, vitesse: s.vitesse, montre: true, ...s.montre, ...plus });
+const traceMontre = (s, plus = {}) => gpx({ type: s.type, t0: s.t0, vitesse: s.vitesse, trajet: s.trajet, montre: true, ...s.montre, ...plus });
 
 const pages = {};
-for (const s of SORTIES) {
-  await go(`/${s.page}`, 3000);
+for (const [k, s] of SORTIES.entries()) {
+  if (s.page !== SORTIES[k - 1]?.page) await go(`/${s.page}`, 3000);
   console.log(`import ${s.cle} :`, await importGpx(gpx({ ...s, fc: cardiaque }), `${s.cle}.gpx`));
   const fiche = await waitFor(async () => (await records())?.find((r) => Math.abs((r.summary?.startMs ?? 0) - s.t0) < 2000), { timeout: 8000, label: `fiche ${s.cle}` });
   await settle({ max: 2000, label: `import ${s.cle}` });
@@ -135,9 +169,13 @@ const structure = () => evaluate(`(() => { const c = document.querySelector('.an
 const violets = () => evaluate(`document.querySelectorAll('.leaflet-montre-ecart-pane path').length`);
 const surbrillances = () => evaluate(`document.querySelectorAll('.leaflet-overlay-pane path[stroke="#7b1fa2"]').length`);
 const notes = () => evaluate(`Object.fromEntries([...document.querySelectorAll('.an-sheet__stat')].map((t) => [t.querySelector('.an-sheet__stat-label').textContent.trim(), [...t.querySelectorAll('.an-sheet__stat-note')].map((n) => n.textContent).join(' / ')]))`);
-const lectures = () => evaluate(`[...(${SCOPE('Graphiques')})?.querySelectorAll('[data-chart-readout]') ?? []].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())`);
-const courbes = (nth) => evaluate(`(${SCOPE('Graphiques')})?.querySelectorAll('.zoom-chart')[${nth}]?.querySelectorAll('.recharts-line-curve').length ?? 0`);
-const bandes = (nth) => evaluate(`(${SCOPE('Graphiques')})?.querySelectorAll('.zoom-chart')[${nth}]?.querySelectorAll('.recharts-reference-area-rect[fill="var(--chart-shown)"]').length ?? 0`);
+const lectures = (panneau = 'Graphiques') => evaluate(`[...(${SCOPE(panneau)})?.querySelectorAll('[data-chart-readout]') ?? []].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())`);
+const courbes = (nth, panneau = 'Graphiques') => evaluate(`(${SCOPE(panneau)})?.querySelectorAll('.zoom-chart')[${nth}]?.querySelectorAll('.recharts-line-curve').length ?? 0`);
+const bandes = (nth, panneau = 'Graphiques') => evaluate(`(${SCOPE(panneau)})?.querySelectorAll('.zoom-chart')[${nth}]?.querySelectorAll('.recharts-reference-area-rect[fill="var(--chart-shown)"]').length ?? 0`);
+/** Couleur des courbes de chaque graphe, dans l'ordre où elles se dessinent : « watch,phone » pour les deux appareils. */
+const traitsDe = (panneau = 'Graphiques') => evaluate(`[...(${SCOPE(panneau)})?.querySelectorAll('.zoom-chart') ?? []].map((g) => [...g.querySelectorAll('.recharts-line-curve')].map((l) => l.getAttribute('stroke').replace(/.*compare-|\\)/g, '')).join())`);
+/** Un graphe tel qu'il est dessiné, sans les identifiants de Recharts ; `null` sans lui. */
+const dessin = (panneau) => evaluate(`(${SCOPE(panneau)})?.querySelector('.zoom-chart')?.innerHTML.replace(/(recharts|_r_|«r|:r)[\\w:-]*/g, '').replace(/clip-path="[^"]*"/g, '') ?? null`);
 const basculer = async (attendu) => {
   await click(interrupteur);
   await waitFor(async () => (await allume()) === attendu, { timeout: 3000 });
@@ -150,7 +188,7 @@ const fleche = async (sens) => {
   return bande();
 };
 const ouvrir = async (cle, onglets = {}) => {
-  await evaluate(`localStorage.setItem('tracker.sections', JSON.stringify({ running: ${JSON.stringify(onglets)}, cycling: ${JSON.stringify(onglets)}, intervals: ${JSON.stringify(onglets)} }))`);
+  await evaluate(`localStorage.setItem('tracker.sections', JSON.stringify({ running: ${JSON.stringify(onglets)}, cycling: ${JSON.stringify(onglets)}, intervals: ${JSON.stringify(onglets)}, 'sailing-onglets': ${JSON.stringify(onglets)}, surf: ${JSON.stringify(onglets)} }))`);
   await go(pages[cle], 7000);
   // Le listage du dossier ne touche ni au DOM ni au réseau quand il ne trouve rien.
   await waitFor('window.__montre.montre > 0', { timeout: 1500 });
@@ -194,7 +232,7 @@ console.log('lectures :', JSON.stringify([vitesse, altitude, coeur]));
 check('vitesse : en moyenne, téléphone, montre, écart', /^en moyenne ?téléphone \S+ ?montre \S+ ?écart \S+ ?\S+$/.test(vitesse ?? ''), vitesse);
 check('cœur : ceinture, montre, écart', /^en moyenne ?ceinture 1\d\d ?montre 1\d\d ?écart −\d+ ?bpm$/.test(coeur ?? ''), coeur);
 check('deux courbes de vitesse et de cœur, une d’altitude', (await courbes(0)) === 2 && (await courbes(2)) === 2, `${await courbes(0)} ${await courbes(2)}`);
-const traits = await evaluate(`[...(${SCOPE('Graphiques')}).querySelectorAll('.zoom-chart')].map((g) => [...g.querySelectorAll('.recharts-line-curve')].map((l) => l.getAttribute('stroke').replace(/.*compare-|\\)/g, '')).join())`);
+const traits = await traitsDe();
 check('la montre sous le téléphone', traits[0] === 'watch,phone' && traits[2] === 'watch,phone', JSON.stringify(traits));
 check('écarts en violet : deux sur la vitesse, un sur le cœur', (await bandes(0)) === 2 && (await bandes(2)) === 1, `${await bandes(0)} ${await bandes(2)}`);
 check('« Superposés » absent, graphes séparés', !(await texte()).toLowerCase().includes('superposés'));
@@ -283,7 +321,7 @@ await basculer('true');
 check('trace d’une autre origine : dit, pas comparée', /ne vient pas sûrement d'une montre/.test(await bande()), await bande());
 await ecrire(nomTrace(comparee), traceMontre(comparee));
 
-// --- 7. Vélo, fractionné, téléphone ---
+// --- 7. Vélo, fractionné ---
 for (const cle of ['velo', 'fractionne']) {
   await ouvrir(cle, GRAPHES);
   await basculer('true');
@@ -292,9 +330,79 @@ for (const cle of ['velo', 'fractionne']) {
   check(`${cle} : chiffres de la montre et deux courbes`, /^montre /.test(dit.Distance ?? '') && (await courbes(0)) === 2, dit.Distance);
   await shoot(`6-${cle}-clair`);
 }
+
+// --- 8. Voile et surf ---
+/** Fenêtre « Partager l'image » : son texte, la fenêtre refermée. */
+const partage = async () => {
+  await click('.an-sheet__head .ui-more__button');
+  await waitFor(`document.querySelector('.an-sheet__head .ui-more__panel')`, { timeout: 2000 });
+  await clickText("Partager l'image", '.an-sheet__head .ui-more__panel button');
+  await waitFor(`document.querySelector('.share-dialog')`, { timeout: 4000 });
+  const dit = await evaluate(`document.querySelector('.share-dialog')?.innerText ?? null`);
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await waitFor(`!document.querySelector('.share-dialog')`, { timeout: 2000 });
+  return dit;
+};
+/** Ce que chaque sport attend : ses onglets, le panneau de ses graphes, ses tuiles comparées et celles qui ne le sont pas. */
+const EAU = [
+  { cle: 'voile', onglets: { ...GRAPHES, vmg: true, vent: true }, panneau: 'Graphiques', inchanges: ['Analyse VMG', 'Variations du Vent'], unite: 'nds|km/h',
+    comparees: { 'Temps total': /^montre \d+ min$/, 'Top 2 s': /^montre \d+,\d+$/, 'FC moyenne': /^ceinture \/ montre \d+$/, Distance: /^montre \d+,\d\d$/, Moyenne: /^montre \d+,\d$/ },
+    muettes: ['Virements réussis', 'Empannages réussis'] },
+  { cle: 'surf', onglets: { ...GRAPHES, vagues: true }, panneau: 'Vitesse', inchanges: [], unite: 'km/h',
+    comparees: { 'Durée de la session': /^montre \d+ min$/, 'FC moyenne': /^ceinture \/ montre \d+$/ }, muettes: ['Vagues', 'Vitesse max', 'Plus longue vague'] },
+];
+for (const { cle, onglets, panneau, inchanges, unite, comparees, muettes } of EAU) {
+  await ouvrir(cle, onglets);
+  check(`${cle} : interrupteur éteint, rien de lu`, (await allume()) === 'false' && (await vu()).lues === 0, `${await allume()} ${JSON.stringify(await vu())}`);
+  const avant = { texte: await texte(), structure: await structure() };
+  const graphesAvant = await Promise.all(inchanges.map(dessin));
+  await basculer('true');
+  const dit = await bande();
+  console.log(`${cle} :`, dit);
+  check(`${cle} : trois écarts, distances des deux appareils et du poignet`, /3 endroits à regarder/.test(dit ?? '') && /Distance : téléphone \S+ (km|NM), montre \S+ (km|NM), au poignet \S+ (km|NM)\./.test(dit ?? ''), dit);
+  const tuiles = await notes();
+  console.log(`${cle}, général :`, JSON.stringify(tuiles));
+  // Le nom d'une tuile peut porter son seuil : cherché par son début.
+  const tuile = (debut) => Object.entries(tuiles).find(([nom]) => nom.startsWith(debut))?.[1];
+  for (const [nom, motif] of Object.entries(comparees)) check(`${cle} : « ${nom} » de la montre`, motif.test(tuile(nom) ?? ''), tuile(nom));
+  check(`${cle} : rien de la montre pour ${muettes.join(', ')}`, muettes.every((nom) => tuile(nom) === ''), JSON.stringify(muettes.map(tuile)));
+  const couleurs = await traitsDe(panneau);
+  check(`${cle} : vitesse et cœur à deux courbes, la montre dessous`, couleurs[0] === 'watch,phone' && couleurs[1] === 'watch,phone', JSON.stringify(couleurs));
+  check(`${cle} : écarts en violet, deux sur la vitesse, un sur le cœur`, (await bandes(0, panneau)) === 2 && (await bandes(1, panneau)) === 1, `${await bandes(0, panneau)} ${await bandes(1, panneau)}`);
+  const [lue, coeurLu] = await lectures(panneau);
+  const coupees = await evaluate(`[...(${SCOPE(panneau)}).querySelectorAll('.watch-readout')].filter((r) => r.scrollWidth > r.clientWidth).length`);
+  check(`${cle} : lectures entières, pas coupées`, coupees === 0, String(coupees));
+  check(`${cle} : lectures à deux valeurs`, new RegExp(`^en moyenne ?téléphone \\S+ ?montre \\S+ ?écart \\S+ ?(${unite})$`).test(lue ?? '') && /ceinture \d+ ?montre \d+ ?écart −\d+ ?bpm$/.test(coeurLu ?? ''), `${lue} | ${coeurLu}`);
+  if (inchanges.length > 0) {
+    const graphesAllume = await Promise.all(inchanges.map(dessin));
+    check(`${cle} : ${inchanges.join(' et ')} dessinés pareil`, graphesAvant.every((g, k) => g !== null && g === graphesAllume[k]), graphesAvant.map((g) => g?.length ?? 'absent').join(' '));
+    const image = await partage();
+    check(`${cle} : l'image de partage ignore la montre`, image !== null && !/montre |ceinture|poignet/i.test(image), image?.slice(0, 200));
+  }
+  await evaluate('window.scrollTo(0, 0)');
+  await shoot(`7-${cle}-allume`);
+  const [e1, e2, e3] = [await fleche('suivant'), await fleche('suivant'), await fleche('suivant')];
+  console.log(`${cle}, écarts :`, [e1, e2, e3].join(' | '));
+  check(`${cle} : les flèches mènent aux trois écarts, un seul violet`, [e1, e2, e3].every((e, k) => (e ?? '').startsWith(`${k + 1} sur 3`)) && (await violets()) === 1, `${await violets()}`);
+  check(`${cle} : la bande dit la vitesse dans l'unité de l'activité`, new RegExp(`La vitesse, .*(${unite})`).test([e1, e2, e3].join(' ')), [e1, e2, e3].join(' | '));
+  await shoot(`8-${cle}-ecart`);
+  await clickText('Régler', '.an-carte-panels button');
+  await settle({ max: 1500 });
+  check(`${cle} : interrupteur caché pendant le réglage sur la carte`, !(await present()));
+  await clickText('Terminé');
+  await settle({ max: 1500 });
+  check(`${cle} : interrupteur revenu, allumé`, (await allume()) === 'true');
+  await basculer('false');
+  check(`${cle} : éteint, même texte et même structure qu'avant l'allumage`, (await texte()) === avant.texte && (await structure()) === avant.structure);
+}
+
+// --- 9. Téléphone ---
 await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-await ouvrir('comparee', GRAPHES);
-check('à 390×844 : pas d’interrupteur, rien de lu ni de listé', !(await present()) && (await vu()).montre === 0, JSON.stringify(await vu()));
+for (const cle of ['comparee', 'voile']) {
+  await ouvrir(cle, GRAPHES);
+  check(`à 390×844, ${cle} : pas d’interrupteur, rien de lu ni de listé`, !(await present()) && (await vu()).montre === 0, JSON.stringify(await vu()));
+}
 
 console.log('console :', logs.length === 0 ? 'rien' : logs.join(' ; '));
 check('aucune erreur de console', logs.length === 0, logs.join(' ; '));

@@ -111,12 +111,9 @@ import MapToggle from '../components/ui/MapToggle';
 import SegmentedControl from '../components/ui/SegmentedControl';
 import { ALTITUDE_COLOR, ENERGY_COLOR, SPEED_COLOR } from '../components/chartStyle';
 import AnalysisShell from '../components/AnalysisShell';
-import WatchReadout from '../components/watch/WatchReadout';
 import WatchTraceLayers from '../components/watch/WatchTraceLayers';
-import {
-  HEART_CHART_GAPS, PAIR_AXIS_COLOR, PHONE_CURVE_COLOR, SPEED_CHART_GAPS, WATCH_CURVE_COLOR, watchGapAreas, watchSeries,
-} from '../components/watch/watchChartParts';
-import { heartPairText, speedPairText, watchTileNotes, type PairText } from '../components/watch/watchTexts';
+import { PAIR_AXIS_COLOR, PHONE_CURVE_COLOR, watchCharts } from '../components/watch/watchChartParts';
+import { watchTileNotes } from '../components/watch/watchTexts';
 import { useWatchCompare } from '../hooks/useWatchCompare';
 
 /** Lissage supplémentaire de la vitesse pour le graphe, en secondes. */
@@ -920,17 +917,11 @@ function LandModule({ family }: { family: LandFamily }) {
   /** « +carte » des graphes de « graphiques ». */
   const showGraphsOnMap = () => zoomOnMap.show('graphiques');
 
-  /** « Montre » allumé : écarts en violet sur un graphe (`watchGapAreas`), et lecture à deux valeurs au-dessus de lui (`WatchReadout`). */
-  const gapAreas = (kinds: typeof SPEED_CHART_GAPS, yAxisId: string) =>
-    watched && watchGapAreas(watched.comparison.gaps, kinds, watchView?.gap ?? null, trackDist, yAxisId);
-  const pairReadout = (phoneName: string, phone: readonly (number | null)[], watch: readonly (number | null)[], text: (a: number | null, b: number | null) => PairText) =>
-    (view: XRange | null, label: string | undefined) => (
-      <WatchReadout label={label} phoneName={phoneName} phone={phone} watch={watch} text={text}
-        track={gpx.track} maxGapS={profile.maxGapS} axis={trackDist} view={view} atLabel={distanceAt} />
-    );
-  /** Cœur de la montre comparé à la ceinture, ou seul (la FC de la session est déjà la sienne) ; sinon le graphe reste tel quel. */
-  const heartWatched = watched && watched.comparison.heart !== 'absent' ? watched : null;
-  const heartAlone = heartWatched?.comparison.heart === 'montre';
+  /** « Montre » allumé : ce qui s'ajoute aux graphes de vitesse et de cœur (courbe, écarts, lecture à deux valeurs). */
+  const watchedCharts = watched && watchCharts({
+    result: watched, gap: watchView?.gap ?? null, track: gpx.track, maxGapS: profile.maxGapS, axis: trackDist, atLabel: distanceAt, units: shownUnits,
+    speedMs: chartSpeed, bpm: heart.smoothed,
+  });
 
   /*
    * Graphes de l'onglet « graphiques » (`TrackChartStack`) : chacun seul
@@ -941,15 +932,12 @@ function LandModule({ family }: { family: LandFamily }) {
    */
   const speedGraph: StackChart<TrackChartRow, GraphFold> = {
     key: 'vitesse', label: 'Vitesse', color: SPEED_COLOR, value: (i) => graphValue('vitesse', i),
-    separate: watchedCurves ? {
+    separate: watchedCharts ? {
       axis: { ...speedAxis, color: PAIR_AXIS_COLOR },
       series: () => ({ ...speedSeries, color: PHONE_CURVE_COLOR }),
-      under: watchSeries('speed', 'speed', (i) => {
-        const ms = watchedCurves.speedMs[i];
-        return ms === null ? null : chartSpeedValue(ms, { speedUnit, distanceUnit, inverse });
-      }),
+      under: watchedCharts.speed.under('speed', 'speed', (ms) => chartSpeedValue(ms, { speedUnit, distanceUnit, inverse })),
     } : { axis: speedAxis, series: () => speedSeries },
-    readout: watchedCurves ? pairReadout('téléphone', chartSpeed, watchedCurves.speedMs, (a, b) => speedPairText(a, b, shownUnits)) : undefined,
+    readout: watchedCharts?.speed.readout,
     overlay: { axis: speedAxis, series: () => speedSeries },
   };
   const altitudeGraph: StackChart<TrackChartRow, GraphFold> = {
@@ -970,22 +958,13 @@ function LandModule({ family }: { family: LandFamily }) {
       render: (v, showReset) => (
         <HeartRateChart data={v.rows} zoom={v.z} x={distX} zones={hrZones?.bounds ?? null} thresholds={hrZones ? { s1: hrZones.s1, s2: hrZones.s2 } : null}
           zoneLines={hrZoneLines} syncId={page.storageId} showReset={showReset} onShowOnMap={showGraphsOnMap}
-          compare={heartWatched ? {
-            color: heartAlone ? WATCH_CURVE_COLOR : PHONE_CURVE_COLOR, axisColor: PAIR_AXIS_COLOR,
-            ...(heartAlone ? {} : { under: watchSeries<TrackChartRow>('hr', 'hr', (i) => {
-              const bpm = heartWatched.curves.bpm[i];
-              return bpm === null ? null : Math.round(bpm);
-            }) }),
-          } : undefined}
-          style={chartBox(CHART_HEIGHT_PX)}>
-          {gapAreas(HEART_CHART_GAPS, 'hr')}
+          compare={watchedCharts?.heart?.compare} style={chartBox(CHART_HEIGHT_PX)}>
+          {watchedCharts?.heart?.areas}
           {markLines('hr')}
         </HeartRateChart>
       ),
     },
-    readout: heartWatched
-      ? pairReadout('ceinture', heart.smoothed, heartAlone ? heart.smoothed : heartWatched.curves.bpm, (a, b) => heartPairText(a, b, heartAlone))
-      : undefined,
+    readout: watchedCharts?.heart?.readout,
     overlay: {
       axis: { id: 'hr', color: HEART_RATE_COLOR, domain: ['dataMin - 5', 'dataMax + 5'], width: 46 },
       quiet: true,
@@ -1026,7 +1005,7 @@ function LandModule({ family }: { family: LandFamily }) {
   const graphStack = (idSuffix: string): ReactNode => (
     <TrackChartStack charts={graphCharts} folds={graphFolds} mode={shownChartMode} zoom={zoom} rowsAt={chartDataAt} stopsAt={gradeStopsAt}
       x={distX} axis={trackDist} atLabel={distanceAt} syncId={page.storageId} onShowOnMap={showGraphsOnMap}
-      marks={watched ? (yAxisId) => [yAxisId === 'speed' && gapAreas(SPEED_CHART_GAPS, 'speed'), markLines(yAxisId)] : markLines}
+      marks={watchedCharts ? (yAxisId) => [yAxisId === 'speed' && watchedCharts.speed.areas('speed'), markLines(yAxisId)] : markLines}
       gradientId={gradientId} idSuffix={idSuffix} />
   );
 

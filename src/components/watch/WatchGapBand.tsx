@@ -6,11 +6,16 @@ import { gapHeading, restHint, type WatchUnits } from './watchTexts';
 import './watch.css';
 
 /** Titre et détail de la bande : l'écart choisi, sinon la synthèse, sinon ce qui se passe. */
-const bandText = ({ result, problem, gap, gapIndex }: WatchCompareView, units: WatchUnits): { title: string; detail: string | null } => {
+const bandText = (
+  { result, problem, gap, gapIndex }: WatchCompareView, units: WatchUnits, phoneDistanceM: number | null,
+): { title: string; detail: string | null } => {
   if (problem !== null) return { title: problem, detail: null };
   if (!result) return { title: 'Lecture de la trace de la montre…', detail: null };
-  const { comparison: { gaps, clipped }, summary, startMs, wristM } = result;
-  if (!gap) return { title: summary, detail: restHint(gaps.length, clipped, wristM, units) };
+  const { comparison: { gaps, clipped, watch }, summary, startMs, wristM } = result;
+  if (!gap) {
+    const distances = phoneDistanceM === null ? null : { phoneM: phoneDistanceM, watchM: watch.distanceM };
+    return { title: summary, detail: restHint(gaps.length, clipped, wristM, units, distances) };
+  }
   const { title, detail, trust } = describeGap(gap, (ms) => formatSpeed(ms, units.speed, units.distance));
   return { title: gapHeading(gapIndex, gaps.length, gap.startMs - startMs, title), detail: `${detail} ${trust}` };
 };
@@ -20,8 +25,13 @@ const bandText = ({ result, problem, gap, gapIndex }: WatchCompareView, units: W
  * l'autre et lequel croire. Les flèches s'arrêtent au premier et au dernier ; sans écart, il n'y en a pas. Une flèche au
  * bout garde le clavier (`aria-disabled`), pour revenir en arrière sans le perdre.
  */
-export default function WatchGapBand({ view, units }: { view: WatchCompareView; units: WatchUnits }) {
-  const { title, detail } = bandText(view, units);
+export default function WatchGapBand({ view, units, phoneDistanceM = null }: {
+  view: WatchCompareView;
+  units: WatchUnits;
+  /** Distance de la session, quand « général » n'a pas la tuile qui la compare : la bande la dit au repos. */
+  phoneDistanceM?: number | null;
+}) {
+  const { title, detail } = bandText(view, units, phoneDistanceM);
   const arrows = (view.result?.comparison.gaps.length ?? 0) > 0;
   const arrow = (direction: 1 | -1) => arrows && (
     <button type="button" className="watch-band__arrow" aria-label={direction < 0 ? 'Écart précédent' : 'Écart suivant'} aria-disabled={!view.canStep(direction)}

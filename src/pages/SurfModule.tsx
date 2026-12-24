@@ -1,4 +1,5 @@
 import { memo, useCallback, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { toFixedNumber } from '../core/basics';
 import AnalysisBaseLayers from '../components/AnalysisBaseLayers';
 import './analysisMobile.css';
 import { ReferenceArea } from 'recharts';
@@ -50,7 +51,7 @@ import { computeAllTopSegments } from '../core/topSegments';
 import { effectiveSpeedRange, trackColorSegments } from '../core/trackColor';
 import {
   SPEED_UNIT_LABEL, speedSourceText, formatDistance, formatDuration, formatShortDuration, formatSpeed, formatSpeedValue, formatTimeOfDay,
-  fromDisplaySpeed, toDisplaySpeed, formatDecimal, orDash
+  fromDisplaySpeed, toDisplaySpeed, formatDecimal, orDash, type SpeedUnit
 } from '../core/units';
 import { useTimeChartAxis } from '../hooks/useTimeChartAxis';
 import { useGpxSession } from '../hooks/useGpxSession';
@@ -77,6 +78,10 @@ import MapToggle from '../components/ui/MapToggle';
 import SegmentedControl from '../components/ui/SegmentedControl';
 import { SPEED_COLOR } from '../components/chartStyle';
 import AnalysisShell from '../components/AnalysisShell';
+import WatchTraceLayers from '../components/watch/WatchTraceLayers';
+import { PAIR_AXIS_COLOR, PHONE_CURVE_COLOR, watchCharts } from '../components/watch/watchChartParts';
+import { watchTileNotes } from '../components/watch/watchTexts';
+import { useWatchCompare } from '../hooks/useWatchCompare';
 import ZoomView from '../components/ZoomView';
 import type { ChartZoom } from '../hooks/useChartZoom';
 import { pumpingTiles, shareExtraStats } from '../library/shareStats';
@@ -164,6 +169,9 @@ const SPEED_SERIES: TrackSeries<ChartRow>[] = [
   { kind: 'line', key: 'speed', name: 'Vitesse', color: SPEED_COLOR, width: 1.5, activeDotR: 4 },
   { kind: 'line', key: 'depart', name: 'Départ', color: WAVE_DEPART_COLOR, width: 2.5, activeDotR: false },
 ];
+
+/** Vitesse d'une ligne du graphe, dans l'unité de l'activité. */
+const chartSpeed = (ms: number, unit: SpeedUnit): number => toFixedNumber(toDisplaySpeed(ms, unit), 2);
 
 /** Index de `extra` ajoutés aux index croissants `indices`, sans doublon, dans l'ordre. */
 const withIndices = (indices: number[], extra: number[]): number[] =>
@@ -391,6 +399,29 @@ function SurfModule() {
   const timeChart = useTimeChartAxis(track, gpx.sessionKey);
   const { minutes: trackMinutes, zoom, cardioZoom } = timeChart;
   const speedSeries = useMemo(() => track.map((p) => p.smoothedSpeedMs), [track]);
+  /**
+   * Interrupteur « Montre » (`useWatchCompare`) : `null` sans trace de la montre, ou au téléphone. Allumé, la carte,
+   * « général » et « graphiques » montrent les deux appareils (`watched`).
+   */
+  const watchView = useWatchCompare({
+    file: shownFile, source: draftRecord?.source ?? null, track, settled: gpx.analysis.settled, profile,
+    referenceSpeedMs: gpx.referenceSpeedMs, threshold, hrFromWatch: gpx.hrFromWatch, charts: [{ zoom, axis: trackMinutes }], highlight,
+  });
+  const watched = watchView?.result ?? null;
+  const watchedCurves = watched?.curves ?? null;
+  const watchGap = watchView?.gap ?? null;
+  const shownUnits = useMemo(() => ({ speed: speedUnit, distance: distanceUnit }), [speedUnit, distanceUnit]);
+  /** Ce que la montre ajoute aux graphes : gardé tel quel d'un rendu à l'autre, ils sont mémoïsés. */
+  const watchedCharts = useMemo(() => watched && watchCharts({
+    result: watched, gap: watchGap, track, maxGapS: profile.maxGapS, axis: trackMinutes, atLabel: timeChart.readAt, units: shownUnits,
+    speedMs: speedSeries, bpm: heart.smoothed,
+  }), [watched, watchGap, track, profile.maxGapS, trackMinutes, timeChart.readAt, shownUnits, speedSeries, heart.smoothed]);
+  /** Seuls chiffres de « général » qui se comparent : les autres sont ceux des vagues et des vols, que la montre n'a pas. */
+  const watchNotes = useMemo(() => {
+    if (!watched) return null;
+    const { totalTime, heartRate } = watchTileNotes(watched.comparison, watched.wristM, shownUnits);
+    return { totalTime, heartRate };
+  }, [watched, shownUnits]);
   /** Points des départs des vagues sur la courbe, et leurs bornes, gardées à l'échantillonnage. */
   const departPoints = useMemo(() => {
     const inDepart = new Uint8Array(track.length);
@@ -410,10 +441,12 @@ function SurfModule() {
     if (track.length === 0 || !open.graphiques) return [];
     const [first, last] = visibleIndexRange(trackMinutes, view);
     // Les extrêmes de la vitesse et de la FC restent : un pic bref de FC ne disparaît pas ; les bornes des départs aussi.
-    const sampled = sampledIndicesKeeping(first, last, CHART_MAX_POINTS, [speedSeries, heart.smoothed]);
+    const sampled = sampledIndicesKeeping(first, last, CHART_MAX_POINTS, [
+      speedSeries, heart.smoothed, ...(watchedCurves ? [watchedCurves.speedMs, watchedCurves.bpm] : []),
+    ]);
     const indices = withIndices(sampled, departPoints.bounds.filter((i) => i >= first && i <= last));
     return indices.map((i): ChartRow => {
-      const speed = parseFloat(toDisplaySpeed(track[i].smoothedSpeedMs, speedUnit).toFixed(2));
+      const speed = chartSpeed(track[i].smoothedSpeedMs, speedUnit);
       return {
         index: i,
         minutes: trackMinutes[i],
@@ -423,7 +456,7 @@ function SurfModule() {
         hr: heart.smoothed[i] === null || heart.smoothed[i] === undefined ? null : Math.round(heart.smoothed[i]!),
       };
     });
-  }), [track, open.graphiques, trackMinutes, speedUnit, heart.smoothed, speedSeries, departPoints]);
+  }), [track, open.graphiques, trackMinutes, speedUnit, heart.smoothed, speedSeries, departPoints, watchedCurves]);
   /**
    * Les graphes ont des lignes, quelle que soit la plage : au moins deux points, la plage zoomée en garde toujours deux
    * (`visibleIndexRange` prend un voisin de chaque côté). Lu hors du bloc du zoom : le panneau ne dépend pas de la plage.
@@ -457,35 +490,44 @@ function SurfModule() {
   const showGraphsOnMap = useCallback(() => showZoomOnMap('graphiques'), [showZoomOnMap]);
   /** Axes, repères et bandes des graphes : stables tant que la session, l'unité et les repères ne changent pas. */
   const speedYAxes = useMemo(
-    () => [{ color: SPEED_COLOR, unit: SPEED_UNIT_LABEL[speedUnit], domain: [0, 'auto'] as [number, 'auto'], width: 46, tickFormatter: (v: number) => formatSpeedValue(v, speedUnit) }],
-    [speedUnit]
+    () => [{
+      color: watchedCharts ? PAIR_AXIS_COLOR : SPEED_COLOR, unit: SPEED_UNIT_LABEL[speedUnit], domain: [0, 'auto'] as [number, 'auto'], width: 46,
+      tickFormatter: (v: number) => formatSpeedValue(v, speedUnit),
+    }],
+    [speedUnit, watchedCharts]
   );
+  /** « Montre » allumé : la montre sous le téléphone, sans la montée des départs, dont l'orange serait celui de la montre. */
+  const shownSpeedSeries = useMemo((): TrackSeries<ChartRow>[] => (watchedCharts
+    ? [watchedCharts.speed.under('speed', undefined, (ms) => chartSpeed(ms, speedUnit)), { ...SPEED_SERIES[0], color: PHONE_CURVE_COLOR }]
+    : SPEED_SERIES), [watchedCharts, speedUnit]);
   const speedOverlays = useMemo(() => {
     const t0 = track.length > 0 ? track[0].timeMs : 0;
     const minutes = (ms: number) => (track.length > 0 ? (ms - t0) / 60000 : 0);
     return [
+      watchedCharts?.speed.areas(),
       ...markReferenceLines(marks.located, (m) => minutes(m.mark.timeMs), shownMark),
-      ...(foil ? flights : []).map((f) => (
+      // « Montre » allumé, le violet est aux écarts et l'orange à la montre : restent les vagues, en bleu.
+      ...(foil && !watchedCharts ? flights : []).map((f) => (
         <ReferenceArea key={`vol-${f.n}`} x1={minutes(f.startMs)} x2={minutes(f.endMs)} fill={FLIGHT_BAND_COLOR} fillOpacity={0.1} ifOverflow="hidden" />
       )),
       // Le départ d'une vague en orange, puis la vague depuis son début compté.
       ...waves.flatMap((w) => [
-        ...(w.departS > 0 ? [
+        ...(w.departS > 0 && !watchedCharts ? [
           <ReferenceArea key={`depart-${w.n}`} x1={minutes(w.startMs)} x2={minutes(w.rideStartMs)} fill={WAVE_DEPART_COLOR} fillOpacity={0.18} ifOverflow="hidden" />,
         ] : []),
         <ReferenceArea key={`vague-${w.n}`} x1={minutes(w.rideStartMs)} x2={minutes(w.endMs)} fill={WAVE_BAND_COLOR} fillOpacity={0.18} ifOverflow="hidden" />,
       ]),
     ];
-  }, [track, marks.located, shownMark, foil, flights, waves]);
+  }, [track, marks.located, shownMark, foil, flights, waves, watchedCharts]);
   const heartOverlays = useMemo(() => {
     const t0 = track.length > 0 ? track[0].timeMs : 0;
-    return markReferenceLines(marks.located, (m) => (m.mark.timeMs - t0) / 60000, shownMark, 'hr');
-  }, [track, marks.located, shownMark]);
+    return [watchedCharts?.heart?.areas, ...markReferenceLines(marks.located, (m) => (m.mark.timeMs - t0) / 60000, shownMark, 'hr')];
+  }, [track, marks.located, shownMark, watchedCharts]);
   const hrThresholds = useMemo(() => (hrZones ? { s1: hrZones.s1, s2: hrZones.s2 } : null), [hrZones]);
 
   /** Graphe de vitesse : bandes des vagues et des vols, repères ; dans l'onglet, et sous la carte en plein écran. */
   const speedChart = (z: ChartZoom, chartData: ChartRow[], style: CSSProperties) => (
-    <MemoTrackChart rows={chartData} zoom={z} x={timeChart.timeX} series={SPEED_SERIES} syncId={SURF_SYNC_ID}
+    <MemoTrackChart rows={chartData} zoom={z} x={timeChart.timeX} series={shownSpeedSeries} syncId={SURF_SYNC_ID}
       yAxes={speedYAxes} onShowOnMap={showGraphsOnMap} style={style}>
       {speedOverlays}
     </MemoTrackChart>
@@ -493,7 +535,7 @@ function SurfModule() {
   /** Courbe de FC de « graphiques » ; ses boutons de zoom quand la vitesse est repliée. */
   const heartChart = (z: ChartZoom, chartData: ChartRow[], speedShown: boolean) => (
     <MemoHeartRateChart data={chartData} zoom={z} x={timeChart.timeX} zones={hrZones?.bounds ?? null} thresholds={hrThresholds}
-      syncId={SURF_SYNC_ID} showReset={!speedShown} onShowOnMap={showGraphsOnMap} style={CHART_STYLE}>
+      compare={watchedCharts?.heart?.compare} syncId={SURF_SYNC_ID} showReset={!speedShown} onShowOnMap={showGraphsOnMap} style={CHART_STYLE}>
       {heartOverlays}
     </MemoHeartRateChart>
   );
@@ -547,7 +589,8 @@ function SurfModule() {
         <PeakZoneLayer zone={shownPeakZone} />
         <WaveSenseLayer zone={shownPeakZone} directionDeg={shownWaveDeg} />
       </Pane>
-      <TrackSegmentsLayer segments={mapSegments} weight={5} family={'surf'} />
+      {watched ? <WatchTraceLayers track={track} comparison={watched.comparison} gap={watchGap} family="surf" />
+        : <TrackSegmentsLayer segments={mapSegments} weight={5} family={'surf'} />}
       <TrackArrows track={track} />
       <TrackSpanLayer track={track} spans={shownSpans} />
       <TopsHighlight tops={tops} selected={topShown} />
@@ -579,13 +622,15 @@ function SurfModule() {
         defaultHeight: 480,
         legend: track.length === 0 ? null : <SpeedGradientLegend unit={speedUnit} range={range} slowLabel="rame et attente" />,
       }}
+      // « Général » n'a pas de tuile de distance en surf : la bande la dit, avec celle du poignet.
+      watch={{ view: watchView, units: shownUnits, phoneDistanceM: totalDistanceM }}
       tabs={summary && analysis && surfProfile ? {
         sections, open, onToggle: toggle, onCloseAll: closeAll, onOpenAll: openAll, advanced, accent: ACCENT, panels: (
           <>
             {open.general && (
               <ResizablePanel id={panelId('general')} style={ANALYSIS_PANEL_STYLE}>
                 <PanelHeading label="Général" extra={<SessionDate track={gpx.track} />} open={open.general} onToggle={toggleOf('general')} />
-                <GeneralStats stats={overviewStats} pairs={GENERAL_PAIRS} linkOf={generalLinkOf} />
+                <GeneralStats stats={overviewStats} pairs={GENERAL_PAIRS} linkOf={generalLinkOf} notes={watchNotes} />
                 {/* Mini-boussole du sens des vagues ; « Régler » ouvre la grande sur la carte. */}
                 {track.length > 0 && (
                   <div className="an-sheet__wave">
@@ -854,23 +899,23 @@ function SurfModule() {
                       <>
                         <div className="chart-head ui-mb-8 ui-pr-28">
                           <PanelTitle label="Vitesse" open={open.graphiques} onToggle={toggleOf('graphiques')} helpKey="surf:graphiques" />
-                          {!folds && <HoverReadout read={readSpeed(z)} />}
+                          {!folds && (watchedCharts ? watchedCharts.speed.readout(z.view) : <HoverReadout read={readSpeed(z)} />)}
                         </div>
                         <HelpText helpKey="surf:graphiques" note>
                           Le survol déplace le repère sur la carte.
-                          {foil ? '' : ' En bleu, les vagues ; en orange, leur départ.'}
+                          {foil || watched ? '' : ' En bleu, les vagues ; en orange, leur départ.'}
                           {folds ? ' Chaque graphe se replie par son nom.' : ''}
                           {` ${zoomHint(narrow)}`}
                         </HelpText>
                         {folds && (
                           <GraphFoldHead label="Vitesse" color={SPEED_COLOR} open={graphFolds.open.vitesse} onToggle={() => graphFolds.toggle('vitesse')}
-                            read={speedShown ? readSpeed(z) : undefined}
+                            read={speedShown ? readSpeed(z) : undefined} readout={watchedCharts?.speed.readout(z.view)}
                             title={graphFolds.open.vitesse ? 'Replier le graphe de vitesse' : 'Montrer le graphe de vitesse'} />
                         )}
                         {speedShown && speedChart(z, chartData, folds ? CHART_STYLE : FILL_STYLE)}
                         {folds && (
                           <GraphFoldHead label="FC" color={HEART_RATE_COLOR} open={graphFolds.open.fc} onToggle={() => graphFolds.toggle('fc')}
-                            read={hrShown ? readHeart(z) : undefined} style={{ marginTop: '8px' }}
+                            read={hrShown ? readHeart(z) : undefined} readout={watchedCharts?.heart?.readout(z.view)} style={{ marginTop: '8px' }}
                             title={graphFolds.open.fc ? 'Replier le graphe de FC' : 'Montrer le graphe de FC'} />
                         )}
                         {hrShown && heartChart(z, chartData, speedShown)}
@@ -879,7 +924,7 @@ function SurfModule() {
                   }}
                 </ZoomView>
                 <div className="ui-muted ui-text-xs ui-mt-6 ui-no-shrink">
-                  Bandes bleues : les vagues{foil ? ', violettes : les vols' : ''}.
+                  Bandes bleues : les vagues{watched ? ', violettes : les écarts entre la montre et le téléphone' : foil ? ', violettes : les vols' : ''}.
                 </div>
               </ResizablePanel>
               );

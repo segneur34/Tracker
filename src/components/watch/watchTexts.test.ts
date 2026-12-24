@@ -8,7 +8,7 @@ const PACE: WatchUnits = { speed: 'minkm', distance: 'km' };
 const texts = (notes: Record<string, { text: string }[]>, key: string) => notes[key]?.map(({ text }) => text);
 
 const watch: DeviceOverview = {
-  distanceM: 6410, durationMs: 48 * 60_000, activeTimeMs: 47 * 60_000, avgSpeedMs: 2.25, activeAvgSpeedMs: 2.5, maxSpeedMs: 4,
+  distanceM: 6410, activeDistanceM: 6300, durationMs: 48 * 60_000, activeTimeMs: 47 * 60_000, avgSpeedMs: 2.25, activeAvgSpeedMs: 2.5, maxSpeedMs: 4,
   topsMs: { '1km': 3, '5km': null }, heart: { avgBpm: 143.6 } as DeviceOverview['heart'],
 };
 const compared = (heart: WatchComparison['heart'], patch: Partial<DeviceOverview> = {}) => ({ watch: { ...watch, ...patch }, heart });
@@ -24,6 +24,17 @@ describe('watchTileNotes', () => {
     expect(texts(notes, 'maxSpeed')).toEqual(['montre 14,4']);
     expect(texts(notes, 'top-1km')).toEqual(['montre 10,8']);
     expect(texts(watchTileNotes(compared('compare'), null, PACE), 'movingAverage')).toEqual(['montre 6:40']);
+  });
+
+  it('en voile : distance active et top 2 s, au format de leur tuile', () => {
+    const sailing: WatchUnits = { speed: 'kn', distance: 'nm' };
+    const sail = compared('compare', { activeDistanceM: 3704, topsMs: { t2s: 10 } });
+    const notes = watchTileNotes(sail, 6370, sailing);
+    expect(texts(notes, 'activeDistance')).toEqual(['montre 2,00']);
+    // 10 m/s = 19,4384 nœuds : deux décimales, comme le top du téléphone en nœuds.
+    expect(texts(notes, 'top2s')).toEqual(['montre 19,44']);
+    expect(texts(watchTileNotes(sail, null, KMH), 'top2s')).toEqual(['montre 36,0']);
+    expect(texts(watchTileNotes(compared('compare', { topsMs: { t2s: null } }), null, sailing), 'top2s')).toEqual([`montre ${MISSING}`]);
   });
 
   it('ajoute la distance lue au poignet, avec son unité', () => {
@@ -49,6 +60,7 @@ describe('speedPairText', () => {
     expect(speedPairText(8 / 3.6, 8.8 / 3.6, KMH)).toEqual({ phone: '8,0', watch: '8,8', gap: '+0,8', unit: 'km/h' });
     expect(speedPairText(10.04 / 3.6, 9.96 / 3.6, KMH)).toMatchObject({ phone: '10,0', watch: '10,0', gap: '0,0' });
     expect(speedPairText(10 / 3.6, 8.8 / 3.6, KMH).gap).toBe('−1,2');
+    expect(speedPairText(5, 6, { speed: 'kn', distance: 'nm' })).toEqual({ phone: '9,7', watch: '11,7', gap: '+2,0', unit: 'nds' });
   });
 
   it('en min/km, l\'écart est en minutes et secondes, et l\'arrêt n\'a pas de valeur', () => {
@@ -82,5 +94,12 @@ describe('bande sous la carte', () => {
     expect(restHint(3, false, null, KMH)).toBe('3 endroits à regarder : les flèches y mènent.');
     expect(restHint(0, true, 6370, KMH)).toContain('sauf la distance au poignet (6,37 km)');
     expect(restHint(0, true, null, KMH)).not.toContain('poignet');
+  });
+
+  it('sans tuile « Distance » : les distances des deux appareils et du poignet, celui-ci une seule fois', () => {
+    const distances = { phoneM: 6300, watchM: 6410 };
+    expect(restHint(0, false, 6370, KMH, distances)).toBe('Distance : téléphone 6,30 km, montre 6,41 km, au poignet 6,37 km.');
+    expect(restHint(0, false, null, KMH, distances)).toBe('Distance : téléphone 6,30 km, montre 6,41 km.');
+    expect(restHint(0, true, 6370, KMH, distances)?.match(/poignet/g)).toHaveLength(1);
   });
 });

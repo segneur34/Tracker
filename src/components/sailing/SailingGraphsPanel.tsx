@@ -19,6 +19,7 @@ import ResizablePanel from '../ResizablePanel';
 import SpeedPolarChart from '../SpeedPolarChart';
 import ZoomView from '../ZoomView';
 import { PANEL_BLOCK_STYLE } from '../styles';
+import type { WatchCharts } from '../watch/watchChartParts';
 import { SailingHeartChart, SailingSpeedChart } from './SailingCharts';
 import { FILL_STYLE, SAILING_GRAPH_COLORS, type SailingChartReaders, type SailingGraphFold } from './sailingChartParts';
 
@@ -44,11 +45,13 @@ interface SailingGraphsPanelProps {
   speedUnit: SpeedUnit;
   /** Comment zoomer, au bout de l'aide. */
   zoomText: string;
+  /** « Montre » allumé : ce qui s'ajoute à la vitesse et à la FC ; la polaire ne change pas. */
+  watch: WatchCharts | null;
 }
 
 export default function SailingGraphsPanel({
   open, onToggle, folds, heartChartShown, chartZoom, rows, readers, timeX, markLines, hrMarkLines, zones, onShowOnMap, polar: polarGraphData,
-  speedUnit, zoomText,
+  speedUnit, zoomText, watch,
 }: SailingGraphsPanelProps) {
   const speedSymbol = SPEED_UNIT_SYMBOL[speedUnit];
   // Polaire dans l'unité ; en nœuds, celle du hook telle quelle.
@@ -56,10 +59,10 @@ export default function SailingGraphsPanel({
     () => (speedUnit === 'kn' ? polarGraphData : polarGraphData.map((p) => ({ ...p, vitesse: knotsToChartValue(p.vitesse, speedUnit) }))),
     [polarGraphData, speedUnit]
   );
-  const graphTitle = (key: SailingGraphFold, label: string, read?: (index: number) => Readout | null) => (
-    <GraphFoldHead label={label} color={SAILING_GRAPH_COLORS[key]} open={folds.open[key]} onToggle={() => folds.toggle(key)} read={read}
-      title={folds.open[key] ? 'Replier ce graphe' : 'Montrer ce graphe'}
-      style={{ justifyContent: read === undefined ? 'center' : undefined, marginBottom: '10px' }} />
+  const graphTitle = (key: SailingGraphFold, label: string, read?: (index: number) => Readout | null, readout?: ReactNode) => (
+    <GraphFoldHead label={label} color={SAILING_GRAPH_COLORS[key]} open={folds.open[key]} onToggle={() => folds.toggle(key)} read={read} readout={readout}
+      title={folds.open[key] ? 'Replier ce graphe' : 'Montrer ce graphe'} className={readout ? 'watch-chart-head' : undefined}
+      style={{ justifyContent: read === undefined ? 'center' : undefined, marginBottom: readout ? undefined : '10px' }} />
   );
   const foldedGraph = (key: SailingGraphFold, label: string, widthPx: number) => (
     <div style={{ flex: 'none', width: `${widthPx}px`, maxWidth: '100%', boxSizing: 'border-box', border: '1px dashed var(--line-strong)', padding: '10px 10px 0', backgroundColor: 'var(--surface)' }}>
@@ -80,9 +83,10 @@ export default function SailingGraphsPanel({
         <ZoomView zoom={chartZoom}>
           {(z) => (
             <>
-              {graphTitle('vitesse', 'Historique de Vitesse', readers.readSpeed(z))}
+              {graphTitle('vitesse', 'Historique de Vitesse', readers.readSpeed(z), watch?.speed.readout(z.view))}
               <div style={{ flexGrow: 1, width: '100%', position: 'relative' }}>
-                <SailingSpeedChart rows={rows} z={z} timeX={timeX} markLines={markLines} onShowOnMap={onShowOnMap} style={FILL_STYLE} />
+                <SailingSpeedChart rows={rows} z={z} timeX={timeX} markLines={markLines} onShowOnMap={onShowOnMap} style={FILL_STYLE}
+                  watch={watch && { charts: watch, speedUnit }} />
               </div>
             </>
           )}
@@ -96,10 +100,10 @@ export default function SailingGraphsPanel({
           <ZoomView zoom={chartZoom}>
             {(z) => (
               <>
-                {graphTitle('fc', 'Fréquence cardiaque', readers.readHeart(z))}
+                {graphTitle('fc', 'Fréquence cardiaque', readers.readHeart(z), watch?.heart?.readout(z.view))}
                 <div style={{ flexGrow: 1, width: '100%', position: 'relative' }}>
                   <SailingHeartChart rows={rows} z={z} timeX={timeX} zones={zones} showReset={!folds.open.vitesse} hrMarkLines={hrMarkLines}
-                    onShowOnMap={onShowOnMap} style={FILL_STYLE} />
+                    onShowOnMap={onShowOnMap} style={FILL_STYLE} watch={watch?.heart} />
                 </div>
               </>
             )}

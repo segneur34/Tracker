@@ -6,7 +6,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { DotItemDotProps } from 'recharts';
 import { normalizeDeg } from '../../core/angles';
-import { SPEED_UNIT_SYMBOL, commaDecimal, formatKnots, type SpeedUnit } from '../../core/units';
+import { SPEED_UNIT_SYMBOL, commaDecimal, formatKnots, knotsToChartValue, msToKnots, type SpeedUnit } from '../../core/units';
 import type { PointData } from '../../sailing/pointData';
 import type { VmgGraphPoint, WindGraphPoint, WindStats } from '../../sailing/sailingAnalytics';
 import type { ChartZoom } from '../../hooks/useChartZoom';
@@ -17,6 +17,7 @@ import type { TrackSeries, TrackYAxis } from '../TrackChart';
 import { heartRateReadout, speedReadout } from '../chartReadouts';
 import { HEART_RATE_COLOR } from '../heartRateColors';
 import { ALTITUDE_COLOR, SAILING_SPEED_COLOR } from '../chartStyle';
+import { PAIR_AXIS_COLOR, PHONE_CURVE_COLOR, type WatchCharts } from '../watch/watchChartParts';
 
 /** Graphes de l'onglet « graphiques » dépliés tant qu'on ne les replie pas. */
 export const SAILING_GRAPH_FOLDS_DEFAULT = { vitesse: true, fc: true, polaire: true };
@@ -61,6 +62,14 @@ export const SPEED_AXES: TrackYAxis[] = [{ color: SAILING_SPEED_COLOR, domain: [
 export const SPEED_SERIES: TrackSeries<{ vitesse: number }>[] = [
   { kind: 'line', key: 'vitesse', name: 'vitesse', color: SAILING_SPEED_COLOR, width: 2, activeDotR: 4 },
 ];
+/** « Montre » allumé : axe et courbes du graphe de vitesse, celle de la montre sous celle du téléphone, dans l'unité des lignes. */
+export const watchedSpeedChart = (watch: WatchCharts, speedUnit: SpeedUnit): { yAxes: TrackYAxis[]; series: TrackSeries<{ index: number; vitesse: number }>[] } => ({
+  yAxes: SPEED_AXES.map((axis) => ({ ...axis, color: PAIR_AXIS_COLOR })),
+  series: [
+    watch.speed.under('vitesse', undefined, (ms) => knotsToChartValue(msToKnots(ms), speedUnit)),
+    ...SPEED_SERIES.map((series) => ({ ...series, color: PHONE_CURVE_COLOR })),
+  ],
+});
 /** Axe du vent, en degrés : la largeur garde le tracé où le posaient la marge de −20 et l'axe de 60 px. */
 export const WIND_AXES: TrackYAxis[] = [{
   color: WIND_COLOR, domain: ['dataMin - 15', 'dataMax + 15'], width: 40, tick: SAILING_TICK,

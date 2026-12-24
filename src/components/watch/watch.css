@@ -150,6 +150,17 @@
   margin-left: var(--space-3);
 }
 
+/* Graphe étroit (voile, 500 px) : la lecture passe sous le nom, sur toute la largeur, au-dessus du bouton « Afficher ». */
+.watch-chart-head {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  margin-bottom: 22px;
+}
+
+.watch-chart-head .watch-readout {
+  flex-basis: 100%;
+}
+
 .watch-readout__value {
   color: var(--ink-2);
 }

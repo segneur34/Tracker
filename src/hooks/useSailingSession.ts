@@ -246,6 +246,11 @@ export const useSailingSession = ({
      * (HISTORIQUE, point 220) : rien n'en est recopié dans la fiche entre-temps.
      */
     analysisPending: view.pending,
+    /**
+     * La trace montrée est celle des réglages courants (allure, support) ; reste vrai pendant qu'un seuil, un vent ou
+     * des couleurs se recalculent, qui ne la changent pas.
+     */
+    trackSettled: gpx.analysis.settled && view.pair !== null && view.pair.source.prepared === gpx.analysis.source?.prepared,
     /** Seuil d'activité réglable : faux en bateau, où toute la session compte en navigation. */
     hasActiveThreshold: withThreshold,
     /** Seuil hors réglage de la session : celui du support s'il est surchargé, sinon la suggestion. */

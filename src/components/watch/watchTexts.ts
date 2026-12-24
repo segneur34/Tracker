@@ -1,7 +1,7 @@
 import type { WatchComparison } from '../../core/watchCompare';
 import {
-  CHART_PACE_MIN_SPEED_MS, MISSING, formatDecimal, formatDistance, formatDuration, formatMinSecHours, formatSpeedValue, isInverseUnit, minutesSeconds,
-  shownGap, speedUnitLabel, toDisplayDistance, toDisplaySpeed, type DistanceUnit, type SpeedUnit,
+  CHART_PACE_MIN_SPEED_MS, MISSING, SPEED_UNIT_SYMBOL, formatDecimal, formatDistance, formatDuration, formatKnots, formatMinSecHours, formatSpeedValue, isInverseUnit,
+  minutesSeconds, msToKnots, shownGap, speedUnitLabel, toDisplayDistance, toDisplaySpeed, type DistanceUnit, type SpeedUnit,
 } from '../../core/units';
 
 /**
@@ -37,7 +37,11 @@ export const watchTileNotes = (
   const average = line(bareSpeed(watch.avgSpeedMs, units));
   const activeAverage = line(bareSpeed(watch.activeAvgSpeedMs, units));
   const tops = Object.entries(watch.topsMs).map(([key, ms]) => [`top-${key}`, line(bareSpeed(ms, units))] as const);
+  const top2s = watch.topsMs.t2s ?? null;
   return {
+    activeDistance: distance(watch.activeDistanceM),
+    // Du même format que la tuile de la voile, qui part d'un top en nœuds à deux décimales.
+    top2s: line(top2s === null ? MISSING : formatKnots(msToKnots(top2s).toFixed(2), units.speed)),
     distance: [...distance(watch.distanceM), ...(wristM !== null ? [{ text: `au poignet ${formatDistance(wristM, units.distance)}`, watch: true }] : [])],
     totalTime: line(formatDuration(watch.durationMs)),
     activeTime: line(formatDuration(watch.activeTimeMs)),
@@ -75,7 +79,8 @@ export const speedPairText = (phoneMs: number | null, watchMs: number | null, { 
   const gap = a === null || b === null ? null
     : inverse ? signedText(Math.round(b * 60) - Math.round(a * 60), (s) => minutesSeconds(s / 60))
       : signedText(shownGap(b, a, decimals), (v) => formatDecimal(v, decimals));
-  return { phone: text(a), watch: text(b), gap, unit: speedUnitLabel(speed, distance) };
+  // « nds », comme les autres lectures de la voile ; une allure garde son nom entier (« min/km »).
+  return { phone: text(a), watch: text(b), gap, unit: inverse ? speedUnitLabel(speed, distance) : SPEED_UNIT_SYMBOL[speed] };
 };
 
 /** Lecture du cœur ; `fromWatch` : la FC de la session est celle de la montre, seule. */
@@ -93,9 +98,17 @@ export const heartPairText = (phoneBpm: number | null, watchBpm: number | null, 
 export const gapHeading = (index: number, count: number, sinceStartMs: number, title: string): string =>
   `${index + 1} sur ${count} · ${formatMinSecHours(Math.max(0, Math.round(sinceStartMs / 1000)))} · ${title}`;
 
-/** Ce que dit la bande au repos sous la phrase de synthèse ; `null` : rien de plus. */
-export const restHint = (count: number, clipped: boolean, wristM: number | null, { distance }: WatchUnits): string | null => {
+/**
+ * Ce que dit la bande au repos sous la phrase de synthèse ; `null` : rien de plus. `distances` : celles des deux appareils
+ * sur toute la sortie, pour une analyse dont « général » n'a pas la tuile « Distance » (voile à seuil, surf) ; sinon la
+ * tuile les porte déjà.
+ */
+export const restHint = (
+  count: number, clipped: boolean, wristM: number | null, { distance }: WatchUnits, distances: { phoneM: number; watchM: number } | null = null,
+): string | null => {
   const parts = [
+    ...(distances ? [`Distance : téléphone ${formatDistance(distances.phoneM, distance)}, montre ${formatDistance(distances.watchM, distance)}${
+      wristM !== null && !clipped ? `, au poignet ${formatDistance(wristM, distance)}` : ''}.`] : []),
     ...(count > 0 ? [`${count} ${count > 1 ? 'endroits' : 'endroit'} à regarder : ${count > 1 ? 'les flèches y mènent' : 'la flèche y mène'}.`] : []),
     ...(clipped ? [`La montre a tourné hors de la session : ses chiffres s'arrêtent au même moment que ceux du téléphone${
       wristM !== null ? `, sauf la distance au poignet (${formatDistance(wristM, distance)}), sur toute sa sortie` : ''}.`] : []),

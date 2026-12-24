@@ -72,8 +72,11 @@ interface AnalysisShellProps<K extends string> {
   /** Rangée de la carte ; absente pour une session sans trace. */
   map?: ShellMap;
   tabs: ShellTabs<K> | null;
-  /** Interrupteur « Montre » (`useWatchCompare`), et les unités de ses phrases ; sans lui, la page n'en porte rien. */
-  watch?: { view: WatchCompareView | null; units: WatchUnits };
+  /**
+   * Interrupteur « Montre » (`useWatchCompare`), et les unités de ses phrases ; sans lui, la page n'en porte rien.
+   * `phoneDistanceM` : distance de la session, si « général » n'a pas de tuile « Distance » (`WatchGapBand`).
+   */
+  watch?: { view: WatchCompareView | null; units: WatchUnits; phoneDistanceM?: number | null };
   /** Couleur de fiche de l'activité de la session : trait des cadres de la page (lot 243) ; à défaut, celle de la famille. */
   frameColor?: string;
 }
@@ -168,7 +171,7 @@ function AnalysisShell<K extends string>({
 
       {map && mapRow(watchView ? withWatch(map, watchView) : map, saveBarInMap && draft ? <SessionSaveBar draft={draft} /> : undefined)}
 
-      {map && watch && watchView?.on && <WatchGapBand view={watchView} units={watch.units} />}
+      {map && watch && watchView?.on && <WatchGapBand view={watchView} units={watch.units} phoneDistanceM={watch.phoneDistanceM} />}
 
       {tabs && (
         <div className="an-carte-col" style={map ? undefined : { marginTop: '10px' }}>

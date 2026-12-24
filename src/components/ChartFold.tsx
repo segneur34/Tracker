@@ -42,13 +42,15 @@ function ChartFold({ label, open, onToggle, color, title, style, className, disa
  * droite, la lecture au point survolé tant que le graphe est montré. Chaque
  * infobulle (`title`) est donnée par l'appelant, avec ses mots.
  */
-export function GraphFoldHead({ label, color, open, onToggle, read, title, foldStyle, style, className }: {
+export function GraphFoldHead({ label, color, open, onToggle, read, readout, title, foldStyle, style, className }: {
   label: ReactNode;
   color?: string;
   open: boolean;
   onToggle: () => void;
   /** Lecture d'un indice de trace, sans nom ni couleur ; aucune lecture s'il manque. */
   read?: (index: number) => Readout | null;
+  /** Lecture toute faite, à la place de celle de `read` (deux courbes, `WatchReadout`). */
+  readout?: ReactNode;
   title?: string;
   /** Style du bouton du nom. */
   foldStyle?: CSSProperties;
@@ -60,7 +62,7 @@ export function GraphFoldHead({ label, color, open, onToggle, read, title, foldS
   return (
     <div className={className ? `chart-head ${className}` : 'chart-head'} style={style}>
       <ChartFold label={label} color={color} open={open} onToggle={onToggle} title={title} style={foldStyle} />
-      {read !== undefined && open && <HoverReadout read={read} />}
+      {open && (readout ?? (read !== undefined && <HoverReadout read={read} />))}
     </div>
   );
 }

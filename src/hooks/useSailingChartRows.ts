@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { CHART_MAX_POINTS } from '../core/displayConfig';
 import { lastByRange, sampledIndices, sampledIndicesKeeping, visibleIndexRange } from '../core/chartZoom';
 import { knotsToChartValue, type SpeedUnit } from '../core/units';
+import type { WatchCurves } from '../core/watchView';
 import type { ManeuverStats } from '../sailing/maneuvers';
 import type { PointData } from '../sailing/pointData';
 import { vmgBridgedHoles, vmgChartRows, vmgManeuverSpans, windChartRows, type WindStats } from '../sailing/sailingAnalytics';
@@ -18,6 +19,8 @@ interface SailingChartRowsInput {
   vmgSeries: (number | null)[];
   maneuverStats: ManeuverStats | null;
   speedUnit: SpeedUnit;
+  /** « Montre » allumé : ses courbes, lues par l'`index` des lignes de vitesse et de FC, dont les extrêmes restent aussi. */
+  watch?: WatchCurves | null;
 }
 
 /**
@@ -28,7 +31,7 @@ interface SailingChartRowsInput {
  * les blocs qui suivent le zoom (`ZoomView`), chacun gardé pour la dernière plage (`lastByRange`) : « graphiques »,
  * « vent » et la carte en plein écran lisent les mêmes lignes sans les refaire, et zoomer ne redessine pas le module.
  */
-export function useSailingChartRows({ trackData, timeChart, heart, windStats, vmgSeries, maneuverStats, speedUnit }: SailingChartRowsInput) {
+export function useSailingChartRows({ trackData, timeChart, heart, windStats, vmgSeries, maneuverStats, speedUnit, watch = null }: SailingChartRowsInput) {
   const trackMinutes = timeChart.minutes;
   const speedSeries = useMemo(() => trackData.map((p) => p.smoothedSpeed), [trackData]);
   const visibleRangeAt = useMemo(
@@ -39,8 +42,10 @@ export function useSailingChartRows({ trackData, timeChart, heart, windStats, vm
   const chartIndicesAt = useMemo(() => lastByRange((view): number[] => {
     const visibleRange = visibleRangeAt(view);
     if (!visibleRange) return [];
-    return sampledIndicesKeeping(visibleRange[0], visibleRange[1], CHART_MAX_POINTS, heart.present ? [speedSeries, heart.smoothed] : [speedSeries]);
-  }), [visibleRangeAt, speedSeries, heart]);
+    return sampledIndicesKeeping(visibleRange[0], visibleRange[1], CHART_MAX_POINTS, [
+      speedSeries, ...(heart.present ? [heart.smoothed] : []), ...(watch ? [watch.speedMs, watch.bpm] : []),
+    ]);
+  }), [visibleRangeAt, speedSeries, heart, watch]);
   /** Lignes du vent : ses points suivent la vitesse seule. */
   const windIndicesAt = useMemo(() => lastByRange((view): number[] => {
     const visibleRange = visibleRangeAt(view);
