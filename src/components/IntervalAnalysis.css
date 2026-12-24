@@ -146,7 +146,7 @@
 
 /* La case du choix, blanche de jour, se perdrait dans la gouttière en sombre, à un cran près de la même couleur. */
 :root[data-theme='dark'] .an-ivl-modes .ui-segmented__thumb {
-  background: var(--line-strong);
+  background: var(--line);
 }
 
 .an-ivl-legend {

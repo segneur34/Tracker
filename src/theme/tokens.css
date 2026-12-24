@@ -256,9 +256,10 @@
   --surface-sunken: #161b21;
   --surface-hover: #242b33;
 
-  --line: #2c343d;
-  --line-soft: #252c34;
-  --line-strong: #3a434d;
+  /* Un cran plus clairs que la maquette (lot 334) : le bord des boutons se voit en plein jour. */
+  --line: #3d4753;
+  --line-soft: #313a44;
+  --line-strong: #55616e;
 
   --ink: #e8ecf0;
   --ink-2: #c3cad2;
@@ -349,9 +350,9 @@
   --surface-sunken: #07080a;
   --surface-hover: #15181c;
 
-  --line: #22262b;
-  --line-soft: #1a1d21;
-  --line-strong: #2f353b;
+  --line: #333940;
+  --line-soft: #262b30;
+  --line-strong: #4a525b;
 
   --voile-soft: #121c2e;
   --course-soft: #2a1313;

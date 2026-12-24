@@ -1,6 +1,6 @@
 # Reste à faire
 
-Tenu par Claude ; l'utilisateur n'a jamais à l'ouvrir. `node outils/backlog.mjs` vérifie la forme et imprime le tableau de bord : aucun résumé fait à la main ne le remplace. Prochains numéros : élément 332, essai 273, question Q95.
+Tenu par Claude ; l'utilisateur n'a jamais à l'ouvrir. `node outils/backlog.mjs` vérifie la forme et imprime le tableau de bord : aucun résumé fait à la main ne le remplace. Prochains numéros : élément 336, essai 274, question Q95.
 - Une ligne par élément : `- N · [type] Titre · noté jj/mm · petit|gros · Modèle/effort · état · dépend de : … · détail : chemin` (champs sans objet omis, ordre gardé). N unique, dans la suite des lots, jamais réutilisé ; type `[bogue]`, `[idée]`, `[dette]` ou `[outil]` ; petit = un lot Sonnet ou Opus, une session ; gros = plusieurs lots, ou des données réelles ; détail dans `docs/backlog/N-titre.md` quand la ligne ne suffit pas.
 - Quatre zones, un élément dans une seule : **Maintenant** (en cours ou à valider, sans limite de lots depuis le 25/11 ; un lot sans essai est clos par Claude, jamais soumis à l'utilisateur, depuis le 22/12 ; première ligne : l'APK installée) ; **Ensuite** (prêts, liste numérotée, l'ordre est la priorité, 7 au plus) ; **Ça attend une occasion** (sous une condition écrite en gras, hors de toute limite) ; **Plus tard** (daté, une phrase avec le résultat attendu ; proposé à l'abandon à la revue après 90 jours).
 - Rangement à la mise au propre, posé en clair à l'utilisateur : un chiffre faux ou un usage cassé → tête d'Ensuite ; « vous en servirez-vous à votre prochaine sortie ? » oui → Ensuite, non → Plus tard ; petit et utile passe avant gros et utile.
@@ -26,9 +26,14 @@ APK 1.1.13 et installeur Windows 1.1.13 construits le 22/12 à 21 h 16 dans livr
   - essai 272 : au PC, prochain programme Windows, ouvrir la wing du 27/11 et une course enregistrée des deux côtés, « Montre » sur la carte → parcourir les écarts et dire si « lequel croire » est juste
 - 327 · [bogue] Distance à pied : la même course du 22/12 fait 5,86 km par le téléphone et 6,37 km par la montre alors que les deux tracés ont la même longueur ; trouver la cause (vitesse retenue, lissage, points, pauses), dire lequel est juste, puis corriger ; résultat attendu : la même sortie donne la même distance à 1 ou 2 % près, d'où qu'elle vienne · noté 22/12 · petit · Opus/high · étude faite le 22/12, plan unique avec le 329 (vitesse tirée des positions, à pied seulement), accord de l'utilisateur le 22/12 ; à valider (commit « Lots 327 et 329 », version 1.1.13, avec le 329) : vitesse tirée des positions à pied, anciennes sorties recalculées, écart téléphone et montre ramené de 11,5 à 0,4 % sur dix sorties ; HISTORIQUE, point 424 · détail : docs/backlog/327-distance-telephone-montre.md
   - essai 269 : à la prochaine course avec le téléphone (et la montre si possible) → distance et vitesse en direct plausibles, sans à-coup, même distance à l'arrêt et dans l'analyse, et à 1 ou 2 % de la montre ; un fractionné avec compteur : les courbes montent dès le signal
+- 334 · [bogue] Mode sombre : traits et contours trop gris, on voit mal le bord des boutons en plein jour ; les éclaircir légèrement ; résultat attendu : des boutons bien détourés en sombre · noté 24/12 · petit · Sonnet/medium · à valider · détail : docs/backlog/334-traits-mode-sombre.md
+  - essai 273 : prochaine APK, mode sombre dehors en plein jour, page Réglages → le bord des boutons se voit sans gêner ; dire si c'est assez ou trop clair
 
 ## Ensuite
 
+1. 332 · [idée] Fenêtres de confirmation dans la DA de l'application : aujourd'hui celles d'Android (`window.confirm`), à commencer par « L'enregistrement n'est pas lancé… » au lancement d'un compteur ou du chrono ; toutes les habiller (compteur, tests, matériel, itinéraires, réglages, enregistrement, brouillon quitté) avec `components/ui/Dialog` ; réponse du 24/12 : toutes ; résultat attendu : la même fenêtre partout · noté 24/12 · petit · Sonnet/medium
+2. 333 · [idée] Compteur de fractionné plus lisible pendant la séance (page Enregistrer) : le décompte dans une présentation plus nette (réponse du 24/12) ; maquette avant tout code ; résultat attendu : la séance se comprend d'un coup d'œil · noté 24/12 · petit · Opus/medium · détail : docs/backlog/333-compteur-lisible.md
+3. 335 · [idée] Profil, cadre TRIMP : en vue 30 jours, le total de chaque semaine ; résultat attendu : la charge de chaque semaine se lit sans additionner les barres · noté 24/12 · petit · Opus/medium
 
 ## Ça attend une occasion
 
