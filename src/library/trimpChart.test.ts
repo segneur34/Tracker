@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTrimpChart, trimpGridLines } from './trimpChart';
+import { buildTrimpChart, trimpGridLines, trimpWeeks } from './trimpChart';
 import type { TrimpOf } from './stats';
 
 const at = (y: number, m: number, d: number, h = 10) => new Date(y, m - 1, d, h).getTime();
@@ -36,6 +36,31 @@ describe('buildTrimpChart', () => {
     expect(year.total).toBe(180);
     expect(year.bars.filter((b) => b.total > 0).map((b) => b.total)).toEqual([50, 130]);
     expect(buildTrimpChart(list, trimpOf, 'tout', now, ['course']).unit).toBe('mois');
+  });
+});
+
+describe('trimpWeeks', () => {
+  it('la charge de chaque semaine sur 30 jours, lundi compris dans la sienne, sans rien perdre', () => {
+    // Le 8 décembre 2026 est un mardi : 30 jours depuis le lundi 9 novembre.
+    const list = [
+      session('a', at(2026, 12, 7), 'course'),
+      session('b', at(2026, 12, 6, 23), 'velo'),
+      session('c', at(2026, 11, 30), 'course'),
+      session('d', at(2026, 11, 9), 'course'),
+    ];
+    const chart = buildTrimpChart(list, trimpOf, 'trente', at(2026, 12, 8, 18), ['course', 'velo']);
+    const weeks = trimpWeeks(chart.bars);
+    expect(weeks.map((w) => w.days)).toEqual([7, 7, 7, 7, 2]);
+    expect(weeks.map((w) => w.total)).toEqual([50, 0, 0, 130, 50]);
+  });
+
+  it('première semaine entamée : ses seuls jours montrés', () => {
+    const chart = buildTrimpChart([], trimpOf, 'trente', at(2026, 12, 10, 18), []);
+    expect(trimpWeeks(chart.bars).map((w) => w.days)).toEqual([5, 7, 7, 7, 4]);
+  });
+
+  it('sans barre, aucune semaine', () => {
+    expect(trimpWeeks([])).toEqual([]);
   });
 });
 

@@ -33,7 +33,6 @@ APK 1.1.13 et installeur Windows 1.1.13 construits le 22/12 à 21 h 16 dans livr
 
 1. 332 · [idée] Fenêtres de confirmation dans la DA de l'application : aujourd'hui celles d'Android (`window.confirm`), à commencer par « L'enregistrement n'est pas lancé… » au lancement d'un compteur ou du chrono ; toutes les habiller (compteur, tests, matériel, itinéraires, réglages, enregistrement, brouillon quitté) avec `components/ui/Dialog` ; réponse du 24/12 : toutes ; résultat attendu : la même fenêtre partout · noté 24/12 · petit · Sonnet/medium · détail : docs/backlog/332-fenetres-confirmation.md
 2. 333 · [idée] Compteur de fractionné plus lisible pendant la séance (page Enregistrer) : le décompte dans une présentation plus nette (réponse du 24/12) ; maquette avant tout code ; résultat attendu : la séance se comprend d'un coup d'œil · noté 24/12 · petit · Opus/medium · détail : docs/backlog/333-compteur-lisible.md
-3. 335 · [idée] Profil, cadre TRIMP : en vue 30 jours, le total de chaque semaine ; résultat attendu : la charge de chaque semaine se lit sans additionner les barres · noté 24/12 · petit · Opus/medium · détail : docs/backlog/335-trimp-par-semaine.md
 
 ## Ça attend une occasion
 

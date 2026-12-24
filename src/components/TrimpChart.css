@@ -33,3 +33,38 @@
   font-size: var(--text-xs);
   line-height: 1;
 }
+
+/* Total de chaque semaine sous ses jours, en vue 30 jours du Profil (lot 335) : mêmes colonnes que les barres. */
+.trimpchart__weeks {
+  position: relative;
+  display: grid;
+  /* Les 30 jours et l'écart de leurs barres (`gap` de `TrimpChart.tsx`). */
+  grid-template-columns: repeat(30, minmax(0, 1fr));
+  column-gap: 3px;
+}
+
+.trimpchart__weeks-label {
+  position: absolute;
+  right: calc(100% + 4px);
+  bottom: 0;
+  color: var(--muted);
+  font-size: var(--text-2xs);
+}
+
+/* Une semaine entamée peut être plus étroite que son total : il déborde des deux côtés, sans se couper. */
+.trimpchart__week {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+  padding-top: 2px;
+  border-top: 2px solid var(--line-strong);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* Première semaine d'un seul jour (un lundi) : son total déborde à droite seulement, jamais sur « Sem. ». */
+.trimpchart__weeks-label + .trimpchart__week {
+  justify-content: safe center;
+}

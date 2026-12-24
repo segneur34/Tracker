@@ -419,6 +419,22 @@ for (const [label, width, height, scale, mobile] of [['ordinateur', 1400, 1000, 
   await evaluate(`document.querySelector('.profile-split').scrollIntoView()`);
   await wait(300);
   await shoot(`profil-charge-${width}`);
+  // Total de chaque semaine sous les jours, en vue 30 jours seulement (lot 335) ; leur somme est la charge de la période.
+  const weekRow = () => evaluate(`(() => {
+    const chart = document.querySelector('.actchart[aria-label^="Charge"]');
+    const number = (el) => Number(el.textContent.replace(/[^0-9]/g, ''));
+    const weeks = [...(chart?.querySelectorAll('.trimpchart__week') ?? [])];
+    return { weeks: weeks.length, sum: weeks.reduce((n, w) => n + number(w), 0), total: chart ? number(chart.querySelector('.actchart__head > span')) : null };
+  })()`);
+  check(`${label} : pas de total par semaine sur l'année`, (await weekRow()).weeks === 0);
+  await pick('30 jours');
+  await wait(400);
+  const row = await weekRow();
+  check(`${label} : 30 jours, le total de chaque semaine`, row.weeks >= 5 && row.weeks <= 6 && row.total > 0 && Math.abs(row.sum - row.total) <= 1, JSON.stringify(row));
+  check(`${label} : 30 jours, rien ne déborde`, !(await overflow()));
+  await shoot(`profil-charge-semaines-${width}`);
+  await pick('Année');
+  await wait(200);
 }
 
 // 10 (22/12). Un message de la mémoire se lit et se ferme au-dessus de la racine. Le canevas ne prend pas le toucher

@@ -10,7 +10,7 @@ import { useOpenSession } from '../hooks/useLibraryNavigation';
 import { useThemedShade } from '../hooks/useTheme';
 import type { ChartRange } from '../library/activityChart';
 import type { StatSession, TrimpOf } from '../library/stats';
-import { buildTrimpChart, trimpGridLines } from '../library/trimpChart';
+import { buildTrimpChart, trimpGridLines, trimpWeeks } from '../library/trimpChart';
 import './ActivityChart.css';
 import './TrimpChart.css';
 
@@ -42,7 +42,8 @@ interface Props {
  * 30 jours, par semaine ou par mois au-delà, comme le graphe d'activités
  * (`buildTrimpChart`) ; chaque barre empile la charge de ses sessions par
  * activité. Toucher une barre donne ses sessions et leur charge, chacune
- * ouvrant son analyse. Rien sans session à TRIMP dans la période.
+ * ouvrant son analyse. Au Profil, sur 30 jours, le total de chaque semaine
+ * est écrit sous ses jours (lot 335). Rien sans session à TRIMP dans la période.
  */
 function TrimpChart({ sessions, trimpOf, basis, period, nowMs, activityById, activityOrder, helpKey, card = false }: Props) {
   const openSession = useOpenSession();
@@ -63,6 +64,7 @@ function TrimpChart({ sessions, trimpOf, basis, period, nowMs, activityById, act
   const bar = picked === null ? null : chart.bars[picked] ?? null;
   const gap = chart.bars.length > 30 ? '2px' : '3px';
   const daily = chart.unit === 'jour';
+  const weeks = card && period === 'trente' ? trimpWeeks(chart.bars) : [];
 
   return (
     <section className={card ? 'actchart ui-card-col' : 'actchart ui-mt-12'} aria-label="Charge d'entraînement">
@@ -109,6 +111,16 @@ function TrimpChart({ sessions, trimpOf, basis, period, nowMs, activityById, act
           </span>
         ))}
       </div>
+      {weeks.length > 0 && (
+        <div className="trimpchart__weeks" role="group" aria-label="Charge par semaine">
+          <span className="trimpchart__weeks-label" aria-hidden="true">Sem.</span>
+          {weeks.map((w) => (
+            <span key={w.startMs} className="trimpchart__week num" style={{ gridColumn: `span ${w.days}` }}>
+              <span>{Math.round(w.total).toLocaleString('fr-FR')}</span>
+            </span>
+          ))}
+        </div>
+      )}
       </div>
 
       {bar !== null && (

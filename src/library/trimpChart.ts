@@ -67,6 +67,28 @@ export const buildTrimpChart = (
   return { bars, total: bars.reduce((sum, b) => sum + b.total, 0), unit };
 };
 
+/** Une semaine d'un graphe par jour : ses barres montrées et leur charge. */
+export interface TrimpWeek {
+  startMs: number;
+  /** Nombre de barres (jours) de la semaine dans le graphe ; moins de 7 au bord de la période. */
+  days: number;
+  total: number;
+}
+
+/** Charge de chaque semaine d'un graphe par jour (lot 335), du lundi au dimanche, comptée sur les seuls jours montrés. */
+export const trimpWeeks = (bars: readonly Pick<TrimpBar, 'startMs' | 'weekStart' | 'total'>[]): TrimpWeek[] => {
+  const weeks: TrimpWeek[] = [];
+  for (const b of bars) {
+    const week = weeks.at(-1);
+    if (week === undefined || b.weekStart) weeks.push({ startMs: b.startMs, days: 1, total: b.total });
+    else {
+      week.days += 1;
+      week.total += b.total;
+    }
+  }
+  return weeks;
+};
+
 /** Une ligne horizontale du graphe du TRIMP : sa valeur, et si elle porte son chiffre. */
 export interface TrimpGridLine {
   value: number;
