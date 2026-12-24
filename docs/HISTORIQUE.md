@@ -2095,3 +2095,8 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Rien de perdu en silence** : point d'heure seule à la pause et à la reprise d'une muscu ; lignes du journal non écrites gardées avec la session et réécrites avant chaque « Réessayer », et le texte ne rassure plus à tort ; aucune copie effacée avant que la fiche soit sur le disque ; paquet de capteurs coupé, recoupé au dernier entier.
     - **« Continuer »** : âge compté depuis la dernière trace de vie du téléphone (journal de la page ou du service), plus depuis le dernier point.
     - **Piège** : au second essai, la fiche complétée en mémoire passe pour écrite ; seule une relecture du disque le dit (`ensureRecordWritten`).
+431. Vitesse et vols en wing (lot 339, 24/12/2026, clos sans essai).
+    - **Décision** : en voile, une vitesse écrite démentie par les positions prend la plus basse de la corde de 4 s et du net de 10 s ; la corde seule inventait des vitesses max, les positions se recalant d'un coup. Surf exclu (positions douteuses, fausses vagues), bateau aussi (vitesse juste). Vols recousus sous 2 s de creux, plafond jamais sous 2 fois le seuil du profil (à 0, le recousu lit le plancher d'arrêt).
+    - **Essayé et rejeté** : avancer la vitesse de 1 à 2 s pour rattraper son retard ; des manœuvres se perdent (467 → 431 à 1,5 s).
+    - **Manœuvres** : 5 verdicts changés sur 484, tous justifiés par les positions.
+    - **Piège** : une version de calcul de plus périme les sceaux ; sans retouche, la puissance moyenne à vélo s'effaçait de toutes les fiches.

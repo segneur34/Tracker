@@ -232,13 +232,17 @@ describe('findGaps', () => {
 
   it.each([1, 5])('départage par les positions une vitesse perdue par le téléphone (%i Hz)', (hz) => {
     const speed = kmhToMs(27);
-    const lost: Sortie = (t) => ({ eastM: speed * t, speedMs: t >= 300 && t < 340 ? speed * 0.6 : speed });
+    // 40 s à 0 pile : trop long pour être repris des positions, l'écart reste à montrer.
+    const lost: Sortie = (t) => ({ eastM: speed * t, speedMs: t >= 300 && t < 340 ? 0 : speed });
     const profile = SPORT_PROFILES.wingfoil;
     const good = take(straight(speed), { hz, profile });
     const { gaps } = compare(take(lost, { hz, profile }), good, profile);
     expect(gaps).toMatchObject([{ kind: 'vitesse', trust: 'montre', runawayMs: null }]);
     expect(gaps[0].positionMs).toBeCloseTo(speed, 1);
     expect(compare(good, take(lost, { hz, profile }), profile).gaps).toMatchObject([{ kind: 'vitesse', trust: 'telephone' }]);
+    // Seulement trop basse, elle est relevée d'avance (`lowSpeed.ts`) : plus d'écart.
+    const low: Sortie = (t) => ({ eastM: speed * t, speedMs: t >= 300 && t < 340 ? speed * 0.6 : speed });
+    expect(compare(take(low, { hz, profile }), good, profile).gaps).toEqual([]);
   });
 
   it('fond un écart de vitesse dans l\'écart de trace qui le contient', () => {

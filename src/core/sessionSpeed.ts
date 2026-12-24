@@ -244,10 +244,14 @@ export const samplingIntervalS = (
  *
  * Le plafond du support garde le dernier mot : la mise à l'échelle peut le
  * resserrer, jamais l'ouvrir au-delà de ce qui est physiquement plausible.
+ * `floorMs` : elle ne le resserre pas en dessous (lot 339). Une sortie presque
+ * toute à l'arrêt a une allure si basse que trois fois elle effaçait son seul
+ * vol ; les pics, eux, tombent sur l'accélération, que le plancher ne touche pas.
  */
 export const sessionFilterThresholds = (
   referenceMs: number,
-  supportMaxSpeedMs: number
+  supportMaxSpeedMs: number,
+  floorMs = 0
 ): { maxAcceleration: number; maxSpeedMs: number } => {
   // Trace trop courte ou immobile : on s'en remet aux valeurs du noyau.
   if (referenceMs <= 0) {
@@ -255,15 +259,23 @@ export const sessionFilterThresholds = (
   }
   return {
     maxAcceleration: Math.max(MIN_ACCEL_MS2, ACCEL_PER_REFERENCE * referenceMs),
-    maxSpeedMs: Math.min(supportMaxSpeedMs, CEILING_PER_REFERENCE * referenceMs),
+    maxSpeedMs: Math.min(supportMaxSpeedMs, Math.max(floorMs, CEILING_PER_REFERENCE * referenceMs)),
   };
 };
+
+/**
+ * Plancher du plafond de vitesse, en m/s : un multiple du seuil d'activité **du
+ * profil**, pas de celui de la session (la cinématique se referait à chaque
+ * seuil essayé) ; 0, aucun plancher, là où le profil n'en donne pas.
+ */
+const ceilingFloorMs = (profile: Pick<SportProfile, 'minCeilingPerThreshold' | 'defaultActiveThreshold' | 'thresholdUnit'>): number =>
+  (profile.minCeilingPerThreshold ?? 0) * fromDisplaySpeed(profile.defaultActiveThreshold, profile.thresholdUnit);
 
 /** Ce que les filtres de la cinématique lisent du profil d'un calcul. */
 export type KinematicsProfile = Pick<
   SportProfile,
-  'id' | 'medianWindowSeconds' | 'maxDetourRatio' | 'maxPlausibleSpeedMs' | 'maxGapS' | 'falseStart' | 'lostSpeed' | 'positionSpeed' | 'stillThreshold'
-  | 'activeHysteresis' | 'thresholdUnit'
+  'id' | 'medianWindowSeconds' | 'maxDetourRatio' | 'maxPlausibleSpeedMs' | 'maxGapS' | 'falseStart' | 'lostSpeed' | 'lowSpeed' | 'positionSpeed' | 'stillThreshold'
+  | 'activeHysteresis' | 'thresholdUnit' | 'defaultActiveThreshold' | 'minCeilingPerThreshold'
 >;
 
 /**
@@ -306,7 +318,7 @@ export const kinematicsOptionsOf = (
   { scaleToSession, referenceMs }: { scaleToSession: boolean; referenceMs: number }
 ): KinematicsOptions => {
   const filters = scaleToSession
-    ? sessionFilterThresholds(referenceMs, profile.maxPlausibleSpeedMs)
+    ? sessionFilterThresholds(referenceMs, profile.maxPlausibleSpeedMs, ceilingFloorMs(profile))
     : { maxAcceleration: undefined, maxSpeedMs: profile.maxPlausibleSpeedMs };
   return {
     medianWindowSeconds: profile.medianWindowSeconds,
@@ -316,6 +328,7 @@ export const kinematicsOptionsOf = (
     maxGapS: profile.maxGapS,
     falseStart: profile.falseStart,
     lostSpeed: lostSpeedOptionsOf(profile),
+    lowSpeed: profile.lowSpeed ?? undefined,
     positionSpeed: positionSpeedOptionsOf(profile),
   };
 };

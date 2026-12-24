@@ -2,6 +2,7 @@ import { firstIndexAfter, firstIndexAtOrAfter } from './search';
 import { median } from './basics';
 import { haversineDistance, initialBearing } from './geo';
 import { recoverLostSpeeds, type LostSpeedCursor, type LostSpeedOptions } from './lostSpeed';
+import { lowSpeedReachS, raisedSpeedsFrom, type LowSpeedOptions } from './lowSpeed';
 import { positionSpeedReachS, positionSpeedsFrom, type PositionSpeedOptions } from './positionSpeed';
 import {
   DEFAULT_MAX_ACCELERATION,
@@ -306,6 +307,11 @@ const sameLostSpeed = (a: LostSpeedOptions | undefined, b: LostSpeedOptions | un
   a === b || (a !== undefined && b !== undefined && a.sideS === b.sideS && a.minRunS === b.minRunS
     && a.maxRunS === b.maxRunS && a.minSpeedMs === b.minSpeedMs);
 
+/** Mêmes réglages de la vitesse trop basse, champ à champ (absents des deux côtés compris). */
+const sameLowSpeed = (a: LowSpeedOptions | undefined, b: LowSpeedOptions | undefined): boolean =>
+  a === b || (a !== undefined && b !== undefined && a.windowS === b.windowS && a.minExcessRatio === b.minExcessRatio
+    && a.minNetMs === b.minNetMs && a.jumpRatio === b.jumpRatio && a.jumpMarginMs === b.jumpMarginMs && a.chordS === b.chordS);
+
 /** Mêmes réglages de la vitesse des positions, champ à champ (absents des deux côtés compris). */
 const samePositionSpeed = (a: PositionSpeedOptions | undefined, b: PositionSpeedOptions | undefined): boolean =>
   a === b || (a !== undefined && b !== undefined && a.chordS === b.chordS && a.jumpSpanS === b.jumpSpanS && a.jumpRatio === b.jumpRatio
@@ -332,6 +338,8 @@ export interface KinematicsOptions {
   falseStart?: FalseStartOptions;
   /** Vitesse perdue (0 pile du fichier) reprise des positions (`recoverLostSpeeds`, `SportProfile.lostSpeed`) ; absent : un 0 reste un 0. */
   lostSpeed?: LostSpeedOptions;
+  /** Vitesse de l'appareil trop basse, démentie par les positions (`raisedSpeedsFrom`, `SportProfile.lowSpeed`) ; absent : elle est crue. */
+  lowSpeed?: LowSpeedOptions;
   /**
    * À pied, vitesse retenue tirée des positions quand le fichier en porte une (`positionSpeedsFrom`,
    * `SportProfile.positionSpeed`) ; absent : celle de l'appareil.
@@ -386,6 +394,10 @@ export interface KinematicsRun {
   lostSpeedCursor: LostSpeedCursor;
   /** Premier indice dont la vitesse brute est à refaire à la reprise : celui des vitesses de la trace, ou plus tôt une vitesse perdue pas encore jugée. */
   rawRestart: number;
+  /** `rawSpeeds`, les vitesses trop basses relevées (`raisedSpeedsFrom`) : un tableau à part, une reprise relirait sinon des valeurs déjà relevées ; `rawSpeeds` même sans ce réglage. */
+  raised: number[];
+  /** Premier indice dont la vitesse relevée est à refaire à la reprise : ce qu'elle lit après un point plus tôt que `rawRestart`. */
+  raisedRestart: number;
   /** Vitesse écrite par l'appareil (dérivée sans elle), aberrations écrêtées. */
   clamped: number[];
   /** Vitesse retenue, celle de la trace : `clamped` même, ou celle des positions (`positionSpeedsFrom`). */
@@ -415,7 +427,7 @@ const sameOptions = (a: KinematicsOptions, b: KinematicsOptions): boolean =>
   a.medianWindowSeconds === b.medianWindowSeconds && a.maxDetourRatio === b.maxDetourRatio
   && a.maxAcceleration === b.maxAcceleration && a.maxSpeedMs === b.maxSpeedMs
   && a.forceDerivedSpeed === b.forceDerivedSpeed && a.maxGapS === b.maxGapS && sameFalseStart(a.falseStart, b.falseStart)
-  && sameLostSpeed(a.lostSpeed, b.lostSpeed) && samePositionSpeed(a.positionSpeed, b.positionSpeed);
+  && sameLostSpeed(a.lostSpeed, b.lostSpeed) && sameLowSpeed(a.lowSpeed, b.lowSpeed) && samePositionSpeed(a.positionSpeed, b.positionSpeed);
 
 /**
  * Les points du calcul précédent sont les mêmes objets, au début de `points`.
@@ -543,7 +555,9 @@ const unitRatio = (device: number | undefined, derived: number): number | null =
  * points avant la dernière suite de dates égales ; reprise de pause, trous
  * et pas nuls depuis `adjustStart`, vitesses et caps de la trace un point
  * plus tôt (`finalStart`), d'où la vitesse brute aussi, ou de plus tôt encore
- * quand des vitesses perdues attendent d'être jugées (`rawRestart`) ; l'unité de la
+ * quand des vitesses perdues attendent d'être jugées (`rawRestart`) ; les vitesses
+ * trop basses, de ce que leur fenêtre lit après un point plus tôt
+ * (`raisedRestart`) ; l'unité de la
  * vitesse appareil est relue sur toutes les mesures (les rapports des points
  * figés restent triés, la médiane est lue sans fusionner) ; l'écrêtage
  * reprend à `previous.clampRestart`, dernier passage de sa boucle dont la
@@ -759,15 +773,30 @@ const runKinematics = (points: RawTrackPoint[], options: KinematicsOptions, prev
   // prochaine reprise refera, dit d'où elle repartira : une suite encore ouverte s'y refait depuis son début.
   let lostSpeedCursor: LostSpeedCursor = resumed ? resumed.lostSpeedCursor : { next: falseStart?.end ?? 0, runStart: -1 };
   let rawRestart = nextFinalStart;
+  // Premier point dont la vitesse brute n'est pas encore jugée sur la trace connue.
+  let settled = n;
   if (options.lostSpeed && useDeviceSpeed) {
     const search = { from: lostSpeedCursor, maxGapS, maxDetourRatio, spikes };
-    for (const { index, speedMs } of recoverLostSpeeds(points, timesMs, options.lostSpeed, { ...search, end: n }).recovered) {
-      rawSpeeds[index] = speedMs;
-    }
+    const now = recoverLostSpeeds(points, timesMs, options.lostSpeed, { ...search, end: n });
+    for (const { index, speedMs } of now.recovered) rawSpeeds[index] = speedMs;
+    settled = now.settled;
     const known = recoverLostSpeeds(points, timesMs, options.lostSpeed, { ...search, end: nextFinalStart });
     lostSpeedCursor = known.cursor;
     rawRestart = Math.min(nextFinalStart, known.settled);
   }
+
+  // Vitesse trop basse, démentie par les positions (lot 339) : relevée après la vitesse perdue, dont une suite pas encore
+  // jugée arrête la lecture, et avant l'écrêtage, qui juge ce qu'elle donne.
+  const lowSpeed = useDeviceSpeed ? options.lowSpeed : undefined;
+  /** Premier indice dont la vitesse donnée à l'écrêtage est refaite. */
+  const L = lowSpeed && resumed ? Math.min(V, resumed.raisedRestart) : V;
+  const raised = lowSpeed
+    ? raisedSpeedsFrom(
+      { points, timesMs, chordsM, speedsMs: rawSpeeds, spikes }, lowSpeed,
+      { from: L, first: falseStart?.end ?? 0, limit: Math.min(n - 1, settled) }, resumed ? resumed.raised : null
+    )
+    : rawSpeeds;
+  const raisedRestart = lowSpeed ? startWithin(timesMs, rawRestart, lowSpeedReachS(lowSpeed) * 1000) : rawRestart;
 
   // Le premier point n'a pas de cap propre non plus. Un nord arbitraire
   // ferait, sur une trace qui démarre en route, un virage de premier point
@@ -775,15 +804,15 @@ const runKinematics = (points: RawTrackPoint[], options: KinematicsOptions, prev
   // cap du second.
   bearings[0] = bearings[1];
 
-  const clampFrom = resumed && resumed.clampRestart >= 1 && resumed.clampRestart <= V
+  const clampFrom = resumed && resumed.clampRestart >= 1 && resumed.clampRestart <= L
     ? { from: resumed.clampRestart, previous: resumed.clamped[resumed.clampRestart - 1], prefix: resumed.clamped }
     : null;
   const { out: clamped, restart: clampRestart } = clampByAccelerationFrom(
-    rawSpeeds,
+    raised,
     timesMs,
     { maxAccel: maxAcceleration, maxSpeedMs: options.maxSpeedMs },
     clampFrom,
-    rawRestart
+    raisedRestart
   );
   // À pied (lots 327 et 329), la vitesse retenue vient des positions, la vitesse écrite ne sert plus qu'aux gardes. Celle
   // d'un point lit la trace jusqu'à `positionSpeedReachS` après lui : elle est refaite d'autant avant l'écrêtage, qui
@@ -825,8 +854,8 @@ const runKinematics = (points: RawTrackPoint[], options: KinematicsOptions, prev
       bearing: bearings[i],
       ...(p.courseDeg !== undefined ? { courseDeg: p.courseDeg } : {}),
       // Un 0 du fichier devenu une vitesse a été repris des positions (celui d'un faux départ prend sa référence, de
-      // l'appareil) ; à pied, une vitesse retenue autre que l'écrite aussi.
-      speedSource: (positionSpeed && retained[i] !== clamped[i])
+      // l'appareil) ; à pied, une vitesse retenue autre que l'écrite aussi, et en voile une vitesse relevée.
+      speedSource: (positionSpeed && retained[i] !== clamped[i]) || raised[i] !== rawSpeeds[i]
         || (useDeviceSpeed && p.speedMs === 0 && rawSpeeds[i] > 0 && i >= (falseStart?.end ?? 0)) ? 'derived' : speedSource,
       ...(p.segmentStart ? { segmentStart: true as const } : {}),
       ...(gapDistanceM !== undefined ? { gapDistanceM } : {}),
@@ -834,13 +863,13 @@ const runKinematics = (points: RawTrackPoint[], options: KinematicsOptions, prev
   }
 
   // Le `Q` de la prochaine reprise, lu sur des dates qu'elle reprendra telles quelles (indices avant `tailStart - 1`).
-  const frozenUpTo = resumeFrom >= 3 && clampRestart >= 1 && clampRestart <= rawRestart
+  const frozenUpTo = resumeFrom >= 3 && clampRestart >= 1 && clampRestart <= raisedRestart
     ? startWithin(timesMs, retainedStart(clampRestart), halfWindowMs)
     : 0;
 
   return {
     points, track, options, useDeviceSpeed, rawTimesMs, timesMs, chordsM, derivedRaw, bearingsRaw, derivedAdjusted, bearingsAdjusted,
-    firstBearingAt, derivedSpeeds, bearings, spikes, rawSpeeds, falseStart, falseStartSettled, lostSpeedCursor, rawRestart, clamped, retained, smoothed,
+    firstBearingAt, derivedSpeeds, bearings, spikes, rawSpeeds, falseStart, falseStartSettled, lostSpeedCursor, rawRestart, raised, raisedRestart, clamped, retained, smoothed,
     unit, sortedRatios, ratiosUpTo, tailStart, resumeFrom, clampRestart, frozenUpTo,
   };
 };

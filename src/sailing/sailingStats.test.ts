@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { computeKinematics } from '../core/kinematics';
-import { MISSING, knotsToMs } from '../core/units';
-import { buildCumulativeTrack } from '../core/sessionStats';
+import { MISSING, formatDuration, knotsToMs } from '../core/units';
+import { activeRuns, buildCumulativeTrack } from '../core/sessionStats';
 import { getSportProfile } from '../core/sportProfiles';
-import { phasesTrack } from '../test/track.fixture';
+import type { TrackPoint } from '../core/types';
+import { eastwardTrack, phasesTrack } from '../test/track.fixture';
 import { buildSailingSessionStats, sailingActivityMask, sailingFlights, sailingRatioMask } from './sailingStats';
 
 const START_MS = Date.parse('2026-10-21T10:00:00Z');
@@ -59,7 +60,7 @@ describe('buildSailingSessionStats', () => {
       const activityMask = sailingActivityMask(sailed, profile, activeThresholdKn);
       expect(buildSailingSessionStats(sailed, { sport, activeThresholdKn, cumulative, activityMask, ratioMask }))
         .toEqual(buildSailingSessionStats(sailed, { sport, activeThresholdKn, cumulative }));
-      expect(sailingFlights(sailed, cumulative, profile, activityMask, 10)).toEqual(sailingFlights(sailed, cumulative, profile, activeThresholdKn, 10));
+      expect(sailingFlights(sailed, cumulative, profile, activeThresholdKn, 10, activityMask)).toEqual(sailingFlights(sailed, cumulative, profile, activeThresholdKn, 10));
     }
   });
 
@@ -85,6 +86,13 @@ describe('sailingFlights', () => {
     expect(sailingFlights(track, buildCumulativeTrack(track), wing, 8,0)).toHaveLength(3);
   });
 
+  it('seuil à 0 : un arrêt coupe toujours les vols, au plancher d’arrêt (lot 339)', () => {
+    const track = buildTrack([[300, 15], [600, 0], [300, 15]]);
+    const flights = sailingFlights(track, buildCumulativeTrack(track), wing, 0, 10);
+    expect(flights.map((f) => f.n)).toEqual([1, 2]);
+    expect(Math.abs(flights[0].durationS - 300)).toBeLessThanOrEqual(3);
+  });
+
   it('rien en bateau, sans seuil', () => {
     const track = buildTrack(phases);
     expect(sailingFlights(track, buildCumulativeTrack(track), boat, 8, 10)).toEqual([]);
@@ -107,5 +115,53 @@ describe('sailingFlights', () => {
     const stillFlights = sailingFlights(stillTrack, buildCumulativeTrack(stillTrack), wing, 8,10);
     expect(stillFlights.map((f) => f.n)).toEqual([1, 2]);
     expect(Math.abs(stillFlights[0].durationS + stillFlights[1].durationS - 240)).toBeLessThanOrEqual(3);
+  });
+
+  describe.each([1, 5])('creux trop bref pour être un vol perdu (lot 339), à %s Hz', (hz) => {
+    /** 20 s à 3 nœuds, vol à 15 nœuds de 20 à 140 s, 20 s à 3 nœuds ; `dips` : passages [début, fin, nœuds] plus lents. */
+    const flying = (...dips: [number, number, number][]) =>
+      eastwardTrack(Array.from({ length: 160 * hz + 1 }, (_, k) => {
+        const t = k / hz;
+        const dip = dips.find(([from, to]) => t >= from && t < to);
+        return knotsToMs(t < 20 || t > 140 ? 3 : dip ? dip[2] : 15);
+      }), 1 / hz);
+    const flightsOf = (track: TrackPoint[], minFlightS = 10) => sailingFlights(track, buildCumulativeTrack(track), wing, 8, minFlightS);
+    /** Suites du masque, celles du temps de vol de « général » : le creux les coupe bien. */
+    const maskRuns = (track: TrackPoint[]) => activeRuns(track, sailingActivityMask(track, wing, 8));
+
+    it('1,4 s à 4 nœuds au milieu : un seul vol ; le temps de vol des statistiques ne bouge pas', () => {
+      const track = flying([80, 81.4, 4]);
+      expect(maskRuns(track)).toHaveLength(2);
+      const flights = flightsOf(track);
+      expect(flights.map((f) => f.n)).toEqual([1]);
+      expect(Math.abs(flights[0].durationS - 120)).toBeLessThanOrEqual(2);
+      const maskMs = maskRuns(track).reduce((sum, r) => sum + track[r.end].timeMs - track[r.start].timeMs, 0);
+      expect(buildSailingSessionStats(track, { sport: 'wingfoil', activeThresholdKn: 8 })!.activeTime).toBe(formatDuration(maskMs));
+      expect(maskMs / 1000).toBeLessThan(flights[0].durationS);
+    });
+
+    it('3 s : deux vols', () => {
+      expect(flightsOf(flying([80, 83, 4])).map((f) => f.n)).toEqual([1, 2]);
+    });
+
+    it('lu au seuil, pas à la détente basse : 6 s sous le seuil, dont 1 s seulement sous elle, coupent', () => {
+      const track = flying([80, 83, 7.5], [83, 84, 6], [84, 87, 7.5]);
+      expect(maskRuns(track)).toHaveLength(2);
+      expect(flightsOf(track)).toHaveLength(2);
+    });
+
+    it('une pause ou un trou de la trace dans le creux : deux vols', () => {
+      const track = flying([80, 81.4, 4]);
+      const at = 81 * hz;
+      expect(flightsOf(track.map((p, k) => (k === at ? { ...p, segmentStart: true as const } : p)))).toHaveLength(2);
+      expect(flightsOf(track.map((p, k) => (k === at ? { ...p, gapDistanceM: 5 } : p)))).toHaveLength(2);
+    });
+
+    it('recousu avant d\'écarter les vols trop courts, plusieurs creux compris', () => {
+      // Trois passages de 6 s environ, coupés par deux creux : un vol de 20 s.
+      const track = flying([20, 100, 3], [106, 107.4, 4], [113, 114.4, 4], [120, 140.5, 3]);
+      expect(flightsOf(track, 0)).toHaveLength(1);
+      expect(Math.abs(flightsOf(track)[0].durationS - 20)).toBeLessThanOrEqual(1.5);
+    });
   });
 });

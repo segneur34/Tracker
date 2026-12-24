@@ -191,7 +191,7 @@ export const analyzeSailingAtThreshold = (prepared: PreparedSailingTrack, comput
   const activityMask = sailingActivityMask(track, profile, computeThresholdKn);
   const stats = buildSailingSessionStats(track, { sport, activeThresholdKn: computeThresholdKn, cumulative, tops, activityMask, ratioMask });
   const minFlightS = profile.pump?.minFlightS ?? null;
-  const flights = minFlightS === null ? [] : sailingFlights(track, cumulative, profile, activityMask, minFlightS);
+  const flights = minFlightS === null ? [] : sailingFlights(track, cumulative, profile, computeThresholdKn, minFlightS, activityMask);
   return { ...estimateSailingWind(prepared, computeThresholdKn), activityMask, stats, flights };
 };
 

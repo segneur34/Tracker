@@ -1,12 +1,15 @@
 import { EMPTY_ELEVATION } from '../core/elevation';
 import { flightSpans, type FlightSpan } from '../core/pumping';
-import { activeRuns, buildCumulativeTrack, buildBaseSessionStats, computeActiveTimeMs, inMotionMask, thresholdActivityMask } from '../core/sessionStats';
+import {
+  activeRuns, buildCumulativeTrack, buildBaseSessionStats, computeActiveTimeMs, inMotionMask, thresholdActivityMask, type ActiveRun,
+} from '../core/sessionStats';
 import { getActiveThresholds, getSportProfile, hasActiveThreshold, type SportProfile } from '../core/sportProfiles';
 import { computeAllTopSegments } from '../core/topSegments';
 import type { CumulativeTrack, SportType, TrackPoint } from '../core/types';
 import { knotsToMs, msToKnots } from '../core/units';
 import type { SessionStats } from './types';
-import { SAILING_TOP_TARGETS } from './sailingConfig';
+import { longestUnderMs, type SpeedSample } from './maneuvers';
+import { MANEUVER_LOST_FLIGHT_S, SAILING_TOP_TARGETS } from './sailingConfig';
 
 export interface SailingStatsOptions {
   /** Support analysé, qui fixe les défauts d'hystérésis ; obligatoire (lot 253 : plus de défaut caché sur le wingfoil). */
@@ -89,20 +92,53 @@ export const buildSailingSessionStats = (
 };
 
 /**
+ * Suites en vol recousues par-dessus un creux trop bref pour être un vol perdu
+ * (lot 339) : la règle des manœuvres (`MANEUVER_LOST_FLIGHT_S`), pour qu'un
+ * virement dit réussi ne coupe pas le vol de la même page. Entre deux suites,
+ * la vitesse se lit du dernier point au seuil avant le creux au premier point
+ * au seuil après lui, la plus basse des vitesses lissée ou non ; moins de 2 s
+ * d'affilée sous le seuil, bornes interpolées, et les deux n'en font qu'une.
+ * Rien n'est recousu par-dessus une pause ou un trou de la trace.
+ */
+const stitchedRuns = (track: TrackPoint[], runs: ActiveRun[], thresholdKn: number): ActiveRun[] => {
+  const speedKn = (i: number): number => msToKnots(Math.min(track[i].speedMs, track[i].smoothedSpeedMs));
+  const staysUp = (before: ActiveRun, after: ActiveRun): boolean => {
+    let from = before.end;
+    while (from > before.start && speedKn(from) < thresholdKn) from--;
+    let to = after.start;
+    while (to < after.end && speedKn(to) < thresholdKn) to++;
+    const samples: SpeedSample[] = [];
+    for (let i = from; i <= to; i++) {
+      if (i > from && (track[i].segmentStart || track[i].gapDistanceM !== undefined)) return false;
+      samples.push({ timeMs: track[i].timeMs, speedKn: speedKn(i) });
+    }
+    return longestUnderMs(samples, thresholdKn) < MANEUVER_LOST_FLIGHT_S * 1000;
+  };
+  const stitched: ActiveRun[] = [];
+  for (const run of runs) {
+    const last = stitched.at(-1);
+    if (last && staysUp(last, run)) last.end = run.end;
+    else stitched.push({ ...run });
+  }
+  return stitched;
+};
+
+/**
  * Vols d'une session de voile sur foil (pumping, lot 22) : les suites du
- * masque d'activité au seuil de la session, celui des statistiques (temps et
- * ratio de vol) ; un trou de la trace parcouru en vol reste dans le vol, comme
- * dans le temps de vol (Q56, `activeRuns`) ; celles de moins de `minFlightS`
- * secondes ne sont pas listées. La détection n'est pas retouchée : c'est celle
- * des chiffres « en vol ». Rien en bateau, sans seuil.
- *
- * `threshold` : le seuil d'activité en nœuds, ou le masque d'activité déjà
- * calculé à ce seuil (`sailingActivityMask`), celui des statistiques.
+ * masque d'activité au seuil `thresholdKn` de la session, celui des
+ * statistiques (temps et ratio de vol) ; un trou de la trace parcouru en vol
+ * reste dans le vol, comme dans le temps de vol (Q56, `activeRuns`) ; un creux
+ * de moins de 2 s ne coupe pas (`stitchedRuns`) ; ceux de moins de `minFlightS`
+ * secondes, une fois recousus, ne sont pas listés. Le masque n'est pas
+ * retouché : « général » garde son temps de vol et son ratio. Rien en bateau,
+ * sans seuil. `mask` : le masque déjà calculé à ce seuil (`sailingActivityMask`).
  */
 export const sailingFlights = (
-  track: TrackPoint[], cumulative: CumulativeTrack, profile: SportProfile, threshold: number | boolean[], minFlightS: number
+  track: TrackPoint[], cumulative: CumulativeTrack, profile: SportProfile, thresholdKn: number, minFlightS: number,
+  mask: boolean[] = sailingActivityMask(track, profile, thresholdKn)
 ): FlightSpan[] => {
   if (track.length < 2 || !hasActiveThreshold(profile)) return [];
-  const mask = typeof threshold === 'number' ? sailingActivityMask(track, profile, threshold) : threshold;
-  return flightSpans(track, cumulative, activeRuns(track, mask), minFlightS);
+  // Seuil à 0 (« aucun seuil ») : le plancher d'arrêt, comme le masque ; lu à 0, aucun arrêt ne couperait un vol.
+  const dipKn = thresholdKn > 0 ? thresholdKn : profile.stillThreshold;
+  return flightSpans(track, cumulative, stitchedRuns(track, activeRuns(track, mask), dipKn), minFlightS);
 };

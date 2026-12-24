@@ -11,7 +11,7 @@ import {
   scalesFiltersToSession,
 } from './sessionSpeed';
 import { buildCumulativeTrack } from './sessionStats';
-import { getSportProfile } from './sportProfiles';
+import { SPORT_PROFILES, getSportProfile } from './sportProfiles';
 import type { RawTrackPoint, SportType } from './types';
 
 /**
@@ -103,10 +103,19 @@ describe('prepareTrack : mêmes sorties que l’enchaînement de useGpxSession',
     const text = sailGpx(5);
     const wing = profileOf('wingfoil');
     expect(Object.keys(wing).sort()).toEqual([
-      'activeHysteresis', 'falseStart', 'id', 'lostSpeed', 'maxDetourRatio', 'maxGapS', 'maxPlausibleSpeedMs', 'medianWindowSeconds',
-      'positionSpeed', 'stillThreshold', 'thresholdUnit',
+      'activeHysteresis', 'defaultActiveThreshold', 'falseStart', 'id', 'lostSpeed', 'lowSpeed', 'maxDetourRatio','maxGapS', 'maxPlausibleSpeedMs',
+      'medianWindowSeconds', 'minCeilingPerThreshold', 'positionSpeed', 'stillThreshold', 'thresholdUnit',
     ]);
     const prepared = prepareTrack(text, structuredClone({ profile: wing }));
     expect(structuredClone(prepared)).toStrictEqual(prepared);
+  });
+
+  it('le profil réduit donne les filtres du profil entier, dans chaque calcul : l’analyse et le résumé s’accordent', () => {
+    for (const profile of Object.values(SPORT_PROFILES)) {
+      for (const scaleToSession of [true, false]) {
+        const at = { scaleToSession, referenceMs: 1.4 };
+        expect(kinematicsOptionsOf(kinematicsProfileOf(profile), at), profile.id).toStrictEqual(kinematicsOptionsOf(profile, at));
+      }
+    }
   });
 });

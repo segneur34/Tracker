@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { HelpText } from './Help';
 import PanelTitle from './PanelTitle';
 import { HIGHLIGHT_PODIUM_COLORS } from './highlightColors';
-import { FLIGHT_PODIUM_KEY, SERIES_PODIUM_KEY, flightKey, seriesKey, type PumpingHighlightKey } from './pumpingHighlight';
+import { FLIGHT_PODIUM_KEY, GAP_PODIUM_KEY, SERIES_PODIUM_KEY, flightKey, seriesKey, type PumpingHighlightKey } from './pumpingHighlight';
 import Button from './ui/Button';
 import MapToggle from './ui/MapToggle';
 import StatTile from './ui/StatTile';
@@ -59,6 +59,8 @@ export interface FlightsPanelProps<F extends FlightSpan> extends PanelBaseProps 
   podium: F[];
   /** Tuiles propres au module, après celles des vols (Vols, Temps de vol, Plus long vol). */
   extraFlightTiles?: ReactNode;
+  /** Trous entre les vols que le bouton « les 3 plus longs trous » peut montrer (voile) ; sans eux, pas de bouton. */
+  gapCount?: number;
   /** Colonnes du module : du podium des vols sans pumping mesuré… */
   podiumColumns?: FlightColumn<F>[];
   /** …de « Tous les vols », toujours, après le décollage… */
@@ -207,7 +209,7 @@ export function PumpingPanel({
  * GPS du module. Le panneau redimensionnable reste chez l'appelant.
  */
 export function FlightsPanel<F extends FlightSpan>({
-  helpKey, open, onToggle, help, flights, podium, extraFlightTiles, pumping, pumpSummary, shown, onShow, accent,
+  helpKey, open, onToggle, help, flights, podium, extraFlightTiles, gapCount = 0, pumping, pumpSummary, shown, onShow, accent,
   speedCell, unitLabel, podiumColumns = [], allColumns = [], allColumnsWithoutPumping = [], sensors,
 }: FlightsPanelProps<F>) {
   const [allFlightsOpen, setAllFlightsOpen] = useState(false);
@@ -276,6 +278,7 @@ export function FlightsPanel<F extends FlightSpan>({
         <PanelTitle label={`Vols (${flights.length})`} open={open} onToggle={onToggle} helpKey={helpKey} />
         <span className="ui-grow" />
         {flights.length > 1 && podiumButton(FLIGHT_PODIUM_KEY, 'les 3 plus longs vols')}
+        {gapCount > 1 && podiumButton(GAP_PODIUM_KEY, 'les 3 plus longs trous')}
       </div>
       <HelpText helpKey={helpKey} note>{help}</HelpText>
 

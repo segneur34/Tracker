@@ -212,7 +212,8 @@ describe('vitesse des positions, autres cas', () => {
     const raw = sampled(400, 1, phoneOuting(400, (t) => 4 + 2 * Math.sin(t / 9)));
     for (const profile of Object.values(SPORT_PROFILES)) {
       if (sportTreatment(profile.id) === 'course') continue;
-      const track = trackOf(raw, profile);
+      // En voile, une vitesse trop basse est relevée par une autre règle (`lowSpeed.test.ts`), mise de côté ici.
+      const track = trackOf(raw, { ...profile, lowSpeed: null });
       raw.forEach((p, i) => { if (i > 0) expect(track[i].speedMs, profile.id).toBe(p.speedMs); });
       expect(track.every((p) => p.speedSource === 'doppler'), profile.id).toBe(true);
     }

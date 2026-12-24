@@ -3,6 +3,7 @@ import { computeKinematics } from '../core/kinematics';
 import { kinematicsOptionsOf, referenceSpeedMs, scalesFiltersToSession } from '../core/sessionSpeed';
 import { buildCumulativeTrack, computeActiveDistanceM, computeActiveTimeMs, thresholdActivityMask } from '../core/sessionStats';
 import { SPORT_PROFILES, type SportProfile } from '../core/sportProfiles';
+import { bestWindowSpeedMs } from '../core/topSegments';
 import { knotsToMs } from '../core/units';
 import { cyclingEnergyParams } from '../cycling/energy';
 import type { LocationFix } from '../platform/location';
@@ -10,8 +11,10 @@ import { DEFAULT_ENERGY_PARAMS, runningCostJkgM } from '../running/energy';
 import { sameData } from '../test/sameData';
 import { runSurfSession, surfProfileOf } from '../surfing/surfSession';
 import {
-  EMPTY_LIVE_STATS, LIVE_STATS_DEFAULTS, computeLiveStats, createLiveStatsMemory, heartOnlyLiveStats, liveReferenceSpeedMs, usesActiveAverage, type LiveEnergySetup,
+  EMPTY_LIVE_STATS, LIVE_STATS_DEFAULTS, computeLiveStats, createLiveStatsMemory, heartOnlyLiveStats, liveReferenceSpeedMs, steadyFilterReferenceMs, usesActiveAverage,
+  type LiveEnergySetup,
 } from './liveStats';
+import { M_PER_DEG_LAT } from '../test/geo.fixture';
 import { T0, trace } from '../test/liveStats.fixture';
 
 const running = SPORT_PROFILES.running;
@@ -555,6 +558,78 @@ describe('computeLiveStats : vitesse perdue sur l\'eau', () => {
     expect(computeLiveStats([fixes], running).distanceM).toBeCloseTo(240 * 1.8, 3);
     // À vélo, il en reste un.
     expect(computeLiveStats([fixes], SPORT_PROFILES.cycling).distanceM).toBeLessThan(300);
+  });
+});
+
+describe('computeLiveStats : filtres accordés à l\'allure en voile (lot 339)', () => {
+  /** Dix minutes à 3 m/s ; à 300 s, 4 s écrites à 0 pendant lesquelles la position saute de 40 m en 2 s. */
+  const leaping = (hz: number): LocationFix[] =>
+    trace(0, 600, hz, (t) => (t > 302 && t <= 304 ? 23 : 3)).map((f) => {
+      const t = (f.timeMs - T0) / 1000;
+      return { ...f, speedMs: t >= 300 && t < 304 ? 0 : 3 };
+    });
+  const analysisMax = (fixes: LocationFix[], profile: SportProfile): number => {
+    const raw = fixes.map((f) => ({ lat: f.lat, lon: f.lon, time: new Date(f.timeMs), rawTimeMs: f.timeMs, speedMs: f.speedMs }));
+    const track = computeKinematics(raw, kinematicsOptionsOf(profile, { scaleToSession: scalesFiltersToSession(profile), referenceMs: referenceSpeedMs(raw) }));
+    return bestWindowSpeedMs(track, buildCumulativeTrack(track), LIVE_STATS_DEFAULTS.maxDurationS)!;
+  };
+  const at = (filterReferenceMs: number) => ({ ...LIVE_STATS_DEFAULTS, filterReferenceMs });
+
+  for (const hz of [1, 5]) {
+    it(`0 écrit et saut de position : la max du direct est celle de l'analyse, à ${hz} Hz`, () => {
+      const fixes = leaping(hz);
+      const wanted = analysisMax(fixes, wing);
+      expect(computeLiveStats([fixes], wing, at(liveReferenceSpeedMs([fixes], wing.maxGapS))).maxSpeedMs).toBeCloseTo(wanted, 9);
+      // Aux filtres du support, elle restait fausse jusqu'à la fin.
+      expect(computeLiveStats([fixes], wing).maxSpeedMs!).toBeGreaterThan(wanted + 1);
+    });
+
+    it(`vitesse trop basse par passages : la distance suit celle de l'analyse et ne recule jamais, à ${hz} Hz`, () => {
+      // La vitesse écrite descend à 45 % en 3 s, y reste, remonte en 3 s : trois passages, dont un coupé par la pause.
+      const share = (t: number): number => {
+        const low = [[60, 120], [180, 215], [240, 300]].map(([from, to]) => Math.min((t - from) / 3, (to - t) / 3));
+        return 1 - 0.55 * Math.max(0, Math.min(1, Math.max(...low)));
+      };
+      const fixes = trace(0, 360, hz, (t) => 7 + Math.sin(t / 20)).map((f) => ({ ...f, speedMs: f.speedMs! * share((f.timeMs - T0) / 1000) }));
+      const cut = fixes.findIndex((f) => f.timeMs - T0 >= 200_000);
+      const memory = createLiveStatsMemory();
+      let previousM = 0;
+      for (let n = 1; n <= fixes.length; n++) {
+        const segments = n <= cut ? [fixes.slice(0, n)] : [fixes.slice(0, cut), fixes.slice(cut, n)];
+        const { distanceM } = computeLiveStats(segments, wing, at(7.5), memory);
+        if (distanceM < previousM - 1e-6) expect.fail(`recul de ${(previousM - distanceM).toFixed(2)} m à ${n}`);
+        previousM = distanceM;
+      }
+      expect(previousM).toBeCloseTo(computeLiveStats([fixes.slice(0, cut), fixes.slice(cut)], wing, at(7.5)).distanceM, 9);
+      // Presque tout le chemin, soit ce que la vitesse écrite seule ne donnait pas.
+      const pathM = (fixes[fixes.length - 1].lat - fixes[0].lat) * M_PER_DEG_LAT;
+      expect(previousM / pathM).toBeGreaterThan(0.95);
+      expect(computeLiveStats([fixes], { ...wing, lowSpeed: null }, at(7.5)).distanceM / pathM).toBeLessThan(0.82);
+    });
+  }
+
+  it('une autre allure refait aussi les segments déjà fermés ; hors voile, elle ne change rien', () => {
+    const fixes = leaping(1);
+    const segments = [fixes.slice(0, 400), fixes.slice(400)];
+    const memory = createLiveStatsMemory();
+    const before = computeLiveStats(segments, wing, at(12), memory).maxSpeedMs!;
+    const after = computeLiveStats(segments, wing, at(3), memory);
+    expect(after).toEqual(computeLiveStats(segments, wing, at(3)));
+    expect(after.maxSpeedMs!).toBeLessThan(before - 1);
+    for (const profile of [running, SPORT_PROFILES.surf]) {
+      expect(computeLiveStats(segments, profile, at(3))).toEqual(computeLiveStats(segments, profile));
+    }
+  });
+
+  it('l\'allure des filtres ne suit la mesure que si l\'accélération plausible bouge de plus de 10 %', () => {
+    expect(steadyFilterReferenceMs(null, 4, 0.1)).toBe(4);
+    expect(steadyFilterReferenceMs(4, 4.3, 0.1)).toBe(4);
+    expect(steadyFilterReferenceMs(4, 3.7, 0.1)).toBe(4);
+    expect(steadyFilterReferenceMs(4, 4.5, 0.1)).toBe(4.5);
+    // Sous 2,5 m/s, l'accélération est à son plancher : rien à refaire.
+    expect(steadyFilterReferenceMs(1, 2.4, 0.1)).toBe(1);
+    // Départ immobile, sans allure : la première vraie mesure compte.
+    expect(steadyFilterReferenceMs(0, 1, 0.1)).toBe(1);
   });
 });
 

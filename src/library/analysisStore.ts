@@ -121,7 +121,11 @@ const prepareSignature = ({ fileName, profile, referenceSpeedOverrideMs, watchHe
         [profile.falseStart.windowS, profile.falseStart.referenceS, profile.falseStart.minExcessMs,
           profile.falseStart.minRatio, profile.falseStart.maxChordRatio],
         profile.lostSpeed ? [profile.lostSpeed.sideS, profile.lostSpeed.minRunS, profile.lostSpeed.maxRunS] : null,
-        profile.stillThreshold, profile.thresholdUnit,
+        profile.lowSpeed
+          ? [profile.lowSpeed.windowS, profile.lowSpeed.minExcessRatio, profile.lowSpeed.minNetMs, profile.lowSpeed.jumpRatio,
+            profile.lowSpeed.jumpMarginMs, profile.lowSpeed.chordS]
+          : null,
+        profile.stillThreshold, profile.thresholdUnit, profile.defaultActiveThreshold, profile.minCeilingPerThreshold,
       ]
       : null,
     referenceSpeedOverrideMs ?? null,

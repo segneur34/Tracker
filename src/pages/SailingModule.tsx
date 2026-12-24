@@ -28,9 +28,11 @@ import { activeRatioLabel } from '../core/sportProfiles';
 import { effectiveSpeedRange } from '../core/trackColor';
 import type { TopSegment } from '../core/types';
 import {
-  SPEED_UNIT_LABEL, SPEED_UNIT_SYMBOL, formatDistance, formatKnots, formatSpeed, formatSpeedValue, formatTimeOfDay,
+  SPEED_UNIT_LABEL, SPEED_UNIT_SYMBOL, formatDistance, formatKnots, formatShortDuration, formatSpeed, formatSpeedValue, formatTimeOfDay,
   knotsToChartValue, knotsToMs, toDisplaySpeed, formatDecimal, formatDuration, commaDecimal, MISSING
 } from '../core/units';
+import { flightGaps, flightGapSummary, longestFlightGaps } from '../sailing/flightGaps';
+import { MANEUVER_LOST_FLIGHT_S } from '../sailing/sailingConfig';
 import { polarExcludedPoints, speedPolar, type PolarBin } from '../sailing/wind';
 import { MANEUVER_LABELS, TACK_LABELS, oppositeTack, windInputWarning, type ManeuverMetric, type ManeuverTop } from '../sailing/sailingAnalytics';
 import type { ManeuverLocation } from '../sailing/maneuvers';
@@ -61,6 +63,7 @@ import SpeedGradientLegend from '../components/SpeedGradientLegend';
 import TrackArrows from '../components/TrackArrows';
 import TrackSegmentsLayer from '../components/TrackSegmentsLayer';
 import Button from '../components/ui/Button';
+import StatTile from '../components/ui/StatTile';
 import AnalysisShell from '../components/AnalysisShell';
 import { SAILING_GRAPH_FOLDS_DEFAULT, sailingChartReaders } from '../components/sailing/sailingChartParts';
 import ManeuversPanel, { type ManeuversOnMap, type ManeuversView } from '../components/sailing/ManeuversPanel';
@@ -263,9 +266,14 @@ function SailingModule() {
   /** Vol ou série montrés sur la carte (onglets « vols » et « pumping »), ou l'un des deux podiums (`PumpingHighlightKey`). */
   const flightShown = highlight.shownIn('vols');
   const pumpingShown = highlight.shownIn('pumping');
+  /** Trous entre les vols, leur résumé et les 3 plus longs (onglet « vols », lot 339). */
+  const gaps = useMemo(() => {
+    const all = flightGaps(track, flights);
+    return { count: all.length, summary: flightGapSummary(all), podium: longestFlightGaps(all, 3) };
+  }, [track, flights]);
   const shownFlightSpans = useMemo(
-    () => pumpingHighlightSpans(flightShown ?? pumpingShown, flights, podiumFlights, pumpSeriesList, seriesPodium),
-    [flightShown, pumpingShown, flights, podiumFlights, pumpSeriesList, seriesPodium]
+    () => pumpingHighlightSpans(flightShown ?? pumpingShown, flights, podiumFlights, pumpSeriesList, seriesPodium, undefined, gaps.podium),
+    [flightShown, pumpingShown, flights, podiumFlights, pumpSeriesList, seriesPodium, gaps]
   );
   /** Zone cardiaque montrée sur la carte (onglet « cardio »). */
   const hrZone = useHeartRateZoneHighlight(highlight, open.cardio, heart, hrZones, track, profile.heartRate.gapS);
@@ -705,12 +713,19 @@ function SailingModule() {
                   helpKey="voile:vols"
                   open={open.vols} onToggle={toggleOf('vols')}
                   help={<>
-                    Vol : au-dessus du seuil d'activité ({showThreshold(activeThresholdKn)} {speedSymbol}), d'une traite, d'au moins {pumpDetection?.minFlightS ?? 0} s.
+                    Vol : au-dessus du seuil d'activité ({showThreshold(activeThresholdKn)} {speedSymbol}), d'une traite, d'au moins {pumpDetection?.minFlightS ?? 0} s ;
+                    un creux de moins de {MANEUVER_LOST_FLIGHT_S} s ne le coupe pas. Trou : le temps entre deux vols, pauses de l'enregistrement ôtées.
                     {flightPumping
                       ? " Décollage : vitesse GPS quand les chocs de la planche sur l'eau cessent (expérimental) ; séries et temps pompé : ceux de l'onglet pumping."
                       : ''}
                   </>}
-                  flights={flights} podium={podiumFlights}
+                  flights={flights} podium={podiumFlights} gapCount={gaps.count}
+                  extraFlightTiles={gaps.summary && (
+                    <>
+                      <StatTile label="Reprise typique" value={formatShortDuration(gaps.summary.typicalS)} title="Durée médiane entre la fin d'un vol et le début du suivant" />
+                      <StatTile label="Entre les vols" value={formatShortDuration(gaps.summary.totalS)} title="Temps total entre les vols, du premier au dernier" />
+                    </>
+                  )}
                   pumping={flightPumping} pumpSummary={pumpSummary}
                   shown={flightShown} onShow={(key) => highlight.show('vols', key)} accent={FAMILY_ACCENT.voile}
                   speedCell={(ms) => (ms === null ? '—' : formatSpeedValue(toDisplaySpeed(ms, speedUnit), speedUnit))}

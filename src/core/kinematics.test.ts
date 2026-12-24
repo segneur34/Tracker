@@ -276,9 +276,10 @@ describe('resumeKinematics', () => {
 
   /**
    * Reprend `points` point par point et compare chaque trace rendue au calcul entier, une fois sur des tableaux
-   * neufs, une fois sur un même tableau allongé sur place (comme le direct).
+   * neufs, une fois sur un même tableau allongé sur place (comme le direct). `every` : un point ajouté sur combien est
+   * comparé, le calcul entier étant le plus cher.
    */
-  const resumesLikeWhole = (points: RawTrackPoint[], opts: KinematicsOptions) => {
+  const resumesLikeWhole = (points: RawTrackPoint[], opts: KinematicsOptions, every = 1) => {
     let run: KinematicsRun | null = null;
     let grown: KinematicsRun | null = null;
     const growing: RawTrackPoint[] = [points[0]];
@@ -287,6 +288,7 @@ describe('resumeKinematics', () => {
       growing.push(points[n - 1]);
       run = resumeKinematics(prefix, opts, run)!;
       grown = resumeKinematics(growing, opts, grown)!;
+      if (n % every !== 0 && n !== points.length) continue;
       const whole = computeKinematics(prefix, opts);
       if (!sameData(run.track, whole)) expect({ n, track: run.track }).toEqual({ n, track: whole });
       if (!sameData(grown.track, whole)) expect({ n, grown: grown.track }).toEqual({ n, grown: whole });
@@ -344,6 +346,16 @@ describe('resumeKinematics', () => {
 
     it(`vitesse perdue reprise des positions, à ${hz} Hz : chaque reprise tombe avant, dans ou après une suite`, () => {
       resumesLikeWhole(lostSpeedOuting(hz), { ...options, ...kinematicsOptionsOf(SPORT_PROFILES.surf, { scaleToSession: false, referenceMs: 0 }) });
+    });
+
+    it(`vitesse trop basse relevée, à ${hz} Hz : chaque reprise tombe avant, dans ou après un passage, un 0, un saut, une pause`, () => {
+      const points = lowSpeedOuting(hz);
+      const optionsAt = (scaleToSession: boolean) => kinematicsOptionsOf(SPORT_PROFILES.wingfoil, { scaleToSession, referenceMs: 7 });
+      // La règle sert bien ici : la trace n'est pas celle d'une vitesse crue.
+      expect(sameData(computeKinematics(points, optionsAt(true)), computeKinematics(points, { ...optionsAt(true), lowSpeed: undefined }))).toBe(false);
+      // Aux filtres du support puis de la session ; à 5 Hz ceux de la session seuls, un point ajouté sur trois comparé.
+      if (hz === 1) resumesLikeWhole(points, optionsAt(false));
+      resumesLikeWhole(points, optionsAt(true), hz === 1 ? 1 : 3);
     });
 
     it(`saut de position suivi d'un recalage, à ${hz} Hz : chaque reprise tombe avant, dans ou après lui`, () => {
@@ -671,6 +683,29 @@ const lostSpeedOuting = (hz: number): RawTrackPoint[] => {
   const seconds = (p: RawTrackPoint) => (pointTimeMs(p.time) - T0_MS) / 1000;
   const kept = raw.filter((p) => seconds(p) < 138 || seconds(p) > 152);
   const resume = kept.findIndex((p) => seconds(p) >= 215);
+  return kept.map((p, k) => (k === resume ? { ...p, segmentStart: true } : p));
+};
+
+/**
+ * Sortie en wing de 330 s dont la vitesse écrite tombe à moins de la moitié par passages, et ce qui met la reprise à
+ * l'épreuve : une suite de 0 repris et une trop longue dans un passage, un point qui saute, un recalage, un pas de 3 s
+ * et un de 6 s, une pause en plein passage.
+ */
+const lowSpeedOuting = (hz: number): RawTrackPoint[] => {
+  const low: [number, number][] = [[20, 60], [75, 120], [130, 215], [222, 300]];
+  const zero: [number, number][] = [[35, 45], [140, 175]];
+  const within = (ranges: [number, number][], t: number): boolean => ranges.some(([from, to]) => t >= from && t < to);
+  let eastM = 0;
+  const raw = sampled(330, hz, (t) => {
+    const speedMs = 7 + 2 * Math.sin(t / 9);
+    eastM += speedMs / hz;
+    const offM = (t === 100 ? 60 : 0) + (t >= 110 ? 12 : 0);
+    return { eastM: eastM + offM, speedMs: within(zero, t) ? 0 : within(low, t) ? speedMs * 0.4 : speedMs };
+  });
+  const seconds = (p: RawTrackPoint) => (pointTimeMs(p.time) - T0_MS) / 1000;
+  const cut = (s: number): boolean => (s > 240 && s < 243) || (s > 255 && s < 261);
+  const kept = raw.filter((p) => !cut(seconds(p)));
+  const resume = kept.findIndex((p) => seconds(p) >= 200);
   return kept.map((p, k) => (k === resume ? { ...p, segmentStart: true } : p));
 };
 

@@ -1,7 +1,7 @@
 import { accumulateElevation, computeElevationStats, type ElevationStats } from '../core/elevation';
 import { heartRateStats, smoothHeartRate } from '../core/heartRate';
 import { resumeKinematics, type KinematicsRun } from '../core/kinematics';
-import { lostSpeedOptionsOf, positionSpeedOptionsOf, referenceSpeedMs } from '../core/sessionSpeed';
+import { kinematicsOptionsOf, referenceSpeedMs, scalesFiltersToSession, sessionFilterThresholds } from '../core/sessionSpeed';
 import { MIN_ELEVATION_COVERAGE, buildCumulativeTrack, segmentDistanceM, thresholdMaskOptions } from '../core/sessionStats';
 import { SAILING_SPORTS, hasActiveThreshold, sportTreatment, type HeartRateProfile, type SportProfile } from '../core/sportProfiles';
 import { bestWindowSpeedMs } from '../core/topSegments';
@@ -64,6 +64,15 @@ export interface LiveStatsOptions {
    * absent : elle n'est pas calculée.
    */
   activeThreshold?: number;
+  /**
+   * Allure de la session en cours (`liveReferenceSpeedMs`), en m/s, à laquelle s'accorde en voile l'accélération plausible
+   * de la cinématique, comme dans l'analyse (lot 339) : une vitesse reprise d'un saut de position faisait sinon une max
+   * fausse jusqu'à la fin. La changer refait la cinématique, d'où `steadyFilterReferenceMs`. Le plafond de vitesse n'est
+   * jamais accordé en direct : l'allure est basse au début, il couperait un vrai décollage. Absente : filtres du support.
+   */
+  filterReferenceMs?: number;
+  /** Écart d'accélération plausible, en part de celle en cours, sous lequel l'allure des filtres ne change pas. */
+  filterReferenceTolerance: number;
 }
 
 export const LIVE_STATS_DEFAULTS: LiveStatsOptions = {
@@ -74,6 +83,7 @@ export const LIVE_STATS_DEFAULTS: LiveStatsOptions = {
   maxDurationS: 2,
   powerWindowS: 15,
   minClimbWindowS: 60,
+  filterReferenceTolerance: 0.1,
 };
 
 export interface LiveStats {
@@ -178,6 +188,18 @@ export const liveReferenceSpeedMs = (segments: ReadonlyArray<ReadonlyArray<Locat
     undefined,
     maxGapS
   );
+
+/**
+ * Allure à laquelle les filtres du direct s'accordent (`LiveStatsOptions.filterReferenceMs`) : la mesurée, ou celle d'avant
+ * (`previous`, `null` au premier calcul) tant que l'accélération plausible n'en bouge pas de plus de `tolerance`. Chaque
+ * changement refait la cinématique de toute la session : quelques-uns par sortie, au lieu d'un par mesure.
+ */
+export const steadyFilterReferenceMs = (previous: number | null, measuredMs: number, tolerance: number): number => {
+  if (previous === null) return measuredMs;
+  const accelerationAt = (referenceMs: number): number => sessionFilterThresholds(referenceMs, Infinity).maxAcceleration;
+  const current = accelerationAt(previous);
+  return Math.abs(accelerationAt(measuredMs) - current) > tolerance * current ? measuredMs : previous;
+};
 
 /**
  * Direct d'une session sans position (muscu, lot I du 25/10) : la FC moyenne
@@ -349,7 +371,7 @@ interface SegmentEntry {
 
 /** Mémoire du direct d'une session, à créer par `createLiveStatsMemory` et à passer à `computeLiveStats`. */
 export interface LiveStatsMemory {
-  /** Profil du dernier calcul : s'il change, tout est refait. */
+  /** Profil et accélération plausible du dernier calcul : s'ils changent, tout est refait, segments fermés compris. */
   key: string;
   /**
    * Réglages du dernier calcul : s'ils changent (seuil d'activité remesuré sur
@@ -375,8 +397,16 @@ export const computeLiveStats = (
   memory?: LiveStatsMemory
 ): LiveStats => {
   const mem = memory ?? createLiveStatsMemory();
-  // La cinématique ne dépend que du profil ; un réglage changé ne refait que les statistiques.
-  const key = profile.id;
+  // Les filtres de l'analyse (vitesse perdue ou trop basse en voile, vitesse des positions à pied) : une vitesse reprise n'entre
+  // dans la distance qu'une fois jugée, sans recul ; à pied, les dernières secondes, faute de suite, peuvent encore bouger.
+  const supportOptions = kinematicsOptionsOf(profile, { scaleToSession: false, referenceMs: 0 });
+  const firstSegmentOptions = options.filterReferenceMs !== undefined && scalesFiltersToSession(profile)
+    ? { ...supportOptions, maxAcceleration: sessionFilterThresholds(options.filterReferenceMs, profile.maxPlausibleSpeedMs).maxAcceleration }
+    : supportOptions;
+  // Faux départ du GPS (lot 298) cherché au début de l'enregistrement seulement, comme l'analyse de la session.
+  const nextSegmentsOptions = { ...firstSegmentOptions, falseStart: undefined };
+  // La cinématique ne dépend que du profil et de l'accélération plausible ; un autre réglage changé ne refait que les statistiques.
+  const key = `${profile.id}|${firstSegmentOptions.maxAcceleration ?? ''}`;
   const statsKey = JSON.stringify(options);
   if (mem.key !== key) {
     mem.key = key;
@@ -389,17 +419,6 @@ export const computeLiveStats = (
       entry.memory = null;
     }
   }
-  const kinematicsOptions = {
-    medianWindowSeconds: profile.medianWindowSeconds,
-    maxSpeedMs: profile.maxPlausibleSpeedMs,
-    maxGapS: profile.maxGapS,
-    // Vitesse perdue sur l'eau, comme l'analyse : une suite reprise n'entre dans la distance qu'une fois close, sans recul.
-    lostSpeed: lostSpeedOptionsOf(profile),
-    // À pied, vitesse des positions, comme l'analyse : les dernières secondes, faute de suite, peuvent encore bouger.
-    positionSpeed: positionSpeedOptionsOf(profile),
-  };
-  const firstSegmentOptions = { ...kinematicsOptions, falseStart: profile.falseStart };
-
   // Un segment déjà vu tel quel garde tout ; prolongé, il reprend sa cinématique ; autre, il repart de zéro.
   const entries: SegmentEntry[] = segments.map((segment, k) => {
     const seen = mem.entries[k];
@@ -413,8 +432,7 @@ export const computeLiveStats = (
       }
       for (let i = entry.raw.length; i < segment.length; i++) entry.raw.push(toRawPoint(segment[i]));
       entry.fixes = segment;
-      // Faux départ du GPS (lot 298) cherché au début de l'enregistrement seulement, comme l'analyse de la session.
-      entry.run = resumeKinematics(entry.raw, k === 0 ? firstSegmentOptions : kinematicsOptions, entry.run);
+      entry.run = resumeKinematics(entry.raw, k === 0 ? firstSegmentOptions : nextSegmentsOptions, entry.run);
       entry.track = entry.run && entry.run.track.length >= 2 ? entry.run.track : [];
       entry.parts = null;
     }

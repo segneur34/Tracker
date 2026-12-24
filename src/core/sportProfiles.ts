@@ -7,6 +7,7 @@ import type { SpeedRangeMs } from './speedGradient';
 import type { SportType, TopTarget } from './types';
 import { DEFAULT_MAX_DETOUR_RATIO, type FalseStartOptions } from './kinematics';
 import type { LostSpeedOptions } from './lostSpeed';
+import type { LowSpeedOptions } from './lowSpeed';
 import type { PositionSpeedOptions } from './positionSpeed';
 import type { WatchCompareProfile } from './watchCompare';
 import { fromDisplaySpeed, J_PER_KCAL, kmhToMs, knotsToMs, METERS_PER_DISTANCE_UNIT, type SpeedUnit } from './units';
@@ -781,6 +782,14 @@ export interface SportProfile {
    */
   maxPlausibleSpeedMs: number;
   /**
+   * Plafond de vitesse accordé à l'allure de la session : jamais sous ce
+   * multiple du seuil d'activité du profil (`defaultActiveThreshold`), pour
+   * qu'une sortie peu volée garde son seul vol (lot 339) ; rapport sans
+   * dimension. `null` : aucun plancher (bateau, sans seuil ; hors voile, où le
+   * plafond ne s'accorde pas).
+   */
+  minCeilingPerThreshold: number | null;
+  /**
    * Faux départ du GPS, écarté des vitesses au tout début de l'enregistrement
    * (`findFalseStart`, lot 298) : durées, écart à la référence et rapport corde
    * sur distance annoncée. Les mêmes pour tous les calculs.
@@ -793,6 +802,13 @@ export interface SportProfile {
    * `null` hors voile et surf : un 0 y est un arrêt.
    */
   lostSpeed: Omit<LostSpeedOptions, 'minSpeedMs'> | null;
+  /**
+   * Vitesse écrite trop basse alors que les positions avancent toujours
+   * (`raisedSpeedsFrom`, lot 339) : en voile, sauf le bateau, dont la vitesse
+   * est juste. `null` ailleurs ; en surf aussi, où les positions d'une vague
+   * sont trop douteuses pour en inventer une.
+   */
+  lowSpeed: LowSpeedOptions | null;
   /**
    * Vitesse retenue tirée des positions, même quand l'appareil en écrit une
    * (`positionSpeedsFrom`, lots 327 et 329) : à pied seulement ; `null`
@@ -970,7 +986,9 @@ const COMMON_DEFAULTS = {
   // des 20 s qui suivent ; très loin : plus de 2 fois la référence et plus de 1 m/s au-dessus ; écarté seulement si
   // les positions ont avancé de moins de la moitié de ce que la vitesse annonce (0,2 et 0,4 sur les traces du 07/12).
   falseStart: { windowS: 15, referenceS: 20, minExcessMs: 1, minRatio: 2, maxChordRatio: 0.5 },
+  minCeilingPerThreshold: null,
   lostSpeed: null,
+  lowSpeed: null,
   positionSpeed: null,
   withoutActiveThreshold: null,
   speedRangeFollowsPace: false,
@@ -998,10 +1016,18 @@ export const UNCLASSIFIED_PROFILE: Pick<SportProfile, 'elevation' | 'maxSpeedWin
  */
 const WATER_LOST_SPEED: SportProfile['lostSpeed'] = { sideS: 3, minRunS: 3, maxRunS: 30 };
 
+/**
+ * Vitesse trop basse en vol (lot 339), mesuré sur 14 vraies sorties de wing, dont une avec la montre pour témoin : 20 %
+ * d'écart sur 10 s retrouvent 1,4 à 2 % de la distance ; le contrôle inverse, une vitesse trop haute, reste sous 0,2 %.
+ */
+const SAILING_LOW_SPEED: SportProfile['lowSpeed'] = { windowS: 10, minExcessRatio: 1.2, minNetMs: 2, jumpRatio: 2, jumpMarginMs: 2, chordS: 4 };
+
 /** Réglages communs aux supports à voile, surchargés au cas par cas. */
 const SAILING_DEFAULTS = {
   ...COMMON_DEFAULTS,
+  minCeilingPerThreshold: 2,
   lostSpeed: WATER_LOST_SPEED,
+  lowSpeed: SAILING_LOW_SPEED,
   // Gris sous 8 nœuds, rouge à 28, puis violet et noir au-dessus (noir dès 38) ; en voile, la suggestion tirée de l'allure prime.
   speedRange: { minMs: knotsToMs(8), maxMs: knotsToMs(28) },
   speedRangeFollowsPace: true,
@@ -1181,6 +1207,8 @@ export const SPORT_PROFILES: Record<SportType, SportProfile> = {
     // Sans seuil (21/10) : un bord peut passer sous 1 nœud ; une manœuvre sous 1 nœud est ratée.
     defaultActiveThreshold: 1,
     withoutActiveThreshold: { maneuverSuccess: 1 },
+    minCeilingPerThreshold: null,
+    lowSpeed: null,
     defaultPolarMinSpeed: 2,
     // Couleurs de 1 à 15 nœuds, fixes, plutôt que selon l'allure (21/10).
     speedRange: { minMs: knotsToMs(1), maxMs: knotsToMs(15) },

@@ -31,7 +31,7 @@ const src = new URL('../../src/', import.meta.url);
 const load = (path) => import(new URL(path, src).href);
 const { parseGpx } = await load('core/gpxParser.ts');
 const { computeKinematics } = await load('core/kinematics.ts');
-const { referenceSpeedMs, sessionFilterThresholds } = await load('core/sessionSpeed.ts');
+const { kinematicsOptionsOf, referenceSpeedMs, scalesFiltersToSession } = await load('core/sessionSpeed.ts');
 const { SPORT_PROFILES, hasActiveThreshold } = await load('core/sportProfiles.ts');
 const { thresholdActivityMask } = await load('core/sessionStats.ts');
 const { angleDiff, normalizeDeg: normalizeAngle } = await load('core/angles.ts');
@@ -63,14 +63,7 @@ if (!profile) {
 // --- Trace, comme `useGpxSession` (filtres accordés à l'allure) et `useSailingSession` ---
 const { rawPoints } = parseGpx(readFileSync(gpxPath, 'utf8'));
 const refMs = referenceSpeedMs(rawPoints);
-const scaled = sessionFilterThresholds(refMs, profile.maxPlausibleSpeedMs ?? Infinity);
-const track = computeKinematics(rawPoints, {
-  medianWindowSeconds: profile.medianWindowSeconds,
-  maxDetourRatio: profile.maxDetourRatio,
-  maxAcceleration: scaled.maxAcceleration,
-  maxSpeedMs: scaled.maxSpeedMs,
-  maxGapS: profile.maxGapS,
-});
+const track = computeKinematics(rawPoints, kinematicsOptionsOf(profile, { scaleToSession: scalesFiltersToSession(profile), referenceMs: refMs }));
 const pts = trackToPointData(track);
 if (pts.length < 2) {
   console.error('Trace vide ou illisible.');

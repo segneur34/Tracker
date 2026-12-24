@@ -21,12 +21,15 @@ vi.mock('./useRecorder', () => ({
 
 /** Calcul du direct qui lève à la demande, comme une erreur du calcul sur une trace inattendue. */
 const failing = vi.hoisted(() => ({ on: false }));
+/** Options passées au calcul du direct, à chaque appel. */
+const calls = vi.hoisted(() => ({ options: [] as { activeThreshold?: number; filterReferenceMs?: number }[] }));
 vi.mock('../recording/liveStats', async (importOriginal) => {
   const original = await importOriginal<typeof import('../recording/liveStats')>();
   return {
     ...original,
     computeLiveStats: (...args: Parameters<typeof original.computeLiveStats>) => {
       if (failing.on) throw new Error('calcul en panne');
+      if (args[2]) calls.options.push(args[2]);
       return original.computeLiveStats(...args);
     },
   };
@@ -119,6 +122,34 @@ describe('direct de la FC de nuit (lot 213)', () => {
     }
     // 2 min de mesures : au départ, puis à 30, 60 et 90 s (pas 120 recalculs, ni 60 au rythme de la page).
     expect(published).toBe(4);
+  });
+});
+
+describe('allure de la session en cours, pour les filtres de la vitesse (lot 339)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0);
+    calls.options = [];
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('mesurée en voile, seuil de l’activité ou non, au plus une fois par minute ; jamais ailleurs', async () => {
+    for (const base of ['wingfoil', 'bateau', 'surf', 'running'] as const) {
+      const { startLiveRecording } = await loadLive();
+      recorder.state.activity = baseActivity(base);
+      calls.options = [];
+      startLiveRecording();
+      for (let s = 0; s <= 90; s += 5) addFix(T0 + s * 1000);
+      const paces = calls.options.map((o) => o.filterReferenceMs);
+      expect(paces.length, base).toBeGreaterThan(10);
+      if (base === 'surf' || base === 'running') {
+        expect(paces.every((pace) => pace === undefined), base).toBe(true);
+        continue;
+      }
+      // Une seule position au premier calcul : pas d'allure ; à 60 s, la mesure.
+      expect(paces.slice(0, 12).every((pace) => pace === 0), base).toBe(true);
+      expect(paces.at(-1), base).toBeCloseTo(3, 6);
+    }
   });
 });
 

@@ -1,13 +1,14 @@
 import { useSyncExternalStore } from 'react';
 import type { Activity } from '../core/activities';
 import { errorMessage } from '../core/basics';
+import { scalesFiltersToSession } from '../core/sessionSpeed';
 import { defaultActiveThresholdOf, getSportProfile, hasPositions, isSilentSport, sportFamily, sportTreatment, usesMarkCourse } from '../core/sportProfiles';
 import { METERS_PER_DISTANCE_UNIT, msToKnots } from '../core/units';
 import { REFERENCE_RIDER_KG, cyclingEnergyParams } from '../cycling/energy';
 import type { LocationFix } from '../platform/location';
 import { createFollowCursor, type FollowCursor, type FollowProgress, type FollowedTrace } from '../recording/followedTrace';
 import {
-  EMPTY_LIVE_STATS, LIVE_STATS_DEFAULTS, computeLiveStats, createLiveStatsMemory, heartOnlyLiveStats, liveReferenceSpeedMs, usesActiveAverage,
+  EMPTY_LIVE_STATS, LIVE_STATS_DEFAULTS, computeLiveStats, createLiveStatsMemory, heartOnlyLiveStats, liveReferenceSpeedMs, steadyFilterReferenceMs, usesActiveAverage,
   type LiveEnergySetup, type LiveStats, type LiveStatsMemory, type LiveStatsOptions,
 } from '../recording/liveStats';
 import { runningEnergyParams, walkingEnergyParams } from '../running/energy';
@@ -50,7 +51,7 @@ const BACKGROUND_REFRESH_MS = 5000;
  * coût reste petit toute la nuit. La FC du moment et la durée ne viennent pas d'ici : elles suivent chaque mesure.
  */
 const SILENT_REFRESH_MS = 30_000;
-/** Intervalle minimal entre deux mesures de l'allure de la session, qui ne sert qu'au seuil suggéré en voile. */
+/** Intervalle minimal entre deux mesures de l'allure de la session, qui sert en voile au seuil suggéré et aux filtres de la vitesse. */
 const REFERENCE_REFRESH_MS = 60_000;
 
 export interface LiveRecording {
@@ -109,8 +110,8 @@ let computedFor: { pointCount: number; activity: Activity; trace: FollowedTrace 
  */
 let memory: LiveStatsMemory = createLiveStatsMemory();
 let follow: { trace: FollowedTrace; cursor: FollowCursor } | null = null;
-/** Allure de la session en cours, pour le seuil suggéré ; jetée au retour au repos. */
-let reference: { atMs: number; ms: number } | null = null;
+/** Allure de la session en cours : la dernière mesurée (`ms`) et celle des filtres (`filterMs`, `steadyFilterReferenceMs`) ; jetée au retour au repos. */
+let reference: { atMs: number; ms: number; filterMs: number } | null = null;
 let lastRunMs = 0;
 let timer: ReturnType<typeof setTimeout> | null = null;
 /** Pages qui lisent le direct (`useLiveRecording`). */
@@ -142,22 +143,32 @@ const reset = () => {
 };
 
 /**
+ * Allure de la session en cours en voile, seule à y accorder ses réglages (règle 4), mesurée au plus toutes les
+ * `REFERENCE_REFRESH_MS`, que l'activité ait son seuil ou non ; `null` ailleurs.
+ */
+const measuredReference = (activity: Activity, segments: LocationFix[][]): { ms: number; filterMs: number } | null => {
+  const profile = getSportProfile(activity.base);
+  if (!scalesFiltersToSession(profile)) return null;
+  if (reference === null || lastRunMs - reference.atMs >= REFERENCE_REFRESH_MS) {
+    const ms = liveReferenceSpeedMs(segments, profile.maxGapS);
+    reference = { atMs: lastRunMs, ms, filterMs: steadyFilterReferenceMs(reference?.filterMs ?? null, ms, LIVE_STATS_DEFAULTS.filterReferenceTolerance) };
+  }
+  return reference;
+};
+
+/**
  * Seuil de la moyenne active du direct, comme l'analyse d'une session qui n'a
  * pas encore le sien : celui de l'activité, réglé ou pré-réglé ; à défaut, en
  * surf celui du calcul selon le foil, en voile la suggestion selon l'allure
- * (règle 4), l'allure n'étant alors mesurée qu'au plus toutes les
- * `REFERENCE_REFRESH_MS`. `undefined` quand le direct n'a pas de moyenne active.
+ * (`referenceMs`, règle 4). `undefined` quand le direct n'a pas de moyenne active.
  */
-const liveActiveThreshold = (activity: Activity, segments: LocationFix[][]): number | undefined => {
+const liveActiveThreshold = (activity: Activity, referenceMs: number): number | undefined => {
   const profile = getSportProfile(activity.base);
   if (!usesActiveAverage(profile)) return undefined;
   const own = effectiveThresholdOverride(activity);
   if (own !== undefined) return own;
   if (sportTreatment(activity.base) === 'surf') return defaultActiveThresholdOf(profile, effectiveFoil(activity) ?? false);
-  if (reference === null || lastRunMs - reference.atMs >= REFERENCE_REFRESH_MS) {
-    reference = { atMs: lastRunMs, ms: liveReferenceSpeedMs(segments, profile.maxGapS) };
-  }
-  return resolveSailingThresholds(profile, null, null, msToKnots(reference.ms)).activeKn;
+  return resolveSailingThresholds(profile, null, null, msToKnots(referenceMs)).activeKn;
 };
 
 const compute = () => {
@@ -178,7 +189,10 @@ const compute = () => {
       next = { segments: [], stats: heartOnlyLiveStats(getLiveHeartSegments(), getSportProfile(activity.base).heartRate), updatedMs: lastRunMs, progress: null };
     } else {
       const segments = getLiveSegments();
-      const options: LiveStatsOptions = { ...liveStatsOptionsFor(activity), activeThreshold: liveActiveThreshold(activity, segments) };
+      const pace = measuredReference(activity, segments);
+      const options: LiveStatsOptions = {
+        ...liveStatsOptionsFor(activity), activeThreshold: liveActiveThreshold(activity, pace?.ms ?? 0), filterReferenceMs: pace?.filterMs,
+      };
       const computed = computeLiveStats(segments, getSportProfile(activity.base), options, memory);
       const along = tracedAlong(trace, activity);
       if (along && follow?.trace !== along) follow = { trace: along, cursor: createFollowCursor(along) };

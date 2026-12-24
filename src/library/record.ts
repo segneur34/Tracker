@@ -220,8 +220,18 @@ export const RECORD_VERSION = 1;
  * l'altitude du terrain, ou le choix du GPS, arrivés par la synchronisation sans
  * que le résumé suive (`summaryToRedo`). La pente garde son lissage : les autres
  * chiffres, puissance et VO2max comprises, ne bougent pas.
+ * 33 (24 décembre 2026) : une seule hausse pour les corrections de la voile
+ * livrées dans la même version de l'application, chacune son motif ici.
+ * - En voile sauf en bateau, une vitesse écrite trop basse alors que les
+ *   positions avancent toujours est reprise des positions (`raisedSpeedsFrom`,
+ *   lot 339) : distance, temps en action, vent et manœuvres changent sur les
+ *   sorties qui en portaient, de 0 à 5 % de la distance.
+ * - Le plafond de vitesse accordé à l'allure ne passe plus sous deux fois le
+ *   seuil d'activité du profil (`minCeilingPerThreshold`, lot 339) : une sortie
+ *   peu volée retrouve son vol et sa vitesse max.
+ * Surf, bateau, à pied et vélo ne bougent pas.
  */
-export const SUMMARY_CALC_VERSION = 32;
+export const SUMMARY_CALC_VERSION = 33;
 
 export type SessionSource = 'enregistrement' | 'import';
 

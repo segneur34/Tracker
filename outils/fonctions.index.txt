@@ -435,6 +435,7 @@ packPanels | src/components/panelPacking.ts | Remontée de chaque panneau, dans 
 usePanelPacking | src/components/panelPacking.ts | Tasse les enfants de la boîte qui reçoit la référence rendue (`packPanels`), à chaque changement de…
 flightKey | src/components/pumpingHighlight.ts
 flightSpanLabel | src/components/pumpingHighlight.ts | Bulle d'un vol sur la carte : numéro, heure, durée, distance.
+gapSpanLabel | src/components/pumpingHighlight.ts | Bulle d'un trou entre deux vols sur la carte : les vols qui l'entourent, heure, durée.
 pumpingHighlightSpans | src/components/pumpingHighlight.ts | Passages montrés sur la carte pour la clé `key` de l'onglet (`null` : aucun) :
 seriesKey | src/components/pumpingHighlight.ts
 seriesSpanLabel | src/components/pumpingHighlight.ts | Bulle d'une série sur la carte : numéro, heure, durée, coups, cadence.
@@ -692,6 +693,8 @@ refusedLicenses | src/core/licenses.ts | Paquets dont la licence n'est pas admis
 uselessExceptions | src/core/licenses.ts | Exceptions devenues inutiles : le paquet a disparu, ou sa licence est désormais admise.
 createListeners | src/core/listeners.ts | `safe` : un abonné qui lève n'empêche pas les suivants d'être prévenus, ni l'appelant de poursuivre
 recoverLostSpeeds | src/core/lostSpeed.ts | Points dont la vitesse perdue se reprend des positions, de `from.next` à
+lowSpeedReachS | src/core/lowSpeed.ts | Jusqu'à combien de secondes après un point sa vitesse relevée peut dépendre de la trace (majorant).
+raisedSpeedsFrom | src/core/lowSpeed.ts | Vitesses brutes de `track`, celles que les positions démentent relevées, à
 baseOfTileKey | src/core/mapBase.ts | Fond d'une tuile gardée, d'après sa clé.
 isMapBase | src/core/mapBase.ts
 isTileTemplate | src/core/mapBase.ts | Vrai pour une adresse web qui porte `{z}`, `{x}` et `{y}` une fois chacun, et aucun autre repère en…
@@ -2528,6 +2531,7 @@ computeLiveStats | src/recording/liveStats.ts
 createLiveStatsMemory | src/recording/liveStats.ts
 heartOnlyLiveStats | src/recording/liveStats.ts | Direct d'une session sans position (muscu, lot I du 25/10) : la FC moyenne
 liveReferenceSpeedMs | src/recording/liveStats.ts | Allure de la session en cours (`referenceSpeedMs`, celle de l'analyse), sur
+steadyFilterReferenceMs | src/recording/liveStats.ts | Allure à laquelle les filtres du direct s'accordent (`LiveStatsOptions.filterReferenceMs`) : la mes…
 usesActiveAverage | src/recording/liveStats.ts | Le direct donne la moyenne active en voile et en surf (04/11) ; pas en bateau, sans seuil, ni dans…
 smoothedBearing | src/recording/mapBearing.ts | Cap lissé, en degrés depuis le nord, sens horaire ; `null` avant la première mesure.
 stepMapBearing | src/recording/mapBearing.ts | Prend une mesure de la boussole (`sampleDeg`, degrés depuis le nord, sens
@@ -2697,6 +2701,9 @@ normalCdf | src/running/vo2maxNorms.ts | Répartition de la loi normale : part d
 rappCdf | src/running/vo2maxNorms.ts | Répartition d'une classe de Rapp (déjà convertie à la course ou non : `factor`) : linéaire par morc…
 vo2maxBand | src/running/vo2maxNorms.ts | Tranche d'un âge : avant la première, la première ; après la dernière, la dernière.
 vo2maxPercentile | src/running/vo2maxNorms.ts
+flightGapSummary | src/sailing/flightGaps.ts | Reprise typique (médiane, qu'une longue attente ne fausse pas) et temps total entre les vols, en se…
+flightGaps | src/sailing/flightGaps.ts | Trous entre deux vols qui se suivent, dans l'ordre de la session ; un trou qui n'est qu'une pause n…
+longestFlightGaps | src/sailing/flightGaps.ts | Les `count` plus longs trous, du plus long au plus court ; à égalité, le premier de la session.
 classifyManeuvers | src/sailing/maneuvers.ts | Classe virements et empannages d'une détection préparée, par le vent.
 estimateWind | src/sailing/maneuvers.ts | Estimation du vent sur toute la trace, par aller-retour entre la polaire et
 isDirected | src/sailing/maneuvers.ts | Vrai pour une manœuvre dont on connaît le sens : virement ou empannage. Un

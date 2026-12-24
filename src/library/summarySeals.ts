@@ -41,16 +41,20 @@ const analysisSettingsText = (optionsKey: string | undefined): string => {
 
 /**
  * Versions de suite du calcul qui donnent les mêmes chiffres de l'analyse : un seul sceau, celui de la première. La 32 n'a
- * changé que le dénivelé, ni la pente ni la puissance. Une version de plus n'y entre que si elle ne les touche pas non plus.
+ * changé que le dénivelé, ni la pente ni la puissance ; la 33, que la voile. Une version de plus n'y entre que si elle ne
+ * les touche pas non plus. La part du vol pompée, que la voile seule pose, suit les siennes : la 33 change les vols dont
+ * elle est tirée, l'ancienne tombe jusqu'à la prochaine ouverture de l'analyse ; la puissance, à vélo, reste.
  */
-const SAME_VALUES_VERSIONS = { first: 31, last: 32 };
+const SAME_VALUES_VERSIONS = { first: 31, last: { pumpingShare: 32, others: 33 } };
 
-const sealVersionOf = (calcVersion: number): number =>
-  (calcVersion >= SAME_VALUES_VERSIONS.first && calcVersion <= SAME_VALUES_VERSIONS.last ? SAME_VALUES_VERSIONS.first : calcVersion);
+const sealVersionOf = (calcVersion: number, { pumpingShare }: AnalysisSummaryValues): number => {
+  const last = SAME_VALUES_VERSIONS.last[pumpingShare === undefined ? 'others' : 'pumpingShare'];
+  return calcVersion >= SAME_VALUES_VERSIONS.first && calcVersion <= last ? SAME_VALUES_VERSIONS.first : calcVersion;
+};
 
 /** Sceau des chiffres de l'analyse : version du calcul, réglages dont ils dépendent, valeurs. */
 const analysisSealOf = (source: Pick<SessionSummary, 'calcVersion' | 'optionsKey'>, values: AnalysisSummaryValues): string =>
-  `${sealVersionOf(source.calcVersion)}|${analysisSettingsText(source.optionsKey)}|${analysisValuesText(values)}`;
+  `${sealVersionOf(source.calcVersion, values)}|${analysisSettingsText(source.optionsKey)}|${analysisValuesText(values)}`;
 
 /** Vrai si les chiffres de l'analyse de `from` valent pour le résumé `target` : même calcul, mêmes réglages, valeurs scellées. */
 export const analysisValuesFit = (from: SessionSummary, target: SessionSummary): boolean =>

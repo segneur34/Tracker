@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FlightSpan, PumpingSeries } from '../core/pumping';
 import { HIGHLIGHT_PODIUM_COLORS, HIGHLIGHT_SHOWN_COLOR } from './highlightColors';
-import { FLIGHT_PODIUM_KEY, SERIES_PODIUM_KEY, flightKey, pumpingHighlightSpans, seriesKey } from './pumpingHighlight';
+import { FLIGHT_PODIUM_KEY, GAP_PODIUM_KEY, SERIES_PODIUM_KEY, flightKey, pumpingHighlightSpans, seriesKey } from './pumpingHighlight';
 
 const flight = (n: number, start: number, end: number): FlightSpan => ({ n, start, end, startMs: start * 1000, endMs: end * 1000, durationS: end - start, distanceM: 100 });
 const serie = (n: number, start: number, end: number): PumpingSeries => ({
@@ -26,6 +26,16 @@ describe('surbrillance du pumping', () => {
       ['serie-2', HIGHLIGHT_PODIUM_COLORS[0]], ['serie-1', HIGHLIGHT_PODIUM_COLORS[1]], ['serie-3', HIGHLIGHT_PODIUM_COLORS[2]],
     ]);
     expect(spans(FLIGHT_PODIUM_KEY).map((s) => s.key)).toEqual(['vol-1', 'vol-2']);
+  });
+
+  it('montre les plus longs trous entre les vols en voile ; rien là où il n\'y en a pas (surf)', () => {
+    const gaps = [{ n: 3, start: 300, end: 700, startMs: 300_000, durationS: 324 }, { n: 1, start: 100, end: 120, startMs: 100_000, durationS: 20 }];
+    const shown = pumpingHighlightSpans(GAP_PODIUM_KEY, flights, flights, series, seriesPodium, undefined, gaps);
+    expect(shown.map((s) => [s.key, s.start, s.end, s.color])).toEqual([
+      ['trou-3', 300, 700, HIGHLIGHT_PODIUM_COLORS[0]], ['trou-1', 100, 120, HIGHLIGHT_PODIUM_COLORS[1]],
+    ]);
+    expect(shown[0].label).toMatch(/^Entre les vols 3 et 4 · .* · 5 min 24$/);
+    expect(spans(GAP_PODIUM_KEY)).toEqual([]);
   });
 
   it('ne montre rien sans clé, ni pour une clé inconnue', () => {

@@ -8,6 +8,7 @@ import { sameData } from '../test/sameData';
 import { haversineDistance } from './geo';
 import { kmhToMs, knotsToMs } from './units';
 import { mPerDegLon } from '../test/geo.fixture';
+import { sampled } from '../test/sampled.fixture';
 
 const START_MS = Date.parse('2026-01-01T10:00:00Z');
 const LAT = 43.6;
@@ -150,6 +151,42 @@ describe('sessionFilterThresholds', () => {
   });
 });
 
+describe('plafond de vitesse d\'une sortie peu volée (lot 339)', () => {
+  const wing = SPORT_PROFILES.wingfoil;
+  const optionsAt = (profile: typeof wing, referenceMs: number) => kinematicsOptionsOf(profile, { scaleToSession: true, referenceMs });
+
+  it('jamais sous deux fois le seuil d\'activité du profil, ni au-dessus de celui du support', () => {
+    expect(optionsAt(wing, 1).maxSpeedMs).toBeCloseTo(knotsToMs(16), 9);
+    expect(optionsAt(SPORT_PROFILES.windsurf, 1).maxSpeedMs).toBeCloseTo(knotsToMs(20), 9);
+    expect(optionsAt({ ...wing, maxPlausibleSpeedMs: 5 }, 1).maxSpeedMs).toBe(5);
+    // Allure ordinaire : le plafond reste trois fois elle ; l'accélération ne bouge jamais.
+    expect(optionsAt(wing, 7).maxSpeedMs).toBe(21);
+    expect(optionsAt(wing, 1).maxAcceleration).toBe(sessionFilterThresholds(1, 30).maxAcceleration);
+  });
+
+  it('bateau, sans seuil : trois fois l\'allure, comme avant', () => {
+    expect(optionsAt(SPORT_PROFILES.bateau, 1).maxSpeedMs).toBe(3);
+  });
+
+  for (const hz of [1, 5]) {
+    it(`50 min à 1 m/s et un vol de 14 s à 6 m/s : le vol reste, une pointe d'un point à 15 m/s non, à ${hz} Hz`, () => {
+      // Mise en vitesse et arrivée en 3 s.
+      const speedAt = (t: number): number => 1 + 5 * Math.max(0, Math.min(1, (t - 1500) / 3, (1520 - t) / 3));
+      let eastM = 0;
+      const raw = sampled(3000, hz, (t) => {
+        eastM += t > 0 ? speedAt(t) / hz : 0;
+        return { eastM, speedMs: t === 2000 ? 15 : speedAt(t) };
+      });
+      const referenceMs = referenceSpeedMs(raw);
+      expect(referenceMs).toBeCloseTo(1, 6);
+      const maxMs = Math.max(...computeKinematics(raw, optionsAt(wing, referenceMs)).map((p) => p.speedMs));
+      expect(maxMs).toBeCloseTo(6, 6);
+      // Sans plancher, le vol était écrasé au plafond de l'allure.
+      expect(Math.max(...computeKinematics(raw, optionsAt({ ...wing, minCeilingPerThreshold: null }, referenceMs)).map((p) => p.speedMs))).toBeLessThan(3.1);
+    });
+  }
+});
+
 /** Copie gelée de `referenceSpeedMs` d'avant le lot 56 : objets, tri, dates relues. */
 const frozenReferenceSpeedMs = (points: RawTrackPoint[]): number => {
   if (points.length < 2) return 0;
@@ -276,6 +313,7 @@ describe('options de la cinématique tirées du profil (lot 72)', () => {
       falseStart: wing.falseStart,
       // L'avance demandée est le plancher d'arrêt, 1 nœud, jamais accordé à l'allure.
       lostSpeed: { sideS: 3, minRunS: 3, maxRunS: 30, minSpeedMs: knotsToMs(1) },
+      lowSpeed: wing.lowSpeed,
     });
   });
 

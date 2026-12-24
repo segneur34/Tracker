@@ -28,6 +28,7 @@ Une ligne par fichier : son rôle et ses points d'entrée principaux. Les signat
 - `watchView.ts` (+ test, lot 296) : comparaison montre et téléphone mise en forme pour l'écran, pur : courbes de la montre au rythme des points du téléphone, bornes d'un écart sur la carte et les graphes (`gapPoints`).
 - `watchHeartRate.ts` (+ test, lot 296) : FC de la montre, pur : mesures rangées par écarts dans la fiche, posées sur les points à la place de la ceinture (jamais au-delà de `gapS`), part de la sortie couverte, choix ceinture ou montre (`chooseWatchHeart`, `WATCH_HEART_RULES`).
 - `lostSpeed.ts` : `recoverLostSpeeds`, vitesse perdue par le téléphone sur l'eau (0 écrit alors que les positions avancent, le corps cachant le signal GPS), reprise des positions par suites de 3 à 30 s ; reprenable par curseur ; lu par `runKinematics`, en voile et en surf seulement.
+- `lowSpeed.ts` : `raisedSpeedsFrom`, en voile sauf bateau, vitesse écrite trop basse démentie par les positions sur 10 s, reprise d'elles ; `lowSpeedReachS`, portée pour la reprise du direct ; lu par `runKinematics`, après `lostSpeed`.
 - `sessionMarks.ts` : repères du bouton « Note » (`SessionMark`, lecture défensive `readSessionMarks`, `sortMarks`, `marksWithin`, `locateMarks` : point le plus proche dans le temps et distance depuis le départ).
 - `speedFilter.ts` : `clampByAcceleration` (écrêtage avec recherche du retour), filtres médian, linéaire et moyen en fenêtre de temps.
 - `sessionSpeed.ts` : allure de la session (`referenceSpeedMs`, unité du Doppler et `maxGapS` en paramètres ; écarte reprises de pause et trous), cadence (`samplingIntervalS`), `sessionFilterThresholds` ; les dates brutes se lisent une fois (`rawTimeMs`).
@@ -92,6 +93,7 @@ Ce qui est commun à la course, au vélo et à l'Entraînement, sorti de `core/`
 - `sailingSession.ts` : `runSailingAnalysis`, l'analyse de la voile en fonction pure, en trois étapes (`prepareSailingTrack`, `analyzeSailingAtThreshold`, `analyzeSailingWind`) que `useSailingSession` enchaîne par `useMemo` (lot 159 C) ; `sailingWindAndManeuvers` en tire, pour le résumé, le vent et les manœuvres par les mêmes passes (point 407). `sailingSession.test.ts` : règle 4, ordre des seuils, allure imposée, vent saisi, 1 Hz égal 5 Hz.
 - `windSessions.test.ts` : sondes de l'audit du vent sur des sessions réalistes (lot 149) : polaire seule, longues sessions, décélération brutale, vent saisi écarté, trace KOMOOT, temps permuté ; elle passe par `test/sailing.fixture.ts`.
 - `sailingStats.ts` : `buildSailingSessionStats` (base, ratio sur le temps en mouvement, tops voile), `sailingFlights` (vols au seuil d'activité de la session, pour le pumping, point 186).
+- `flightGaps.ts` : `flightGaps`, trous entre les vols, pauses ôtées ; `flightGapSummary`, médiane et total ; `longestFlightGaps`, pour l'onglet « vols ».
 
 Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue en nœuds de la trace, règle 5, avec la distance du pas du noyau, `stepDistanceM`, règle 6) et `types.ts` (`SessionStats`).
 

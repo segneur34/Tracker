@@ -266,6 +266,12 @@ describe('meanFilterByTime', () => {
     // Fenêtre du premier point : lui-même et le suivant.
     expect(out[0]).toBe(5);
   });
+
+  it('compte les points exactement au bord de la fenêtre', () => {
+    // Fenêtre ±2 s : le premier point, à 2 s pile du dernier, en fait partie.
+    expect(meanFilterByTime([0, 0, 10], secondsToMs(3), 4)[2]).toBeCloseTo(10 / 3, 10);
+    expect(meanFilterByTime([10, 0, 0], secondsToMs(3), 4)[0]).toBeCloseTo(10 / 3, 10);
+  });
 });
 
 describe('meanFilterByTimeFrom', () => {

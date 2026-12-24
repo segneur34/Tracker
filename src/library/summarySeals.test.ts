@@ -67,15 +67,34 @@ describe('résumé refait', () => {
     expect(next.analysisSeal).toBeUndefined();
   });
 
-  it('scellée par la version 31, qui donne les mêmes chiffres que la 32 : elle reste ; par la 30, elle tombe', () => {
-    const sealedBy = (calcVersion: number): SessionSummary => {
-      const old = summary({ calcVersion, avgPowerW: 180 });
-      return withAnalysisSeal(old, old);
-    };
-    const at32 = (before: SessionSummary): SessionSummary => withSummary({ ...sessionRecord(), summary: before }, summary({ calcVersion: 32 })).summary;
-    expect(powerShown(sealedBy(31))).toBe('180 W');
-    expect(powerShown(at32(sealedBy(31)))).toBe('180 W');
-    expect(at32(sealedBy(30)).avgPowerW).toBeUndefined();
+  /** Chiffres `values` scellés par la version `from`, dans un résumé refait par la version `to`. */
+  const carriedOver = (values: Partial<SessionSummary>, from: number, to: number): SessionSummary => {
+    const old = summary({ calcVersion: from, ...values });
+    return withSummary({ ...sessionRecord(), summary: withAnalysisSeal(old, old) }, summary({ calcVersion: to })).summary;
+  };
+
+  it('puissance scellée par la version 31 ou 32, qui donnent les mêmes chiffres que la 33 : elle reste ; par la 30, elle tombe', () => {
+    for (const from of [31, 32, 33]) {
+      for (const to of [32, 33].filter((version) => version >= from)) {
+        expect(powerShown(carriedOver({ avgPowerW: 180 }, from, to)), `${from} vers ${to}`).toBe('180 W');
+      }
+    }
+    expect(carriedOver({ avgPowerW: 180 }, 30, 33).avgPowerW).toBeUndefined();
+    expect(carriedOver({ avgPowerW: 180 }, 33, 34).avgPowerW).toBeUndefined();
+  });
+
+  it('part du vol pompée, voile : la 33 change les vols, l\'ancienne tombe avec son sceau ; celle de la 33 tient', () => {
+    const pumpingShare = 0.2;
+    expect(carriedOver({ pumpingShare }, 31, 32).pumpingShare).toBe(pumpingShare);
+    for (const from of [31, 32]) {
+      const redone = carriedOver({ pumpingShare }, from, 33);
+      expect(redone.pumpingShare, `${from}`).toBeUndefined();
+      expect(redone.analysisSeal, `${from}`).toBeUndefined();
+    }
+    expect(carriedOver({ pumpingShare }, 33, 33).pumpingShare).toBe(pumpingShare);
+    // Écrite par l'analyse avant l'arrivée du résumé refait : elle est déjà scellée pour lui.
+    const waiting = withAnalysisSeal(summary({ calcVersion: 32, pumpingShare }), { calcVersion: 33, optionsKey: KEY });
+    expect(withSummary({ ...sessionRecord(), summary: waiting }, summary({ calcVersion: 33 })).summary.pumpingShare).toBe(pumpingShare);
   });
 
   it('valeur sans sceau dans un résumé à jour (version ancienne) : elle tombe', () => {

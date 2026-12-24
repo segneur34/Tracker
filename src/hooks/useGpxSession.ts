@@ -169,21 +169,26 @@ export const useGpxSession = (kinematicsOptions: GpxSessionOptions = {}) => {
   const lostSpeedSideS = profile?.lostSpeed?.sideS ?? 0;
   const lostSpeedMinRunS = profile?.lostSpeed?.minRunS ?? 0;
   const lostSpeedMaxRunS = profile?.lostSpeed?.maxRunS ?? 0;
-  // Vitesse des positions, à pied, et détentes du seuil : des objets constants du profil, que ses copies gardent.
+  // Vitesse trop basse en voile, vitesse des positions à pied, détentes du seuil : des objets constants du profil, que ses copies gardent.
+  const lowSpeed = profile?.lowSpeed;
   const positionSpeed = profile?.positionSpeed;
   const activeHysteresis = profile?.activeHysteresis;
   const stillThreshold = profile?.stillThreshold;
   const thresholdUnit = profile?.thresholdUnit;
+  // Plancher du plafond de vitesse (lot 339) : un multiple du seuil du profil, pas de celui de la session.
+  const defaultActiveThreshold = profile?.defaultActiveThreshold;
+  const minCeilingPerThreshold = profile?.minCeilingPerThreshold;
   const filters = useMemo(
     () => (profileId === undefined || medianWindowSeconds === undefined || maxDetourRatio === undefined
       || maxPlausibleSpeedMs === undefined || maxGapS === undefined || falseStartWindowS === undefined
       || falseStartReferenceS === undefined || falseStartMinExcessMs === undefined || falseStartMinRatio === undefined
       || falseStartMaxChordRatio === undefined || stillThreshold === undefined || thresholdUnit === undefined
-      || positionSpeed === undefined || activeHysteresis === undefined
+      || lowSpeed === undefined || positionSpeed === undefined || activeHysteresis === undefined
+      || defaultActiveThreshold === undefined || minCeilingPerThreshold === undefined
       ? undefined
       : kinematicsProfileOf({
         id: profileId, medianWindowSeconds, maxDetourRatio, maxPlausibleSpeedMs, maxGapS, stillThreshold, thresholdUnit,
-        positionSpeed, activeHysteresis,
+        lowSpeed, positionSpeed, activeHysteresis, defaultActiveThreshold, minCeilingPerThreshold,
         lostSpeed: recoversLostSpeed ? { sideS: lostSpeedSideS, minRunS: lostSpeedMinRunS, maxRunS: lostSpeedMaxRunS } : null,
         falseStart: {
           windowS: falseStartWindowS, referenceS: falseStartReferenceS, minExcessMs: falseStartMinExcessMs,
@@ -192,7 +197,7 @@ export const useGpxSession = (kinematicsOptions: GpxSessionOptions = {}) => {
       })),
     [profileId, medianWindowSeconds, maxDetourRatio, maxPlausibleSpeedMs, maxGapS,
       falseStartWindowS, falseStartReferenceS, falseStartMinExcessMs, falseStartMinRatio, falseStartMaxChordRatio,
-      stillThreshold, thresholdUnit, positionSpeed, activeHysteresis, recoversLostSpeed, lostSpeedSideS, lostSpeedMinRunS, lostSpeedMaxRunS]
+      stillThreshold, thresholdUnit, lowSpeed, positionSpeed, activeHysteresis, defaultActiveThreshold, minCeilingPerThreshold, recoversLostSpeed, lostSpeedSideS, lostSpeedMinRunS, lostSpeedMaxRunS]
   );
 
   /** Clé de la session dans la mémoire du calcul : la trace lue y est gardée pour l'analyse qui suit (`useTrackAnalysis`). */

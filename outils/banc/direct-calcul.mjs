@@ -28,9 +28,11 @@ import { isDeepStrictEqual } from 'node:util';
 // Le chargement de `useLiveRecording.ts` lit `localStorage`, que Node annonce absent : l'avertissement n'apprend rien.
 const emitWarning = process.emitWarning;
 process.emitWarning = () => {};
-const { computeLiveStats, createLiveStatsMemory, liveReferenceSpeedMs } = await import('../../src/recording/liveStats.ts');
+// `steadyFilterReferenceMs` manque au code d'avant le lot 339 : le script y passe aussi, sans accorder les filtres.
+const { LIVE_STATS_DEFAULTS, computeLiveStats, createLiveStatsMemory, liveReferenceSpeedMs, steadyFilterReferenceMs } = await import('../../src/recording/liveStats.ts');
 const { liveStatsOptionsFor } = await import('../../src/hooks/useLiveRecording.ts');
 const { DEFAULT_ACTIVITIES } = await import('../../src/core/activities.ts');
+const { scalesFiltersToSession } = await import('../../src/core/sessionSpeed.ts');
 const { getSportProfile } = await import('../../src/core/sportProfiles.ts');
 const { resolveSailingThresholds } = await import('../../src/sailing/sailingConfig.ts');
 const { msToKnots } = await import('../../src/core/units.ts');
@@ -178,11 +180,17 @@ const run = async ({ nom, activityId, fixes, seuil }) => {
     if (seuil === 'alterne') return { ...base, activeThreshold: 8 + (Math.floor((nowMs - startMs) / 60_000) % 2) };
     if (reference === null || nowMs - reference.atMs >= REFERENCE_REFRESH_S * 1000) {
       const t = performance.now();
-      reference = { atMs: nowMs, ms: liveReferenceSpeedMs(segments, profile.maxGapS) };
+      const ms = liveReferenceSpeedMs(segments, profile.maxGapS);
+      const filterMs = scalesFiltersToSession(profile)
+        ? steadyFilterReferenceMs?.(reference?.filterMs ?? null, ms, LIVE_STATS_DEFAULTS.filterReferenceTolerance)
+        : undefined;
+      reference = { atMs: nowMs, ms, filterMs };
       referenceMs = performance.now() - t;
       referenceCosts.push(referenceMs);
     }
-    return { ...base, activeThreshold: resolveSailingThresholds(profile, null, null, msToKnots(reference.ms)).activeKn };
+    return {
+      ...base, activeThreshold: resolveSailingThresholds(profile, null, null, msToKnots(reference.ms)).activeKn, filterReferenceMs: reference.filterMs,
+    };
   };
 
   // Chauffe : les 10 premières minutes sur une mémoire jetée, pour que le premier relevé ne paie pas la compilation.
