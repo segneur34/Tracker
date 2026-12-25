@@ -147,6 +147,8 @@ public class HeartRatePlugin extends Plugin {
     private final WatchLink.Listener watchListener = (watchName, message) -> main.post(() -> watchMeasured(watchName, message));
     /** Vrai tant que les mesures viennent de l'application de la montre ; l'état de la diffusion est alors tu. */
     private boolean watchLive = false;
+    /** Dernière raison d'écarter une fréquence de l'application de la montre, déjà dite au journal. */
+    private String lastWatchRefusal;
     /** État de la diffusion, annoncé quand l'application de la montre se tait. */
     private String broadcastStatus = "off";
     private final Runnable watchSilent = this::watchWentSilent;
@@ -988,7 +990,7 @@ public class HeartRatePlugin extends Plugin {
                         dropped();
                         return;
                     }
-                    if (watchLink != null && watchLink.knows(kind, name)) {
+                    if (watchLink != null && watchLink.knows(kind, name, paired())) {
                         // Une montre jointe pendant que sa diffusion est coupée : elle peut revenir, ou son application écrire.
                         Log.d(TAG, "montre sans service cardio pour le moment");
                         dropped();
@@ -1050,13 +1052,17 @@ public class HeartRatePlugin extends Plugin {
     }
 
     /**
-     * Une fréquence envoyée par l'application de la montre : passée à la page si l'appareil choisi est cette montre et
-     * que sa diffusion ne mesure plus depuis `WATCH_SILENT_MS` (une liaison ouverte mais muette ne compte pas).
+     * Une fréquence envoyée par l'application de la montre : passée à la page si l'appareil choisi est cette montre et que
+     * sa diffusion ne mesure plus depuis `WATCH_SILENT_MS` (une liaison ouverte mais muette ne compte pas).
      */
     private void watchMeasured(String watchName, WatchHeartMessage message) {
-        if (!wanted || (lastFrameAt >= 0 && SystemClock.elapsedRealtime() - lastFrameAt < WATCH_SILENT_MS) || !WatchLink.isThisWatch(kind, name, watchName)) return;
-        // Une mesure restée en file ne prouve pas que la montre envoie encore.
-        if (System.currentTimeMillis() - message.timeMs > WatchHeartMessage.FRESH_MS) return;
+        String refusal = watchRefusal(watchName, message);
+        if (refusal != null) {
+            if (!refusal.equals(lastWatchRefusal)) Log.d(TAG, "fréquence de l'application de la montre écartée : " + refusal);
+            lastWatchRefusal = refusal;
+            return;
+        }
+        lastWatchRefusal = null;
         main.removeCallbacks(watchSilent);
         main.postDelayed(watchSilent, WATCH_SILENT_MS);
         if (!watchLive) {
@@ -1068,6 +1074,27 @@ public class HeartRatePlugin extends Plugin {
         data.put("bpm", message.bpm);
         data.put("timeMs", message.timeMs);
         notifyListeners("heartRate", data);
+    }
+
+    /** Vrai si l'appareil choisi est appairé au téléphone. */
+    @SuppressLint("MissingPermission")
+    private boolean paired() {
+        try {
+            return device != null && device.getBondState() == BluetoothDevice.BOND_BONDED;
+        } catch (SecurityException e) {
+            return false;
+        }
+    }
+
+    /** Pourquoi une fréquence de l'application de la montre ne sert pas, `null` si elle sert ; dit au journal quand la raison change. */
+    private String watchRefusal(String watchName, WatchHeartMessage message) {
+        if (!wanted) return "aucun appareil demandé";
+        if (lastFrameAt >= 0 && SystemClock.elapsedRealtime() - lastFrameAt < WATCH_SILENT_MS) return "la diffusion mesure";
+        // Ni nom ni adresse au journal (lot 248).
+        if (!WatchLink.isThisWatch(kind, name, watchName, paired())) return "l'appareil choisi n'est pas la montre (" + (kind == null ? "non marqué, ni appairé" : kind) + ")";
+        // Une mesure restée en file ne prouve pas que la montre envoie encore.
+        if (System.currentTimeMillis() - message.timeMs > WatchHeartMessage.FRESH_MS) return "trop ancienne";
+        return null;
     }
 
     /** L'application de la montre se tait (fermée, hors de portée) : l'état de la diffusion revaut, et elle est cherchée. */

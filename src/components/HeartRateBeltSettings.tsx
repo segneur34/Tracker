@@ -32,7 +32,8 @@ const signalLabel = (rssi: number): string => (rssi >= SIGNAL_NEAR_DBM ? 'proche
  * (`platform/heartRate.ts`), que chaque activité de course, de vélo ou de
  * fractionné propose à l'enregistrement si sa case est cochée. L'état de la
  * connexion se lit toujours, essai ou enregistrement en cours ; une recherche
- * dit, pour chaque appareil retenu, s'il est à portée, et propose les autres.
+ * dit, pour chaque appareil retenu, s'il est à portée, et propose les autres : en ajouter un demande d'abord si c'est
+ * une ceinture ou une montre (25/12).
  * Pendant un enregistrement, rien ne change l'appareil utilisé : « Utiliser »,
  * « Oublier », la marque « Ceinture » ou « Montre » et l'essai d'un autre sont grisés.
  */
@@ -40,6 +41,8 @@ function HeartRateBeltSettings() {
   const [belts, setBelts] = useState<HeartRateBelt[]>(savedBelts);
   const [active, setActive] = useState<HeartRateBelt | null>(savedBelt);
   const [found, setFound] = useState<FoundBelt[] | null>(null);
+  /** Appareil trouvé et touché, avant de dire si c'est une ceinture ou une montre ; `null` : aucun. */
+  const [adding, setAdding] = useState<FoundBelt | null>(null);
   const [scanning, setScanning] = useState(false);
   /** Adresse de l'appareil en essai, `null` sans essai. */
   const [testing, setTesting] = useState<string | null>(null);
@@ -80,6 +83,7 @@ function HeartRateBeltSettings() {
     setScanning(true);
     setError(null);
     setFound(null);
+    setAdding(null);
     try {
       const list = await scanBelts();
       if (alive.current && searchGeneration.current === mine) {
@@ -101,11 +105,12 @@ function HeartRateBeltSettings() {
     void stopBeltScan();
   };
 
-  /** Retient un appareil trouvé ; il devient celui du prochain départ, sauf pendant un enregistrement. */
-  const add = (next: FoundBelt) => {
-    addSavedBelt({ address: next.address, name: next.name, ...(next.random !== undefined && { random: next.random }) }, !busy);
+  /** Retient un appareil trouvé, dit ceinture ou montre ; il devient celui du prochain départ, sauf pendant un enregistrement. */
+  const add = (next: FoundBelt, kind: HeartDevice) => {
+    addSavedBelt({ address: next.address, name: next.name, kind, ...(next.random !== undefined && { random: next.random }) }, !busy);
     reload();
     setFound(null);
+    setAdding(null);
   };
 
   const choose = (belt: HeartRateBelt) => {
@@ -166,7 +171,7 @@ function HeartRateBeltSettings() {
   return (
     <>
       <SettingRow label="Ceintures et montres" helpKey="capteurs:ceinture"
-        help="Ceinture ou montre qui diffuse sa fréquence cardiaque en Bluetooth Smart, sans appairage ni application de sa marque : portez-la, électrodes humidifiées, puis « Ajouter ». L'application s'en souvient de plusieurs et n'en lit qu'une à la fois, celle « utilisée au prochain départ » : « Utiliser » la change ici, « Changer » à la page Enregistrer. Elle est proposée à l'enregistrement des activités où « Ceinture cardio » est cochée. Dites pour chacune si c'est une ceinture ou une montre : la session retient d'où vient sa FC, et un pic de quelques secondes lu au poignet n'y compte pas comme FC max.">
+        help="Ceinture ou montre qui diffuse sa fréquence cardiaque en Bluetooth Smart, sans appairage ni application de sa marque : portez-la, électrodes humidifiées, puis « Ajouter », et dites si c'est une ceinture ou une montre. L'application s'en souvient de plusieurs et n'en lit qu'une à la fois, celle « utilisée au prochain départ » : « Utiliser » la change ici, « Changer » à la page Enregistrer. Elle est proposée à l'enregistrement des activités où « Ceinture cardio » est cochée. La session retient d'où vient sa FC, et un pic de quelques secondes lu au poignet n'y compte pas comme FC max.">
         {belts.length === 0 && <span className="settings-sports__mark">aucune</span>}
       </SettingRow>
       {belts.map((b, i) => {
@@ -216,14 +221,25 @@ function HeartRateBeltSettings() {
           {scanning && <Button size="s" onClick={cancelSearch}>Annuler</Button>}
         </div>
       </div>
-      {found && (
+      {found && adding && (
+        <div className="settings-row settings-row--sub">
+          <span className="settings-row__label">{adding.name} : ceinture ou montre ?</span>
+          <div className="settings-sports__pair">
+            {KIND_CHOICES.map(({ value, label }) => (
+              <Button key={value} size="s" variant="primary" onClick={() => add(adding, value)}>{label}</Button>
+            ))}
+            <Button size="s" onClick={() => setAdding(null)}>Annuler</Button>
+          </div>
+        </div>
+      )}
+      {found && !adding && (
         <div className="settings-row settings-row--sub">
           <span className="settings-row__label">À ajouter</span>
           <div className="settings-sports__pair">
             {others.length === 0
               ? <span className="settings-sports__mark">aucun nouvel appareil : est-il porté, et le Bluetooth allumé ?</span>
               : others.map((f) => (
-                <Button size="s" key={f.address} title={`${f.rssi} dBm : l'ajouter`} onClick={() => add(f)}>
+                <Button size="s" key={f.address} title={`${f.rssi} dBm : l'ajouter`} onClick={() => setAdding(f)}>
                   {f.name} · {signalLabel(f.rssi)}
                 </Button>
               ))}

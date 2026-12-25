@@ -64,12 +64,20 @@ public class WatchHeartMessageTest {
 
     @Test
     public void seuleLaMontreChoisieEstLue() {
-        assertTrue(WatchLink.isThisWatch("montre", "peu importe", null));
-        assertFalse(WatchLink.isThisWatch("ceinture", "Instinct 3 - 45mm", "Instinct 3 - 45mm"));
-        assertTrue(WatchLink.isThisWatch(null, "instinct 3", "Instinct 3 - 45mm"));
-        assertFalse(WatchLink.isThisWatch(null, "HRM-Dual", "Instinct 3 - 45mm"));
-        assertFalse(WatchLink.isThisWatch(null, "", "Instinct 3 - 45mm"));
-        assertFalse(WatchLink.isThisWatch(null, "Instinct 3", null));
+        assertTrue(WatchLink.isThisWatch("montre", "peu importe", null, false));
+        assertFalse(WatchLink.isThisWatch("ceinture", "Instinct 3 - 45mm", "Instinct 3 - 45mm", false));
+        assertTrue(WatchLink.isThisWatch(null, "instinct 3", "Instinct 3 - 45mm", false));
+        assertFalse(WatchLink.isThisWatch(null, "HRM-Dual", "Instinct 3 - 45mm", false));
+        assertFalse(WatchLink.isThisWatch(null, "", "Instinct 3 - 45mm", false));
+        assertFalse(WatchLink.isThisWatch(null, "Instinct 3", null, false));
+    }
+
+    @Test
+    public void uneMontreNonMarqueeEstReconnueParSonAppairage() {
+        assertTrue(WatchLink.isThisWatch(null, "Montre de Tom", "Instinct 3 - 45mm", true));
+        assertTrue(WatchLink.isThisWatch(null, null, null, true));
+        // Marqué « Ceinture » : jamais, même appairé.
+        assertFalse(WatchLink.isThisWatch("ceinture", "HRM-Dual", "Instinct 3 - 45mm", true));
     }
 
     @Test

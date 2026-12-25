@@ -116,7 +116,11 @@ final class WatchLink {
 
     private void received(IQDevice watch, IQApp from, List<Object> messages, ConnectIQ.IQMessageStatus status) {
         Listener current = listener;
-        if (current == null || status != ConnectIQ.IQMessageStatus.SUCCESS || messages == null) return;
+        if (status != ConnectIQ.IQMessageStatus.SUCCESS || messages == null) {
+            Log.d(TAG, "message de l'application de la montre illisible : " + status);
+            return;
+        }
+        if (current == null) return;
         long nowMs = System.currentTimeMillis();
         String name = watch == null ? null : watch.getFriendlyName();
         for (Object content : messages) {
@@ -126,20 +130,23 @@ final class WatchLink {
     }
 
     /** Vrai si l'appareil cardio choisi est l'une des montres connues de Garmin Connect. */
-    boolean knows(String kind, String chosenName) {
+    boolean knows(String kind, String chosenName, boolean paired) {
         for (String watchName : watchNames) {
-            if (isThisWatch(kind, chosenName, watchName)) return true;
+            if (isThisWatch(kind, chosenName, watchName, paired)) return true;
         }
         return false;
     }
 
     /**
-     * Vrai si l'appareil cardio choisi est cette montre : marqué « Montre » dans Réglages (`kind`), ou, non marqué, s'il
-     * porte le nom que Garmin Connect donne à la montre (la diffusion en garde parfois le début seul). Un appareil
-     * marqué « Ceinture » ne l'est jamais : ceinture et poignet ne se mêlent pas (décision du 22/12).
+     * Vrai si l'appareil cardio choisi est cette montre : marqué « Montre » dans Réglages (`kind`) ; ou, non marqué, s'il
+     * est appairé au téléphone (`paired` : Garmin Connect appaire la montre, Tracker n'appaire jamais une ceinture) ou porte
+     * le nom que Garmin Connect donne à la montre (la diffusion en garde parfois le début seul ; ne suffisait pas le 25/12).
+     * Un appareil marqué « Ceinture » ne l'est jamais : ceinture et poignet ne se mêlent pas (décision du 22/12). Limite :
+     * une ceinture appairée à la main dans Android et non marquée passerait pour la montre.
      */
-    static boolean isThisWatch(String kind, String chosenName, String watchName) {
+    static boolean isThisWatch(String kind, String chosenName, String watchName, boolean paired) {
         if (kind != null) return "montre".equals(kind);
+        if (paired) return true;
         if (chosenName == null || watchName == null) return false;
         String chosen = chosenName.trim().toLowerCase(Locale.ROOT);
         String watch = watchName.trim().toLowerCase(Locale.ROOT);
