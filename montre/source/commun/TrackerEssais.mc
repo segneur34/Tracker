@@ -1,5 +1,6 @@
 import Toybox.Activity;
 import Toybox.Application;
+import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Math;
 import Toybox.Position;
@@ -1429,6 +1430,42 @@ function essaiSportDeMemoire(logger as Logger) as Boolean {
     Test.assert(e.ouverture.phase == :famille);
     Test.assertEqual(p.activiteCourante().code, FAMILLE_SURF);
     Test.assertEqual(f.activiteCourante().code, FAMILLE_VOILE);
+    return true;
+}
+
+// Pendant le glissement vers l'écran suivant, la montre redessine l'ancienne liste alors que le choix en cours n'y est
+// plus (plantage du 25/12, bas droit de la liste de l'entraînement) : elle garde ses lignes. Des activités aux familles,
+// des familles aux activités, et une session lancée par le téléphone.
+(:test)
+function essaiAncienneListeRedessinee(logger as Logger) as Boolean {
+    if (!(Graphics has :createBufferedBitmap)) {
+        return true;
+    }
+    var image = Graphics.createBufferedBitmap({:width => 120, :height => 120}).get() as Graphics.BufferedBitmap;
+    var dc = image.getDc();
+    var garde = activitesRecues;
+    var gardeFiches = fichesRecues;
+    retenirActivites([["run-intervals", "Fractionné à pied", 80, 0xD93636], ["bike-intervals", "Fractionné vélo", 81, 0x67AC6C]]);
+    var e = new Enregistreur();
+    var palette = new Palette();
+    e.activite = FAMILLE_ENTRAINEMENT;
+    var familles = new SportVue(e, palette);
+    familles.onUpdate(dc);
+    e.ouverture.validerSport(e);
+    var phase = e.ouverture.phase;
+    familles.onUpdate(dc);
+    var liste = new SportVue(e, palette);
+    liste.onUpdate(dc);
+    var remonte = e.ouverture.revenirAuxFamilles(e);
+    liste.onUpdate(dc);
+    // Une liste jamais dessinée avant que le choix la quitte.
+    e.ouverture.validerSport(e);
+    var neuve = new SportVue(e, palette);
+    e.activite = FAMILLE_VELO;
+    neuve.onUpdate(dc);
+    activitesRecues = garde;
+    fichesRecues = gardeFiches;
+    Test.assert(phase == :activite && remonte);
     return true;
 }
 

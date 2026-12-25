@@ -56,7 +56,9 @@ class SportVue extends WatchUi.View {
         var palette = _palette;
         var w = dc.getWidth();
         var h = dc.getHeight();
-        if (_enregistreur.activite != _centre) {
+        // Le choix en cours peut avoir quitté cette liste : la montre redessine l'écran d'avant pendant le glissement vers
+        // le suivant. Elle garde alors ses lignes, sans planter.
+        if (_enregistreur.activite != _centre && _choix.indexOf(_enregistreur.activite) >= 0) {
             preparer(dc, _enregistreur.activite);
         }
         palette.effacer(dc);
