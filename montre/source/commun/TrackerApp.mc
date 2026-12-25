@@ -28,7 +28,7 @@ class TrackerApp extends Application.AppBase {
     hidden var _positionDessinee as Boolean = false;
 
     hidden var _enregistreur as Enregistreur;
-    hidden var _envoiFc as EnvoiFc or Null = null;
+    hidden var _liaison as Liaison or Null = null;
     hidden var _minuteur as Timer.Timer or Null = null;
     hidden var _vue as TrackerVue or Null = null;
     hidden var _ouverture as [SaisieDirectionVue, SaisieVentBoutons] or Null = null;
@@ -38,9 +38,14 @@ class TrackerApp extends Application.AppBase {
 
     function initialize() {
         AppBase.initialize();
+        // Les activités et les séances reçues à la dernière liaison ; l'ouverture commence sur celles de la dernière famille.
+        relireActivites();
         _enregistreur = new Enregistreur();
+        _enregistreur.timer.relireSeances();
+        _enregistreur.timer.horloge.lireMontre(Time.now().value(), System.getTimer());
+        _enregistreur.ouverture.commencer(_enregistreur);
         if (Toybox has :Communications) {
-            _envoiFc = new EnvoiFc();
+            _liaison = new Liaison(_enregistreur);
         }
     }
 
@@ -55,6 +60,10 @@ class TrackerApp extends Application.AppBase {
         if (lancerDemonstration(_enregistreur)) {
             _mesuresDeLaMontre = false;
         }
+        var liaison = _liaison;
+        if (liaison != null && _mesuresDeLaMontre) {
+            liaison.ouvrir();
+        }
     }
 
     // Fermeture de l'application : une session commencée est enregistrée, jamais perdue.
@@ -66,6 +75,7 @@ class TrackerApp extends Application.AppBase {
         if (Toybox has :Position) {
             Position.enableLocationEvents(Position.LOCATION_DISABLE, method(:surPosition));
         }
+        _enregistreur.timer.taire();
         _enregistreur.sauverAvantFermeture();
     }
 
@@ -118,9 +128,33 @@ class TrackerApp extends Application.AppBase {
         return _ouverture;
     }
 
+    function enregistreur() as Enregistreur {
+        return _enregistreur;
+    }
+
     // La vue principale, une fois montrée.
     function vue() as TrackerVue or Null {
         return _vue;
+    }
+
+    // La liaison avec le téléphone ; null sur une montre qui n'en a pas.
+    function liaison() as Liaison or Null {
+        return _liaison;
+    }
+
+    // L'écran « Timer », d'où que l'on soit : le timer vient d'être lancé, ici ou au téléphone. Une session en cours, il
+    // attend sous un menu ou une saisie ouverts ; avant le départ, il prend la place de l'écran montré.
+    function montrerTimer() as Void {
+        var vue = _vue;
+        if (vue == null) {
+            return;
+        }
+        if (_sport != null || _ouverture != null) {
+            _enregistreur.ouverture.phase = :pret;
+            _enregistreur.ouverture.enArriere = false;
+            suivreOuverture();
+        }
+        vue.montrer(:timer);
     }
 
     // Une position du GPS.
@@ -163,14 +197,15 @@ class TrackerApp extends Application.AppBase {
             var info = Activity.getActivityInfo();
             if (info != null) {
                 _enregistreur.recevoirFc(info.currentHeartRate);
-                var envoi = _envoiFc;
-                if (envoi != null) {
-                    envoi.envoyer(info.currentHeartRate);
-                }
                 if (_enregistreur.etat != AVANT_DEPART) {
                     _enregistreur.recevoirDuree(info.timerTime);
                 }
             }
+        }
+        _enregistreur.timer.horloge.lireMontre(Time.now().value(), System.getTimer());
+        var liaison = _liaison;
+        if (liaison != null && _mesuresDeLaMontre) {
+            liaison.envoyer(_enregistreur.fcBpm);
         }
         releverMemoire();
         if (dessinALaSeconde(ecranSansMesures(), _positionDessinee)) {
@@ -195,6 +230,26 @@ class TrackerApp extends Application.AppBase {
     hidden function lancerDemonstration(enregistreur as Enregistreur) as Boolean {
         return Demonstration.lancer(enregistreur);
     }
+}
+
+// La liaison de l'application en marche, sinon null (essais).
+function liaisonDeLApplication() as Liaison or Null {
+    var app = Application.getApp();
+    return app instanceof TrackerApp ? app.liaison() : null;
+}
+
+// Une commande a changé le timer d'ici : le dire au téléphone sans attendre.
+function direLeTimerAuTelephone() as Void {
+    var liaison = liaisonDeLApplication();
+    if (liaison != null) {
+        liaison.direLeTimer();
+    }
+}
+
+// Un choix du menu du timer : son écran, et le téléphone prévenu.
+function montrerLeTimer() as Void {
+    (Application.getApp() as TrackerApp).montrerTimer();
+    direLeTimerAuTelephone();
 }
 
 // Vrai quand le battement de la seconde doit demander un dessin : jamais sur un écran qui ne lit aucune mesure, et

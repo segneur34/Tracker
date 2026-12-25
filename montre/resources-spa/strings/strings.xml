@@ -68,5 +68,29 @@
         <string id="Enregistrer">Guardar</string>
         <string id="Supprimer">Descartar</string>
         <string id="ConfirmerSuppression">¿Descartar la sesión?</string>
+        <string id="NomTimer">TIMER</string>
+        <string id="AucunTimer">Sin timer</string>
+        <string id="TimerFini">Serie terminada</string>
+        <string id="TimerArrete">Timer parado</string>
+        <string id="SessionEnPause">sesión en pausa</string>
+        <string id="OuvrirTelephone">abre Tracker en el tel.</string>
+        <string id="Serie">serie</string>
+        <string id="Ensuite">luego</string>
+        <string id="DernierePhase">última fase</string>
+        <string id="Echauffement">calentamiento</string>
+        <string id="Recuperation">recuperación</string>
+        <string id="RetourAuCalme">vuelta a la calma</string>
+        <string id="PhaseDepart">salida</string>
+        <string id="PhaseTravail">trabajo</string>
+        <string id="PhaseRepos">descanso</string>
+        <string id="PhaseLibre">libre</string>
+        <string id="TitreTimer">Timer</string>
+        <string id="TitreSeance">Sesión</string>
+        <string id="LibelleSeance">sesión</string>
+        <string id="TimerPause">Pausa</string>
+        <string id="TimerReprendre">Reanudar</string>
+        <string id="TimerPasser">Saltar</string>
+        <string id="TimerArreter">Parar el timer</string>
+        <string id="SansTimer">Sin timer</string>
     </strings>
 </resources>

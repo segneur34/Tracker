@@ -71,7 +71,8 @@ function ressourceLogo(code as Number, blanc as Boolean) as ResourceId or Null {
         : [Rez.Drawables.LogoWingNoir, Rez.Drawables.LogoKiteNoir, Rez.Drawables.LogoPlancheNoir, Rez.Drawables.LogoSurfNoir,
             Rez.Drawables.LogoPaddleNoir, Rez.Drawables.LogoPaddleFoilNoir, Rez.Drawables.LogoPumpingNoir, Rez.Drawables.LogoSurfFoilNoir,
             Rez.Drawables.LogoVoileNoir, Rez.Drawables.LogoPiedNoir, Rez.Drawables.LogoVeloNoir, Rez.Drawables.LogoSurfNoir, Rez.Drawables.LogoEntrainementNoir];
-    var rang = CODES_LOGOS.indexOf(code);
+    // Un code sans logo à lui (bateau, fractionné à vélo) prend celui de sa famille.
+    var rang = CODES_LOGOS.indexOf(code == CODE_BATEAU || code == CODE_FRACTIONNE_VELO ? familleDeCode(code) : code);
     return rang >= 0 ? logos[rang] as ResourceId : null;
 }
 
@@ -82,7 +83,7 @@ var logoGarde as BitmapResource or Null = null;
 // Le logo d'une activité, en encre blanche ou noire, chargé une fois tant qu'on redemande le même. Le seul chemin des
 // écrans vers un logo, avec placeDuLogo et dessinerLogo, communs à « Sport », « Prêt » et la boussole.
 function logoDe(activite as Activite, blanc as Boolean) as BitmapResource or Null {
-    var id = ressourceLogo(activite.code, blanc);
+    var id = ressourceLogo(activite.codeFit, blanc);
     if (id == null) {
         return null;
     }

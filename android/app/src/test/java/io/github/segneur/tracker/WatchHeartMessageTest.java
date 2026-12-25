@@ -85,4 +85,15 @@ public class WatchHeartMessageTest {
         String manifest = new String(Files.readAllBytes(Paths.get("../../montre/manifest.xml")), StandardCharsets.UTF_8);
         assertTrue(manifest.contains("iq:application id=\"" + WatchLink.WATCH_APP_ID + "\""));
     }
+
+    @Test
+    public void lHeureRendueALaMontre() {
+        java.util.Map<String, Object> bonjour = new java.util.HashMap<>();
+        bonjour.put("t", "h");
+        org.junit.Assert.assertNull(WatchLink.clockAnswer(bonjour, 1_700_000_000_250L));
+        bonjour.put("m", 1234);
+        java.util.Map<String, Object> reponse = WatchLink.clockAnswer(bonjour, 1_700_000_000_250L);
+        org.junit.Assert.assertEquals(1234, reponse.get("m"));
+        org.junit.Assert.assertEquals(java.util.Arrays.asList(1_700_000_000, 250), reponse.get("i"));
+    }
 }

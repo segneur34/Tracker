@@ -13,7 +13,8 @@ Sans rapport avec l'application du téléphone : rien de `src/` n'est importé (
 | `source/commun/TrackerApp.mc` | point d'entrée : GPS, minuteur d'une seconde, écran de la phase de l'ouverture |
 | `source/commun/Activites.mc` | les cinq familles et les activités (`activiteDeCode`), le parcours de l'ouverture (`Ouverture`), le sport Garmin |
 | `source/commun/Enregistreur.mc` | la session : départ, pause, enregistrement, champs du fichier FIT |
-| `source/commun/EnvoiFc.mc` | la fréquence cardiaque envoyée en direct au téléphone, par Garmin Connect |
+| `source/commun/Liaison.mc`, `source/commun/CadenceEnvoi.mc` | les messages avec le téléphone, par Garmin Connect : fréquence cardiaque, timer, activités et séances (forme côté téléphone : `src/recording/watchTimer.ts`) |
+| `source/entrainement/` | le timer de fractionné : calcul (`Minuteur.mc`, les mêmes cas que `src/recording/intervalTimer.ts`), suivi et vibrations, écran « Timer » et son menu |
 | `source/commun/Mouvements.mc` | les mouvements du poignet, bruts à 25 Hz, dans le fichier FIT (voile et surf) |
 | `source/commun/Calculs.mc`, `source/voile/Bords.mc`, `source/voile/Vmg.mc`, `source/voile/Voile.mc` | calculs purs, en SI, fenêtres en secondes |
 | `source/commun/Boussole.mc`, `source/commun/SaisieVent.mc` | saisie du vent ou des vagues sur une boussole vivante |
@@ -69,7 +70,7 @@ Parcours : « Sport » (les cinq familles, celle de la dernière session au mili
 | Surf | 60 | surf | vagues | « Général » | nœuds |
 | Entraînement | 80 | course | — | « Général » | km/h |
 
-Second niveau, prévu et vide : quand la liaison remplira `activitesRecues` (codes d'activités par famille), « OK » sur une famille ouvrira leur liste sur le même écran, titrée du nom de la famille, et le bas droit y ramènera aux familles. Un code que la table ne connaît pas se comporte comme la famille de sa plage (`familleDeCode`).
+Second niveau : les activités de l'utilisateur, envoyées par le téléphone avec leur couleur (`activitesRecues`, gardées dans la mémoire de l'application). L'ouverture commence sur la liste de la dernière famille ; le bas droit remonte aux familles. À l'entraînement, « Prêt » demande d'abord la séance (« sans timer » possible) ; elle part avec la session, ici et au téléphone. En session à terre, le bas droit ouvre le menu du timer. Un code que la table ne connaît pas se comporte comme la famille de sa plage (`familleDeCode`).
 
 | Moment | Haut droit | Bas droit | Milieu gauche | Bas gauche | Milieu gauche tenu |
 |---|---|---|---|---|---|
@@ -91,4 +92,4 @@ Le menu (`lignesDuMenu`) : direction, l'effacer si elle est connue (à terre, «
 | Angle au vent, amure | sur les 10 dernières secondes |
 | Heure | celle de la montre, à son format, sur « Général » seulement |
 
-Fichier FIT : sport de Garmin d'après la table (`sportGarmin`), sous-sport générique, et trois champs ajoutés à la session, entiers de 16 bits, 65535 pour inconnu : `activite` (n° 0, le code de la table), `vent` (n° 1), `vagues` (n° 2), d'où ils viennent, en degrés. En voile et en surf, chaque point porte aussi les mouvements du poignet de sa seconde : `accel_x`, `accel_y`, `accel_z` (n° 3 à 5, 25 entiers de 16 bits signés, en millièmes de g, 32767 pour absent) et `accel_lot` (n° 6, compteur de lots : deux points au même lot portent la même seconde) ; environ 550 Ko par heure, que Tracker ne lit pas encore. Codes, jamais réemployés : ceux des familles (plus haut), et ceux des activités de Gtracker, 1 wing, 2 kite, 3 planche à voile, 4 surf, 5 paddle, 6 paddle foil, 7 pumping, 8 surf foil. Plages des activités à venir : voile 10 à 19, à pied 21 à 39, vélo 41 à 59, surf 61 à 79, entraînement 81 à 99. Tracker traduit un code dans `src/library/watchActivities.ts` : y ajouter tout code neuf.
+Fichier FIT : sport de Garmin d'après la table (`sportGarmin`), sous-sport générique, et trois champs ajoutés à la session, entiers de 16 bits, 65535 pour inconnu : `activite` (n° 0, le code de la table), `vent` (n° 1), `vagues` (n° 2), d'où ils viennent, en degrés. En voile et en surf, chaque point porte aussi les mouvements du poignet de sa seconde : `accel_x`, `accel_y`, `accel_z` (n° 3 à 5, 25 entiers de 16 bits signés, en millièmes de g, 32767 pour absent) et `accel_lot` (n° 6, compteur de lots : deux points au même lot portent la même seconde) ; une activité reçue du téléphone écrit aussi son identifiant au résumé, en texte (`activite_id`, n° 7) ; environ 550 Ko par heure, que Tracker ne lit pas encore. Codes, jamais réemployés : ceux des familles (plus haut), et ceux des activités de Gtracker, 1 wing, 2 kite, 3 planche à voile, 4 surf, 5 paddle, 6 paddle foil, 7 pumping, 8 surf foil ; puis 10 bateau et 81 fractionné vélo. Plages des activités à venir : voile 10 à 19, à pied 21 à 39, vélo 41 à 59, surf 61 à 79, entraînement 81 à 99. Tracker traduit un code dans `src/library/watchActivities.ts` : y ajouter tout code neuf.

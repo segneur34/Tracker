@@ -68,5 +68,29 @@
         <string id="Enregistrer">Save</string>
         <string id="Supprimer">Discard</string>
         <string id="ConfirmerSuppression">Discard the session?</string>
+        <string id="NomTimer">TIMER</string>
+        <string id="AucunTimer">No timer</string>
+        <string id="TimerFini">Workout done</string>
+        <string id="TimerArrete">Timer stopped</string>
+        <string id="SessionEnPause">session paused</string>
+        <string id="OuvrirTelephone">open Tracker on phone</string>
+        <string id="Serie">set</string>
+        <string id="Ensuite">then</string>
+        <string id="DernierePhase">last phase</string>
+        <string id="Echauffement">warm-up</string>
+        <string id="Recuperation">recovery</string>
+        <string id="RetourAuCalme">cool-down</string>
+        <string id="PhaseDepart">get ready</string>
+        <string id="PhaseTravail">work</string>
+        <string id="PhaseRepos">rest</string>
+        <string id="PhaseLibre">free</string>
+        <string id="TitreTimer">Timer</string>
+        <string id="TitreSeance">Workout</string>
+        <string id="LibelleSeance">workout</string>
+        <string id="TimerPause">Pause</string>
+        <string id="TimerReprendre">Resume</string>
+        <string id="TimerPasser">Skip</string>
+        <string id="TimerArreter">Stop timer</string>
+        <string id="SansTimer">No timer</string>
     </strings>
 </resources>

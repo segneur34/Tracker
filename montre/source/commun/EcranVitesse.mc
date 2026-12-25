@@ -77,7 +77,7 @@ class EcranDonnees extends Ecran {
         }
         dessinerTrait(dc, palette, g);
         dessinerPied(dc, enregistreur, palette, g);
-        dessinerNom(dc, palette, g, nomAffiche());
+        dessinerNom(dc, enregistreur.activiteCourante().couleur, g, nomAffiche());
     }
 
     // En haut à gauche : le chiffre secondaire de l'écran.
@@ -208,9 +208,9 @@ class EcranDonnees extends Ecran {
     }
 
     // Le nom de l'écran, en titre tout en haut, où l'œil arrive d'abord, dans la convention de la sélection de
-    // « Sport » (dessinerSelection) : une pastille vert vif à texte noir au milieu du haut. Dessiné en dernier : rien ne
+    // « Sport » (dessinerSelection) : une pastille de la couleur de l'activité, à texte blanc, au milieu du haut. Dessiné en dernier : rien ne
     // le recouvre.
-    function dessinerNom(dc as Dc, palette as Palette, g as Gabarit, nom as String) as Void {
+    function dessinerNom(dc as Dc, couleur as Number, g as Gabarit, nom as String) as Void {
         if (nom.length() == 0) {
             return;
         }
@@ -218,7 +218,7 @@ class EcranDonnees extends Ecran {
         var h = dc.getHeight();
         var police = policeTexte(dc, nom, w * 36 / 100, h * g.nomHauteur / 100);
         var cy = h * g.nomY / 100;
-        dessinerSelection(dc, w / 2, cy, dc.getTextWidthInPixels(nom, police) + w * 6 / 100, dc.getFontHeight(police));
+        dessinerSelection(dc, couleur, w / 2, cy, dc.getTextWidthInPixels(nom, police) + w * 6 / 100, dc.getFontHeight(police));
         dc.drawText(w / 2, cy, police, nom, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 
@@ -297,9 +297,9 @@ const HEURE_LA_PLUS_LARGE = "88:88";
 // en haut la direction retenue (« vent 240° OSO » ou « vagues 240° OSO », la direction en chiffres moyens), « sans
 // vent » ou « sans vagues », rien pour une activité qui ne saisit rien ou dont la direction, saisie au menu seulement,
 // est inconnue, et la fréquence cardiaque ; au milieu l'activité choisie sur « Sport », en grand, logo et nom dans une
-// pastille verte à texte noir ; puis l'état du GPS (recherche, puis prêt), en grand, et en petit les boutons pour
-// démarrer et pour revenir à « Sport », chacun omis s'il ne tient pas. Pas de titre : le vert n'y est que celui de
-// l'activité. Une session terminée par le menu : son message seul, le temps que l'application se ferme.
+// pastille de sa couleur ; puis l'état du GPS (recherche, puis prêt), en grand, et en petit les boutons pour
+// démarrer et pour revenir à « Sport », chacun omis s'il ne tient pas. Pas de titre : la couleur n'y est que celle
+// de l'activité. Une session terminée par le menu : son message seul, le temps que l'application se ferme.
 class EcranAvantDepart extends EcranDonnees {
 
     // Textes fixes, lus une fois ; nom de l'activité de code _nomDe et textes de sa direction (« vent », « sans vent »
@@ -341,7 +341,7 @@ class EcranAvantDepart extends EcranDonnees {
         dessinerFrequence(dc, palette, g, enregistreur.fcBpm);
         var activite = enregistreur.activiteCourante();
         if (_nomDe != enregistreur.activite) {
-            _nom = WatchUi.loadResource(activite.nom) as String;
+            _nom = activite.nomAffiche();
             _libelleDirection = WatchUi.loadResource(activite.texte(TEXTE_LIBELLE)) as String;
             _sansDirection = WatchUi.loadResource(activite.texte(TEXTE_SANS)) as String;
             _nomDe = enregistreur.activite;
@@ -352,8 +352,18 @@ class EcranAvantDepart extends EcranDonnees {
         if (direction != null || activite.boussoleALOuverture()) {
             dessinerDirectionRetenue(dc, direction, palette, g);
         }
+        // À l'entraînement, la séance qui partira avec la session, à la même place.
+        var seance = enregistreur.timer.choisie;
+        if (seance != null) {
+            var x = w * g.hautX / 100;
+            var place = w * (g.fcX - g.hautX - 2) / 100;
+            ecrireLibelle(dc, palette, g, x, WatchUi.loadResource(Rez.Strings.LibelleSeance) as String, Graphics.TEXT_JUSTIFY_LEFT);
+            var policeSeance = policeTexte(dc, seance.nom, place, h * (g.hautValeur - g.hautLibelle - 1) / 100);
+            palette.prendreEncre(dc);
+            ecrireSurLigne(dc, x, h * g.hautValeur / 100, policeSeance, abregerPourLargeur(dc, seance.nom, policeSeance, place), Graphics.TEXT_JUSTIFY_LEFT);
+        }
         // L'activité au milieu, le nom à côté du logo.
-        var logo = logoDe(activite, false);
+        var logo = logoDe(activite, true);
         var largeurNom = w * 62 / 100;
         var policeNom = policeTexte(dc, _nom, largeurNom, h * 12 / 100);
         var hauteur = dc.getFontHeight(policeNom);
@@ -362,7 +372,7 @@ class EcranAvantDepart extends EcranDonnees {
         }
         hauteur += h * 3 / 100;
         var cy = h / 2;
-        dessinerActivite(dc, logo, policeNom, largeurNom, cy, hauteur);
+        dessinerActivite(dc, activite.couleur, logo, policeNom, largeurNom, cy, hauteur);
         // L'état du GPS, en grand sous l'activité, précédé d'un rond : plein quand il est prêt, vide pendant la recherche.
         var etat = message;
         if (etat == null) {
@@ -436,14 +446,14 @@ class EcranAvantDepart extends EcranDonnees {
         ecrireLibelle(dc, palette, g, x, libelle, Graphics.TEXT_JUSTIFY_LEFT);
     }
 
-    // L'activité, centrée en cy : logo et nom, dans une pastille verte à texte noir, à la mesure du contenu, de la hauteur
+    // L'activité, centrée en cy : logo et nom, dans une pastille de sa couleur, à la mesure du contenu, de la hauteur
     // donnée ; le nom abrégé s'il dépasse largeurNom.
-    hidden function dessinerActivite(dc as Dc, logo as BitmapResource or Null, police as FontType, largeurNom as Number, cy as Number, hauteur as Number) as Void {
+    hidden function dessinerActivite(dc as Dc, couleur as Number, logo as BitmapResource or Null, police as FontType, largeurNom as Number, cy as Number, hauteur as Number) as Void {
         var w = dc.getWidth();
         var ecartLogo = w * 2 / 100;
         var nom = abregerPourLargeur(dc, _nom, police, largeurNom);
         var largeurContenu = placeDuLogo(logo, ecartLogo) + dc.getTextWidthInPixels(nom, police);
-        dessinerSelection(dc, w / 2, cy, largeurPastille(largeurContenu, w), hauteur);
+        dessinerSelection(dc, couleur, w / 2, cy, largeurPastille(largeurContenu, w), hauteur);
         var debut = dessinerLogo(dc, logo, w / 2 - largeurContenu / 2, cy, ecartLogo);
         dc.drawText(debut, cy, police, nom, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
     }

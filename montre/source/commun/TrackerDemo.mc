@@ -270,6 +270,33 @@ function scenarioDemo() as Symbol {
     return :surfbasdroit;
 }
 
+// L'écran « Timer », en session d'entraînement : au travail, au repos, timer en pause ; « Prêt », le menu des séances
+// ouvert ; « Sport » sur les activités reçues du téléphone.
+(:scenario_timer)
+function scenarioDemo() as Symbol {
+    return :timer;
+}
+
+(:scenario_timerrepos)
+function scenarioDemo() as Symbol {
+    return :timerrepos;
+}
+
+(:scenario_timerpause)
+function scenarioDemo() as Symbol {
+    return :timerpause;
+}
+
+(:scenario_seances)
+function scenarioDemo() as Symbol {
+    return :seances;
+}
+
+(:scenario_sportactivites)
+function scenarioDemo() as Symbol {
+    return :sportactivites;
+}
+
 // L'écran de données montré par la démonstration, choisi à la construction comme le scénario (annotations
 // :ecran_<nom>, base.excludeAnnotations du jungle) ; « Général » (:ecran_vitesse) sans autre réglage, « VMG » par
 // :ecran_vent.
@@ -315,7 +342,7 @@ module Demonstration {
         :sportpied => 1, :pied => 1, :retour => 1, :piedmarche => 1, :piedmenu => 1,
         :sportvelo => 2, :velo => 2, :velomarche => 2,
         :sportsurf => 3, :surf => 3, :surfmarche => 3, :surfmenu => 3, :vagues => 3, :surfsansvagues => 3, :surfbasdroit => 3,
-        :sportentrainement => 4, :entrainement => 4
+        :sportentrainement => 4, :entrainement => 4, :timer => 4, :timerrepos => 4, :timerpause => 4, :seances => 4
     } as Dictionary<Symbol, Number>;
     // Durée de l'appui tenu du scénario « tenue », en secondes (battements de seconde()).
     const SECONDES_TENUE = 3;
@@ -381,6 +408,17 @@ module Demonstration {
         }
         simulerBoussole();
         var app = Application.getApp() as TrackerApp;
+        if (_scenario == :sportactivites) {
+            retenirActivites([["running", "Course", 20, 0xD93636], ["a-marche", "Marche", 20, 0xF66B75], ["wingfoil", "Voile", 9, 0x2F6FD6], ["a-gravel", "Gravel", 40, 0x67AC6C], ["a-trail", "Trail", 20, 0xF0504A]]);
+            e.activite = FAMILLE_A_PIED;
+            e.ouverture.commencer(e);
+            app.suivreOuverture();
+            e.ouverture.changerSport(e, 1);
+            return;
+        }
+        if (_scenario == :timer || _scenario == :timerrepos || _scenario == :timerpause || _scenario == :seances) {
+            e.timer.retenirSeances([["10 × 1:00", [[1, 10, 60, 60]]], ["Pyramide", [[0, 0, 600], [1, 3, 30, 30], [1, 3, 60, 60]]]]);
+        }
         // L'écran « Sport », depuis la voile : y choisir la famille par les fonctions des boutons de gauche, puis le
         // laisser à l'écran, ou valider.
         var sport = app.sport();
@@ -430,6 +468,25 @@ module Demonstration {
                     ouvrirMenu(e, vuePret.palette(), :quitter);
                 }
             }
+            return;
+        }
+        if (_scenario == :seances) {
+            return;
+        }
+        if (_scenario == :timer || _scenario == :timerrepos || _scenario == :timerpause) {
+            // Le menu des séances refermé sur la première ; le timer avancé de deux répétitions, ou jusqu'à un repos.
+            WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+            e.timer.choisie = e.timer.seances[_scenario == :timerrepos ? 1 : 0];
+            e.demarrerOuPause();
+            var c = e.timer.course;
+            if (c != null) {
+                c.departMs -= _scenario == :timerrepos ? 795000 : 255000;
+                e.timer.recevoir(c.departMs, c.nom, c.blocs, [] as Array<Number>);
+            }
+            if (_scenario == :timerpause) {
+                e.timer.commander(CMD_PAUSE);
+            }
+            e.recevoirFc(FC_SESSION);
             return;
         }
         // Le bouton du haut, comme un appui : la session démarre.

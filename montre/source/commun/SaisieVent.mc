@@ -56,7 +56,7 @@ function nouvelleSaisie(enregistreur as Enregistreur, palette as Palette, ouvert
     // Ce qui se saisit : « orientation VENT ».
     var direction = WatchUi.loadResource(activite.texte(TEXTE_PRECISION)) as String;
     var vue = new SaisieDirectionVue(
-        ouverture ? WatchUi.loadResource(activite.nom) as String : direction,
+        ouverture ? activite.nomAffiche() : direction,
         ouverture ? activite : null,
         ouverture ? direction : "",
         WatchUi.loadResource(ouverture ? activite.texte(TEXTE_SANS) : Rez.Strings.Annuler) as String,

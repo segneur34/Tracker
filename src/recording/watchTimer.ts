@@ -1,0 +1,128 @@
+import { shadeForTheme, type Activity } from '../core/activities';
+import { hasPositions, isSilentSport, isTestSport } from '../core/sportProfiles';
+import type { SportType } from '../core/types';
+import {
+  INTERVAL_FREE_LABELS, timerStateAt, workoutBlocks, workoutFromBlocks, workoutLabel,
+  type IntervalBlock, type IntervalCommand, type IntervalPreset, type IntervalRun, type IntervalWorkout,
+} from './intervalTimer';
+
+/**
+ * Le timer de fractionné partagé avec l'application de la montre (élément 352) : forme des messages, calcul pur. La
+ * montre (`montre/source/commun/Liaison.mc`, `montre/source/entrainement/`) et le téléphone s'envoient la séance,
+ * l'instant de son départ et ses commandes datées, jamais le décompte : chacun compte de son côté, et un message perdu,
+ * redit ou arrivé dans le désordre ne change rien. Deux timers de même départ sont le même.
+ *
+ * Un message : dictionnaire de textes, d'entiers de 32 bits et de listes ; un instant y est [secondes, millisecondes].
+ */
+
+/** Commandes, par leur numéro dans les messages. */
+const COMMANDS: readonly IntervalCommand[] = ['pause', 'resume', 'skip', 'stop'];
+const MAX_COMMANDS = 200;
+const MAX_WATCH_PRESETS = 12;
+const MAX_WATCH_ACTIVITIES = 24;
+const MAX_NAME = 28;
+
+type Message = Record<string, unknown>;
+type Blocks = number[][];
+/** Une activité pour la montre : identifiant, nom, code du fichier FIT (`montre/LISEZMOI.md`), couleur 0xRRVVBB. */
+type WatchActivityCard = [string, string, number, number];
+
+/** Code du fichier FIT de chaque calcul ; absent : l'activité n'est pas proposée sur la montre. */
+const FIT_CODES: Partial<Record<SportType, number>> = {
+  wingfoil: 9, bateau: 10, kite: 2, windsurf: 3, running: 20, cycling: 40, surf: 60, 'run-intervals': 80, 'bike-intervals': 81,
+};
+
+const isInt = (value: unknown, min: number, max: number): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+
+const encodeBlocks = (workout: IntervalWorkout): Blocks =>
+  workoutBlocks(workout).map((b) => (b.kind === 'series' ? [1, b.reps, b.workS, b.restS] : [0, INTERVAL_FREE_LABELS.indexOf(b.label), b.durationS]));
+
+const decodeBlocks = (value: unknown): IntervalWorkout | null => {
+  if (!Array.isArray(value)) return null;
+  const blocks: IntervalBlock[] = [];
+  for (const item of value as unknown[]) {
+    if (!Array.isArray(item)) return null;
+    const [kind, a, b, c] = item as number[];
+    if (kind === 1) blocks.push({ kind: 'series', reps: a, workS: b, restS: c });
+    else if (kind === 0 && INTERVAL_FREE_LABELS[a]) blocks.push({ kind: 'libre', label: INTERVAL_FREE_LABELS[a], durationS: b });
+    else return null;
+  }
+  return workoutFromBlocks(blocks);
+};
+
+const encodeInstant = (ms: number): number[] => [Math.floor(ms / 1000), Math.floor(ms) % 1000];
+const decodeInstant = (value: unknown): number | null =>
+  Array.isArray(value) && isInt(value[0], 1, 0x7fffffff) && isInt(value[1], 0, 999) ? value[0] * 1000 + value[1] : null;
+
+/** Carte d'une activité pour la montre ; `null` si elle n'y a pas sa place (muscu, tests, nuit). */
+export const watchActivityCard = (activity: Activity): WatchActivityCard | null => {
+  const code = FIT_CODES[activity.base];
+  if (code === undefined || !hasPositions(activity.base) || isSilentSport(activity.base) || isTestSport(activity.base)) return null;
+  return [activity.id, activity.name.slice(0, MAX_NAME), code, parseInt(shadeForTheme(activity.color, true).slice(1), 16)];
+};
+
+/** Réglages pour la montre : les activités montrées, à leur couleur, et les séances gardées, la dernière lancée en tête. */
+export const watchSettingsMessage = (activities: readonly Activity[], presets: readonly IntervalPreset[], last: IntervalWorkout): Message => {
+  const label = workoutLabel(last);
+  const same = presets.find((p) => workoutLabel(p.workout) === label);
+  const list = [{ name: same?.name ?? label, workout: last }, ...presets.filter((p) => p !== same)];
+  return {
+    t: 'cfg',
+    a: activities.map(watchActivityCard).filter((card) => card !== null).slice(0, MAX_WATCH_ACTIVITIES),
+    p: list.slice(0, MAX_WATCH_PRESETS).map((p) => [p.name.slice(0, MAX_NAME), encodeBlocks(p.workout)]),
+  };
+};
+
+/** Le timer pour la montre ; `recording` : l'activité enregistrée ici, `null` sinon ; `openPhone` : Tracker est à ouvrir pour enregistrer. */
+export const watchTimerMessage = (run: IntervalRun, recording: Activity | null, openPhone: boolean): Message => {
+  const card = recording && run.kind !== 'timer' ? watchActivityCard(recording) : null;
+  return {
+    t: 'tm', i: encodeInstant(run.startedAtMs), n: workoutLabel(run.workout).slice(0, MAX_NAME), w: encodeBlocks(run.workout),
+    c: run.commands.flatMap(({ kind, atMs }) => [COMMANDS.indexOf(kind), Math.max(0, Math.round(atMs - run.startedAtMs))]),
+    r: card ? 1 : 0, ...(card ? { a: card } : {}), e: openPhone ? 1 : 0,
+  };
+};
+
+/** Accusé d'un timer refusé parce que clos : la montre n'a plus à le redire. */
+export const watchAckMessage = (run: IntervalRun): Message => ({ t: 'ok', i: encodeInstant(run.startedAtMs), n: run.commands.length });
+
+export type WatchMessage =
+  /** La montre s'ouvre ; `asks` : elle veut les réglages et le timer. */
+  | { type: 'hello'; asks: boolean }
+  /** La montre connaît ce timer, avec tant de commandes. */
+  | { type: 'ack'; startedAtMs: number; commands: number }
+  /** Le timer de la montre ; `recording` : elle enregistre ; `activityId` : son activité, `null` si inconnue. */
+  | { type: 'timer'; run: IntervalRun; recording: boolean; activityId: string | null };
+
+/** Un message de la montre ; `null` s'il n'a pas la forme attendue. */
+export const readWatchMessage = (value: unknown): WatchMessage | null => {
+  if (typeof value !== 'object' || value === null) return null;
+  const m = value as Message;
+  if (m.t === 'h') return { type: 'hello', asks: m.q === 1 };
+  const startedAtMs = decodeInstant(m.i);
+  if (startedAtMs === null) return null;
+  if (m.t === 'ok') return isInt(m.n, 0, MAX_COMMANDS) ? { type: 'ack', startedAtMs, commands: m.n } : null;
+  const workout = decodeBlocks(m.w);
+  if (m.t !== 'tm' || workout === null || !Array.isArray(m.c) || m.c.length % 2 !== 0 || m.c.length > 2 * MAX_COMMANDS) return null;
+  const commands: IntervalRun['commands'] = [];
+  for (let i = 0; i < m.c.length; i += 2) {
+    const [kind, offsetMs] = [m.c[i] as unknown, m.c[i + 1] as unknown];
+    if (!isInt(kind, 0, COMMANDS.length - 1) || !isInt(offsetMs, 0, 0x7fffffff)) return null;
+    commands.push({ kind: COMMANDS[kind], atMs: startedAtMs + offsetMs });
+  }
+  return {
+    type: 'timer', run: { workout, startedAtMs, commands }, recording: m.r === 1,
+    activityId: typeof m.a === 'string' && m.a !== '' ? m.a : null,
+  };
+};
+
+/** Le même timer avec les commandes des deux côtés, chacune à sa place dans le temps ; `mine` lui-même si rien n'est neuf. */
+export const mergeRuns = (mine: IntervalRun, theirs: IntervalRun): IntervalRun => {
+  const fresh = theirs.commands.filter((c) => !mine.commands.some((m) => m.kind === c.kind && Math.round(m.atMs) === c.atMs));
+  return fresh.length === 0 ? mine : { ...mine, commands: [...mine.commands, ...fresh].sort((a, b) => a.atMs - b.atMs) };
+};
+
+/** Un timer de la montre prend la place de celui d'ici s'il est plus récent et court encore. */
+export const takesOver = (theirs: IntervalRun, latestStartMs: number | null, nowMs: number): boolean =>
+  (latestStartMs === null || theirs.startedAtMs > latestStartMs) && timerStateAt(theirs, nowMs).phase !== null;

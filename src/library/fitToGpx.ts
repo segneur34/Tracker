@@ -164,7 +164,7 @@ export const fitToGpx = (bytes: Uint8Array, options: ParseFitOptions = {}): FitC
     };
   }
   // Code d'activité de la montre reconnu : son calcul l'emporte sur le sport du FIT (un wing y est rangé en planche à voile).
-  const watch = watchSessionOf(fit.sessionDeveloper);
+  const watch = watchSessionOf(fit.sessionDeveloper, fit.sessionDeveloperText.activite_id);
   const type = watch ? watch.sport : fitSportName(fit.sportCodes);
   const sport = guessSport(type ?? undefined);
   const name = sessionTitle(segments[0][0].timeMs, sport ? getSportProfile(sport).label : 'Session');

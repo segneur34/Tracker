@@ -1,14 +1,19 @@
 import Toybox.Activity;
+import Toybox.Application;
 import Toybox.Lang;
 import Toybox.WatchUi;
 
 // Ce que l'on choisit à l'ouverture, et ce qui en dépend : une seule table (activiteDeCode), lue partout ; aucun
 // comportement n'est décidé ailleurs par le nom d'une activité. Deux niveaux : les cinq familles de Tracker, puis, sous
-// chacune, les activités que le téléphone aura envoyées (activitesRecues, vide tant qu'aucune liaison ne la remplit).
+// chacune, les activités de l'utilisateur que le téléphone a envoyées (activitesRecues, retenirActivites), avec leur nom
+// et leur couleur ; vide tant qu'aucune liaison ne la remplit.
 // Sans elles, on choisit la famille seule, et l'activité précise se choisit ensuite dans Tracker.
 
 // Clé de la mémoire de l'application où est gardé le code du dernier choix utilisé, une famille ou une activité.
 const CLE_DERNIERE_ACTIVITE = "derniereActivite";
+// Clés de l'identifiant de cette activité quand elle vient du téléphone, et de la liste reçue de lui.
+const CLE_DERNIER_ID = "dernierId";
+const CLE_ACTIVITES = "activitesRecues";
 
 // Codes des familles, écrits dans le fichier de la session comme ceux des activités (Activite.code) : chacun le premier
 // de la plage où se rangeront les activités de sa famille (familleDeCode). La voile et le surf ont aussi les codes 1 à 8,
@@ -20,6 +25,21 @@ const FAMILLE_SURF = 60;
 const FAMILLE_ENTRAINEMENT = 80;
 // Les familles, dans l'ordre de la liste ; la première est celle par défaut.
 const FAMILLES = [FAMILLE_VOILE, FAMILLE_A_PIED, FAMILLE_VELO, FAMILLE_SURF, FAMILLE_ENTRAINEMENT] as Array<Number>;
+
+// Fractionné à vélo : le seul code d'activité de l'entraînement, dont la famille est rangée en course.
+const CODE_FRACTIONNE_VELO = 81;
+// Bateau : une voile, sous son propre code pour que Tracker en choisisse le calcul.
+const CODE_BATEAU = 10;
+
+// Les activités reçues du téléphone ont, dans l'application seulement, un code à partir de celui-ci, dans l'ordre de la
+// liste ; le fichier porte le code de leur sorte (Activite.codeFit) et leur identifiant.
+const CODE_RECUES = 1000;
+// Activités reçues, au plus.
+const RECUES_MAX = 30;
+
+// Les couleurs des familles, celles du téléphone en thème sombre (FAMILY_SHADES_DARK, src/core/activities.ts), dans
+// l'ordre de FAMILLES ; elles portent du texte blanc. Une activité reçue a la sienne.
+const COULEURS_FAMILLES = [0x2F6FD6, 0xD93636, 0x34823C, 0x627386, 0xC25700] as Array<Number>;
 
 // Un choix de l'ouverture : une famille, ou une activité d'une famille.
 class Activite {
@@ -36,13 +56,29 @@ class Activite {
     // saisitDirection, boussoleALOuverture et texte ; ce qui ne vaut que pour le vent (écran « VMG », bords, VMG), par
     // avecVent.
     var saisie as Symbol;
-    // Le logo ne figure pas ici : il se lit par le code (logoDe, EcranCouleur.mc).
+    // Le logo ne figure pas ici : il se lit par le code du fichier (logoDe, EcranCouleur.mc).
+
+    // Code écrit dans le fichier : le sien, sauf pour une activité reçue du téléphone, celui de sa sorte.
+    var codeFit as Number;
+    // Couleur, 0xRRVVBB, la même qu'au téléphone.
+    var couleur as Number;
+    // Nom et identifiant d'une activité reçue du téléphone ; null pour les autres.
+    var nomRecu as String or Null = null;
+    var id as String or Null = null;
 
     function initialize(code as Number, nom as ResourceId, rangement as Symbol, saisie as Symbol) {
         self.code = code;
         self.nom = nom;
         self.rangement = rangement;
         self.saisie = saisie;
+        codeFit = code;
+        couleur = COULEURS_FAMILLES[FAMILLES.indexOf(familleDeCode(code))];
+    }
+
+    // Le nom à montrer, qui nomme aussi la session dans la montre et dans Garmin Connect.
+    function nomAffiche() as String {
+        var recu = nomRecu;
+        return recu != null ? recu : WatchUi.loadResource(nom) as String;
     }
 
     // Vrai pour une activité de vent : écran « VMG », bords et VMG calculés.
@@ -127,9 +163,18 @@ function activiteDeCode(code as Number) as Activite {
             return new Activite(code, Rez.Strings.ActivitePumping, :surf, :vaguesAuMenu);
         case 8:
             return new Activite(code, Rez.Strings.ActiviteSurfFoil, :surf, :vagues);
+        case CODE_FRACTIONNE_VELO:
+            return new Activite(code, Rez.Strings.FamilleEntrainement, :velo, :aucune);
         default:
-            var activite = activiteDeCode(familleDeCode(code));
+            var fiche = ficheRecue(code);
+            var activite = activiteDeCode(fiche != null ? fiche[2] as Number : familleDeCode(code));
             activite.code = code;
+            activite.codeFit = fiche != null ? fiche[2] as Number : code;
+            if (fiche != null) {
+                activite.id = fiche[0] as String;
+                activite.nomRecu = fiche[1] as String;
+                activite.couleur = fiche[3] as Number;
+            }
             return activite;
     }
 }
@@ -137,6 +182,10 @@ function activiteDeCode(code as Number) as Activite {
 // La famille d'un code, le sien compris : voile 1 à 3 et 9 à 19, à pied 20 à 39, vélo 40 à 59, surf 4 à 8 et 60 à 79,
 // entraînement dès 80.
 function familleDeCode(code as Number) as Number {
+    var fiche = ficheRecue(code);
+    if (fiche != null) {
+        code = fiche[2] as Number;
+    }
     if (code >= FAMILLE_ENTRAINEMENT) {
         return FAMILLE_ENTRAINEMENT;
     }
@@ -149,9 +198,77 @@ function familleDeCode(code as Number) as Number {
     return code >= FAMILLE_A_PIED ? FAMILLE_A_PIED : FAMILLE_VOILE;
 }
 
-// Le second niveau : les codes des activités de l'utilisateur, par code de famille, que le téléphone enverra. Vide
-// aujourd'hui, rien ne la remplit : le choix de la famille suffit alors.
+// Le second niveau : les codes des activités de l'utilisateur, par code de famille, reçues du téléphone. Vide sans
+// liaison : le choix de la famille suffit alors.
 var activitesRecues as Dictionary<Number, Array<Number>> = {} as Dictionary<Number, Array<Number>>;
+
+// Les activités reçues, dans l'ordre du téléphone, chacune [identifiant, nom, code du fichier, couleur] ; son code dans
+// l'application est CODE_RECUES plus son rang.
+typedef FicheRecue as Array<String or Number>;
+var fichesRecues as Array<FicheRecue> = [] as Array<FicheRecue>;
+
+// La fiche d'une activité reçue, d'après son code ; null pour un autre code.
+function ficheRecue(code as Number) as FicheRecue or Null {
+    var rang = code - CODE_RECUES;
+    return rang >= 0 && rang < fichesRecues.size() ? fichesRecues[rang] : null;
+}
+
+// Une activité d'un message ou de la mémoire, relue ; null si elle n'est pas valable.
+function lireFiche(valeur as Object or Null) as FicheRecue or Null {
+    return valeur instanceof Lang.Array && valeur.size() == 4 && valeur[0] instanceof Lang.String && valeur[1] instanceof Lang.String
+        && entierEntre(valeur[2] as Object or Null, 1, CODE_RECUES - 1) && entierEntre(valeur[3] as Object or Null, 0, 0xFFFFFF) ? valeur as FicheRecue : null;
+}
+
+// La liste du téléphone remplace celle d'avant ; ce qui n'y est pas valable est sauté.
+function retenirActivites(valeur as Object or Null) as Void {
+    fichesRecues = [] as Array<FicheRecue>;
+    activitesRecues = {} as Dictionary<Number, Array<Number>>;
+    if (!(valeur instanceof Lang.Array)) {
+        return;
+    }
+    for (var i = 0; i < valeur.size(); i++) {
+        var fiche = lireFiche(valeur[i] as Object or Null);
+        if (fiche != null) {
+            ajouterRecue(fiche);
+        }
+    }
+}
+
+// Le code, dans l'application, d'une activité du téléphone : celui qu'elle a déjà, sinon un neuf ; null si la liste est
+// pleine.
+function ajouterRecue(fiche as FicheRecue) as Number or Null {
+    var connu = codeDeId(fiche[0] as String);
+    if (connu != null || fichesRecues.size() >= RECUES_MAX) {
+        return connu;
+    }
+    fichesRecues.add(fiche);
+    var code = CODE_RECUES + fichesRecues.size() - 1;
+    var famille = familleDeCode(code);
+    var codes = activitesRecues[famille];
+    if (codes == null) {
+        activitesRecues[famille] = [code] as Array<Number>;
+    } else {
+        codes.add(code);
+    }
+    return code;
+}
+
+// Le code, dans l'application, de l'activité reçue de cet identifiant ; null si elle n'y est pas.
+function codeDeId(id as Object or Null) as Number or Null {
+    for (var i = 0; id instanceof Lang.String && i < fichesRecues.size(); i++) {
+        if (id.equals(fichesRecues[i][0])) {
+            return CODE_RECUES + i;
+        }
+    }
+    return null;
+}
+
+// Au lancement : la liste gardée de la dernière liaison.
+function relireActivites() as Void {
+    if (Application has :Storage) {
+        retenirActivites(Application.Storage.getValue(CLE_ACTIVITES) as Object or Null);
+    }
+}
 
 // Les activités reçues d'une famille ; aucune sans liaison.
 function activitesDe(famille as Number) as Array<Number> {
@@ -210,6 +327,22 @@ class Ouverture {
     function initialize() {
     }
 
+    // Au lancement : la liste des activités reçues de la dernière famille, la dernière utilisée au milieu, pour partir en
+    // autant d'appuis que sans elles ; les familles à un appui du bas droit. Sans activités reçues, les familles.
+    function commencer(enregistreur as Enregistreur) as Void {
+        var recues = activitesDe(enregistreur.activite);
+        if (recues.size() > 0) {
+            enregistreur.activite = derniereDe(enregistreur, recues);
+            phase = :activite;
+        }
+    }
+
+    // La dernière activité utilisée si elle est de la liste, sinon la première.
+    hidden function derniereDe(enregistreur as Enregistreur, recues as Array<Number>) as Number {
+        var derniere = enregistreur.dernierChoix();
+        return derniere != null && recues.indexOf(derniere) >= 0 ? derniere : recues[0];
+    }
+
     // Les codes proposés par « Sport », dans l'ordre : les familles, ou les activités reçues de la famille choisie.
     function choix(enregistreur as Enregistreur) as Array<Number> {
         return phase == :activite ? activitesDe(familleDeCode(enregistreur.activite)) : FAMILLES;
@@ -233,8 +366,7 @@ class Ouverture {
         enArriere = false;
         var recues = activitesDe(enregistreur.activite);
         if (phase == :famille && recues.size() > 0) {
-            var derniere = enregistreur.dernierChoix();
-            enregistreur.activite = derniere != null && recues.indexOf(derniere) >= 0 ? derniere : recues[0];
+            enregistreur.activite = derniereDe(enregistreur, recues);
             phase = :activite;
             return;
         }

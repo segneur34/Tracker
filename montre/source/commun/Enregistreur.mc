@@ -27,6 +27,10 @@ const CHAMP_ACTIVITE_ID = 0;
 const CHAMP_VENT_ID = 1;
 const CHAMP_VAGUES_ID = 2;
 const DIRECTION_ABSENTE_FIT = 0xFFFF;
+// Champ ajouté au résumé de la session pour une activité reçue du téléphone : son identifiant, en texte, pour que Tracker
+// la range sous elle. Les n° 3 à 6 sont ceux des mouvements (Mouvements.mc).
+const CHAMP_ACTIVITE_TEXTE_ID = 7;
+const ACTIVITE_TEXTE_MAX = 40;
 // Clés de la mémoire de l'application où sont gardés le dernier vent et les dernières vagues validés, chacun à part,
 // pour pré-remplir la saisie.
 const CLE_DERNIER_VENT = "dernierVentDeg";
@@ -91,6 +95,9 @@ class Enregistreur {
     // Le champ de la direction saisie (« vent » ou « vagues ») de la session en cours.
     hidden var _champDirection as FitContributor.Field or Null = null;
     hidden var _champActivite as FitContributor.Field or Null = null;
+    hidden var _champActiviteTexte as FitContributor.Field or Null = null;
+    // Le timer de fractionné, commun avec le téléphone.
+    var timer as SuiviTimer = new SuiviTimer();
     // Fréquence cardiaque, en battements par minute ; null sans mesure.
     var fcBpm as Number or Null = null;
     // Durée de la session au chronomètre, pauses exclues, en millisecondes ; null avant le départ.
@@ -127,8 +134,13 @@ class Enregistreur {
         activite = familleDeMemoire(dernierChoix());
     }
 
-    // Le code de la dernière session partie, gardé dans la mémoire de l'application ; null s'il n'y en a jamais eu.
+    // Le code de la dernière session partie, gardé dans la mémoire de l'application ; null s'il n'y en a jamais eu. Une
+    // activité reçue du téléphone se retrouve par son identifiant, son code dans l'application suivant la liste.
     function dernierChoix() as Number or Null {
+        var recu = (Application has :Storage) ? codeDeId(Application.Storage.getValue(CLE_DERNIER_ID) as Object or Null) : null;
+        if (recu != null) {
+            return recu;
+        }
         var valeur = (Application has :Storage) ? Application.Storage.getValue(CLE_DERNIERE_ACTIVITE) : null;
         return valeur instanceof Lang.Number ? valeur : null;
     }
@@ -344,7 +356,7 @@ class Enregistreur {
     function optionsDeSession() as { :name as String, :sport as Activity.Sport, :subSport as Activity.SubSport } {
         var choisie = activiteCourante();
         return {
-            :name => WatchUi.loadResource(choisie.nom) as String,
+            :name => choisie.nomAffiche(),
             :sport => sportGarmin(choisie.rangement),
             :subSport => Activity.SUB_SPORT_GENERIC
         };
@@ -356,13 +368,14 @@ class Enregistreur {
         }
         var choisie = activiteCourante();
         var session = ActivityRecording.createSession(optionsDeSession());
-        ecrireActivite(session, choisie.code);
+        ecrireActivite(session, choisie);
         if (choisie.saisitDirection()) {
             creerChampDirection(session, choisie.saisie != :vent);
         }
         // Le choix utilisé est proposé à l'ouverture suivante.
         if (Application has :Storage) {
-            Application.Storage.setValue(CLE_DERNIERE_ACTIVITE, choisie.code);
+            Application.Storage.setValue(CLE_DERNIERE_ACTIVITE, choisie.codeFit);
+            Application.Storage.setValue(CLE_DERNIER_ID, choisie.id);
         }
         // Sur l'eau, les mouvements du poignet, pour le pumping.
         var mouvements = choisie.saisitDirection() ? mouvementsDe(session) : null;
@@ -378,19 +391,44 @@ class Enregistreur {
         message = null;
         etat = EN_COURS;
         vibrer();
+        // La séance choisie part avec la session, sauf si un timer court déjà.
+        var seance = timer.choisie;
+        if (seance != null && !timer.actif()) {
+            timer.lancer(seance);
+        }
+        timer.choisie = null;
+    }
+
+    // Le téléphone enregistre un fractionné : la session démarre ici aussi, pour la même activité (fiche, null si le
+    // message n'en porte pas), sans passer par la boussole.
+    function demarrerAvecLeTelephone(fiche as FicheRecue or Null) as Void {
+        var code = fiche != null ? ajouterRecue(fiche) : null;
+        activite = code != null ? code : FAMILLE_ENTRAINEMENT;
+        effacerDirection();
+        ouverture.phase = :pret;
+        demarrer();
     }
 
     // La vraie activité, par son code, dans un champ ajouté au résumé de la session, pour que Tracker la relise. Le
     // champ reste tenu jusqu'à la fin de la session (_champActivite) : un champ que plus rien ne tient n'est pas écrit.
-    hidden function ecrireActivite(session as ActivityRecording.Session, code as Number) as Void {
+    hidden function ecrireActivite(session as ActivityRecording.Session, choisie as Activite) as Void {
         if (!(Toybox has :FitContributor)) {
             return;
         }
         var champ = session.createField("activite", CHAMP_ACTIVITE_ID, FitContributor.DATA_TYPE_UINT16, {
             :mesgType => FitContributor.MESG_TYPE_SESSION
         });
-        champ.setData(code);
+        champ.setData(choisie.codeFit);
         _champActivite = champ;
+        var id = choisie.id;
+        if (id != null && id.length() < ACTIVITE_TEXTE_MAX) {
+            var texte = session.createField("activite_id", CHAMP_ACTIVITE_TEXTE_ID, FitContributor.DATA_TYPE_STRING, {
+                :mesgType => FitContributor.MESG_TYPE_SESSION,
+                :count => ACTIVITE_TEXTE_MAX
+            });
+            texte.setData(id);
+            _champActiviteTexte = texte;
+        }
     }
 
     // Le champ de la direction saisie au résumé de la session, « vagues » pour une activité de vagues, « vent » sinon,
@@ -539,12 +577,19 @@ class Enregistreur {
     // le message bref reste à l'écran FERMETURE_MS, puis l'application rend la main à la montre, comme les activités
     // d'origine de la montre.
     hidden function terminerEtQuitter(texte as ResourceId) as Void {
+        // Le timer s'arrête avec la session, comme au téléphone, et celui du téléphone avec lui.
+        if (timer.commander(CMD_ARRETER)) {
+            direLeTimerAuTelephone();
+        }
+        timer.retenirLaFin();
+        timer.taire();
         etat = AVANT_DEPART;
         _versionEntrees += 1;
         mesures = null;
         dureeMs = null;
         _champDirection = null;
         _champActivite = null;
+        _champActiviteTexte = null;
         _mouvements = null;
         fermeture = true;
         if (quitterALaFin) {

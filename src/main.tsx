@@ -9,6 +9,7 @@ import './components/ui/ui.css';
 import './components/AppShell.css';
 import { confirmLeaveByBack, hasUnsavedWork, installLeaveGuard } from './hooks/leaveGuard';
 import { isIntervalTimerActive, startIntervalTimer } from './hooks/useIntervalTimer';
+import { startWatchTimer } from './hooks/watchTimer';
 import { startLiveRecording } from './hooks/useLiveRecording';
 import { startMarkGuide } from './hooks/useMarkGuide';
 import { startFitnessTestGuide } from './hooks/useFitnessTest';
@@ -123,6 +124,8 @@ void initStorage()
     const afterRecovery = () => {
       // Déjà à l'arrêt (« Arrêter » attendait la reprise) : sa séance s'arrête avec lui.
       startIntervalTimer(isRecordingSession(getRecorderState()));
+      // Le même timer sur la montre, une fois le compteur en place.
+      startWatchTimer();
       if (!isRecordingActive()) clearStaleScreenOn();
       // Journaux mis de côté lors d'un lancement précédent : retentés, ou rendus dans le dossier mémoire ; jamais pendant
       // un enregistrement. Celui que la reprise vient de mettre de côté attend le suivant, comme son message le dit.

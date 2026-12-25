@@ -3,9 +3,6 @@ import Toybox.Lang;
 import Toybox.Math;
 import Toybox.WatchUi;
 
-// Vert vif : la seule touche de couleur des écrans, toujours sous du texte noir.
-const VERT_VIF = 0xAAFF00;
-
 // Polices de texte du système, de la plus grande à la plus petite.
 const POLICES_TEXTE = [
     Graphics.FONT_LARGE,
@@ -18,8 +15,9 @@ const POLICES_TEXTE = [
 // Les couleurs des écrans, les polices de chiffres de la taille d'écran de la montre, et les mots lus une fois dans les
 // ressources (langue de la montre).
 //
-// Toutes les montres visées ont un écran rond en couleur : fond noir, chiffres blancs, une seule touche de couleur, le
-// vert vif sous le nom de l'écran ou l'activité choisie.
+// Toutes les montres visées ont un écran rond en couleur : fond noir, chiffres blancs, une seule touche de couleur, celle
+// de l'activité (Activite.couleur, la même qu'au téléphone) sous le nom de l'écran ou l'activité choisie ; l'écran
+// « Timer » y ajoute celles des phases.
 //
 // Les chiffres sont ceux d'Inter, dessinés pour chaque famille d'écran (montre/polices.mjs, dossiers de ressources
 // qualifiés resources-<forme>-<taille>) : la montre ne charge que ceux de sa taille. Lettres et unités restent en
@@ -249,9 +247,9 @@ function dessinerFc(dc as Dc, palette as Palette, fc as Number or Null, x as Num
 }
 
 // Le fond de l'activité choisie (« Sport », « Prêt ») et du nom d'un écran de données, centré en (cx, cy) : une
-// pastille vert vif ; puis l'encre noire de ce qui s'écrit dessus (le logo à prendre est noir aussi).
-function dessinerSelection(dc as Dc, cx as Number, cy as Number, largeur as Number, hauteur as Number) as Void {
-    dc.setColor(VERT_VIF, VERT_VIF);
+// pastille de la couleur de l'activité ; puis l'encre blanche de ce qui s'écrit dessus (le logo à prendre est blanc aussi).
+function dessinerSelection(dc as Dc, couleur as Number, cx as Number, cy as Number, largeur as Number, hauteur as Number) as Void {
+    dc.setColor(couleur, couleur);
     dc.fillRoundedRectangle(cx - largeur / 2, cy - hauteur / 2, largeur, hauteur, hauteur / 2);
-    dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+    dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
 }

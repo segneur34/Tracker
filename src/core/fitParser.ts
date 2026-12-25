@@ -72,6 +72,8 @@ export interface ParsedFit {
    * (message 206) ; une valeur invalide (65535 pour un entier de 16 bits) ou un champ sans description est absent.
    */
   sessionDeveloper: Record<string, number>;
+  /** Les champs développeur de texte du même message (`activite_id`, l'activité choisie sur la montre). */
+  sessionDeveloperText: Record<string, string>;
 }
 
 /**
@@ -217,6 +219,7 @@ type FieldReader = (num: number) => number | undefined;
 interface ExtraReader {
   text: (num: number) => string | undefined;
   developer: (num: number, developerIndex: number, baseType: number) => number | undefined;
+  developerText: (num: number, developerIndex: number) => string | undefined;
 }
 
 /** Reçoit chaque message de données ; rend `true` pour arrêter la lecture. */
@@ -307,6 +310,10 @@ const walkFit = (bytes: Uint8Array, visit: MessageVisitor): boolean => {
         text: (num) => {
           const field = definition.fields.find((f) => f.num === num);
           return field && (field.baseType & 0x1f) === BASE_STRING ? readText(bytes, at + field.offset, field.size) : undefined;
+        },
+        developerText: (num, developerIndex) => {
+          const field = definition.developer.find((f) => f.num === num && f.developerIndex === developerIndex);
+          return field ? readText(bytes, at + field.offset, field.size) : undefined;
         },
         developer: (num, developerIndex, baseType) => {
           const field = definition.developer.find((f) => f.num === num && f.developerIndex === developerIndex);
@@ -413,6 +420,7 @@ export const parseFit = (bytes: Uint8Array, { maxRecords = MAX_FIT_RECORDS }: Pa
   /** Descriptions des champs développeur (message 206), par application et numéro. */
   const descriptions: { developerIndex: number; num: number; baseType: number; name: string }[] = [];
   let sessionDeveloper: Record<string, number> | null = null;
+  const sessionDeveloperText: Record<string, string> = {};
 
   const truncated = walkFit(bytes, (global, timestampS, read, extra) => {
     switch (global) {
@@ -447,6 +455,11 @@ export const parseFit = (bytes: Uint8Array, { maxRecords = MAX_FIT_RECORDS }: Pa
         if (sessionDeveloper === null) {
           const values: Record<string, number> = {};
           for (const d of descriptions) {
+            if ((d.baseType & 0x1f) === BASE_STRING) {
+              const text = extra.developerText(d.num, d.developerIndex);
+              if (text !== undefined) sessionDeveloperText[d.name] ??= text;
+              continue;
+            }
             const value = extra.developer(d.num, d.developerIndex, d.baseType);
             if (value !== undefined && !(d.name in values)) values[d.name] = value;
           }
@@ -487,6 +500,7 @@ export const parseFit = (bytes: Uint8Array, { maxRecords = MAX_FIT_RECORDS }: Pa
   return {
     fileType, sportCodes: sessionSports.length > 0 ? sessionSports : sportMessages, sessions, records, timerEvents, truncated, tooManyRecords,
     sessionDeveloper: sessionDeveloper ?? {},
+    sessionDeveloperText,
     ...(recordDistanceM !== undefined && !distanceRestarts ? { recordDistanceM } : {}),
   };
 };

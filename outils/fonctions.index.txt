@@ -1344,6 +1344,7 @@ preparedState | src/hooks/useGpxSession.ts | Trace affichée une fois la source 
 sameFile | src/hooks/useGpxSession.ts | Même fichier de la mémoire : une source relue sous le même nom (dossier rouvert) garde la trace aff…
 useGpxSession | src/hooks/useGpxSession.ts
 withSource | src/hooks/useGpxSession.ts | Nouvelle source : un autre fichier efface la trace affichée, le même la garde ;
+adoptIntervalRun | src/hooks/useIntervalTimer.ts | Prend l'état d'une séance venu de la montre (`hooks/watchTimer.ts`) : la même avec d'autres command…
 closeIntervals | src/hooks/useIntervalTimer.ts | Ferme une séance close (finie ou arrêtée) : le compteur revient au choix de la séance.
 forgetClosedIntervals | src/hooks/useIntervalTimer.ts | Oublie une séance close (finie ou arrêtée), comme « Clore le timer » : la carte du
 getIntervalRun | src/hooks/useIntervalTimer.ts | Séance du compteur, hors React (notification de l'enregistrement) ; `null` sans séance.
@@ -1487,6 +1488,7 @@ setLiveBand | src/hooks/useZoneAlert.ts | Bande changée pendant l'enregistremen
 startZoneAlertGuide | src/hooks/useZoneAlert.ts | Branche les bips de zone sur l'enregistreur et la ceinture ; à appeler une fois au démarrage de l'a…
 useZoneAlert | src/hooks/useZoneAlert.ts | Bips de zone de l'enregistrement en cours : armés ou non, et la zone visée.
 useZoomOnMap | src/hooks/useZoomOnMap.ts | Partie d'un graphe vue sur la carte, dans les trois modules (HISTORIQUE,
+startWatchTimer | src/hooks/watchTimer.ts | Branche la montre, une fois, après le compteur ; sans effet hors du téléphone.
 chartSpeedValue | src/land/chartRows.ts | Vitesse d'un graphe dans l'unité choisie ; en min/km, l'arrêt tend vers l'infini : un trou plutôt q…
 trackChartRows | src/land/chartRows.ts | Séries des graphes sur la plage visible, `CHART_MAX_POINTS` à pas régulier
 integrateEnergy | src/land/energy.ts | Énergie dépensée le long de la trace. Chaque segment en mouvement
@@ -2431,6 +2433,9 @@ tileCapMb | src/platform/tileCache.ts | Plafond de la place occupée par les tui
 tileUrlOverrides | src/platform/tileCache.ts | Adresses de tuiles saisies dans Réglages, par fond, telles quelles ; `core/mapBase.ts` (`tileTempla…
 writeTileCapMb | src/platform/tileCache.ts | Plafond retenu sur l'appareil ; `null` revient au défaut.
 writeTileUrlOverride | src/platform/tileCache.ts | Adresse d'un fond retenue sur l'appareil ; vide revient à celle d'origine.
+listenToWatchApp | src/platform/watchApp.ts | Ouvre la liaison et écoute la montre ; sans effet hors du téléphone (rend faux).
+proposeWatchAppOpening | src/platform/watchApp.ts | La montre propose d'ouvrir l'application ; c'est à elle qu'on répond.
+sendToWatchApp | src/platform/watchApp.ts | Envoie un message ; un échec se tait.
 forgetWatchFiles | src/platform/watchCable.ts | « Tout supprimer » (lot 252) : la coquille oublie ce qu'elle a gardé de la montre (fichiers déjà vu…
 markWatchFiles | src/platform/watchCable.ts | Marque des fichiers de l'annonce en cours ; `names` vide referme une annonce d'erreur. Rend combien…
 onWatchAnnounce | src/platform/watchCable.ts | Appelle `listener` à chaque branchement ; rend la fonction qui se désabonne. Sans effet hors du pro…
@@ -2665,6 +2670,13 @@ startStopwatch | src/recording/stopwatch.ts
 stopwatchCommand | src/recording/stopwatch.ts | Chrono après une commande, à l'instant `nowMs` ; inchangé si elle n'a pas
 stopwatchState | src/recording/stopwatch.ts | État du chrono à l'instant `nowMs` ; les commandes postérieures sont ignorées.
 counterLaunchQuestion | src/recording/unrecordedCounter.ts | Question à poser avant de lancer, ou `null` s'il n'y a rien à demander.
+mergeRuns | src/recording/watchTimer.ts | Le même timer avec les commandes des deux côtés, chacune à sa place dans le temps ; `mine` lui-même…
+readWatchMessage | src/recording/watchTimer.ts | Un message de la montre ; `null` s'il n'a pas la forme attendue.
+takesOver | src/recording/watchTimer.ts | Un timer de la montre prend la place de celui d'ici s'il est plus récent et court encore.
+watchAckMessage | src/recording/watchTimer.ts | Accusé d'un timer refusé parce que clos : la montre n'a plus à le redire.
+watchActivityCard | src/recording/watchTimer.ts | Carte d'une activité pour la montre ; `null` si elle n'y a pas sa place (muscu, tests, nuit).
+watchSettingsMessage | src/recording/watchTimer.ts | Réglages pour la montre : les activités montrées, à leur couleur, et les séances gardées, la derniè…
+watchTimerMessage | src/recording/watchTimer.ts | Le timer pour la montre ; `recording` : l'activité enregistrée ici, `null` sinon ; `openPhone` : Tr…
 recordPath | src/recording/workoutLists.ts | Enregistrer sur une activité, prêt à lancer ; `test` : le test guidé de la rangée « Test » (`&test=…
 armableBand | src/recording/zoneAlert.ts | Bande à armer des choix : chaque borne choisie a son BPM (un « BPM » laissé
 bandLabel | src/recording/zoneAlert.ts | « 140–160 bpm », « 140 bpm et plus », « 160 bpm au plus » : la bande dite en clair.

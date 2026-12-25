@@ -330,10 +330,12 @@ export function argumentsMonkeyc({ appareil, jungle, sortie, cle, essais = false
  * surf validé sur « Sport »), `surf` (« Prêt » avec le surf et les vagues du 240), `surfsansvagues` (« Prêt » avec le
  * surf après « sans vagues »), `surfmarche` (session en cours en surf : « Général » seul), `surfmenu` (session en cours
  * en surf, menu ouvert sur « Vagues »), `basdroit` (session de voile en cours, puis le bas droit : la saisie du vent),
- * `surfbasdroit` (session de surf en cours, puis le bas droit : la saisie des vagues) ; `avant` est « Prêt » avec la
+ * `surfbasdroit` (session de surf en cours, puis le bas droit : la saisie des vagues) ; `timer`, `timerrepos` et
+ * `timerpause` (entraînement en cours, l'écran « Timer » au travail, au repos, timer en pause), `seances` (« Prêt » à
+ * l'entraînement, le menu des séances ouvert), `sportactivites` (« Sport » sur les activités reçues du téléphone) ; `avant` est « Prêt » avec la
  * voile et le vent du 240.
  */
-export const SCENARIOS_DEMO = ['aucun', 'avant', 'marche', 'pause', 'fin', 'perdu', 'inconnu', 'descente', 'rapide', 'enregistrer', 'menu', 'saisie', 'refus', 'saisie70', 'saisie200', 'saisie20', 'saisiefixe', 'tenue', 'apied', 'ouverture', 'sansvent', 'recherche', 'sport', 'sportpied', 'sportvelo', 'sportsurf', 'sportentrainement', 'pied', 'velo', 'entrainement', 'retour', 'piedmarche', 'velomarche', 'piedmenu', 'menupret', 'surf', 'vagues', 'surfsansvagues', 'surfmarche', 'surfmenu', 'basdroit', 'surfbasdroit']
+export const SCENARIOS_DEMO = ['aucun', 'avant', 'marche', 'pause', 'fin', 'perdu', 'inconnu', 'descente', 'rapide', 'enregistrer', 'menu', 'saisie', 'refus', 'saisie70', 'saisie200', 'saisie20', 'saisiefixe', 'tenue', 'apied', 'ouverture', 'sansvent', 'recherche', 'sport', 'sportpied', 'sportvelo', 'sportsurf', 'sportentrainement', 'pied', 'velo', 'entrainement', 'retour', 'piedmarche', 'velomarche', 'piedmenu', 'menupret', 'surf', 'vagues', 'surfsansvagues', 'surfmarche', 'surfmenu', 'basdroit', 'surfbasdroit', 'timer', 'timerrepos', 'timerpause', 'seances', 'sportactivites']
 
 /**
  * Écrans de données que la démonstration peut montrer, chacun gardé par son annotation `ecran_<nom>` ; `vitesse`, le

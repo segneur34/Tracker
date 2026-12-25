@@ -94,5 +94,30 @@
         <string id="Enregistrer">Enregistrer</string>
         <string id="Supprimer">Supprimer</string>
         <string id="ConfirmerSuppression">Supprimer la session ?</string>
+        <!-- Le timer de fractionné (EcranTimer.mc) : écran, phases, menu, séance choisie avant le départ. -->
+        <string id="NomTimer">TIMER</string>
+        <string id="AucunTimer">Pas de timer</string>
+        <string id="TimerFini">Séance terminée</string>
+        <string id="TimerArrete">Timer arrêté</string>
+        <string id="SessionEnPause">session en pause</string>
+        <string id="OuvrirTelephone">ouvrez Tracker au tél.</string>
+        <string id="Serie">série</string>
+        <string id="Ensuite">puis</string>
+        <string id="DernierePhase">dernière phase</string>
+        <string id="Echauffement">échauffement</string>
+        <string id="Recuperation">récupération</string>
+        <string id="RetourAuCalme">retour au calme</string>
+        <string id="PhaseDepart">départ</string>
+        <string id="PhaseTravail">travail</string>
+        <string id="PhaseRepos">repos</string>
+        <string id="PhaseLibre">libre</string>
+        <string id="TitreTimer">Timer</string>
+        <string id="TitreSeance">Séance</string>
+        <string id="LibelleSeance">séance</string>
+        <string id="TimerPause">Pause</string>
+        <string id="TimerReprendre">Reprendre</string>
+        <string id="TimerPasser">Passer</string>
+        <string id="TimerArreter">Arrêter le timer</string>
+        <string id="SansTimer">Sans timer</string>
     </strings>
 </resources>

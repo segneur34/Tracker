@@ -5,7 +5,7 @@ import Toybox.WatchUi;
 // L'écran « Sport », le premier de l'application : la liste des choix de la phase (Ouverture.choix : les cinq familles,
 // ou les activités reçues du téléphone pour l'une d'elles) qui défile sous une sélection fixe, au milieu. Trois lignes
 // visibles, chacune avec son nom, précédé de son logo (logoDe, EcranCouleur.mc) : le choix en cours au milieu, en grand,
-// dans la pastille vert vif à texte et logo noirs (dessinerSelection, comme sur « Prêt ») ; le précédent au-dessus et le
+// dans la pastille de sa couleur, texte et logo blancs (dessinerSelection, comme sur « Prêt ») ; le précédent au-dessus et le
 // suivant au-dessous, plus petits, à l'encre de l'écran ; la liste tourne en boucle. Un titre (« Sport », ou le nom de la
 // famille) et un repère de position (« 4/5 ») ; les aides de la boussole (dessinerAidesSaisie) : deux triangles à gauche,
 // « OK » près du haut droit, « quitter » (ou « retour » vers les familles) près du bas droit. Tout se place en fractions
@@ -38,6 +38,8 @@ class SportVue extends WatchUi.View {
     hidden var _policeTitre as FontType = Graphics.FONT_XTINY;
     hidden var _baseTitre as Number = 0;
     hidden var _repere as String = "";
+    // Couleur de l'activité choisie.
+    hidden var _couleur as Number = 0;
 
     function initialize(enregistreur as Enregistreur, palette as Palette) {
         View.initialize();
@@ -46,7 +48,7 @@ class SportVue extends WatchUi.View {
         var ouverture = enregistreur.ouverture;
         var familles = ouverture.phase == :famille;
         _choix = ouverture.choix(enregistreur);
-        _titre = WatchUi.loadResource(familles ? Rez.Strings.TitreSport : activiteDeCode(familleDeCode(enregistreur.activite)).nom) as String;
+        _titre = familles ? WatchUi.loadResource(Rez.Strings.TitreSport) as String : activiteDeCode(familleDeCode(enregistreur.activite)).nomAffiche();
         _basDroit = WatchUi.loadResource(familles ? Rez.Strings.Quitter : Rez.Strings.RetourFamilles) as String;
     }
 
@@ -72,7 +74,7 @@ class SportVue extends WatchUi.View {
             }
             var cy = _ys[k];
             if (k == 1) {
-                dessinerSelection(dc, _cx, cy, _largeurSelection, _hauteurSelection);
+                dessinerSelection(dc, _couleur, _cx, cy, _largeurSelection, _hauteurSelection);
             } else {
                 palette.prendreEncre(dc);
             }
@@ -111,9 +113,11 @@ class SportVue extends WatchUi.View {
                 continue;
             }
             var activite = activiteDeCode(_choix[i]);
-            // Logo noir sur la pastille, blanc sur le fond noir.
-            var logo = logoDe(activite, j != 1);
-            var nom = WatchUi.loadResource(activite.nom) as String;
+            var logo = logoDe(activite, true);
+            var nom = activite.nomAffiche();
+            if (j == 1) {
+                _couleur = activite.couleur;
+            }
             var place = (j == 1 ? largeurCentre - 2 * marge : largeurCote) - placeDuLogo(logo, ecart);
             var polices = j == 1 ? POLICES_TEXTE : POLICES_TEXTE.slice(rangCentre + 1 < POLICES_TEXTE.size() ? rangCentre + 1 : rangCentre, null);
             var police = policeQuiTient(dc, polices, nom, place, j == 1 ? hauteurCentre : hauteurCote);

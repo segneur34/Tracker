@@ -38,6 +38,9 @@ const WATCH_ACTIVITIES: Record<number, WatchActivity> = {
   40: { sport: 'cycling', activityId: null, direction: null }, // Vélo
   60: { sport: 'surf', activityId: null, direction: 'vagues' }, // Surf
   80: { sport: 'run-intervals', activityId: null, direction: null }, // Entraînement
+  // Activités de l'utilisateur envoyées par le téléphone (élément 351), quand leur famille ne dit pas le calcul.
+  10: { sport: 'bateau', activityId: null, direction: 'vent' }, // Bateau
+  81: { sport: 'bike-intervals', activityId: null, direction: null }, // Fractionné vélo
 };
 
 /** Ce que le FIT de la montre apporte à la session : calcul, activité, vent et sens des vagues de sa fiche. */
@@ -58,9 +61,10 @@ const directionOf = (value: number | undefined): number | null =>
  * La session d'un FIT de la montre, d'après les champs développeur de son message `session` (`ParsedFit.sessionDeveloper`) ;
  * `null` sans code `activite` reconnu (autre montre, autre application, code à venir) : le sport du FIT décide, comme
  * avant. Les vagues de la montre disent d'où elles viennent, la fiche le cap vers lequel elles vont : + 180°. Le vent
- * se range tel quel (d'où il vient, des deux côtés).
+ * se range tel quel (d'où il vient, des deux côtés). `activityId` : l'activité de l'utilisateur choisie sur la montre
+ * (champ `activite_id`, élément 351) ; inconnue de cet appareil, elle se lit comme celle de départ (`sessionActivity`).
  */
-export const watchSessionOf = (developer: Readonly<Record<string, number>>): WatchSession | null => {
+export const watchSessionOf = (developer: Readonly<Record<string, number>>, activityId?: string): WatchSession | null => {
   const code = developer.activite;
   const activity = code === undefined ? undefined : WATCH_ACTIVITIES[code];
   if (!activity) return null;
@@ -68,7 +72,7 @@ export const watchSessionOf = (developer: Readonly<Record<string, number>>): Wat
   const waves = activity.direction === 'vagues' ? directionOf(developer.vagues) : null;
   return {
     sport: activity.sport,
-    activityId: activity.activityId,
+    activityId: activityId ?? activity.activityId,
     windDeg: wind,
     waveDirectionDeg: waves === null ? null : normalizeDeg(waves + 180),
   };

@@ -6,13 +6,17 @@ import com.garmin.android.connectiq.ConnectIQ;
 import com.garmin.android.connectiq.IQApp;
 import com.garmin.android.connectiq.IQDevice;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Liaison avec l'application Tracker de la montre Garmin, par le SDK compagnon de Garmin et l'application Garmin
  * Connect du téléphone : la montre coupe sa diffusion cardiaque dès que notre application s'y ouvre, elle envoie donc
- * sa fréquence par message. Sens montre → téléphone seulement, mode ordinaire (le mode « service lié » du SDK 2.4.0
+ * sa fréquence par message. Le timer de fractionné, les activités et les séances passent dans les deux sens
+ * (WatchLinkPlugin, src/hooks/watchTimer.ts). Mode ordinaire (le mode « service lié » du SDK 2.4.0
  * n'apporte rien : défaut CIQQA-4631). Voies essayées et limites : docs/montre/LIAISON.md.
  *
  * Tout est au mieux : sans Garmin Connect, sans montre ou en échec, une ligne au journal (`adb logcat -s TrackerHR`),
@@ -33,11 +37,19 @@ final class WatchLink {
         void onHeartRate(String watchName, WatchHeartMessage message);
     }
 
+    /** Un message de l'application de la montre autre que la fréquence, tel que reçu. */
+    interface MessageListener {
+        void onMessage(Map<?, ?> message);
+    }
+
     private static WatchLink instance;
 
     private final Context context;
     /** Le greffon de l'activité en cours, ou `null`. */
     private Listener listener;
+    private MessageListener messageListener;
+    /** La montre qui a parlé en dernier : les messages vont à elle ; `null` : à toutes les montres connues. */
+    private IQDevice lastWatch;
     private final IQApp app = new IQApp(WATCH_APP_ID);
     private ConnectIQ connectIq;
     /** Vrai entre la demande d'ouverture du SDK et son échec ou son arrêt. */
@@ -58,6 +70,20 @@ final class WatchLink {
     /** Les mesures vont désormais à `next` ; ouvre la liaison, ou reprend l'écoute des montres connues si elle l'est déjà. */
     void start(Listener next) {
         listener = next;
+        open();
+    }
+
+    /** Les autres messages de la montre vont à `next`. */
+    void startMessages(MessageListener next) {
+        messageListener = next;
+        open();
+    }
+
+    void releaseMessages(MessageListener old) {
+        if (messageListener == old) messageListener = null;
+    }
+
+    private void open() {
         try {
             if (opened) {
                 if (ready) listen();
@@ -114,18 +140,73 @@ final class WatchLink {
         }
     }
 
+    private List<IQDevice> targets() throws Exception {
+        if (!ready) return new ArrayList<>();
+        if (lastWatch != null) return Arrays.asList(lastWatch);
+        List<IQDevice> known = connectIq.getKnownDevices();
+        return known == null ? new ArrayList<>() : known;
+    }
+
+    /** Envoie un message à l'application de la montre ; vrai s'il est parti. L'application fermée ne le reçoit qu'à son ouverture. */
+    boolean send(Map<String, Object> message) {
+        boolean sent = false;
+        try {
+            for (IQDevice watch : targets()) {
+                connectIq.sendMessage(watch, app, message, (to, from, status) -> {
+                    if (status != ConnectIQ.IQMessageStatus.SUCCESS) Log.d(TAG, "message " + message.get("t") + " non remis à la montre : " + status);
+                });
+                sent = true;
+            }
+        } catch (Exception | LinkageError e) {
+            Log.d(TAG, "envoi à la montre en échec : " + e);
+        }
+        return sent;
+    }
+
+    /** Propose sur la montre d'ouvrir l'application : elle pose la question, rien ne s'ouvre sans accord. */
+    void proposeOpening() {
+        try {
+            for (IQDevice watch : targets()) {
+                connectIq.openApplication(watch, app, (to, from, status) -> Log.d(TAG, "ouverture proposée sur la montre : " + status));
+            }
+        } catch (Exception | LinkageError e) {
+            Log.d(TAG, "ouverture sur la montre en échec : " + e);
+        }
+    }
+
+    /** L'heure du téléphone, en réponse au « bonjour » de la montre, qui en déduit l'écart entre les deux horloges : rendue ici, sans passer par la page, pour perdre le moins de temps. */
+    static Map<String, Object> clockAnswer(Map<?, ?> hello, long nowMs) {
+        Object at = hello.get("m");
+        if (!(at instanceof Number)) return null;
+        Map<String, Object> answer = new HashMap<>();
+        answer.put("t", "h");
+        answer.put("m", ((Number) at).intValue());
+        answer.put("i", Arrays.asList((int) (nowMs / 1000), (int) (nowMs % 1000)));
+        return answer;
+    }
+
     private void received(IQDevice watch, IQApp from, List<Object> messages, ConnectIQ.IQMessageStatus status) {
         Listener current = listener;
         if (status != ConnectIQ.IQMessageStatus.SUCCESS || messages == null) {
             Log.d(TAG, "message de l'application de la montre illisible : " + status);
             return;
         }
-        if (current == null) return;
+        if (watch != null) lastWatch = watch;
         long nowMs = System.currentTimeMillis();
         String name = watch == null ? null : watch.getFriendlyName();
         for (Object content : messages) {
             WatchHeartMessage message = WatchHeartMessage.read(content, nowMs);
-            if (message != null) current.onHeartRate(name, message);
+            if (message != null) {
+                if (current != null) current.onHeartRate(name, message);
+                continue;
+            }
+            if (!(content instanceof Map) || "fc".equals(((Map<?, ?>) content).get("t"))) continue;
+            Map<?, ?> map = (Map<?, ?>) content;
+            if ("h".equals(map.get("t"))) {
+                Map<String, Object> answer = clockAnswer(map, System.currentTimeMillis());
+                if (answer != null) send(answer);
+            }
+            if (messageListener != null) messageListener.onMessage(map);
         }
     }
 

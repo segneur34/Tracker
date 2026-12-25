@@ -150,6 +150,26 @@ export const startIntervals = (workout: IntervalWorkout, kind: WorkoutKind = 'fr
   publish();
 };
 
+/**
+ * Prend l'état d'une séance venu de la montre (`hooks/watchTimer.ts`) : la même avec d'autres commandes, ou une neuve,
+ * qui remplace celle d'ici. Rangée, sonnée et montrée comme si elle venait d'ici.
+ */
+export const adoptIntervalRun = (next: IntervalRun): void => {
+  const same = run?.startedAtMs === next.startedAtMs;
+  if (!same) {
+    if (run && isActive(timerStateAt(run, Date.now()))) {
+      run = runCommand(run, 'stop', Date.now());
+      note(run);
+    }
+    confided = false;
+  }
+  run = next;
+  note(run);
+  persist();
+  reschedule(false);
+  publish();
+};
+
 export const pauseIntervals = (): void => command('pause', false);
 export const resumeIntervals = (): void => command('resume', false);
 /** « Passer » : la phase suivante commence tout de suite, annoncée par un bip long. */

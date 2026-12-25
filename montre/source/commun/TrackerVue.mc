@@ -31,6 +31,11 @@ function ecransOfferts(activite as Activite) as Array<Ecran> {
     return ecrans;
 }
 
+// Vrai quand l'écran « Timer » s'ajoute, en premier : dès qu'un timer a été lancé.
+function avecEcranTimer(enregistreur as Enregistreur) as Boolean {
+    return enregistreur.timer.course != null;
+}
+
 // Construction pour la montre : aucun écran en préparation.
 (:release)
 function ecransEnPreparation() as Array<Ecran> {
@@ -53,6 +58,7 @@ class TrackerVue extends WatchUi.View {
     // change, au plus une fois par choix, jamais en session.
     hidden var _ecrans as Array<Ecran> = [] as Array<Ecran>;
     hidden var _ecransDe as Number = -1;
+    hidden var _avecTimer as Boolean = false;
     hidden var _avantDepart as EcranAvantDepart;
     hidden var _palette as Palette;
     hidden var _indice as Number = 0;
@@ -67,10 +73,16 @@ class TrackerVue extends WatchUi.View {
     // Les écrans offerts pour l'activité choisie (ecransOfferts), le premier montré quand ils sont refaits.
     hidden function ecrans() as Array<Ecran> {
         var activite = _enregistreur.activite;
-        if (activite != _ecransDe) {
+        var avecTimer = avecEcranTimer(_enregistreur);
+        if (activite != _ecransDe || avecTimer != _avecTimer) {
             _ecrans = ecransOfferts(_enregistreur.activiteCourante());
+            if (avecTimer) {
+                _ecrans = ([new EcranTimer()] as Array<Ecran>).addAll(_ecrans) as Array<Ecran>;
+            }
+            // L'écran montré reste le même quand « Timer » s'ajoute devant lui.
+            _indice = activite == _ecransDe && avecTimer ? _indice + 1 : 0;
             _ecransDe = activite;
-            _indice = 0;
+            _avecTimer = avecTimer;
         }
         return _ecrans;
     }
@@ -82,7 +94,13 @@ class TrackerVue extends WatchUi.View {
 
     function onUpdate(dc as Dc) as Void {
         if (_enregistreur.etat == AVANT_DEPART) {
-            _avantDepart.dessiner(dc, _enregistreur, _palette);
+            // Le timer seul, lancé au téléphone sans enregistrement : son écran à la place de « Prêt ».
+            if (_enregistreur.timer.actif() && !_enregistreur.fermeture) {
+                montrer(:timer);
+                ecrans()[_indice].dessiner(dc, _enregistreur, _palette);
+            } else {
+                _avantDepart.dessiner(dc, _enregistreur, _palette);
+            }
         } else {
             var liste = ecrans();
             var nombre = liste.size();
@@ -131,8 +149,10 @@ class TrackerVue extends WatchUi.View {
         var liste = ecrans();
         for (var i = 0; i < liste.size(); i++) {
             if (liste[i].nom() == nom) {
-                _indice = i;
-                WatchUi.requestUpdate();
+                if (_indice != i) {
+                    _indice = i;
+                    WatchUi.requestUpdate();
+                }
                 return;
             }
         }

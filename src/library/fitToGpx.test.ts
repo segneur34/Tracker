@@ -343,7 +343,7 @@ describe('FIT de la montre (lot 247)', () => {
     expect(convert([act(9), { name: 'vent', num: 1, value: 65535 }], 32).watch?.windDeg).toBeNull();
     expect(convert([act(60), { name: 'vagues', num: 2, value: 65535 }], 38).watch?.waveDirectionDeg).toBeNull();
     // Une activité à venir, dans la plage d'une famille, n'est pas devinée.
-    for (const code of [0, 10, 21, 41, 61, 81, 99]) expect(convert([act(code)], 1).watch, `code ${code}`).toBeNull();
+    for (const code of [0, 11, 21, 41, 61, 82, 99]) expect(convert([act(code)], 1).watch, `code ${code}`).toBeNull();
   });
 
   it('direction inconnue (65535), code inconnu, sans champ : rien de la montre, le sport du FIT décide', () => {

@@ -177,7 +177,7 @@ function essaiMaxTrou(logger as Logger) as Boolean {
 // Ce que pèsent en mémoire, en octets, les mesures d'une session de vent (anneaux du max, des bords et de la VMG),
 // celles d'une session sans vent (anneaux du max seuls), le choix en cours et les cinq familles si elles étaient toutes
 // gardées : la mémoire employée relevée avant et après leur création, imprimée dans la sortie des essais. L'essai échoue
-// au-delà de plafonds fixés d'après la mesure sur l'Instinct 3 AMOLED (5 560, 1 304, 144 et 780 octets), avec une marge
+// au-delà de plafonds fixés d'après la mesure sur l'Instinct 3 AMOLED (5 560, 1 304, 192 et 1 008 octets), avec une marge
 // d'environ 10 % : un anneau agrandi ou un objet de plus se voit ici.
 (:test)
 function essaiPoidsMemoire(logger as Logger) as Boolean {
@@ -200,8 +200,8 @@ function essaiPoidsMemoire(logger as Logger) as Boolean {
     Test.assert(vent.bords != null && sansVent.bords == null && choisie.code == FAMILLE_VOILE && table.size() == 5);
     Test.assert(poidsVent <= 6100);
     Test.assert(poidsSansVent <= 1450);
-    Test.assert(poidsActivite <= 160);
-    Test.assert(poidsTable <= 860);
+    Test.assert(poidsActivite <= 210);
+    Test.assert(poidsTable <= 1110);
     return true;
 }
 
@@ -1164,7 +1164,7 @@ function essaiActivites(logger as Logger) as Boolean {
             }
         }
     }
-    Test.assert(ressourceLogo(0, false) == null && ressourceLogo(10, true) == null);
+    Test.assert(ressourceLogo(0, false) == null && ressourceLogo(11, true) == null);
     Test.assertEqual(rangVoisin(0, 1, 5), 1);
     Test.assertEqual(rangVoisin(4, 1, 5), 0);
     Test.assertEqual(rangVoisin(0, -1, 5), 4);
@@ -1797,5 +1797,169 @@ function essaiLotDeMouvements(logger as Logger) as Boolean {
     }
     Test.assertEqual(lotDeMouvements(long).size(), MOUVEMENTS_HZ);
     Test.assertEqual(lotDeMouvements(long)[24], 24);
+    return true;
+}
+
+// --- Le timer de fractionné : les mêmes cas que src/recording/intervalTimer.test.ts, 3 × 30 s / 20 s. ---
+
+(:test)
+function essaiPhasesDuTimer(logger as Logger) as Boolean {
+    var blocs = [[1, 3, 30, 20]] as Array<Array<Number>>;
+    // Départ 3 s, puis travail et repos, sans repos après la dernière : 133 s.
+    Test.assertEqual(dureeSeance(blocs), 133000);
+    var attendues = [
+        [0, PHASE_DEPART, 1, 3000], [2999, PHASE_DEPART, 1, 3000], [3000, PHASE_TRAVAIL, 1, 33000], [33000, PHASE_REPOS, 1, 53000],
+        [53000, PHASE_TRAVAIL, 2, 83000], [102999, PHASE_REPOS, 2, 103000], [103000, PHASE_TRAVAIL, 3, 133000]
+    ] as Array<Array<Number>>;
+    for (var i = 0; i < attendues.size(); i++) {
+        var a = attendues[i];
+        var phase = phaseA(blocs, a[0]);
+        Test.assert(phase != null && phase.sorte == a[1] && phase.rep == a[2] && phase.finMs == a[3]);
+    }
+    Test.assert(phaseA(blocs, 133000) == null);
+    // Bloc libre, puis deux blocs de séries, le second sans repos.
+    var pyramide = [[0, 0, 600], [1, 2, 30, 30], [1, 2, 60, 0]] as Array<Array<Number>>;
+    var libre = phaseA(pyramide, 3000);
+    Test.assert(libre != null && libre.sorte == PHASE_LIBRE && libre.finMs == 603000);
+    var seconde = phaseA(pyramide, 603000 + 90000 + 60000);
+    Test.assert(seconde != null && seconde.sorte == PHASE_TRAVAIL && seconde.rep == 2 && seconde.serie == 2 && seconde.series == 2);
+    return true;
+}
+
+(:test)
+function essaiCommandesDuTimer(logger as Logger) as Boolean {
+    var c = new CourseTimer(1000000000000l, "", [[1, 3, 30, 20]] as Array<Array<Number>>);
+    c.calculer(10000);
+    Test.assert(c.etat == TIMER_COURT && c.ecouleMs == 10000);
+    // Sans objet : reprendre un timer qui court.
+    Test.assert(!c.commander(CMD_REPRENDRE, 10000));
+    // La pause gèle, « passer » en pause attend la reprise.
+    Test.assert(c.commander(CMD_PAUSE, 10000));
+    c.calculer(40000);
+    Test.assert(c.etat == TIMER_PAUSE && c.ecouleMs == 10000);
+    Test.assert(c.commander(CMD_PASSER, 41000));
+    Test.assertEqual(c.ecouleMs, 33000);
+    Test.assert(c.commander(CMD_REPRENDRE, 50000));
+    c.calculer(55000);
+    Test.assertEqual(c.ecouleMs, 38000);
+    Test.assert(c.commander(CMD_ARRETER, 60000));
+    Test.assert(c.etat == TIMER_ARRETE && !c.commander(CMD_PASSER, 61000));
+    // Laissé à lui-même, il finit.
+    var seul = new CourseTimer(1000000000000l, "", [[1, 3, 30, 20]] as Array<Array<Number>>);
+    seul.calculer(500000);
+    Test.assert(seul.etat == TIMER_FINI && seul.ecouleMs == 133000);
+    return true;
+}
+
+// Deux appareils qui s'échangent leurs commandes arrivent au même état, quel que soit l'ordre, et sans doublon.
+(:test)
+function essaiFusionDuTimer(logger as Logger) as Boolean {
+    var montre = new CourseTimer(1l, "", [[1, 3, 30, 20]] as Array<Array<Number>>);
+    var telephone = new CourseTimer(1l, "", [[1, 3, 30, 20]] as Array<Array<Number>>);
+    montre.fusionner([CMD_PAUSE, 10000, CMD_REPRENDRE, 20000] as Array<Number>);
+    telephone.fusionner([CMD_PASSER, 15000] as Array<Number>);
+    Test.assert(montre.fusionner(telephone.commandes) && telephone.fusionner(montre.commandes));
+    Test.assert(!montre.fusionner(telephone.commandes) && montre.commandes.size() == 6);
+    montre.calculer(30000);
+    telephone.calculer(30000);
+    Test.assert(montre.ecouleMs == telephone.ecouleMs && montre.commandes[2] == CMD_PASSER);
+    return true;
+}
+
+(:test)
+function essaiSuiviDuTimer(logger as Logger) as Boolean {
+    var s = new SuiviTimer();
+    s.horloge.lireMontre(Time.now().value(), System.getTimer());
+    s.retenirSeances([["A", [[1, 3, 30, 20]]], ["abîmée", [[1, 0, 30, 20]]], ["sans série", [[0, 0, 60]]], 12]);
+    Test.assert(s.seances.size() == 1 && !s.actif());
+    s.lancer(s.seances[0]);
+    var c = s.course as CourseTimer;
+    Test.assert(s.actif() && s.aDire);
+    // Le téléphone le redit tel quel : il le connaît, plus rien à dire, et ce n'est pas un timer neuf.
+    Test.assert(!s.recevoir(c.departMs + 0, "A", c.blocs, [] as Array<Number>) && !s.aDire);
+    // Une commande d'ici qu'il ne connaît pas encore reste à dire.
+    Test.assert(s.commander(CMD_PAUSE) && s.aDire);
+    s.recevoir(c.departMs + 0, "A", c.blocs, [] as Array<Number>);
+    Test.assert(s.aDire);
+    // Un timer plus ancien est ignoré ; un plus récent prend la place ; un déjà fini, non.
+    Test.assert(!s.recevoir(c.departMs - 5000, "B", c.blocs, [] as Array<Number>) && s.course == c);
+    Test.assert(!s.recevoir(c.departMs + 1, "B", c.blocs, [CMD_ARRETER, 0] as Array<Number>) && s.course == c);
+    Test.assert(s.recevoir(c.departMs + 10, "B", c.blocs, [] as Array<Number>) && !s.aDire && s.actif());
+    s.taire();
+    return true;
+}
+
+(:test)
+function essaiHorloge(logger as Logger) as Boolean {
+    var h = new Horloge();
+    // Vraie heure : compteur + 100 000 400 ms ; la montre n'en dit que la seconde.
+    h.lireMontre(100000, 100);
+    h.lireMontre(100001, 650);
+    Test.assert(h.maintenant(1000) == 100001350l);
+    // Le téléphone répond : demande partie à 1 000, réponse à 1 600, son heure au milieu ; une réponse plus lente ne compte pas.
+    h.lireTelephone(100001700l, 1000, 1600);
+    Test.assert(h.maintenant(1300) == 100001700l);
+    h.lireTelephone(999999999l, 2000, 5000);
+    h.lireMontre(500000, 2000);
+    Test.assert(h.maintenant(1300) == 100001700l);
+    return true;
+}
+
+(:test)
+function essaiMessagesDuTelephone(logger as Logger) as Boolean {
+    Test.assert(lireInstant([1700000000, 250]) == 1700000000250l && lireInstant([1700000000]) == null && lireInstant(["a", 1]) == null);
+    Test.assert(lireBlocs("a") == null && lireBlocs([]) == null && lireBlocs([[1, 100, 30, 20]]) == null && lireBlocs([[1, 3, 30, 20]]) != null);
+    Test.assert(lireCommandes([0]) == null && lireCommandes([4, 1]) == null && lireCommandes([0, -1]) == null && lireCommandes([]) != null);
+    Test.assertEqual(formaterReste(59001), "1:00");
+    Test.assertEqual(formaterReste(3661000), "1:01:01");
+    return true;
+}
+
+// Les activités du téléphone : leur nom, leur couleur et leur identifiant, le code de leur sorte dans le fichier.
+(:test)
+function essaiActivitesDuTelephone(logger as Logger) as Boolean {
+    var gardeRecues = activitesRecues;
+    var gardeFiches = fichesRecues;
+    retenirActivites([["a-trail", "Trail", 20, 0xF0504A], ["abîmée"], ["bike-intervals", "Fractionné vélo", 81, 0xC07243], ["wingfoil", "Voile", 9, 0x2F6FD6]]);
+    var trail = activiteDeCode(CODE_RECUES);
+    var velo = activiteDeCode(CODE_RECUES + 1);
+    var aPied = activitesDe(FAMILLE_A_PIED);
+    var entrainement = activitesDe(FAMILLE_ENTRAINEMENT);
+    var trouve = codeDeId("wingfoil");
+    var inconnu = codeDeId("a-moth");
+    // Une activité lancée au téléphone sans être de la liste s'y ajoute ; déjà là, elle garde son code.
+    var ajoute = ajouterRecue(["a-moth", "Moth", 9, 0x123456] as FicheRecue);
+    var deja = ajouterRecue(["a-trail", "Trail", 20, 0xF0504A] as FicheRecue);
+    var e = new Enregistreur();
+    e.activite = CODE_RECUES;
+    var options = e.optionsDeSession();
+    activitesRecues = gardeRecues;
+    fichesRecues = gardeFiches;
+    Test.assert(trail.nomAffiche().equals("Trail") && trail.codeFit == 20 && trail.couleur == 0xF0504A && "a-trail".equals(trail.id));
+    Test.assert(velo.rangement == :velo && velo.codeFit == 81);
+    Test.assert(aPied.size() == 1 && entrainement.size() == 1 && trouve == CODE_RECUES + 2 && inconnu == null);
+    Test.assert(ajoute == CODE_RECUES + 3 && deja == CODE_RECUES);
+    Test.assertEqual(options[:name] as String, "Trail");
+    Test.assertEqual(activiteDeCode(FAMILLE_VELO).couleur, 0x34823C);
+    return true;
+}
+
+// Un timer clos avec sa session n'est ni repris ni relancé quand le téléphone le redit ; un autre l'est.
+(:test)
+function essaiTimerClos(logger as Logger) as Boolean {
+    var e = new Enregistreur();
+    var s = e.timer;
+    s.horloge.lireMontre(Time.now().value(), System.getTimer());
+    s.retenirSeances([["A", [[1, 3, 30, 20]]]]);
+    s.lancer(s.seances[0]);
+    var depart = (s.course as CourseTimer).departMs;
+    s.retenirLaFin();
+    s.taire();
+    var rouverte = new Enregistreur();
+    var liaison = new Liaison(rouverte);
+    liaison.recevoir({ "t" => "tm", "i" => [(depart / 1000).toNumber(), (depart % 1000).toNumber()], "n" => "A", "w" => [[1, 3, 30, 20]], "c" => [], "r" => 1, "e" => 0 });
+    Test.assert(rouverte.etat == AVANT_DEPART && rouverte.timer.course == null);
+    Test.assert(rouverte.timer.finRetenue(depart) != null && rouverte.timer.finRetenue(depart + 1000) == null);
+    Application.Storage.deleteValue(CLE_TIMER_CLOS);
     return true;
 }

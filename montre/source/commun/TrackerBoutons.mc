@@ -33,7 +33,15 @@ class BoutonsSansToucher extends WatchUi.InputDelegate {
 // L'écran de la phase de l'ouverture où l'on vient de passer (TrackerApp.suivreOuverture), après chaque choix de
 // « Sport », de la boussole de l'ouverture ou du retour de « Prêt ».
 function montrerPhase() as Void {
-    (Application.getApp() as TrackerApp).suivreOuverture();
+    var app = Application.getApp() as TrackerApp;
+    app.suivreOuverture();
+    // À l'entraînement, « Prêt » demande d'abord la séance qui partira avec la session, s'il y en a de gardées.
+    var enregistreur = app.enregistreur();
+    var ouverture = enregistreur.ouverture;
+    if (ouverture.phase == :pret && !ouverture.enArriere && familleDeCode(enregistreur.activite) == FAMILLE_ENTRAINEMENT
+        && enregistreur.timer.seances.size() > 0 && !enregistreur.timer.actif()) {
+        ouvrirMenuTimer(enregistreur, true);
+    }
 }
 
 // Les boutons de la vue principale. Tout se fait aux boutons, jamais au doigt (doigts mouillés) : le toucher est
@@ -86,6 +94,9 @@ class TrackerBoutons extends BoutonsSansToucher {
     // Démarrer, mettre en pause ou reprendre.
     function boutonHaut() as Void {
         _enregistreur.demarrerOuPause();
+        if (_enregistreur.timer.aDire) {
+            direLeTimerAuTelephone();
+        }
         WatchUi.requestUpdate();
     }
 
@@ -94,7 +105,13 @@ class TrackerBoutons extends BoutonsSansToucher {
     // la même que celle de la ligne « Vent » ou « Vagues » du menu, dont « OK » et « annuler » ramènent à l'écran de
     // session d'où elle est partie.
     function boutonRetour() as Boolean {
+        // Un timer seul, sans session : son menu ; le retour à « Sport » revient une fois le timer arrêté.
+        if (_enregistreur.etat == AVANT_DEPART && _enregistreur.timer.actif()) {
+            ouvrirMenuTimer(_enregistreur, false);
+            return true;
+        }
         if (_enregistreur.ouverture.revenirAuSport(_enregistreur)) {
+            _enregistreur.timer.choisie = null;
             montrerPhase();
             return true;
         }
@@ -103,6 +120,8 @@ class TrackerBoutons extends BoutonsSansToucher {
             ouvrirMenu(_enregistreur, _vue.palette(), :direction);
         } else if (action == :direction) {
             ouvrirSaisieVent(_enregistreur, _vue.palette());
+        } else if (_enregistreur.timer.actif() || _enregistreur.timer.seances.size() > 0) {
+            ouvrirMenuTimer(_enregistreur, false);
         }
         return true;
     }
@@ -171,6 +190,10 @@ function ouvrirMenu(enregistreur as Enregistreur, palette as Palette, focus as S
             menu.addItem(new WatchUi.MenuItem(id == :enregistrer ? Rez.Strings.Enregistrer : Rez.Strings.Supprimer, Rez.Strings.PuisQuitter, id, null));
         }
     }
+    // Un timer lancé se commande aussi d'ici : en pause, en voile et en surf, le bas droit sert à autre chose.
+    if (enregistreur.timer.actif()) {
+        menu.addItem(new WatchUi.MenuItem(Rez.Strings.TitreTimer, null, :timer, null));
+    }
     WatchUi.pushView(menu, new MenuBoutons(enregistreur, palette), WatchUi.SLIDE_UP);
 }
 
@@ -211,6 +234,8 @@ function choisirDansMenu(enregistreur as Enregistreur, id as Symbol) as Void {
     } else if (id == :supprimer) {
         var question = new WatchUi.Confirmation(WatchUi.loadResource(Rez.Strings.ConfirmerSuppression) as String);
         WatchUi.pushView(question, new SuppressionBoutons(enregistreur), WatchUi.SLIDE_UP);
+    } else if (id == :timer) {
+        ouvrirMenuTimer(enregistreur, false);
     } else if (id == :quitter) {
         enregistreur.quitter();
     }
