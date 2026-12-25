@@ -96,7 +96,7 @@ describe('pumping : coups', () => {
 
   it('écarte des coups isolés, trop peu nombreux pour une série', () => {
     // Deux pompes seulement : sous les 3 coups d'une série.
-    const p = measure(capture({ liftoffS: 40, pumpHz: 1, pumpFromS: 60, pumpToS: 62 }));
+    const p = measure(capture({ liftoffS: 40, pumpHz: 1, pumpFromS: 60, pumpToS: 62 }), 1, 41, 100, { ...P, minSeriesS: 0 });
     expect(p.strokes).toBe(0);
   });
 });
@@ -472,14 +472,34 @@ describe('pumping en voile sur foil : réglage du 06/11 (n° 27)', () => {
 
   it('demande 5 coups : 4 ne font pas une série, 6 oui', () => {
     const track = trackWith(1, 120);
-    const burst = (strokes: number) => seriesOf(pumpCapture([[60, 60 + strokes / 1.7, 1.7]], 40, 120), track, S);
+    const burst = (strokes: number) => seriesOf(pumpCapture([[60, 60 + strokes / 1.7, 1.7]], 40, 120), track, { ...S, minSeriesS: 0 });
     expect(burst(4)).toHaveLength(0);
     expect(burst(6)).toHaveLength(1);
   });
 
+  it('ne compte pas une relance de moins de 5 s, ni dans les séries ni dans les totaux, en voile comme en surf', () => {
+    const track = trackWith(1, 120);
+    const rec = pumpCapture([[50, 53.5, 1.7], [70, 80, 1.7]], 40, 120);
+    for (const p of [S, P]) {
+      const at = (minSeriesS: number) => measureFlightPumping(rec, { ...p, minSeriesS }, track, buildCumulativeTrack(track), [flightSpan(track, 41, 100)])[0]!;
+      const all = at(0);
+      const kept = at(p.minSeriesS);
+      expect(all.series).toHaveLength(2);
+      expect(kept.series).toEqual([all.series[1]]);
+      expect(kept.strokes).toBe(all.series[1].strokes);
+      expect(kept.pumpS).toBeCloseTo(all.series[1].durationS);
+    }
+  });
+
+  it('garde une série de 5 s juste, pas une de 4,9 s', () => {
+    const strokes = (durationS: number) => Array.from({ length: 10 }, (_, k) => (k * durationS) / 10);
+    expect(pumpSeries(strokes(5.01), S)).toHaveLength(1);
+    expect(pumpSeries(strokes(4.9), S)).toHaveLength(0);
+  });
+
   it('retire les coups isolés aux bords d’une série en voile, pas en surf', () => {
     const strokes = [0, 1.4, 1.9, 2.4, 2.9, 3.4, 3.9, 5.3];
-    const [trimmed] = pumpSeries(strokes, S);
+    const [trimmed] = pumpSeries(strokes, { ...S, minSeriesS: 0 });
     expect(trimmed.strokes).toBe(6);
     expect(trimmed.startS).toBeCloseTo(1.15);
     expect(trimmed.endS).toBeCloseTo(4.15);

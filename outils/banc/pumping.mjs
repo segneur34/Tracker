@@ -8,7 +8,7 @@
 //     carte « Surf » (sans foil) : pas de case ;
 //  2. l'import de la session avec ses capteurs, puis l'analyse : Foil et Pumping cochés pour la session (onglet
 //     réglages), onglet « pumping » : titre « Pumping (4 séries) », tuiles (cadence vers 90 /min, séries, temps pompé,
-//     coups, par coup, part du vol pompée), les 3 plus longues séries, « Toutes les séries (4) » ; onglet « vols », à
+//     coups, par coup, part du vol pompée), le classement et ses courbes, « Superposer » ; onglet « vols », à
 //     part depuis le 31/10 : tuiles, 3 plus longs, « Tous les vols (4) » replié puis déplié ; « Voir » d'une série
 //     puis d'un vol : une seule surbrillance sur la carte ;
 //  3. Pumping décoché pour la session : les vols seuls, colonnes du GPS « Hors vague », l'onglet « pumping » sans
@@ -79,6 +79,13 @@ const showRow = (first, row) => evaluate(`(() => {
   const b = tb?.querySelectorAll('tbody tr')[${row}]?.querySelector('td:last-child button');
   if (!b) return 'absent'; b.click(); return 'ok';
 })()`);
+/** Barres du classement des pumpings : numéro, chiffre lu à voix haute, choisie ou non. */
+const bars = () => evaluate(`[...(${panelOf('Pumping')}?.querySelectorAll('.an-ivl-graph__cols button') ?? [])].map((b) => b.getAttribute('aria-label') + (b.getAttribute('aria-pressed') === 'true' ? ' *' : '')).join(' | ')`);
+const pressBar = (rank) => evaluate(`(() => { const b = ${panelOf('Pumping')}?.querySelectorAll('.an-ivl-graph__cols button')[${rank}]; if (!b) return 'absente'; b.click(); return 'ok'; })()`);
+/** Traits d'une couleur sur la carte. */
+const mapPaths = (color) => evaluate(`document.querySelectorAll('.leaflet-overlay-pane path[stroke="${color}"]').length`);
+/** Couleurs des courbes du panneau, graphe par graphe. */
+const curveColors = () => evaluate(`[...(${panelOf('Pumping')}?.querySelectorAll('.an-pump-curves > div') ?? [])].map((g) => [...g.querySelectorAll('.recharts-line-curve')].map((p) => p.getAttribute('stroke')).join(' ')).join(' | ')`);
 /** Traits et points violets (passage montré seul) sur la carte. */
 const violetPaths = () => evaluate(`document.querySelectorAll('.leaflet-overlay-pane path[stroke="#7b1fa2"]').length`);
 const sessionBox = (label) => evaluate(`(() => {
@@ -233,28 +240,60 @@ check('onglet vols à part : tuiles Vols, Temps de vol, Plus long vol', /^Vols \
   && flightTile('Temps de vol') !== undefined && flightTile('Plus long vol') !== undefined, `${flightTile('Vols')} · ${flightTile('Temps de vol')} · ${flightTile('Plus long vol')}`);
 check('pas de séries dans l\u2019onglet vols', !flightTokens.includes('Cadence') && !/Toutes les séries/i.test(flightsText ?? ''));
 const heads = await flightHeads();
-check('les 3 plus longues séries : cadence d’abord', /^Cadence, Début, Durée, Coups, m\/coup, Vitesse \(km\/h\), Vol, Carte/.test(heads ?? ''), heads);
+check('plus de tableau des séries : le classement le remplace', !/Cadence/.test(heads ?? ''), heads);
 check('les 3 plus longs vols : décollage, séries, temps pompé', /Vol, Début, Durée, Distance, Décollage \(km\/h\), Séries, Temps pompé, Carte/.test(heads ?? ''));
-check('tableaux complets repliés', (heads ?? '').split(' || ').length === 2);
-console.log('3 plus longues séries :', await tableRows('Cadence'));
+check('tableaux complets repliés', (heads ?? '').split(' || ').length === 1);
 console.log('3 plus longs vols :', await tableRows('Vol'));
-console.log('déplier les séries :', await clickText('Toutes les séries (4)'));
 console.log('déplier les vols :', await clickText('Tous les vols (4)'));
 await wait(400);
 const allHeads = await flightHeads();
-check('tableaux complets dépliés', (allHeads ?? '').split(' || ').length === 4
+check('tableaux complets dépliés', (allHeads ?? '').split(' || ').length === 2
   && /Vol, Début, Durée, Distance, Décollage \(km\/h\), Vagues, Séries, Temps pompé, Carte/.test(allHeads ?? ''), allHeads);
-const allSeries = await tableRows('Cadence', 1);
-console.log('toutes les séries :', allSeries);
-check('quatre séries, deux dans le vol 1', (allSeries ?? '').split(' | ').length === 4 && /^(?:[^|]* 1 \| ){2}[^|]* 2 \| [^|]* 4$/.test(allSeries ?? ''), allSeries);
+const ranking = await bars();
+console.log('classement :', ranking);
+const metersOf = (text) => [...(text ?? '').matchAll(/, (\d+) m/g)].map((m) => Number(m[1]));
+check('quatre barres, par distance décroissante, la première choisie', metersOf(ranking).length === 4 && metersOf(ranking).every((v, k, all) => k === 0 || v <= all[k - 1])
+  && /^[^|]*\*/.test(ranking) && ranking.split('*').length === 2, ranking);
+console.log('classer par cadence :', await clickText('Cadence', '.an-pump-rank button'));
+await wait(300);
+check('le classement change avec son bouton', /\/min/.test(await bars()), await bars());
+await clickText('Distance', '.an-pump-rank button');
+await wait(300);
+check('vitesse et cadence du pumping choisi, sans cœur dans cette session', /^#\w{6} \| #\w{6}$/.test(await curveColors()), await curveColors());
+await pressBar(1);
+await wait(300);
+check('une barre touchée se choisit', /^[^*]*\|[^|]*\*/.test(await bars()), await bars());
+await pressBar(0);
+await wait(300);
 const allFlights = await tableRows('Vol', 1);
 console.log('tous les vols :', allFlights);
 check('le vol 3, sans pompe, sans série', /Vol 3 [^|]* 0 0 s(?: \||$)/.test(allFlights ?? ''), allFlights);
-console.log('Voir la plus longue série :', await showRow('Cadence', 0));
+console.log('Voir le premier pumping :', await clickText('Voir sur la carte', '.an-pump-rank button'));
 await wait(500);
 const seriesPaths = await violetPaths();
 check('série sur la carte', seriesPaths > 0, String(seriesPaths));
 await shoot('pumping-vols');
+console.log('Superposer :', await clickText('Superposer', '.an-pump-rank button'));
+await wait(500);
+check('superposer efface la surbrillance du pumping seul et prend les trois premiers', (await violetPaths()) === 0 && (await bars()).split('*').length === 4, await bars());
+const overlaid = await curveColors();
+check('trois courbes par graphe, à trois couleurs', overlaid.split(' | ').every((g) => g.split(' ').length === 3 && new Set(g.split(' ')).size === 3), overlaid);
+console.log('Voir les trois :', await clickText('Voir sur la carte', '.an-pump-rank button'));
+await wait(500);
+check('les trois sur la carte, à leurs couleurs', (await mapPaths('#338ced')) > 0 && (await mapPaths('#f47230')) > 0 && (await mapPaths('#00b894')) > 0);
+await pressBar(0);
+await wait(500);
+check('une barre retouchée s’enlève, carte comprise ; les autres gardent leur couleur', (await mapPaths('#338ced')) === 0 && (await mapPaths('#f47230')) > 0, await bars());
+await shoot('pumping-superposer');
+await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+await wait(700);
+check('fenêtre devenue étroite : la carte passe au pumping seul, à son bouton', (await mapPaths('#f47230')) === 0 && (await violetPaths()) > 0);
+await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 1000, deviceScaleFactor: 1, mobile: false });
+await wait(700);
+await clickText('Un seul en détail', '.an-pump-rank button');
+await wait(400);
+await clickText('Voir sur la carte', '.an-pump-rank button');
+await wait(400);
 console.log('Voir le plus long vol :', await showRow('Vol', 0));
 await wait(500);
 const flightPaths = await violetPaths();
@@ -303,13 +342,11 @@ await openTab('vols');
 await openTab('pumping');
 await settle({ max: 1500 });
 await sensorsRead();
-console.log('Toutes les séries :', await clickText('Toutes les séries (4)'), '| Tous les vols :', await clickText('Tous les vols (4)'));
+console.log('Tous les vols :', await clickText('Tous les vols (4)'));
 await wait(400);
-console.log('carte d’une série au téléphone :', await evaluate(`(() => {
-  const tb = ${pumpTables}.find((t) => t.querySelector('th')?.textContent === 'Cadence');
-  const r = tb?.querySelector('tbody tr'); if (!r) return '(absent)';
-  return getComputedStyle(r).display + ' : ' + r.innerText.replace(/\\s+/g, ' ');
-})()`));
+check('au téléphone, pas de « Superposer »', !(await evaluate(`${panelOf('Pumping')}?.innerText.includes('Superposer')`)));
+await evaluate(`${panelOf('Pumping')}?.scrollIntoView(); 'ok'`);
+await wait(300);
 await shoot('pumping-telephone');
 const width = await evaluate('document.documentElement.scrollWidth');
 check('pas de débordement à 390 px', width <= 390, String(width));

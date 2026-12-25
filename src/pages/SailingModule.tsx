@@ -42,6 +42,7 @@ import CardioTab from '../components/CardioTab';
 import NotesTab from '../components/NotesTab';
 import JumpsPanel from '../components/JumpsPanel';
 import JumpMapLayer from '../components/JumpMapLayer';
+import { SAILING_SPEED_COLOR } from '../components/chartStyle';
 import { FlightsPanel, PumpingPanel } from '../components/FlightPumpingPanel';
 import TrackSpanLayer from '../components/TrackSpanLayer';
 import { pumpingHighlightSpans } from '../components/pumpingHighlight';
@@ -755,12 +756,16 @@ function SailingModule() {
                       ? <> une série ne compte que si ses coups suivent une cadence régulière, de {pumpDetection.cadenceMinPerMin} à {pumpDetection.cadenceMaxPerMin} coups
                         par minute.</>
                       : null}
-                    {' '}Cadence : coups par minute de la série ; vitesse : au début, puis à la fin de la série.
+                    {' '}Un pumping est une de ces séries, d'au moins {pumpDetection?.minSeriesS} s : plus court, c'est une relance, qui ne compte pas. Une barre par pumping, classée au choix ; touchez-la pour ses courbes, de {pumpDetection?.curves.beforeS} s avant
+                    à {pumpDetection?.curves.afterS} s après, le cœur montant en retard sur l'effort. Vitesse gagnée : celle de la fin moins celle du début. Au
+                    téléphone, les 10 premiers du classement ; sur ordinateur, tous, et jusqu'à cinq se superposent.
                   </>}
-                  pumping={flightPumping} pumpSummary={pumpSummary} series={pumpSeriesList} seriesPodium={seriesPodium}
+                  pumping={flightPumping} pumpSummary={pumpSummary} series={pumpSeriesList} sessionKey={sessionFile}
                   shown={pumpingShown} onShow={(key) => highlight.show('pumping', key)} accent={FAMILY_ACCENT.voile}
-                  speedCell={(ms) => (ms === null ? '—' : formatSpeedValue(toDisplaySpeed(ms, speedUnit), speedUnit))}
-                  unitLabel={SPEED_UNIT_LABEL[speedUnit]}
+                  ranking={{
+                    track, bpm: heart.smoothed, curveParams: pumpDetection!.curves, gapS: profile.maxGapS,
+                    speedUnit, speedColor: SAILING_SPEED_COLOR,
+                  }}
                   pumpingOn={pumping} sensors={pumpSensors} flightTimeS={flights.reduce((sum, f) => sum + f.durationS, 0)}
                   offNote="Cochez « Pumping » dans l'onglet réglages pour compter les séries de coups en vol, téléphone fixé sur la poitrine." />
               </ResizablePanel>

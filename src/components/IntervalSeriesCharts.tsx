@@ -11,6 +11,8 @@ import { barStep } from '../running/intervalSeries';
 import { hoveredRow, inChartView, type ChartHoverEvent } from './chartHover';
 import { RowReadout, type Readout } from './ChartReadout';
 import { CHART_MARK_COLOR, SPEED_COLOR } from './chartStyle';
+import ColumnGraph, { GridLine, type ColumnGeometry } from './ColumnGraph';
+import { barPath, barWidth, GUTTER_PX } from './columnGraphShape';
 import { hasHeartRates, repColor, seriesReference, showsRepNumber, speedValue, type IntervalSeriesView, type IntervalUnits } from './intervalSeriesView';
 import TrackChart, { type TrackSeries, type TrackYAxis } from './TrackChart';
 
@@ -25,12 +27,8 @@ import TrackChart, { type TrackSeries, type TrackYAxis } from './TrackChart';
 const GRAPH_HEIGHT_PX = 190;
 const MINI_HEIGHT_PX = 62;
 const CURVES_HEIGHT_PX = 220;
-/** Place des graduations à gauche du tracé, en pixels, la même dans `.an-ivl-graph__cols` (`IntervalAnalysis.css`). */
-const GUTTER_PX = 42;
 /** Colonne sous laquelle deux valeurs voisines se recouvriraient : seule celle de la répétition choisie s'écrit. */
 const LABEL_MIN_PITCH_PX = 32;
-const BAR_MAX_PX = 24;
-const BAR_RADIUS_PX = 4;
 /** Trait des courbes : une répétition parmi les autres, et les deux qu'on compare. */
 const THIN_WIDTH = 1.3;
 const STRONG_WIDTH = 2.5;
@@ -40,7 +38,7 @@ const LIGHT_ALPHA = 'cc';
 export const SHOWN_CURVE_COLOR = 'var(--chart-shown)';
 export const BASE_CURVE_COLOR = 'var(--ink)';
 
-/** Cadre d'un graphe à une colonne par répétition : le dessin, mesuré, et les colonnes à toucher derrière lui. */
+/** Graphe d'une série, une colonne par répétition. */
 function RepGraph({ view, height, selected, onPick, describe, label, children }: {
   view: IntervalSeriesView;
   height: number;
@@ -49,24 +47,10 @@ function RepGraph({ view, height, selected, onPick, describe, label, children }:
   /** Valeur d'une répétition, lue par un lecteur d'écran. */
   describe: (index: number) => string;
   label: string;
-  children: (geometry: { width: number; pitch: number; x: (index: number) => number }) => ReactNode;
+  children: (geometry: ColumnGeometry) => ReactNode;
 }) {
-  const frame = useRef<HTMLDivElement>(null);
-  const width = useElementSize(frame)?.width ?? 0;
-  const count = view.reps.length;
-  const pitch = (width - GUTTER_PX) / Math.max(1, count);
-  return (
-    <div ref={frame} className="an-ivl-graph" role="group" aria-label={label}>
-      <div className="an-ivl-graph__cols">
-        {view.reps.map(({ rep }, i) => (
-          <button key={rep} type="button" aria-pressed={selected === rep} aria-label={`Répétition ${rep}, ${describe(i)}`} onClick={() => onPick(rep)} />
-        ))}
-      </div>
-      <svg height={height} width="100%" aria-hidden="true">
-        {width > GUTTER_PX && children({ width, pitch, x: (i) => GUTTER_PX + pitch * (i + 0.5) })}
-      </svg>
-    </div>
-  );
+  const columns = view.reps.map(({ rep }, i) => ({ key: rep, pressed: selected === rep, label: `Répétition ${rep}, ${describe(i)}` }));
+  return <ColumnGraph columns={columns} height={height} onPick={onPick} label={label}>{children}</ColumnGraph>;
 }
 
 /** Numéros des répétitions sous un graphe. */
@@ -77,32 +61,11 @@ function RepNumbers({ view, x, y, selected }: { view: IntervalSeriesView; x: (in
   ));
 }
 
-/** Trait horizontal et sa valeur, à gauche. */
-function GridLine({ y, width, text }: { y: number; width: number; text: string }) {
-  return (
-    <>
-      <line x1={GUTTER_PX} x2={width} y1={y} y2={y} stroke="var(--chart-grid)" />
-      <text x={GUTTER_PX - 6} y={y + 4} textAnchor="end">{text}</text>
-    </>
-  );
-}
-
-/** Barre de `y0` à `y`, arrondie au bout libre. */
-const barPath = (x: number, width: number, y0: number, y: number): string => {
-  const up = y <= y0;
-  const h = Math.max(2, Math.abs(y - y0));
-  const r = Math.min(BAR_RADIUS_PX, h, width / 2);
-  const end = up ? y0 - h : y0 + h;
-  const back = up ? end + r : end - r;
-  const x1 = x + width;
-  return `M${x},${y0}V${back}Q${x},${end} ${x + r},${end}H${x1 - r}Q${x1},${end} ${x1},${back}V${y0}Z`;
-};
-
 /** Barres d'écart d'une série : couleurs, hauteurs et tendance, dans la géométrie donnée. */
 function Bars({ view, x, pitch, y }: { view: IntervalSeriesView; x: (index: number) => number; pitch: number; y: (speedMs: number) => number }) {
   const refMs = seriesReference(view);
   if (refMs === null) return null;
-  const width = Math.max(2, Math.min(BAR_MAX_PX, pitch - Math.min(6, pitch / 3)));
+  const width = barWidth(pitch);
   return view.reps.map(({ rep, work }, i) => work.speedMs !== null && (
     <path key={rep} d={barPath(x(i) - width / 2, width, y(refMs), y(work.speedMs))} fill={repColor(i, view.reps.length)} />
   ));

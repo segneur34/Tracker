@@ -216,6 +216,8 @@ GraphFoldHead | src/components/ChartFold.tsx | Tête d'un graphe des analyses : 
 ChartReadout | src/components/ChartReadout.tsx | Lecture d'un graphe, posée au-dessus de lui, à droite de son nom (23/10) :
 HoverReadout | src/components/ChartReadout.tsx | Lecture au point survolé, lue dans le magasin du survol (`useChartHover`) :
 RowReadout | src/components/ChartReadout.tsx | Lecture d'un graphe qui tient son survol dans un magasin à lui
+ColumnGraph | src/components/ColumnGraph.tsx | Cadre d'un graphe à une colonne par élément : le dessin, mesuré, et les colonnes à toucher derrière…
+GridLine | src/components/ColumnGraph.tsx | Trait horizontal et sa valeur, à gauche.
 DevThrow | src/components/ErrorBoundary.tsx | Page de développement qui lève au rendu : essai de la limite d'erreur au banc (`/essai/erreur`).
 FitnessTestCurves | src/components/FitnessTestPanel.tsx | Courbes d'un test guidé, sur le temps de la session : vitesse lissée et
 FitnessTestPanel | src/components/FitnessTestPanel.tsx | Onglet « test » de l'analyse d'une session de test guidé (Entraînement ›
@@ -260,6 +262,7 @@ AvatarPicker | src/components/ProfileAvatar.tsx | Choix de la photo : les seize 
 ProfileAvatar | src/components/ProfileAvatar.tsx
 OpeningPrompts | src/components/ProfilePrompt.tsx | Cartes d'ouverture posées sous la mémoire, sur l'accueil et sur le Profil, page d'ouverture depuis…
 RootSlot | src/components/ProfileRoot.tsx | Niveau de la racine, à droite du pseudo, et carré de la pousse (`PLANT_CLASS`), que la bande pose d…
+PumpingRanking | src/components/PumpingRanking.tsx | Classement et détail des pumpings (25/12, maquette validée) : une barre par
 RecentActivities | src/components/RecentActivities.tsx | Lignes des activités récentes (lots 285 et 285b), données par `useRecentActivities` : sessions réal…
 PendingSessionCard | src/components/RecordingEndCards.tsx | Session hors de la mémoire : rangement en cours (dès l'arrêt), en échec (« Réessayer », « Télécharg…
 SavedSessionCard | src/components/RecordingEndCards.tsx | « Session terminée » : la session est rangée. La question du fractionné, si la session a servi le c…
@@ -313,6 +316,8 @@ shownCharts | src/components/chartStack.ts | Graphes montrés : tous s'il n'y en
 stackReadout | src/components/chartStack.ts | Lecture au point de trace survolé (`HoverReadout`) : les valeurs de
 chartTick | src/components/chartStyle.ts | Graduations d'un axe à la couleur de sa série.
 yAxisLabel | src/components/chartStyle.ts | Libellé (unité) d'un axe vertical, couché le long de l'axe, à la couleur de sa série.
+barPath | src/components/columnGraphShape.ts | Barre de `y0` à `y`, arrondie au bout libre.
+barWidth | src/components/columnGraphShape.ts | Largeur d'une barre pour un pas de colonne.
 dragonflyPlacement | src/components/drawRoot.ts | Place, angle, envergure et ailes de la libellule pour `t` multiples de l'objectif ; `top` : le somm…
 dragonflyStateAt | src/components/drawRoot.ts | État de la libellule pour `t` multiples de l'objectif, sans entre-deux : absente, à côté de la fleu…
 drawRoot | src/components/drawRoot.ts | Tout le dessin d'un instant, sur un canevas déjà effacé et mis à l'échelle.
@@ -440,9 +445,19 @@ usePanelPacking | src/components/panelPacking.ts | Tasse les enfants de la boît
 flightKey | src/components/pumpingHighlight.ts
 flightSpanLabel | src/components/pumpingHighlight.ts | Bulle d'un vol sur la carte : numéro, heure, durée, distance.
 gapSpanLabel | src/components/pumpingHighlight.ts | Bulle d'un trou entre deux vols sur la carte : les vols qui l'entourent, heure, durée.
+isSeriesGroup | src/components/pumpingHighlight.ts | Vrai si la clé montre des pumpings superposés.
+isSingleSeries | src/components/pumpingHighlight.ts | Vrai si la clé montre un pumping seul (pas le podium).
 pumpingHighlightSpans | src/components/pumpingHighlight.ts | Passages montrés sur la carte pour la clé `key` de l'onglet (`null` : aucun) :
+seriesGroupKey | src/components/pumpingHighlight.ts | Pumpings superposés, chacun à sa place (`OVERLAY_COLORS`) ; une place libre reste vide.
 seriesKey | src/components/pumpingHighlight.ts
 seriesSpanLabel | src/components/pumpingHighlight.ts | Bulle d'une série sur la carte : numéro, heure, durée, coups, cadence.
+pumpChartRange | src/components/pumpingRankingView.ts | Échelle des valeurs des champs `keys` : au moins `minSpan` de haut, avec une marge ; `null` sans va…
+pumpChartRows | src/components/pumpingRankingView.ts | Lignes communes des graphes, sur `length` pas ; la vitesse dans l'unité affichée.
+pumpMetricNumber | src/components/pumpingRankingView.ts | Nombre seul, comme au-dessus d'une barre.
+pumpMetricShown | src/components/pumpingRankingView.ts | Valeur d'un classement dans l'unité affichée, pour l'échelle des barres.
+pumpMetricText | src/components/pumpingRankingView.ts | Valeur et son unité, pour un tableau ou un lecteur d'écran.
+pumpMetricUnit | src/components/pumpingRankingView.ts | Unité d'un classement, à côté du nom du graphe.
+toggleSlot | src/components/pumpingRankingView.ts | Ajoute ou retire un pumping : les autres gardent leur place, donc leur couleur ; toutes prises, rie…
 profileAltitudeText | src/components/routeProfileChart.ts | Altitude et pente d'une ligne du profil, « 412 m, pente 6 % », ou « — » sans altitude.
 profileDistanceText | src/components/routeProfileChart.ts | Distance d'une ligne, au centième, avec son unité.
 useRouteCharts | src/components/routeProfileChart.ts | Lignes et zoom des graphes de la planification (altitude et vitesse prévue,
@@ -749,6 +764,12 @@ pumpStrokes | src/core/pumping.ts | Coups dans les points [from, to) de la grill
 sessionPumpSeries | src/core/pumping.ts | Séries de la session, tous vols confondus, dans l'ordre de leur début, numérotées à partir de 1.
 summarizePumping | src/core/pumping.ts
 validatedPumpSeries | src/core/pumping.ts | Séries validées des points [from, to) : coups de `pumpStrokes` rangés par
+meanPumpCurve | src/core/pumpingCurves.ts | Moyenne de plusieurs courbes, rang par rang, là où au moins la moitié d'entre elles ont une valeur.
+pumpCurve | src/core/pumpingCurves.ts | Courbes d'une série, de `beforeS` avant son début à `afterS` après sa fin.
+pumpHeartRate | src/core/pumpingCurves.ts | Cœur d'une série : le plus haut de son début à la fin de sa courbe, et sa hausse depuis le début ;…
+pumpMeanSpeedMs | src/core/pumpingCurves.ts | Vitesse moyenne d'une série : sa distance sur sa durée, en m/s.
+pumpMetricValue | src/core/pumpingCurves.ts | Valeur d'une série pour un classement, en SI (coups par minute pour la cadence).
+rankPumpSeries | src/core/pumpingCurves.ts | Séries de la plus grande valeur à la plus petite ; à égalité, la première de la session.
 buildRootModel | src/core/rootPath.ts | Racine complète d'une disposition : racine mère, branches, ramifications
 freeSide | src/core/rootPath.ts | Côté libre d'un point de racine : +1 ou −1 selon la normale, 0 si des cadres sont des deux côtés.
 inCard | src/core/rootPath.ts | Point dans un cadre, à `inset` pixels de son bord au moins (négatif : tout autour du cadre).

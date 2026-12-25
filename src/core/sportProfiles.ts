@@ -461,6 +461,8 @@ export const JUMP_DETECTION: JumpDetection = {
 const PUMP_DETECTION: PumpDetection = {
   ...ATTITUDE,
   strokeSmoothingS: 0.15, strokeBaselineS: 2, strokeMinG: 0.12, strokeMinPeriodS: 0.3, strokeMaxGapS: 2.5, minSeriesStrokes: 3,
+  // Décision du 25/12 : moins de 5 s, c'est une relance, pas un pumping.
+  minSeriesS: 5,
   seriesEdgeGapRatio: Infinity, jumpMaskBeforeS: 0.5, jumpMaskAfterS: 1,
   cadenceGridS: 0.05, cadenceWindowS: 6, cadenceStepS: 0.5, cadenceMinCorrelation: 0.5, cadencePeakFraction: 0.85,
   cadenceMinCoverage: 0.5, cadenceMinPerMin: 40, cadenceMaxPerMin: 130,
@@ -469,6 +471,8 @@ const PUMP_DETECTION: PumpDetection = {
   pruneCapture: false, pruneMarginS: 30,
   // Le surf a ses vols à lui (`SurfFlight`) : tous listés.
   minFlightS: 0,
+  // Le cœur monte 10 à 30 s après l'effort : la courbe va jusque-là.
+  curves: { beforeS: 10, afterS: 30, stepS: 0.5, cadenceWindowS: 3 },
 };
 
 /**

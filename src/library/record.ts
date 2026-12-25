@@ -241,8 +241,10 @@ export const RECORD_VERSION = 1;
  * aussi leur plus haute valeur tenue 10 s (`heldMaxBpm`), la FC max d'une session dont
  * la FC vient de la montre ; la FC posée depuis la montre (`hrSource`) alimente les
  * tests et la VO2max comme la ceinture. Rien d'autre ne bouge.
+ * 35 (25 décembre 2026, lot 358) : une série de coups de moins de 5 s est une relance, plus du pumping (`minSeriesS`) :
+ * la part du vol pompée d'avant tombe jusqu'à la prochaine ouverture de l'analyse. Rien d'autre ne bouge.
  */
-export const SUMMARY_CALC_VERSION = 34;
+export const SUMMARY_CALC_VERSION = 35;
 
 export type SessionSource = 'enregistrement' | 'import';
 

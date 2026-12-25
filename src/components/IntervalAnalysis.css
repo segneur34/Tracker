@@ -1,4 +1,5 @@
-/* Onglet « fractionné » des analyses (`IntervalAnalysis.tsx`) : une carte par série (lot 330). */
+/* Onglet « fractionné » des analyses (`IntervalAnalysis.tsx`), une carte par série (lot 330) ; graphe à colonnes, chiffres,
+   pastilles et boutons repris par l’onglet « pumping » (`PumpingRanking.tsx`). */
 
 .an-ivl-top {
   display: flex;
@@ -115,23 +116,23 @@
   gap: 10px var(--space-3);
 }
 
-.an-ivl-card .an-sheet__stat {
+:is(.an-ivl-card, .an-pump-rank) .an-sheet__stat {
   gap: 0;
   min-width: 0;
 }
 
-.an-ivl-card .an-sheet__stat-label {
+:is(.an-ivl-card, .an-pump-rank) .an-sheet__stat-label {
   font-size: var(--text-xs);
   line-height: 1.3;
 }
 
-.an-ivl-card .an-sheet__stat-value {
+:is(.an-ivl-card, .an-pump-rank) .an-sheet__stat-value {
   font-size: var(--text-m);
   font-variant-numeric: tabular-nums;
   line-height: 1.35;
 }
 
-.an-ivl-card .an-sheet__stat-value > span {
+:is(.an-ivl-card, .an-pump-rank) .an-sheet__stat-value > span {
   display: block;
 }
 
@@ -216,7 +217,7 @@
   position: absolute;
   inset: 0;
   display: flex;
-  /* `GUTTER_PX` de `IntervalSeriesCharts.tsx`. */
+  /* `GUTTER_PX` de `columnGraphShape.ts`. */
   padding-left: 42px;
 }
 

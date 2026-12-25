@@ -871,11 +871,16 @@ function SurfModule() {
                       ? <> une série ne compte que si ses coups suivent une cadence régulière, de {pumpDetection.cadenceMinPerMin} à {pumpDetection.cadenceMaxPerMin} coups
                         par minute.</>
                       : null}
-                    {' '}Cadence : coups par minute de la série ; vitesse : au début, puis à la fin de la série.
+                    {' '}Un pumping est une de ces séries, d'au moins {pumpDetection?.minSeriesS} s : plus court, c'est une relance, qui ne compte pas. Une barre par pumping, classée au choix ; touchez-la pour ses courbes, de {pumpDetection?.curves.beforeS} s avant
+                    à {pumpDetection?.curves.afterS} s après, le cœur montant en retard sur l'effort. Vitesse gagnée : celle de la fin moins celle du début. Au
+                    téléphone, les 10 premiers du classement ; sur ordinateur, tous, et jusqu'à cinq se superposent.
                   </>}
-                  pumping={flightPumping} pumpSummary={pumpSummary} series={pumpSeriesList} seriesPodium={seriesPodium}
+                  pumping={flightPumping} pumpSummary={pumpSummary} series={pumpSeriesList} sessionKey={shownFile}
                   shown={pumpingShown} onShow={(key) => highlight.show('pumping', key)} accent={ACCENT}
-                  speedCell={speedCell} unitLabel={unitLabel}
+                  ranking={{
+                    track, bpm: heart.smoothed, curveParams: pumpDetection!.curves, gapS: profile.maxGapS,
+                    speedUnit, speedColor: SPEED_COLOR,
+                  }}
                   pumpingOn={pumping} sensors={pumpSensors} flightTimeS={flights.reduce((sum, f) => sum + f.durationS, 0)}
                   offNote="Cochez « Pumping » dans l'onglet réglages pour compter les séries de coups en vol, téléphone fixé sur la poitrine." />
               </ResizablePanel>

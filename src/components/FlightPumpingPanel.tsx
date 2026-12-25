@@ -2,7 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { HelpText } from './Help';
 import PanelTitle from './PanelTitle';
 import { HIGHLIGHT_PODIUM_COLORS } from './highlightColors';
-import { FLIGHT_PODIUM_KEY, GAP_PODIUM_KEY, SERIES_PODIUM_KEY, flightKey, seriesKey, type PumpingHighlightKey } from './pumpingHighlight';
+import { FLIGHT_PODIUM_KEY, GAP_PODIUM_KEY, SERIES_PODIUM_KEY, flightKey, type PumpingHighlightKey } from './pumpingHighlight';
+import PumpingRanking, { type PumpingRankingProps } from './PumpingRanking';
 import Button from './ui/Button';
 import MapToggle from './ui/MapToggle';
 import StatTile from './ui/StatTile';
@@ -33,17 +34,17 @@ interface PanelBaseProps {
   onShow: (key: PumpingHighlightKey | null) => void;
   /** Couleur du module, pour le bouton « Voir ». */
   accent: string;
-  /** Vitesse dans l'unité de l'activité, « — » sans valeur ; `unitLabel` est son unité, dans les titres. */
-  speedCell: (ms: number | null) => string;
-  unitLabel: string;
   /** Lecture des capteurs (`useSessionPumping`). */
   sensors: { status: PumpingStatus; error: string | null };
 }
 
 export interface PumpingPanelProps extends PanelBaseProps {
-  /** Séries de coups de la session, dans l'ordre (`sessionPumpSeries`), et les 3 plus longues. */
+  /** Séries de coups de la session, dans l'ordre (`sessionPumpSeries`). */
   series: PumpingSeries[];
-  seriesPodium: PumpingSeries[];
+  /** Ce que lisent le classement et les courbes (`PumpingRanking`). */
+  ranking: Omit<PumpingRankingProps, 'series' | 'accent' | 'shown' | 'onShow'>;
+  /** Clé de la session : une autre session oublie les pumpings choisis. */
+  sessionKey: string | null;
   /** Pumping coché pour la session (fiche, sinon activité). */
   pumpingOn: boolean;
   /** Note, Pumping décoché ; rien si absente. */
@@ -61,6 +62,9 @@ export interface FlightsPanelProps<F extends FlightSpan> extends PanelBaseProps 
   extraFlightTiles?: ReactNode;
   /** Trous entre les vols que le bouton « les 3 plus longs trous » peut montrer (voile) ; sans eux, pas de bouton. */
   gapCount?: number;
+  /** Vitesse dans l'unité de l'activité, « — » sans valeur ; `unitLabel` est son unité, dans les titres. */
+  speedCell: (ms: number | null) => string;
+  unitLabel: string;
   /** Colonnes du module : du podium des vols sans pumping mesuré… */
   podiumColumns?: FlightColumn<F>[];
   /** …de « Tous les vols », toujours, après le décollage… */
@@ -109,52 +113,15 @@ const sensorNotes = (sensors: PanelBaseProps['sensors']) => (
 /**
  * Onglet « pumping » de la voile et du surf sur foil (lot 50) : séries de coups
  * mesurées par les capteurs du téléphone, validées par leur cadence ; tuiles
- * (cadence d'abord), les 3 plus longues séries, « Toutes les séries ». Les vols
- * ont leur onglet (`FlightsPanel`). Le panneau redimensionnable reste chez
+ * (cadence d'abord), puis le classement des séries et leurs courbes
+ * (`PumpingRanking`). Les vols ont leur onglet (`FlightsPanel`). Le panneau redimensionnable reste chez
  * l'appelant, avec son identifiant.
  */
 export function PumpingPanel({
-  helpKey, open, onToggle, help, pumping, pumpSummary, series, seriesPodium, shown, onShow, accent, speedCell, unitLabel, pumpingOn, sensors, offNote, flightTimeS,
+  helpKey, open, onToggle, help, pumping, pumpSummary, series, ranking, sessionKey, shown, onShow, accent, pumpingOn, sensors, offNote, flightTimeS,
 }: PumpingPanelProps) {
-  const [allSeriesOpen, setAllSeriesOpen] = useState(false);
   const measuring = isMeasuring(pumping, pumpSummary);
-  const { mapButton, podiumButton } = showButtons({ shown, onShow, accent });
-
-  const seriesTable = (list: PumpingSeries[], podiumRows: boolean) => (
-    <div className="ui-overflow-x ui-mt-10">
-      <table className="ui-table ui-table--cards an-pump-table">
-        <thead>
-          <tr style={headRowStyle}>
-            <th style={thStyle}>Cadence</th>
-            <th style={thStyle}>Début</th>
-            <th style={thStyle}>Durée</th>
-            <th style={thStyle}>Coups</th>
-            <th style={thStyle}>m/coup</th>
-            <th style={thStyle} title="Vitesse au début, puis à la fin de la série">Vitesse ({unitLabel})</th>
-            <th style={thStyle}>Vol</th>
-            <th style={thStyle}>Carte</th>
-          </tr>
-        </thead>
-        <tbody>
-          {list.map((s, k) => (
-            <tr key={s.n} className="ui-table__row">
-              <td className="an-pump-lead" style={boldStyle}>
-                {podiumRows && <Swatch color={HIGHLIGHT_PODIUM_COLORS[k]} round gap />}
-                {perMin(s.strokesPerMin)}
-              </td>
-              <td className="num" style={tdStyle}>{formatTimeOfDay(s.startMs)}</td>
-              <td data-label="durée" style={tdStyle}>{formatShortDuration(s.durationS)}</td>
-              <td data-label="coups" style={tdStyle}>{s.strokes}</td>
-              <td data-label="m/coup" style={tdStyle}>{formatDecimal(s.perStrokeM, 1)}</td>
-              <td data-label={`vitesse (${unitLabel})`} style={tdStyle}>{speedCell(s.speedBeforeMs)} → {speedCell(s.speedAfterMs)}</td>
-              <td data-label="vol" style={tdStyle}>{s.flight}</td>
-              <td className="an-pump-map" style={tdStyle}>{mapButton(seriesKey(s.n))}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
+  const { podiumButton } = showButtons({ shown, onShow, accent });
 
   return (
     <>
@@ -181,15 +148,9 @@ export function PumpingPanel({
             </div>
           )}
           {series.length === 0 && (
-            <div style={noteStyle}>Aucune série de coups à une cadence régulière : rien n'est compté comme du pumping.</div>
+            <div style={noteStyle}>Aucune série de coups assez longue à une cadence régulière : rien n'est compté comme du pumping.</div>
           )}
-          {series.length > 0 && seriesTable(seriesPodium, series.length > 1)}
-          {series.length > 3 && (
-            <Button size="s" className="ui-mt-10" aria-expanded={allSeriesOpen} onClick={() => setAllSeriesOpen(!allSeriesOpen)}>
-              {allSeriesOpen ? 'Replier les séries ▲' : `Toutes les séries (${series.length}) ▼`}
-            </Button>
-          )}
-          {allSeriesOpen && series.length > 3 && seriesTable(series, false)}
+          {series.length > 0 && <PumpingRanking key={sessionKey} series={series} accent={accent} shown={shown} onShow={onShow} {...ranking} />}
         </>
       )}
 

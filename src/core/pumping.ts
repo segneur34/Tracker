@@ -32,7 +32,7 @@ import type { CumulativeTrack, TrackPoint } from './types';
  *   assez et que sa période tombe dans la plage de cadence du pumping. Un clapot
  *   irrégulier, une vibration rapide ou une houle lente ne valident rien.
  * - Séries : dans chaque plage validée, les coups espacés de `strokeMaxGapS`
- *   au plus forment une série, gardée si elle en compte `minSeriesStrokes`.
+ *   au plus forment une série, gardée si elle en compte `minSeriesStrokes` et dure `minSeriesS`.
  *   Deux plages séparées de plus de `strokeMaxGapS` restent deux séries (une
  *   fenêtre ratée plus courte ne coupe rien) ; aucune durée plafond. Le temps pompé est
  *   celui des séries ; la distance pompée, l'intégrale de la vitesse sur elles.
@@ -60,6 +60,8 @@ export interface PumpDetection extends AttitudeParams {
   strokeMaxGapS: number;
   /** Série gardée : au moins ce nombre de coups. */
   minSeriesStrokes: number;
+  /** …et cette durée, en secondes : plus court, c'est une relance, qui ne compte nulle part ; 0 : toutes. */
+  minSeriesS: number;
   /**
    * Coup isolé au bord d'une série, retiré : écart à son voisin au-delà de ce
    * multiple de l'écart médian de la série (une reprise avant le rythme fausse sa
@@ -110,6 +112,20 @@ export interface PumpDetection extends AttitudeParams {
    * surf a ses vols à lui (`SurfFlight`) et ne s'en sert pas.
    */
   minFlightS: number;
+  /** Courbes d'une série dans l'onglet (`core/pumpingCurves.ts`). */
+  curves: PumpCurveParams;
+}
+
+/** Courbes de vitesse, de cadence et de cœur d'une série, en secondes. */
+export interface PumpCurveParams {
+  /** Montré avant le début de la série… */
+  beforeS: number;
+  /** …et après sa fin : le cœur répond en retard à l'effort. */
+  afterS: number;
+  /** Pas des courbes. */
+  stepS: number;
+  /** Fenêtre centrée où la cadence se lit. */
+  cadenceWindowS: number;
 }
 
 /** Un vol, en index de points de la trace et en heures (ms) : ceux du surf (`SurfFlight`) comme ceux de la voile. */
@@ -148,6 +164,8 @@ export interface PumpSeries {
   startS: number;
   endS: number;
   strokes: number;
+  /** Instant de chaque coup, dans l'ordre, sur le même axe. */
+  strokesS: number[];
 }
 
 /**
@@ -159,6 +177,8 @@ export interface MeasuredPumpSeries extends TrackSpan {
   /** Numéro du vol (`FlightSpan.n`). */
   flight: number;
   strokes: number;
+  /** Heure de chaque coup, en ms, dans l'ordre. */
+  strokesMs: number[];
   /** Cadence des coups comptés : (coups − 1) ÷ (dernier − premier), en coups par minute. */
   strokesPerMin: number;
   /** Distance par coup : distance de la série ÷ ses coups, en mètres. */
@@ -250,7 +270,7 @@ const withoutIsolatedEdges = (strokes: number[], ratio: number): number[] => {
   return strokes.slice(first, last + 1);
 };
 
-/** Séries de coups, instants en secondes : les coups espacés de `strokeMaxGapS` au plus, sans leurs coups isolés aux bords, gardées si assez longues. */
+/** Séries de coups, instants en secondes : les coups espacés de `strokeMaxGapS` au plus, sans leurs coups isolés aux bords, gardées si assez de coups et assez longues. */
 export const pumpSeries = (strokeTimesS: number[], p: PumpDetection): PumpSeries[] => {
   const groups: number[][] = [];
   for (const t of strokeTimesS) {
@@ -263,8 +283,9 @@ export const pumpSeries = (strokeTimesS: number[], p: PumpDetection): PumpSeries
     .filter((g) => g.length >= Math.max(2, p.minSeriesStrokes))
     .map((g) => {
       const halfPeriod = (g[g.length - 1] - g[0]) / (g.length - 1) / 2;
-      return { startS: g[0] - halfPeriod, endS: g[g.length - 1] + halfPeriod, strokes: g.length };
-    });
+      return { startS: g[0] - halfPeriod, endS: g[g.length - 1] + halfPeriod, strokes: g.length, strokesS: g };
+    })
+    .filter((s) => s.endS - s.startS >= p.minSeriesS);
 };
 
 /** Une fenêtre de la cadence. */
@@ -540,7 +561,7 @@ export const measureFlightPumping = (
       const durationS = s.endS - s.startS;
       return {
         start, end, startMs, endMs, durationS, distanceM,
-        flight: f.n, strokes: s.strokes,
+        flight: f.n, strokes: s.strokes, strokesMs: s.strokesS.map(seriesMs),
         // Un demi-coup de part et d'autre : coups ÷ durée vaut (coups − 1) ÷ (dernier − premier).
         strokesPerMin: (s.strokes / durationS) * 60,
         perStrokeM: distanceM / s.strokes,

@@ -9,6 +9,12 @@ import type { PathOptions } from 'leaflet';
 /** Podium sur la carte et dans les tableaux : premier, deuxième, troisième. */
 export const HIGHLIGHT_PODIUM_COLORS = ['#d32f2f', '#f57c00', '#388e3c'];
 
+/**
+ * Pumpings superposés (onglet « pumping », sur ordinateur) : une couleur par place, la même sur la barre, les courbes,
+ * le tableau et la carte. Voisines séparées pour un daltonien ; les plus claires se lisent avec le tableau à côté.
+ */
+export const OVERLAY_COLORS = ['#338ced', '#f47230', '#00b894', '#f2a600', '#ee7fac'] as const;
+
 /** Rang du podium dans les en-têtes de tableau, dans l'ordre des couleurs. */
 export const PODIUM_RANKS = ['1er', '2e', '3e'] as const;
 

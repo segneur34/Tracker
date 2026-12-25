@@ -95,7 +95,7 @@ const pct = (part, whole) => (whole > 0 ? `${Math.round((100 * part) / whole)} %
 console.log(`GPX : ${gpxPath}`);
 console.log(`Points ${track.length}, de ${hhmmss(t0)}, durée ${minutes((track[track.length - 1].timeMs - t0) / 1000)}, support ${support}`);
 console.log(`Seuil d'activité ${r1(seuil)} nd${flags.seuil !== undefined ? ' (donné)' : ' (suggestion)'} ; vols listés dès ${minVol} s`);
-console.log(`Seuils du pumping : coup à ±${P.strokeMinG} g (lissage ${P.strokeSmoothingS} s, dérive ${P.strokeBaselineS} s), ${P.strokeMinPeriodS} à ${P.strokeMaxGapS} s entre deux coups, série dès ${P.minSeriesStrokes} coups ; décollage : calme sous ${P.liftoffCalmG} g pendant ${P.liftoffCalmS} s, cherché de −${P.liftoffSearchBeforeS} à +${P.liftoffSearchAfterS} s`);
+console.log(`Seuils du pumping : coup à ±${P.strokeMinG} g (lissage ${P.strokeSmoothingS} s, dérive ${P.strokeBaselineS} s), ${P.strokeMinPeriodS} à ${P.strokeMaxGapS} s entre deux coups, série dès ${P.minSeriesStrokes} coups et ${P.minSeriesS} s ; décollage : calme sous ${P.liftoffCalmG} g pendant ${P.liftoffCalmS} s, cherché de −${P.liftoffSearchBeforeS} à +${P.liftoffSearchAfterS} s`);
 console.log(`Cadence qui valide une série : fenêtre de ${P.cadenceWindowS} s toutes les ${P.cadenceStepS} s, cases de ${P.cadenceGridS} s, mesurée sur ${Math.round(P.cadenceMinCoverage * 100)} % au moins, corrélation ${P.cadenceMinCorrelation} au moins (crête à ${Math.round(P.cadencePeakFraction * 100)} % de la plus haute), de ${P.cadenceMinPerMin} à ${P.cadenceMaxPerMin} coups par minute ; trou de validation comblé jusqu'à ${P.strokeMaxGapS} s`);
 
 // --- Capture ---
@@ -173,7 +173,8 @@ if (jumpDetection) {
     if (!v) continue;
     const at = (ms) => Math.round((fileUsOf(rec, ms) - v.startUs) / v.stepUs);
     const strokes = pumpStrokes(v, at(j.takeoffMs - 3000), at(j.landingMs + 3000), P);
-    const series = pumpSeries(strokes.map((i) => i * v.dt), P);
+    // Fenêtre plus courte qu'une série : sa durée minimale n'y dit rien.
+    const series = pumpSeries(strokes.map((i) => i * v.dt), { ...P, minSeriesS: 0 });
     const inSeries = series.reduce((s, x) => s + x.strokes, 0);
     const flight = flights.find((f) => j.takeoffMs >= f.startMs && j.takeoffMs <= f.endMs);
     // Une série déborde d'un demi-coup de ses coups extrêmes : seuls ses coups comptent ici.
