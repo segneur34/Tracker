@@ -23,6 +23,7 @@ describe('clés du stockage de l’appareil', () => {
       sailingNotes: 'tracker.sailingNotes',
       followedTrace: 'tracker.followedTrace',
       intervalRun: 'tracker.intervalRun',
+      watchClosedTimer: 'tracker.watchClosedTimer',
       stopwatch: 'tracker.stopwatch',
       fondCarte: 'tracker.fondCarte',
       carteOrientee: 'tracker.carteOrientee',

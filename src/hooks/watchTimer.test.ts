@@ -33,6 +33,8 @@ beforeEach(async () => {
   recorder.listeners = [];
   Object.assign(page, { visibilityState: 'visible', listeners: [] });
   vi.stubGlobal('document', page);
+  const memory = new Map<string, string>();
+  vi.stubGlobal('localStorage', { getItem: (k: string) => memory.get(k) ?? null, setItem: (k: string, v: string) => { memory.set(k, v); }, removeItem: (k: string) => { memory.delete(k); } });
   interval = await import('./useIntervalTimer');
   (await import('./watchTimer')).startWatchTimer();
   await vi.advanceTimersByTimeAsync(0);
@@ -99,6 +101,43 @@ describe('timer lancé d’un côté, suivi de l’autre', () => {
     const after = watch.sent.length;
     await vi.advanceTimersByTimeAsync(90_000);
     expect(watch.sent.length).toBe(after);
+  });
+
+  it('une montre qui a clos le timer redit sa fin : un accusé suffit, sans échange sans fin', async () => {
+    watch.receive(timer());
+    await vi.advanceTimersByTimeAsync(10);
+    // La montre close répond par sa fin à chaque état du timer, jamais par un accusé.
+    const closed = timer({ c: [3, 900], r: 0, a: '' });
+    let exchanges = 0;
+    for (let seen = watch.sent.length; exchanges < 10; exchanges++) {
+      watch.receive(closed);
+      await vi.advanceTimersByTimeAsync(10);
+      const replies = watch.sent.slice(seen);
+      seen = watch.sent.length;
+      if (!replies.some((m) => m.t === 'tm')) break;
+    }
+    expect(exchanges).toBe(1);
+    expect(watch.sent.at(-1)).toMatchObject({ t: 'ok', i: [1_800_000_000, 0] });
+    const count = watch.sent.length;
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(watch.sent).toHaveLength(count);
+  });
+
+  it('timer arrêté ici puis Tracker relancé : la montre qui l’ignore ne le fait pas repartir', async () => {
+    watch.receive(timer());
+    await vi.advanceTimersByTimeAsync(10);
+    interval.stopAndCloseIntervals();
+    vi.resetModules();
+    Object.assign(watch, { sent: [], starts: [] });
+    recorder.state = { status: 'idle', activity: null };
+    interval = await import('./useIntervalTimer');
+    (await import('./watchTimer')).startWatchTimer();
+    await vi.advanceTimersByTimeAsync(0);
+    watch.receive(timer({ c: [0, 500] }));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(current()).toBeNull();
+    expect(watch.starts).toHaveLength(0);
+    expect(watch.sent.at(-1)).toMatchObject({ t: 'tm', c: [0, 500, 3, expect.any(Number)] });
   });
 
   it('un timer arrêté depuis longtemps ne revient pas, et une séance sans enregistrement n’enregistre pas', async () => {

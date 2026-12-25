@@ -1,11 +1,13 @@
 import type { Activity } from '../core/activities';
+import { STORAGE_KEYS } from '../core/storageKeys';
 import { isIntervalSport } from '../core/sportProfiles';
 import { holdBelt, releaseBelt, savedBelt } from '../platform/heartRate';
 import { deviceLocationSource } from '../platform/location';
 import { getMotionCapabilities } from '../platform/motion';
+import { jsonStore } from '../platform/storage';
 import { listenToWatchApp, proposeWatchAppOpening, sendToWatchApp } from '../platform/watchApp';
-import { timerStateAt, type IntervalRun } from '../recording/intervalTimer';
-import { mergeRuns, readWatchMessage, takesOver, watchAckMessage, watchSettingsMessage, watchTimerMessage } from '../recording/watchTimer';
+import { readIntervalRun, timerStateAt, type IntervalRun } from '../recording/intervalTimer';
+import { knowsAllOf, mergeRuns, readWatchMessage, takesOver, watchAckMessage, watchSettingsMessage, watchTimerMessage } from '../recording/watchTimer';
 import { effectiveCadence, effectiveHeartRate, intervalSettings, lastRecordedOrFirst, subscribeStoredSettings, visibility } from '../settings/storedSettings';
 import { adoptIntervalRun, getIntervalRun, subscribeToIntervalCommands } from './useIntervalTimer';
 import { getRecorderState, startRecording, subscribeToRecorder } from './useRecorder';
@@ -44,6 +46,11 @@ let lastSettings = '';
 let waiting: { startedAtMs: number; activityId: string | null } | null = null;
 
 const isRunning = (run: IntervalRun): boolean => timerStateAt(run, Date.now()).phase !== null;
+/** Retient le dernier timer ; arrêté, aussi sur l'appareil : Tracker relancé, la montre ne le fait pas repartir. */
+const setLatest = (run: IntervalRun): void => {
+  latest = run;
+  if (run.commands.some((c) => c.kind === 'stop')) jsonStore.write(STORAGE_KEYS.watchClosedTimer, run);
+};
 const onScreen = (): boolean => document.visibilityState === 'visible';
 
 const sendTimer = (): void => {
@@ -55,7 +62,7 @@ const sendTimer = (): void => {
   if (acknowledged) return;
   repeats += 1;
   if (repeats >= MAX_REPEATS && (lastHeardMs === 0 || repeats >= MAX_REPEATS + MAX_SLOW_REPEATS)) return;
-  repeatTimer = setTimeout(sendTimer, repeats < MAX_REPEATS ? REPEAT_MS : SLOW_REPEAT_MS);
+  repeatTimer = setTimeout(() => { if (!acknowledged) sendTimer(); }, repeats < MAX_REPEATS ? REPEAT_MS : SLOW_REPEAT_MS);
 };
 
 /** L'état d'ici a changé : à dire jusqu'à ce que la montre le confirme. */
@@ -105,7 +112,7 @@ const receive = (value: unknown): void => {
   if (message.type === 'hello') {
     if (!message.asks) return;
     sendSettings();
-    if (latest && isRunning(latest)) tellTimer();
+    if (latest && (isRunning(latest) || !acknowledged)) tellTimer();
     return;
   }
   if (message.type === 'ack') {
@@ -115,13 +122,20 @@ const receive = (value: unknown): void => {
   const { run, recording, activityId } = message;
   if (latest?.startedAtMs === run.startedAtMs) {
     const merged = mergeRuns(latest, run);
+    if (merged === latest && knowsAllOf(run, latest)) {
+      // Rien de neuf d'un côté ni de l'autre : un simple accusé, auquel la montre ne répond pas. Une montre qui a clos ce
+      // timer répond à tout état par sa fin, jamais par un accusé : sa fin connue d'ici en tient lieu.
+      if (!isRunning(latest)) acknowledged = true;
+      sendToWatchApp(watchAckMessage(run));
+      return;
+    }
     if (merged !== latest) {
-      latest = merged;
+      setLatest(merged);
       // Fermé ici entre-temps : on n'en garde que de quoi répondre à la montre.
       if (getIntervalRun()?.startedAtMs === run.startedAtMs) adoptIntervalRun(merged);
     }
   } else if (takesOver(run, latest?.startedAtMs ?? null, Date.now())) {
-    latest = run;
+    setLatest(run);
     adoptIntervalRun(run);
     if (recording && getRecorderState().status === 'idle') {
       waiting = { startedAtMs: run.startedAtMs, activityId };
@@ -143,13 +157,17 @@ export const startWatchTimer = (): void => {
   if (started) return;
   started = true;
   latest = getIntervalRun();
+  if (latest === null) {
+    latest = readIntervalRun(jsonStore.read<unknown>(STORAGE_KEYS.watchClosedTimer));
+    acknowledged = latest === null;
+  }
   void listenToWatchApp(receive).then((available) => {
     if (!available) return;
     subscribeToIntervalCommands(() => {
       const run = getIntervalRun();
       if (run === null || run === latest) return;
       const fresh = run.startedAtMs !== latest?.startedAtMs;
-      latest = run;
+      setLatest(run);
       if (fresh && Date.now() - lastHeardMs > SILENT_MS) proposeWatchAppOpening();
       tellTimer();
     });

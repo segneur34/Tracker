@@ -104,10 +104,15 @@ class Liaison extends Communications.ConnectionListener {
         }
         _cadence.parti(maintenant);
         try {
-            Communications.transmit(message as Dictionary<Communications.TransmitKeyType, Communications.TransmitType>, null, self);
+            transmettre(message);
         } catch (erreur) {
             _cadence.rendu(false, maintenant);
         }
+    }
+
+    // L'envoi seul, que les essais remplacent : le simulateur se fige sur un message sans application ouverte.
+    function transmettre(message as Dictionary) as Void {
+        Communications.transmit(message as Dictionary<Communications.TransmitKeyType, Communications.TransmitType>, null, self);
     }
 
     // Une commande vient de changer le timer : le dire sans attendre la seconde ni le délai de répétition.
@@ -161,10 +166,12 @@ class Liaison extends Communications.ConnectionListener {
         } else if ("cfg".equals(type)) {
             recevoirReglages(contenu["a"] as Object or Null, contenu["p"] as Object or Null);
         } else if ("ok".equals(type)) {
-            // Le téléphone connaît la fin d'un timer qu'il n'a pas pris : plus rien à lui redire.
+            // Le téléphone connaît ce timer et ses n commandes : plus rien à lui redire, sauf une commande faite ici pendant
+            // que l'accusé était en route.
             var c = _enregistreur.timer.course;
             var connu = lireInstant(contenu["i"] as Object or Null);
-            if (c != null && connu != null && c.departMs == connu) {
+            var nombre = contenu["n"];
+            if (c != null && connu != null && c.departMs == connu && nombre instanceof Lang.Number && nombre >= c.commandes.size() / 2) {
                 _enregistreur.timer.aDire = false;
             }
         } else if ("tm".equals(type)) {

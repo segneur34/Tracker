@@ -44,6 +44,8 @@ export const STORAGE_KEYS = {
   followedTrace: 'tracker.followedTrace',
   /** Séance du compteur en cours (`hooks/useIntervalTimer.ts`). */
   intervalRun: 'tracker.intervalRun',
+  /** Dernier timer arrêté, pour la montre qui l'ignore encore (`hooks/watchTimer.ts`). */
+  watchClosedTimer: 'tracker.watchClosedTimer',
   /** Chronomètre en cours (`hooks/useStopwatch.ts`). */
   stopwatch: 'tracker.stopwatch',
   /** Fond des cartes par famille (`hooks/useMapBase.ts`). */

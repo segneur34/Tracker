@@ -123,6 +123,10 @@ export const mergeRuns = (mine: IntervalRun, theirs: IntervalRun): IntervalRun =
   return fresh.length === 0 ? mine : { ...mine, commands: [...mine.commands, ...fresh].sort((a, b) => a.atMs - b.atMs) };
 };
 
+/** Vrai si `theirs` porte déjà toutes les commandes de `mine` : la montre n'a rien à apprendre d'ici. */
+export const knowsAllOf = (theirs: IntervalRun, mine: IntervalRun): boolean =>
+  mine.commands.every((c) => theirs.commands.some((t) => t.kind === c.kind && Math.round(t.atMs) === Math.round(c.atMs)));
+
 /** Un timer de la montre prend la place de celui d'ici s'il est plus récent et court encore. */
 export const takesOver = (theirs: IntervalRun, latestStartMs: number | null, nowMs: number): boolean =>
   (latestStartMs === null || theirs.startedAtMs > latestStartMs) && timerStateAt(theirs, nowMs).phase !== null;

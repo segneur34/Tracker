@@ -1944,6 +1944,40 @@ function essaiActivitesDuTelephone(logger as Logger) as Boolean {
     return true;
 }
 
+// La liaison des essais : elle retient le dernier message au lieu de l'envoyer.
+(:test)
+class LiaisonEssai extends Liaison {
+    var parti as Dictionary or Null = null;
+
+    function initialize(enregistreur as Enregistreur) {
+        Liaison.initialize(enregistreur);
+    }
+
+    function transmettre(message as Dictionary) as Void {
+        parti = message;
+    }
+}
+
+// Un accusé parti avant la dernière commande ne la fait pas oublier ; celui qui la compte, oui.
+(:test)
+function essaiAccuseEnRetard(logger as Logger) as Boolean {
+    var e = new Enregistreur();
+    var s = e.timer;
+    s.horloge.lireMontre(Time.now().value(), System.getTimer());
+    s.retenirSeances([["A", [[1, 3, 30, 20]]]]);
+    s.lancer(s.seances[0]);
+    var depart = (s.course as CourseTimer).departMs;
+    var instant = [(depart / 1000).toNumber(), (depart % 1000).toNumber()];
+    var liaison = new LiaisonEssai(e);
+    Test.assert(s.commander(CMD_PAUSE));
+    liaison.recevoir({ "t" => "ok", "i" => instant, "n" => 0 });
+    Test.assert(s.aDire);
+    liaison.recevoir({ "t" => "ok", "i" => instant, "n" => 1 });
+    Test.assert(!s.aDire);
+    s.taire();
+    return true;
+}
+
 // Un timer clos avec sa session n'est ni repris ni relancé quand le téléphone le redit ; un autre l'est.
 (:test)
 function essaiTimerClos(logger as Logger) as Boolean {
@@ -1956,10 +1990,19 @@ function essaiTimerClos(logger as Logger) as Boolean {
     s.retenirLaFin();
     s.taire();
     var rouverte = new Enregistreur();
-    var liaison = new Liaison(rouverte);
+    var liaison = new LiaisonEssai(rouverte);
     liaison.recevoir({ "t" => "tm", "i" => [(depart / 1000).toNumber(), (depart % 1000).toNumber()], "n" => "A", "w" => [[1, 3, 30, 20]], "c" => [], "r" => 1, "e" => 0 });
     Test.assert(rouverte.etat == AVANT_DEPART && rouverte.timer.course == null);
     Test.assert(rouverte.timer.finRetenue(depart) != null && rouverte.timer.finRetenue(depart + 1000) == null);
+    // Sa fin est redite au téléphone (rien ne part si le simulateur se dit sans téléphone).
+    var parti = liaison.parti;
+    if (System.getDeviceSettings().phoneConnected) {
+        Test.assert(parti != null);
+    }
+    if (parti != null) {
+        var commandes = parti["c"] as Array;
+        Test.assert("tm".equals(parti["t"]) && commandes.size() == 2 && commandes[0] == CMD_ARRETER && commandes[1] == rouverte.timer.finRetenue(depart));
+    }
     Application.Storage.deleteValue(CLE_TIMER_CLOS);
     return true;
 }

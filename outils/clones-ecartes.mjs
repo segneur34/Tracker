@@ -9,4 +9,5 @@ export const ECARTES = [
   { a: 'src/tutorials/lessons.ts', b: 'src/tutorials/lessons.ts', raison: 'données : les leçons du guide ont la même forme (titres, étapes, ancres), à lire une à une' },
   { a: 'src/core/sportProfiles.ts', b: 'src/core/sportProfiles.ts', raison: 'données : les profils de support ont les mêmes champs, valeurs différentes' },
   { a: 'src/core/gpxParser.ts', b: 'src/test/gpxParser.legacy.ts', raison: "copie gelée voulue : le lecteur d'avant, gardé pour prouver que le nouveau rend les mêmes données" },
+  { a: 'src/core/storageKeys.ts', b: 'src/library/resetPlan.ts', raison: "données : chaque clé de l'appareil et son classement à la remise à zéro, la même liste par construction (un essai l'exige)" },
 ]

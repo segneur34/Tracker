@@ -2670,6 +2670,7 @@ startStopwatch | src/recording/stopwatch.ts
 stopwatchCommand | src/recording/stopwatch.ts | Chrono après une commande, à l'instant `nowMs` ; inchangé si elle n'a pas
 stopwatchState | src/recording/stopwatch.ts | État du chrono à l'instant `nowMs` ; les commandes postérieures sont ignorées.
 counterLaunchQuestion | src/recording/unrecordedCounter.ts | Question à poser avant de lancer, ou `null` s'il n'y a rien à demander.
+knowsAllOf | src/recording/watchTimer.ts | Vrai si `theirs` porte déjà toutes les commandes de `mine` : la montre n'a rien à apprendre d'ici.
 mergeRuns | src/recording/watchTimer.ts | Le même timer avec les commandes des deux côtés, chacune à sa place dans le temps ; `mine` lui-même…
 readWatchMessage | src/recording/watchTimer.ts | Un message de la montre ; `null` s'il n'a pas la forme attendue.
 takesOver | src/recording/watchTimer.ts | Un timer de la montre prend la place de celui d'ici s'il est plus récent et court encore.
