@@ -281,12 +281,12 @@ contient('matinée, retour au pic après la vague 1 : 27 s, 27 m', rame, /vague 
 contient('matinée, retour au pic après la vague 2 : 29 s, 29 m', rame, /vague 2\t(?:29|30) s\t(?:29|30) m\t/);
 contient('matinée, « Vagues enchaînées 0 »', rame, 'Vagues enchaînées / 0 ');
 // Dessins (lot 233c) : onglet rame ouvert, la zone du pic (tirets) et le sens des vagues (ligne, tige, pointe), dans leur
-// calque sous la trace (385 < 390) ; la flèche garde 50 px à l'écran d'un zoom à l'autre (pixels arrondis par Leaflet).
+// calque au-dessus de la trace (390 < 395 < 400) ; la flèche garde 50 px à l'écran d'un zoom à l'autre (pixels arrondis par Leaflet).
 const dessinsRame = await dessins();
 console.log('dessins, onglet rame :', JSON.stringify(dessinsRame));
 check('carte, onglet rame : la zone du pic en tirets, une seule', dessinsRame.zone === 1 && dessinsRame.tirets === '7 6', JSON.stringify(dessinsRame));
 check('carte, onglet rame : le sens des vagues en trois traits (ligne, tige, pointe)', dessinsRame.sens === 3, JSON.stringify(dessinsRame));
-check('carte : zone et sens dans leur calque, sous la trace (385)', dessinsRame.calque === 'leaflet-surfZonePic-pane 385', dessinsRame.calque);
+check('carte : zone et sens dans leur calque, au-dessus de la trace (395)', dessinsRame.calque === 'leaflet-surfZonePic-pane 395', dessinsRame.calque);
 check('carte : flèche du sens de 50 px à 1,5 px près', dessinsRame.fleche !== null && Math.abs(dessinsRame.fleche - 50) <= 1.5, dessinsRame.fleche);
 const zoomer = (sens) => evaluate(`(() => { const b = document.querySelector('.an-map-panel .leaflet-control-zoom-${sens}'); if (!b) return 'absent'; b.click(); return 'ok'; })()`);
 // Un cran plus loin (la zone reste dans la vue, que Leaflet ne coupe pas), puis retour.

@@ -129,10 +129,10 @@ const WAVE_BAND_COLOR = '#1e88e5';
 const FLIGHT_BAND_COLOR = '#7e57c2';
 
 /**
- * Calque de la zone du pic et du sens des vagues, sous celui de la trace colorée (390, `TrackSegmentsLayer`) et
- * celui des surbrillances (400) : ils restent dessous, même dessinés après elles (onglet rame ouvert plus tard).
+ * Calque de la zone du pic et du sens des vagues, au-dessus de la trace colorée (390, `TrackSegmentsLayer`), qui les
+ * cachait, et sous celui des surbrillances (400).
  */
-const PEAK_ZONE_PANE = { name: 'surfZonePic', style: { zIndex: 385 } };
+const PEAK_ZONE_PANE = { name: 'surfZonePic', style: { zIndex: 395 } };
 
 type WaveSort = 'ordre' | 'distance' | 'vitesse' | 'duree';
 const WAVE_SORT_LABEL: Record<WaveSort, string> = { ordre: 'Ordre', distance: 'Distance', vitesse: 'Vitesse', duree: 'Durée' };

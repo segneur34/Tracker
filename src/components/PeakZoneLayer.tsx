@@ -14,7 +14,7 @@ const ZONE_STYLE: PathOptions = {
   fillColor: SURF_MAP_INK_COLOR, fillOpacity: 0.08, interactive: false, className: 'an-zone-pic',
 };
 
-/** Zone du pic dessinée sur la carte de l'analyse surf ; à poser avant la trace pour qu'elle reste dessous. Rien sans zone. */
+/** Zone du pic dessinée sur la carte de l'analyse surf ; dans un calque au-dessus de la trace. Rien sans zone. */
 function PeakZoneLayer({ zone }: { zone: PeakZone | null }) {
   const positions = useMemo(
     () => (zone ? peakZoneOutline(zone).map((p): [number, number] => [p.lat, p.lon]) : null),
