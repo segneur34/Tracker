@@ -9,7 +9,8 @@ import { carrySessionEdits } from './recordWrites';
 import { removeSession } from './sessionRecords';
 import { libraryState, setState } from './store';
 import { keepWatchImports, watchImports } from './watchPlug';
-import { fileWatchTrace, sessionSpans, settleWatchTraces, watchOffersOf } from './watchTraces';
+import { watchGiftCount } from './watchHeart';
+import { fileWatchTrace, sessionSpans, settleWatchTraces, watchOffersOf, watchTracesSettled } from './watchTraces';
 
 /**
  * Une sortie enregistrée à la fois par la montre et par le téléphone, dont la montre est arrivée la première (lot 306) :
@@ -78,7 +79,7 @@ const withdraw = async (): Promise<number> => {
 
 /**
  * Retire les sessions de la montre que le téléphone avait aussi enregistrées ; rend combien sont parties. Les FIT en
- * attente que le téléphone vient de couvrir rangent ensuite leur trace, sans que la synchronisation qui appelle attende.
+ * attente que le téléphone vient de couvrir rangent ensuite leur trace : c'est `watchGiftsSince` qui l'attend.
  * Ne lève pas.
  */
 export const withdrawWatchDuplicates = async (): Promise<number> => {
@@ -86,3 +87,21 @@ export const withdrawWatchDuplicates = async (): Promise<number> => {
   void settleWatchTraces();
   return withdrawn;
 };
+
+/** Attente la plus longue de la FC de la montre : un calcul de fond resté sans réponse n'est relancé qu'au bout de 60 s (`FOND_JOB_TIMEOUT_MS`). */
+export const WATCH_GIFTS_WAIT_MS = 90_000;
+
+/**
+ * Attend le passage des traces de la montre en route (lancé par `withdrawWatchDuplicates`), au plus `limitMs`, et rend
+ * vrai si une fiche a été écrite depuis `before` (`watchGiftCount`) : la FC, posée après la passe qui a apporté la
+ * session du téléphone, ne partait sinon qu'à la synchronisation suivante (wing du 25/12). Ne lève pas.
+ */
+export const watchGiftsSince = async (before: number, limitMs: number = WATCH_GIFTS_WAIT_MS): Promise<boolean> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>((resolve) => { timer = setTimeout(resolve, limitMs); });
+  await Promise.race([watchTracesSettled().catch(() => undefined), limit]);
+  clearTimeout(timer);
+  return watchGiftCount() > before;
+};
+
+export { watchGiftCount };

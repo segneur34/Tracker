@@ -157,6 +157,44 @@ describe('FC de la montre posée dans les sessions du téléphone', () => {
     expect(recordOf(file).hrSource).toEqual({ kind: 'montre', startMs: at(10), endMs: at(200) });
   });
 
+  it('session du téléphone apportée par la synchronisation : la FC est attendue, et dite à porter au téléphone ; ensuite, plus rien', async () => {
+    const { library, start } = await launch();
+    await start();
+    const file = phoneSession(0, 200);
+    waiting.set('A.FIT', fit(-20, 220));
+    await library.refreshLibrary();
+    await settle(library);
+    const { watchGiftCount, watchGiftsSince, withdrawWatchDuplicates } = await import('./watchDuplicates');
+    const before = watchGiftCount();
+    await withdrawWatchDuplicates();
+    expect(await watchGiftsSince(before)).toBe(true);
+    expect(recordOf(file).hrSource?.kind).toBe('montre');
+    const after = watchGiftCount();
+    await withdrawWatchDuplicates();
+    expect(await watchGiftsSince(after)).toBe(false);
+  });
+
+  it('un passage qui ne finit pas ne retient pas la synchronisation au-delà de la limite', async () => {
+    const file = phoneSession(0, 200);
+    putTrace(-20, 220);
+    const { start } = await launch();
+    let free: () => void = () => undefined;
+    let held = false;
+    beforeRecordWrite = () => new Promise<void>((resolve) => {
+      held = true;
+      free = resolve;
+    });
+    const started = start();
+    await tickUntil(() => held);
+    const { watchGiftCount, watchGiftsSince } = await import('./watchDuplicates');
+    const before = watchGiftCount();
+    expect(await watchGiftsSince(before, 20)).toBe(false);
+    free();
+    await started;
+    expect(await watchGiftsSince(before)).toBe(true);
+    expect(recordOf(file).hrSource?.kind).toBe('montre');
+  });
+
   it('ceinture sur la moitié ou plus : rien n\'est écrit ; en dessous, la montre la remplace en entier', async () => {
     const kept = phoneSession(0, 200, { beltTo: 100 });
     const replaced = phoneSession(1000, 1200, { beltTo: 1090 });

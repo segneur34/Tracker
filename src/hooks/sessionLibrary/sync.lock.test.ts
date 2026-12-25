@@ -24,7 +24,7 @@ vi.mock('./importer', () => ({
   canImportSessions: (s: { status: string; memoryReadOnly: boolean }) => s.status === 'ready' && !s.memoryReadOnly,
 }));
 
-const { runningExchange, synchronizePhone } = await import('./sync');
+const { holdExchangeDuring, runningExchange, synchronizePhone } = await import('./sync');
 const { lib } = await import('./memory');
 const { libraryState, setState } = await import('./store');
 const { trashReleased } = await import('./trash');
@@ -101,6 +101,13 @@ describe('verrou de la synchronisation', () => {
     await synchronizePhone(phone);
     setState({ importing: true });
     expect(runningExchange()).toBe('import');
+  });
+
+  it('entre deux passes (cœur de la montre attendu), une fermeture poserait encore la question ; plus après, même en échec', async () => {
+    expect(await holdExchangeDuring(async () => runningExchange())).toBe('synchronisation');
+    expect(runningExchange()).toBeNull();
+    await expect(holdExchangeDuring(() => Promise.reject(new Error('panne')))).rejects.toThrow('panne');
+    expect(runningExchange()).toBeNull();
   });
 
   it('rend le verrou après une erreur, un refus ou une liaison perdue', async () => {

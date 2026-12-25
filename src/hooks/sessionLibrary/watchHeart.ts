@@ -46,6 +46,18 @@ const settled = new Map<string, string>();
 /** Dossier où `settled` a été lu : il est vidé dès que la mémoire en change. */
 let settledIn: MemoryFolder | null = null;
 
+/** Fiches écrites avec ce que la montre leur apporte (FC, origine, vent, vagues) depuis le lancement. */
+let gifts = 0;
+/** Ce compte ; plus grand qu'avant, une fiche est à porter sur le téléphone (`watchGiftsSince`, `watchDuplicates.ts`). */
+export const watchGiftCount = (): number => gifts;
+
+/** Écrit la fiche complétée ; vrai si elle est sur le disque. */
+const writeGift = async (file: string): Promise<boolean> => {
+  const written = await writeRecordNow(file);
+  if (written) gifts += 1;
+  return written;
+};
+
 /** Traces lues pendant un passage : leur FC, `null` si elle ne vient pas d'une montre ou s'il n'y en a pas. */
 type ReadTraces = Map<string, WatchHeartTrace | null>;
 
@@ -86,7 +98,7 @@ const noteOrigin = async (f: MemoryFolder, file: string, hrDevice: HeartDevice, 
   const record = { ...current.record, hrDevice };
   noteRecordEdits(file, current.record, record);
   replaceSession({ ...current, record });
-  await writeRecordNow(file);
+  await writeGift(file);
   return 'done';
 };
 
@@ -141,7 +153,7 @@ const writeWatchGift = async (
   const record = withSummary(change(current.record), analyzed.summary);
   noteRecordEdits(file, current.record, record);
   replaceSession({ ...current, record });
-  return writeRecordNow(file);
+  return writeGift(file);
 };
 
 /**

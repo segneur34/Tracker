@@ -39,8 +39,8 @@ import { giveWatchDirections, tendWatchHeart } from './watchHeart';
  * 4. la FC de la montre, posée dans la fiche des sessions dont la ceinture n'a presque rien donné (`watchHeart.ts`).
  *
  * Une écriture dans `montre/` qui échoue laisse tout comme avant, sans rien dire : le passage suivant recommence. Un
- * passage de plus ne change rien. Une mémoire absente ou en lecture seule fait attendre. Personne n'attend un passage :
- * ni la question de la montre, ni l'import, ni « Synchroniser » ne sont retenus. Il écrit dans `montre/`, que rien d'autre
+ * passage de plus ne change rien. Une mémoire absente ou en lecture seule fait attendre. Ni la question de la
+ * montre ni l'import n'attendent un passage ; « Synchroniser » l'attend une fois, au plus 90 s (`watchGiftsSince`). Il écrit dans `montre/`, que rien d'autre
  * ne lit, sans prendre `importing` (sauf le temps d'importer une session en attente) ; dans `sessions/`, la FC et le
  * vent ou les vagues de la montre ne s'écrivent jamais pendant un import ou une synchronisation, qui les font remettre à
  * leur fin (`waitingForImport`), et une synchronisation qui part pendant l'écriture d'une fiche attend cette écriture seule. La corbeille est tenue, le

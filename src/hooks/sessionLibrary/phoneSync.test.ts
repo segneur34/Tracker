@@ -59,6 +59,8 @@ let notes: string[];
 /** Doublons de la montre retirés à chaque recherche (lot 306), un nombre par appel ; 0 ensuite. */
 let withdrawals: number[];
 let watchChecks: number;
+/** Fiches que la montre complète après une passe, et les comptes demandés. */
+let gifts: boolean[];
 
 /** Le sans-fil simulé : absent par défaut (programme sans sans-fil), comme le câble seul du lot 242. */
 let wireless: { available: boolean; state: WirelessState; phones: WirelessPhone[]; grant: 'accordee' | 'refusee' | 'echec' };
@@ -122,12 +124,15 @@ const load = async () => {
     },
   }));
   vi.doMock('./watchDuplicates', () => ({
+    watchGiftCount: () => 0,
+    watchGiftsSince: async () => gifts.shift() ?? false,
     withdrawWatchDuplicates: async () => {
       watchChecks += 1;
       return withdrawals.shift() ?? 0;
     },
   }));
   vi.doMock('./sync', () => ({
+    holdExchangeDuring: (action: () => Promise<unknown>) => action(),
     synchronizePhone: async (_folder: unknown, options: SyncLockOptions) => {
       calls.push(options);
       await options.phoneRecording?.();
@@ -162,6 +167,7 @@ beforeEach(() => {
   recordingAsked = 0;
   notes = [];
   withdrawals = [];
+  gifts = [];
   watchChecks = 0;
   wireless = { available: false, state: wirelessOn(), phones: [], grant: 'accordee' };
   arrivals = new Set();
@@ -468,6 +474,16 @@ describe('sortie enregistrée par les deux, la montre arrivée la première (lot
     const step = sync.phoneSyncStep();
     expect(step).toMatchObject({ step: 'over', result: { kind: 'synced' } });
     expect(step.step === 'over' && step.result.kind === 'synced' && step.result.outcome.done.map((i) => i.startMs)).toEqual([2, 1]);
+  });
+
+  it('FC de la montre posée après la passe, sans doublon : une seconde passe la porte au téléphone, une seule fois', async () => {
+    outcomes = [synced({ complete: true, done: [sent] }), synced({ complete: true, done: [held] })];
+    gifts = [true, true];
+    const sync = await load();
+    await sync.synchronizeWithPhone();
+    expect(calls).toHaveLength(2);
+    expect(notes).toContain('Synchroniser : données de la montre posées, seconde passe');
+    expect(sync.phoneSyncStep()).toMatchObject({ step: 'over', result: { kind: 'synced' } });
   });
 
   it('aucun doublon : une seule passe', async () => {

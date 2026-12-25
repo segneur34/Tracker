@@ -20,8 +20,8 @@ import {
 import { createStore } from '../createStore';
 import { lib } from './memory';
 import { libraryState, subscribe } from './store';
-import { synchronizePhone, type SyncDeletionKey, type SyncHeldAnswer, type SyncLockOptions, type SyncRouteDeletionKey } from './sync';
-import { withdrawWatchDuplicates } from './watchDuplicates';
+import { holdExchangeDuring, synchronizePhone, type SyncDeletionKey, type SyncHeldAnswer, type SyncLockOptions, type SyncRouteDeletionKey } from './sync';
+import { watchGiftCount, watchGiftsSince, withdrawWatchDuplicates } from './watchDuplicates';
 
 /**
  * « Synchroniser avec le téléphone », dans Réglages › Mémoire du programme Windows (lot 242-2, d'après la fenêtre de
@@ -56,7 +56,8 @@ import { withdrawWatchDuplicates } from './watchDuplicates';
  * - Une session, un itinéraire ou un fichier changé pendant l'opération est repris une fois, seul, avant le compte
  *   rendu : il n'est dit que s'il a encore changé.
  * - Après une passe complète, une fois, les sessions de la montre que le téléphone avait aussi enregistrées sont
- *   retirées de l'ordinateur (`withdrawWatchDuplicates`, lot 306) ; s'il y en a, une seconde passe les retire du
+ *   retirées de l'ordinateur (`withdrawWatchDuplicates`, lot 306), et la FC de la montre est posée dans leur fiche,
+ *   attendue au plus 90 s (`watchGiftsSince`, lot 348) ; s'il y a l'un ou l'autre, une seconde passe porte le tout au
  *   téléphone avant le compte rendu.
  * - Le passage à blanc (`dryRun`) reste dans l'exécutant ; la fenêtre ne s'en sert plus : rien ne se perd sans question.
  * - Chaque étape est notée au journal du programme (`noteJournal`), sans nom ni chemin.
@@ -521,6 +522,7 @@ const launch = (options: RunOptions, how: LaunchHow = {}): Promise<void> => {
       return true;
     };
     for (;;) {
+      const giftsBefore = watchGiftCount();
       const pass = await synchronize(options, resume, previous?.phoneChanged === true);
       if (pass === null) {
         progress.set({ step: 'idle' });
@@ -568,14 +570,19 @@ const launch = (options: RunOptions, how: LaunchHow = {}): Promise<void> => {
         // Tout le plan fait : les sessions du téléphone sont sur l'ordinateur, ses doublons de la montre se voient.
         const checksWatch = !watchChecked && pass.outcome.refusal === null && pass.outcome.complete;
         if (checksWatch) watchChecked = true;
-        const withdrawn = checksWatch ? await withdrawWatchDuplicates().catch(() => 0) : 0;
+        // La FC de la montre se pose après la passe qui apporte la session : attendue, elle part avec la suivante.
+        const { withdrawn, given } = !checksWatch ? { withdrawn: 0, given: false } : await holdExchangeDuring(async () => ({
+          withdrawn: await withdrawWatchDuplicates().catch(() => 0),
+          given: await watchGiftsSince(giftsBefore),
+        }));
         const changed = !retried && syncHasChangedItems(pass.outcome);
         if (changed) retried = true;
-        if (withdrawn > 0 || changed) {
+        if (withdrawn > 0 || given || changed) {
           previous = result.outcome;
           resume = true;
           progress.set({ step: 'syncing', phone: result.phone, channel: result.channel, done: 0, total: 0, first: false });
-          noteJournal(withdrawn > 0 ? 'Synchroniser : doublons de la montre retirés, seconde passe' : 'Synchroniser : reprise des éléments changés en route');
+          noteJournal(withdrawn > 0 ? 'Synchroniser : doublons de la montre retirés, seconde passe'
+            : given ? 'Synchroniser : données de la montre posées, seconde passe' : 'Synchroniser : reprise des éléments changés en route');
           continue;
         }
       }

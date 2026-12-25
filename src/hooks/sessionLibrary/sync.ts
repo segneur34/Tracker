@@ -1104,7 +1104,20 @@ let synchronizing = false;
 
 /** L'échange qui tient la mémoire, qu'une fermeture couperait (lot 341) ; `null` : rien en cours. */
 export const runningExchange = (): 'synchronisation' | 'import' | null =>
-  !libraryState().importing ? null : synchronizing ? 'synchronisation' : 'import';
+  betweenPasses ? 'synchronisation' : !libraryState().importing ? null : synchronizing ? 'synchronisation' : 'import';
+
+/** Entre deux passes d'une synchronisation (`holdExchangeDuring`) : la mémoire est rendue, l'échange n'est pas fini. */
+let betweenPasses = false;
+
+/** Ce qui se fait entre deux passes, la mémoire rendue : une fermeture pose encore la question (`runningExchange`). */
+export const holdExchangeDuring = async <T,>(action: () => Promise<T>): Promise<T> => {
+  betweenPasses = true;
+  try {
+    return await action();
+  } finally {
+    betweenPasses = false;
+  }
+};
 
 /**
  * Synchronise la mémoire ouverte avec le dossier distant `phone` (le téléphone branché) : la mémoire doit être
