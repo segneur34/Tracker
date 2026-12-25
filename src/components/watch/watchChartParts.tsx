@@ -7,7 +7,7 @@ import { gapAxisRange } from '../../core/watchView';
 import type { WatchResult } from '../../hooks/useWatchCompare';
 import type { TrackSeries } from '../TrackChart';
 import WatchReadout from './WatchReadout';
-import { heartPairText, speedPairText, type PairText, type WatchUnits } from './watchTexts';
+import { HEART_DEVICE_NAME, heartPairText, speedPairText, type PairText, type WatchUnits } from './watchTexts';
 
 /**
  * Pièces des graphes d'une analyse, « Montre » allumé : la courbe de la montre à côté de celle du téléphone, les écarts
@@ -118,7 +118,7 @@ export const watchCharts = ({ result: { comparison, curves }, gap, track, maxGap
         ...(alone ? {} : { under: watchSeries<HeartRow>('hr', 'hr', shownAt(curves.bpm, Math.round)) }),
       },
       areas: areas(HEART_CHART_GAPS, 'hr'),
-      readout: readout('ceinture', bpm, alone ? bpm : curves.bpm, (a, b) => heartPairText(a, b, alone)),
+      readout: readout(HEART_DEVICE_NAME[comparison.heartDevice], bpm, alone ? bpm : curves.bpm, (a, b) => heartPairText(a, b, alone)),
     },
   };
 };

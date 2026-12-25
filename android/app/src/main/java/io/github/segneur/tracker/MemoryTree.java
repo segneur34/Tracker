@@ -6,6 +6,7 @@ import android.net.Uri;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
 import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -152,12 +153,16 @@ final class MemoryTree {
         }
     }
 
-    /** Enfants d'un dossier, dans l'ordre du fournisseur. */
-    List<Child> children(Uri tree, String dirId) {
+    /**
+     * Enfants d'un dossier, dans l'ordre du fournisseur. Lève si le fournisseur ne répond pas (curseur nul, dossier
+     * illisible ou disparu) : une liste vide ferait croire que toutes ses sessions ont été supprimées (lot 341).
+     */
+    List<Child> children(Uri tree, String dirId) throws IOException {
         List<Child> children = new ArrayList<>();
         Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, dirId);
         try (Cursor c = resolver.query(childrenUri, CHILD_COLUMNS, null, null, null)) {
-            while (c != null && c.moveToNext()) {
+            if (c == null) throw new IOException("Android ne donne pas le contenu du dossier.");
+            while (c.moveToNext()) {
                 children.add(new Child(
                     c.getString(0),
                     c.getString(1),

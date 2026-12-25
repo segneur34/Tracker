@@ -37,7 +37,12 @@
 //   `rangees/` du profil, sans rien dire ; J2. une sortie déjà couverte : même bandeau, trace rangée aussitôt ;
 //   rebranchée, rien ne revient ; J3. la montre d'abord : importée, puis retirée quand la synchronisation apporte celle
 //   du téléphone, sa trace rangée ; `montre/` n'est jamais envoyé au téléphone ; J4. une sortie dont le téléphone n'a
-//   pris qu'un bout (20 %) : importée, et la synchronisation qui suit la garde des deux côtés, sans trace rangée.
+//   pris qu'un bout (20 %) : importée, et la synchronisation qui suit la garde des deux côtés, sans trace rangée ; J5
+//   (lot 341). une session de la montre en voile, son vent saisi au poignet, nommée dans Tracker, puis celle du
+//   téléphone arrive : nom et vent (« vent saisi montre ») sur celle du téléphone, des deux côtés, l'autre à la corbeille ;
+//   J6 (lot 341). téléphone éteint en route : le bandeau dit les 14 min de plus et propose « Prendre celle de la montre » ;
+//   confirmé, celle de la montre reçoit le nom, celle du téléphone part à la corbeille, l'analyse s'ouvre ; synchronisée deux
+//   fois, elle reste des deux côtés.
 // Non joué ici (tests de `watchPlug.test.ts`) : l'import qui attend la fin d'une synchronisation en cours.
 import './charge-ts.mjs';
 import { spawn, spawnSync } from 'node:child_process';
@@ -72,10 +77,14 @@ const dossier = (nom) => { const d = join(RACINE, nom); mkdirSync(d, { recursive
 const T0 = Date.UTC(2026, 10, 2, 8, 0, 0);
 const JOUR = 86_400_000;
 const LAT_PAR_M = 1 / 111_195;
-/** Une sortie de `secondes` s à 3 m/s, à 1 Hz, partie à `debutMs`, du sport FIT `sport` (1 course, 11 marche, 17 randonnée, 37 paddle). */
-const fit = (debutMs, sport, secondes = 300) => buildFitActivity({
+/**
+ * Une sortie de `secondes` s à 3 m/s, à 1 Hz, partie à `debutMs`, du sport FIT `sport` (1 course, 11 marche, 17 randonnée,
+ * 37 paddle) ; `saisie` : les champs de notre application de montre (`activite`, `vent`, `vagues`).
+ */
+const fit = (debutMs, sport, secondes = 300, saisie = null) => buildFitActivity({
   points: Array.from({ length: secondes }, (_, s) => ({ timeMs: debutMs + s * 1000, lat: 43.7 + s * 3 * LAT_PAR_M, lon: 3.8, speedMs: 3, hr: 140 })),
   sessionSports: [sport],
+  ...(saisie ? { sessionDeveloper: saisie } : {}),
 });
 
 function fausseMontre(nom) {
@@ -494,12 +503,13 @@ try {
     const memoire = dossier('profil-j-memoire');
     const montre = fausseMontre('montre-j');
     const { tel, racineTel } = fauxTelephone('telephone-j');
-    /** Pose dans une mémoire un enregistrement du téléphone de 10 min, parti à `debutMs`, avec sa fiche. */
-    const enregistrement = (racine, debutMs, nom) => {
+    /** Pose dans une mémoire un enregistrement du téléphone de 10 min, parti à `debutMs`, avec sa fiche ; `plus` : d'autres champs. */
+    const enregistrement = (racine, debutMs, nom, sport = 'running', secondes = 600, plus = {}) => {
       const d = join(racine, 'sessions');
       mkdirSync(d, { recursive: true });
-      writeFileSync(join(d, `${nom}.gpx`), traceDroite({ debutMs, secondes: 600, vitesse: 3, type: 'running', nom }));
-      writeFileSync(join(d, `${nom}.json`), serializeRecord(sessionRecord({ gpx: `${nom}.gpx`, sport: 'running', source: 'enregistrement' }, { startMs: debutMs, endMs: debutMs + 600_000, pointCount: 601 })));
+      writeFileSync(join(d, `${nom}.gpx`), traceDroite({ debutMs, secondes, vitesse: 3, type: sport, nom }));
+      writeFileSync(join(d, `${nom}.json`), serializeRecord(sessionRecord({ gpx: `${nom}.gpx`, sport, source: 'enregistrement', ...plus },
+        { startMs: debutMs, endMs: debutMs + secondes * 1000, pointCount: secondes + 1 })));
     };
     // Trois sorties : la montre part 30 s après le téléphone, pour 500 s.
     const [D1, D2, D3] = [60, 61, 62].map((j) => T0 + j * JOUR);
@@ -533,7 +543,7 @@ try {
       console.log('\n== J2. Une sortie déjà couverte par le téléphone');
       montre.poser('DEUX.FIT', fitDouble(D2));
       montre.brancher();
-      check('J2. même bandeau qu\'avant', Boolean(await attendreBandeau(b, '1 sortie déjà enregistrée par le téléphone, gardée pour plus tard.', 'bandeau J2')), JSON.stringify(await bandeaux(b)));
+      check('J2. dite gardée pour comparer', Boolean(await attendreBandeau(b, '1 sortie déjà enregistrée par le téléphone : la trace de la montre est gardée avec elle, pour comparer.', 'bandeau J2')), JSON.stringify(await bandeaux(b)));
       await b.waitFor(() => etatDuFit('deux.fit') === 'vu', { timeout: 15000, label: 'attente soldée J2' });
       check('J2. deux traces, deux FIT rangés, plus rien en attente', JSON.stringify(traces()) === JSON.stringify([nomTrace(D1), nomTrace(D2)]) && noms(rangees) === 'ANCIEN.FIT,DEUX.FIT' && noms(enAttente) === '', `${traces().join(',')} ; ${noms(rangees)} ; ${noms(enAttente)}`);
       check('J2. rien d\'importé, aucune fenêtre du téléphone', fiches(memoire).length === 2 && (await fenetreTel()) === null);
@@ -581,6 +591,97 @@ try {
         && fiches(memoire).filter((f) => f.source === 'import').map((f) => f.summary?.startMs).join(',') === String(depart), `${fiches(memoire).length} ; ${gpxDuTel().length}`);
       check('J4. aucun retrait dit, aucune trace de plus, rien en attente', JSON.stringify(await bandeaux(b)) === JSON.stringify(['1 session de la montre importée.'])
         && traces().length === 3 && noms(enAttente) === '' && etatDuFit('quatre.fit') === 'vu', `${JSON.stringify(await bandeaux(b))} ; ${traces().length} ; ${noms(enAttente)}`);
+
+      console.log('\n== J5. Session de la montre nommée, son vent saisi au poignet, puis celle du téléphone arrive (lot 341)');
+      const NOM = 'Sortie nommée sur la montre';
+      const D5 = T0 + 63 * JOUR;
+      const fermerCompteRendu = async (label) => {
+        await b.click('.phone-sync__dialog .ui-dialog__close');
+        await b.waitFor(async () => (await fenetreTel()) === null, { timeout: 5000, label });
+      };
+      const entrer = (adresse) => b.evaluate(`(() => { history.pushState({}, '', ${JSON.stringify(adresse)}); dispatchEvent(new PopStateEvent('popstate')); return 'ok'; })()`);
+      const ficheDe = (racine, startMs) => fiches(racine).find((f) => f.summary?.startMs === startMs);
+      await fermerCompteRendu('compte rendu J4 fermé');
+      await fermerBandeaux(b);
+      await debrancher(p, montre);
+      montre.poser('CINQ.FIT', fit(D5 + 30_000, 43, 500, [{ name: 'activite', num: 0, value: 9 }, { name: 'vent', num: 1, value: 240 }]));
+      montre.brancher();
+      check('J5. importée', Boolean(await attendreBandeau(b, '1 session de la montre importée.', 'bandeau J5')), JSON.stringify(await bandeaux(b)));
+      await b.waitFor(async () => (await fenetreTel()) === 'Synchronisation terminée', { timeout: 30000, label: 'compte rendu J5' });
+      await fermerCompteRendu('compte rendu J5 fermé');
+      await fermerBandeaux(b);
+      const deLaMontre = ficheDe(memoire, D5 + 30_000);
+      check('J5. en wing, son vent dit de la montre', deLaMontre?.sport === 'wingfoil' && deLaMontre.analysis?.windDeg === 240 && deLaMontre.analysis?.windWatchDeg === 240, JSON.stringify(deLaMontre?.analysis));
+      // Nommée dans l'analyse, comme l'utilisateur le fait.
+      await entrer(`/voile/analyse?session=${encodeURIComponent(deLaMontre?.gpx ?? '')}`);
+      const champDuNom = `Boolean(document.querySelector('input[aria-label="Nom de la session"]'))`;
+      await b.waitFor(`[...document.querySelectorAll('button')].some((x) => x.textContent.trim() === 'Renommer')`, { timeout: 15000, label: 'Renommer' });
+      await b.settle({ max: 4000 });
+      await b.clickText('Renommer', 'button');
+      await b.waitFor(champDuNom, { timeout: 4000, label: 'champ du nom' });
+      await b.evaluate(`(() => { const i = document.querySelector('input[aria-label="Nom de la session"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(NOM)}); i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return 'ok'; })()`);
+      check('J5. le nom est dans sa fiche', Boolean(await b.waitFor(() => ficheDe(memoire, D5 + 30_000)?.name === NOM, { timeout: 8000, label: 'nom écrit' })), ficheDe(memoire, D5 + 30_000)?.name);
+      await entrer('/');
+      enregistrement(racineTel, D5, 'tel-5', 'wingfoil');
+      check('J5. « Synchroniser »', (await b.click('.shell-topactions > .shell-topsync-group > button.shell-topsync')) === 'ok');
+      await b.waitFor(async () => (await fenetreTel()) === 'Synchronisation terminée', { timeout: 30000, label: 'second compte rendu J5' });
+      check('J5. la session de la montre est retirée, et dit', Boolean(await attendreBandeau(b, retiree, 'bandeau du retrait J5')), JSON.stringify(await bandeaux(b)));
+      const duTelephone = ficheDe(memoire, D5);
+      check('J5. nom et vent de la montre sur celle du téléphone', duTelephone?.source === 'enregistrement' && duTelephone.name === NOM
+        && duTelephone.analysis?.windDeg === 240 && duTelephone.analysis?.windWatchDeg === 240, JSON.stringify([duTelephone?.name, duTelephone?.analysis]));
+      check('J5. celle de la montre n\'est plus dans la mémoire, elle est à la corbeille', ficheDe(memoire, D5 + 30_000) === undefined
+        && (lireJson(join(memoire, 'corbeille', 'corbeille.json'))?.entries ?? []).some((e) => e.startMs === D5 + 30_000));
+      await b.waitFor(() => ficheDe(racineTel, D5)?.name === NOM && ficheDe(racineTel, D5 + 30_000) === undefined, { timeout: 15000, label: 'téléphone J5' });
+      const surLeTel = ficheDe(racineTel, D5);
+      check('J5. de même sur le téléphone', surLeTel?.name === NOM && surLeTel.analysis?.windWatchDeg === 240 && ficheDe(racineTel, D5 + 30_000) === undefined, JSON.stringify([surLeTel?.name, surLeTel?.analysis]));
+      check('J5. sa trace est rangée', traces().includes(nomTrace(D5)), traces().join(','));
+      await fermerCompteRendu('second compte rendu J5 fermé');
+      await entrer(`/voile/analyse?session=${encodeURIComponent(duTelephone?.gpx ?? '')}`);
+      check('J5. l\'analyse dit « vent saisi montre »', Boolean(await b.waitFor(`document.body.innerText.includes('vent saisi montre')`, { timeout: 15000, label: 'mention J5' })));
+
+      console.log('\n== J6. Téléphone éteint en route, la montre a continué : « Prendre celle de la montre » (lot 341)');
+      const D6 = T0 + 64 * JOUR;
+      const DEPART = D6 + 30_000;
+      const NOM6 = 'Sortie coupée au téléphone';
+      const synchroniser = async (label) => {
+        const clic = await b.click('.shell-topactions > .shell-topsync-group > button.shell-topsync');
+        await b.waitFor(async () => (await fenetreTel()) === 'Synchronisation terminée', { timeout: 30000, label });
+        await fermerCompteRendu(`${label} fermé`);
+        return clic === 'ok';
+      };
+      await entrer('/');
+      await fermerBandeaux(b);
+      // 20 min au téléphone ; la montre part 30 s après lui et tourne 2 000 s : il en couvre 58 %, elle a 829 s de plus.
+      enregistrement(racineTel, D6, 'tel-6', 'running', 1200, { name: NOM6 });
+      check('J6. « Synchroniser » : la session du téléphone arrive', (await synchroniser('compte rendu J6')) && ficheDe(memoire, D6)?.name === NOM6, ficheDe(memoire, D6)?.name);
+      await fermerBandeaux(b);
+      await debrancher(p, montre);
+      montre.poser('SIX.FIT', fit(DEPART, 1, 2000));
+      montre.brancher();
+      const deplus = '1 sortie déjà enregistrée par le téléphone : la trace de la montre est gardée avec elle, pour comparer. La montre a 14 min de plus que le téléphone.';
+      check('J6. le bandeau dit ce que la montre a de plus', Boolean(await attendreBandeau(b, deplus, 'bandeau J6')), JSON.stringify(await bandeaux(b)));
+      check('J6. son bouton', JSON.stringify(await boutonsDuBandeau(b)) === JSON.stringify(['Prendre celle de la montre']), JSON.stringify(await boutonsDuBandeau(b)));
+      await b.clickText('Prendre celle de la montre', '.shell-notice__actions button');
+      const confirmation = `[...document.querySelectorAll('[role=dialog], [role=alertdialog]')].find((d) => d.textContent.includes('à la place de celle du téléphone'))`;
+      await b.waitFor(`Boolean(${confirmation})`, { timeout: 8000, label: 'question J6' });
+      const demande = await b.evaluate(`${confirmation}.textContent`);
+      check('J6. la question dit les deux durées, ce qui passe et la corbeille', demande.includes('Prendre la session de la montre (33 min) à la place de celle du téléphone (20 min) ? Le nom, les notes, les repères et les séances passent sur elle. Celle du téléphone reste 30 jours dans la corbeille.'), demande);
+      check('J6. rien n\'est fait avant « Confirmer »', ficheDe(memoire, D6) !== undefined && ficheDe(memoire, DEPART) === undefined);
+      await b.clickText('Confirmer', '[role=dialog] button, [role=alertdialog] button');
+      await b.waitFor(() => ficheDe(memoire, DEPART) !== undefined && ficheDe(memoire, D6) === undefined, { timeout: 15000, label: 'échange J6' });
+      const prise = ficheDe(memoire, DEPART);
+      check('J6. la session de la montre, avec le nom', prise?.source === 'import' && prise.name === NOM6 && prise.hrDevice === 'montre', JSON.stringify([prise?.source, prise?.name, prise?.hrDevice]));
+      check('J6. son GPX est la trace rangée', readFileSync(join(memoire, 'sessions', prise?.gpx ?? ''), 'utf8') === readFileSync(join(memoire, 'montre', `${DEPART}-${DEPART + 1_999_000}.gpx-montre`), 'utf8'));
+      check('J6. celle du téléphone est à la corbeille', (lireJson(join(memoire, 'corbeille', 'corbeille.json'))?.entries ?? []).some((e) => e.startMs === D6));
+      check('J6. son analyse s\'ouvre', Boolean(await b.waitFor(`location.pathname === '/course/analyse' && new URLSearchParams(location.search).get('session') === ${JSON.stringify(prise?.gpx ?? '')}`, { timeout: 8000, label: 'analyse J6' })), await b.evaluate('location.href'));
+      check('J6. plus rien à prendre dans les bandeaux', !(await boutonsDuBandeau(b)).includes('Prendre celle de la montre'), JSON.stringify(await bandeaux(b)));
+      const departs = (racine) => fiches(racine).map((f) => f.summary?.startMs).sort().join(',');
+      for (const fois of ['première', 'seconde']) {
+        await synchroniser(`${fois} synchronisation J6`);
+        check(`J6. ${fois} synchronisation : elle reste des deux côtés, celle du téléphone partie`, ficheDe(memoire, DEPART) !== undefined && ficheDe(racineTel, DEPART)?.name === NOM6
+          && ficheDe(memoire, D6) === undefined && ficheDe(racineTel, D6) === undefined && departs(memoire) === departs(racineTel), `${departs(memoire)} ; ${departs(racineTel)}`);
+      }
+      check('J6. aucun retrait dit', !(await bandeaux(b)).some((t) => /retirée/.test(t)), JSON.stringify(await bandeaux(b)));
       check('J. console de la page sans erreur', b.logs.length === 0, b.logs.join(' | '));
     } finally {
       await fermer(p);

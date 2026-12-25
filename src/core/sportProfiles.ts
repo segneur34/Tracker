@@ -298,6 +298,11 @@ export interface HeartRateProfile {
   smoothS: number;
   /** Intervalle sans FC au-delà duquel c'est un trou, ni compté ni tracé, en secondes. */
   gapS: number;
+  /**
+   * Temps pendant lequel une FC lue au poignet doit tenir pour compter comme FC max, en secondes (`heldMaxBpm`, lot
+   * 341) : un pic faux de la montre dure quelques secondes. La ceinture garde son pic.
+   */
+  wristHoldS: number;
   /** Temps couvert par la FC au-dessous duquel la session est dite sans FC, en secondes. */
   minCoverageS: number;
   /** Seuils S1 et S2, et zones 1 à 5 calées dessus (`heartRateZones`). */
@@ -344,6 +349,7 @@ const HEART_RATE: HeartRateProfile = {
   maxAgeS: 3,
   smoothS: 5,
   gapS: 10,
+  wristHoldS: 10,
   minCoverageS: 60,
   zoneModel: HEART_RATE_ZONE_MODEL,
   thresholdOffsetBpm: 0,
@@ -965,6 +971,7 @@ export const SURF_TOP_TARGETS: TopTarget[] = [
  */
 const WATCH_COMPARE: WatchCompareProfile = {
   minOverlapS: 60,
+  minMissingS: 60,
   maxOutsideShare: 0.1,
   alignToleranceS: 3,
   speedSmoothS: 10,

@@ -7,10 +7,16 @@ const MIN_R = SPORT_PROFILES.surf.surf!.waveSense.minR;
 
 describe('waveSenseOrigin : la mention des deux endroits', () => {
   it('dit calculé, peu sûr, saisi, ou saisi avec le calculé rappelé', () => {
-    expect(waveSenseOrigin({ manual: false, reliable: true, autoDeg: null })).toBe('calculé');
-    expect(waveSenseOrigin({ manual: false, reliable: false, autoDeg: null })).toBe('calculé · peu sûr');
-    expect(waveSenseOrigin({ manual: true, reliable: true, autoDeg: null })).toBe('saisi');
-    expect(waveSenseOrigin({ manual: true, reliable: true, autoDeg: 182 })).toBe('saisi · calculé 182°');
+    const fromWatch = false;
+    expect(waveSenseOrigin({ manual: false, reliable: true, autoDeg: null, fromWatch })).toBe('calculé');
+    expect(waveSenseOrigin({ manual: false, reliable: false, autoDeg: null, fromWatch })).toBe('calculé · peu sûr');
+    expect(waveSenseOrigin({ manual: true, reliable: true, autoDeg: null, fromWatch })).toBe('saisi');
+    expect(waveSenseOrigin({ manual: true, reliable: true, autoDeg: 182, fromWatch })).toBe('saisi · calculé 182°');
+  });
+
+  it('un sens saisi au poignet le dit (lot 341)', () => {
+    expect(waveSenseOrigin({ manual: true, reliable: true, autoDeg: null, fromWatch: true })).toBe('vagues saisies montre');
+    expect(waveSenseOrigin({ manual: true, reliable: true, autoDeg: 182, fromWatch: true })).toBe('vagues saisies montre · calculé 182°');
   });
 });
 

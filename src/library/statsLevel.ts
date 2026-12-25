@@ -221,7 +221,7 @@ export const vo2maxEstimate = (
     vo2: found.vo2, source: 'plat', session: found.session, standing: standingOf(found.vo2, found.session),
     text: `d'après ${found.text}`,
     note: hasHr
-      ? `pas assez de minutes d'allure régulière avec la ceinture ${lastDaysText(rules.hrDays)} pour la lire d'après la FC`
+      ? `pas assez de minutes d'allure régulière avec la FC ${lastDaysText(rules.hrDays)} pour la lire d'après la FC`
       : "FC max et FC de repos à renseigner dans Réglages › Pratiquant pour la lire d'après la FC",
   };
 };

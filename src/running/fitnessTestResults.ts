@@ -1,9 +1,10 @@
 import { flatEquivalentCum, stepGrade, vo2FromEffort } from '../core/aerobicCost';
 import { roundTo } from '../core/basics';
-import { smoothHeartRate, timeSpanHeartRate } from '../core/heartRate';
+import { heldMaxBpm, smoothHeartRate, timeSpanHeartRate } from '../core/heartRate';
 import { firstIndexAtOrAfterTime, lastIndexAtOrBeforeTime } from '../core/search';
 import { buildCumulativeTrack } from '../core/sessionStats';
 import { meanFilterByTime } from '../core/speedFilter';
+import { REFERENCE_HEART_RATE } from '../core/sportProfiles';
 import type { TrackPoint } from '../core/types';
 import type { EffortProtocol, FitnessTestId, RampProtocol, SessionTest } from '../recording/fitnessTest';
 
@@ -17,6 +18,8 @@ export interface FitnessTestResults {
   /** Pic de la FC lissée sur le test. */
   hrMaxBpm: number | null;
   hrMaxAtMs: number | null;
+  /** Plus haute FC tenue sur le test (`heldMaxBpm`) : la FC max d'un test fait avec la montre. */
+  hrHeldBpm: number | null;
   /** Vitesse du dernier palier tenu en entier : son suivant a commencé avant le début du manque final. */
   lastStepSpeedMs: number | null;
   /** Paliers tenus en entier. */
@@ -40,6 +43,8 @@ export interface FitnessTestResults {
  */
 export interface SummaryTest {
   hrMaxBpm: number | null;
+  /** Plus haute FC tenue (`heldMaxBpm`), la seule montrée quand la FC vient de la montre ; absente si rien n'a tenu. */
+  hrHeldBpm?: number;
   lastStepSpeedMs: number | null;
   steps: number;
   /** Test d'effort minuté (VO2max) ; absent pour la FC max. */
@@ -63,6 +68,10 @@ export interface SummaryTest {
 const meanHrOver = (track: readonly TrackPoint[], smoothed: readonly (number | null)[], from: number, to: number, gapS: number): number | null =>
   timeSpanHeartRate(track, smoothed, from, to, gapS, 0)?.avgBpm ?? null;
 
+/** Plus haute FC tenue entre deux heures, comprises. */
+const heldHrBetween = (track: readonly TrackPoint[], fromMs: number, toMs: number, holdS: number, gapS: number): number | null =>
+  heldMaxBpm(track.filter((p) => p.timeMs >= fromMs && p.timeMs <= toMs), holdS, gapS);
+
 /** Valeur au point le plus proche de `t`, s'il en est à moins de `gapMs`. */
 const valueAt = (track: TrackPoint[], values: (number | null)[], t: number, gapMs: number): number | null => {
   const i = lastIndexAtOrBeforeTime(track, t);
@@ -79,7 +88,9 @@ const valueAt = (track: TrackPoint[], values: (number | null)[], t: number, gapM
   return best;
 };
 
-export const fitnessTestResults = (track: TrackPoint[], test: SessionTest, protocol: RampProtocol): FitnessTestResults => {
+export const fitnessTestResults = (
+  track: TrackPoint[], test: SessionTest, protocol: RampProtocol, wristHoldS: number = REFERENCE_HEART_RATE.wristHoldS,
+): FitnessTestResults => {
   const gapMs = protocol.fixGapS * 1000;
   const lastMs = track.length > 0 ? track[track.length - 1].timeMs : test.startMs;
   const testEndMs = test.endMs ?? lastMs;
@@ -120,6 +131,7 @@ export const fitnessTestResults = (track: TrackPoint[], test: SessionTest, proto
   return {
     hrMaxBpm: hrMaxBpm === null ? null : Math.round(hrMaxBpm),
     hrMaxAtMs,
+    hrHeldBpm: heldHrBetween(track, test.startMs, testEndMs, wristHoldS, protocol.fixGapS),
     lastStepSpeedMs: held >= 0 ? test.steps[held].targetMs : null,
     stepsHeld: held + 1,
     maxSpeedMs,
@@ -136,7 +148,12 @@ export const fitnessTestResults = (track: TrackPoint[], test: SessionTest, proto
 export const summaryOfTest = (results: FitnessTestResults): SummaryTest | null =>
   results.hrMaxBpm === null && results.stepsHeld === 0
     ? null
-    : { hrMaxBpm: results.hrMaxBpm, lastStepSpeedMs: results.lastStepSpeedMs, steps: results.stepsHeld };
+    : {
+      hrMaxBpm: results.hrMaxBpm,
+      ...(results.hrHeldBpm === null ? {} : { hrHeldBpm: results.hrHeldBpm }),
+      lastStepSpeedMs: results.lastStepSpeedMs,
+      steps: results.stepsHeld,
+    };
 
 /** Résultats d'un test de VO2max (263b) : l'effort minuté, sa distance ramenée au plat et la VO2max qu'elle donne. */
 export interface EffortTestResults {
@@ -161,6 +178,8 @@ export interface EffortTestResults {
   vo2: number | null;
   /** FC de l'effort : pic de la FC lissée, moyenne. */
   hrMaxBpm: number | null;
+  /** Plus haute FC tenue sur l'effort (`heldMaxBpm`) : la FC max d'un test fait avec la montre. */
+  hrHeldBpm: number | null;
   hrAvgBpm: number | null;
   /** FC moyenne de l'échauffement, à comparer à sa bande. */
   warmupAvgBpm: number | null;
@@ -177,7 +196,8 @@ export const effortTestResults = (
   track: TrackPoint[],
   test: SessionTest,
   protocol: EffortProtocol,
-  grades: readonly number[]
+  grades: readonly number[],
+  wristHoldS: number = REFERENCE_HEART_RATE.wristHoldS,
 ): EffortTestResults => {
   const effortS = test.settings.effortS ?? protocol.effortChoicesS[0];
   const effort = protocol.efforts[effortS] ?? protocol.efforts[protocol.effortChoicesS[0]];
@@ -186,7 +206,7 @@ export const effortTestResults = (
   const hrSmooth = smoothHeartRate(track, protocol.resultHrSmoothS, protocol.fixGapS);
   const base: EffortTestResults = {
     effortS, name: effort.name, complete: false, doneS: 0, distanceM: null, flatDistanceM: null, climbM: null, hilly: false,
-    flatSpeedMs: null, vo2: null, hrMaxBpm: null, hrAvgBpm: null,
+    flatSpeedMs: null, vo2: null, hrMaxBpm: null, hrHeldBpm: null, hrAvgBpm: null,
     warmupAvgBpm: meanHrOver(track, hrSmooth, test.startMs, warmupEndMs, protocol.fixGapS),
   };
   const i0 = startMs === null ? track.length : firstIndexAtOrAfterTime(track, startMs);
@@ -233,6 +253,7 @@ export const effortTestResults = (
     flatSpeedMs: doneS > 0 ? flatM / doneS : null,
     vo2: complete ? vo2FromEffort(flatM, effortS, effort.formula) : null,
     hrMaxBpm: hrMax === null ? null : Math.round(hrMax),
+    hrHeldBpm: heldHrBetween(track, startMs, endMs, wristHoldS, protocol.fixGapS),
     hrAvgBpm: meanHrOver(track, hrSmooth, startMs, endMs, protocol.fixGapS),
   };
 };
@@ -243,6 +264,7 @@ export const summaryOfEffort = (protocol: FitnessTestId, results: EffortTestResu
     ? null
     : {
       hrMaxBpm: results.hrMaxBpm,
+      ...(results.hrHeldBpm === null ? {} : { hrHeldBpm: results.hrHeldBpm }),
       lastStepSpeedMs: null,
       steps: 0,
       protocol,

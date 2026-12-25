@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addBelt, beltLabels, forgetBelt, isBelt, learnBeltAddressType, readBeltList } from './beltList';
+import { addBelt, beltKindOf, beltLabels, forgetBelt, isBelt, learnBeltAddressType, markBelt, readBeltList } from './beltList';
 
 /** Appareils cardio retenus (lot 198) : plusieurs en mémoire, un seul actif, rien perdu à la mise à jour. */
 
@@ -64,6 +64,28 @@ describe('ajout', () => {
     const list = Object.freeze([Object.freeze({ ...hrm })]);
     expect(() => addBelt(list, polar)).not.toThrow();
     expect(list).toHaveLength(1);
+  });
+});
+
+describe('ceinture ou montre (lot 341)', () => {
+  it("la marque se pose sur le seul appareil visé, et se change ; les autres et la liste donnée restent tels quels", () => {
+    const list = Object.freeze([Object.freeze({ ...hrm }), Object.freeze({ ...polar })]);
+    const marked = markBelt(list, hrm.address, 'montre');
+    expect(marked).toEqual([{ ...hrm, kind: 'montre' }, polar]);
+    expect(markBelt(marked, hrm.address, 'ceinture')).toEqual([{ ...hrm, kind: 'ceinture' }, polar]);
+    expect(markBelt(list, decathlon.address, 'montre')).toEqual(list);
+    expect(list[0]).not.toHaveProperty('kind');
+  });
+
+  it("l'appareil retrouvé par une recherche garde sa marque, son nom mis à jour", () => {
+    expect(addBelt([{ ...hrm, kind: 'montre' }], { ...hrm, name: 'HRM-Dual 2' })).toEqual([{ ...hrm, name: 'HRM-Dual 2', kind: 'montre' }]);
+    expect(learnBeltAddressType([{ ...hrm, kind: 'montre' }], hrm.address, true)).toEqual([{ ...hrm, random: true, kind: 'montre' }]);
+  });
+
+  it("lue du stockage : gardée ; d'une sorte inconnue, elle est laissée et l'appareil reste", () => {
+    expect(readBeltList([{ ...hrm, kind: 'montre' }, { ...polar, kind: 'bague' }], null)).toEqual([{ ...hrm, kind: 'montre' }, polar]);
+    expect(isBelt({ ...hrm, kind: 3 })).toBe(true);
+    expect([beltKindOf({ ...hrm, kind: 'ceinture' }), beltKindOf(hrm), beltKindOf({ ...hrm, kind: 'bague' } as never), beltKindOf(null)]).toEqual(['ceinture', null, null, null]);
   });
 });
 

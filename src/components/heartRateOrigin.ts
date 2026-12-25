@@ -7,6 +7,9 @@ import { runnerHrSource, type HrSource, type RunnerProfile } from '../library/at
  * cardio, le test de FC max, Pratiquant et les Statistiques.
  */
 
+/** FC max proposée d'après la montre (lot 341) : celle qui a tenu `holdS` secondes, jamais un pic, et à vérifier. */
+export const wristHrMaxText = (bpm: number, holdS: number): string => `FC max tenue ${holdS} s : ${bpm} bpm, lue au poignet, à vérifier.`;
+
 /** « test du 24/10 », « séance du 20/10 », « saisie ». */
 export const hrSourceLabel = (source: HrSource): string => {
   if (source.kind === 'saisie') return 'saisie';

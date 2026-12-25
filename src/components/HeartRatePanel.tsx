@@ -24,7 +24,7 @@ import { SPEED_UNIT_LABEL, formatClock, formatShortDuration, toDisplaySpeed, edi
 import { useZoomState, type ChartZoomSource } from '../hooks/useChartZoom';
 import { runnerAge, type RunnerProfile } from '../library/athleteProfile';
 import type { SessionHeartRate } from '../hooks/useSessionHeartRate';
-import { zonesOriginText } from './heartRateOrigin';
+import { wristHrMaxText, zonesOriginText } from './heartRateOrigin';
 import StatTile from './ui/StatTile';
 import { CHART_GRID_PROPS, CHART_TICK, SPEED_COLOR, chartTick, yAxisLabel } from './chartStyle';
 import { elapsedX } from './chartAxes';
@@ -183,14 +183,16 @@ function HeartRatePanel({
   }, [efficiency, scatterUnit, track, smoothed, params.gapS, params.scatterBlockS]);
 
   if (!stats) return null;
-  // La FC max du poignet n'est jamais proposée au pratiquant (22/12).
-  const aboveProfile = inTotals && !heart.fromWatch && (profileHrMax === null || stats.maxBpm > profileHrMax);
+  // Au poignet, un pic de quelques secondes peut être faux : seule la FC max tenue est proposée (lot 341).
+  const atWrist = heart.origin === 'montre';
+  const sessionHrMax = atWrist ? heart.heldMaxBpm : stats.maxBpm;
+  const offeredHrMax = inTotals && sessionHrMax !== null && (profileHrMax === null || sessionHrMax > profileHrMax) ? sessionHrMax : null;
 
   return (
     <>
       <PanelHeading label="Cardio" open={open} onToggle={onToggle} helpKey="analyse:cardio" />
       <HelpText helpKey="analyse:cardio" note>
-        FC lissée sur {params.smoothS} s ; un trou de plus de {params.gapS} s (ceinture retirée, pause) n'est pas compté.
+        FC lissée sur {params.smoothS} s ; un trou de plus de {params.gapS} s (capteur retiré, pause) n'est pas compté.
         {!mapless && ' Le survol de la courbe déplace le repère sur la carte.'}
         {zones && " Les traits noirs S1 et S2 de la courbe sont vos seuils aérobie et anaérobie."}
         {zones && !mapless && " « Voir » montre les passages d'une zone sur la carte, en violet."}
@@ -218,7 +220,9 @@ function HeartRatePanel({
             </>} />
         )}
       </div>
-      {heart.fromWatch && <div className="ui-muted ui-text-xs ui-mt-6">FC de la montre (poignet)</div>}
+      {heart.origin !== null && (
+        <div className="ui-muted ui-text-xs ui-mt-6">{atWrist ? 'FC de la montre (poignet)' : 'FC de la ceinture'}</div>
+      )}
       {loadHelp?.open && trimpBase && trimp !== null && <CardioLoadHelp basis={trimpBase} />}
       <HelpText helpKey="analyse:energie-fc" note>
         Calculée à partir de votre rythme cardiaque, de votre poids, de votre âge et de votre sexe. C'est un ordre de grandeur,
@@ -230,14 +234,16 @@ function HeartRatePanel({
         </p>
       )}
 
-      {aboveProfile && (
+      {offeredHrMax !== null && (
         <div className="ui-row-10 ui-center ui-wrap ui-my-8 ui-text-s">
           <span>
-            {profileHrMax === null
-              ? `Aucune FC max dans Réglages › Pratiquant : celle de cette sortie est de ${stats.maxBpm} bpm.`
-              : `FC max de la sortie : ${stats.maxBpm} bpm, au-dessus de celle de Pratiquant (${profileHrMax}).`}
+            {atWrist
+              ? wristHrMaxText(offeredHrMax, params.wristHoldS)
+              : profileHrMax === null
+                ? `Aucune FC max dans Réglages › Pratiquant : celle de cette sortie est de ${offeredHrMax} bpm.`
+                : `FC max de la sortie : ${offeredHrMax} bpm, au-dessus de celle de Pratiquant (${profileHrMax}).`}
           </span>
-          <Button size="s" onClick={() => onRetainHrMax(stats.maxBpm)}>La retenir</Button>
+          <Button size="s" onClick={() => onRetainHrMax(offeredHrMax)}>La retenir</Button>
         </div>
       )}
 

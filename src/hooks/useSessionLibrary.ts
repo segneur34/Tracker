@@ -53,11 +53,14 @@ export { answerActivityQuestion, answerImportQuestion, canImportSessions, import
 export { startIncomingFiles } from './sessionLibrary/incoming';
 export { listSessionWatchTraces, readSessionWatchTraces } from './sessionLibrary/watchCompare';
 export { answerWatchQuestion, startWatchPlug } from './sessionLibrary/watchPlug';
+export { takeWatchSession, watchTakeRequest } from './sessionLibrary/watchTake';
+export { watchOfferNow } from './sessionLibrary/watchTraces';
 export {
   answerPhoneSyncQuestion, authorizePhoneSyncFirewall, cancelPhoneSyncWait, chooseFirstSyncFolder, declineFirstSync, dismissPhoneSync, leavePhoneSyncQuestion,
   openSafetyCopyFolder, phoneSyncStep, pickSafetyFolder, reopenPhoneSyncQuestion, startFirstSync, synchronizeWithPhone, usePhoneSync,
 } from './sessionLibrary/phoneSync';
 export type { PhoneSyncAnswer, PhoneSyncStep } from './sessionLibrary/phoneSync';
+export { runningExchange } from './sessionLibrary/sync';
 export { startWatchAutoSync, syncConnected, useWatchRereading } from './sessionLibrary/syncConnected';
 export {
   loadFullSession, loadSessionGpx, readSessionExport, readSessionGpx, readSessionMotion, removeSession,

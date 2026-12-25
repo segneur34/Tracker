@@ -2,11 +2,12 @@ import { decodeImuHeader } from '../core/imuFile';
 import { JUMPS_CALC_VERSION } from '../core/jumps';
 import { nightSessionName } from '../core/nightHeartRate';
 import type { SessionMark } from '../core/sessionMarks';
+import type { HeartDevice } from '../core/watchHeartRate';
 import type { SessionTest } from '../recording/fitnessTest';
 import type { IntervalSeries } from '../recording/intervalTimer';
 import type { SpeedAccuracy } from '../recording/nativeLog';
 import {
-  RECORD_FORMAT, RECORD_VERSION, findLegacyNotes, readAnalysis, type AnalysisValues, type RecordWithoutSummary, type SessionRecord,
+  RECORD_FORMAT, RECORD_VERSION, findLegacyNotes, readAnalysis, type RecordWithoutSummary, type RecordEditTimes, type SessionAnalysis, type SessionRecord,
   type SessionSource,
 } from './record';
 import { withSummary, type AnalyzedGpx } from './summaryOptions';
@@ -39,12 +40,16 @@ export interface NewRecordOptions {
   test?: SessionTest;
   /** Précision de la vitesse du GPS, en voile, rangée dans la fiche. */
   speedAccuracy?: SpeedAccuracy;
+  /** Appareil qui a donné la FC, s'il est dit (lot 341), rangé dans la fiche. */
+  hrDevice?: HeartDevice;
   /** Capteurs de l'enregistrement (`.imu`), rangés à côté du GPX. */
   motion?: Uint8Array;
   /** Foil de l'activité à l'enregistrement, rangé dans les réglages de la session. */
   foil?: boolean;
   /** Réglages d'analyse d'une fiche neuve (vent et vagues saisis sur la montre, lot 247), relus par `readAnalysis`. */
-  analysis?: Partial<AnalysisValues>;
+  analysis?: Partial<Omit<SessionAnalysis, 'savedAt'>>;
+  /** Dates de saisie d'une fiche neuve : ce que l'utilisateur a effacé de la session qu'elle remplace (`clearedEdits`). */
+  editedAt?: RecordEditTimes;
 }
 
 /**
@@ -96,6 +101,8 @@ export const recordFor = (
     ...(options.marks && options.marks.length > 0 ? { marks: options.marks } : {}),
     ...(options.test ? { test: options.test } : {}),
     ...(options.speedAccuracy ? { speedAccuracy: options.speedAccuracy } : {}),
+    ...(options.hrDevice ? { hrDevice: options.hrDevice } : {}),
+    ...(options.editedAt ? { editedAt: options.editedAt } : {}),
     ...(jumpsUnmeasured && !made.jumps
       ? { jumps: { version: JUMPS_CALC_VERSION, computedAt: new Date(context.now()).toISOString(), jumps: [], measured: false as const } }
       : {}),

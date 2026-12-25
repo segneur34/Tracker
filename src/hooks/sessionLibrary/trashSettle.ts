@@ -1,6 +1,6 @@
 import { sameBytes } from '../../core/basics';
 import { ROUTES_DIR, routePath, sessionPath } from '../../library/folderLayout';
-import { imuFileName, recordFileName } from '../../library/record';
+import { imuFileName, recordFileName, type RecordWithoutSummary } from '../../library/record';
 import { isBlankRecordText } from '../../library/recordText';
 import { syncRouteId } from '../../library/syncRoutes';
 import { returnedTrashGroups, trashFilePath, type TrashEntry } from '../../library/trash';
@@ -8,7 +8,7 @@ import { dropTrashEntries, readTrashIndex } from '../../library/trashFolder';
 import { parseRouteRecord } from '../../planning/routeRecord';
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import { addGpx, type AddOptions } from './addSession';
-import { findSessionAt, lib } from './memory';
+import { findSession, findSessionAt, hydrateSession, lib } from './memory';
 import { ensureRecordWritten } from './recordWrites';
 import { holdTrashDuring, recordOptionsFromText, reloadTrash, trashFolderOf } from './trash';
 
@@ -32,23 +32,39 @@ export interface TrashCompletion {
 }
 
 /**
+ * Vrai si la copie de la corbeille remettrait un nom, des notes ou des réglages que l'utilisateur a effacés de la session
+ * de la mémoire : absents, mais datés d'une saisie (`editedAt`). Une fiche qui n'a jamais rien porté se complète.
+ */
+const wouldUndoErasure = async (f: MemoryFolder, file: string, copy: RecordWithoutSummary | null): Promise<boolean> => {
+  if (!copy) return false;
+  await hydrateSession(f, file);
+  const record = findSession(file)?.record;
+  const typed = new Set(Object.keys(record?.editedAt ?? {}).map((path) => path.split('.')[0]));
+  return record !== undefined && (['name', 'notes', 'analysis'] as const).some((key) => record[key] === null && copy[key] !== null && typed.has(key));
+};
+
+/**
  * Session déjà revenue dans la mémoire (par un import, par « Récupérer », par la synchronisation) : la copie de la
  * corbeille complète sa fiche et ses capteurs sans rien écraser (`addGpx`, comme un import), et dit si elle peut
  * quitter la corbeille sans rien perdre. `sameTrackOnly` (réglage automatique) : rien n'est fait si la session de la
- * mémoire n'a pas exactement la même trace (une autre session du même départ ne reçoit ni fiche ni capteurs) ;
+ * mémoire n'a pas exactement la même trace (une autre session du même départ ne reçoit ni fiche ni capteurs), ni si
+ * elle y remettrait ce que l'utilisateur a effacé (`wouldUndoErasure`) : la copie attend alors ses 30 jours ;
  * « Restaurer », demandé par l'utilisateur, ne le demande pas.
  */
 export const completeFromTrash = async (f: MemoryFolder, entry: TrashEntry, { sameTrackOnly = false } = {}): Promise<TrashCompletion> => {
   const gpx = await f.readText(trashFilePath(entry.dir, entry.main));
   if (gpx === null) throw new Error(`${entry.main} manque dans la corbeille.`);
+  const here = sameTrackOnly && entry.startMs !== null ? findSessionAt(entry.startMs) : undefined;
   if (sameTrackOnly) {
-    const here = entry.startMs === null ? undefined : findSessionAt(entry.startMs);
     if (!here || (await f.readText(sessionPath(here.file))) !== gpx) {
       return { message: `« ${entry.name} » : une autre trace du même instant est dans la mémoire, la copie reste dans la corbeille.`, merged: false };
     }
   }
   const recordText = await f.readText(trashFilePath(entry.dir, recordFileName(entry.main)));
   const options: Pick<AddOptions, 'record' | 'unreadable' | 'keepRecordText'> = recordOptionsFromText(recordText);
+  if (here && await wouldUndoErasure(f, here.file, options.record ?? null)) {
+    return { message: `« ${entry.name} » : la copie reste dans la corbeille.`, merged: false };
+  }
   const motion = await f.readBytes(trashFilePath(entry.dir, imuFileName(entry.main)));
   const source = options.record?.source ?? options.keepRecordText?.parts?.source ?? 'import';
   // `fromTrash` vide : la corbeille est déjà ce qu'on lit, `addGpx` n'a pas à la consulter.

@@ -2,7 +2,8 @@ import { finiteOr, parseJson } from '../core/basics';
 import { BASE_COLOR, baseActivity, findActivity, type Activity } from '../core/activities';
 import { readSessionMark, sortMarks, type SessionMark } from '../core/sessionMarks';
 import type { SportType } from '../core/types';
-import { beltEntry, isBelt } from '../platform/beltList';
+import type { HeartDevice } from '../core/watchHeartRate';
+import { beltEntry, beltKindOf, isBelt } from '../platform/beltList';
 import type { HeartRateBelt } from '../platform/heartRate';
 import type { LocationFix } from '../platform/location';
 import type { MotionSetup } from '../platform/motion';
@@ -45,7 +46,10 @@ export interface JournalHeader {
    * Ceinture cardio demandée au départ d'une session à positions, `null` si le
    * départ s'est fait sans : après une coupure, c'est elle qui est redemandée,
    * quel que soit le réglage de l'activité. Absente des journaux d'avant, qui
-   * ne la gardaient pas.
+   * ne la gardaient pas. D'une session sans position (muscu, nuit) partie avec
+   * elle, gardée aussi depuis le lot 341, seulement pour dire si c'est une
+   * ceinture ou une montre (`HeartRateBelt.kind`) : la reprise y prend toujours
+   * l'appareil actif.
    */
   belt?: HeartRateBelt | null;
   /**
@@ -186,12 +190,13 @@ export const journalStopLine = (atMs: number): string => `${JSON.stringify(['sto
 
 /**
  * Ceinture de la session : `'stopped'` quand l'utilisateur cesse de la chercher en route (une reprise seule ne la
- * redemande pas) ; `'asked'` quand « Continuer l'enregistrement » ou « Reprendre la ceinture » la redemande. Les
- * autres ne servent qu'à comprendre une panne après coup (lot 232) : `'retry'`, un appui sur « Réessayer », puis son
+ * redemande pas) ; `'asked'` quand « Continuer l'enregistrement » ou « Reprendre la ceinture » la redemande ;
+ * `'mixed'` quand une reprise prend un appareil d'une autre sorte que celui du départ, ceinture ou montre (lot 341) :
+ * la marque de l'en-tête ne vaut plus pour la session, quoi qu'il arrive ensuite. Les autres ne servent qu'à comprendre une panne après coup (lot 232) : `'retry'`, un appui sur « Réessayer », puis son
  * résultat, `'found'` (vue par la recherche), `'missed'` (pas vue) ou `'failed'` (refusé : Bluetooth éteint,
  * permission). Marquée par `'belt'` en tête, ignorée des anciennes versions.
  */
-export type JournalBeltEvent = 'stopped' | 'asked' | 'retry' | 'found' | 'missed' | 'failed';
+export type JournalBeltEvent = 'stopped' | 'asked' | 'mixed' | 'retry' | 'found' | 'missed' | 'failed';
 
 /**
  * GPS de la session, pour comprendre une panne après coup (lot 232) : `'retry'`, un appui sur « Réessayer », puis son
@@ -246,6 +251,11 @@ export interface ParsedJournal {
   stoppedAtMs: number | null;
   /** Vrai si l'utilisateur a cessé de chercher la ceinture en route, et que rien ne l'a redemandée depuis. */
   beltStopped: boolean;
+  /**
+   * Ceinture ou montre, d'après l'appareil de l'en-tête (lot 341) ; `null` : non marqué, en-tête d'avant, ou une reprise
+   * a pris un appareil d'une autre sorte (`'mixed'`).
+   */
+  hrDevice: HeartDevice | null;
   /** Heure de la dernière ligne lisible qui en porte une ; `null` sans aucune. */
   lastLineMs: number | null;
 }
@@ -352,6 +362,7 @@ export const parseJournal = (text: string): ParsedJournal => {
   let resumedPause: JournalPause | null = null;
   let stoppedAtMs: number | null = null;
   let beltStopped = false;
+  let hrDevice: HeartDevice | null = null;
   let lastLineMs: number | null = null;
 
   text.split('\n').forEach((line, i) => {
@@ -362,6 +373,7 @@ export const parseJournal = (text: string): ParsedJournal => {
       header = read;
       if (read) {
         lastLineMs = read.startedAtMs;
+        hrDevice = beltKindOf(read.belt);
         return;
       }
     }
@@ -406,6 +418,7 @@ export const parseJournal = (text: string): ParsedJournal => {
       lastLineMs = beltAt;
       const what = (value as unknown[])[2];
       if (what === 'stopped' || what === 'asked') beltStopped = what === 'stopped';
+      if (what === 'mixed') hrDevice = null;
       return;
     }
     const gpsAt = timedMarker(value, 'gps');
@@ -462,7 +475,7 @@ export const parseJournal = (text: string): ParsedJournal => {
   const intervalRuns = [...runs.values()].sort((a, b) => a.startedAtMs - b.startedAtMs);
   return {
     header, fixes, breaks, heartFixes, heartBreaks, activityChange, intervalRuns, marks: sortMarks(marks), test,
-    manualBreaks, openPause, resumedPause, stoppedAtMs, beltStopped, lastLineMs,
+    manualBreaks, openPause, resumedPause, stoppedAtMs, beltStopped, hrDevice, lastLineMs,
   };
 };
 

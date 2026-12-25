@@ -89,6 +89,8 @@ describe('import de FIT', () => {
     const session = library.readLibraryState().sessions[0];
     expect(session.record.sport).toBe('running');
     expect(session.record.source).toBe('import');
+    // Fichier choisi à la main : l'appareil d'où vient sa FC n'est pas connu.
+    expect(session.record).not.toHaveProperty('hrDevice');
     expect(session.record.summary.startMs).toBe(startOf(1));
     expect(library.readLibraryState().message).toBe('1 session ajoutée.');
   });

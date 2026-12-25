@@ -210,7 +210,7 @@ const belt = vi.hoisted(() => {
     /** Adresses demandées au greffon, dans l'ordre, refus compris. */
     asked: [] as string[],
     holdFails: false,
-    saved: null as { address: string; name: string } | null,
+    saved: null as { address: string; name: string; kind?: 'ceinture' | 'montre' } | null,
     /** Dernière mesure reçue, jointe aux positions comme le fait le greffon. */
     latest: null as { bpm: number; timeMs: number; contact: boolean | null } | null,
     emit: (timeMs: number, bpm: number) => {
@@ -286,14 +286,16 @@ vi.mock('../platform/beeper', async (importOriginal) => ({
 
 /**
  * Rangement simulé : le journal tel qu'il était à chaque rangement (il est effacé ensuite) ; `fails` : l'écriture est
- * refusée ; `gate` : le rangement attend cette promesse ; `accuracies` : la précision de la vitesse reçue à chacun.
+ * refusée ; `gate` : le rangement attend cette promesse ; `accuracies` : la précision de la vitesse reçue à chacun ;
+ * `devices` : l'appareil cardio.
  */
-const library = vi.hoisted(() => ({ journals: [] as (string | null)[], accuracies: [] as unknown[], fails: false, gate: null as Promise<void> | null }));
+const library = vi.hoisted(() => ({ journals: [] as (string | null)[], accuracies: [] as unknown[], devices: [] as unknown[], fails: false, gate: null as Promise<void> | null }));
 vi.mock('./useSessionLibrary', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./useSessionLibrary')>()),
   saveRecordedSession: async (...args: unknown[]) => {
     library.journals.push(journal.text);
     library.accuracies.push(args[8]);
+    library.devices.push(args[9]);
     if (library.gate) await library.gate;
     if (library.fails) throw new Error('écriture refusée');
     return { file: 'rangee.gpx', location: 'ici' };
@@ -420,6 +422,7 @@ beforeEach(async () => {
   sensors.reads = [];
   library.journals = [];
   library.accuracies = [];
+  library.devices = [];
   library.fails = false;
   library.gate = null;
   belt.listeners.clear();
@@ -1799,6 +1802,224 @@ describe('ceinture cardio après une coupure', () => {
       beltTimerFiresAt(T0 + 600_000);
       expect(fresh.getRecorderState().beltLost).toBe(false);
     });
+  });
+});
+
+/** L'appareil marqué dans Réglages (lot 341) arrive jusqu'à la fiche, quel que soit le chemin ; sans marque, rien n'est noté. */
+describe('ceinture ou montre, jusqu\'au rangement', () => {
+  const plain = { address: '00:11:22:33:44:55', name: 'Appareil' };
+  const wrist = { ...plain, kind: 'montre' as const };
+  const chest = { address: '66:77:88:99:AA:BB', name: 'Autre', kind: 'ceinture' as const };
+
+  /** Enregistre 20 s avec cet appareil, une mesure par seconde si `beats` ; sans position (muscu, nuit), la source n'émet rien. */
+  const recordWith = async (what: typeof activity, device: typeof belt.saved, beats = true) => {
+    belt.saved = device;
+    const source = fakeSource();
+    await recorder.startRecording(what, what === activity ? source : null, { heartRate: device });
+    run((s) => {
+      if (beats) belt.emit(T0 + s * 1000, 120);
+      source.emit(s);
+    }, 0, 20, 1);
+    await settle();
+  };
+  /** La page tombe, rouverte à `s` secondes ; `alive` : les services du téléphone ont tenu. */
+  const reopenAt = async (s: number, alive: boolean) => {
+    services.gps = alive;
+    services.belt = alive;
+    vi.setSystemTime(T0 + s * 1000);
+    const fresh = await reload();
+    await fresh.recoverInterruptedRecording();
+    return fresh;
+  };
+
+  describe.each([['course', activity], ['muscu', muscu], ['nuit de FC', baseActivity('night-hr')]])('%s', (_name, what) => {
+    it('arrêtée normalement : l\'appareil marqué, ceinture ou montre ; non marqué, rien', async () => {
+      for (const device of [wrist, chest, plain]) {
+        vi.setSystemTime(T0);
+        await recordWith(what, device);
+        await recorder.stopRecording();
+        recorder.dismissRecorderResult();
+      }
+      expect(library.devices).toEqual(['montre', 'ceinture', null]);
+    });
+
+    it('chute de la page, services vivants, liaison reprise ou non : la marque reste', async () => {
+      for (const adoptable of [true, false]) {
+        belt.adoptable = adoptable;
+        vi.setSystemTime(T0);
+        await recordWith(what, wrist);
+        const fresh = await reopenAt(25, true);
+        expect(fresh.getRecorderState().status).toBe('recording');
+        await fresh.stopRecording();
+        fresh.dismissRecorderResult();
+      }
+      expect(library.devices).toEqual(['montre', 'montre']);
+    });
+
+    it('application tuée : « Finir » et « Continuer » la gardent ; non marqué, rien', async () => {
+      await recordWith(what, wrist);
+      await (await reopenAt(60, false)).savePendingSession();
+      vi.setSystemTime(T0);
+      await recordWith(what, wrist);
+      const fresh = await reopenAt(60, false);
+      await fresh.continuePendingSession(what === activity ? fakeSource() : null);
+      expect(fresh.getRecorderState().status).toBe('recording');
+      await fresh.stopRecording();
+      fresh.dismissRecorderResult();
+      vi.setSystemTime(T0);
+      await recordWith(what, plain);
+      await (await reopenAt(60, false)).savePendingSession();
+      expect(library.devices).toEqual(['montre', 'montre', null]);
+    });
+
+    it('deux chutes de suite : la marque est toujours là', async () => {
+      belt.adoptable = true;
+      await recordWith(what, wrist);
+      await reopenAt(25, true);
+      await settle();
+      const fresh = await reopenAt(30, true);
+      await fresh.stopRecording();
+      expect(library.devices).toEqual(['montre']);
+    });
+  });
+
+  it('aucune mesure reçue, ou départ sans appareil : rien, même avec une montre retenue', async () => {
+    await recordWith(activity, wrist, false);
+    await recorder.stopRecording();
+    recorder.dismissRecorderResult();
+    vi.setSystemTime(T0);
+    belt.saved = wrist;
+    const source = fakeSource();
+    await recorder.startRecording(activity, source);
+    run(source.emit, 0, 20, 1);
+    await recorder.stopRecording();
+    expect(library.devices).toEqual([null, null]);
+  });
+
+  it('muscu continuée avec un appareil d\'une autre sorte : on ne sait plus, rien', async () => {
+    await recordWith(muscu, wrist);
+    belt.saved = chest;
+    const fresh = await reopenAt(60, false);
+    await fresh.continuePendingSession(null);
+    expect(belt.asked).toEqual([wrist.address, chest.address]);
+    await fresh.stopRecording();
+    expect(library.devices).toEqual([null]);
+  });
+
+  describe.each([['montre', wrist, chest], ['ceinture', chest, wrist], ['ceinture, puis appareil non marqué', chest, plain]])('muscu partie avec : %s, deux coupures', (_name, first, second) => {
+    /** Tuée à 20 s, continuée à 60 s avec cet appareil, qui mesure 10 s. */
+    const continuedWith = async (device: typeof belt.saved) => {
+      await recordWith(muscu, first);
+      belt.saved = device;
+      const fresh = await reopenAt(60, false);
+      await fresh.continuePendingSession(null);
+      run((s) => belt.emit(T0 + s * 1000, 130), 61, 71, 1);
+      await settle();
+      return fresh;
+    };
+
+    it('l\'appareil a changé entre-temps : rien, que la page tombe encore, soit rangée d\'office, ou finie', async () => {
+      for (const adoptable of [true, false]) {
+        vi.setSystemTime(T0);
+        await continuedWith(second);
+        expect(lineCount('belt')).toBe(1);
+        belt.adoptable = adoptable;
+        const fresh = await reopenAt(75, true);
+        expect(fresh.getRecorderState().status).toBe('recording');
+        await fresh.stopRecording();
+        fresh.dismissRecorderResult();
+      }
+      vi.setSystemTime(T0);
+      await continuedWith(second);
+      await (await reopenAt(75, false)).savePendingSession();
+      vi.setSystemTime(T0);
+      await continuedWith(second);
+      await reopenAt(3600, false);
+      expect(library.devices).toEqual([null, null, null, null]);
+    });
+
+    it('revenue à l\'appareil du départ après la seconde coupure : toujours rien', async () => {
+      await continuedWith(second);
+      belt.saved = first;
+      const fresh = await reopenAt(80, false);
+      await fresh.continuePendingSession(null);
+      await fresh.stopRecording();
+      expect(library.devices).toEqual([null]);
+    });
+
+    it('le même appareil d\'un bout à l\'autre : la marque reste, le journal n\'a rien de plus', async () => {
+      await continuedWith(first);
+      expect(lineCount('belt')).toBe(0);
+      const fresh = await reopenAt(80, false);
+      await fresh.continuePendingSession(null);
+      await fresh.stopRecording();
+      expect(library.devices).toEqual([first.kind]);
+    });
+
+    it('l\'autre appareil ne répond pas : la session attend, rien au journal, la marque du départ reste', async () => {
+      await recordWith(muscu, first);
+      belt.saved = second;
+      const fresh = await reopenAt(60, false);
+      const before = parseJournal(journal.text!).heartFixes;
+      belt.holdFails = true;
+      await fresh.continuePendingSession(null);
+      expect(fresh.getRecorderState().pending?.pointCount).toBe(21);
+      expect(lineCount('belt')).toBe(0);
+      expect(parseJournal(journal.text!).heartFixes).toEqual(before);
+      await fresh.savePendingSession();
+      expect(library.devices).toEqual([first.kind]);
+    });
+  });
+
+  it('course continuée deux fois, un autre appareil devenu actif : c\'est celui du départ qui est redemandé, sa marque reste', async () => {
+    await recordWith(activity, chest);
+    belt.saved = wrist;
+    for (const s of [60, 100]) {
+      const fresh = await reopenAt(s, false);
+      const source = fakeSource();
+      await fresh.continuePendingSession(source);
+      run((at) => {
+        belt.emit(T0 + at * 1000, 130);
+        source.emit(at);
+      }, s + 1, s + 10, 1);
+      await settle();
+    }
+    expect(belt.asked).toEqual([chest.address, chest.address, chest.address]);
+    expect(lineCount('belt')).toBe(0);
+    await recorder.stopRecording();
+    expect(library.devices).toEqual(['ceinture']);
+  });
+
+  it('journal d\'avant ce lot, deux coupures : rien de noté, rien de plus au journal', async () => {
+    await recordWith(muscu, plain);
+    const [head, ...rest] = journal.text!.split('\n');
+    const { belt: _belt, ...header } = JSON.parse(head) as Record<string, unknown>;
+    journal.text = [JSON.stringify(header), ...rest].join('\n');
+    belt.saved = wrist;
+    for (const s of [60, 100]) {
+      const fresh = await reopenAt(s, false);
+      await fresh.continuePendingSession(null);
+      run((at) => belt.emit(T0 + at * 1000, 130), s + 1, s + 10, 1);
+      await settle();
+    }
+    expect(lineCount('belt')).toBe(0);
+    await recorder.stopRecording();
+    expect(recorder.getRecorderState().saved?.pointCount).toBe(41);
+    expect(library.devices).toEqual([null]);
+  });
+
+  it('muscu d\'un journal d\'avant, sans l\'appareil : reprise comme avant, rien de noté', async () => {
+    await recordWith(muscu, wrist);
+    const [head, ...rest] = journal.text!.split('\n');
+    const header = JSON.parse(head) as Record<string, unknown>;
+    expect(header.belt).toEqual(wrist);
+    delete header.belt;
+    journal.text = [JSON.stringify(header), ...rest].join('\n');
+    const fresh = await reopenAt(25, true);
+    expect(fresh.getRecorderState().status).toBe('recording');
+    expect(belt.asked).toEqual([wrist.address, wrist.address]);
+    await fresh.stopRecording();
+    expect(library.devices).toEqual([null]);
   });
 });
 

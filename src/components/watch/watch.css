@@ -87,8 +87,9 @@
 .watch-band {
   box-sizing: border-box;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-3);
   width: var(--analysis-map-width);
   min-height: 62px;
   margin: calc(-1 * var(--space-2)) auto var(--space-3);
@@ -143,6 +144,19 @@
   margin-top: 2px;
   color: var(--muted);
   font-size: var(--text-xs);
+}
+
+/* La montre a bien plus que le téléphone : une ligne de plus, sur toute la largeur de la bande. */
+.watch-band__extra {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  box-sizing: border-box;
+  padding: 0 var(--space-1);
+  font-size: var(--text-s);
 }
 
 /* Une valeur par appareil : un trait à la couleur de sa courbe, le nom, la valeur en gras. */

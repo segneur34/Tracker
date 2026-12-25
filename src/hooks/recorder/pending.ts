@@ -2,6 +2,7 @@ import type { Activity } from '../../core/activities';
 import { errorMessage } from '../../core/basics';
 import type { SessionMark } from '../../core/sessionMarks';
 import { DEFAULT_RECORDING } from '../../core/sportProfiles';
+import type { HeartDevice } from '../../core/watchHeartRate';
 import { isTrackJobTimeout } from '../../library/trackWorkerClient';
 import { recordingJournal } from '../../platform/files';
 import { clearLoggedFixes } from '../../platform/location';
@@ -9,7 +10,7 @@ import { readMotionCapture, removeMotionCapture, type MotionCapture } from '../.
 import type { SessionTest } from '../../recording/fitnessTest';
 import type { IntervalSeries } from '../../recording/intervalTimer';
 import { NO_ALERTS, joinMessages, rangeFailureText } from '../../recording/recorderAlerts';
-import { recordedSessionGpx, recordedWithPositions, type RecordedTrack } from '../../recording/resume';
+import { recordedHeartDevice, recordedSessionGpx, recordedWithPositions, type RecordedTrack } from '../../recording/resume';
 import { effectiveFoil, effectiveRecordingProfile } from '../../settings/storedSettings';
 import { saveRecordedSession } from '../useSessionLibrary';
 import { withMeasuredCadence } from './capture';
@@ -30,7 +31,8 @@ import { alertsWith, isBusy, setState, state, type LeftCapture, type PendingSess
  * point de l'arrêt compris, lot 210 ; sans aucune FC, un intervalle du
  * minuteur hors pauses au moins) : aucune trace ne s'en tire, il n'y a rien à
  * garder. `startedAtMs` : le départ de la session, qui reconnaît le journal du
- * service, d'où vient la précision de la vitesse (`recordedSpeedAccuracy`).
+ * service, d'où vient la précision de la vitesse (`recordedSpeedAccuracy`). `hrDevice` : l'appareil cardio tenu, gardé
+ * s'il a donné une FC (`recordedHeartDevice`).
  */
 export const buildPendingSession = async (
   activity: Activity | null,
@@ -40,7 +42,8 @@ export const buildPendingSession = async (
   marks: SessionMark[],
   motion: MotionCapture | null,
   test: SessionTest | null,
-  startedAtMs: number | null
+  startedAtMs: number | null,
+  hrDevice: HeartDevice | null
 ): Promise<PendingSession | null> => {
   const sport = activity?.base ?? null;
   const withPositions = recordedWithPositions(sport, recorded);
@@ -60,6 +63,7 @@ export const buildPendingSession = async (
     motion: withPositions ? motion : null, motionBytes: measured.bytes, test, warning: null, interruptedAtMs: null, stopReason: null,
     unwrittenJournal: '',
     speedAccuracy: withPositions ? await recordedSpeedAccuracy(activity, startedAtMs, measured.segments) : null,
+    hrDevice: recordedHeartDevice(hrDevice, recorded),
   };
 };
 
@@ -109,7 +113,7 @@ const rangePendingSession = async (
     const foil = pending.activity ? effectiveFoil(pending.activity) : null;
     const { file, location } = await saveRecordedSession(
       pending.content, pending.sport, pending.activity?.id ?? null, pending.intervals, motion, pending.marks, foil, pending.test,
-      pending.speedAccuracy
+      pending.speedAccuracy, pending.hrDevice
     );
     await recordingJournal.remove();
     // Le journal du service n'a plus rien à compléter ; la notification laissée par sa garde part avec lui.
@@ -191,7 +195,7 @@ export const retryLeftCapture = async (file: string): Promise<boolean> => {
     const foil = session.activity ? effectiveFoil(session.activity) : null;
     await saveRecordedSession(
       session.content, session.sport, session.activity?.id ?? null, session.intervals, bytes, session.marks, foil, session.test,
-      session.speedAccuracy
+      session.speedAccuracy, session.hrDevice
     );
   } catch (err) {
     setLeftCapture(file, { status: 'failed', detail: errorMessage(err, 'erreur inconnue') });

@@ -289,6 +289,24 @@ describe('appareils retenus', () => {
     expect(savedBelt()).toBeNull();
   });
 
+  it("ceinture ou montre (lot 341) : marqué dans la liste, et sur l'actif si c'est lui ; gardé quand on le retrouve ou le choisit", async () => {
+    const { jsonStore } = await import('./storage');
+    const { addSavedBelt, chooseSavedBelt, markSavedBelt, savedBelt, savedBelts } = await import('./heartRate');
+    jsonStore.write('tracker.heartRateBelt', belt);
+    addSavedBelt(other, false);
+    markSavedBelt(other.address, 'montre');
+    expect(savedBelt()).toEqual(belt);
+    expect(savedBelts()).toEqual([belt, { ...other, kind: 'montre' }]);
+    markSavedBelt(belt.address, 'ceinture');
+    expect(savedBelt()).toEqual({ ...belt, kind: 'ceinture' });
+    chooseSavedBelt(savedBelts()[1]);
+    expect(savedBelt()).toEqual({ ...other, kind: 'montre' });
+    // La recherche ne connaît pas la marque : elle ne l'enlève ni de la liste, ni de l'actif.
+    addSavedBelt(other, true);
+    expect(savedBelt()).toEqual({ ...other, kind: 'montre' });
+    expect(savedBelts()).toEqual([{ ...belt, kind: 'ceinture' }, { ...other, kind: 'montre' }]);
+  });
+
   it('le premier appareil ajouté devient actif même sans le demander', async () => {
     const { addSavedBelt, savedBelt } = await import('./heartRate');
     addSavedBelt(other, false);

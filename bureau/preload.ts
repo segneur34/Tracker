@@ -135,11 +135,15 @@ const montre = Object.freeze({
  * Avant de fermer la fenêtre, la coquille demande à la page de vider ses écritures en attente (`coquille:fermeture`,
  * lot 232) : chaque rappel inscrit par `surFermeture` est attendu, la promesse qu'il rend comprise, puis la réponse
  * part (`coquille:fermeturePrete`), même si un rappel a échoué. Sans rappel inscrit (page d'une version plus
- * ancienne), elle part aussitôt. La coquille n'attend la réponse que quelques secondes.
+ * ancienne), elle part aussitôt. La coquille n'attend la réponse que quelques secondes. La réponse porte ce qu'un
+ * rappel rend, l'échange que la page a en cours (`RaisonFermeture` de `fermeture.ts`, lot 341), `null` sinon.
  */
 const rappelsFermeture = new Set<() => unknown>()
 ipcRenderer.on('coquille:fermeture', () => {
-  void Promise.allSettled([...rappelsFermeture].map(async (rappel) => rappel())).then(() => ipcRenderer.send('coquille:fermeturePrete'))
+  void Promise.allSettled([...rappelsFermeture].map(async (rappel) => rappel())).then((rendus) => {
+    const raison = rendus.map((r) => (r.status === 'fulfilled' ? r.value : null)).find((r) => r !== null && r !== undefined)
+    ipcRenderer.send('coquille:fermeturePrete', raison ?? null)
+  })
 })
 
 contextBridge.exposeInMainWorld(

@@ -29,6 +29,7 @@ import { summaryMovingSpeedMs } from '../library/shareStats';
 import { sessionSpeedRange, type SessionColorTrack } from '../library/sessionTrack';
 import { runInWorker } from '../library/trackWorkerClient';
 import { trashDeleteButton } from '../library/trash';
+import { heartOriginOf } from '../library/watchHeart';
 import ActivitySelect, { ActivitySheet } from './ActivitySelect';
 import { TRACK_PREVIEW, thinForPreview } from './drawTrackPreview';
 import { HEART_RATE_COLOR } from './heartRateColors';
@@ -79,8 +80,9 @@ const rowStats = (session: LibrarySession, activity: Activity | null): string[] 
     stats.push(vo2 != null ? `VO2 max ${formatDecimal(vo2, 0)}` : 'effort interrompu');
     if (effortM != null) stats.push(vo2 != null ? `${formatMeters(effortM)} en ${Math.round(effortS / 60)} min` : formatMeters(effortM));
   } else if (summary.test) {
-    // Test guidé : FC max et vitesse du dernier palier tenu.
-    if (summary.test.hrMaxBpm !== null) stats.push(`FC max ${summary.test.hrMaxBpm}`);
+    // Test guidé : FC max (tenue, si la FC vient de la montre) et vitesse du dernier palier tenu.
+    const hrMaxBpm = heartOriginOf(session.record) === 'montre' ? summary.test.hrHeldBpm ?? null : summary.test.hrMaxBpm;
+    if (hrMaxBpm !== null) stats.push(`FC max ${hrMaxBpm}`);
     if (summary.test.lastStepSpeedMs !== null) stats.push(formatLandSpeed(summary.test.lastStepSpeedMs, effectiveSpeedUnit(activity), distanceUnit));
   } else {
     const movingSpeedMs = summaryMovingSpeedMs(summary);

@@ -92,7 +92,7 @@ export default function StatsLevelPanel({ family, sessions, vo2Sessions, nowMs, 
           <>
             <div>Référence de l'âge : tables WMA et USATF d'Alan Jones (2025, domaine public) ; 100 % est le record de l'âge ; {CLASSES_TEXT}.</div>
             <div>
-              VO2max : d'abord un test récent ; sinon la FC et la vitesse, pente comprise, sur les minutes d'allure régulière avec la ceinture
+              VO2max : d'abord un test récent ; sinon la FC et la vitesse, pente comprise, sur les minutes d'allure régulière avec la FC
               des sorties des 3 derniers mois, fractionné à pied compris, dans ses répétitions d'au moins 3 min (FC max et FC de repos de
               Réglages › Pratiquant, part de la réserve cardiaque) ; sinon le meilleur
               effort ramené au plat (5 km, 10 km, 6, 12 ou 20 min, formule de Daniels et Gilbert). La même qu'au Profil, quelle que soit la période.

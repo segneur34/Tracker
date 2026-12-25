@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { serializeRecord } from '../../library/record';
+import { EMPTY_NOTES } from '../../library/notes';
+import { serializeRecord, type SessionAnalysis, type SessionRecord } from '../../library/record';
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import type { PhoneState } from '../../platform/phoneCable';
 import type { WatchAnnounce, WatchCablePort, WatchMark, WatchReread } from '../../platform/watchCable';
@@ -7,6 +8,7 @@ import { buildFitActivity, type FitSessionDeveloperSpec } from '../../test/fit.f
 import { gpxAt, settle, tickTurns, tickUntil, trackTestTimers } from '../../test/library.fixture';
 import { createFakeFolder } from '../../test/memoryFolder.fixture';
 import { sessionRecord } from '../../test/record.fixture';
+import { syncGpx } from '../../test/syncFolder.fixture';
 
 /**
  * Montre branchée au programme Windows (lot 295), sur un faux pont : ce que la page lit des copies annoncées, ce qu'elle
@@ -16,11 +18,14 @@ import { sessionRecord } from '../../test/record.fixture';
 const files = new Map<string, string>();
 const log: string[] = [];
 let writeRefused = false;
+/** Fiche dont l'écriture est refusée ; `null` : aucune. */
+let refusedRecord: string | null = null;
 let opened: 'ready' | 'unavailable' = 'ready';
 
 const fakeFolder: MemoryFolder = createFakeFolder(files, log, {
   writeText: async (path, text) => {
     if (writeRefused && path.startsWith('sessions/') && path.endsWith('.gpx')) throw new Error('écriture refusée');
+    if (path === refusedRecord) throw new Error('écriture refusée');
     files.set(path, text);
   },
 });
@@ -144,6 +149,7 @@ beforeEach(() => {
   files.clear();
   log.length = 0;
   writeRefused = false;
+  refusedRecord = null;
   opened = 'ready';
   announce = null;
   copies.clear();
@@ -183,6 +189,8 @@ describe('montre branchée au PC', () => {
     const { started, notices, state } = await launch();
     await started;
     expect(sessionGpx()).toHaveLength(1);
+    // Lue sur la montre : sa FC est celle du poignet (lot 341).
+    expect(state().sessions[0].record.hrDevice).toBe('montre');
     expect(marks).toEqual([{ names: ['A.FIT'], mark: 'seen' }]);
     expect(notices()).toHaveLength(1);
     expect(notices()[0]).toMatchObject({ text: '1 session de la montre importée.', file: null, libraries: ['course'], trouble: false });
@@ -256,7 +264,7 @@ describe('montre branchée au PC', () => {
   });
 
   it.each([
-    ['enregistrement', '1 sortie déjà enregistrée par le téléphone, gardée pour plus tard.'],
+    ['enregistrement', '1 sortie déjà enregistrée par le téléphone : la trace de la montre est gardée avec elle, pour comparer.'],
     ['import', '1 sortie déjà importée dans Tracker, gardée pour plus tard.'],
   ] as const)('sortie déjà dans la mémoire par un %s, sous un autre départ : pas importée, gardée en attente, et dit', async (source, text) => {
     files.set('sessions/autre.gpx', gpxAt(1));
@@ -333,6 +341,10 @@ describe('montre branchée au PC', () => {
  */
 describe('montre arrivée avant le téléphone', () => {
   const MONTRE_IMPORTS = 'tracker.montreImports';
+  const ANALYSIS: SessionAnalysis = {
+    windDeg: null, activeThreshold: null, referenceSpeedMs: null, speedRange: null, effortThresholdMs: null, foil: null, pumping: null,
+    waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, savedAt: startOf(5),
+  };
   /** Ce que la synchronisation apporte : un enregistrement du téléphone parti à 10 h 01, de 20 s. */
   const phoneBrings = (): void => {
     files.set('sessions/telephone.gpx', gpxAt(1));
@@ -379,6 +391,163 @@ describe('montre arrivée avant le téléphone', () => {
     expect(await withdrawWatchDuplicates()).toBe(0);
     expect(sessionGpx()).toHaveLength(1);
     expect(JSON.parse(stored.get(MONTRE_IMPORTS) ?? 'null')).toEqual([startOf(1)]);
+  });
+
+  /** La fiche d'une session telle qu'elle est sur le disque. */
+  const recordOnDisk = (file: string): SessionRecord => JSON.parse(files.get(`sessions/${file}`.replace(/\.gpx$/, '.json')) ?? 'null') as SessionRecord;
+  /** Un enregistrement du téléphone parti `fromS` secondes après 10 h 01, jusqu'à `toS`. */
+  const phoneSession = (file: string, fromS: number, toS: number, record: Partial<SessionRecord> = {}): void => {
+    files.set(`sessions/${file}`, syncGpx(startOf(1) + fromS * 1000, { seconds: toS - fromS }));
+    files.set(`sessions/${file.replace(/\.gpx$/, '.json')}`, serializeRecord(sessionRecord(
+      { gpx: file, sport: 'running', source: 'enregistrement', ...record },
+      { startMs: startOf(1) + fromS * 1000, endMs: startOf(1) + toS * 1000, pointCount: 3, samplingS: 10 },
+    )));
+  };
+  /** Une sortie de la montre (10 h 01 min 5 s à 25 s) importée, puis ce que l'utilisateur en change, puis les sessions du téléphone. */
+  const importThenSync = async (edit: (library: Awaited<ReturnType<typeof launch>>['library'], file: string) => void, phones: () => void, developer?: FitSessionDeveloperSpec[]) => {
+    plug({ 'A.FIT': fitAt(1, 1, { offsetS: 5, developer }) });
+    const app = await launch();
+    await app.started;
+    const own = app.state().sessions[0].file;
+    edit(app.library, own);
+    phones();
+    await app.library.refreshLibrary();
+    await settle(app.library);
+    const { withdrawWatchDuplicates } = await import('./watchDuplicates');
+    return { ...app, own, withdrawWatchDuplicates };
+  };
+  const PLACE = { name: 'Plage des Essais', kind: 'commune', search: 'commune', source: 'user', version: 1, fetchedAt: '2026-10-27T10:20:00.000Z' } as const;
+
+  it('nom, notes et lieu corrigé sur la session de la montre : reportés et écrits sur celle du téléphone avant le retrait (L3-3)', async () => {
+    const { state, own, withdrawWatchDuplicates } = await importThenSync(
+      (library, file) => library.updateSessionRecord(file, {
+        name: 'Sortie avec Paul', notes: { ...EMPTY_NOTES, comment: 'Belle lumière', rating: 5, savedAt: startOf(20) }, place: PLACE,
+      }),
+      () => phoneSession('telephone.gpx', 0, 60),
+    );
+    expect(await withdrawWatchDuplicates()).toBe(1);
+    expect(state().sessions.map((s) => s.file)).toEqual(['telephone.gpx']);
+    expect(recordOnDisk('telephone.gpx')).toMatchObject({ name: 'Sortie avec Paul', notes: { comment: 'Belle lumière', rating: 5 }, place: PLACE });
+    // Écrite avant que quoi que ce soit ne parte.
+    expect(files.has(`sessions/${own}`)).toBe(false);
+  });
+
+  it('fiche du téléphone impossible à écrire : rien n\'est retiré ; l\'écriture revenue, le retrait se fait', async () => {
+    const { state, own, withdrawWatchDuplicates } = await importThenSync(
+      (library, file) => library.updateSessionRecord(file, { name: 'Sortie avec Paul' }),
+      () => phoneSession('telephone.gpx', 0, 60),
+    );
+    refusedRecord = 'sessions/telephone.json';
+    expect(await withdrawWatchDuplicates()).toBe(0);
+    // Un second essai trouve la fiche déjà complétée en mémoire, toujours pas écrite.
+    expect(await withdrawWatchDuplicates()).toBe(0);
+    expect(files.has(`sessions/${own}`)).toBe(true);
+    expect(recordOnDisk('telephone.gpx').name).toBeNull();
+    expect(JSON.parse(stored.get(MONTRE_IMPORTS) ?? 'null')).toEqual([startOf(1) + 5000]);
+    refusedRecord = null;
+    expect(await withdrawWatchDuplicates()).toBe(1);
+    expect(recordOnDisk('telephone.gpx').name).toBe('Sortie avec Paul');
+    expect(state().sessions.map((s) => s.file)).toEqual(['telephone.gpx']);
+  });
+
+  it('un nom déjà donné à celle du téléphone est gardé ; deux sessions du téléphone : celle qui couvre le plus reçoit', async () => {
+    const { withdrawWatchDuplicates } = await importThenSync(
+      (library, file) => library.updateSessionRecord(file, { name: 'Nom de la montre', notes: { ...EMPTY_NOTES, comment: 'Vent tombé', savedAt: startOf(20) } }),
+      () => {
+        phoneSession('court.gpx', 0, 10);
+        phoneSession('long.gpx', 11, 60, { name: 'Nom du téléphone', notes: { ...EMPTY_NOTES, rating: 3, savedAt: startOf(5) } });
+      },
+    );
+    expect(await withdrawWatchDuplicates()).toBe(1);
+    expect(recordOnDisk('long.gpx')).toMatchObject({ name: 'Nom du téléphone', notes: { rating: 3, comment: 'Vent tombé' } });
+    expect(recordOnDisk('court.gpx')).toMatchObject({ name: null, notes: null });
+  });
+
+  it('un brouillon ouvert sur l\'une ou l\'autre fait attendre', async () => {
+    const { state, own, withdrawWatchDuplicates } = await importThenSync(() => undefined, () => phoneSession('telephone.gpx', 0, 60));
+    const { sessionDraftStore } = await import('../sessionDraftStore');
+    const { savedEdits } = await import('../../library/sessionEdits');
+    for (const file of [own, 'telephone.gpx']) {
+      const base = savedEdits(state().sessions.find((s) => s.file === file)!.record);
+      sessionDraftStore.set(file, { base, edits: { ...base, windDeg: 90 } });
+      expect(await withdrawWatchDuplicates(), file).toBe(0);
+      expect(files.has(`sessions/${own}`)).toBe(true);
+      sessionDraftStore.set(file, null);
+    }
+    expect(await withdrawWatchDuplicates()).toBe(1);
+  });
+
+  const WIND: FitSessionDeveloperSpec[] = [{ name: 'activite', num: 0, value: 9 }, { name: 'vent', num: 1, value: 240 }];
+
+  it('vent saisi au poignet : reporté sur une session de voile sans vent, dit de la montre, et rien d\'autre des réglages', async () => {
+    const { state, withdrawWatchDuplicates } = await importThenSync(
+      // Un seuil et des couleurs réglés sur la trace de la montre : ils ne valent pas pour celle du téléphone.
+      (library, file) => {
+        const { analysis } = library.readLibraryState().sessions.find((s) => s.file === file)!.record;
+        expect(analysis).toMatchObject({ windDeg: 240, windWatchDeg: 240 });
+        library.updateSessionRecord(file, { analysis: { ...analysis!, activeThreshold: 9, speedRange: { minMs: 1, maxMs: 9 } } });
+      },
+      () => phoneSession('telephone.gpx', 0, 60, { sport: 'wingfoil', analysis: { ...ANALYSIS, referenceSpeedMs: 6 } }),
+      WIND,
+    );
+    expect(await withdrawWatchDuplicates()).toBe(1);
+    expect(recordOnDisk('telephone.gpx').analysis).toMatchObject({
+      windDeg: 240, windWatchDeg: 240, activeThreshold: null, speedRange: null, referenceSpeedMs: 6,
+    });
+    // Le résumé est refait avec ce vent : il classe les manœuvres.
+    expect(await tickUntil(() => state().sessions[0].record.summary.windDirDeg === 240)).toBe(true);
+  });
+
+  it.each<[string, Partial<SessionRecord>, number | null]>([
+    ['déjà saisi sur le téléphone : celui-ci reste', { sport: 'wingfoil', analysis: { ...ANALYSIS, windDeg: 200 } }, 200],
+    ['session du téléphone à terre : il ne passe pas', { sport: 'running', analysis: null }, null],
+  ])('vent saisi au poignet, %s', async (_what, record, windDeg) => {
+    const { withdrawWatchDuplicates } = await importThenSync(() => undefined, () => phoneSession('telephone.gpx', 0, 60, record), WIND);
+    expect(await withdrawWatchDuplicates()).toBe(1);
+    const { analysis } = recordOnDisk('telephone.gpx');
+    expect(analysis?.windDeg ?? null).toBe(windDeg);
+    expect(analysis ?? {}).not.toHaveProperty('windWatchDeg');
+  });
+
+  const WAVES: FitSessionDeveloperSpec[] = [{ name: 'activite', num: 0, value: 60 }, { name: 'vagues', num: 2, value: 240 }];
+
+  it('vagues saisies au poignet : reportées sur une session de surf qui n\'en a pas, dites de la montre, résumé refait', async () => {
+    const { state, withdrawWatchDuplicates } = await importThenSync(
+      (library, file) => {
+        // La montre dit d'où elles viennent, la fiche où elles vont.
+        expect(library.readLibraryState().sessions.find((s) => s.file === file)!.record.analysis).toMatchObject({ waveDirectionDeg: 60, waveWatchDeg: 60 });
+      },
+      () => phoneSession('telephone.gpx', 0, 60, { sport: 'surf' }),
+      WAVES,
+    );
+    const phoneKey = () => state().sessions.find((s) => s.file === 'telephone.gpx')?.record.summary.optionsKey;
+    const before = phoneKey();
+    expect(await withdrawWatchDuplicates()).toBe(1);
+    expect(recordOnDisk('telephone.gpx').analysis).toMatchObject({ waveDirectionDeg: 60, waveWatchDeg: 60, windDeg: null });
+    expect(await tickUntil(() => phoneKey() !== before)).toBe(true);
+  });
+
+  it.each<[string, Partial<SessionRecord>, number | null]>([
+    ['déjà saisies sur le téléphone : celles-ci restent', { sport: 'surf', analysis: { ...ANALYSIS, waveDirectionDeg: 10 } }, 10],
+    ['session du téléphone à voile : elles ne passent pas', { sport: 'wingfoil', analysis: null }, null],
+  ])('vagues saisies au poignet, %s', async (_what, record, deg) => {
+    const { withdrawWatchDuplicates } = await importThenSync(() => undefined, () => phoneSession('telephone.gpx', 0, 60, record), WAVES);
+    expect(await withdrawWatchDuplicates()).toBe(1);
+    const { analysis } = recordOnDisk('telephone.gpx');
+    expect(analysis?.waveDirectionDeg ?? null).toBe(deg);
+    expect(analysis ?? {}).not.toHaveProperty('waveWatchDeg');
+  });
+
+  it.each(['muscu', 'night-hr'] as const)('%s oublié en marche sur le téléphone : la sortie de la montre s\'importe, et la synchronisation ne la retire pas (L2-2)', async (sport) => {
+    phoneSession('telephone.gpx', 0, 60, { sport });
+    plug({ 'A.FIT': fitAt(1, 1, { offsetS: 5 }) });
+    const { started, notices, state } = await launch();
+    await started;
+    expect(marks).toEqual([{ names: ['A.FIT'], mark: 'seen' }]);
+    expect(notices().map((n) => n.text)).toEqual(['1 session de la montre importée.']);
+    const { withdrawWatchDuplicates } = await import('./watchDuplicates');
+    expect(await withdrawWatchDuplicates()).toBe(0);
+    expect(state().sessions).toHaveLength(2);
   });
 });
 

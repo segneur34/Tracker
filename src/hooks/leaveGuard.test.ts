@@ -1,6 +1,29 @@
 import { describe, expect, it, vi } from 'vitest';
 import { dispatchBack, pushBackLayer, setBackNavigator } from '../platform/backButton';
-import { createHistoryGuard, createLeaveDesk, type LeaveChoice } from './leaveGuard';
+import { createHistoryGuard, createLeaveDesk, hasUnsavedWork, installLeaveGuard, type LeaveChoice } from './leaveGuard';
+
+describe('fermeture ou rechargement de l\'onglet', () => {
+  it('retenu pendant un import, libre sans rien en cours (L4-2)', () => {
+    const listeners = new Map<string, (event: { preventDefault: () => void }) => void>();
+    vi.stubGlobal('document', { addEventListener: () => undefined });
+    vi.stubGlobal('window', { addEventListener: (type: string, listener: (event: { preventDefault: () => void }) => void) => listeners.set(type, listener) });
+    try {
+      let importing = false;
+      installLeaveGuard(() => importing);
+      const held = (): boolean => {
+        const preventDefault = vi.fn();
+        listeners.get('beforeunload')?.({ preventDefault });
+        return preventDefault.mock.calls.length > 0;
+      };
+      expect(hasUnsavedWork()).toBe(false);
+      expect(held()).toBe(false);
+      importing = true;
+      expect(held()).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
 
 /**
  * Historique de navigateur minimal : une pile d'entrées, `back()` qui

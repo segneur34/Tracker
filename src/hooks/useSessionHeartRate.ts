@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
-import { heartRateStats, smoothHeartRate, type HeartRatePoint, type HeartRateStats } from '../core/heartRate';
+import { heartRateStats, heldMaxBpm, smoothHeartRate, type HeartRatePoint, type HeartRateStats } from '../core/heartRate';
 import type { HeartRateProfile } from '../core/sportProfiles';
+import type { HeartDevice } from '../core/watchHeartRate';
 
 /** FC d'une session affichée, commune aux trois modules. */
 export interface SessionHeartRate {
@@ -9,13 +10,18 @@ export interface SessionHeartRate {
   stats: HeartRateStats | null;
   /** Assez de FC pour l'onglet « cardio » et sa courbe dans les graphes (`minCoverageS`). */
   present: boolean;
-  /** FC de la montre, au poignet, à la place de la ceinture (lot 296) : dite dans l'onglet, jamais proposée comme FC max. */
-  fromWatch: boolean;
+  /** Appareil d'où vient la FC (`heartOriginOf`, lot 341), dit dans l'onglet ; `null` : la fiche ne le dit pas. */
+  origin: HeartDevice | null;
+  /** FC de la montre seulement : la plus haute tenue `wristHoldS`, proposée comme FC max à la place du pic ; `null` ailleurs. */
+  heldMaxBpm: number | null;
 }
 
-export const useSessionHeartRate = (track: readonly HeartRatePoint[], params: HeartRateProfile, fromWatch: boolean): SessionHeartRate =>
+export const useSessionHeartRate = (track: readonly HeartRatePoint[], params: HeartRateProfile, origin: HeartDevice | null): SessionHeartRate =>
   useMemo(() => {
     const smoothed = smoothHeartRate(track, params.smoothS, params.gapS);
     const stats = heartRateStats(track, smoothed, params.gapS);
-    return { smoothed, stats, present: stats !== null && stats.coveredS >= params.minCoverageS, fromWatch };
-  }, [track, params, fromWatch]);
+    return {
+      smoothed, stats, present: stats !== null && stats.coveredS >= params.minCoverageS, origin,
+      heldMaxBpm: origin === 'montre' ? heldMaxBpm(track, params.wristHoldS, params.gapS) : null,
+    };
+  }, [track, params, origin]);

@@ -100,6 +100,47 @@ export const heartRateStats = (points: readonly HeartRatePoint[], smoothed: read
   return { avgBpm: sum / coveredS, maxBpm: Math.round(maxBpm), coveredS };
 };
 
+/** Plus longue suite, en ms, où la FC ne descend pas sous `bpm` ; tracée en ligne entre deux mesures, le passage du seuil interpolé. */
+const longestHoldMs = (samples: readonly { timeMs: number; hr: number }[], bpm: number, gapMs: number): number => {
+  let longest = 0;
+  let fromMs: number | null = null;
+  samples.forEach((b, i) => {
+    const a = i > 0 ? samples[i - 1] : null;
+    if (a === null || b.timeMs - a.timeMs > gapMs) {
+      fromMs = b.hr >= bpm ? b.timeMs : null;
+      return;
+    }
+    const crossingMs = () => a.timeMs + ((b.timeMs - a.timeMs) * (bpm - a.hr)) / (b.hr - a.hr);
+    if (b.hr >= bpm) {
+      fromMs ??= a.hr >= bpm ? a.timeMs : crossingMs();
+      longest = Math.max(longest, b.timeMs - fromMs);
+    } else {
+      if (fromMs !== null) longest = Math.max(longest, crossingMs() - fromMs);
+      fromMs = null;
+    }
+  });
+  return longest;
+};
+
+/**
+ * Plus haute FC tenue : le plus grand battement sous lequel elle ne descend pas pendant `holdS` secondes de suite, un trou
+ * de plus de `gapS` coupant la suite ; `null` si rien ne tient. Un pic plus court n'y entre pas : au poignet, il peut
+ * être faux. Lue sur les mesures telles quelles, pas sur la FC lissée, qui étale un pic.
+ */
+export const heldMaxBpm = (points: readonly HeartRatePoint[], holdS: number, gapS: number): number | null => {
+  const samples = points.flatMap(({ timeMs, hr }) => (validBpm(hr) ? [{ timeMs, hr }] : []));
+  const holds = (bpm: number): boolean => longestHoldMs(samples, bpm, gapS * 1000) >= holdS * 1000;
+  // Plus le seuil monte, plus la suite raccourcit : dichotomie au battement près.
+  let held = MIN_PLAUSIBLE_BPM - 1;
+  let above = MAX_PLAUSIBLE_BPM + 1;
+  while (above - held > 1) {
+    const middle = Math.floor((held + above) / 2);
+    if (holds(middle)) held = middle;
+    else above = middle;
+  }
+  return held < MIN_PLAUSIBLE_BPM ? null : held;
+};
+
 /** Somme pondérée par le temps et temps couvert de `heartRateStats` : `avgBpm` vaut `sum / coveredS`. */
 export interface HeartRateSums {
   sum: number;

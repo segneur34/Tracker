@@ -1,7 +1,7 @@
 import { normalizeDeg } from '../core/angles';
 import { roundTo } from '../core/basics';
 import { computeElevationStats } from '../core/elevation';
-import { heartRateHistogram, heartRateStats, smoothHeartRate, type HeartRatePoint } from '../core/heartRate';
+import { heartRateHistogram, heartRateStats, heldMaxBpm, smoothHeartRate, type HeartRatePoint } from '../core/heartRate';
 import { activeDurationS, heartRatePointsFrom } from '../core/heartRateSession';
 import { computeKinematics } from '../core/kinematics';
 import { kinematicsOptionsOf, referenceSpeedMs, samplingIntervalS, scalesFiltersToSession } from '../core/sessionSpeed';
@@ -25,7 +25,7 @@ import {
   type HeartRateProfile,
 } from '../core/sportProfiles';
 import type { CumulativeTrack, RawTrackPoint, SportType, TimedTrackPoint, TrackPoint } from '../core/types';
-import { withoutHeartRate, type SessionHrSource } from '../core/watchHeartRate';
+import type { SessionHrSource } from '../core/watchHeartRate';
 import type { BikeType, IntervalSeries } from '../core/domainTypes';
 import { computeCyclingEnergy, cyclingEnergyParams } from '../cycling/energy';
 import { applyTerrainElevation, type TerrainSamples } from '../land/terrainElevation';
@@ -97,8 +97,8 @@ export interface SummaryOptions {
    */
   intervals?: readonly IntervalSeries[];
   /**
-   * FC de la montre (lot 296) : la FC des points est celle du poignet, qui n'alimente ni la FC max d'un test guidé, ni la
-   * VO2max (22/12) ; elle garde sa FC moyenne, sa FC max de la session et ses zones. Absent : la FC du GPX.
+   * FC de la montre (lot 296), posée sur les points à la place de celle du GPX : elle alimente les mêmes calculs que la
+   * ceinture depuis le lot 341, et n'est ici que pour l'empreinte (`summaryOptionsKey`). Absent : la FC du GPX.
    */
   hrSource?: SessionHrSource;
 }
@@ -269,12 +269,10 @@ export const summarizeSession = (
   const gradesOf = (): number[] => (grades ??= gradeHalfWindowM !== null && elevation.coverage >= MIN_ELEVATION_COVERAGE
     ? computeGrades(elevation.gradeEleM, cum, gradeHalfWindowM, track)
     : []);
-  // FC du poignet : ni FC max d'un test, ni VO2max ; ces calculs-là lisent une trace sans FC, comme sans ceinture.
-  const beltTrack = options.hrSource ? withoutHeartRate(track) : track;
-  const test = options.test ? summaryOfSessionTest(beltTrack, options.test, gradesOf) : null;
+  const test = options.test ? summaryOfSessionTest(track, options.test, gradesOf) : null;
   const tops = summaryTops(analyzed.track, cum, sport);
   const efforts = sport !== null
-    ? summaryBests(sport, analyzed.track, cum, beltTrack, gradesOf, analyzed.mask, options.cyclingPower, options.intervals ?? [])
+    ? summaryBests(sport, analyzed.track, cum, track, gradesOf, analyzed.mask, options.cyclingPower, options.intervals ?? [])
     : undefined;
   const bests = efforts?.bests;
   const aerobic = efforts?.aerobic;
@@ -467,5 +465,10 @@ const summaryHeartRate = (track: readonly HeartRatePoint[], params: HeartRatePro
   const stats = heartRateStats(track, smoothed, params.gapS);
   const histogram = heartRateHistogram(track, smoothed, params.gapS);
   if (!stats || !histogram || stats.coveredS < params.minCoverageS) return undefined;
-  return { avgBpm: Math.round(stats.avgBpm), maxBpm: stats.maxBpm, coveredS: Math.round(stats.coveredS), histogram };
+  // Toujours calculée, quel que soit l'appareil : l'origine de la FC peut n'être connue qu'après (`hrDevice`).
+  const held = heldMaxBpm(track, params.wristHoldS, params.gapS);
+  return {
+    avgBpm: Math.round(stats.avgBpm), maxBpm: stats.maxBpm, ...(held === null ? {} : { heldMaxBpm: held }),
+    coveredS: Math.round(stats.coveredS), histogram,
+  };
 };

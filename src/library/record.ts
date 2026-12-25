@@ -7,7 +7,7 @@ import { readSessionMarks, type SessionMark } from '../core/sessionMarks';
 import { isValidSpeedRange, type SpeedRangeMs } from '../core/speedGradient';
 import { getSportProfile, sportFamily, sportTreatment, type Treatment } from '../core/sportProfiles';
 import type { SportType } from '../core/types';
-import { readHrSource, readWatchHeartRate, type SessionHrSource, type WatchHeartRate } from '../core/watchHeartRate';
+import { readHeartDevice, readHrSource, readWatchHeartRate, type HeartDevice, type SessionHrSource, type WatchHeartRate } from '../core/watchHeartRate';
 import type { TerrainSamples } from '../land/terrainElevation';
 import { readSurfaceRuns, type SurfaceRuns } from '../planning/surface';
 import { isFitnessTestId, readSessionTest, type SessionTest } from '../recording/fitnessTest';
@@ -237,8 +237,12 @@ export const RECORD_VERSION = 1;
  *   réussite, vent saisi ou non.
  * Surf, à pied et vélo ne bougent pas ; en bateau, rien que le vent et les
  * manœuvres.
+ * 34 (25 décembre 2026, lot 341) : la FC du résumé et celle d'un test guidé portent
+ * aussi leur plus haute valeur tenue 10 s (`heldMaxBpm`), la FC max d'une session dont
+ * la FC vient de la montre ; la FC posée depuis la montre (`hrSource`) alimente les
+ * tests et la VO2max comme la ceinture. Rien d'autre ne bouge.
  */
-export const SUMMARY_CALC_VERSION = 33;
+export const SUMMARY_CALC_VERSION = 34;
 
 export type SessionSource = 'enregistrement' | 'import';
 
@@ -376,6 +380,7 @@ export interface ManeuverResults {
 const readSummaryTest = (raw: unknown): SummaryTest | null => {
   if (!isObject(raw) || !isFiniteNumber(raw.steps)) return null;
   const test: SummaryTest = { hrMaxBpm: finiteOr(raw.hrMaxBpm, null), lastStepSpeedMs: finiteOr(raw.lastStepSpeedMs, null), steps: raw.steps };
+  if (isFiniteNumber(raw.hrHeldBpm)) test.hrHeldBpm = raw.hrHeldBpm;
   // Test de VO2max (263b) : ses champs, seulement s'il les porte ; une durée d'effort illisible n'en fait pas un.
   if (isFitnessTestId(raw.protocol) && isFiniteNumber(raw.effortS)) {
     Object.assign(test, {
@@ -453,6 +458,8 @@ const SHARE_NUMBER_RANGES = {
 export interface SummaryHeartRate {
   avgBpm: number;
   maxBpm: number;
+  /** Plus haute FC tenue 10 s (`heldMaxBpm`), retenue à la place de `maxBpm` quand la FC vient de la montre ; absente si rien n'a tenu. */
+  heldMaxBpm?: number;
   /** Temps couvert par la FC, en secondes. */
   coveredS: number;
   /** Secondes par battement (`heartRateHistogram`). */
@@ -461,11 +468,11 @@ export interface SummaryHeartRate {
 
 const readSummaryHeartRate = (raw: unknown): SummaryHeartRate | null => {
   if (!isObject(raw) || !isObject(raw.histogram)) return null;
-  const { avgBpm, maxBpm, coveredS } = raw;
+  const { avgBpm, maxBpm, heldMaxBpm, coveredS } = raw;
   const { fromBpm, seconds } = raw.histogram;
   if (!isFiniteNumber(avgBpm) || !isFiniteNumber(maxBpm) || !isFiniteNumber(coveredS) || !isFiniteNumber(fromBpm)) return null;
   if (!Array.isArray(seconds) || !seconds.every(isFiniteNumber)) return null;
-  return { avgBpm, maxBpm, coveredS, histogram: { fromBpm, seconds: seconds as number[] } };
+  return { avgBpm, maxBpm, ...(isFiniteNumber(heldMaxBpm) ? { heldMaxBpm } : {}), coveredS, histogram: { fromBpm, seconds: seconds as number[] } };
 };
 
 /** Notes saisies, datées de leur dernier changement. */
@@ -479,6 +486,12 @@ export type StoredSessionNotes = SailingSessionNotes & { savedAt: number };
 export interface SessionAnalysis {
   /** Direction d'où vient le vent, en degrés, dans [0, 360). */
   windDeg: number | null;
+  /**
+   * Le vent saisi au poignet sur la montre, tel qu'il a été posé dans `windDeg` (lot 341) : il ne vaut que tant que
+   * les deux sont égaux (`isFromWatch`), donc jamais pour un vent changé depuis, même par une version ancienne, qui
+   * garde ce champ sans le lire. Ce n'est pas un réglage : le brouillon ne le porte pas. Absent : saisi dans Tracker.
+   */
+  windWatchDeg?: number;
   /** Seuil d'activité, dans l'unité du profil du support (nœuds en voile). */
   activeThreshold: number | null;
   /**
@@ -521,6 +534,8 @@ export interface SessionAnalysis {
    * de famille. Absent des fiches plus anciennes.
    */
   waveDirectionDeg: number | null;
+  /** Le sens des vagues saisi au poignet, tel qu'il a été posé dans `waveDirectionDeg` : mêmes règles que `windWatchDeg` (lot 341). */
+  waveWatchDeg?: number;
   /**
    * Poids du vélo et des bagages pour cette session, en kg (vélo, énergie) ;
    * `null` : celui de son activité (Réglages). Il décrit le matériel du jour :
@@ -665,6 +680,11 @@ export interface SessionRecord {
   hrSource?: SessionHrSource;
   /** Mesures de la montre qui vont avec `hrSource` (`core/watchHeartRate.ts`), lourdes ; l'un sans l'autre ne vaut rien. */
   watchHr?: WatchHeartRate;
+  /**
+   * Appareil qui a donné la FC du GPX (lot 341) : marqué dans Réglages au moment de l'enregistrement, ou reconnu d'après
+   * la trace de la montre. Absent : non dit, la FC garde son calcul d'avant. `hrSource`, présent, l'emporte (`heartOriginOf`).
+   */
+  hrDevice?: HeartDevice;
   /**
    * Précision de la vitesse du GPS, point par point (lot 338), lourde : enregistrement de voile seulement, elle ne se
    * tire pas du GPX. Absente sans elle, ou mal formée. Une version ancienne la garde sans la lire.
@@ -874,8 +894,18 @@ const readSpeedRange = (raw: unknown): SpeedRangeMs | null =>
 const sameRange = (a: SpeedRangeMs | null, b: SpeedRangeMs | null): boolean =>
   a === b || (a !== null && b !== null && a.minMs === b.minMs && a.maxMs === b.maxMs);
 
-/** Réglage d'analyse saisi par l'utilisateur : tous les champs de `SessionAnalysis`, hors sa date. */
-export type AnalysisKey = Exclude<keyof SessionAnalysis, 'savedAt'>;
+/** Directions qui se saisissent aussi au poignet, et le champ qui garde celle de la montre (lot 341). */
+export const WATCH_DIRECTIONS = { windDeg: 'windWatchDeg', waveDirectionDeg: 'waveWatchDeg' } as const satisfies Partial<Record<keyof SessionAnalysis, keyof SessionAnalysis>>;
+
+export type WatchDirectionKey = keyof typeof WATCH_DIRECTIONS;
+
+/** Champ qui dit une direction « de la montre ». */
+type WatchOriginKey = (typeof WATCH_DIRECTIONS)[WatchDirectionKey];
+
+export const WATCH_DIRECTION_KEYS = Object.keys(WATCH_DIRECTIONS) as WatchDirectionKey[];
+
+/** Réglage d'analyse saisi par l'utilisateur : tous les champs de `SessionAnalysis`, hors sa date et l'origine des directions. */
+export type AnalysisKey = Exclude<keyof SessionAnalysis, 'savedAt' | WatchOriginKey>;
 
 /** Réglages d'analyse saisis seuls, sans leur date. */
 export type AnalysisValues = Pick<SessionAnalysis, AnalysisKey>;
@@ -946,6 +976,20 @@ export const readAnalysis = (raw: unknown): SessionAnalysis | null => {
     ...mapAnalysis((key) => ANALYSIS_FIELDS[key].read(raw[key])),
     savedAt: isFiniteNumber(raw.savedAt) ? raw.savedAt : 0,
   };
+};
+
+/** Vrai si la direction saisie `deg` (celle de la fiche, ou du brouillon fait sur elle) vient de la montre (`WATCH_DIRECTIONS`). */
+export const isFromWatch = (
+  analysis: Pick<SessionAnalysis, WatchOriginKey> | null | undefined, key: WatchDirectionKey, deg: number | null | undefined,
+): boolean => deg !== null && deg !== undefined && analysis?.[WATCH_DIRECTIONS[key]] === deg;
+
+/** Réglages dont l'origine « montre » part avec la direction qu'elle décrivait, changée ou retirée ; les mêmes si elle vaut encore. */
+export const withOwnWatchOrigins = (analysis: SessionAnalysis): SessionAnalysis => {
+  const stale = WATCH_DIRECTION_KEYS.filter((key) => analysis[WATCH_DIRECTIONS[key]] !== undefined && !isFromWatch(analysis, key, analysis[key]));
+  if (stale.length === 0) return analysis;
+  const own = { ...analysis };
+  for (const key of stale) delete own[WATCH_DIRECTIONS[key]];
+  return own;
 };
 
 /** Voies relues, `null` si elles sont mal formées. */
@@ -1053,7 +1097,7 @@ export type RecordUnreadable = Readonly<Record<string, UnreadableField>>;
 /** Champs de premier niveau dont la lecture peut perdre quelque chose. */
 const GUARDED_FIELDS = [
   'sport', 'activityId', 'source', 'addedAt', 'title', 'name', 'surfaces', 'terrainElevation', 'elevationSource', 'mapBase', 'intervals', 'jumps', 'marks', 'test',
-  'place', 'hrSource', 'watchHr', 'speedAccuracy',
+  'place', 'hrSource', 'watchHr', 'hrDevice', 'speedAccuracy',
 ] as const;
 /** Objets relus champ par champ : un champ illisible y est gardé seul ; l'objet entier s'il est illisible (sauf le résumé, refait depuis le GPX). */
 const GUARDED_OBJECTS = ['summary', 'analysis', 'notes'] as const;
@@ -1124,7 +1168,7 @@ const readRecordParts = (raw: unknown): RecordWithoutSummary | null => {
   if (!isObject(raw) || raw.format !== RECORD_FORMAT || !isFiniteNumber(raw.version)) return null;
   if (typeof raw.gpx !== 'string' || raw.gpx === '') return null;
   const summary = readSummary(raw.summary);
-  const { surfaces: rawSurfaces, terrainElevation: rawTerrain, elevationSource: rawSource, mapBase: rawMapBase, intervals: rawIntervals, jumps: rawJumps, marks: rawMarks, test: rawTest, place: rawPlace, hrSource: rawHrSource, watchHr: rawWatchHr, speedAccuracy: rawSpeedAccuracy, editedAt: rawEditedAt, ...rest } = raw;
+  const { surfaces: rawSurfaces, terrainElevation: rawTerrain, elevationSource: rawSource, mapBase: rawMapBase, intervals: rawIntervals, jumps: rawJumps, marks: rawMarks, test: rawTest, place: rawPlace, hrSource: rawHrSource, watchHr: rawWatchHr, hrDevice: rawHrDevice, speedAccuracy: rawSpeedAccuracy, editedAt: rawEditedAt, ...rest } = raw;
   const surfaces = readSessionSurfaces(rawSurfaces);
   const terrainElevation = readTerrainElevation(rawTerrain);
   const intervals = readIntervalSeries(rawIntervals);
@@ -1134,6 +1178,7 @@ const readRecordParts = (raw: unknown): RecordWithoutSummary | null => {
   const place = readSessionPlace(rawPlace);
   const hrSource = readHrSource(rawHrSource);
   const watchHr = readWatchHeartRate(rawWatchHr);
+  const hrDevice = readHeartDevice(rawHrDevice);
   const speedAccuracy = readSpeedAccuracy(rawSpeedAccuracy);
   const editedAt = readEditTimes(rawEditedAt);
   return {
@@ -1162,6 +1207,7 @@ const readRecordParts = (raw: unknown): RecordWithoutSummary | null => {
     ...(place ? { place } : {}),
     ...(hrSource ? { hrSource } : {}),
     ...(watchHr ? { watchHr } : {}),
+    ...(hrDevice ? { hrDevice } : {}),
     ...(speedAccuracy ? { speedAccuracy } : {}),
     ...(editedAt ? { editedAt } : {}),
   };
@@ -1289,6 +1335,7 @@ export const completeRecord = (
   if (!existing.mapBase && incoming.mapBase) patch.mapBase = incoming.mapBase;
   if (!existing.place && incoming.place) patch.place = incoming.place;
   if (!existing.hrSource && incoming.hrSource && incoming.watchHr) Object.assign(patch, { hrSource: incoming.hrSource, watchHr: incoming.watchHr });
+  if (!existing.hrDevice && incoming.hrDevice) patch.hrDevice = incoming.hrDevice;
   if (!existing.speedAccuracy && incoming.speedAccuracy) patch.speedAccuracy = incoming.speedAccuracy;
   if (Object.keys(patch).length === 0) return { record: existing, resummarize: false };
   // Les séances du compteur aussi : la VO2 max du fractionné à pied (voie B) ne lit que leurs répétitions (lot 263).
@@ -1377,7 +1424,7 @@ export const findLegacyNotes = (
  */
 export const RECORD_LIGHT_FIELDS = [
   'format', 'version', 'gpx', 'sport', 'activityId', 'source', 'addedAt', 'title', 'name',
-  'summary', 'notes', 'analysis', 'elevationSource', 'mapBase', 'intervals', 'marks', 'test', 'place', 'hrSource', 'editedAt',
+  'summary', 'notes', 'analysis', 'elevationSource', 'mapBase', 'intervals', 'marks', 'test', 'place', 'hrSource', 'hrDevice', 'editedAt',
 ] as const satisfies readonly (keyof SessionRecord)[];
 
 /**
@@ -1558,7 +1605,7 @@ export const applyRecordPatch = (record: SessionRecord, patch: RecordPatch): { r
   if (patch.analysis !== undefined) {
     // Seuil ou foil propres changés sur une ancienne fiche : ce qu'elle portait est figé d'abord (`carriedSettings`).
     if ((patch.analysis?.activeThreshold ?? null) !== thresholdBefore || (patch.analysis?.foil ?? null) !== foilBefore) next = withCarriedSettingsFixed(next);
-    next = { ...next, analysis: patch.analysis };
+    next = { ...next, analysis: patch.analysis && withOwnWatchOrigins(patch.analysis) };
   }
   for (const field of ANALYSIS_SUMMARY_FIELDS) {
     const value = patch[field];
@@ -1589,7 +1636,7 @@ export const applyRecordPatch = (record: SessionRecord, patch: RecordPatch): { r
         || cleared.waveThreshold !== (next.analysis.waveThreshold ?? null)
         || (cleared.waveDirectionDeg ?? null) !== (next.analysis.waveDirectionDeg ?? null)
       ) {
-        next = { ...next, analysis: cleared };
+        next = { ...next, analysis: withOwnWatchOrigins(cleared) };
       }
     }
   }

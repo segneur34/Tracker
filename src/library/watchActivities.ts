@@ -4,8 +4,9 @@ import type { SportType } from '../core/types';
 
 /**
  * Activités de la montre (lot 247) : la montre écrit dans le message `session` de son FIT trois champs développeur,
- * `activite` (son code, de 1 à 8), `vent` (d'où il vient, en degrés) et `vagues` (d'où elles viennent), 65535 quand
- * la direction est inconnue (`montre/ORGANISATION.md` de Gtracker, §6 et §7). Seule place où un code se traduit.
+ * `activite` (son code : une des cinq familles, ou une activité précise), `vent` (d'où il vient, en degrés) et `vagues`
+ * (d'où elles viennent), 65535 quand la direction est inconnue. Les codes et leurs plages sont dans `montre/LISEZMOI.md`
+ * (« Fichier FIT »). Seule place où un code se traduit.
  */
 
 /** Ce qu'un code d'activité de la montre dit d'une session. */
@@ -17,8 +18,8 @@ export interface WatchActivity {
    * « Voile » pour un wing, « Surf » pour le paddle et le pumping).
    */
   activityId: string | null;
-  /** Direction saisie que porte le fichier pour ce code. */
-  direction: 'vent' | 'vagues';
+  /** Direction saisie que porte le fichier pour ce code ; `null` : aucune (à terre). */
+  direction: 'vent' | 'vagues' | null;
 }
 
 /** Les codes de la montre. Un code n'est jamais réemployé. */
@@ -31,6 +32,12 @@ const WATCH_ACTIVITIES: Record<number, WatchActivity> = {
   6: { sport: 'surf', activityId: null, direction: 'vagues' }, // Paddle foil
   7: { sport: 'surf', activityId: null, direction: 'vagues' }, // Pumping
   8: { sport: 'surf', activityId: SURF_FOIL_ACTIVITY.id, direction: 'vagues' }, // Surf foil
+  // Les cinq familles : l'activité précise se choisit ensuite dans Tracker.
+  9: { sport: 'wingfoil', activityId: null, direction: 'vent' }, // Voile
+  20: { sport: 'running', activityId: null, direction: null }, // À pied
+  40: { sport: 'cycling', activityId: null, direction: null }, // Vélo
+  60: { sport: 'surf', activityId: null, direction: 'vagues' }, // Surf
+  80: { sport: 'run-intervals', activityId: null, direction: null }, // Entraînement
 };
 
 /** Ce que le FIT de la montre apporte à la session : calcul, activité, vent et sens des vagues de sa fiche. */

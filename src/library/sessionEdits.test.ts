@@ -3,8 +3,12 @@ import { normalizeDeg } from '../core/angles';
 import type { SessionMark } from '../core/sessionMarks';
 import type { SpeedRangeMs } from '../core/speedGradient';
 import { EMPTY_NOTES, type GearChoice, type SailingSessionNotes } from './notes';
-import { applyRecordPatch, parseRecordWithRaw, serializeRecord, type SessionRecord, type StoredSessionNotes } from './record';
-import { changedParts, editsPatch, rebaseDraft, savedEdits, type EditedPart, type EditsPatch, type SessionEdits } from './sessionEdits';
+import {
+  applyRecordPatch, isFromWatch, parseRecordWithRaw, serializeRecord, type SessionAnalysis, type SessionRecord, type StoredSessionNotes,
+} from './record';
+import { withEditTimes } from './recordMerge';
+import type { SessionPlace } from './sessionPlace';
+import { changedParts, editsPatch, missingEdits, rebaseDraft, savedEdits, type EditedPart, type EditsPatch, type SessionEdits } from './sessionEdits';
 import { familyRecords, sessionRecord } from '../test/record.fixture';
 import { parseSessionDrafts, sessionDraftsDocument } from './sessionDrafts';
 
@@ -483,6 +487,103 @@ describe('brouillon tiré de la table des réglages (lot 80), comme avant', () =
         expect(actual === draft).toBe(expected === draft);
       }
     }
+  });
+});
+
+const analysis = (patch: Partial<SessionAnalysis> = {}): SessionAnalysis => ({
+  windDeg: null, activeThreshold: null, referenceSpeedMs: null, speedRange: null, effortThresholdMs: null, foil: null, pumping: null,
+  waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, intervalTargets: null, savedAt: START_MS, ...patch,
+});
+
+describe('vent saisi au poignet et brouillon (lot 341)', () => {
+  const r = record({ analysis: analysis({ windDeg: 240, windWatchDeg: 240 }) });
+  const saved = savedEdits(r);
+  const afterSave = (edits: Partial<SessionEdits>, from: SessionRecord = r): SessionRecord =>
+    applyRecordPatch(from, editsPatch(from, savedEdits(from), { ...savedEdits(from), ...edits }, START_MS + 1)).record;
+
+  it('autre réglage enregistré : il reste de la montre ; le vent changé ou rendu au calculé : il ne l\'est plus', () => {
+    expect(saved).not.toHaveProperty('windWatchDeg');
+    expect(isFromWatch(r.analysis, 'windDeg', saved.windDeg)).toBe(true);
+    expect(isFromWatch(r.analysis, 'windDeg', 200)).toBe(false);
+    expect(isFromWatch(r.analysis, 'waveDirectionDeg', 240)).toBe(false);
+    expect(afterSave({ activeThreshold: 9 }).analysis).toMatchObject({ windDeg: 240, windWatchDeg: 240, activeThreshold: 9 });
+    for (const windDeg of [200, null]) {
+      const changed = afterSave({ windDeg });
+      expect(changed.analysis?.windDeg).toBe(windDeg);
+      expect(changed.analysis).not.toHaveProperty('windWatchDeg');
+      // Le même angle ressaisi à la main ensuite n'est pas celui de la montre.
+      expect(isFromWatch(afterSave({ windDeg: 240 }, changed).analysis, 'windDeg', 240)).toBe(false);
+    }
+  });
+
+  it('sens des vagues : de même ; il part, origine comprise, avec la famille surf', () => {
+    const surfing = record({ sport: 'surf', analysis: analysis({ waveDirectionDeg: 60, waveWatchDeg: 60 }) });
+    expect(savedEdits(surfing)).not.toHaveProperty('waveWatchDeg');
+    expect(afterSave({ foil: true }, surfing).analysis).toMatchObject({ waveDirectionDeg: 60, waveWatchDeg: 60 });
+    for (const waveDirectionDeg of [80, null]) expect(afterSave({ waveDirectionDeg }, surfing).analysis).not.toHaveProperty('waveWatchDeg');
+    const moved = applyRecordPatch(surfing, { sport: 'wingfoil', activityId: null }).record.analysis;
+    expect(moved?.waveDirectionDeg).toBeNull();
+    expect(moved).not.toHaveProperty('waveWatchDeg');
+  });
+
+  it('se relit de la fiche écrite', () => {
+    const read = parseRecordWithRaw(serializeRecord(r))!;
+    expect(read.parts.analysis).toEqual(r.analysis);
+    expect(read.unreadable).toEqual({});
+  });
+});
+
+describe('saisie reportée d\'une session sur l\'autre de la même sortie (lot 341)', () => {
+  const PLACE: SessionPlace = { name: 'Plage des Essais', kind: 'eau', search: 'eau', source: 'user', version: 1, fetchedAt: '2026-09-24T12:00:00.000Z' };
+  const NOW = START_MS + 9;
+
+  it('rien de saisi, ou tout déjà là : rien à écrire', () => {
+    expect(missingEdits(record(), record({ notes: notes(), place: { ...PLACE, source: 'osm' }, analysis: analysis({ activeThreshold: 9 }) }), NOW)).toBeNull();
+    const full = record({ name: 'A', notes: notes({ comment: 'c' }), place: PLACE, analysis: analysis({ windDeg: 90 }) });
+    expect(missingEdits(full, { ...full, name: 'B', place: { ...PLACE, name: 'Autre' }, analysis: analysis({ windDeg: 10 }) }, NOW)).toBeNull();
+  });
+
+  it('nom, lieu corrigé et notes passent ; un lieu trouvé tout seul cède au lieu corrigé', () => {
+    const from = record({ name: 'Mistral', notes: notes({ comment: 'Belle lumière', rating: 5 }), place: PLACE });
+    const target = record({ place: { ...PLACE, name: 'Trouvé', source: 'osm' }, notes: notes({ comment: ' ', rating: 2 }) });
+    const { record: next, resummarize } = applyRecordPatch(target, missingEdits(target, from, NOW)!);
+    expect(next).toMatchObject({ name: 'Mistral', place: PLACE, notes: { comment: 'Belle lumière', rating: 2, savedAt: NOW } });
+    expect(resummarize).toBe(false);
+    expect(missingEdits(next, from, NOW)).toBeNull();
+  });
+
+  it('le matériel passe d\'un bloc : jamais l\'aile de l\'une avec le foil de l\'autre', () => {
+    const from = record({ notes: notes({ foil: '1100', wing: '5 m²' }) });
+    expect(missingEdits(record(), from, NOW)?.notes).toMatchObject({ foil: '1100', wing: '5 m²' });
+    expect(missingEdits(record({ notes: notes({ foil: '900' }) }), from, NOW)).toBeNull();
+  });
+
+  it('le vent seul des réglages, avec son origine, en voile seulement et là où il n\'y en a pas', () => {
+    const from = record({ analysis: analysis({ windDeg: 240, windWatchDeg: 240, activeThreshold: 9, foil: true }) });
+    const target = record({ analysis: analysis({ referenceSpeedMs: 6, savedAt: 1 }) });
+    const { record: next, resummarize } = applyRecordPatch(target, missingEdits(target, from, NOW)!);
+    expect(next.analysis).toEqual(analysis({ referenceSpeedMs: 6, windDeg: 240, windWatchDeg: 240, savedAt: NOW }));
+    expect(resummarize).toBe(true);
+    expect(missingEdits(record(), from, NOW)?.analysis).toEqual(analysis({ windDeg: 240, windWatchDeg: 240, savedAt: NOW }));
+    // Vent changé dans Tracker sur la session de la montre : il passe, sans être dit de la montre.
+    expect(missingEdits(record(), record({ analysis: analysis({ windDeg: 250, windWatchDeg: 240 }) }), NOW)?.analysis).toEqual(analysis({ windDeg: 250, savedAt: NOW }));
+    for (const sport of ['running', 'surf', null] as const) expect(missingEdits(record({ sport }), from, NOW)).toBeNull();
+  });
+
+  it('le sens des vagues de même, en surf seulement ; déjà saisi, ou retiré après avoir été donné, il ne vient pas', () => {
+    const from = record({ sport: 'surf', analysis: analysis({ waveDirectionDeg: 60, waveWatchDeg: 60, waveThreshold: 9 }) });
+    const target = record({ sport: 'surf' });
+    const given = applyRecordPatch(target, missingEdits(target, from, NOW)!);
+    expect(given.record.analysis).toEqual(analysis({ waveDirectionDeg: 60, waveWatchDeg: 60, savedAt: NOW }));
+    expect(given.resummarize).toBe(true);
+    // Saisi dans Tracker sur la session de la montre : il passe, sans être dit de la montre.
+    const typed = record({ analysis: analysis({ waveDirectionDeg: 80, waveWatchDeg: 60 }) });
+    expect(missingEdits(target, typed, NOW)?.analysis).toEqual(analysis({ waveDirectionDeg: 80, savedAt: NOW }));
+    expect(missingEdits(record({ sport: 'surf', analysis: analysis({ waveDirectionDeg: 10 }) }), from, NOW)).toBeNull();
+    for (const sport of ['wingfoil', 'running', null] as const) expect(missingEdits(record({ sport }), from, NOW)).toBeNull();
+    const dated = withEditTimes(target, given.record, NOW);
+    const removed = applyRecordPatch(dated, { analysis: { ...dated.analysis!, waveDirectionDeg: null } }).record;
+    expect(missingEdits(removed, from, NOW + 1)).toBeNull();
   });
 });
 

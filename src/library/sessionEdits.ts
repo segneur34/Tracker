@@ -1,16 +1,22 @@
 import type { SessionMark } from '../core/sessionMarks';
+import { sportFamily, type SportFamily } from '../core/sportProfiles';
 import { EMPTY_NOTES, type GearChoice, type SailingSessionNotes } from './notes';
 import {
   ANALYSIS_FIELDS,
   ANALYSIS_KEYS,
+  WATCH_DIRECTIONS,
+  WATCH_DIRECTION_KEYS,
+  isFromWatch,
   mapAnalysis,
   type AnalysisField,
   type AnalysisKey,
   type AnalysisPart,
   type AnalysisValues,
+  type RecordPatch,
   type SessionAnalysis,
   type SessionRecord,
   type StoredSessionNotes,
+  type WatchDirectionKey,
 } from './record';
 
 /**
@@ -177,6 +183,81 @@ export const editsPatch = (record: SessionRecord, saved: SessionEdits, edits: Se
     };
   }
   return patch;
+};
+
+/** Matériel des notes : il se reporte d'un bloc, pour ne pas mêler celui de deux sessions. */
+const GEAR_FIELDS = ['foil', 'mast', 'wing', 'gear1', 'gear2', 'gear'] as const satisfies readonly (keyof SailingSessionNotes)[];
+
+const isBlankNote = (value: SailingSessionNotes[keyof SailingSessionNotes]): boolean =>
+  value === null || (typeof value === 'string' ? value.trim() === '' : Array.isArray(value) && value.length === 0);
+
+/** Notes de `target` complétées par celles de `from`, champ par champ là où il n'y a rien ; `null` si rien n'y manque. */
+const filledNotes = (target: SessionRecord['notes'], from: SessionRecord['notes'], now: number): StoredSessionNotes | null => {
+  if (!from) return null;
+  const notes = pickNotes(target ?? EMPTY_NOTES);
+  const keepsGear = GEAR_FIELDS.some((field) => !isBlankNote(notes[field]));
+  const missing = NOTE_FIELDS.filter((field) =>
+    isBlankNote(notes[field]) && !isBlankNote(from[field]) && !(keepsGear && (GEAR_FIELDS as readonly string[]).includes(field)));
+  if (missing.length === 0) return null;
+  for (const field of missing) copyKey(notes, from, field);
+  return { ...target, ...notes, savedAt: now };
+};
+
+/** Ce qui se reporte d'une session à l'autre de la même sortie (`missingEdits`). */
+export type CarriedEdits = Pick<SessionRecord, 'name' | 'notes' | 'place' | 'analysis'>;
+
+/** Vent et sens des vagues saisis au poignet (`WatchSession`), `null` pour celui qui ne l'est pas. */
+export type WatchDirections = Readonly<Record<WatchDirectionKey, number | null>>;
+
+/** Les directions saisies au poignet, chacune dite de la montre (`WATCH_DIRECTIONS`), pour les réglages d'une fiche ; vide : aucune. */
+export const watchDirectionSettings = (watch: WatchDirections): Partial<Omit<SessionAnalysis, 'savedAt'>> => {
+  const settings: Partial<Omit<SessionAnalysis, 'savedAt'>> = {};
+  for (const key of WATCH_DIRECTION_KEYS) {
+    const deg = watch[key];
+    if (deg !== null) Object.assign(settings, { [key]: deg, [WATCH_DIRECTIONS[key]]: deg });
+  }
+  return settings;
+};
+
+/** Les directions saisies au poignet, seules, telles qu'un FIT de la montre les apporte. */
+export const watchDirectionEdits = (watch: WatchDirections): CarriedEdits => ({
+  name: null, notes: null, analysis: { ...mapAnalysis(() => null), ...watchDirectionSettings(watch), savedAt: 0 },
+});
+
+/** La famille où chaque direction a un sens : le vent en voile, les vagues en surf. */
+const DIRECTION_FAMILY: Readonly<Record<WatchDirectionKey, SportFamily>> = { windDeg: 'voile', waveDirectionDeg: 'surf' };
+
+/** La direction `key` de `from` et son origine, si elle manque à `target`, session de la famille qui s'en sert ; `null` sinon. */
+const missingDirection = (key: WatchDirectionKey, target: SessionRecord, from: CarriedEdits): Partial<SessionAnalysis> | null => {
+  const deg = from.analysis?.[key] ?? null;
+  if (deg === null || (target.analysis?.[key] ?? null) !== null) return null;
+  if (target.sport === null || sportFamily(target.sport) !== DIRECTION_FAMILY[key]) return null;
+  const origin = WATCH_DIRECTIONS[key];
+  if (!isFromWatch(from.analysis, key, deg)) return { [key]: deg };
+  // Datée par `withEditTimes` quand elle a été donnée, puis quand elle a été retirée : elle ne revient pas.
+  return target.editedAt?.[`analysis.${origin}`] !== undefined ? null : { [key]: deg, [origin]: deg };
+};
+
+/**
+ * Ce que l'utilisateur a saisi sur `from` et qui manque à `target`, deux sessions de la même sortie dont `from` va
+ * partir (lot 341) : le nom, les notes, le lieu corrigé et la direction saisie, vent si `target` est à voile, vagues si
+ * elle est en surf, avec son origine (`isFromWatch`). Rien de saisi sur `target` n'est remplacé ; seuil, allure et
+ * couleurs, propres à la trace de `from`, ne passent pas ; une direction de la montre déjà donnée une fois, puis retirée
+ * par l'utilisateur, ne revient pas. `from` peut être les seules directions d'un FIT (`watchDirectionEdits`). À écrire
+ * par `applyRecordPatch` (une direction y fait refaire le résumé) ; `null` : rien à reporter.
+ */
+export const missingEdits = (target: SessionRecord, from: CarriedEdits, now: number): RecordPatch | null => {
+  const patch: RecordPatch = {};
+  if (target.name === null && from.name !== null) patch.name = from.name;
+  const notes = filledNotes(target.notes, from.notes, now);
+  if (notes) patch.notes = notes;
+  if (from.place?.source === 'user' && target.place?.source !== 'user') patch.place = from.place;
+  for (const key of WATCH_DIRECTION_KEYS) {
+    const direction = missingDirection(key, target, from);
+    if (!direction) continue;
+    patch.analysis = { ...(target.analysis ?? mapAnalysis(() => null)), ...direction, savedAt: Math.max(target.analysis?.savedAt ?? 0, now) };
+  }
+  return Object.keys(patch).length > 0 ? patch : null;
 };
 
 /**

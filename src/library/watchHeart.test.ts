@@ -16,8 +16,8 @@ import { cardioTotals, statSessionOf } from './stats';
 import { summarizeGpx, summarizeGpxOptions } from './summarizeGpx';
 import { isSummaryOutdated, summaryOptions, summaryOptionsKey, type ActivitySummarySettings } from './summaryOptions';
 import { shownAnalysisValues, withAnalysisSeal } from './summarySeals';
-import { mergeSyncRecords, syncRecordChanged } from './syncRecordMerge';
-import { isWatchGpx, watchHeartOf } from './watchHeart';
+import { mergeSyncRecords, syncRecordEdited } from './syncRecordMerge';
+import { heartOriginOf, isWatchGpx, shownHeartOrigin, watchHeartOf } from './watchHeart';
 
 /** FC de la montre dans la fiche d'une session du téléphone (lot 296, étape 2) : rien ne change que la FC. */
 
@@ -53,12 +53,11 @@ describe('tout est identique avec et sans la FC de la montre, sauf la FC', () =>
     // Ceinture tombée au bout de 5 min, FC haute.
     const gpx = phoneGpx(sport, speedMs, hz, (s) => (s <= 300 ? 185 : undefined));
     const { heartRate: beltHr, aerobic: _a, optionsKey: beltKey, ...belt } = summaryOf(gpx, { sport });
-    const { heartRate, aerobic, optionsKey, ...rest } = summaryOf(gpx, { sport, ...heart });
+    const { heartRate, aerobic: _b, optionsKey, ...rest } = summaryOf(gpx, { sport, ...heart });
     expect(rest).toEqual(belt);
-    expect(beltHr!.maxBpm).toBe(185);
-    expect(heartRate!.maxBpm).toBe(154);
+    expect(beltHr).toMatchObject({ maxBpm: 185, heldMaxBpm: 185 });
+    expect(heartRate).toMatchObject({ maxBpm: 154, heldMaxBpm: 154 });
     expect(heartRate!.coveredS).toBe(DURATION_S);
-    expect(aerobic).toBeUndefined();
     expect(optionsKey).not.toBe(beltKey);
 
     const profile = getSportProfile(sport);
@@ -73,13 +72,13 @@ describe('tout est identique avec et sans la FC de la montre, sauf la FC', () =>
     expect(track.filter((p) => p.hr === 185 || p.hr === undefined)).toEqual([]);
   });
 
-  it('VO2max d\'après la FC : la ceinture en donne, la montre jamais', () => {
+  it('VO2max d\'après la FC : la ceinture en donne, la montre aussi (lot 341 : la moyenne d\'un effort régulier est juste au poignet)', () => {
     const gpx = phoneGpx('running', 3, 1, () => 150);
     expect(summaryOf(gpx, { sport: 'running' }).aerobic).toBeDefined();
-    expect(summaryOf(gpx, { sport: 'running', ...heart }).aerobic).toBeUndefined();
+    expect(summaryOf(gpx, { sport: 'running', ...heart }).aerobic).toBeDefined();
   });
 
-  it('test de FC max : pas de FC max tirée du poignet, les paliers restent', () => {
+  it('test de FC max : le résumé garde le sommet et la valeur tenue 10 s, les paliers sont les mêmes', () => {
     const gpx = phoneGpx('run-test', 3, 1, () => 180);
     const test: SessionRecord['test'] = {
       protocol: 'fc-max', settings: { lowBpm: 120, highBpm: 140 }, startMs: T0, rampStartMs: T0 + 600_000, rampEndMs: T0 + 1_000_000, endMs: T0 + 1_200_000,
@@ -87,8 +86,13 @@ describe('tout est identique avec et sans la FC de la montre, sauf la FC', () =>
       steps: [{ startMs: T0 + 600_000, targetMs: 3 }, { startMs: T0 + 700_000, targetMs: 3.2 }, { startMs: T0 + 800_000, targetMs: 3.4 }],
     } as never;
     const belt = summaryOf(gpx, { sport: 'run-test', test }).test!;
-    expect(belt.hrMaxBpm).toBe(180);
-    expect(summaryOf(gpx, { sport: 'run-test', test, ...heart }).test).toEqual({ ...belt, hrMaxBpm: null });
+    expect(belt).toMatchObject({ hrMaxBpm: 180, hrHeldBpm: 180 });
+    expect(summaryOf(gpx, { sport: 'run-test', test, ...heart }).test).toEqual({ ...belt, hrMaxBpm: 154, hrHeldBpm: 154 });
+  });
+
+  it('pic faux de 8 s à 205 : il reste dans la FC max du résumé, jamais dans la valeur tenue', () => {
+    const { heartRate } = summaryOf(phoneGpx('running', 3, 1, (s) => (s >= 700 && s < 708 ? 205 : 150)), { sport: 'running' });
+    expect(heartRate).toMatchObject({ maxBpm: 205, heldMaxBpm: 150 });
   });
 
   it('l\'origine sans les mesures, ou l\'inverse : la FC du GPX', () => {
@@ -169,6 +173,54 @@ describe('fiche', () => {
   });
 });
 
+describe('appareil qui donnait la FC du GPX (`hrDevice`, lot 341)', () => {
+  const wrist = sessionRecord({ sport: 'running', hrDevice: 'montre' });
+  const plain = sessionRecord({ sport: 'running' });
+  const read = (text: string | null) => parseRecordWithRaw(text!)!.parts;
+
+  it('écrit, relu, gardé dans la fiche allégée ; une valeur inconnue est ignorée, et réécrite telle quelle', () => {
+    expect(read(serializeRecord(wrist))).toEqual(wrist);
+    expect(serializeRecord(plain)).not.toContain('hrDevice');
+    expect(lightRecord(wrist).hrDevice).toBe('montre');
+    expect(RECORD_LIGHT_FIELDS).toContain('hrDevice');
+    const { parts, unreadable } = parseRecordWithRaw(JSON.stringify({ ...plain, hrDevice: 'bague' }))!;
+    expect(parts).not.toHaveProperty('hrDevice');
+    expect(JSON.parse(serializeRecord({ ...plain, name: 'Neuf' }, unreadable))).toMatchObject({ name: 'Neuf', hrDevice: 'bague' });
+  });
+
+  it('le résumé n\'en dépend pas : ni refait, ni périmé', () => {
+    const gpx = phoneGpx('running', 3, 1, () => 150);
+    const summary = summaryOf(gpx, { sport: 'running' });
+    expect(summaryOf(gpx, { sport: 'running', hrDevice: 'montre' })).toEqual(summary);
+    expect(isSummaryOutdated({ ...wrist, summary }, settingsOf)).toBe(false);
+  });
+
+  it('« Télécharger la session » : complétée sans refaire le résumé, jamais remplacée', () => {
+    expect(completeRecord(plain, wrist)).toEqual({ record: wrist, resummarize: false });
+    expect(completeRecord({ ...plain, hrDevice: 'ceinture' }, wrist).record.hrDevice).toBe('ceinture');
+  });
+
+  it('synchronisation : elle passe, sans conflit, et ne retient pas une session supprimée de l\'autre côté', () => {
+    const [given, before] = [serializeRecord(wrist), serializeRecord(plain)];
+    const merged = mergeSyncRecords({ computer: given, phone: before, computerAncestor: before, phoneAncestor: before })!;
+    expect(merged).toMatchObject({ computer: null, conflicts: [], union: false });
+    expect(read(merged.phone).hrDevice).toBe('montre');
+    expect(syncRecordEdited(before, given)).toBe(false);
+    expect(syncRecordEdited(before, serializeRecord({ ...wrist, name: 'Neuf' }))).toBe(true);
+  });
+
+  it('origine d\'une session : la FC posée depuis la montre d\'abord, puis l\'appareil noté ; à défaut, inconnue', () => {
+    expect(heartOriginOf(plain)).toBeNull();
+    expect(heartOriginOf(wrist)).toBe('montre');
+    expect(heartOriginOf({ hrDevice: 'ceinture' })).toBe('ceinture');
+    expect(heartOriginOf({ ...heart, hrDevice: 'ceinture' })).toBe('montre');
+    // Une analyse part de la trace affichée : la FC de la montre n'y est pas toujours posée.
+    expect(shownHeartOrigin(true, { hrDevice: 'ceinture' })).toBe('montre');
+    expect(shownHeartOrigin(false, { hrDevice: 'ceinture' })).toBe('ceinture');
+    expect([shownHeartOrigin(false, plain), shownHeartOrigin(false, null)]).toEqual([null, null]);
+  });
+});
+
 describe('synchronisation', () => {
   const plain = serializeRecord(sessionRecord({ sport: 'running' }));
   const given = serializeRecord(sessionRecord({ sport: 'running', ...heart }));
@@ -202,20 +254,28 @@ describe('synchronisation', () => {
   });
 
   it('posée toute seule, elle ne retient pas une session supprimée de l\'autre côté ; une saisie, si', () => {
-    expect(syncRecordChanged(plain, given)).toBe(false);
-    expect(syncRecordChanged(plain, serializeRecord(sessionRecord({ sport: 'running', name: 'Neuf', ...heart })))).toBe(true);
+    expect(syncRecordEdited(plain, given)).toBe(false);
+    expect(syncRecordEdited(plain, serializeRecord(sessionRecord({ sport: 'running', name: 'Neuf', ...heart })))).toBe(true);
   });
 });
 
 describe('statistiques', () => {
-  it('la FC du poignet compte dans la moyenne et la durée, jamais dans la FC max', () => {
-    const hr = (maxBpm: number) => ({ avgBpm: 140, maxBpm, coveredS: 600, histogram: { fromBpm: 140, seconds: [600] } });
+  it('la FC du poignet compte dans la moyenne et la durée ; dans la FC max, seulement la valeur tenue 10 s', () => {
+    const hr = (maxBpm: number, heldMaxBpm?: number) => ({ avgBpm: 140, maxBpm, ...(heldMaxBpm !== undefined && { heldMaxBpm }), coveredS: 600, histogram: { fromBpm: 140, seconds: [600] } });
     const course = baseActivity('running');
     const belt = statSessionOf('a', sessionRecord({ sport: 'running' }, { heartRate: hr(171) }), course);
     const wrist = statSessionOf('b', sessionRecord({ sport: 'running', ...heart }, { heartRate: hr(208) }), course);
     expect(belt).not.toHaveProperty('hrFromWatch');
     expect(cardioTotals([belt, wrist], null, null)).toMatchObject({ sessions: 2, coveredS: 1200, avgBpm: 140, maxBpm: 171 });
+    // Résumé d'avant la version 34 : aucune valeur tenue, aucune FC max.
     expect(cardioTotals([wrist], null, null).maxBpm).toBeNull();
+    const heldAt = (heldMaxBpm: number) => statSessionOf('c', sessionRecord({ sport: 'running', hrDevice: 'montre' }, { heartRate: hr(208, heldMaxBpm) }), course);
+    expect(heldAt(168)).toMatchObject({ hrFromWatch: true });
+    expect(cardioTotals([heldAt(168)], null, null).maxBpm).toBe(168);
+    expect(cardioTotals([belt, heldAt(168)], null, null).maxBpm).toBe(171);
+    expect(cardioTotals([belt, heldAt(177)], null, null).maxBpm).toBe(177);
+    // Une ceinture, marquée ou non, garde son sommet.
+    expect(cardioTotals([statSessionOf('d', sessionRecord({ sport: 'running', hrDevice: 'ceinture' }, { heartRate: hr(190, 180) }), course)], null, null).maxBpm).toBe(190);
   });
 });
 

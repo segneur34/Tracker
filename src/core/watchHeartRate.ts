@@ -1,5 +1,5 @@
 import { isFiniteNumber, isObject } from './basics';
-import { validBpm } from './heartRate';
+import { validBpm, type HeartRatePoint } from './heartRate';
 import { rawPointTimeMs } from './kinematics';
 import { firstIndexAtOrAfterTime } from './search';
 import type { RawTrackPoint } from './types';
@@ -16,6 +16,12 @@ export interface HeartSample {
   timeMs: number;
   hr: number;
 }
+
+/** Appareil porté qui a donné la FC captée en direct par le téléphone (lot 341) : une ceinture, ou une montre qui diffuse. */
+export type HeartDevice = 'ceinture' | 'montre';
+
+/** Appareil relu d'une fiche ou d'un réglage ; `null` : non dit, ou d'une sorte inconnue de cette version. */
+export const readHeartDevice = (raw: unknown): HeartDevice | null => (raw === 'ceinture' || raw === 'montre' ? raw : null);
 
 /** D'où vient la FC de la session, quand ce n'est pas de son GPX : la montre, et le début et la fin de sa trace. */
 export interface SessionHrSource {
@@ -125,9 +131,6 @@ export const withWatchHeartRate = (points: readonly RawTrackPoint[], { hr, gapS 
   });
 };
 
-/** La même trace sans FC : ce que lisent les calculs où la FC du poignet n'entre pas (FC max d'un test, VO2max). */
-export const withoutHeartRate = <T extends { hr?: number }>(track: readonly T[]): T[] => track.map((p) => (p.hr === undefined ? p : { ...p, hr: undefined }));
-
 /**
  * Part du temps de marche où la FC est là, de 0 à 1 : entre deux points à FC écartés de `gapS` au plus, comme
  * `heartRateStats` compte. Les pauses et les trous de la trace (pas de plus de `gapS`, aucun point où poser une FC) ne
@@ -156,13 +159,63 @@ export const heartRateCoverage = (points: readonly RawTrackPoint[], gapS: number
   return points.length > 0 ? withHr / points.length : 0;
 };
 
-/** Repères du choix entre la ceinture et la montre (décision du 22/12). */
+/** Repères du choix entre la ceinture et la montre (décision du 22/12), et de l'origine d'une FC captée en direct (lot 341). */
 export interface WatchHeartRules {
   /** Part de la sortie en dessous de laquelle la ceinture est tenue pour n'avoir pas marché : la montre la remplace. */
   minBeltShare: number;
+  /** Part de mesures égales à celles de la montre à partir de laquelle la FC de la session vient d'elle. */
+  sameShare: number;
+  /** Part au plus où elle vient d'un autre appareil, la ceinture ; entre les deux, on ne sait pas. */
+  otherShare: number;
+  /** Secondes comparées en dessous desquelles on ne sait pas. */
+  minComparedS: number;
+  /** Retard, en secondes, avec lequel le téléphone peut recevoir une mesure de la montre. */
+  maxLagS: number;
 }
 
-export const WATCH_HEART_RULES: WatchHeartRules = Object.freeze({ minBeltShare: 0.5 });
+// Neuf vraies sorties : 100 % des mesures égales quand la montre diffusait, 10 % au plus avec une ceinture.
+export const WATCH_HEART_RULES: WatchHeartRules = Object.freeze({ minBeltShare: 0.5, sameShare: 0.9, otherShare: 0.5, minComparedS: 300, maxLagS: 2 });
+
+/** FC par seconde ronde, la dernière mesure de la seconde ; les FC invraisemblables écartées. */
+const bpmBySecond = (points: readonly HeartRatePoint[]): Map<number, number> => {
+  const bySecond = new Map<number, number>();
+  for (const { timeMs, hr } of points) if (Number.isFinite(timeMs) && validBpm(hr)) bySecond.set(Math.round(timeMs / 1000), hr);
+  return bySecond;
+};
+
+/**
+ * Part des mesures de la session (`points`) égales à une mesure de la montre reçue à la même seconde ou jusqu'à
+ * `maxLagS` plus tôt : le téléphone la reçoit après elle, jamais avant, et le retard glisse d'une seconde en route.
+ * `comparedS` : les secondes où les deux ont une mesure.
+ */
+export const watchHeartShare = (
+  points: readonly HeartRatePoint[], samples: readonly HeartRatePoint[], maxLagS: number = WATCH_HEART_RULES.maxLagS,
+): { share: number; comparedS: number } => {
+  const watch = bpmBySecond(samples);
+  let comparedS = 0;
+  let equal = 0;
+  for (const [second, bpm] of bpmBySecond(points)) {
+    let compared = false;
+    let same = false;
+    for (let lag = 0; lag <= maxLagS; lag++) {
+      const read = watch.get(second - lag);
+      compared ||= read !== undefined;
+      same ||= read === bpm;
+    }
+    if (compared) comparedS += 1;
+    if (same) equal += 1;
+  }
+  return { share: comparedS > 0 ? equal / comparedS : 0, comparedS };
+};
+
+/** Appareil d'où vient la FC captée en direct par le téléphone, d'après la trace de la montre ; `null` : on ne sait pas. */
+export const watchOriginOf = (
+  points: readonly HeartRatePoint[], samples: readonly HeartRatePoint[], rules: WatchHeartRules = WATCH_HEART_RULES,
+): HeartDevice | null => {
+  const { share, comparedS } = watchHeartShare(points, samples, rules.maxLagS);
+  if (comparedS < rules.minComparedS) return null;
+  return share >= rules.sameShare ? 'montre' : share <= rules.otherShare ? 'ceinture' : null;
+};
 
 /** Une trace de la montre : son début, sa fin, ses mesures de FC. */
 export interface WatchHeartTrace {
@@ -186,7 +239,7 @@ export interface WatchHeartChoice {
  * davantage que la ceinture. Une montre pour deux sessions : chacune ne reçoit que les mesures de son heure.
  */
 export const chooseWatchHeart = (
-  points: readonly RawTrackPoint[], traces: readonly WatchHeartTrace[], gapS: number, rules: WatchHeartRules = WATCH_HEART_RULES,
+  points: readonly RawTrackPoint[], traces: readonly WatchHeartTrace[], gapS: number, rules: Pick<WatchHeartRules, 'minBeltShare'> = WATCH_HEART_RULES,
 ): WatchHeartChoice => {
   const beltShare = heartRateCoverage(points, gapS);
   const kept: WatchHeartChoice = { beltShare, watchShare: 0, heart: null };

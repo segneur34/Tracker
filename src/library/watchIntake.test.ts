@@ -27,9 +27,17 @@ describe('chevauchement', () => {
 });
 
 describe('classement d’un fichier de la montre', () => {
-  const phone = (from: number, to: number) => ({ ...span(from, to), source: 'enregistrement' as const });
-  const byHand = (from: number, to: number) => ({ ...span(from, to), source: 'import' as const });
+  const phone = (from: number, to: number, sport: SportType | null = 'surf') => ({ ...span(from, to), source: 'enregistrement' as const, sport });
+  const byHand = (from: number, to: number) => ({ ...span(from, to), source: 'import' as const, sport: 'surf' as const });
   const memory = [phone(0, 60), phone(120, 180)];
+
+  it('séance sans position (muscu, nuit) oubliée en marche : elle ne couvre rien ; même début, toujours un doublon ; à classer, elle compte', () => {
+    for (const sport of ['muscu', 'night-hr'] as const) {
+      expect(classifyWatchFile(session(5, 50, 'running'), [phone(0, 60, sport)]), sport).toEqual({ kind: 'new', family: 'course' });
+      expect(classifyWatchFile(session(0, 50, 'running'), [phone(0, 60, sport)]), sport).toEqual({ kind: 'duplicate' });
+    }
+    expect(classifyWatchFile(session(5, 50, 'running'), [phone(0, 60, null)])).toEqual({ kind: 'overlap', by: 'phone' });
+  });
 
   it('pas une activité, refusé, illisible', () => {
     expect(classifyWatchFile({ kind: 'not-activity' }, memory)).toEqual({ kind: 'not-activity' });
@@ -112,11 +120,12 @@ describe('bandeau', () => {
   });
 
   it('phrase de l’attente', () => {
-    expect(watchNotice({ ...OUTCOME, waiting: 1 })?.text).toBe('1 sortie déjà enregistrée par le téléphone, gardée pour plus tard.');
+    const kept = '1 sortie déjà enregistrée par le téléphone : la trace de la montre est gardée avec elle, pour comparer.';
+    expect(watchNotice({ ...OUTCOME, waiting: 1 })?.text).toBe(kept);
     expect(watchNotice({ ...OUTCOME, imported: ['course'], waiting: 2 })?.text)
-      .toBe('1 session de la montre importée. 2 sorties déjà enregistrées par le téléphone, gardées pour plus tard.');
+      .toBe('1 session de la montre importée. 2 sorties déjà enregistrées par le téléphone : les traces de la montre sont gardées avec elles, pour comparer.');
     expect(watchNotice({ ...OUTCOME, waiting: 1, waitingImported: 1 })?.text)
-      .toBe('1 sortie déjà enregistrée par le téléphone, gardée pour plus tard. 1 sortie déjà importée dans Tracker, gardée pour plus tard.');
+      .toBe(`${kept} 1 sortie déjà importée dans Tracker, gardée pour plus tard.`);
     expect(watchNotice({ ...OUTCOME, waitingImported: 2 })?.text).toBe('2 sorties déjà importées dans Tracker, gardées pour plus tard.');
   });
 
@@ -135,8 +144,23 @@ describe('bandeau', () => {
 });
 
 describe('sortie enregistrée par les deux, montre arrivée la première (lot 306)', () => {
-  const phone = (file: string, startMin: number, endMin: number): WatchLibrarySpan => ({ file, source: 'enregistrement', ...span(startMin, endMin) });
-  const watch = (file: string, startMin: number, endMin: number): WatchLibrarySpan => ({ file, source: 'import', ...span(startMin, endMin) });
+  const phone = (file: string, startMin: number, endMin: number, sport: SportType | null = 'running'): WatchLibrarySpan =>
+    ({ file, source: 'enregistrement', sport, ...span(startMin, endMin) });
+  const watch = (file: string, startMin: number, endMin: number): WatchLibrarySpan => ({ file, source: 'import', sport: 'running', ...span(startMin, endMin) });
+
+  it('la saisie va à la session du téléphone qui couvre le plus, jamais à une séance sans position ni à une session importée', () => {
+    const own = watch('m.gpx', 0, 60);
+    const plan = (...others: WatchLibrarySpan[]) => watchDuplicatesOf([T0], [own, ...others]).withdraw.map((w) => w.phoneFile);
+    expect(plan(phone('court.gpx', 0.5, 20), phone('long.gpx', 21, 60))).toEqual(['long.gpx']);
+    expect(plan(phone('a.gpx', 1, 31), phone('b.gpx', 30, 60))).toEqual(['a.gpx']);
+    expect(plan(phone('nuit.gpx', -10, 90, 'night-hr'), phone('course.gpx', 1, 40), watch('main.gpx', 2, 60))).toEqual(['course.gpx']);
+    expect(plan(phone('muscu.gpx', -10, 90, 'muscu'))).toEqual([]);
+    expect(plan(phone('a-classer.gpx', -10, 90, null))).toEqual(['a-classer.gpx']);
+  });
+
+  it('une séance sans position au même début qu\'une session de la montre la fait laisser : la suppression prendrait les deux', () => {
+    expect(watchDuplicatesOf([T0], [watch('m.gpx', 0, 60), phone('muscu.gpx', 0, 90, 'muscu'), phone('t.gpx', 1, 60)])).toEqual({ withdraw: [], gone: [] });
+  });
 
   it('part couverte : union des recouvrements, sans compter deux fois ; bord à bord, rien ; sans durée, couverte si contenue', () => {
     expect(coveredShare(span(0, 100), [span(-10, 50)])).toBeCloseTo(0.5);
@@ -151,15 +175,16 @@ describe('sortie enregistrée par les deux, montre arrivée la première (lot 30
   it('la sortie du 13/12 : la montre (14 h 24 → 15 h 50) couverte par les deux moitiés du téléphone, retirée ; le téléphone reste', () => {
     const at = (h: number, m: number, s: number) => Date.UTC(2026, 11, 13, h, m, s);
     const sessions: WatchLibrarySpan[] = [
-      { file: 'a.gpx', source: 'enregistrement', startMs: at(13, 15, 39), endMs: at(14, 5, 10) },
-      { file: 'b.gpx', source: 'enregistrement', startMs: at(14, 5, 43), endMs: at(14, 46, 39) },
-      { file: 'montre.gpx', source: 'import', startMs: at(13, 24, 29), endMs: at(14, 50, 20) },
+      { file: 'a.gpx', source: 'enregistrement', sport: 'running', startMs: at(13, 15, 39), endMs: at(14, 5, 10) },
+      { file: 'b.gpx', source: 'enregistrement', sport: 'running', startMs: at(14, 5, 43), endMs: at(14, 46, 39) },
+      { file: 'montre.gpx', source: 'import', sport: 'running', startMs: at(13, 24, 29), endMs: at(14, 50, 20) },
     ];
-    expect(watchDuplicatesOf([at(13, 24, 29)], sessions)).toEqual({ withdraw: [{ file: 'montre.gpx', startMs: at(13, 24, 29) }], gone: [] });
+    expect(watchDuplicatesOf([at(13, 24, 29)], sessions))
+      .toEqual({ withdraw: [{ file: 'montre.gpx', startMs: at(13, 24, 29), phoneFile: 'b.gpx' }], gone: [] });
   });
 
   it('moitié tout juste : retirée ; un bout de recouvrement (autre sortie, arrêt en retard) : gardée', () => {
-    expect(watchDuplicatesOf([T0], [watch('m.gpx', 0, 60), phone('t.gpx', 30, 90)]).withdraw).toEqual([{ file: 'm.gpx', startMs: T0 }]);
+    expect(watchDuplicatesOf([T0], [watch('m.gpx', 0, 60), phone('t.gpx', 30, 90)]).withdraw).toEqual([{ file: 'm.gpx', startMs: T0, phoneFile: 't.gpx' }]);
     expect(watchDuplicatesOf([T0], [watch('m.gpx', 0, 60), phone('t.gpx', 31, 90)]).withdraw).toEqual([]);
     expect(watchDuplicatesOf([T0], [watch('m.gpx', 0, 60), phone('t.gpx', 55, 120)]).withdraw).toEqual([]);
   });
@@ -171,7 +196,7 @@ describe('sortie enregistrée par les deux, montre arrivée la première (lot 30
   it('seules les sessions importées de la montre partent : une session hors de la liste, ou un enregistrement au même début, reste', () => {
     const sessions = [watch('m.gpx', 0, 60), phone('t.gpx', 0, 60), watch('n.gpx', 120, 180), phone('u.gpx', 115, 185)];
     expect(watchDuplicatesOf([T0], sessions)).toEqual({ withdraw: [], gone: [] });
-    expect(watchDuplicatesOf([T0 + 120 * MIN], sessions).withdraw).toEqual([{ file: 'n.gpx', startMs: T0 + 120 * MIN }]);
+    expect(watchDuplicatesOf([T0 + 120 * MIN], sessions).withdraw).toEqual([{ file: 'n.gpx', startMs: T0 + 120 * MIN, phoneFile: 'u.gpx' }]);
   });
 
   it('une session de la liste qui n\'est plus dans la mémoire est oubliée', () => {

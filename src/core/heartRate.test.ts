@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { bandIndex } from './basics';
 import {
   banisterTrimp, efficiencyBlocks, estimateHrMax, heartRateDrift, heartRateHistogram, heartRateStats, heartRateThresholds, heartRateZonePaths, heartRateZones,
-  histogramZoneTimes, isValidThresholds, isValidZoneBounds, resumeHeartRateSums, smoothHeartRate, spanHeartRate, timeInZones, timeSpanHeartRate, trimpBasis, trimpPerMinute,
+  heldMaxBpm, histogramZoneTimes, isValidThresholds, isValidZoneBounds, resumeHeartRateSums, smoothHeartRate, spanHeartRate, timeInZones, timeSpanHeartRate, trimpBasis, trimpPerMinute,
   type HeartRatePoint, type HeartRateSumsState,
 } from './heartRate';
 import { SPORT_PROFILES } from './sportProfiles';
@@ -35,6 +35,42 @@ describe('smoothHeartRate', () => {
     const points = series(0, 120, 1, (t) => (t === 60 ? 200 : 130));
     const stats = heartRateStats(points, analyze(points), P.gapS)!;
     expect(stats.maxBpm).toBeLessThan(150);
+  });
+});
+
+describe('heldMaxBpm : plus haute FC tenue 10 s, la FC max du poignet (lot 341)', () => {
+  const held = (points: HeartRatePoint[]) => heldMaxBpm(points, P.wristHoldS, P.gapS);
+  /** 180 bpm, avec une bosse à 205 de `s` secondes. */
+  const bump = (s: number, hz: number) => series(0, 300, hz, (t) => (t >= 100 && t < 100 + s ? 205 : 180));
+
+  it.each([1, 5])('une bosse de 3 s ou de 8 s à 205 n\'y entre pas, une de 12 s si (%i Hz)', (hz) => {
+    expect(held(bump(3, hz))).toBe(180);
+    expect(held(bump(8, hz))).toBe(180);
+    expect(held(bump(12, hz))).toBe(205);
+  });
+
+  it('une montée régulière : la même à 1 Hz et à 5 Hz, le seuil franchi entre deux mesures', () => {
+    // Sommet en pointe à 200 : un demi-battement par seconde de chaque côté, tenu 10 s à 197,5.
+    const peak = (hz: number) => series(0, 200, hz, (t) => 200 - Math.abs(t - 100) / 2);
+    expect(held(peak(1))).toBe(197);
+    expect(held(peak(5))).toBe(197);
+  });
+
+  it('GPS à 5 Hz, FC à 1 Hz : les points sans FC sont sautés', () => {
+    expect(held(series(0, 60, 5, (t) => (Number.isInteger(t) ? 170 : undefined)))).toBe(170);
+  });
+
+  it('un trou coupe la suite ; rien de tenu, ou sans FC : null', () => {
+    // Deux fois 6 s à 190 de part et d'autre d'un trou de 20 s : 12 s en tout, mais pas de suite.
+    const cut = [...series(0, 60, 1, () => 150), ...series(60, 67, 1, () => 190), ...series(87, 94, 1, () => 190), ...series(94, 160, 1, () => 150)];
+    expect(held(cut)).toBeLessThan(190);
+    expect(held(series(0, 8, 1, () => 150))).toBeNull();
+    expect(held(series(0, 60, 1, () => undefined))).toBeNull();
+    expect(held([])).toBeNull();
+  });
+
+  it('la durée est un paramètre', () => {
+    expect(heldMaxBpm(bump(8, 1), 5, P.gapS)).toBe(205);
   });
 });
 

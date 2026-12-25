@@ -66,6 +66,13 @@ export const useRequestedTab = (): OpenSessionTab | null => {
   return request !== null && request.session === session ? request.tab : null;
 };
 
+/** D'où vient l'analyse à cette adresse, à passer à celle qui la remplace : les activités récentes, sinon `null`. */
+export const analysisOriginOf = (search: string): AnalysisFrom => {
+  if (!isFromRecent(search)) return null;
+  const spot = spotFilterOf(search);
+  return spot ? { ...FROM_RECENT, lieu: spot.name, periode: spot.period ?? undefined } : FROM_RECENT;
+};
+
 /**
  * Changement d'activité depuis un module d'analyse. Dans la famille du module,
  * l'activité du module suit (`setActivity`) et la fiche de la session est
@@ -82,11 +89,7 @@ export const useChangeSessionActivity = (family: SportFamily, setActivity: (id: 
   const navigate = useNavigate();
   // Ouverte depuis les activités récentes (lot 285b) : le retour de l'autre module y ramène aussi.
   const { search } = useLocation();
-  const origin = useMemo((): AnalysisFrom => {
-    if (!isFromRecent(search)) return null;
-    const spot = spotFilterOf(search);
-    return spot ? { ...FROM_RECENT, lieu: spot.name, periode: spot.period ?? undefined } : FROM_RECENT;
-  }, [search]);
+  const origin = useMemo(() => analysisOriginOf(search), [search]);
   return useCallback(
     (file: string | null, next: Activity) => {
       const listed = readStoredActivities().some((a) => a.id === next.id);

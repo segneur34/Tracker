@@ -44,6 +44,7 @@ import type { IntervalSeries } from '../recording/intervalTimer';
 import { SPEED_COLOR } from '../components/chartStyle';
 import AnalysisShell from '../components/AnalysisShell';
 import { shareExtraStats } from '../library/shareStats';
+import { shownHeartOrigin } from '../library/watchHeart';
 
 /**
  * Analyse d'une session sans trace (muscu, lot I du 25/10) : la page
@@ -108,7 +109,7 @@ function MuscuModule() {
   const intervals = record?.intervals ?? NO_INTERVALS;
   const sessionKey = shownFile;
 
-  const { runner, retainSessionHrMax, heart, hrZones: zones } = useAnalysisHeart(points, profile.heartRate, hrOffsetBpm);
+  const { runner, retainSessionHrMax, heart, hrZones: zones } = useAnalysisHeart(points, profile.heartRate, hrOffsetBpm, shownHeartOrigin(false, record));
   // Nuit du test « FC de nuit » : ses chiffres, avec la FC repos de Pratiquant pour l'écart.
   const isNight = isTestSport(profile.id);
   const night = useMemo(
@@ -178,7 +179,7 @@ function MuscuModule() {
                   helpKey={withHeartRate ? 'muscu:general' : undefined} />
                 {withHeartRate && (
                   <HelpText helpKey="muscu:general" note>
-                    FC lissée sur {profile.heartRate.smoothS} s ; un trou de plus de {profile.heartRate.gapS} s (ceinture retirée, pause) n'est ni compté ni tracé.
+                    FC lissée sur {profile.heartRate.smoothS} s ; un trou de plus de {profile.heartRate.gapS} s (capteur retiré, pause) n'est ni compté ni tracé.
                     {!isNight && ' Bandes de couleur : les phases du compteur.'} Traits numérotés : les notes posées pendant la séance.
                     {narrow ? ` ${zoomHint(true, 'la courbe')}` : " Tirez une zone sur la courbe pour zoomer, double-clic pour zoomer autour d'un point."}
                   </HelpText>
@@ -233,7 +234,7 @@ function MuscuModule() {
               </ResizablePanel>
             ) : (
               <EmptyTabPanel id={panelId('test.vide')} label={`Test ${NIGHT_HR_TEST.label}`} open={open.test} onToggle={toggleOf('test')}>
-                Aucune mesure de FC lisible dans cette nuit : la ceinture n'a rien transmis, ou était mal posée.
+                Aucune mesure de FC lisible dans cette nuit : le capteur n'a rien transmis, ou était mal posé.
               </EmptyTabPanel>
             ))}
 

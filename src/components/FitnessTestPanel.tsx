@@ -6,18 +6,19 @@ import { elapsedX } from './chartAxes';
 import { inChartView } from './chartHover';
 import { phaseAreas } from './fitnessTestChartParts';
 import { HEART_RATE_COLOR } from './heartRateColors';
+import { wristHrMaxText } from './heartRateOrigin';
 import { HelpText } from './Help';
 import { PanelHeading } from './PanelTitle';
 import TrackChart, { type TrackSeries } from './TrackChart';
 import Button from './ui/Button';
 import { sampledIndicesKeeping, visibleIndexRange } from '../core/chartZoom';
 import { CHART_MAX_POINTS } from '../core/displayConfig';
+import { REFERENCE_HEART_RATE } from '../core/sportProfiles';
 import type { TrackPoint } from '../core/types';
 import {
   editSpeedUnit,
   SPEED_UNIT_LABEL, formatClockMinutes, formatDecimal, formatMeters, formatShortDuration, formatSpeed, toDisplaySpeed, type SpeedUnit,
 } from '../core/units';
-import { withoutHeartRate } from '../core/watchHeartRate';
 import { useZoomState, type ChartZoomSource } from '../hooks/useChartZoom';
 import { FITNESS_TESTS, TEST_SIGNAL_LABEL, type EffortProtocol, type RampProtocol, type SessionTest, type TestEndReason } from '../recording/fitnessTest';
 import type { TestSignal } from '../recording/signalTones';
@@ -184,7 +185,7 @@ interface PanelProps {
   /** FC max saisie dans Pratiquant. */
   profileHrMax: number | null;
   onRetainHrMax: (bpm: number) => void;
-  /** FC de la montre (lot 296) : le test n'en tire aucune FC max, comme sans ceinture ; les courbes la montrent. */
+  /** FC de la montre, au poignet : la FC max du test est celle qui a tenu (`hrHeldBpm`), pas le pic (lot 341). */
   hrFromWatch: boolean;
   zoom: ChartZoomSource;
   onShowOnMap?: () => void;
@@ -215,8 +216,8 @@ function EffortTestPanel({
   track, test, minutes, speedsMs, hrSmoothed, hrFromWatch, speedUnit, grades, zoom, onShowOnMap, open, onToggle, protocol,
 }: PanelProps & { protocol: EffortProtocol }) {
   const results = useMemo(
-    () => effortTestResults(hrFromWatch ? withoutHeartRate(track) : track, test, protocol, grades),
-    [track, hrFromWatch, test, protocol, grades]
+    () => effortTestResults(track, test, protocol, grades),
+    [track, test, protocol, grades]
   );
   const speed = (ms: number | null) => (ms === null ? '—' : formatSpeed(ms, editSpeedUnit(speedUnit)));
   const bpm = (v: number | null) => (v === null ? '—' : `${v} bpm`);
@@ -239,7 +240,7 @@ function EffortTestPanel({
         {stat('Ramenée au plat', formatMeters(results.flatDistanceM))}
         {stat(results.name === 'demi-Cooper' ? 'VMA' : 'Vitesse ramenée au plat', speed(results.flatSpeedMs))}
         {stat("D+ de l'effort", formatMeters(results.climbM))}
-        {stat("FC max de l'effort", bpm(results.hrMaxBpm))}
+        {stat("FC max de l'effort", bpm(hrFromWatch ? results.hrHeldBpm : results.hrMaxBpm))}
         {stat("FC moyenne de l'effort", bpm(results.hrAvgBpm))}
         {stat('FC de l’échauffement', `${bpm(results.warmupAvgBpm)} (cible ${lowBpm} à ${highBpm})`)}
       </div>
@@ -269,9 +270,11 @@ function RampTestPanel({
   track, test, minutes, speedsMs, hrSmoothed, hrFromWatch, speedUnit, profileHrMax, onRetainHrMax, zoom, onShowOnMap, open, onToggle, protocol,
 }: PanelProps & { protocol: RampProtocol }) {
   const results = useMemo(
-    () => fitnessTestResults(hrFromWatch ? withoutHeartRate(track) : track, test, protocol),
-    [track, hrFromWatch, test, protocol]
+    () => fitnessTestResults(track, test, protocol),
+    [track, test, protocol]
   );
+  const { wristHoldS } = REFERENCE_HEART_RATE;
+  const hrMaxBpm = hrFromWatch ? results.hrHeldBpm : results.hrMaxBpm;
   const speed = (ms: number | null) => (ms === null ? '—' : formatSpeed(ms, editSpeedUnit(speedUnit)));
   const bpm = (v: number | null) => (v === null ? '—' : `${v} bpm`);
   const { lowBpm, highBpm } = test.settings;
@@ -282,11 +285,11 @@ function RampTestPanel({
     <>
       <PanelHeading label={`Test ${protocol.label}`} open={open} onToggle={onToggle} helpKey="analyse:test" />
       <HelpText helpKey="analyse:test" note>
-        FC max : pic de la FC lissée sur {protocol.resultHrSmoothS} s. Dernier palier tenu : le dernier dont le suivant a commencé avant que la
+        FC max : {hrFromWatch ? `la plus haute tenue ${wristHoldS} s, lue au poignet` : `pic de la FC lissée sur ${protocol.resultHrSmoothS} s`}. Dernier palier tenu : le dernier dont le suivant a commencé avant que la
         vitesse lâche. Le survol des courbes déplace le repère sur la carte.
       </HelpText>
       <div className="an-sheet__stats an-sheet__stats--always">
-        {stat('FC max', bpm(results.hrMaxBpm))}
+        {stat('FC max', bpm(hrMaxBpm))}
         {stat('Dernier palier tenu', speed(results.lastStepSpeedMs))}
         {stat('Vitesse max', speed(results.maxSpeedMs))}
         {stat('Paliers tenus', String(results.stepsHeld))}
@@ -296,17 +299,19 @@ function RampTestPanel({
         {stat('FC de l’échauffement', `${bpm(results.warmupAvgBpm)} (cible ${lowBpm} à ${highBpm})`)}
       </div>
 
-      {results.hrMaxBpm !== null && results.hrMaxBpm !== profileHrMax && (
+      {hrMaxBpm !== null && hrMaxBpm !== profileHrMax && (
         <div className="ui-row-10 ui-center ui-wrap ui-my-8 ui-text-s">
           <span>
-            {profileHrMax === null
-              ? `Aucune FC max dans Réglages › Pratiquant : celle du test est de ${results.hrMaxBpm} bpm.`
-              : `FC max du test : ${results.hrMaxBpm} bpm ; celle de Pratiquant : ${profileHrMax}.`}
+            {hrFromWatch
+              ? wristHrMaxText(hrMaxBpm, wristHoldS)
+              : profileHrMax === null
+                ? `Aucune FC max dans Réglages › Pratiquant : celle du test est de ${hrMaxBpm} bpm.`
+                : `FC max du test : ${hrMaxBpm} bpm ; celle de Pratiquant : ${profileHrMax}.`}
           </span>
-          <Button size="s" onClick={() => onRetainHrMax(results.hrMaxBpm!)}>Retenir cette FC max</Button>
+          <Button size="s" onClick={() => onRetainHrMax(hrMaxBpm)}>Retenir cette FC max</Button>
         </div>
       )}
-      {results.hrMaxBpm !== null && results.hrMaxBpm === profileHrMax && (
+      {hrMaxBpm !== null && hrMaxBpm === profileHrMax && (
         <p className="ui-text-s ui-my-8">FC max du test retenue dans Pratiquant : les zones du cardio en partent.</p>
       )}
 

@@ -1,8 +1,8 @@
 // Banc de test : interrupteur « Montre » sur la carte d'une analyse (lot 296, étape 3), à verdict.
 // Usage : node montre-comparaison.mjs <port> [<dossier des captures>]
 // Sur un profil neuf, sans réseau. Dure environ 3 min 30. Le script :
-//  1. range par import sept sorties (deux à pied, une course importée d'ailleurs, une à vélo, une en fractionné, une en voile, une en surf) ;
-//     six deviennent des enregistrements du téléphone dans leur fiche, et six traces de montre sont posées dans `montre/` : FC trop
+//  1. range par import huit sorties (trois à pied, une course importée d'ailleurs, une à vélo, une en fractionné, une en voile, une en surf) ;
+//     sept deviennent des enregistrements du téléphone dans leur fiche, et sept traces de montre sont posées dans `montre/` : FC trop
 //     basse pendant 6 min, trace qui dérive pendant 2 min, position du téléphone qui saute de 38 m pendant 1 min ; sur l'eau, vitesse
 //     de la montre trop haute pendant 1 min, FC trop basse, trace sur le côté ;
 //  2. sans trace de la montre, ou pour une session importée : ni interrupteur ni lecture, seulement un listage ;
@@ -11,7 +11,9 @@
 //     « Tout voir » ;
 //  5. éteint : page revenue à l'identique (texte et structure), session non modifiée, aucun fichier écrit ;
 //  6. autre session pendant la lecture : rien de la première ne se montre ; trace disparue ou d'une autre origine : dit ;
-//  7. vélo et fractionné : allumé, chiffres et courbes ;
+//     téléphone éteint en route : la bande dit ce que la montre a de plus, avec « Prendre celle de la montre » (lot 341) ;
+//  7. vélo et fractionné : allumé, chiffres et courbes ; montre partie 5 min après le téléphone : dit ; FC du téléphone égale à celle
+//     de la montre : reconnue comme la sienne (lot 341) ;
 //  8. voile et surf : tuiles comparées et celles qui ne le sont pas (manœuvres, vagues), distances dans la bande, vitesse et cœur à
 //     deux courbes, écarts, graphes du vent et de la VMG dessinés pareil, image de partage sans la montre, interrupteur caché
 //     pendant le réglage du vent ou des vagues, page revenue à l'identique une fois éteint ;
@@ -111,15 +113,19 @@ const jour = (j) => Date.UTC(2026, 10, j, 8, 0, 0);
 const saut = (t) => (t >= 1980 && t < 2040 ? 38 : 0);
 const derive = cote(30, 1290, 1410, 25);
 const fcBasse = (t) => cardiaque(t) - rampe(38, 500, 860, 15)(t);
+// `appareil` : ce que la fiche dit de la FC du téléphone (lot 341) ; sans lui, le cœur se compare à celui du « téléphone », et
+// en fractionné, où les deux FC sont les mêmes, elle est reconnue comme celle de la montre.
 const SORTIES = [
-  { cle: 'comparee', page: 'course', t0: jour(3), type: 'running', vitesse: 2.8, a: 2400, decale: saut, telephone: true,
+  { cle: 'comparee', page: 'course', t0: jour(3), type: 'running', vitesse: 2.8, a: 2400, decale: saut, telephone: true, appareil: 'ceinture',
     montre: { de: -35, a: 2410, decale: derive, fc: fcBasse, poignetM: 7060 } },
   { cle: 'seule', page: 'course', t0: jour(4), type: 'running', vitesse: 2.8, a: 900, telephone: true, montre: null },
   { cle: 'importee', page: 'course', t0: jour(5), type: 'running', vitesse: 2.8, a: 900, telephone: false, montre: { a: 900, fc: cardiaque } },
-  { cle: 'velo', page: 'velo', t0: jour(6), type: 'cycling', vitesse: 7, a: 1500, telephone: true, montre: { a: 1500, fc: fcBasse } },
+  // Téléphone éteint en route : la montre continue 15 min de plus (lot 341).
+  { cle: 'continue', page: 'course', t0: jour(10), type: 'running', vitesse: 2.8, a: 1500, telephone: true, montre: { de: 10, a: 2400, fc: cardiaque, poignetM: 6690 } },
+  { cle: 'velo', page: 'velo', t0: jour(6), type: 'cycling', vitesse: 7, a: 1500, telephone: true, montre: { de: 300, a: 1500, fc: fcBasse } },
   { cle: 'fractionne', page: 'fractionne', t0: jour(7), type: 'running', vitesse: 3, a: 1200, telephone: true, sport: 'fractionne', montre: { a: 1200, fc: cardiaque, poignetM: 3600 } },
   // Sur l'eau : la vitesse de la montre trop haute pendant 60 s, son cœur trop bas, sa trace sur le côté pendant 80 s.
-  { cle: 'voile', page: 'voile', t0: jour(8), type: 'wingfoil', trajet: VOILE, a: VOILE.fin, telephone: true,
+  { cle: 'voile', page: 'voile', t0: jour(8), type: 'wingfoil', trajet: VOILE, a: VOILE.fin, telephone: true, appareil: 'ceinture',
     montre: { a: VOILE.fin, fc: fcBasse, enPlus: (t) => (t >= 260 && t < 320 ? 3 : 0), decale: cote(45, 930, 1010, 15), poignetM: 9000 } },
   { cle: 'surf', page: 'surf', t0: jour(9), type: 'surf', trajet: SURF, a: SURF.fin, telephone: true,
     montre: { a: SURF.fin, fc: fcBasse, enPlus: (t) => (t >= 100 && t < 160 ? 3 : 0), decale: cote(30, 240, 320, 15), poignetM: 1100 } },
@@ -152,7 +158,7 @@ await wait(2500);
 for (const s of SORTIES) {
   if (s.telephone) {
     const fiche = (await records()).find((r) => r.gpx === s.fiche.gpx);
-    await ecrire(`sessions/${s.fiche.gpx.replace(/\.gpx$/, '.json')}`, JSON.stringify({ ...fiche, source: 'enregistrement' }));
+    await ecrire(`sessions/${s.fiche.gpx.replace(/\.gpx$/, '.json')}`, JSON.stringify({ ...fiche, source: 'enregistrement', ...(s.appareil && { hrDevice: s.appareil }) }));
   }
   if (s.montre) await ecrire(nomTrace(s), traceMontre(s));
 }
@@ -218,6 +224,7 @@ await basculer('true');
 check('allumé : la montre lue une fois', (await vu()).lues === 1, JSON.stringify(await vu()));
 const synthese = await bande();
 console.log('bande :', synthese);
+check('montre arrêtée 10 s après le téléphone : rien à prendre', !/de plus que le téléphone|Prendre celle/i.test(synthese ?? ''), synthese);
 check('synthèse : distance d’accord, cœur trop bas, trois endroits', /^D'accord sur la distance, pas sur le cœur : la montre lit trop bas pendant \d+ min\. \/ 3 endroits à regarder/.test(synthese ?? ''), synthese);
 const legende = await evaluate(`document.querySelector('.an-map-legend')?.innerText.replace(/\\s+/g, ' ').trim()`);
 check('légende : téléphone et montre à la place de la vitesse', legende === 'téléphone montre', legende);
@@ -321,12 +328,31 @@ await basculer('true');
 check('trace d’une autre origine : dit, pas comparée', /ne vient pas sûrement d'une montre/.test(await bande()), await bande());
 await ecrire(nomTrace(comparee), traceMontre(comparee));
 
+// --- 6 bis. Téléphone éteint en route, la montre a continué (lot 341) ; l'échange lui-même est joué par `exe-montre.mjs` ---
+await ouvrir('continue', GRAPHES);
+check('continue : éteint, rien n’est proposé', !/prendre celle de la montre/i.test(await texte()));
+await basculer('true');
+const continuee = await bande();
+console.log('continue :', continuee);
+check('continue : la bande dit les 15 min de plus, avec le bouton', /La montre a 15 min de plus que le téléphone\. \/ Prendre celle de la montre$/i.test(continuee ?? ''), continuee);
+check('continue : ses chiffres s’arrêtent avec ceux du téléphone, le poignet à part', /ses chiffres s'arrêtent au même moment que ceux du téléphone, sauf la distance au poignet \(6,69 km\)/.test(continuee ?? ''), continuee);
+await shoot('5b-continue-clair');
+await clickText('Prendre celle de la montre', '.watch-band button');
+await wait(800);
+check('continue : sans corbeille (mémoire du navigateur), rien n’est demandé ni écrit', (await evaluate(`document.querySelector('.shell-notice__text')?.textContent ?? null`)) === "Rien n'a changé : la mémoire ne permet pas d'écrire pour l'instant." && (await records()).length === SORTIES.length,
+  await evaluate(`document.querySelector('.shell-notice__text')?.textContent ?? null`));
+await click('.shell-notice button[aria-label="Fermer"]');
+
 // --- 7. Vélo, fractionné ---
 for (const cle of ['velo', 'fractionne']) {
   await ouvrir(cle, GRAPHES);
   await basculer('true');
   const dit = await notes();
-  console.log(`${cle} :`, await bande(), JSON.stringify(dit));
+  const phrase = await bande();
+  console.log(`${cle} :`, phrase, JSON.stringify(dit));
+  // Lot 341 : montre partie 5 min après le téléphone, à vélo ; partie avec lui en fractionné, où son cœur est celui de la session.
+  if (cle === 'velo') check('velo : montre partie après le téléphone, dit en tête', /La montre est partie 5 min après le téléphone : la comparaison porte sur 20 min\./.test(phrase ?? ''), phrase);
+  else check('fractionne : cœur reconnu comme celui de la montre, rien sur son départ', /Le cœur vient de la montre\./.test(phrase ?? '') && !/est partie/.test(phrase ?? ''), phrase);
   check(`${cle} : chiffres de la montre et deux courbes`, /^montre /.test(dit.Distance ?? '') && (await courbes(0)) === 2, dit.Distance);
   await shoot(`6-${cle}-clair`);
 }
@@ -350,7 +376,7 @@ const EAU = [
     comparees: { 'Temps total': /^montre \d+ min$/, 'Top 2 s': /^montre \d+,\d+$/, 'FC moyenne': /^ceinture \/ montre \d+$/, Distance: /^montre \d+,\d\d$/, Moyenne: /^montre \d+,\d$/ },
     muettes: ['Virements réussis', 'Empannages réussis'] },
   { cle: 'surf', onglets: { ...GRAPHES, vagues: true }, panneau: 'Vitesse', inchanges: [], unite: 'km/h',
-    comparees: { 'Durée de la session': /^montre \d+ min$/, 'FC moyenne': /^ceinture \/ montre \d+$/ }, muettes: ['Vagues', 'Vitesse max', 'Plus longue vague'] },
+    comparees: { 'Durée de la session': /^montre \d+ min$/, 'FC moyenne': /^téléphone \/ montre \d+$/ }, muettes: ['Vagues', 'Vitesse max', 'Plus longue vague'] },
 ];
 for (const { cle, onglets, panneau, inchanges, unite, comparees, muettes } of EAU) {
   await ouvrir(cle, onglets);
@@ -373,7 +399,7 @@ for (const { cle, onglets, panneau, inchanges, unite, comparees, muettes } of EA
   const [lue, coeurLu] = await lectures(panneau);
   const coupees = await evaluate(`[...(${SCOPE(panneau)}).querySelectorAll('.watch-readout')].filter((r) => r.scrollWidth > r.clientWidth).length`);
   check(`${cle} : lectures entières, pas coupées`, coupees === 0, String(coupees));
-  check(`${cle} : lectures à deux valeurs`, new RegExp(`^en moyenne ?téléphone \\S+ ?montre \\S+ ?écart \\S+ ?(${unite})$`).test(lue ?? '') && /ceinture \d+ ?montre \d+ ?écart −\d+ ?bpm$/.test(coeurLu ?? ''), `${lue} | ${coeurLu}`);
+  check(`${cle} : lectures à deux valeurs`, new RegExp(`^en moyenne ?téléphone \\S+ ?montre \\S+ ?écart \\S+ ?(${unite})$`).test(lue ?? '') && new RegExp(`${cle === 'surf' ? 'téléphone' : 'ceinture'} \\d+ ?montre \\d+ ?écart −\\d+ ?bpm$`).test(coeurLu ?? ''), `${lue} | ${coeurLu}`);
   if (inchanges.length > 0) {
     const graphesAllume = await Promise.all(inchanges.map(dessin));
     check(`${cle} : ${inchanges.join(' et ')} dessinés pareil`, graphesAvant.every((g, k) => g !== null && g === graphesAllume[k]), graphesAvant.map((g) => g?.length ?? 'absent').join(' '));

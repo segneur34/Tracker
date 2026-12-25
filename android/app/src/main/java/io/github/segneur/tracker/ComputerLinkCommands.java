@@ -95,27 +95,46 @@ final class ComputerLinkCommands {
     /**
      * Fichiers de la racine et des `LISTED_DIRS`, sans dossier ni provisoire. Chaque dossier est d'abord remis en
      * ordre comme l'application le fait en le lisant (`MemoryWriter.settle`) : un remplacement interrompu est terminé
-     * et son fichier listé sous son nom, une création interrompue effacée.
+     * et son fichier listé sous son nom, une création interrompue effacée. Lève si l'un de ces dossiers est illisible :
+     * le PC tiendrait ses fichiers pour supprimés. Un fichier sans taille connue y est avec la taille -1.
      */
-    private static List<RemoteFile> settledListing(MemoryTree memory, MemoryWriter writer, Uri tree, String rootId) {
+    private static List<RemoteFile> settledListing(MemoryTree memory, MemoryWriter writer, Uri tree, String rootId) throws IOException {
         List<RemoteFile> files = new ArrayList<>();
         Map<String, String> dirs = new LinkedHashMap<>();
         for (MemoryWriter.Shown shown : writer.settle(tree, memory.children(tree, rootId))) {
             if (shown.child.isDir) {
                 if (ComputerLinkProtocol.LISTED_DIRS.contains(shown.name)) dirs.put(shown.name, shown.child.id);
-            } else if (shown.child.sizeKnown) {
-                files.add(new RemoteFile(shown.name, shown.child.size, shown.child.mtimeMs));
+            } else {
+                files.add(remoteFile(shown.name, shown.child));
             }
         }
         for (Map.Entry<String, String> dir : dirs.entrySet()) {
             for (MemoryWriter.Shown shown : writer.settle(tree, memory.children(tree, dir.getValue()))) {
-                if (!shown.child.isDir && shown.child.sizeKnown) files.add(new RemoteFile(dir.getKey() + "/" + shown.name, shown.child.size, shown.child.mtimeMs));
+                if (!shown.child.isDir) files.add(remoteFile(dir.getKey() + "/" + shown.name, shown.child));
             }
         }
         return files;
     }
 
-    /** Réponse à `lister` : `settledListing`, filtré et trié par `encodeList`. */
+    private static RemoteFile remoteFile(String path, MemoryTree.Child child) {
+        return new RemoteFile(path, child.sizeKnown ? child.size : -1, child.mtimeMs);
+    }
+
+    /**
+     * Lève si le fournisseur ne donne pas la taille d'un fichier que le PC attend : passé sous silence, il passerait
+     * pour supprimé, et le PC le retirerait de son côté.
+     */
+    private static List<RemoteFile> allSized(List<RemoteFile> files) throws IOException {
+        for (RemoteFile f : files) {
+            if (f.size < 0 && ComputerLinkProtocol.pathAllowed(f.path)) throw new IOException("Android ne donne pas la taille de « " + f.path + " ».");
+        }
+        return files;
+    }
+
+    /**
+     * Réponse à `lister` : `settledListing`, filtré et trié par `encodeList` ; `erreur` plutôt qu'une liste incomplète
+     * (dossier illisible, fichier sans taille connue).
+     */
     private byte[] listFiles(MemoryRoot root, long id) throws FrameException {
         if (root == null) return ComputerLinkProtocol.encodeError(id, ComputerLinkProtocol.ERROR_NOT_FOUND, NO_MEMORY_FOLDER);
         try {
@@ -123,7 +142,7 @@ final class ComputerLinkCommands {
             MemoryTree memory = new MemoryTree(resolver);
             String rootId = memory.baseDir(tree, root.base);
             if (rootId == null) return ComputerLinkProtocol.encodeError(id, ComputerLinkProtocol.ERROR_NOT_FOUND, "Dossier mémoire introuvable sur le téléphone : " + root.base);
-            return ComputerLinkProtocol.encodeList(id, settledListing(memory, new MemoryWriter(resolver), tree, rootId));
+            return ComputerLinkProtocol.encodeList(id, allSized(settledListing(memory, new MemoryWriter(resolver), tree, rootId)));
         } catch (FrameException e) {
             return ComputerLinkProtocol.encodeError(id, ComputerLinkProtocol.ERROR_UNKNOWN, "Liste trop longue pour une trame.");
         } catch (Exception e) {

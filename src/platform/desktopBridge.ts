@@ -350,6 +350,13 @@ export interface DesktopWatchBridge {
   surAnnonce(rappel: (avis: unknown) => void): () => void;
 }
 
+/** Ce que la page a en cours quand on ferme la fenêtre (`RaisonFermeture` de `bureau/fermeture.ts`). */
+export interface DesktopCloseReason {
+  enCours: 'synchronisation' | 'import';
+  /** La session ouverte a aussi des modifications non enregistrées : dites dans la même question. */
+  brouillon: boolean;
+}
+
 /**
  * Tout ce que la coquille donne à la page. La page et la coquille sont livrées ensemble (la coquille ne sert que la page
  * de son propre emballage) : aucun membre n'est facultatif, il n'y a pas de « coquille plus ancienne » (lot 315). Le seul
@@ -368,9 +375,10 @@ export interface DesktopBridge {
   application: DesktopAppBridge;
   /**
    * Pose la tâche que la coquille attend avant de fermer sa fenêtre (écritures en attente), échec compris ; elle ferme
-   * de toute façon après son propre plafond.
+   * de toute façon après son propre plafond. Le rappel rend l'échange en cours, que la coquille dit avant de fermer
+   * (lot 341) ; `null` : rien à demander.
    */
-  surFermeture(rappel: () => Promise<void>): void;
+  surFermeture(rappel: () => Promise<DesktopCloseReason | null>): void;
   /**
    * Écrit une étape de la page dans le journal daté du programme (`journal.txt` de son profil), bornée à 300
    * caractères.
@@ -389,14 +397,15 @@ export const desktopBridge = (): DesktopBridge | null => {
 
 
 /**
- * Programme Windows : `task` (écritures en attente) est attendue avant que la fenêtre se ferme par sa croix. Sans
+ * Programme Windows : `task` (écritures en attente) est attendue avant que la fenêtre se ferme par sa croix ; `reason`,
+ * lue une fois la tâche finie, dit l'échange en cours, et la coquille demande alors avant de fermer (lot 341). Sans
  * effet ailleurs. Un appel au démarrage suffit.
  */
-export const onDesktopClose = (task: () => Promise<void>): void => {
+export const onDesktopClose = (task: () => Promise<void>, reason: () => DesktopCloseReason | null = () => null): void => {
   const bridge = desktopBridge();
   if (!bridge) return;
   try {
-    bridge.surFermeture(() => task().catch(() => undefined));
+    bridge.surFermeture(() => task().catch(() => undefined).then(reason));
   } catch {
     // Pont refermé : la fenêtre se ferme sans attendre.
   }

@@ -772,4 +772,51 @@ public class ComputerLinkCommandsTest {
         documents.put("journaux/2026-11-21 09-30.txt", "jjjj");
         assertEquals(files("tracker.json", 2, "itineraires/i.json", 2, "journaux/2026-11-21 09-30.txt", 4, "reglages/pixel-8.json", 3, "sessions/a.json", 3), list());
     }
+
+    // ---------- dossier illisible, taille inconnue (lot 341) ----------
+
+    @Test
+    public void unDossierIllisibleEstUneErreurJamaisUnDossierVide() throws Exception {
+        documents.put("tracker.json", "{}");
+        documents.put("sessions/a.gpx", "abc");
+        documents.put("corbeille/" + DEPOSIT + "/c.gpx", "cc");
+        for (String dir : new String[] { "", "sessions" }) {
+            documents.unreadable = dir;
+            assertError(ComputerLinkProtocol.ERROR_UNKNOWN, send(header("lister"), new byte[0]));
+            assertError(ComputerLinkProtocol.ERROR_UNKNOWN, send(header("listerTout"), new byte[0]));
+        }
+        // La copie de sécurité descend partout : un dossier que `lister` ne lit pas l'arrête aussi.
+        documents.unreadable = "corbeille/" + DEPOSIT;
+        assertEquals(files("tracker.json", 2, "sessions/a.gpx", 3), list());
+        assertError(ComputerLinkProtocol.ERROR_UNKNOWN, send(header("listerTout"), new byte[0]));
+        documents.unreadable = "corbeille";
+        assertError(ComputerLinkProtocol.ERROR_UNKNOWN, send(header("listerCorbeille"), new byte[0]));
+        documents.unreadable = null;
+        assertEquals(files("tracker.json", 2, "sessions/a.gpx", 3), list());
+        assertEquals("abc", documents.read("sessions/a.gpx"));
+    }
+
+    @Test
+    public void unFichierSansTailleConnueFaitRefuserLaListe() throws Exception {
+        documents.put("tracker.json", "{}");
+        documents.put("sessions/a.gpx", "abc");
+        documents.put("sessions/b.gpx", "bb");
+        documents.unsized = "sessions/b.gpx";
+        Frame refused = send(header("lister"), new byte[0]);
+        assertError(ComputerLinkProtocol.ERROR_UNKNOWN, refused);
+        assertTrue(refused.header.get("message").toString().contains("sessions/b.gpx"));
+        documents.unsized = "tracker.json";
+        assertError(ComputerLinkProtocol.ERROR_UNKNOWN, send(header("lister"), new byte[0]));
+        // Le listage complet le donne sans le dire lisible : le PC refuse alors sa copie de sécurité, en le nommant.
+        Frame whole = send(header("listerTout"), new byte[0]);
+        assertEquals("listeTout", whole.type());
+        for (Object o : (List<?>) whole.header.get("fichiers")) {
+            Map<?, ?> entry = (Map<?, ?>) o;
+            assertEquals(!"tracker.json".equals(entry.get("chemin")), entry.get("ordinaire"));
+        }
+        // Un fichier que le PC ne lit pas (nom hors des règles) n'arrête rien.
+        documents.put("sessions/x.TRACKER-NEW", "x");
+        documents.unsized = "sessions/x.TRACKER-NEW";
+        assertEquals(files("tracker.json", 2, "sessions/a.gpx", 3, "sessions/b.gpx", 2), list());
+    }
 }

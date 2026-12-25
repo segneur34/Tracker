@@ -10,13 +10,15 @@ import { useVisibility } from '../hooks/useSportSettings';
 import { ActivitySheet } from './ActivitySelect';
 import { IconClose } from './icons';
 import Button from './ui/Button';
+import WatchTakeButton from './watch/WatchTakeButton';
 
 /**
  * Résultat d'un fichier reçu d'une autre application (« Ouvrir avec Tracker », `hooks/sessionLibrary/incoming.ts`), dans le
  * cadre de toutes les pages : la carte de la mémoire n'est pas montée partout. Pas de navigation automatique, un brouillon
  * peut être ouvert : « Voir la session » y passe par `askToLeave`, comme tout départ. Une session à classer demande son
  * activité avant l'analyse, comme dans une bibliothèque. Un itinéraire reçu (lot 194) s'ouvre de même dans la planification.
- * Les sessions de la montre branchée au PC (lot 295) s'y disent aussi, avec un lien vers chaque bibliothèque concernée.
+ * Les sessions de la montre branchée au PC (lot 295) s'y disent aussi, avec un lien vers chaque bibliothèque concernée,
+ * et « Prendre celle de la montre » quand elle a bien plus que le téléphone (lot 341).
  */
 
 /** Module d'une session à classer en lecture seule, qui ne peut pas garder d'activité : aucun n'est plus juste qu'un autre. */
@@ -27,7 +29,7 @@ const PLAN_PATH = '/itineraires';
 
 type IncomingNotice = LibraryState['incomingNotices'][number];
 
-function NoticeRow({ id, text, file, route, libraries = [], trouble }: IncomingNotice) {
+function NoticeRow({ id, text, file, route, libraries = [], takeWatch, trouble }: IncomingNotice) {
   const openSession = useOpenSession();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -79,6 +81,7 @@ function NoticeRow({ id, text, file, route, libraries = [], trouble }: IncomingN
       <span className="shell-notice__actions">
         {file !== null && <Button size="s" variant="primary" onClick={see}>Voir la session</Button>}
         {route !== undefined && <Button size="s" variant="primary" onClick={seeRoute}>Voir l'itinéraire</Button>}
+        {takeWatch !== undefined && <WatchTakeButton span={takeWatch} />}
         {/* Sessions de la montre branchée au PC (lot 295) : un lien par bibliothèque, nommée dès qu'il y en a plusieurs. */}
         {libraries.map((family) => (
           <Button key={family} size="s" variant="primary" onClick={() => seeLibrary(family)}>

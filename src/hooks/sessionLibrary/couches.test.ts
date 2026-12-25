@@ -18,9 +18,9 @@ const SRC = new URL('../../', import.meta.url);
 
 /** Les couches, de la plus basse à la plus haute. */
 const LAYERS = [
-  'store', 'memory', 'summarySettings', 'recordWrites', 'cache', 'scan', 'summaryQueue', 'deviceSettings', 'placeQueue',
+  'store', 'importTurn', 'memory', 'summarySettings', 'recordWrites', 'cache', 'scan', 'summaryQueue', 'deviceSettings', 'placeQueue',
   'trash', 'addSession', 'pending', 'importer', 'incoming', 'watchHeart', 'watchTraces', 'watchCompare', 'watchPlug', 'sessionRecords', 'trashSettle', 'lifecycle', 'trashRestore',
-  'watchDuplicates', 'syncFiles', 'syncRouteFiles', 'sync', 'phoneSync', 'syncConnected', 'reset',
+  'watchDuplicates', 'watchTake', 'syncFiles', 'syncRouteFiles', 'sync', 'phoneSync', 'syncConnected', 'reset',
 ] as const;
 
 /** Valeurs exportées par le point d'entrée, les mêmes qu'avant le découpage (et cinq types). */
@@ -29,11 +29,12 @@ const ENTRY_VALUES = [
   'emptyWholeTrash', 'restoreFromTrash', 'stashRoute', 'trashStore',
   'answerPhoneSyncQuestion', 'authorizePhoneSyncFirewall', 'cancelPhoneSyncWait', 'chooseFirstSyncFolder', 'declineFirstSync', 'dismissPhoneSync', 'leavePhoneSyncQuestion',
   'openSafetyCopyFolder', 'phoneSyncStep', 'pickSafetyFolder', 'reopenPhoneSyncQuestion',
-  'startFirstSync', 'synchronizeWithPhone', 'dismissSettingsOffer', 'findLibrarySession', 'flushBeforeExit', 'hasSessionMotion', 'importEntries', 'importFiles', 'importFromFolder',
+  'runningExchange', 'startFirstSync', 'synchronizeWithPhone','dismissSettingsOffer', 'findLibrarySession', 'flushBeforeExit', 'hasSessionMotion', 'importEntries', 'importFiles', 'importFromFolder',
   'importSettingsFile', 'keepOwnSettings', 'librarySession', 'loadFullSession', 'loadSessionGpx', 'openLibrary', 'queueOutdatedRefresh',
   'readLibraryState', 'readSessionExport', 'readSessionGpx', 'readSessionMotion', 'reconnectFolder', 'refreshLibrary',
   'removeSession', 'renameDevice', 'reportStartupError', 'saveRecordedSession', 'settingsUpgraded', 'startIncomingFiles', 'startLibraryUi',
   'listSessionWatchTraces', 'readSessionWatchTraces',
+  'takeWatchSession', 'watchOfferNow', 'watchTakeRequest',
   'startPlaceSearch', 'answerWatchQuestion', 'startWatchPlug', 'startWatchAutoSync', 'syncConnected', 'useWatchRereading',
   'summarizeGpxText', 'switchToBrowserMemory', 'updateSessionRecord', 'useLibraryFields', 'useLibrarySelector',
   'useLibrarySession', 'usePhoneSync', 'useSessionName',

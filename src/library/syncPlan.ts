@@ -6,7 +6,7 @@ import {
   type SyncBase, type SyncBaseSession, type SyncFiles, type SyncSideName, type SyncStamp,
 } from './syncBase';
 import type { TrashEntry } from './trash';
-import { inspectSyncRecord, mergeSyncRecords, renamedSyncRecord, syncRecordChanged, type SyncRecordState } from './syncRecordMerge';
+import { inspectSyncRecord, mergeSyncRecords, renamedSyncRecord, syncRecordChanged, syncRecordEdited, type SyncRecordState } from './syncRecordMerge';
 
 /**
  * Plan d'une synchronisation des sessions entre l'ordinateur et le téléphone : des deux listages et de la base
@@ -694,12 +694,12 @@ export const planSync = (input: SyncInput): SyncPlan => {
   }
 
   /**
-   * Vrai si la fiche de ce côté a changé depuis la dernière synchronisation, hors résumé : relue (son tampon n'est
-   * plus celui de la base) et différente de la fiche gardée, ou sans fiche gardée pour comparer (dans le doute, on
-   * garde). Une fiche que seul le résumé refait a changée ne compte pas.
+   * Vrai si l'utilisateur a changé la fiche de ce côté depuis la dernière synchronisation : relue (son tampon n'est plus
+   * celui de la base) et saisie autrement que dans la fiche gardée, ou sans fiche gardée pour comparer (dans le doute, on
+   * garde). Ce que l'application y a posé seule (résumé refait, altitude, sauts, voies, lieu trouvé) ne compte pas.
    */
   const changedHere = (startMs: number, side: SyncSideName, s: Seen): boolean =>
-    s.read && s.text !== null && s.state === 'ok' && syncRecordChanged(ancestorsOf(startMs)[side], s.text);
+    s.read && s.text !== null && s.state === 'ok' && syncRecordEdited(ancestorsOf(startMs)[side], s.text);
 
   /**
    * Supprimée de l'autre côté, modifiée de celui-ci depuis : la modification l'emporte, comme pour un itinéraire. La

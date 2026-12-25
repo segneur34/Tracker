@@ -1,10 +1,11 @@
 import { errorMessage } from '../../core/basics';
+import { beltKindOf } from '../../platform/beltList';
 import {
   RECORDING_BELT_HOLDER, beltState, holdBelt, latestHeartRate, retryBelt, subscribeBeltState, subscribeHeartRate, type HeartRateBelt,
 } from '../../platform/heartRate';
 import { START_GPS_WATCH, beltWatchSettings, gpsWatchOnFix, gpsWatchOnPause } from '../../recording/gpsWatch';
 import { heartRateAt, readableBpm } from '../../recording/heartRate';
-import type { JournalBeltEvent, ParsedJournal } from '../../recording/journal';
+import { journalBeltLine, type JournalBeltEvent, type ParsedJournal } from '../../recording/journal';
 import { withAlert } from '../../recording/recorderAlerts';
 import { journalBelt } from './journalWriter';
 import { receiveHeartSample } from './reception';
@@ -17,6 +18,21 @@ import { applyBeltWatch, listenToBeltWatch, stopBeltWatch } from './watches';
  * vivent d'une sortie à l'autre : la réponse tardive d'un essai de la sortie d'avant ne passe jamais pour un essai de
  * la suivante.
  */
+
+/**
+ * Retient pour la fiche si l'appareil pris est une ceinture ou une montre (lot 341). D'une session reprise, la marque
+ * vient de son journal (`restoreFromJournal`) : un appareil d'une autre sorte la retire, plutôt que d'en dire une fausse,
+ * et le journal le garde pour une coupure suivante (`'mixed'`). La ligne part avec les suivantes, donc toujours avant la
+ * première mesure de cet appareil ; une reprise qui échoue l'abandonne avec elles. À appeler avant de le prendre.
+ */
+export const noteHeartDevice = (belt: HeartRateBelt): void => {
+  const kind = beltKindOf(belt);
+  if (!rec.resumedSession) rec.hrDevice = kind;
+  else if (rec.hrDevice !== null && rec.hrDevice !== kind) {
+    rec.hrDevice = null;
+    rec.pendingLines += journalBeltLine(Date.now(), 'mixed');
+  }
+};
 
 /** Prend la ceinture pour l'enregistrement et suit ses mesures dans l'état. */
 export const takeBelt = async (belt: HeartRateBelt, maxAgeS: number): Promise<void> => {
@@ -43,6 +59,7 @@ const beltUnreachableError = (err: unknown): string =>
  */
 export const rememberRecordingBelt = (belt: HeartRateBelt, maxAgeS: number, stopped = false): void => {
   rec.recordingBelt = { belt, maxAgeS };
+  noteHeartDevice(belt);
   if (stopped) setState({ beltAside: 'stopped' });
 };
 

@@ -87,6 +87,23 @@ describe('fitnessTestResults', () => {
     }
   });
 
+  it('FC max tenue : un pic faux de 8 s du poignet n\'y entre pas, ni une FC d\'avant le test (lot 341)', () => {
+    for (const hz of [1, 5]) {
+      const points = track(hz).map((p) => {
+        const t = (p.timeMs - T0) / 1000;
+        return { ...p, hr: t < 60 ? 210 : t >= 200 && t < 208 ? 205 : p.hr };
+      });
+      const r = fitnessTestResults(points, { ...TEST, startMs: T0 + 100_000 }, PROTOCOL);
+      expect(r.hrMaxBpm).toBeGreaterThan(195);
+      // Sommet à 180 : 0,25 battement par seconde en montant, 0,5 en descendant ; tenu 10 s à 178,3.
+      expect(r.hrHeldBpm).toBe(178);
+      expect(summaryOfTest(r)).toMatchObject({ hrHeldBpm: 178 });
+    }
+    const without = fitnessTestResults(track(1).map((p) => ({ ...p, hr: undefined })), TEST, PROTOCOL);
+    expect(without.hrHeldBpm).toBeNull();
+    expect(summaryOfTest(without)).not.toHaveProperty('hrHeldBpm');
+  });
+
   it('enregistrement arrêté 46 s après la rampe : pas de récupération à 60 s', () => {
     // Rampe finie à 870 s, dernier point à 916 s : 14 s avant la lecture de 930 s.
     for (const hz of [1, 5]) {
@@ -187,7 +204,7 @@ describe('effortTestResults : test de VO2max (263b)', () => {
       expect(r.hrAvgBpm).toBe(175);
       expect(r.warmupAvgBpm).toBe(130);
       expect(summaryOfEffort('vo2max', r)).toEqual({
-        hrMaxBpm: 175, lastStepSpeedMs: null, steps: 0, protocol: 'vo2max', effortS: 360, effortM: 1500, vo2: 52.5, climbM: null, hilly: false,
+        hrMaxBpm: 175, hrHeldBpm: 175, lastStepSpeedMs: null, steps: 0, protocol: 'vo2max', effortS: 360, effortM: 1500, vo2: 52.5, climbM: null, hilly: false,
       });
     }
   });

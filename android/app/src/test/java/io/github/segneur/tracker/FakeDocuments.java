@@ -66,6 +66,10 @@ public class FakeDocuments extends ContentProvider {
     boolean refusesMove;
     /** Chemin depuis la racine (« sessions/a.json ») dont l'effacement est refusé (fichier tenu), `null` sinon. */
     String undeletable;
+    /** Dossier, depuis la racine (« sessions », "" pour la racine), dont le contenu est refusé : curseur nul, `null` sinon. */
+    String unreadable;
+    /** Fichier, depuis la racine (« sessions/a.gpx »), dont la taille n'est pas donnée, `null` sinon. */
+    String unsized;
     /** Déplacements faits par le fournisseur lui-même. */
     int moved;
 
@@ -144,7 +148,7 @@ public class FakeDocuments extends ContentProvider {
             .add(Document.COLUMN_DOCUMENT_ID, idOf(f))
             .add(Document.COLUMN_DISPLAY_NAME, f.equals(root) ? ROOT_ID : f.getName())
             .add(Document.COLUMN_MIME_TYPE, f.isDirectory() ? Document.MIME_TYPE_DIR : "application/octet-stream")
-            .add(Document.COLUMN_SIZE, f.isDirectory() ? null : f.length())
+            .add(Document.COLUMN_SIZE, f.isDirectory() || (unsized != null && f.equals(file(unsized))) ? null : f.length())
             .add(Document.COLUMN_LAST_MODIFIED, f.lastModified())
             .add(Document.COLUMN_FLAGS, flags);
     }
@@ -183,6 +187,7 @@ public class FakeDocuments extends ContentProvider {
                 addRow(cursor, f);
                 return cursor;
             }
+            if (unreadable != null && f.equals(unreadable.isEmpty() ? root : file(unreadable))) return null;
             File[] children = f.listFiles();
             if (children != null) {
                 Arrays.sort(children);

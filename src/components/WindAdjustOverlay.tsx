@@ -12,6 +12,8 @@ interface WindAdjustOverlayProps {
   confidence: number | null;
   /** Vrai quand le vent retenu est saisi, faux quand c'est le calculé. */
   manual: boolean;
+  /** Le mot du vent saisi : « saisi », ou « vent saisi montre » s'il vient du poignet. */
+  manualText: string;
   /** Écrit le vent saisi dans le brouillon ; `null` revient au calculé. */
   onChange: (deg: number | null) => void;
   onClose: () => void;
@@ -45,7 +47,7 @@ const WIND_TEXTS = {
  * flèche, et à Entrée ou en quittant le champ de l'angle : manœuvres, VMG et
  * vent ne se recalculent qu'une fois, pas à chaque chiffre.
  */
-function WindAdjustOverlay({ windDeg, autoWind, confidence, manual, onChange, onClose, polarAt, unitSymbol }: WindAdjustOverlayProps) {
+function WindAdjustOverlay({ windDeg, autoWind, confidence, manual, manualText, onChange, onClose, polarAt, unitSymbol }: WindAdjustOverlayProps) {
   const [polarShown, setPolarShown] = useState(false);
   return (
     <CompassAdjustOverlay value={windDeg} autoValue={autoWind} canReset={manual} onChange={onChange} onClose={onClose}
@@ -53,7 +55,7 @@ function WindAdjustOverlay({ windDeg, autoWind, confidence, manual, onChange, on
       texts={WIND_TEXTS}
       source={(
         <>
-          {manual ? 'saisi' : 'calculé'}
+          {manual ? manualText : 'calculé'}
           {autoWind !== null && manual && ` · calculé ${autoWind}°`}
           {confidence !== null && !manual && ` · confiance ${Math.round(confidence * 100)} %`}
         </>

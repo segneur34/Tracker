@@ -80,6 +80,6 @@ Une seule séance, à la prochaine APK, car le lot touche au code de trois essai
 
 Toucher à `montre/` ni installer sur la montre ; mêler FC de la ceinture et du poignet ; changer la FC max du Pratiquant sans son geste ; baisser la moitié de recouvrement ; retirer une session avant que l'autre soit écrite ; rétrécir `syncRecordChanged` pour la corbeille ou les fiches futures ; réécrire un GPX ; jouer le banc sur la vraie mémoire ou le vrai téléphone.
 
-## À demander au lancement du lot
+## Demandé au lancement du lot (répondu le 25/12 : oui, le reporter, avec la mention « vent saisi montre »)
 
 Vent saisi au poignet : quand la session de la montre est retirée, il part avec elle. Le reporter aussi sur la session du téléphone, si elle n'a pas de vent saisi ? Conseil : oui (étape 3, avec le nom et les notes).

@@ -259,6 +259,20 @@ describe('session reconstruite d’un journal relu (lot 232)', () => {
     expect(sessionFromJournal(parseJournal(clockOnly + hr(0) + hr(1)), [], 1000)?.pointCount).toBe(0);
   });
 
+  it('appareil de l’en-tête marqué ceinture ou montre (lot 341) : dit s’il a donné une FC, avec ou sans position', () => {
+    const wrist = { address: 'a', name: 'b', kind: 'montre' as const };
+    const hr = [0, 1, 2].map((s) => journalHeartRateLine({ timeMs: T0 + s * 1000, heartRateBpm: 90 })).join('');
+    const positions = (heartRateBpm?: number) => [0, 1, 2]
+      .map((s) => journalFixLine({ timeMs: T0 + s * 1000, lat: 43 + s * 1e-5, lon: 3, ...(heartRateBpm !== undefined && { heartRateBpm }) })).join('');
+    const device = (sport: 'muscu' | 'running', belt: { address: string; name: string } | undefined, lines: string) =>
+      sessionFromJournal(parseJournal(journalHeaderLine(sport, T0, undefined, { belt }) + lines), [], 1000)!.hrDevice;
+    expect(device('muscu', wrist, hr)).toBe('montre');
+    expect(device('running', wrist, positions(120))).toBe('montre');
+    expect(device('running', wrist, positions())).toBeNull();
+    expect(device('running', { address: 'a', name: 'b' }, positions(120))).toBeNull();
+    expect(device('muscu', undefined, hr)).toBeNull();
+  });
+
   it('horloge du téléphone en avance sur l’heure du GPS : les repères du début restent', () => {
     const parsed = parseJournal(journalAt(1, 60, journalHeaderLine('kite', T0 + 5000)));
     expect(journalExtras(parsed, true).marks.map((m) => m.timeMs)).toEqual([T0 + 1000]);

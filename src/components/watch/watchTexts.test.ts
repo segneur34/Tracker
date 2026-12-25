@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { computeKinematics } from '../../core/kinematics';
+import { kinematicsOptionsOf } from '../../core/sessionSpeed';
+import { SPORT_PROFILES } from '../../core/sportProfiles';
 import { MISSING } from '../../core/units';
-import type { DeviceOverview, WatchComparison } from '../../core/watchCompare';
+import { compareWatch, coverageText, type DeviceOverview, type WatchComparison } from '../../core/watchCompare';
+import { sampled } from '../../test/sampled.fixture';
 import { gapHeading, heartPairText, restHint, speedPairText, watchTileNotes, type WatchUnits } from './watchTexts';
 
 const KMH: WatchUnits = { speed: 'kmh', distance: 'km' };
@@ -11,7 +15,8 @@ const watch: DeviceOverview = {
   distanceM: 6410, activeDistanceM: 6300, durationMs: 48 * 60_000, activeTimeMs: 47 * 60_000, avgSpeedMs: 2.25, activeAvgSpeedMs: 2.5, maxSpeedMs: 4,
   topsMs: { '1km': 3, '5km': null }, heart: { avgBpm: 143.6 } as DeviceOverview['heart'],
 };
-const compared = (heart: WatchComparison['heart'], patch: Partial<DeviceOverview> = {}) => ({ watch: { ...watch, ...patch }, heart });
+const compared = (heart: WatchComparison['heart'], patch: Partial<DeviceOverview> = {}, heartDevice: WatchComparison['heartDevice'] = 'ceinture') =>
+  ({ watch: { ...watch, ...patch }, heart, heartDevice });
 
 describe('watchTileNotes', () => {
   it('met les chiffres de la montre dans l\'unité de l\'activité, sans la répéter', () => {
@@ -43,6 +48,8 @@ describe('watchTileNotes', () => {
 
   it('dit d\'où vient le cœur ; une session sans cœur d\'un côté n\'en dit rien', () => {
     expect(watchTileNotes(compared('compare'), null, KMH).heartRate).toEqual([{ text: 'ceinture', watch: false }, { text: 'montre 144', watch: true }]);
+    // Appareil inconnu : « téléphone », jamais « ceinture » (lot 341).
+    expect(texts(watchTileNotes(compared('compare', {}, 'telephone'), null, KMH), 'heartRate')).toEqual(['téléphone', 'montre 144']);
     expect(watchTileNotes(compared('montre'), null, KMH).heartRate).toEqual([{ text: 'montre', watch: true }]);
     expect(watchTileNotes(compared('absent'), null, KMH).heartRate).toBeUndefined();
   });
@@ -89,17 +96,63 @@ describe('bande sous la carte', () => {
   });
 
   it('au repos : combien d\'endroits, et la montre coupée à la session', () => {
-    expect(restHint(0, false, 6370, KMH)).toBeNull();
-    expect(restHint(1, false, null, KMH)).toBe('1 endroit à regarder : la flèche y mène.');
-    expect(restHint(3, false, null, KMH)).toBe('3 endroits à regarder : les flèches y mènent.');
-    expect(restHint(0, true, 6370, KMH)).toContain('sauf la distance au poignet (6,37 km)');
-    expect(restHint(0, true, null, KMH)).not.toContain('poignet');
+    expect(restHint(0, null, 6370, KMH)).toBeNull();
+    expect(restHint(1, null, null, KMH)).toBe('1 endroit à regarder : la flèche y mène.');
+    expect(restHint(3, null, null, KMH)).toBe('3 endroits à regarder : les flèches y mènent.');
+    expect(restHint(0, 'avant-apres', 6370, KMH)).toContain('sauf la distance au poignet (6,37 km)');
+    expect(restHint(0, 'avant-apres', null, KMH)).not.toContain('poignet');
+  });
+
+  /** La bande au repos, tirée d'une vraie comparaison : le téléphone enregistre de 0 à 40 min, la montre de `from` à `to` minutes. */
+  const bandOf = (sport: 'wingfoil' | 'surf', from: number, to: number, wristM: number | null): string | null => {
+    const points = (fromS: number, toS: number) => computeKinematics(
+      sampled(toS, 1, (t) => ({ eastM: 6 * (t - 3600), speedMs: 6 })).slice(fromS),
+      kinematicsOptionsOf(SPORT_PROFILES[sport], { scaleToSession: false, referenceMs: 0 }),
+    );
+    const [phone, watchTrack] = [points(3600, 3600 + 2400), points(3600 + from * 60, 3600 + to * 60)];
+    const { clipped, coverage, common } = compareWatch(phone, [watchTrack], SPORT_PROFILES[sport], { threshold: 3 })!;
+    return restHint(0, clipped, wristM, KMH, { phoneM: 6300, watchM: 6410 }, coverageText(coverage, common));
+  };
+  const BOTH = 'Distance : téléphone 6,30 km, montre 6,41 km.';
+  const WHOLE = 'sauf la distance au poignet (9,00 km), sur toute sa sortie';
+  it.each<[string, number, number, string, string]>([
+    ['partie 20 min avant, arrêtée 5 min avant (relecture)', -20, 35,
+      "La montre s'est arrêtée 5 min avant le téléphone : la comparaison porte sur 35 min.",
+      'La montre a tourné avant la session : ses chiffres commencent au même moment que ceux du téléphone'],
+    ['partie 20 min avant, arrêtée avec lui', -20, 40, '', 'La montre a tourné avant la session : ses chiffres commencent au même moment que ceux du téléphone'],
+    ['partie 20 min avant, arrêtée 30 min après', -20, 70, '', "La montre a tourné hors de la session : ses chiffres s'arrêtent au même moment que ceux du téléphone"],
+    ['partie avec lui, arrêtée 30 min après', 0, 70, '', "La montre a tourné hors de la session : ses chiffres s'arrêtent au même moment que ceux du téléphone"],
+    ['partie 9 min après, arrêtée 30 min après (relecture)', 9, 70,
+      'La montre est partie 9 min après le téléphone et a continué 30 min de plus : la comparaison porte sur 31 min.', ''],
+    ['partie 9 min après, arrêtée 5 min avant', 9, 35,
+      "La montre est partie 9 min après le téléphone et s'est arrêtée 5 min avant : la comparaison porte sur 26 min.", ''],
+  ])('%s : rien ne se contredit, la distance au poignet dite une fois', (_what, from, to, coverage, outside) => {
+    const clipped = from < 0 || to > 40;
+    for (const sport of ['wingfoil', 'surf'] as const) {
+      const said = (parts: string[]) => parts.filter((p) => p !== '').join(' ');
+      expect(bandOf(sport, from, to, null)).toBe(said([coverage, BOTH, outside && `${outside}.`]));
+      expect(bandOf(sport, from, to, 9000)).toBe(said([
+        coverage,
+        clipped ? BOTH : 'Distance : téléphone 6,30 km, montre 6,41 km, au poignet 9,00 km.',
+        outside && `${outside}, ${WHOLE}.`,
+        clipped && !outside ? 'Au poignet, la montre affichait 9,00 km, sur toute sa sortie.' : '',
+      ]));
+    }
   });
 
   it('sans tuile « Distance » : les distances des deux appareils et du poignet, celui-ci une seule fois', () => {
     const distances = { phoneM: 6300, watchM: 6410 };
-    expect(restHint(0, false, 6370, KMH, distances)).toBe('Distance : téléphone 6,30 km, montre 6,41 km, au poignet 6,37 km.');
-    expect(restHint(0, false, null, KMH, distances)).toBe('Distance : téléphone 6,30 km, montre 6,41 km.');
-    expect(restHint(0, true, 6370, KMH, distances)?.match(/poignet/g)).toHaveLength(1);
+    expect(restHint(0, null, 6370, KMH, distances)).toBe('Distance : téléphone 6,30 km, montre 6,41 km, au poignet 6,37 km.');
+    expect(restHint(0, null, null, KMH, distances)).toBe('Distance : téléphone 6,30 km, montre 6,41 km.');
+    expect(restHint(0, 'apres', 6370, KMH, distances)?.match(/poignet/g)).toHaveLength(1);
+  });
+
+  it('ce que la montre n\'a pas suivi passe en tête ; « a continué » remplace « a tourné hors de la session » (lot 341)', () => {
+    const late = 'La montre est partie 9 min après le téléphone : la comparaison porte sur 40 min.';
+    expect(restHint(0, null, null, KMH, null, { text: late, continued: false })).toBe(late);
+    expect(restHint(1, null, null, KMH, { phoneM: 6300, watchM: 6410 }, { text: late, continued: false }))
+      .toBe(`${late} Distance : téléphone 6,30 km, montre 6,41 km. 1 endroit à regarder : la flèche y mène.`);
+    expect(restHint(0, 'apres', null, KMH, null, { text: 'x', continued: true })).toBe('x');
+    expect(restHint(0, 'apres', null, KMH, null, { text: 'x', continued: false })).toContain('La montre a tourné hors de la session');
   });
 });

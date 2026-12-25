@@ -10,14 +10,16 @@ import {
   classifyWatchFile, classifyWatchSpan, parseWatchImports, pruneWatchImports, watchFileAction, watchNotice, watchQuestionNeeded, watchReadFailure,
   watchSpanOf, type WatchAnswer, type WatchFileClass, type WatchIntakeOutcome, type WatchMemorySpan, type WatchSourceSpan,
 } from '../../library/watchIntake';
+import { withWatchOffers } from '../../library/watchTake';
 import { NO_FOLDER_IMPORT_MESSAGE, READ_ONLY_MEMORY_MESSAGE } from '../../platform/memoryFolder';
 import { jsonStore, writesSuspended } from '../../platform/storage';
 import { watchCable, type WatchAnnounce, type WatchCableFile, type WatchCablePort, type WatchMark, type WatchReread } from '../../platform/watchCable';
 import { scheduleCacheUpdate } from './cache';
 import { canImportSessions, emptyImportReport, importFitBytes } from './importer';
+import { releaseImport, takeImport } from './importTurn';
 import { lib, libraryReady } from './memory';
 import { libraryState, setState, subscribe, type IncomingNotice } from './store';
-import { sessionSpans, settleWatchTraces, startWatchTraces, type WaitingSession } from './watchTraces';
+import { sessionSpans, settleWatchTraces, startWatchTraces, watchOffersOf, type WaitingSession } from './watchTraces';
 
 /**
  * Montre Garmin branchée au programme Windows (lot 295), côté page : à chaque branchement annoncé par la coquille
@@ -78,34 +80,6 @@ const notify = (notice: IncomingNotice): void => {
 let noticeCount = 0;
 const noticeId = (): string => `montre-${Date.now()}-${++noticeCount}`;
 
-/**
- * Prend `importing`, libre : aucune synchronisation ni aucun import ne court. Le test et la prise se font d'un même
- * geste, hors de la notification qui l'a réveillé.
- */
-const takeImport = (): Promise<void> =>
-  new Promise((resolve) => {
-    const tryTake = (): boolean => {
-      if (libraryState().importing) return false;
-      setState({ importing: true });
-      return true;
-    };
-    if (tryTake()) {
-      resolve();
-      return;
-    }
-    let done = false;
-    const stop = subscribe(() => {
-      queueMicrotask(() => {
-        if (done || !tryTake()) return;
-        done = true;
-        stop();
-        resolve();
-      });
-    });
-  });
-
-const releaseImport = (): void => setState({ importing: false });
-
 /** Sessions importées de la montre, par leur début (lot 306), sans celles de plus de 60 jours. */
 export const watchImports = (nowMs = Date.now()): number[] =>
   pruneWatchImports(parseWatchImports(jsonStore.read<unknown>(STORAGE_KEYS.montreImports)), nowMs);
@@ -164,7 +138,7 @@ const importItem = async (
   }
   const report = emptyImportReport();
   try {
-    await importFitBytes(bytes, name, report);
+    await importFitBytes(bytes, name, report, { fromWatch: true });
   } catch (err) {
     return failed(errorMessage(err, 'erreur inconnue'));
   }
@@ -244,10 +218,16 @@ export const onWatchPlugImported = (listener: (count: number) => void): (() => v
   };
 };
 
-/** Le bandeau d'un bilan, s'il a quelque chose à dire. */
-const sayOutcome = (outcome: WatchIntakeOutcome): void => {
+/**
+ * Le bandeau d'un bilan, s'il a quelque chose à dire. `beside` : les sorties mises de côté parce que le téléphone les a
+ * enregistrées aussi ; celles dont la montre a bien plus sont proposées (`withWatchOffers`, lot 341).
+ */
+const sayOutcome = (outcome: WatchIntakeOutcome, beside: readonly WatchMemorySpan[] = []): void => {
   const notice = watchNotice(outcome);
-  if (notice) notify({ id: noticeId(), text: notice.text, file: null, libraries: notice.libraries, trouble: notice.trouble });
+  if (!notice) return;
+  const [first, ...others] = withWatchOffers(notice.text, outcome.waiting, watchOffersOf(beside));
+  notify({ id: noticeId(), ...first, file: null, libraries: notice.libraries, trouble: notice.trouble });
+  for (const other of others) notify({ id: noticeId(), ...other, file: null, trouble: false });
 };
 
 /**
@@ -313,6 +293,8 @@ const handle = async (announce: WatchAnnounce): Promise<boolean> => {
   const marks: Marks = { seen: [], waiting: [], later: [] };
   /** Parmi les fichiers mis en attente, ceux qu'une session importée couvre. */
   let besideImport = 0;
+  /** Ceux qu'un enregistrement du téléphone couvre : leur début et leur fin. */
+  const besidePhone: WatchMemorySpan[] = [];
   let added = false;
   await takeImport();
   try {
@@ -337,6 +319,7 @@ const handle = async (announce: WatchAnnounce): Promise<boolean> => {
         marks.seen.push(item.name);
       } else if (action === 'waiting') {
         if (cls.kind === 'overlap' && cls.by === 'import') besideImport += 1;
+        else if (item.span) besidePhone.push(item.span);
         marks.waiting.push(item.name);
       } else marks.later.push(item.name);
     }
@@ -347,7 +330,8 @@ const handle = async (announce: WatchAnnounce): Promise<boolean> => {
   const waiting = await applyMarks(marks);
   outcome.waitingImported = Math.min(waiting, besideImport);
   outcome.waiting = waiting - outcome.waitingImported;
-  sayOutcome(outcome);
+  // Une mise en attente qui a échoué ne rangera pas sa trace : rien n'est proposé.
+  sayOutcome(outcome, waiting === marks.waiting.length ? besidePhone : []);
   // Les sorties déjà couvertes par le téléphone rangent leur trace à côté : attendre retiendrait « Synchroniser » et le
   // branchement suivant (défaut trouvé au banc, lot 296).
   void settleWatchTraces();

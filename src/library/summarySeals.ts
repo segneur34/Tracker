@@ -41,15 +41,19 @@ const analysisSettingsText = (optionsKey: string | undefined): string => {
 
 /**
  * Versions de suite du calcul qui donnent les mêmes chiffres de l'analyse : un seul sceau, celui de la première. La 32 n'a
- * changé que le dénivelé, ni la pente ni la puissance ; la 33, que la voile. Une version de plus n'y entre que si elle ne
- * les touche pas non plus. La part du vol pompée, que la voile seule pose, suit les siennes : la 33 change les vols dont
- * elle est tirée, l'ancienne tombe jusqu'à la prochaine ouverture de l'analyse ; la puissance, à vélo, reste.
+ * changé que le dénivelé, ni la pente ni la puissance ; la 33, que la voile ; la 34, que la FC. Une version de plus n'y
+ * entre que si elle ne les touche pas non plus. La part du vol pompée, que la voile seule pose, suit les siennes : la 33
+ * change les vols dont elle est tirée, l'ancienne tombe jusqu'à la prochaine ouverture de l'analyse et une nouvelle suite
+ * commence ; la puissance, à vélo, reste. Chaque suite : sa première et sa dernière version.
  */
-const SAME_VALUES_VERSIONS = { first: 31, last: { pumpingShare: 32, others: 33 } };
+const SAME_VALUES_VERSIONS: Record<'pumpingShare' | 'others', readonly (readonly [number, number])[]> = {
+  pumpingShare: [[31, 32], [33, 34]],
+  others: [[31, 34]],
+};
 
 const sealVersionOf = (calcVersion: number, { pumpingShare }: AnalysisSummaryValues): number => {
-  const last = SAME_VALUES_VERSIONS.last[pumpingShare === undefined ? 'others' : 'pumpingShare'];
-  return calcVersion >= SAME_VALUES_VERSIONS.first && calcVersion <= last ? SAME_VALUES_VERSIONS.first : calcVersion;
+  const runs = SAME_VALUES_VERSIONS[pumpingShare === undefined ? 'others' : 'pumpingShare'];
+  return runs.find(([first, last]) => calcVersion >= first && calcVersion <= last)?.[0] ?? calcVersion;
 };
 
 /** Sceau des chiffres de l'analyse : version du calcul, réglages dont ils dépendent, valeurs. */

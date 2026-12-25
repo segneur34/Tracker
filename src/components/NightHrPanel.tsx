@@ -99,7 +99,7 @@ export default function NightHrPanel({ results, protocol, restingBpm, minutes, s
     <>
       <PanelHeading label={`Test ${protocol.label}`} open={open} onToggle={onToggle} helpKey="nuit:test" />
       <HelpText helpKey="nuit:test" note>
-        Chiffres de la ceinture sur toute la nuit. Une mesure vaut au plus {protocol.holdS} s : un trou de la ceinture n'est ni comblé ni compté.
+        Chiffres du capteur sur toute la nuit. Une mesure vaut au plus {protocol.holdS} s : un trou du capteur n'est ni comblé ni compté.
         {' '}Cette mesure ne dit rien du sommeil lui-même, ni de votre santé : elle sert à suivre votre récupération d'une nuit à l'autre.
         {' '}Une nuit seule ne dit presque rien. Une FC de nuit plus haute de quelques battements sur plusieurs nuits va souvent avec fatigue,
         chaleur, alcool ou un repas tardif. En cas de doute, parlez-en à un médecin.
@@ -238,7 +238,7 @@ export default function NightHrPanel({ results, protocol, restingBpm, minutes, s
         <HelpToggle helpKey="nuit:qualite" label="Qualité de l'enregistrement" />
       </div>
       <HelpText helpKey="nuit:qualite" note>
-        Montre si la ceinture a bien tenu la nuit. Les trous viennent d'un contact perdu ou d'un téléphone trop loin.
+        Montre si le capteur a bien tenu la nuit. Les trous viennent d'un contact perdu ou d'un téléphone trop loin.
         Un trou : plus de {protocol.gapS} s sans mesure lisible.
       </HelpText>
       {folds.open.qualite && (

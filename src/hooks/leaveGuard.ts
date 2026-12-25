@@ -99,6 +99,12 @@ export const createLeaveDesk = (confirm: (message: string, onYes: () => void) =>
 
 const desk = createLeaveDesk(askThen);
 
+/** Vrai si fermer ou recharger perdrait un travail en cours. Une page à fenêtre garde le sien : elle ne compte pas. */
+export const hasUnsavedWork = (): boolean => {
+  const warning = desk.current();
+  return warning !== null && 'message' in warning;
+};
+
 /**
  * Départ voulu par un bouton (session reçue, bibliothèque, autre module) : `go` part tout de suite s'il n'y a rien à
  * demander, après la réponse sinon, et jamais si l'on reste.
@@ -224,8 +230,11 @@ const internalLink = (target: EventTarget | null): HTMLAnchorElement | null => {
   return link.pathname + link.search === here ? null : link;
 };
 
-/** À appeler une fois, au démarrage. */
-export const installLeaveGuard = (): void => {
+/**
+ * À appeler une fois, au démarrage. `busy` : un import en cours retient aussi la fermeture et le rechargement de
+ * l'onglet (lot 341), avec la question du navigateur ; le programme Windows pose la sienne (`onDesktopClose`).
+ */
+export const installLeaveGuard = (busy: () => boolean = () => false): void => {
   document.addEventListener(
     'click',
     (event) => {
@@ -243,8 +252,7 @@ export const installLeaveGuard = (): void => {
     true
   );
   window.addEventListener('beforeunload', (event) => {
-    const warning = desk.current();
-    if (warning !== null && 'message' in warning) event.preventDefault();
+    if (hasUnsavedWork() || busy()) event.preventDefault();
   });
   if (!isNativeApp()) window.addEventListener('popstate', historyGuard.popstate);
 };

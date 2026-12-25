@@ -271,7 +271,7 @@ function ProgressView({ step }: { step: PhoneSyncStep }) {
       <p className="num">{text}</p>
       <progress className="phone-sync__bar" value={counted ? step.done : undefined} max={counted ? step.total : undefined} aria-label={text} />
       <p className="phone-sync__hint">
-        {busy ? "L'échange avec le téléphone commence juste après." : 'Vous pouvez fermer cette fenêtre : la synchronisation continue.'}
+        {busy ? "L'échange avec le téléphone commence juste après." : 'Vous pouvez fermer cette boîte : la synchronisation continue.'}
       </p>
     </div>
   );

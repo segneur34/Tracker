@@ -10,6 +10,8 @@ interface WaveSenseOverlayProps {
   manual: boolean;
   /** Vrai quand le sens calculé est jugé sûr. */
   reliable: boolean;
+  /** Vrai quand le sens saisi l'a été au poignet. */
+  fromWatch: boolean;
   /** Écrit le sens saisi dans le brouillon ; `null` revient au calculé. */
   onChange: (deg: number | null) => void;
   onClose: () => void;
@@ -27,10 +29,10 @@ const WAVE_TEXTS = {
  * boussole commune (`CompassAdjustOverlay`), la flèche du centre vers le bord,
  * qui montre où vont les vagues ; la poignée au bord donne le cap.
  */
-function WaveSenseOverlay({ directionDeg, autoDeg, manual, reliable, onChange, onClose }: WaveSenseOverlayProps) {
+function WaveSenseOverlay({ directionDeg, autoDeg, manual, reliable, fromWatch, onChange, onClose }: WaveSenseOverlayProps) {
   return (
     <CompassAdjustOverlay value={directionDeg} autoValue={autoDeg} canReset={manual} onChange={onChange} onClose={onClose}
-      arrow="versBord" texts={WAVE_TEXTS} source={waveSenseOrigin({ manual, reliable, autoDeg })} />
+      arrow="versBord" texts={WAVE_TEXTS} source={waveSenseOrigin({ manual, reliable, autoDeg, fromWatch })} />
   );
 }
 

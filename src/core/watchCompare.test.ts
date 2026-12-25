@@ -6,9 +6,10 @@ import { SPORT_PROFILES, hasActiveThreshold, type SportProfile } from './sportPr
 import type { TrackPoint } from './types';
 import { formatSpeed, kmhToMs } from './units';
 import {
-  alignWatch, clipWatchTrack, compareSummary, compareWatch, describeGap, joinWatchTracks, trackOffsetsM, watchPositionAt, watchValuesOnPhone,
+  alignWatch, clipWatchTrack, compareSummary, compareWatch, coverageText, describeGap, joinWatchTracks, trackOffsetsM, watchPositionAt, watchValuesOnPhone,
   type WatchComparison,
 } from './watchCompare';
+import type { HeartDevice } from './watchHeartRate';
 import { T0 } from '../test/geo.fixture';
 import { sampled, type Sample } from '../test/sampled.fixture';
 
@@ -43,9 +44,11 @@ const straight = (speedMs: number, lateral: (t: number) => number = () => 0, hr?
   eastM: speedMs * t, northM: lateral(t), speedMs, ...(hr ? { hr: hr(t) } : {}),
 });
 
-const compare = (phone: TrackPoint[], watch: TrackPoint[] | TrackPoint[][], profile = running, phoneHeart = true): WatchComparison => {
+const compare = (
+  phone: TrackPoint[], watch: TrackPoint[] | TrackPoint[][], profile = running, heartOrigin: HeartDevice | null = 'ceinture',
+): WatchComparison => {
   const tracks = (Array.isArray(watch[0]) ? watch : [watch]) as TrackPoint[][];
-  const result = compareWatch(phone, tracks, profile, { threshold: profile.defaultActiveThreshold, phoneHeart });
+  const result = compareWatch(phone, tracks, profile, { threshold: profile.defaultActiveThreshold, heartOrigin });
   expect(result).not.toBeNull();
   return result!;
 };
@@ -193,7 +196,7 @@ describe('findGaps', () => {
     const watch = take(straight(3), { without: (t) => (t > 200 && t < 260) || (t > 500 && t < 530), resumeAt: 530 });
     const result = compare(phone, watch);
     expect(result.gaps).toEqual([]);
-    expect(result.clipped).toBe(false);
+    expect(result.clipped).toBeNull();
     // 865 s, moins un trou de 60 s et une pause de 30 s.
     expect(result.common.durationS).toBeCloseTo(775, 6);
     expect(result.common.watchDistanceM / result.common.phoneDistanceM).toBeCloseTo(1, 2);
@@ -227,7 +230,24 @@ describe('findGaps', () => {
     expect(without.gaps).toEqual([]);
     expect(without.heart).toBe('absent');
     expect(without.watch.heart!.avgBpm).toBeCloseTo(105, 6);
-    expect(compare(take(straight(3, undefined, () => 150)), wrist, running, false)).toMatchObject({ gaps: [], heart: 'montre' });
+    expect(compare(take(straight(3, undefined, () => 150)), wrist, running, 'montre')).toMatchObject({ gaps: [], heart: 'montre' });
+  });
+
+  it('origine non dite par la fiche : cherchée en comparant les deux FC ; inconnue, elle ne dit pas lequel croire (lot 341)', () => {
+    const bpm = (t: number) => 140 + Math.round(12 * Math.sin(t / 11));
+    const wrist = straight(3, undefined, bpm);
+    // La montre diffusait : la même FC, une seconde plus tard.
+    expect(compare(take(straight(3, undefined, (t) => bpm(Math.max(0, t - 1)))), take(wrist), running, null)).toMatchObject({ heart: 'montre', gaps: [] });
+    // Une ceinture, plus haute.
+    const belt = compare(take(straight(3, undefined, (t) => bpm(t) + 25)), take(wrist), running, null);
+    expect(belt).toMatchObject({ heart: 'compare', heartDevice: 'ceinture', gaps: [{ kind: 'coeur', trust: 'ceinture' }] });
+    // Sur 4 min, on ne sait pas.
+    const short = compare(take(straight(3, undefined, (t) => bpm(t) + 25), { to: 240 }), take(wrist, { to: 240 }), running, null);
+    expect(short).toMatchObject({ heart: 'compare', heartDevice: 'telephone', gaps: [{ kind: 'coeur', trust: null }] });
+    expect(describeGap(short.gaps[0], kmh)).toMatchObject({
+      detail: expect.stringMatching(/^La montre lit \d+ bpm en moyenne, le téléphone \d+\.$/), trust: 'Impossible à dire d\'office.',
+    });
+    expect(compareSummary(short, running.watchCompare)).toMatch(/^D'accord sur la distance, pas sur le cœur : la montre s'en écarte pendant /);
   });
 
   it.each([1, 5])('départage par les positions une vitesse perdue par le téléphone (%i Hz)', (hz) => {
@@ -273,10 +293,12 @@ describe('traces de la montre', () => {
     const watch = take(straight(3));
     const phone = take(straight(3), { from: 500 });
     const { clipped, watchTrack, watch: numbers } = compare(phone, watch);
-    expect(clipped).toBe(true);
+    expect(clipped).toBe('avant');
+    expect(compare(take(straight(3), { to: 500 }), watch).clipped).toBe('apres');
+    expect(compare(take(straight(3), { from: 300, to: 600 }), watch).clipped).toBe('avant-apres');
     expect(secondsOf(watchTrack[0].timeMs)).toBe(500);
     expect(numbers.durationMs).toBe(400_000);
-    expect(clipWatchTrack(watch, { startMs: T0 + 35_000, endMs: T0 + 900_000 }, 0.1)).toEqual({ track: watch, clipped: false });
+    expect(clipWatchTrack(watch, { startMs: T0 + 35_000, endMs: T0 + 900_000 }, 0.1)).toEqual({ track: watch, clipped: null });
   });
 
   it('ne compare rien sous une minute commune, ni sans trace', () => {
@@ -285,6 +307,49 @@ describe('traces de la montre', () => {
     expect(compareWatch(phone, [take(straight(3), { from: 850, to: 1000 })], running, options)).toBeNull();
     expect(compareWatch(phone, [], running, options)).toBeNull();
     expect(compareWatch([], [phone], running, options)).toBeNull();
+  });
+});
+
+describe('ce que la montre n\'a pas suivi (lot 341)', () => {
+  /** La phrase de la bande, `null` sans rien à dire. */
+  const said = (phone: TrackPoint[], watch: TrackPoint[] | TrackPoint[][], profile = running) => {
+    const { coverage, common } = compare(phone, watch, profile);
+    return coverageText(coverage, common);
+  };
+  const text = (what: string, onS: string) => `La montre ${what} : la comparaison porte sur ${onS}.`;
+
+  it.each([
+    ['running', 1], ['running', 5], ['wingfoil', 1], ['wingfoil', 5], ['surf', 1], ['surf', 5],
+  ] as const)('partie après, arrêtée avant, les deux, ou elle a continué (%s, %i Hz)', (sport, hz) => {
+    const profile = SPORT_PROFILES[sport];
+    const along = straight(6);
+    const phone = take(along, { hz, profile });
+    const watch = (from: number, to: number) => take(along, { hz, profile, from, to });
+    expect(said(phone, watch(300, 900), profile)).toEqual({ text: text('est partie 5 min après le téléphone', '10 min'), continued: false });
+    expect(said(phone, watch(0, 600), profile)).toEqual({ text: text('s\'est arrêtée 5 min avant le téléphone', '10 min'), continued: false });
+    expect(said(phone, watch(300, 780), profile)).toEqual({ text: text('est partie 5 min après le téléphone et s\'est arrêtée 2 min avant', '8 min'), continued: false });
+    expect(said(phone, watch(300, 1500), profile)).toEqual({ text: text('est partie 5 min après le téléphone et a continué 10 min de plus', '10 min'), continued: true });
+  });
+
+  it.each([1, 5])('un trou de la montre au milieu : elle n\'a pas tout suivi ; une pause ou un trou du téléphone n\'en est pas un (%i Hz)', (hz) => {
+    const whole = take(straight(3), { hz });
+    const holed = take(straight(3), { hz, without: (t) => t > 300 && t < 420, resumeAt: 420 });
+    expect(said(whole, holed)).toEqual({ text: text('n\'a pas tout suivi', '13 min'), continued: false });
+    expect(said(holed, whole)).toBeNull();
+    // Les deux en pause ensemble : rien non plus.
+    expect(said(holed, holed)).toBeNull();
+  });
+
+  it('moins d\'une minute de manque : rien ; à la minute, dit', () => {
+    const phone = take(straight(3));
+    expect(said(phone, take(straight(3), { from: 30, to: 870 }))).toBeNull();
+    expect(said(phone, take(straight(3), { from: 59 }))).toBeNull();
+    expect(said(phone, take(straight(3), { from: 60 }))?.text).toBe(text('est partie 60 s après le téléphone', '14 min'));
+    expect(said(phone, phone)).toBeNull();
+  });
+
+  it('montre partie avant et arrêtée après : rien à dire ici, elle a tout suivi', () => {
+    expect(said(take(straight(3), { from: 300, to: 600 }), take(straight(3)))).toBeNull();
   });
 });
 
@@ -318,14 +383,14 @@ describe('watchOverview', () => {
 describe('phrases', () => {
   const belt = straight(3, undefined, () => 150);
   const wrist = (speed: number, low: boolean) => straight(speed, undefined, (t) => (low && t >= 100 && t < 580 ? 104 : 150));
-  const summary = (phone: Sortie, watch: Sortie, phoneHeart = true) =>
-    compareSummary(compare(take(phone), take(watch), running, phoneHeart), running.watchCompare);
+  const summary = (phone: Sortie, watch: Sortie, heartOrigin: HeartDevice = 'ceinture') =>
+    compareSummary(compare(take(phone), take(watch), running, heartOrigin), running.watchCompare);
 
   it('résume la sortie', () => {
     expect(summary(belt, wrist(3, true))).toBe('D\'accord sur la distance, pas sur le cœur : la montre lit trop bas pendant 8 min.');
     expect(summary(belt, wrist(3, false))).toBe('D\'accord sur la distance et sur le cœur.');
     expect(summary(straight(3), wrist(3, false))).toBe('D\'accord sur la distance.');
-    expect(summary(belt, wrist(3, false), false)).toBe('D\'accord sur la distance. Le cœur vient de la montre.');
+    expect(summary(belt, wrist(3, false), 'montre')).toBe('D\'accord sur la distance. Le cœur vient de la montre.');
     expect(summary(belt, wrist(3.15, false))).toBe('D\'accord sur le cœur, pas sur la distance : la montre compte 5,0 % de plus.');
     expect(summary(belt, wrist(2.85, true))).toBe('Pas d\'accord sur la distance (la montre compte 5,0 % de moins) ni sur le cœur : la montre lit trop bas pendant 8 min.');
     expect(summary(straight(3), straight(3.15))).toBe('Pas d\'accord sur la distance : la montre compte 5,0 % de plus.');

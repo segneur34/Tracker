@@ -87,6 +87,7 @@ import { traceColorToggles } from '../hooks/useMapHighlight';
 import { useAnalysisHeart, useHeartRateZoneHighlight } from '../hooks/useAnalysisHeart';
 import { updateSessionRecord, useLibrarySession } from '../hooks/useSessionLibrary';
 import { shareExtraStats } from '../library/shareStats';
+import { shownHeartOrigin } from '../library/watchHeart';
 import { useShownJumps } from '../hooks/useSessionJumps';
 import { shownMarkOf, useSessionMarks } from '../hooks/useSessionMarks';
 import { useSessionSurfaces } from '../hooks/useSessionSurfaces';
@@ -237,10 +238,6 @@ function LandModule({ family }: { family: LandFamily }) {
   } = useSportSettings(family);
   const model = LAND_TREATMENTS[sportTreatment(sport) === 'velo' ? 'velo' : 'course'];
   const gpx = useGpxSession({ profile });
-  /** FC de la session (ceinture, montre) et zones du pratiquant : l'onglet « cardio » et sa courbe dans les graphes. */
-  const { runner, age, retainHr, retainSessionHrMax, heart, hrZones } = useAnalysisHeart(gpx.track, profile.heartRate, hrOffsetBpm, gpx.hrFromWatch);
-  /** Charge (TRIMP, lot 301) de l'encart de l'onglet « énergie » : la base du pratiquant pour l'activité. */
-  const trimpBase = useMemo(() => trimpBasis(runner, hrZones, profile.heartRate.trimp), [runner, hrZones, profile.heartRate.trimp]);
   /** Case « Zones » de l'onglet cardio : limites des zones sur ses courbes de FC, rangée pour l'activité (05/11). */
   const zoneLinesChoice = useMemo(() => ({ on: hrZoneLines, onChange: setHrZoneLines }), [hrZoneLines, setHrZoneLines]);
   /** Cadence à pied (`cad` du GPX : capteurs du téléphone, montre) : sa courbe dans les graphes et l'onglet « cadence ». */
@@ -269,6 +266,12 @@ function LandModule({ family }: { family: LandFamily }) {
    * une fiche complétée par un import (« Télécharger la session » du téléphone) s'applique sans rouvrir l'analyse.
    */
   const shownRecord = useLibrarySession(shownFile)?.record;
+  /** Appareil d'où vient la FC (lot 341). */
+  const heartOrigin = shownHeartOrigin(gpx.hrFromWatch, shownRecord);
+  /** FC de la session (ceinture, montre) et zones du pratiquant : l'onglet « cardio » et sa courbe dans les graphes. */
+  const { runner, age, retainHr, retainSessionHrMax, heart, hrZones } = useAnalysisHeart(gpx.track, profile.heartRate, hrOffsetBpm, heartOrigin);
+  /** Charge (TRIMP, lot 301) de l'encart de l'onglet « énergie » : la base du pratiquant pour l'activité. */
+  const trimpBase = useMemo(() => trimpBasis(runner, hrZones, profile.heartRate.trimp), [runner, hrZones, profile.heartRate.trimp]);
   const sessionIntervals = shownRecord?.intervals ?? NO_INTERVALS;
   /** Test guidé de la fiche (Entraînement › Tests) : l'onglet « test ». */
   const sessionTest = shownRecord?.test ?? null;
@@ -637,7 +640,7 @@ function LandModule({ family }: { family: LandFamily }) {
    */
   const watchView = useWatchCompare({
     file: shownFile, source: shownRecord?.source ?? null, track: gpx.track, settled: gpx.analysis.settled, profile,
-    referenceSpeedMs: gpx.referenceSpeedMs, threshold: activeThreshold, hrFromWatch: gpx.hrFromWatch, chartSmoothingS: CHART_SPEED_SMOOTHING_S,
+    referenceSpeedMs: gpx.referenceSpeedMs, threshold: activeThreshold, heartOrigin, chartSmoothingS: CHART_SPEED_SMOOTHING_S,
     charts: [{ zoom, axis: trackDist }], highlight,
   });
   const watched = watchView?.result ?? null;
@@ -1168,7 +1171,7 @@ function LandModule({ family }: { family: LandFamily }) {
               <ResizablePanel id={panelId('test')} style={ANALYSIS_PANEL_STYLE}>
                 <FitnessTestPanel track={gpx.track} test={sessionTest} minutes={trackMinutes} speedsMs={chartSpeed} hrSmoothed={heart.smoothed}
                   speedUnit={speedUnit} grades={grades} profileHrMax={runner.hrMax} onRetainHrMax={(bpm) => retainHr('hrMax', bpm, { kind: 'test', atMs: sessionTest.startMs })}
-                  hrFromWatch={heart.fromWatch} zoom={testZoom}
+                  hrFromWatch={heartOrigin === 'montre'} zoom={testZoom}
                   onShowOnMap={() => zoomOnMap.show('test')} open={open.test} onToggle={toggleOf('test')} />
               </ResizablePanel>
             ) : (

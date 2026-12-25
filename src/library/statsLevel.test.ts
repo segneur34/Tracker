@@ -224,7 +224,7 @@ describe('vo2maxEstimate : test, puis FC et vitesse, puis effort ramené au plat
     const fallback = vo2maxEstimate([tooShort], runner, NOW)!;
     expect(fallback.source).toBe('plat');
     expect(fallback.vo2).toBeCloseTo(33.4, 0);
-    expect(fallback.note).toMatch(/^pas assez de minutes d'allure régulière avec la ceinture/);
+    expect(fallback.note).toMatch(/^pas assez de minutes d'allure régulière avec la FC/);
     expect(vo2maxEstimate([statSession(daysAgo(3))], runner, NOW)).toBeNull();
   });
 

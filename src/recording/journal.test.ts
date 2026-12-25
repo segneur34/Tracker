@@ -303,6 +303,9 @@ describe('journal d’une session sans position (muscu, lot I du 25/10)', () => 
     // Réduite à ce qui se retient : ni la force du signal d'une recherche, ni le type d'adresse s'il n'est pas connu.
     expect(header({ address: 'a', name: 'b', rssi: -60 } as unknown as typeof strap)?.belt).toEqual({ address: 'a', name: 'b' });
     expect(header(null)).toEqual({ format: 'tracker-journal', version: 1, sport: 'running', startedAtMs: T0, activity, belt: null });
+    // Marqué ceinture ou montre (lot 341) : gardé ; une sorte inconnue est laissée, l'appareil reste.
+    expect(header({ ...strap, kind: 'montre' } as typeof strap)?.belt).toEqual({ ...strap, kind: 'montre' });
+    expect(header({ ...strap, kind: 'bague' } as unknown as typeof strap)?.belt).toEqual(strap);
     // Journal d'avant : ni la ceinture, ni son absence ne sont dites.
     expect(header()).not.toHaveProperty('belt');
     for (const belt of [{ address: 3, name: 'b' }, { address: '', name: 'b' }, 'AA:BB']) {
@@ -335,6 +338,16 @@ describe('journal d’une session sans position (muscu, lot I du 25/10)', () => 
     const asked = stopped + journalBeltLine(T0 + 1800, 'asked') + journalFixLine(fixes[2]);
     expect(parseJournal(asked).beltStopped).toBe(false);
     expect(parseJournal(asked).fixes).toHaveLength(2);
+  });
+
+  it("dit si l'appareil du départ est une ceinture ou une montre, sauf si une reprise en a pris une autre sorte (lot 341)", () => {
+    const head = (kind?: 'montre') => journalHeaderLine('muscu', T0, undefined, { belt: { address: 'a', name: 'b', ...(kind && { kind }) } });
+    expect(parseJournal(head('montre')).hrDevice).toBe('montre');
+    expect(parseJournal(head()).hrDevice).toBeNull();
+    expect(parseJournal(journalHeaderLine('muscu', T0)).hrDevice).toBeNull();
+    const mixed = parseJournal(head('montre') + journalBeltLine(T0 + 1000, 'mixed') + journalBeltLine(T0 + 2000, 'asked'));
+    expect(mixed).toMatchObject({ hrDevice: null, beltStopped: false, lastLineMs: T0 + 2000 });
+    expect(mixed.header?.belt).toMatchObject({ kind: 'montre' });
   });
 
   it("les lignes d'un nouvel essai de la ceinture ne changent pas ce qu'une reprise redemande (lot 232)", () => {

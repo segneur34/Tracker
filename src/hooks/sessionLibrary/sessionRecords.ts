@@ -1,22 +1,17 @@
 import { sessionPath } from '../../library/folderLayout';
-import { withEditTimes } from '../../library/recordMerge';
 import { isBlankRecordText, recordToKeep } from '../../library/recordText';
 import {
-  applyRecordPatch, imuFileName, mergeLightRecord, parseRecordWithRaw, recordFileName, type LibrarySession,
+  imuFileName, mergeLightRecord, parseRecordWithRaw, recordFileName, type LibrarySession,
   type RecordPatch, type RecordUnreadable, type SessionRecord,
 } from '../../library/record';
-import { ANALYSIS_SUMMARY_FIELDS } from '../../library/summarySeals';
 import { READ_ONLY_MEMORY_MESSAGE, type MemoryFolder } from '../../platform/memoryFolder';
 import { afterBoth, errorMessage } from '../../core/basics';
 import { reportError, setState } from './store';
 import {
   cacheDirty, dropSessions, findSession, hasSessionMotion, holdStamp, hydrateSession, isServedFolder, lib,
-  noteFile, publish, rememberUnreadable, removing, replaceSession, unreadableOf, unwritten,
+  noteFile, publish, rememberUnreadable, removing, unreadableOf, unwritten,
 } from './memory';
-import {
-  cancelRecordWrite, noteRecordEdits, recordEdits, recordTimers, resummarize, scheduleRecordWrite, writeRecordNow,
-} from './recordWrites';
-import { withSealedAnalysis } from './summarySettings';
+import { cancelRecordWrite, recordEdits, recordTimers, writeRecordNow, writeRecordPatch } from './recordWrites';
 import { scheduleCacheUpdate } from './cache';
 import type { AddOptions } from './addSession';
 import { spreadLearnedPlace } from './placeQueue';
@@ -96,15 +91,7 @@ export const readSessionMotion = async (file: string): Promise<Uint8Array | null
  */
 export const updateSessionRecord = (file: string, patch: RecordPatch): void => {
   const session = findSession(file);
-  if (!session || session.readOnly) return;
-  const { record: applied, resummarize: stale } = applyRecordPatch(session.record, patch);
-  const patched = ANALYSIS_SUMMARY_FIELDS.some((field) => patch[field] !== undefined) ? withSealedAnalysis(applied) : applied;
-  if (patched === session.record) return;
-  const record = withEditTimes(session.record, patched, Date.now());
-  noteRecordEdits(file, session.record, record);
-  replaceSession({ ...session, record });
-  scheduleRecordWrite(file);
-  if (stale) void resummarize(file);
+  if (!session || session.readOnly || !writeRecordPatch(session, patch)) return;
   // Lieu corrigé (lot 215) : il vaut pour les sessions parties du même endroit, et renomme celles du même nom tout près (lot 246).
   if (patch.place?.source === 'user') spreadLearnedPlace(file, session.record.place);
 };

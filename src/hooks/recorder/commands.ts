@@ -23,7 +23,7 @@ import {
 } from '../../recording/session';
 import { effectiveHeartRate, effectiveRecordingProfile, rememberRecordActivity } from '../../settings/storedSettings';
 import { resetStopwatch } from '../useStopwatch';
-import { beltTaking, forgetBeltAttempt, releaseRecordingBelt, takeBelt, takeBeltOrWarn, watchResumedBelt } from './belt';
+import { beltTaking, forgetBeltAttempt, noteHeartDevice, releaseRecordingBelt, takeBelt, takeBeltOrWarn, watchResumedBelt } from './belt';
 import { continueCapture, motionCaptureWarning } from './capture';
 import { catchUpJournal, markCaughtUp, segmentsCaughtUpAtStop } from './catchUp';
 import { flushJournal } from './journalWriter';
@@ -50,8 +50,11 @@ const startHeartRateRecording = async (activity: Activity, belt: HeartRateBelt |
   const sport = activity.base;
   rec.withoutBelt = belt === null;
   try {
-    await recordingJournal.write(journalHeaderLine(sport, rec.startedAtMs, activity, { withoutBelt: rec.withoutBelt }));
-    if (belt) await takeBelt(belt, getSportProfile(sport).heartRate.maxAgeS);
+    await recordingJournal.write(journalHeaderLine(sport, rec.startedAtMs, activity, { withoutBelt: rec.withoutBelt, belt: belt ?? undefined }));
+    if (belt) {
+      noteHeartDevice(belt);
+      await takeBelt(belt, getSportProfile(sport).heartRate.maxAgeS);
+    }
   } catch (err) {
     releaseRecordingBelt();
     rec.heartOnly = false;
@@ -232,6 +235,7 @@ export const continuePendingSession = exclusive(async (source: LocationSource | 
       if (!rec.withoutBelt) {
         const belt = savedBelt();
         if (belt === null) throw new Error('ceinture introuvable');
+        noteHeartDevice(belt);
         await takeBelt(belt, heartRate.maxAgeS);
       }
       await keepBeltAlive('Tracker enregistre', `Session ${activity.name} en cours`, beltServiceGuard(effectiveRecordingProfile(activity))).catch((err: unknown) => {
@@ -438,7 +442,7 @@ export const stopRecording = afterCurrent(async (): Promise<void> => {
     const intervals = seriesWithin([...rec.intervalRuns.values()], rec.startedAtMs, stoppedAtMs);
     built = await buildPendingSession(
       activity, { segments: caughtUpSegments ?? splitIntoSegments(rec.fixes, rec.segmentBreaks), heart }, false, intervals, [...rec.marks], keptMotion, rec.currentTest,
-      rec.startedAtMs
+      rec.startedAtMs, rec.hrDevice
     );
     // L'alerte d'une capture incomplète suit la session jusqu'à son rangement, « Réessayer » compris ; de même les lignes
     // que le journal n'a pas pu recevoir (stockage plein), qui partiraient sinon avec la session en cours (`endSession`).

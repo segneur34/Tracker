@@ -82,14 +82,14 @@ describe('un ancien appareil devant `montre/`', () => {
 });
 
 describe('sortie couverte par le téléphone', () => {
-  const phone = (from: number, to: number) => ({ ...span(from, to), source: 'enregistrement' as const });
+  const phone = (from: number, to: number) => ({ ...span(from, to), source: 'enregistrement' as const, sport: null });
 
   it('dès la moitié, tous ses enregistrements comptés ensemble ; jamais par une session importée', () => {
     expect(coveredByPhone(span(0, 60), [phone(0, 30)])).toBe(true);
     expect(coveredByPhone(span(0, 60), [phone(0, 29)])).toBe(false);
     // Une montre pour deux sessions du téléphone.
     expect(coveredByPhone(span(0, 60), [phone(0, 20), phone(40, 60)])).toBe(true);
-    expect(coveredByPhone(span(0, 60), [{ ...span(0, 60), source: 'import' }])).toBe(false);
+    expect(coveredByPhone(span(0, 60), [{ ...span(0, 60), source: 'import', sport: null }])).toBe(false);
     expect(coveredByPhone(span(0, 60), [])).toBe(false);
   });
 });

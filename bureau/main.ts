@@ -59,14 +59,16 @@
 // dans le profil (`sansfil/`), jamais dans la mémoire.
 
 import { BrowserWindow, Menu, app, dialog, ipcMain, net, protocol, safeStorage, screen, session, shell } from 'electron'
-import type { OpenDialogOptions, Rectangle, SaveDialogOptions, WebContents } from 'electron'
+import type { MessageBoxOptions, OpenDialogOptions, Rectangle, SaveDialogOptions, WebContents } from 'electron'
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { dossierAdb, dossierAdbConseille } from './adb'
 import type { EssaiApplication, OptionsApplication } from './applicationTelephone'
 import { cheminApk, essaiApplicationDepuisEnvironnement, gestionnairesApplication } from './applicationTelephone'
-import { creerMemoire, gestionnairesMemoire, optionsDepuisEnvironnement } from './memoire'
+import type { AttentePage, Depart, QuestionFermeture, RaisonFermeture } from './fermeture'
+import { QUESTION_BROUILLON, attendreLaPage, questionEchange } from './fermeture'
+import { creerMemoire, gestionnairesMemoire,optionsDepuisEnvironnement } from './memoire'
 import { AVIS_MONTRE, DOSSIER_MONTRE, creerMontre, lanceurPowershell, montreDepuisEnvironnement, relevePnputil } from './montre'
 import { ADRESSE_ACCUEIL, HOTE, estDeLApplication } from './origine'
 import { brancherCanaux, echec, expediteurAdmis, reussite, uneALaFois } from './pont'
@@ -318,28 +320,30 @@ function raccourcis(fenetre: BrowserWindow): void {
 
 // ---------- fermeture avec un brouillon ----------
 // La page retient la fermeture (`beforeunload`) quand un brouillon n'est pas enregistré ; sans cette question,
-// la croix de la fenêtre semblerait ne rien faire. Textes en français, écrits ici (l'application n'a pas d'autre langue).
-const TEXTES_FERMETURE = {
-  question: 'Quitter sans enregistrer ?',
-  detail: 'Les modifications de la session ouverte ne sont pas enregistrées.',
-  quitter: 'Quitter',
-  rester: 'Rester',
+// la croix de la fenêtre semblerait ne rien faire. Les textes sont dans `fermeture.ts`.
+
+/** La boîte de dialogue d'une question de fermeture : « Rester » est pris par défaut et par Échap. */
+function optionsDeQuestion(question: QuestionFermeture): MessageBoxOptions {
+  return {
+    type: 'question',
+    buttons: [question.partir, question.rester],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+    title: 'Tracker',
+    message: question.message,
+    detail: question.detail,
+  }
 }
+
+/** Vrai quand le brouillon vient d'être dit avec l'échange en cours, et le départ accepté : il n'est pas redemandé. */
+let brouillonAccepte = false
 
 function questionDeFermeture(fenetre: BrowserWindow): void {
   fenetre.webContents.on('will-prevent-unload', (evenement) => {
-    const quitter = BANC
-      ? QUITTER_EN_ESSAI
-      : dialog.showMessageBoxSync(fenetre, {
-          type: 'question',
-          buttons: [TEXTES_FERMETURE.quitter, TEXTES_FERMETURE.rester],
-          defaultId: 1,
-          cancelId: 1,
-          noLink: true,
-          title: 'Tracker',
-          message: TEXTES_FERMETURE.question,
-          detail: TEXTES_FERMETURE.detail,
-        }) === 0
+    const quitter = brouillonAccepte
+      || (BANC ? QUITTER_EN_ESSAI : dialog.showMessageBoxSync(fenetre, optionsDeQuestion(QUESTION_BROUILLON)) === 0)
+    brouillonAccepte = false
     journal(`fermeture retenue par la page : ${quitter ? 'quitter' : 'rester'}`)
     if (quitter) evenement.preventDefault()
     // La page reste : une prochaine fermeture videra de nouveau ses écritures.
@@ -352,86 +356,122 @@ function questionDeFermeture(fenetre: BrowserWindow): void {
 // de fermer la fenêtre ou de recharger la page (F5, Ctrl+R, lot 249), la coquille lui demande de les vider
 // (`coquille:fermeture`) et attend sa réponse (`coquille:fermeturePrete`), jamais plus de `DELAI_VIDAGE_MS` : une page
 // figée ne retient pas la fermeture (lot 232). La question du brouillon (`questionDeFermeture`) vient ensuite.
-
-/** Attente la plus longue de la réponse de la page, en millisecondes. */
-const DELAI_VIDAGE_MS = 5000
+// La réponse porte aussi ce que la page a en cours, import ou synchronisation (lot 341) : la coquille demande alors
+// elle-même avant de partir (`departAccepte`). Pas par `beforeunload` : Chromium ne l'écoute que si l'utilisateur a agi
+// sur la page, et une montre branchée lance un échange sans aucun geste. Ni par une boîte qui bloque la coquille : la
+// liaison avec le téléphone passe par elle, et l'échange se couperait pendant la question.
 
 /** Vrai une fois les écritures vidées pour une fermeture : la demande de fermeture suivante passe. */
 let vidageFait = false
 
-/** Vrai d'une fermeture retenue jusqu'à la fin du vidage : une seconde demande pendant ce temps est sans effet. */
+/** Vrai d'une fermeture retenue jusqu'à la réponse (vidage, question) : une seconde demande pendant ce temps est sans effet. */
 let fermetureDemandee = false
 
-/** Attente de la page en cours (fermeture ou rechargement), `null` sinon. */
-let vidageCourant: Promise<void> | null = null
+/** Attente de la page en cours (fermeture ou rechargement), `null` quand rien n'est demandé. */
+let vidageCourant: AttentePage | null = null
 
-/** Réponse attendue de la page, `null` quand rien n'est demandé. */
-let vidageAttendu: (() => void) | null = null
+/** Vrai pendant qu'une question sur l'échange en cours est posée : aucune autre demande de départ ne passe. */
+let questionOuverte = false
 
 /** Vrai quand la page peut répondre : fenêtre ouverte et processus de la page en vie. */
 function pageVivante(fenetre: BrowserWindow): boolean {
   return !fenetre.isDestroyed() && !fenetre.webContents.isCrashed()
 }
 
-/** Demande à la page de vider ses écritures ; rend quand elle a répondu, au plus tard après `DELAI_VIDAGE_MS`. */
-function viderLesEcritures(fenetre: BrowserWindow): Promise<void> {
+/**
+ * Demande à la page de vider ses écritures ; rend quand elle a répondu, au plus tard après `DELAI_VIDAGE_MS`
+ * (`fermeture.ts`), avec l'échange qu'elle a en cours, `null` s'il n'y en a pas.
+ */
+function viderLesEcritures(fenetre: BrowserWindow): Promise<RaisonFermeture | null> {
   journal('vidage des écritures demandé à la page')
-  vidageCourant = new Promise((fin) => {
-    const finir = (ligne: string) => {
-      clearTimeout(plafond)
-      vidageAttendu = null
-      vidageCourant = null
-      journal(ligne)
-      fin()
-    }
-    const plafond = setTimeout(() => finir(`écritures non confirmées après ${DELAI_VIDAGE_MS / 1000} s`), DELAI_VIDAGE_MS)
-    vidageAttendu = () => finir('écritures vidées')
-    fenetre.webContents.send('coquille:fermeture')
+  brouillonAccepte = false
+  const attente = attendreLaPage(() => fenetre.webContents.send('coquille:fermeture'), journal)
+  vidageCourant = attente
+  // Inscrit le premier : l'attente est levée avant que la suite d'un départ ne la lise.
+  void attente.reponse.then(() => {
+    vidageCourant = null
   })
-  return vidageCourant
+  return attente.reponse
+}
+
+/** Pose la question de l'échange en cours, sans bloquer la coquille ; vrai si l'utilisateur part quand même. */
+async function demanderPourLEchange(fenetre: BrowserWindow, raison: RaisonFermeture, depart: Depart): Promise<boolean> {
+  questionOuverte = true
+  try {
+    const partir = BANC
+      ? QUITTER_EN_ESSAI
+      : (await dialog.showMessageBox(fenetre, optionsDeQuestion(questionEchange(raison, depart)))).response === 0
+    journal(`${depart} pendant un échange (${raison.enCours}${raison.brouillon ? ', brouillon' : ''}) : ${partir ? 'partir' : 'rester'}`)
+    return partir
+  } finally {
+    questionOuverte = false
+  }
+}
+
+/**
+ * Vrai si l'on peut partir, la page ayant répondu `raison` : tout de suite sans échange en cours, sinon selon la réponse
+ * de l'utilisateur. L'échange a continué pendant la question : ce que la page a écrit entre-temps est vidé aussi.
+ */
+async function departAccepte(fenetre: BrowserWindow, raison: RaisonFermeture | null, depart: Depart): Promise<boolean> {
+  if (raison === null || fenetre.isDestroyed()) return true
+  if (!(await demanderPourLEchange(fenetre, raison, depart))) return false
+  if (pageVivante(fenetre)) await viderLesEcritures(fenetre)
+  brouillonAccepte = raison.brouillon
+  return true
 }
 
 /**
  * Retient la première demande de fermeture le temps de vider les écritures de la page (ou d'attendre le vidage déjà
- * demandé par un rechargement), puis ferme ; la réponse n'est prise que de la page de cette fenêtre
- * (`expediteurAdmis`). Une page tombée ferme sans attendre.
+ * demandé par un rechargement) et de poser la question d'un échange en cours, puis ferme ; la réponse n'est prise que
+ * de la page de cette fenêtre (`expediteurAdmis`). Une page tombée ferme sans attendre.
  */
 function viderAvantFermeture(fenetre: BrowserWindow): void {
-  fenetre.webContents.ipc.on('coquille:fermeturePrete', (evenement) => {
-    if (expediteurAdmis(evenement, fenetre.webContents)) vidageAttendu?.()
+  fenetre.webContents.ipc.on('coquille:fermeturePrete', (evenement, raison: unknown) => {
+    if (expediteurAdmis(evenement, fenetre.webContents)) vidageCourant?.repondre(raison)
   })
   fenetre.on('close', (evenement) => {
     if (vidageFait) return
-    if (fermetureDemandee) {
+    if (fermetureDemandee || questionOuverte) {
       evenement.preventDefault()
       return
     }
     if (!vidageCourant && !pageVivante(fenetre)) return
     evenement.preventDefault()
     fermetureDemandee = true
-    void (vidageCourant ?? viderLesEcritures(fenetre)).then(() => {
-      fermetureDemandee = false
-      vidageFait = true
-      if (!fenetre.isDestroyed()) fenetre.close()
-    })
+    void (vidageCourant?.reponse ?? viderLesEcritures(fenetre))
+      .then((raison) => departAccepte(fenetre, raison, 'fermeture'))
+      .then((partir) => {
+        fermetureDemandee = false
+        if (fenetre.isDestroyed()) return
+        if (partir) {
+          vidageFait = true
+          fenetre.close()
+        } else if (!pageVivante(fenetre)) {
+          // Tombée pendant la question : `relancerApresChute` ne recharge rien pendant une fermeture.
+          fenetre.webContents.reload()
+        }
+      })
   })
 }
 
 /**
- * Rechargement demandé au clavier (F5, Ctrl+R) : les écritures sont vidées d'abord, la question du brouillon joue
- * ensuite (`will-prevent-unload`) ; une fermeture demandée pendant le vidage l'emporte, et rien n'est rechargé pendant
- * une fermeture ni pendant un vidage déjà en cours. Une page tombée est rechargée sans attendre.
+ * Rechargement demandé au clavier (F5, Ctrl+R) : les écritures sont vidées d'abord, la question d'un échange en cours
+ * (`departAccepte`) puis celle du brouillon (`will-prevent-unload`) jouent ensuite ; une fermeture demandée pendant le
+ * vidage l'emporte, et rien n'est rechargé pendant une fermeture, un vidage déjà en cours ou une question posée. Une page
+ * tombée est rechargée sans attendre.
  */
 function rechargerLaPage(fenetre: BrowserWindow): void {
-  if (vidageCourant || fermetureDemandee || vidageFait) return
+  if (vidageCourant || fermetureDemandee || vidageFait || questionOuverte) return
   journal('rechargement demandé au clavier')
   if (!pageVivante(fenetre)) {
     fenetre.webContents.reload()
     return
   }
-  void viderLesEcritures(fenetre).then(() => {
-    if (!fermetureDemandee && !fenetre.isDestroyed()) fenetre.webContents.reload()
-  })
+  void viderLesEcritures(fenetre)
+    .then((raison) => (fermetureDemandee ? false : departAccepte(fenetre, raison, 'rechargement')))
+    .then((partir) => {
+      if (partir && !fermetureDemandee && !fenetre.isDestroyed()) fenetre.webContents.reload()
+    })
 }
 
 // ---------- chute de la page ----------

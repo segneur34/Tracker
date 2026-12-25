@@ -1,6 +1,6 @@
 import { addRecordEdits, mergeChangedRecord } from './recordMerge';
 import {
-  RECORD_EDIT_FIELDS, isWritableRecord, parseRecordWithRaw, sameJson, serializeRecord, withoutCarriedSettings,
+  RECORD_EDIT_FIELDS, WATCH_DIRECTIONS, WATCH_DIRECTION_KEYS, isFromWatch, isWritableRecord, parseRecordWithRaw, sameJson, serializeRecord, withoutCarriedSettings,
   type RecordUnreadable, type SessionRecord,
 } from './record';
 import type { SyncSideName } from './syncBase';
@@ -99,7 +99,7 @@ const blankBlock = <T extends { savedAt: number }>(block: T | null): T | null =>
 const blank = (record: SessionRecord): SessionRecord => {
   const {
     place: _place, marks: _marks, mapBase: _mapBase, jumps: _jumps, elevationSource: _source, intervals: _intervals, test: _test,
-    surfaces: _surfaces, terrainElevation: _terrain, hrSource: _hrSource, watchHr: _watchHr, speedAccuracy: _speedAccuracy, ...rest
+    surfaces: _surfaces, terrainElevation: _terrain, hrSource: _hrSource, watchHr: _watchHr, hrDevice: _hrDevice, speedAccuracy: _speedAccuracy, ...rest
   } = record;
   return { ...rest, sport: null, activityId: null, name: null, notes: blankBlock(record.notes), analysis: blankBlock(record.analysis) };
 };
@@ -134,20 +134,49 @@ const ancestorOf = (text: string | null, current: SessionRecord): SessionRecord 
   return read && read.record.addedAt === current.addedAt ? read.record : null;
 };
 
-/**
- * Vrai si la fiche a changé depuis son ancêtre, hors résumé ; vrai aussi sans ancêtre valable, ou si elle ne se lit pas.
- * Les chiffres que l'analyse pose dans le résumé et leur sceau n'y comptent pas : calculés, ils ne retiennent pas une
- * session supprimée de l'autre côté. De même la FC de la montre, que l'ordinateur pose tout seul (lot 296).
- */
-export const syncRecordChanged = (ancestorText: string | null, text: string): boolean => {
+/** Vrai si un chemin changé depuis l'ancêtre de la fiche répond à `counts` ; vrai aussi sans ancêtre valable, ou si elle ne se lit pas. */
+const changedSince = (
+  ancestorText: string | null, text: string, counts: (path: string, before: SessionRecord, after: SessionRecord) => boolean,
+): boolean => {
   const read = readRecord(text);
   const before = read && ancestorOf(ancestorText, read.record);
   return !read || !before
-    || [...editsSince(before, read.record, false).keys()].some((path) => !path.startsWith('summary.') && !WATCH_HEART_FIELDS.has(path));
+    || [...editsSince(before, read.record, false).keys()].some((path) => !path.startsWith('summary.') && counts(path, before, read.record));
 };
 
 /** La FC de la montre et son origine, posées par l'ordinateur sans que personne les demande. */
-const WATCH_HEART_FIELDS: ReadonlySet<string> = new Set(['hrSource', 'watchHr'] satisfies (keyof SessionRecord)[]);
+const WATCH_HEART_FIELDS = ['hrSource', 'watchHr'] as const satisfies readonly (keyof SessionRecord)[];
+
+/**
+ * Vrai si la fiche a changé depuis son ancêtre, hors résumé (les chiffres que l'analyse y pose et leur sceau compris) et
+ * hors FC de la montre (lot 296) ; ce que l'application a posé seule compte (altitude, sauts, voies, lieu trouvé). C'est
+ * ce qui se perdrait : la copie gardée à la corbeille et les fiches d'une version plus récente le lisent. Pour savoir si
+ * une suppression doit céder, `syncRecordEdited`.
+ */
+export const syncRecordChanged = (ancestorText: string | null, text: string): boolean =>
+  changedSince(ancestorText, text, (path) => !(WATCH_HEART_FIELDS as readonly string[]).includes(path));
+
+/**
+ * Champs que l'application pose d'elle-même, sans geste de l'utilisateur : ils ne retiennent pas une session supprimée de
+ * l'autre côté (`syncRecordEdited`). Un champ neuf posé tout seul s'ajoute ici ; absent de cette liste, il compte comme
+ * une saisie, de même qu'un champ d'une version plus récente.
+ */
+const AUTOMATIC_FIELDS: ReadonlySet<string> = new Set(
+  ['terrainElevation', 'surfaces', 'jumps', 'speedAccuracy', 'hrDevice', ...WATCH_HEART_FIELDS] satisfies (keyof SessionRecord)[],
+);
+
+/**
+ * Vrai si l'utilisateur a changé la fiche depuis son ancêtre : tout, sauf `AUTOMATIC_FIELDS`, un lieu trouvé ou appris
+ * (seul celui corrigé à la main est une saisie) et le vent ou les vagues du poignet, que l'ordinateur donne seul à la
+ * session du téléphone (`giveWatchDirections`). Seule une saisie retient une session supprimée de l'autre côté (lot 341).
+ */
+export const syncRecordEdited = (ancestorText: string | null, text: string): boolean =>
+  changedSince(ancestorText, text, (path, before, after) => {
+    if (path === 'place') return before.place?.source === 'user' || after.place?.source === 'user';
+    const direction = WATCH_DIRECTION_KEYS.find((key) => path === `analysis.${key}` || path === `analysis.${WATCH_DIRECTIONS[key]}`);
+    if (direction) return !isFromWatch(after.analysis, direction, after.analysis?.[direction]);
+    return !AUTOMATIC_FIELDS.has(path);
+  });
 
 export interface SyncRecordTexts {
   computer: string;

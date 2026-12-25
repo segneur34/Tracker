@@ -79,7 +79,7 @@ export default function SportLevelLine({ level, loading }: {
         de sport des 6 dernières semaines, une minute intense valant deux minutes tranquilles. La régularité regarde si
         tu bouges au moins 3 jours par semaine, sur 12 semaines. La forme te situe parmi les gens de ton âge et de ton
         sexe, d'après ta VO2 max de course, une sortie vélo ou ta FC de repos. La VO2 max vient d'un test récent s'il y
-        en a un ; sinon de ta FC et de ta vitesse, pente comprise, sur les minutes d'allure régulière avec la ceinture
+        en a un ; sinon de ta FC et de ta vitesse, pente comprise, sur les minutes d'allure régulière avec la FC
         de tes sorties des 3 derniers mois, au fractionné à pied dans les répétitions d'au moins 3 min (il faut ta FC
         max et ta FC de repos dans Réglages › Pratiquant) ; sinon de ton meilleur effort ramené au plat (5 km, 10 km, 6,
         12 ou 20 min). La forme dépliée dit laquelle a servi. Une

@@ -11,9 +11,15 @@ export interface WaveSenseView {
   autoDeg: number | null;
 }
 
-/** Mention qui dit d'où vient le sens des vagues montré : la ligne des réglages, le « général » et la boussole la partagent. */
-export const waveSenseOrigin = ({ manual, reliable, autoDeg }: Pick<WaveSenseView, 'manual' | 'reliable' | 'autoDeg'>): string => {
-  if (manual) return autoDeg !== null ? `saisi · calculé ${autoDeg}°` : 'saisi';
+/**
+ * Mention qui dit d'où vient le sens des vagues montré : la ligne des réglages, le « général » et la boussole la partagent.
+ * `fromWatch` : le sens saisi l'a été au poignet, et personne ne l'a changé (lot 341).
+ */
+export const waveSenseOrigin = (
+  { manual, reliable, autoDeg, fromWatch }: Pick<WaveSenseView, 'manual' | 'reliable' | 'autoDeg'> & { fromWatch: boolean },
+): string => {
+  const entered = fromWatch ? 'vagues saisies montre' : 'saisi';
+  if (manual) return autoDeg !== null ? `${entered} · calculé ${autoDeg}°` : entered;
   return reliable ? 'calculé' : 'calculé · peu sûr';
 };
 

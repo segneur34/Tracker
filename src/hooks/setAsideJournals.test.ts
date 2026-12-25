@@ -39,7 +39,7 @@ vi.mock('../platform/motion', () => ({
  * `writeFails` : l'écriture lève.
  */
 const library = vi.hoisted(() => ({
-  saved: [] as { text: string; sport: unknown; activityId: unknown; motion: Uint8Array | null }[],
+  saved: [] as { text: string; sport: unknown; activityId: unknown; motion: Uint8Array | null; hrDevice: unknown }[],
   saveFails: false,
   refuses: false,
   kept: true,
@@ -49,10 +49,10 @@ const library = vi.hoisted(() => ({
   reports: [] as string[],
 }));
 vi.mock('./useSessionLibrary', () => ({
-  saveRecordedSession: async (text: string, sport: unknown, activityId: unknown, _intervals: unknown, motion: Uint8Array | null) => {
+  saveRecordedSession: async (text: string, sport: unknown, activityId: unknown, _intervals: unknown, motion: Uint8Array | null, ...rest: unknown[]) => {
     if (library.saveFails) throw new Error('écriture refusée');
     if (library.refuses) throw Object.assign(new Error('Pas assez de points horodatés.'), { refused: true });
-    library.saved.push({ text, sport, activityId, motion });
+    library.saved.push({ text, sport, activityId, motion, hrDevice: rest[4] });
     return { file: 'rangee.gpx', location: 'dossier « Tracker »', kept: library.kept };
   },
   currentMemoryFolder: async () => (library.folder === null ? null : {
@@ -126,7 +126,16 @@ describe('journaux mis de côté, au lancement (lot 232)', () => {
     await (await launch()).retrySetAsideJournals(() => false, LAUNCH);
     expect(library.saved).toHaveLength(1);
     expect(library.saved[0].sport).toBe('muscu');
+    expect(library.saved[0].hrDevice).toBeNull();
     expect(aside.removed).toEqual([READABLE]);
+  });
+
+  it('muscu partie avec une montre marquée (lot 341) : la fiche la garde', async () => {
+    const belt = { address: 'a', name: 'b', kind: 'montre' as const };
+    const muscu = journalHeaderLine('muscu', T0, undefined, { belt }) + [0, 1, 2].map((s) => journalHeartRateLine({ timeMs: T0 + s * 1000, heartRateBpm: 100 })).join('');
+    aside.files.set(READABLE, muscu);
+    await (await launch()).retrySetAsideJournals(() => false, LAUNCH);
+    expect(library.saved.map((s) => s.hrDevice)).toEqual(['montre']);
   });
 
   it('sans session : copié tel quel dans journaux/, puis retiré ; un seul message pour tous', async () => {

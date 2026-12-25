@@ -3,6 +3,7 @@ import { marksWithin, type SessionMark } from '../core/sessionMarks';
 import { DEFAULT_RECORDING, hasPositions } from '../core/sportProfiles';
 import type { SportType } from '../core/types';
 import { formatDuration, formatTimeOfDay } from '../core/units';
+import type { HeartDevice } from '../core/watchHeartRate';
 import type { NativeStopReason } from './nativeLog';
 import type { LocationFix } from '../platform/location';
 import {
@@ -135,6 +136,13 @@ export const recordedWithPositions = (sport: SportType | null, recorded: Recorde
   sport !== null ? hasPositions(sport) : recorded.segments.some((s) => s.length > 0) || !recorded.heart.some((s) => s.length > 0);
 
 /**
+ * Appareil à noter dans la fiche (lot 341) : `device`, celui que l'enregistrement tenait, seulement s'il a donné au moins
+ * une FC ; `null` sans marque ou sans mesure.
+ */
+export const recordedHeartDevice = (device: HeartDevice | null, { segments, heart }: RecordedTrack): HeartDevice | null =>
+  [...segments, ...heart].some((segment: ReadonlyArray<{ heartRateBpm?: number }>) => segment.some((fix) => fix.heartRateBpm !== undefined)) ? device : null;
+
+/**
  * GPX d'un enregistrement, titré du nom de l'activité (« Session » sans activité, rangée « à classer ») ; `null` s'il
  * n'y a rien à garder : moins de deux positions au total, ou, sans position, moins de deux points à l'heure (FC ou
  * non) et, sans aucune FC, moins d'un intervalle `tickMs` du minuteur hors pauses (lot 210). Les positions sont prises
@@ -196,6 +204,8 @@ export const journalExtras = (parsed: ParsedJournal, withPositions: boolean): Jo
 export interface JournalSession extends SessionGpx, JournalExtras {
   /** `null` sans calcul lisible : rangée « à classer ». */
   activity: Activity | null;
+  /** Appareil qui a donné la FC, d'après le journal (`ParsedJournal.hrDevice`, `recordedHeartDevice`). */
+  hrDevice: HeartDevice | null;
 }
 
 /**
@@ -210,7 +220,8 @@ export const sessionFromJournal = (parsed: ParsedJournal, activities: Activity[]
     heart: splitIntoSegments(parsed.heartFixes, parsed.heartBreaks),
   };
   const gpx = recordedSessionGpx(activity, recorded, tickMs);
-  return gpx && { ...gpx, activity, ...journalExtras(parsed, recordedWithPositions(activity?.base ?? null, recorded)) };
+  const hrDevice = recordedHeartDevice(parsed.hrDevice, recorded);
+  return gpx && { ...gpx, activity, hrDevice, ...journalExtras(parsed, recordedWithPositions(activity?.base ?? null, recorded)) };
 };
 
 /**

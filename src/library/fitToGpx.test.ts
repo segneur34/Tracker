@@ -324,6 +324,28 @@ describe('FIT de la montre (lot 247)', () => {
     expect(convert([act(3)]).watch?.sport).toBe('windsurf');
   });
 
+  it('les cinq familles : chacune à sa place, vent de la voile et vagues du surf gardés, rien à terre', () => {
+    // La montre écrit les trois champs à chaque fois, et le sport de Garmin de la famille (32 voile, 1 course, 2 vélo, 38 surf).
+    const family = (code: number, sport: number) =>
+      convert([act(code), { name: 'vent', num: 1, value: 300 }, { name: 'vagues', num: 2, value: 200 }], sport);
+    const expected: [number, number, NonNullable<ReturnType<typeof convert>['watch']>][] = [
+      [9, 32, { sport: 'wingfoil', activityId: null, windDeg: 300, waveDirectionDeg: null }],
+      [20, 1, { sport: 'running', activityId: null, windDeg: null, waveDirectionDeg: null }],
+      [40, 2, { sport: 'cycling', activityId: null, windDeg: null, waveDirectionDeg: null }],
+      [60, 38, { sport: 'surf', activityId: null, windDeg: null, waveDirectionDeg: 20 }],
+      [80, 1, { sport: 'run-intervals', activityId: null, windDeg: null, waveDirectionDeg: null }],
+    ];
+    for (const [code, sport, watch] of expected) {
+      const got = family(code, sport);
+      expect(got.watch, `code ${code}`).toEqual(watch);
+      expect(guessSport(got.type), `code ${code}`).toBe(watch.sport);
+    }
+    expect(convert([act(9), { name: 'vent', num: 1, value: 65535 }], 32).watch?.windDeg).toBeNull();
+    expect(convert([act(60), { name: 'vagues', num: 2, value: 65535 }], 38).watch?.waveDirectionDeg).toBeNull();
+    // Une activité à venir, dans la plage d'une famille, n'est pas devinée.
+    for (const code of [0, 10, 21, 41, 61, 81, 99]) expect(convert([act(code)], 1).watch, `code ${code}`).toBeNull();
+  });
+
   it('direction inconnue (65535), code inconnu, sans champ : rien de la montre, le sport du FIT décide', () => {
     expect(convert([act(1), { name: 'vent', num: 1, value: 65535 }]).watch?.windDeg).toBeNull();
     const unknown = convert([act(42)]);

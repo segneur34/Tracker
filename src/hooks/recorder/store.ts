@@ -1,6 +1,7 @@
 import type { Activity } from '../../core/activities';
 import type { SessionMark } from '../../core/sessionMarks';
 import type { SportType } from '../../core/types';
+import type { HeartDevice } from '../../core/watchHeartRate';
 import type { BeltState } from '../../platform/heartRate';
 import type { LocationFix } from '../../platform/location';
 import type { MotionCapture, MotionSetup } from '../../platform/motion';
@@ -63,6 +64,8 @@ export interface PendingSession {
   unwrittenJournal: string;
   /** Précision de la vitesse de chaque point, en voile (`recordedSpeedAccuracy`), pour la fiche ; `null` sans elle. */
   speedAccuracy: SpeedAccuracy | null;
+  /** Ceinture ou montre qui a donné la FC, si elle est marquée (lot 341), pour la fiche ; `null` sinon. */
+  hrDevice: HeartDevice | null;
 }
 
 /**

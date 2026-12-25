@@ -15,6 +15,7 @@ import {
 } from '../../library/trash';
 import { adoptDeposits, copyFromTrash, dropTrashEntries, emptyTrash, stashInTrash, type TrashFolder } from '../../library/trashFolder';
 import type { MemoryFolder } from '../../platform/memoryFolder';
+import { tickTurns } from '../../test/library.fixture';
 import {
   SyncCutError, deleteSyncSession, editSyncRecord, putSyncSession, readFixtureBase, readSyncRecord, restoreSyncSession, syncGpxName, syncMemoryFolder,
   syncSessionFiles, syncTrashEntries, trashSyncSession, type SyncFolder,
@@ -1756,6 +1757,52 @@ describe('ce que les relecteurs n’avaient pas regardé', () => {
     expect(readSyncRecord(pair.computer, fileOf(2))?.notes?.comment).toBe('modifiée là-bas');
   });
 
+  /** Ce que l'application pose dans une fiche sans que personne le demande. */
+  const AUTOMATIC: Record<string, Partial<SessionRecord>> = {
+    altitude: { terrainElevation: { source: 'ign', resource: 'r', version: 1, stepM: 10, fetchedAt: '2026-11-02T10:00:00.000Z', startMs: at(1), t: [0, 1000], z: [10, 60] } },
+    sauts: { jumps: { version: 1, computedAt: '2026-11-02T10:00:00.000Z', jumps: [] } },
+    'lieu trouvé': { place: { name: 'Ville-Essai', kind: 'eau', search: 'eau', version: 1, source: 'osm', fetchedAt: '2026-11-02T10:00:00.000Z' } },
+    revêtement: { surfaces: { source: 'overpass', fetchedAt: '2026-11-02T10:00:00.000Z', matchVersion: 3, startMs: at(1), tags: ['highway=track'], runs: [[0, 0]] } },
+    'vent du poignet': {
+      analysis: {
+        windDeg: 240, windWatchDeg: 240, activeThreshold: null, referenceSpeedMs: null, speedRange: null, effortThresholdMs: null, foil: null,
+        pumping: null, waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, savedAt: 5,
+      },
+    },
+    'vagues du poignet': {
+      analysis: {
+        windDeg: null, activeThreshold: null, referenceSpeedMs: null, speedRange: null, effortThresholdMs: null, foil: null,
+        pumping: null, waveThreshold: null, waveDirectionDeg: 60, waveWatchDeg: 60, bikeWeightKg: null, loadKg: null, savedAt: 5,
+      },
+    },
+  };
+
+  it.each(Object.entries(AUTOMATIC))('%s posé seul d’un côté, session supprimée de l’autre : la suppression passe (L3-2)', async (_what, patch) => {
+    const pair = await syncedPair(6);
+    editSyncRecord(pair.computer, fileOf(1), (r) => ({ ...r, ...patch }));
+    expect(readSyncRecord(pair.computer, fileOf(1))).toMatchObject(patch);
+    deleteSyncSession(pair.phone, fileOf(1));
+    editSyncRecord(pair.phone, fileOf(2), (r) => ({ ...r, ...patch }));
+    await trashOnComputer(pair, 2);
+    const outcome = await run(pair);
+    expect(outcome.done.filter((i) => i.revived)).toEqual([]);
+    expect(await bothSides(pair)).toEqual([[0, 3, 4, 5].map(fileOf), [0, 3, 4, 5].map(fileOf)]);
+  });
+
+  it.each<[string, Partial<SessionRecord>]>([
+    ['nom changé en même temps que l’altitude', { ...AUTOMATIC.altitude, name: 'Mistral' }],
+    ['lieu corrigé à la main', { place: { ...AUTOMATIC['lieu trouvé'].place!, name: 'Mon coin', source: 'user' } }],
+    ['altitude du GPS gardée', { elevationSource: 'gps' }],
+    ['vagues du poignet changées dans une version ancienne, qui laisse la marque', { analysis: { ...AUTOMATIC['vagues du poignet'].analysis!, waveDirectionDeg: 80 } }],
+    ['champ d’une version plus récente', { futur: 1 } as Partial<SessionRecord>],
+  ])('%s : la session revient', async (_what, patch) => {
+    const pair = await syncedPair(6);
+    editSyncRecord(pair.computer, fileOf(1), (r) => ({ ...r, ...patch }));
+    deleteSyncSession(pair.phone, fileOf(1));
+    expect((await run(pair)).done.filter((i) => i.revived).map((i) => i.startMs)).toEqual([at(1)]);
+    expect(readSyncRecord(pair.phone, fileOf(1))).toMatchObject(patch);
+  });
+
   it('garde-fou : plus de 10 retraits ou plus du quart d’un côté attendent un accord, rien ne part', async () => {
     const pair = await syncedPair(12);
     for (let k = 0; k < 11; k++) deleteSyncSession(pair.phone, fileOf(k));
@@ -2065,6 +2112,47 @@ describe('le téléphone se met à jour seul (lot 242-2)', () => {
     const outcome = await run(pair, { now: () => NOW + 2000, phoneChangedBefore: true });
     expect(outcome.phoneChanged).toBe(true);
     expect(readMarkerSync(pair.phone.text('tracker.json'))).toBe(NOW + 2000);
+  });
+
+  /** Le dossier d'un programme arrêté net après `budget.left` appels, tous dossiers confondus : plus rien ne répond. */
+  const dying = (folder: SyncFolder, budget: { left: number }): SyncFolder => new Proxy(folder, {
+    get(target, key) {
+      const value: unknown = Reflect.get(target, key);
+      if (typeof value !== 'function') return value;
+      return (...args: unknown[]) => {
+        if (budget.left <= 0) return new Promise(() => undefined);
+        budget.left -= 1;
+        return (value as (...a: unknown[]) => unknown).apply(target, args);
+      };
+    },
+  });
+
+  it('programme fermé en pleine synchronisation, à chaque instant : au lancement suivant, le téléphone qui a reçu une session l’apprend (L4-1)', async () => {
+    let received = 0;
+    let ended = false;
+    for (let n = 1; n < 200 && !ended; n++) {
+      const pair = await syncedPair(1);
+      const before = readMarkerSync(pair.phone.text('tracker.json'));
+      putSyncSession(pair.computer, at(5));
+      const budget = { left: n };
+      const cut = run(pair, { now: () => NOW + 1000 }, dying(pair.phone, budget), dying(pair.computer, budget)).then(() => true);
+      ended = await Promise.race([cut, tickTurns(20).then(() => false)]);
+      if (ended || pair.phone.text(sessionPath(fileOf(5))) === null || readMarkerSync(pair.phone.text('tracker.json')) !== before) continue;
+      received += 1;
+      expect(await run(pair, { now: () => NOW + 2000 }), `arrêt après ${n} appels`).toMatchObject({ interrupted: true, complete: true, phoneChanged: true });
+      expect(readMarkerSync(pair.phone.text('tracker.json')), `arrêt après ${n} appels`).toBe(NOW + 2000);
+    }
+    expect(ended).toBe(true);
+    expect(received).toBeGreaterThan(5);
+  });
+
+  it('témoin d’une synchronisation arrêtée : ni un passage à blanc ni un téléphone qu’on ne peut pas écrire ne le croient changé', async () => {
+    const pair = await syncedPair(1);
+    pair.computer.put(SYNC_RUNNING_PATH, '{}\n');
+    const marker = pair.phone.text('tracker.json');
+    expect((await run(pair, { dryRun: true })).phoneChanged).toBe(false);
+    expect((await run(pair, { phoneWritable: false })).phoneChanged).toBe(false);
+    expect(pair.phone.text('tracker.json')).toBe(marker);
   });
 
   it('un passage à blanc ou un téléphone qui enregistre ne touchent pas au marqueur', async () => {

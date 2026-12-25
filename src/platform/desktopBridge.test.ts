@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DESKTOP_JOURNAL_LINE_MAX, noteJournal, onDesktopClose } from './desktopBridge';
+import { DESKTOP_JOURNAL_LINE_MAX, noteJournal, onDesktopClose, type DesktopCloseReason } from './desktopBridge';
 
 /** Le pont du programme Windows posé sur la page, avec ce que `extra` y ajoute. */
 const shell = (extra: Record<string, unknown>) =>
@@ -16,8 +16,25 @@ describe('fermeture du programme Windows, vue de la page (lot 232)', () => {
     const task = vi.fn(async () => Promise.reject(new Error('disque plein')));
     onDesktopClose(task);
     expect(rappel).not.toBeNull();
-    await expect(rappel!()).resolves.toBeUndefined();
+    await expect(rappel!()).resolves.toBeNull();
     expect(task).toHaveBeenCalledTimes(1);
+  });
+
+  it('rend l\'échange en cours, lu une fois la tâche finie, même ratée (lot 341)', async () => {
+    let rappel: (() => Promise<unknown>) | null = null;
+    shell({ surFermeture: (r: () => Promise<unknown>) => { rappel = r; } });
+    let running: DesktopCloseReason | null = { enCours: 'synchronisation', brouillon: true };
+    let fails = false;
+    onDesktopClose(async () => {
+      if (fails) throw new Error('disque plein');
+    }, () => running);
+    await expect(rappel!()).resolves.toEqual({ enCours: 'synchronisation', brouillon: true });
+    fails = true;
+    await expect(rappel!()).resolves.toEqual({ enCours: 'synchronisation', brouillon: true });
+    // Finie pendant que les écritures se vidaient : plus rien à demander.
+    const closing = rappel!();
+    running = null;
+    await expect(closing).resolves.toBeNull();
   });
 
   it('sans effet hors du programme Windows, et un pont refermé ne fait rien remonter', () => {

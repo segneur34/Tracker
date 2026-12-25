@@ -79,7 +79,7 @@ export const SCRIPTS_EXE = [
   },
   {
     nom: 'fermeture', fichier: 'exe-fermeture.mjs', port: 9680, duree: 45,
-    quand: ['bureau/main.ts (question de fermeture, page rechargée après sa chute)', 'bureau/rechargement.ts', 'src/main.tsx',
+    quand: ['bureau/main.ts (question de fermeture, page rechargée après sa chute)', 'bureau/fermeture.ts', 'bureau/rechargement.ts', 'src/main.tsx',
       'src/hooks/sessionLibrary/lifecycle.ts (écritures vidées)', 'src/hooks/useSessionDraft.ts', 'src/hooks/sessionDraftStore.ts',
       'src/library/sessionEdits.ts'],
   },
@@ -91,7 +91,7 @@ export const SCRIPTS_EXE = [
   {
     nom: 'montre', fichier: 'exe-montre.mjs', port: 9710, duree: 20,
     quand: ['bureau/montre.ts', 'bureau/montreScript.ts', 'bureau/main.ts (la montre)', 'src/platform/watchCable.ts',
-      'src/library/watchIntake.ts', 'src/hooks/sessionLibrary/{watchPlug,importer}.ts', 'src/library/fitToGpx.ts',
+      'src/library/{watchIntake,watchTake}.ts', 'src/hooks/sessionLibrary/{watchPlug,watchTake,importer}.ts', 'src/hooks/useWatchTake.ts', 'src/library/fitToGpx.ts',
       'src/library/naming.ts (sports des FIT)', 'src/components/ImportQuestion.tsx', 'src/components/IncomingFileNotice.tsx',
       'bouton « Synchroniser » à flèche (lot 304) : src/components/PhoneSyncButton.tsx, src/library/syncChoice.ts, src/hooks/sessionLibrary/syncConnected.ts'],
   },

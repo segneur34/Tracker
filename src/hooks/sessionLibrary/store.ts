@@ -2,6 +2,7 @@ import type { SportFamily } from '../../core/sportProfiles';
 import type { SportType } from '../../core/types';
 import type { LibrarySession } from '../../library/record';
 import type { SettingsFileInfo } from '../../library/settingsFile';
+import type { WatchMemorySpan } from '../../library/watchIntake';
 import type { MemoryKind } from '../../platform/memoryFolder';
 import { createListeners } from '../createStore';
 
@@ -22,6 +23,8 @@ export interface IncomingNotice {
   route?: string;
   /** Bibliothèques des sessions rangées de la montre branchée au PC (lot 295) : un lien « Voir la bibliothèque » chacune. */
   libraries?: SportFamily[];
+  /** Sortie dont la montre a bien plus que le téléphone (lot 341) : bouton « Prendre celle de la montre », tant que c'est encore possible. */
+  takeWatch?: WatchMemorySpan;
   /** Rien n'a été rangé. */
   trouble: boolean;
 }

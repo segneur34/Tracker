@@ -11,6 +11,8 @@ interface WaveSenseFieldProps {
   manual: boolean;
   /** Vrai quand le sens calculé est jugé sûr. */
   reliable: boolean;
+  /** Vrai quand le sens saisi l'a été au poignet. */
+  fromWatch: boolean;
   /** Réglage en cours sur la carte : le bouton attend. */
   adjusting: boolean;
   onAdjust: () => void;
@@ -20,7 +22,7 @@ interface WaveSenseFieldProps {
  * Ligne « Sens des vagues » de l'onglet réglages du surf : le cap, d'où il
  * vient, et « Régler » qui ouvre la boussole sur la carte.
  */
-function WaveSenseField({ directionDeg, autoDeg, manual, reliable, adjusting, onAdjust }: WaveSenseFieldProps) {
+function WaveSenseField({ directionDeg, autoDeg, manual, reliable, fromWatch, adjusting, onAdjust }: WaveSenseFieldProps) {
   return (
     <div>
       <div className="ui-row-6 ui-center ui-wrap">
@@ -30,7 +32,7 @@ function WaveSenseField({ directionDeg, autoDeg, manual, reliable, adjusting, on
         ) : (
           <>
             <span className="num">{directionDeg}°</span>
-            <span className="ui-muted ui-text-xs">{waveSenseOrigin({ manual, reliable, autoDeg })}</span>
+            <span className="ui-muted ui-text-xs">{waveSenseOrigin({ manual, reliable, autoDeg, fromWatch })}</span>
           </>
         )}
         <Button size="s" onClick={onAdjust} disabled={adjusting}>Régler</Button>

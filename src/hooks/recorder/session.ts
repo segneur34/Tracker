@@ -1,5 +1,6 @@
 import type { SessionMark } from '../../core/sessionMarks';
 import type { RecordingProfile } from '../../core/sportProfiles';
+import type { HeartDevice } from '../../core/watchHeartRate';
 import type { HeartRateBelt } from '../../platform/heartRate';
 import type { LocationFix, LocationSource, StopLocation } from '../../platform/location';
 import type { SessionTest } from '../../recording/fitnessTest';
@@ -91,6 +92,11 @@ export interface RecordingSession {
    * cherchée) : « Réessayer » et « Reprendre la ceinture » la redemandent (lot 232). `null` si la session n'en a pas.
    */
   recordingBelt: { belt: HeartRateBelt; maxAgeS: number } | null;
+  /**
+   * Ceinture ou montre, d'après la marque de l'appareil tenu par la session (`HeartRateBelt.kind`, lot 341), avec ou sans
+   * position, pour la fiche ; `null` : sans appareil, non marqué, ou deux appareils de sortes différentes.
+   */
+  hrDevice: HeartDevice | null;
 
   // À rendre avant tout remplacement : `stopClock`, `stopGpsWatch`, l'arrêt de la source, `releaseRecordingBelt`.
 
@@ -137,6 +143,7 @@ export const newSession = (init: Partial<RecordingSession> = {}): RecordingSessi
   beltWatchOn: false,
   heartRateMaxAgeS: null,
   recordingBelt: null,
+  hrDevice: null,
   clockTimer: null,
   gpsRetryTimer: null,
   stopSource: null,

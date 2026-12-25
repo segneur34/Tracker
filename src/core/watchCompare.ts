@@ -11,6 +11,7 @@ import { hasActiveThreshold, type SportProfile } from './sportProfiles';
 import { bestWindowSpeedMs, computeAllTopSegments } from './topSegments';
 import type { CumulativeTrack, TrackPoint } from './types';
 import { formatDecimal, formatDuration } from './units';
+import { watchOriginOf, type HeartDevice } from './watchHeartRate';
 
 /**
  * Trace de la montre comparée à celle du téléphone (lot 296, étape 3) : la
@@ -26,6 +27,8 @@ import { formatDecimal, formatDuration } from './units';
 export interface WatchCompareProfile {
   /** Temps commun au-dessous duquel il n'y a rien à comparer, en secondes. */
   minOverlapS: number;
+  /** Manque de la montre (partie après, arrêtée avant, trou) dit à partir de cette durée, en secondes. */
+  minMissingS: number;
   /** Part de la trace de la montre hors de la session au-delà de laquelle elle est coupée à la session. */
   maxOutsideShare: number;
   /** Décalage dans le temps toléré entre les deux traces, en secondes. */
@@ -76,20 +79,27 @@ const partStart = (track: readonly TrackPoint[], ms: number): number => lastInde
 /**
  * Trace de la montre à montrer : entière si elle ne déborde qu'un peu de la
  * session (montre partie quelques secondes avant), coupée à la session si plus
- * de `maxOutsideShare` de sa durée est dehors (une montre pour deux sessions).
+ * de `maxOutsideShare` de sa durée est dehors (une montre pour deux sessions) ;
+ * `clipped` dit alors de quel côté.
  */
 export const clipWatchTrack = (
   watch: TrackPoint[],
   session: { startMs: number; endMs: number },
   maxOutsideShare: number
-): { track: TrackPoint[]; clipped: boolean } => {
-  if (watch.length < 2) return { track: watch, clipped: false };
+): { track: TrackPoint[]; clipped: WatchClip | null } => {
+  if (watch.length < 2) return { track: watch, clipped: null };
   const startMs = watch[0].timeMs;
   const endMs = watch[watch.length - 1].timeMs;
   const insideMs = Math.max(0, Math.min(endMs, session.endMs) - Math.max(startMs, session.startMs));
-  if (insideMs >= (endMs - startMs) * (1 - maxOutsideShare)) return { track: watch, clipped: false };
-  return { track: watch.slice(firstIndexAtOrAfterTime(watch, session.startMs), partStart(watch, session.endMs)), clipped: true };
+  if (insideMs >= (endMs - startMs) * (1 - maxOutsideShare)) return { track: watch, clipped: null };
+  return {
+    track: watch.slice(firstIndexAtOrAfterTime(watch, session.startMs), partStart(watch, session.endMs)),
+    clipped: endMs <= session.endMs ? 'avant' : startMs >= session.startMs ? 'apres' : 'avant-apres',
+  };
 };
+
+/** De quel côté de la session la montre débordait, là où sa trace a été coupée. */
+export type WatchClip = 'avant' | 'apres' | 'avant-apres';
 
 // ---------- Alignement ----------
 
@@ -370,7 +380,7 @@ export interface GapSpeeds {
 
 /**
  * Lequel croire sur un écart de trace ou de vitesse (sur le cœur, c'est la
- * ceinture, toujours) : l'appareil dont les positions ne s'emballent pas quand
+ * ceinture, si l'on sait que c'en est une) : l'appareil dont les positions ne s'emballent pas quand
  * celles de l'autre le font. La vitesse retenue ne le dirait pas : en voile et
  * en surf, le Doppler ignore un saut de position. À défaut, sur un écart de
  * vitesse, les positions départagent si les deux appareils y sont d'accord :
@@ -410,12 +420,12 @@ export interface FindGapsInput {
   watch: DeviceTrack;
   alignment: WatchAlignment;
   offsetsM: readonly (number | null)[];
-  /** Faux si la FC de la session vient déjà de la montre : aucun écart de cœur. */
-  phoneHeart: boolean;
+  /** Appareil d'où vient la FC de la session : de la montre, aucun écart de cœur ; `null`, on ne sait pas lequel croire. */
+  heartOrigin: HeartDevice | null;
 }
 
 /** Les écarts de la sortie, dans l'ordre du temps. Un écart de vitesse pris pour moitié dans un écart de trace s'y fond. */
-export const findGaps = ({ phone, watch, alignment, offsetsM, phoneHeart }: FindGapsInput, options: WatchCompareProfile, maxGapS: number): WatchGap[] => {
+export const findGaps = ({ phone, watch, alignment, offsetsM, heartOrigin }: FindGapsInput, options: WatchCompareProfile, maxGapS: number): WatchGap[] => {
   const { track, series } = phone;
   const watchSpeed = watchValuesOnPhone(alignment, watch.series.speedMs);
   const watchBpm = watchValuesOnPhone(alignment, watch.series.bpm);
@@ -428,7 +438,8 @@ export const findGaps = ({ phone, watch, alignment, offsetsM, phoneHeart }: Find
     const mean = (values: readonly (number | null)[]) => meanBetween(track, values, startIndex, endIndex);
     const span = { kind, startIndex, endIndex, startMs, endMs, durationS: (endMs - startMs) / 1000 };
     if (kind === 'coeur') {
-      return { ...span, phoneMean: mean(series.bpm), watchMean: mean(watchBpm), maxOffsetM: null, trust: 'ceinture', runawayMs: null, positionMs: null };
+      const trust = heartOrigin === 'ceinture' ? heartOrigin : null;
+      return { ...span, phoneMean: mean(series.bpm), watchMean: mean(watchBpm), maxOffsetM: null, trust, runawayMs: null, positionMs: null };
     }
     const means = {
       phone: { speedMs: mean(series.speedMs), positionMs: mean(series.positionMs) },
@@ -438,7 +449,7 @@ export const findGaps = ({ phone, watch, alignment, offsetsM, phoneHeart }: Find
     for (let i = startIndex; i <= endIndex; i++) maxOffsetM = Math.max(maxOffsetM, offsetsM[i] ?? 0);
     return { ...span, phoneMean: means.phone.speedMs, watchMean: means.watch.speedMs, maxOffsetM, ...whichToTrust(kind, p, phone, watch, means, options) };
   };
-  const heart = phoneHeart ? passages(between(series.bpm, watchBpm), options.heart.minBpm, options.heart.minS) : [];
+  const heart = heartOrigin !== 'montre' ? passages(between(series.bpm, watchBpm), options.heart.minBpm, options.heart.minS) : [];
   const traces = passages(offsetsM, options.track.minM, options.track.minS);
   const inTraces = (p: Passage): number =>
     traces.reduce((sum, t) => sum + Math.max(0, Math.min(p.endMs, t.endMs) - Math.max(p.startMs, t.startMs)), 0);
@@ -517,13 +528,45 @@ export const commonPart = (phone: readonly TrackPoint[], watchCumulative: Cumula
   return common;
 };
 
+/** Ce que la montre n'a pas suivi de la sortie du téléphone, en secondes ; 0 : rien, ou moins de `minMissingS`. */
+export interface WatchCoverage {
+  /** Partie après le téléphone. */
+  lateS: number;
+  /** Arrêtée avant lui. */
+  endEarlyS: number;
+  /** Rien de la montre entre les deux, alors que le téléphone enregistrait (ses pauses et ses trous n'en sont pas). */
+  missingS: number;
+  /** Elle a tourné après lui. */
+  afterS: number;
+}
+
+/** Ce que la montre a suivi de la sortie : `watch` est sa trace entière, avant toute coupe (`clipWatchTrack`). */
+export const coverageOf = (
+  phone: readonly TrackPoint[], watch: readonly TrackPoint[], common: CommonPart, minMissingS: number, maxGapS: number,
+): WatchCoverage => {
+  const [phoneStart, phoneEnd] = [phone[0].timeMs, phone[phone.length - 1].timeMs];
+  const [watchStart, watchEnd] = [watch[0].timeMs, watch[watch.length - 1].timeMs];
+  const [startMs, endMs] = [Math.max(phoneStart, watchStart), Math.min(phoneEnd, watchEnd)];
+  let followedS = 0;
+  for (let i = 1; i < phone.length; i++) {
+    if (joinedStep(phone, i, maxGapS)) followedS += Math.max(0, Math.min(phone[i].timeMs, endMs) - Math.max(phone[i - 1].timeMs, startMs)) / 1000;
+  }
+  const told = (s: number): number => (s >= minMissingS ? s : 0);
+  return {
+    lateS: told((watchStart - phoneStart) / 1000),
+    endEarlyS: told((phoneEnd - watchEnd) / 1000),
+    missingS: told(followedS - common.durationS),
+    afterS: told((watchEnd - phoneEnd) / 1000),
+  };
+};
+
 // ---------- Tout ensemble ----------
 
 export interface WatchComparison {
   /** Trace de la montre retenue : celle des indices de `alignment`. */
   watchTrack: TrackPoint[];
-  /** La montre débordait trop de la session : sa trace y est coupée. */
-  clipped: boolean;
+  /** La montre débordait trop de la session : sa trace y est coupée, de ce côté ; `null` : entière. */
+  clipped: WatchClip | null;
   alignment: WatchAlignment;
   /** Distance entre les deux traces à chaque point du téléphone, en mètres. */
   offsetsM: (number | null)[];
@@ -531,15 +574,19 @@ export interface WatchComparison {
   /** Chiffres de la montre ; ceux du téléphone sont ceux que l'analyse montre déjà. */
   watch: DeviceOverview;
   common: CommonPart;
+  /** Ce que la montre n'a pas suivi. */
+  coverage: WatchCoverage;
   /** Cœur : comparé, celui de la montre seul (la FC de la session en vient), ou absent d'un des deux côtés. */
   heart: 'compare' | 'montre' | 'absent';
+  /** Nom à donner à la FC de la session : la ceinture si l'on sait que c'en est une, sinon le téléphone. */
+  heartDevice: 'ceinture' | 'telephone';
 }
 
 export interface CompareWatchOptions {
   /** Seuil d'activité de la session, dans `thresholdUnit`. */
   threshold: number;
-  /** Faux si la FC de la session vient déjà de la montre. */
-  phoneHeart?: boolean;
+  /** Appareil d'où vient la FC de la session, d'après sa fiche ; absent ou `null` : cherché en comparant les deux FC (`watchOriginOf`). */
+  heartOrigin?: HeartDevice | null;
 }
 
 /**
@@ -550,12 +597,13 @@ export const compareWatch = (
   phone: TrackPoint[],
   watchTracks: readonly TrackPoint[][],
   profile: SportProfile,
-  { threshold, phoneHeart = true }: CompareWatchOptions
+  { threshold, heartOrigin: knownOrigin = null }: CompareWatchOptions
 ): WatchComparison | null => {
   if (phone.length < 2) return null;
   const { watchCompare: options, maxGapS } = profile;
   const session = { startMs: phone[0].timeMs, endMs: phone[phone.length - 1].timeMs };
-  const { track: watch, clipped } = clipWatchTrack(joinWatchTracks(watchTracks), session, options.maxOutsideShare);
+  const wholeWatch = joinWatchTracks(watchTracks);
+  const { track: watch, clipped } = clipWatchTrack(wholeWatch, session, options.maxOutsideShare);
   const alignment = alignWatch(phone, watch, maxGapS);
   const watchCumulative = buildCumulativeTrack(watch);
   const common = commonPart(phone, watchCumulative, alignment, maxGapS);
@@ -563,7 +611,8 @@ export const compareWatch = (
   const offsetsM = trackOffsetsM(phone, watch, alignment, options.alignToleranceS, maxGapS);
   const phoneSeries = watchSeriesOf(phone, profile);
   const watchSeries = watchSeriesOf(watch, profile);
-  const input = { phone: { track: phone, series: phoneSeries }, watch: { track: watch, series: watchSeries }, alignment, offsetsM, phoneHeart };
+  const heartOrigin = knownOrigin ?? watchOriginOf(phone, watch);
+  const input = { phone: { track: phone, series: phoneSeries }, watch: { track: watch, series: watchSeries }, alignment, offsetsM, heartOrigin };
   const hasBpm = ({ bpm }: WatchSeries) => bpm.some((v) => v !== null);
   return {
     watchTrack: watch,
@@ -573,14 +622,16 @@ export const compareWatch = (
     gaps: findGaps(input, options, maxGapS),
     watch: watchOverview(watch, watchSeries.bpm, profile, threshold, watchCumulative),
     common,
-    heart: !phoneHeart ? 'montre' : hasBpm(phoneSeries) && hasBpm(watchSeries) ? 'compare' : 'absent',
+    coverage: coverageOf(phone, wholeWatch, common, options.minMissingS, maxGapS),
+    heart: heartOrigin === 'montre' ? 'montre' : hasBpm(phoneSeries) && hasBpm(watchSeries) ? 'compare' : 'absent',
+    heartDevice: heartOrigin === 'ceinture' ? 'ceinture' : 'telephone',
   };
 };
 
 // ---------- Phrases ----------
 
 /** Durée dite en gros : « 40 s », « 8 min », « 1 h 05 ». */
-const roughDuration = (s: number): string => (s < 95 ? `${Math.max(10, Math.round(s / 10) * 10)} s` : formatDuration(Math.round(s / 60) * 60_000));
+export const roughDuration = (s: number): string => (s < 95 ? `${Math.max(10, Math.round(s / 10) * 10)} s` : formatDuration(Math.round(s / 60) * 60_000));
 
 export interface WatchGapText {
   /** « Le cœur, pendant 8 min ». */
@@ -595,10 +646,11 @@ export interface WatchGapText {
 export const describeGap = (gap: WatchGap, formatSpeed: (speedMs: number) => string): WatchGapText => {
   const during = `pendant ${roughDuration(gap.durationS)}`;
   if (gap.kind === 'coeur') {
+    const belt = gap.trust === 'ceinture';
     return {
       title: `Le cœur, ${during}`,
-      detail: `La montre lit ${Math.round(gap.watchMean)} bpm en moyenne, la ceinture ${Math.round(gap.phoneMean)}.`,
-      trust: 'Croire la ceinture : elle mesure le cœur mieux que le poignet.',
+      detail: `La montre lit ${Math.round(gap.watchMean)} bpm en moyenne, ${belt ? 'la ceinture' : 'le téléphone'} ${Math.round(gap.phoneMean)}.`,
+      trust: belt ? 'Croire la ceinture : elle mesure le cœur mieux que le poignet.' : 'Impossible à dire d\'office.',
     };
   }
   const [right, wrong] = gap.trust === 'montre' ? ['la montre', 'du téléphone'] : ['le téléphone', 'de la montre'];
@@ -619,6 +671,29 @@ export const describeGap = (gap: WatchGap, formatSpeed: (speedMs: number) => str
   };
 };
 
+/** La phrase de ce que la montre n'a pas suivi. */
+export interface CoverageText {
+  text: string;
+  /** Elle dit déjà que la montre a continué après la session. */
+  continued: boolean;
+}
+
+/**
+ * « La montre est partie 9 min après le téléphone : la comparaison porte sur 40 min. » ; `null` si elle a tout suivi. Une
+ * seule phrase : le départ et la fin d'abord, un trou au milieu seulement sans eux.
+ */
+export const coverageText = ({ lateS, endEarlyS, missingS, afterS }: WatchCoverage, common: Pick<CommonPart, 'durationS'>): CoverageText | null => {
+  const continued = lateS > 0 && afterS > 0;
+  const late = `est partie ${roughDuration(lateS)} après le téléphone`;
+  const what = continued ? `${late} et a continué ${roughDuration(afterS)} de plus`
+    : lateS > 0 && endEarlyS > 0 ? `${late} et s'est arrêtée ${roughDuration(endEarlyS)} avant`
+      : lateS > 0 ? late
+        : endEarlyS > 0 ? `s'est arrêtée ${roughDuration(endEarlyS)} avant le téléphone`
+          : missingS > 0 ? 'n\'a pas tout suivi'
+            : null;
+  return what === null ? null : { text: `La montre ${what} : la comparaison porte sur ${roughDuration(common.durationS)}.`, continued };
+};
+
 /** Vrai si les deux distances du temps commun sont à moins de `distanceAgreement` l'une de l'autre. */
 export const distancesAgree = ({ phoneDistanceM, watchDistanceM }: CommonPart, distanceAgreement: number): boolean =>
   Math.abs(watchDistanceM - phoneDistanceM) <= phoneDistanceM * distanceAgreement;
@@ -637,8 +712,9 @@ export const compareSummary = (
   const hearts = gaps.filter((g) => g.kind === 'coeur');
   if (hearts.length > 0) {
     const totalS = hearts.reduce((s, g) => s + g.durationS, 0);
-    const low = hearts.every((g) => g.watchMean < g.phoneMean);
-    const high = hearts.every((g) => g.watchMean > g.phoneMean);
+    // Trop bas ou trop haut : seulement contre une ceinture ; d'un autre appareil, on ne sait pas lequel se trompe.
+    const low = hearts.every((g) => g.trust === 'ceinture' && g.watchMean < g.phoneMean);
+    const high = hearts.every((g) => g.trust === 'ceinture' && g.watchMean > g.phoneMean);
     const heartDetail = `la montre ${low ? 'lit trop bas' : high ? 'lit trop haut' : 's\'en écarte'} pendant ${roughDuration(totalS)}`;
     return agree
       ? `D'accord sur la distance, pas sur le cœur : ${heartDetail}.`

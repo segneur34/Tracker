@@ -1,5 +1,8 @@
 import type { FileStat } from '../platform/memoryFolder';
-import { sameJson, summaryToRedo, type RecordEditTimes, type RecordWithoutSummary, type SessionRecord, type SessionSummary } from './record';
+import {
+  sameJson, summaryToRedo, withOwnWatchOrigins, type RecordEditTimes, type RecordWithoutSummary, type SessionAnalysis, type SessionRecord,
+  type SessionSummary,
+} from './record';
 import type { SessionPlace } from './sessionPlace';
 import { SEALED_ANALYSIS_FIELDS, analysisValuesFit, areAnalysisValuesSealed } from './summarySeals';
 
@@ -137,7 +140,10 @@ const mergedBlock = (
       else out[field] = value;
     }
   }
-  return out ? { ...out, savedAt: byDate ? Math.max(diskAt, mineAt) : diskAt } : null;
+  if (!out) return null;
+  // L'origine « montre » du vent ou des vagues ne reste pas d'un côté avec la direction de l'autre.
+  const settled = block === 'analysis' ? withOwnWatchOrigins(out as unknown as SessionAnalysis) : out;
+  return { ...settled, savedAt: byDate ? Math.max(diskAt, mineAt) : diskAt };
 };
 
 /** Rang d'un lieu à la fonte : un lieu corrigé à la main passe devant un lieu appris, qui passe devant un lieu trouvé. */

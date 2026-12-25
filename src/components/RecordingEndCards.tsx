@@ -30,9 +30,9 @@ import SegmentedControl from './ui/SegmentedControl';
  * l'enregistrement » ou « Finir »).
  */
 
-/** Ce que la session terminée a gardé : ses points, ou sans position les mesures de la ceinture, ou sa durée seule (lot 210). */
+/** Ce que la session terminée a gardé : ses points, ou sans position ses mesures de FC, ou sa durée seule (lot 210). */
 const keptText = (sport: SportType | null, pointCount: number): string =>
-  sport === null || hasPositions(sport) ? `${pointCount} points` : pointCount > 0 ? `${pointCount} mesures de la ceinture` : 'durée seule';
+  sport === null || hasPositions(sport) ? `${pointCount} points` : pointCount > 0 ? `${pointCount} mesures de FC` : 'durée seule';
 
 /** Capture des capteurs illisible au rangement : la session est rangée sans elle, le fichier reste (lot 212). */
 const MOTION_LEFT_TEXT = "Les mesures des capteurs n'ont pas pu être lues : la session est rangée sans elles, et leur fichier reste sur l'appareil.";

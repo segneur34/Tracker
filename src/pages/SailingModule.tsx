@@ -9,7 +9,9 @@ import { useAnalysisSession, type AnalysisSessionInput } from '../hooks/useAnaly
 import { useAnalysisTabs } from '../hooks/useAnalysisTabs';
 import { useSailingSession } from '../hooks/useSailingSession';
 import { updateSessionRecord } from '../hooks/useSessionLibrary';
+import { isFromWatch } from '../library/record';
 import { jumpTiles, pumpingTiles, shareExtraStats } from '../library/shareStats';
+import { shownHeartOrigin } from '../library/watchHeart';
 import { effectiveHrOffset, useSportSettings } from '../hooks/useSportSettings';
 import { useShownJumps } from '../hooks/useSessionJumps';
 import { useFlightPumping, useSessionPumping } from '../hooks/useSessionPumping';
@@ -209,8 +211,10 @@ function SailingModule() {
   }, [foil]);
   /** Pumping de la session (brouillon, puis fiche), sinon celui de l'activité ; sur foil seulement (lot 22). */
   const pumping = foil && profile.pump !== null && (edits.pumping ?? activityPumping);
+  /** Appareil d'où vient la FC (lot 341). */
+  const heartOrigin = shownHeartOrigin(hrFromWatch, draftRecord);
   /** FC de la session (ceinture, montre) et zones du pratiquant : l'onglet « cardio » et sa courbe dans « graphiques ». */
-  const { runner, retainSessionHrMax, heart, hrZones } = useAnalysisHeart(track, profile.heartRate, effectiveHrOffset(activity), hrFromWatch);
+  const { runner, retainSessionHrMax, heart, hrZones } = useAnalysisHeart(track, profile.heartRate, effectiveHrOffset(activity), heartOrigin);
   // Onglets de l'activité, rangée « avancé », point survolé effacé à chaque session ; une seule surbrillance
   // sur la carte et les cases cumulables des onglets, effacées quand leur onglet se ferme (`useMapHighlight`).
   const { open, toggle, toggleOf, closeAll, openAll, toggleFromGeneral, advanced, shown, highlight } = useAnalysisTabs({
@@ -311,6 +315,8 @@ function SailingModule() {
     () => windInputWarning({ manualDeg: edits.windDeg === null ? null : normalizeDeg(edits.windDeg), autoWind: windEstimate, stats: maneuverStats }),
     [edits.windDeg, windEstimate, maneuverStats]
   );
+  /** Ce que dit un vent saisi : au poignet, tant que personne ne l'a changé, ou dans Tracker. */
+  const manualWindText = isFromWatch(draftRecord?.analysis, 'windDeg', edits.windDeg) ? 'vent saisi montre' : 'saisi';
 
   /** Angle d'un bord de près à l'autre, sous le tableau de la VMG. */
   const upwindAngles = useMemo(() => tackAngles(maneuverStats?.locations ?? []), [maneuverStats]);
@@ -479,7 +485,7 @@ function SailingModule() {
    */
   const watchView = useWatchCompare({
     file: loadedFromMemory ? sessionFile : null, source: draftRecord?.source ?? null, track, settled: trackSettled, profile,
-    referenceSpeedMs, threshold: activeThresholdKn, hrFromWatch,
+    referenceSpeedMs, threshold: activeThresholdKn, heartOrigin,
     charts: [{ zoom: chartZoom, axis: trackMinutes }], highlight,
   });
   const watched = watchView?.result ?? null;
@@ -611,7 +617,7 @@ function SailingModule() {
         onExpandedChange: setMapExpanded,
         overlay: windAdjust && trackData.length > 0 ? (
           <WindAdjustOverlay windDeg={shownWind} autoWind={autoWind} confidence={windEstimate?.confidence ?? null}
-            manual={edits.windDeg !== null} onChange={(deg) => draft.update({ windDeg: deg })} onClose={endWindAdjust}
+            manual={edits.windDeg !== null} manualText={manualWindText} onChange={(deg) => draft.update({ windDeg: deg })} onClose={endWindAdjust}
             polarAt={polarAt} unitSymbol={speedSymbol} />
         ) : undefined,
         legend: trackData.length > 0 ? (
@@ -639,7 +645,7 @@ function SailingModule() {
                     </strong>
                     <span style={{ color: 'var(--muted)', fontSize: 'var(--text-xs)' }}>
                       {edits.windDeg !== null
-                        ? `saisi${autoWind !== null ? ` · calculé ${autoWind}°` : ''}`
+                        ? `${manualWindText}${autoWind !== null ? ` · calculé ${autoWind}°` : ''}`
                         : windEstimate
                           ? `calculé · confiance ${Math.round(windEstimate.confidence * 100)} %`
                           : 'à régler sur la carte'}

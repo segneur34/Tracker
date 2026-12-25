@@ -134,7 +134,6 @@ describe('FC de la montre posée dans les sessions du téléphone', () => {
     const samples = decodeWatchHeartRate(record.watchHr!);
     expect([samples[0].timeMs, samples[samples.length - 1].timeMs]).toEqual([at(-10), at(210)]);
     expect(record.summary.heartRate).toMatchObject({ avgBpm: 141, coveredS: 200 });
-    expect(record.summary).not.toHaveProperty('aerobic');
     expect(folder.text(sessionPath(file))).toBe(gpx);
     expect(writesTo(file)).toHaveLength(1);
     expect(state().incomingNotices).toEqual([]);
@@ -168,6 +167,76 @@ describe('FC de la montre posée dans les sessions du téléphone', () => {
     expect(writesTo(kept)).toEqual([]);
     expect(recordOf(kept)).not.toHaveProperty('hrSource');
     expect(recordOf(replaced).summary.heartRate).toMatchObject({ maxBpm: 141, coveredS: 200 });
+  });
+
+  it('FC du téléphone égale à celle de la montre, une seconde plus tard : origine « montre » ; différente : « ceinture » ; le reste de la fiche et le GPX intacts', async () => {
+    const broadcast = phoneSession(0, 400);
+    folder.put(sessionPath(broadcast), withHr(folder.text(sessionPath(broadcast))!, (i) => HR + (Math.max(0, i - 1) % 3)));
+    const belted = phoneSession(1000, 1400, { beltTo: 1400 });
+    const marked = phoneSession(2000, 2400, { beltTo: 2400, hrDevice: 'montre' });
+    const files = [broadcast, belted, marked];
+    for (const from of [0, 1000, 2000]) putTrace(from, from + 400);
+    const gpx = files.map((file) => folder.text(sessionPath(file)));
+    const { start, state } = await launch();
+    const before = files.map(recordOf);
+    await start();
+    expect(files.map((file) => recordOf(file).hrDevice)).toEqual(['montre', 'ceinture', 'montre']);
+    expect(files.map((file) => recordOf(file).summary)).toEqual(before.map((record) => record.summary));
+    expect(files.some((file) => 'hrSource' in recordOf(file) || 'watchHr' in recordOf(file))).toBe(false);
+    expect(files.map((file) => folder.text(sessionPath(file)))).toEqual(gpx);
+    // Une seule écriture chacune ; ce que l'utilisateur a marqué n'est ni vérifié ni changé.
+    expect(files.map((file) => writesTo(file).length)).toEqual([1, 1, 0]);
+    expect(state().incomingNotices).toEqual([]);
+  });
+
+  it('origine notée : la session n\'est plus jamais relue pour cela, ni au passage suivant ni à un autre lancement', async () => {
+    const file = phoneSession(0, 400, { beltTo: 400 });
+    putTrace(0, 400);
+    const first = await launch();
+    await first.start();
+    expect(recordOf(file).hrDevice).toBe('ceinture');
+    expect(log).toContain(`read ${sessionPath(file)}`);
+    const reads = (): string[] => log.filter((l) => l === `read ${sessionPath(file)}` || l === `read ${watchTracePath(watchTraceName({ startMs: at(0), endMs: at(400) }))}`);
+    log = [];
+    await first.settleWatchTraces();
+    expect(reads()).toEqual([]);
+    const again = await launch();
+    await again.start();
+    expect(reads()).toEqual([]);
+    expect(writesTo(file)).toEqual([]);
+  });
+
+  it('origine indécise (moins de 5 min en commun) : rien n\'est noté, et la session n\'est relue qu\'une fois par lancement', async () => {
+    const file = phoneSession(0, 200, { beltTo: 200 });
+    putTrace(0, 200);
+    const { start, settleWatchTraces } = await launch();
+    await start();
+    expect(recordOf(file)).not.toHaveProperty('hrDevice');
+    expect(writesTo(file)).toEqual([]);
+    log = [];
+    await settleWatchTraces();
+    expect(log.filter((l) => l === `read ${sessionPath(file)}`)).toEqual([]);
+  });
+
+  it('origine à noter pendant une saisie ou un import : la fiche attend', async () => {
+    const file = phoneSession(0, 400, { beltTo: 400 });
+    putTrace(0, 400);
+    const { start, sessionDraftStore, settleWatchTraces } = await launch();
+    const draft = vi.spyOn(sessionDraftStore, 'get').mockReturnValue({} as never);
+    await start();
+    expect(writesTo(file)).toEqual([]);
+    draft.mockRestore();
+    const { setState } = await import('./store');
+    onRead = (path) => {
+      if (path === sessionPath(file)) setState({ importing: true });
+    };
+    await settleWatchTraces();
+    await tickTurns(100);
+    expect(writesTo(file)).toEqual([]);
+    onRead = () => undefined;
+    setState({ importing: false });
+    expect(await tickUntil(() => writesTo(file).length > 0)).toBe(true);
+    expect(recordOf(file).hrDevice).toBe('ceinture');
   });
 
   it('une montre pour deux sessions du téléphone : chacune son morceau', async () => {

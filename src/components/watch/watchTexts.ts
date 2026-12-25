@@ -1,4 +1,4 @@
-import type { WatchComparison } from '../../core/watchCompare';
+import type { CoverageText, WatchClip, WatchComparison } from '../../core/watchCompare';
 import {
   CHART_PACE_MIN_SPEED_MS, MISSING, SPEED_UNIT_SYMBOL, formatDecimal, formatDistance, formatDuration, formatKnots, formatMinSecHours, formatSpeedValue, isInverseUnit,
   minutesSeconds, msToKnots, shownGap, speedUnitLabel, toDisplayDistance, toDisplaySpeed, type DistanceUnit, type SpeedUnit,
@@ -20,6 +20,9 @@ export interface TileNote {
   watch: boolean;
 }
 
+/** Nom de la FC de la session à côté de celle de la montre : la ceinture, si l'on sait que c'en est une (`WatchComparison.heartDevice`). */
+export const HEART_DEVICE_NAME: Record<WatchComparison['heartDevice'], string> = { ceinture: 'ceinture', telephone: 'téléphone' };
+
 /** Vitesse sans son unité, que le chiffre du téléphone porte déjà. */
 const bareSpeed = (ms: number | null, { speed, distance }: WatchUnits): string =>
   (ms === null || !(ms > 0) ? MISSING : formatSpeedValue(toDisplaySpeed(ms, speed, distance), speed));
@@ -30,7 +33,7 @@ const bareSpeed = (ms: number | null, { speed, distance }: WatchUnits): string =
  * d'où vient chaque valeur ; quand celui de la session est déjà celui de la montre, elle dit seulement « montre ».
  */
 export const watchTileNotes = (
-  { watch, heart }: Pick<WatchComparison, 'watch' | 'heart'>, wristM: number | null, units: WatchUnits,
+  { watch, heart, heartDevice }: Pick<WatchComparison, 'watch' | 'heart' | 'heartDevice'>, wristM: number | null, units: WatchUnits,
 ): Record<string, TileNote[]> => {
   const line = (value: string): TileNote[] => [{ text: `montre ${value}`, watch: true }];
   const distance = (m: number): TileNote[] => line(formatDecimal(toDisplayDistance(m, units.distance), 2));
@@ -51,7 +54,7 @@ export const watchTileNotes = (
     averageSpeed: average,
     maxSpeed: line(bareSpeed(watch.maxSpeedMs, units)),
     ...Object.fromEntries(tops),
-    ...(heart === 'compare' && watch.heart ? { heartRate: [{ text: 'ceinture', watch: false }, ...line(String(Math.round(watch.heart.avgBpm)))] } : {}),
+    ...(heart === 'compare' && watch.heart ? { heartRate: [{ text: HEART_DEVICE_NAME[heartDevice], watch: false }, ...line(String(Math.round(watch.heart.avgBpm)))] } : {}),
     ...(heart === 'montre' ? { heartRate: [{ text: 'montre', watch: true }] } : {}),
   };
 };
@@ -101,17 +104,25 @@ export const gapHeading = (index: number, count: number, sinceStartMs: number, t
 /**
  * Ce que dit la bande au repos sous la phrase de synthèse ; `null` : rien de plus. `distances` : celles des deux appareils
  * sur toute la sortie, pour une analyse dont « général » n'a pas la tuile « Distance » (voile à seuil, surf) ; sinon la
- * tuile les porte déjà.
+ * tuile les porte déjà. `coverage` : ce que la montre n'a pas suivi, dit en tête (lot 341). `clipped` : de quel côté elle a
+ * tourné hors de la session ; débordant avant seulement, elle a pu s'arrêter plus tôt que le téléphone, et seul son début
+ * est dit coupé. La distance au poignet, sur toute sa sortie, est dite une fois.
  */
 export const restHint = (
-  count: number, clipped: boolean, wristM: number | null, { distance }: WatchUnits, distances: { phoneM: number; watchM: number } | null = null,
+  count: number, clipped: WatchClip | null, wristM: number | null, { distance }: WatchUnits, distances: { phoneM: number; watchM: number } | null = null,
+  coverage: CoverageText | null = null,
 ): string | null => {
   const parts = [
+    ...(coverage ? [coverage.text] : []),
     ...(distances ? [`Distance : téléphone ${formatDistance(distances.phoneM, distance)}, montre ${formatDistance(distances.watchM, distance)}${
       wristM !== null && !clipped ? `, au poignet ${formatDistance(wristM, distance)}` : ''}.`] : []),
     ...(count > 0 ? [`${count} ${count > 1 ? 'endroits' : 'endroit'} à regarder : ${count > 1 ? 'les flèches y mènent' : 'la flèche y mène'}.`] : []),
-    ...(clipped ? [`La montre a tourné hors de la session : ses chiffres s'arrêtent au même moment que ceux du téléphone${
+    // « a continué … de plus » dit déjà la même chose, sauf la distance au poignet.
+    ...(clipped && !coverage?.continued ? [`La montre a tourné ${clipped === 'avant' ? 'avant' : 'hors de'} la session : ses chiffres ${
+      clipped === 'avant' ? 'commencent' : "s'arrêtent"} au même moment que ceux du téléphone${
       wristM !== null ? `, sauf la distance au poignet (${formatDistance(wristM, distance)}), sur toute sa sortie` : ''}.`] : []),
+    ...(clipped && coverage?.continued && wristM !== null
+      ? [`Au poignet, la montre affichait ${formatDistance(wristM, distance)}, sur toute sa sortie.`] : []),
   ];
   return parts.length > 0 ? parts.join(' ') : null;
 };

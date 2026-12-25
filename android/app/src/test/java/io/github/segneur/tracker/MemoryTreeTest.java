@@ -4,19 +4,33 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import io.github.segneur.tracker.MemoryTree.Fate;
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
 
 /**
- * L'arbre du dossier mémoire, sans fournisseur : un `base` qui sortirait de l'arbre est refusé par
- * `MemoryTree.baseDir` avant toute requête (ni arbre ni fournisseur ne sont touchés : les deux sont `null` ici), et
- * ce que la lecture d'un dossier fait de chaque enfant (`fate`), provisoires en cours d'écriture épargnés.
+ * L'arbre du dossier mémoire : un `base` qui sortirait de l'arbre est refusé par `MemoryTree.baseDir` avant toute
+ * requête (ni arbre ni fournisseur ne sont touchés : les deux sont `null` ici), un dossier que le fournisseur ne donne
+ * pas est une erreur, et ce que la lecture d'un dossier fait de chaque enfant (`fate`), provisoires en cours
+ * d'écriture épargnés.
  */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 35)
 public class MemoryTreeTest {
+
+    @Rule
+    public TemporaryFolder folder = new TemporaryFolder();
 
     @Test
     public void sousDossierHorsDeLArbreRefuseSansRienLire() {
@@ -24,6 +38,21 @@ public class MemoryTreeTest {
         for (String no : new String[] { "..", "../Documents", "Tracker/..", "/Tracker", "Tracker/", "a//b", "C:\\Tracker", "content://autre/arbre" }) {
             assertNull(no, memory.baseDir(null, no));
         }
+    }
+
+    @Test
+    public void unCurseurNulLeveUnDossierVideRendUneListeVide() throws Exception {
+        FakeDocuments documents = FakeDocuments.install(folder.newFolder("memoire"));
+        MemoryTree memory = new MemoryTree(RuntimeEnvironment.getApplication().getContentResolver());
+        assertTrue(memory.children(FakeDocuments.tree(), FakeDocuments.ROOT_ID).isEmpty());
+        documents.unreadable = "";
+        try {
+            memory.children(FakeDocuments.tree(), FakeDocuments.ROOT_ID);
+        } catch (IOException e) {
+            assertEquals("ni absent ni refusé : la page et le PC le disent illisible", "UNKNOWN", MemoryTree.errorCode(e));
+            return;
+        }
+        fail("un dossier illisible passe pour vide");
     }
 
     private static Set<String> names(String... names) {

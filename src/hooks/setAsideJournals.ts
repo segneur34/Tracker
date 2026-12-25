@@ -64,7 +64,7 @@ const rangeRebuilt = async (name: string, text: string, parsed: ParsedJournal, s
   try {
     stored = await saveRecordedSession(
       session.content, activity?.base ?? null, activity?.id ?? null, session.intervals, motion, session.marks,
-      activity ? effectiveFoil(activity) : null, session.test
+      activity ? effectiveFoil(activity) : null, session.test, null, session.hrDevice
     );
   } catch (err) {
     // Refusée pour son contenu : la retenter à chaque lancement n'y changerait rien, le journal est rendu comme illisible.

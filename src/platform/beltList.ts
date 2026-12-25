@@ -1,3 +1,4 @@
+import { readHeartDevice, type HeartDevice } from '../core/watchHeartRate';
 import type { HeartRateBelt } from './heartRate';
 
 /**
@@ -15,12 +16,22 @@ export const isBelt = (value: unknown): value is HeartRateBelt =>
   typeof (value as HeartRateBelt).address === 'string' && typeof (value as HeartRateBelt).name === 'string' &&
   ((value as HeartRateBelt).random === undefined || typeof (value as HeartRateBelt).random === 'boolean');
 
-/** L'appareil réduit à ce qui se retient : adresse, nom, type d'adresse s'il est connu (pas la force du signal d'une recherche). */
-export const beltEntry = (belt: HeartRateBelt): HeartRateBelt => ({
-  address: belt.address,
-  name: belt.name,
-  ...(belt.random !== undefined && { random: belt.random }),
-});
+/** Ce qu'est l'appareil, ceinture ou montre, s'il est marqué ; `null` : non marqué, ou d'une sorte inconnue de cette version. */
+export const beltKindOf = (belt: HeartRateBelt | null | undefined): HeartDevice | null => readHeartDevice(belt?.kind);
+
+/**
+ * L'appareil réduit à ce qui se retient : adresse, nom, type d'adresse et sorte s'ils sont connus (pas la force du signal
+ * d'une recherche). Une sorte inconnue est laissée : l'appareil, lui, n'est jamais perdu (`isBelt` ne la regarde pas).
+ */
+export const beltEntry = (belt: HeartRateBelt): HeartRateBelt => {
+  const kind = beltKindOf(belt);
+  return {
+    address: belt.address,
+    name: belt.name,
+    ...(belt.random !== undefined && { random: belt.random }),
+    ...(kind !== null && { kind }),
+  };
+};
 
 /**
  * Liste retenue, telle qu'elle doit se lire : `stored` (la nouvelle clé, brute)
@@ -40,13 +51,20 @@ export const readBeltList = (stored: unknown, active: HeartRateBelt | null): Hea
   return list;
 };
 
-/** Ajoute `belt` à la fin de la liste ; déjà retenu (même adresse), son entrée prend le nom et le type d'adresse donnés, à sa place. */
+/**
+ * Ajoute `belt` à la fin de la liste ; déjà retenu (même adresse), son entrée prend le nom, le type d'adresse et la sorte
+ * donnés, à sa place, et garde ceux qui ne le sont pas.
+ */
 export const addBelt = (list: readonly HeartRateBelt[], belt: HeartRateBelt): HeartRateBelt[] => {
   const entry = beltEntry(belt);
   return list.some((b) => b.address === entry.address)
-    ? list.map((b) => (b.address === entry.address ? { ...entry, ...(entry.random === undefined && b.random !== undefined && { random: b.random }) } : b))
+    ? list.map((b) => (b.address === entry.address ? { ...b, ...entry } : b))
     : [...list, entry];
 };
+
+/** La même liste, l'appareil d'adresse `address` marqué ceinture ou montre (lot 341). */
+export const markBelt = (list: readonly HeartRateBelt[], address: string, kind: HeartDevice): HeartRateBelt[] =>
+  list.map((b) => (b.address === address ? { ...b, kind } : b));
 
 /**
  * Oublie l'appareil d'adresse `address`. Rend la liste restante et l'appareil

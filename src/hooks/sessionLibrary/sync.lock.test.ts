@@ -24,7 +24,7 @@ vi.mock('./importer', () => ({
   canImportSessions: (s: { status: string; memoryReadOnly: boolean }) => s.status === 'ready' && !s.memoryReadOnly,
 }));
 
-const { synchronizePhone } = await import('./sync');
+const { runningExchange, synchronizePhone } = await import('./sync');
 const { lib } = await import('./memory');
 const { libraryState, setState } = await import('./store');
 const { trashReleased } = await import('./trash');
@@ -84,6 +84,23 @@ describe('verrou de la synchronisation', () => {
     expect(doubles.refreshed).toBe(1);
     expect(await syncSessionFiles(phone)).toEqual(await syncSessionFiles(computer));
     await trashReleased();
+  });
+
+  it('dit quel échange une fermeture couperait : synchronisation, import ou rien (L4-2)', async () => {
+    expect(runningExchange()).toBeNull();
+    setState({ importing: true });
+    expect(runningExchange()).toBe('import');
+    expect((await synchronizePhone(phone)).refusal).toBe('busy');
+    expect(runningExchange()).toBe('import');
+    setState({ importing: false });
+    const seen = new Set<string | null>();
+    await synchronizePhone({ ...phone, list: async (dir) => (seen.add(runningExchange()), phone.list(dir)) });
+    expect([...seen]).toEqual(['synchronisation']);
+    expect(runningExchange()).toBeNull();
+    doubles.flushFails = true;
+    await synchronizePhone(phone);
+    setState({ importing: true });
+    expect(runningExchange()).toBe('import');
   });
 
   it('rend le verrou après une erreur, un refus ou une liaison perdue', async () => {

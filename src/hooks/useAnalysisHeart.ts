@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { heartRateZonePaths, type HeartRatePoint, type HeartRateZones } from '../core/heartRate';
 import type { HeartRateProfile } from '../core/sportProfiles';
+import type { HeartDevice } from '../core/watchHeartRate';
 import { runnerHeartRateZones } from '../library/athleteProfile';
 import { useRunnerProfile } from './useRunnerProfile';
 import { useSessionHeartRate, type SessionHeartRate } from './useSessionHeartRate';
@@ -10,12 +11,12 @@ import { useSessionHeartRate, type SessionHeartRate } from './useSessionHeartRat
  * son âge, `retainHr` pour garder une FC), la FC de la session (`heart`) et ses
  * zones, décalées de celui de l'activité (`hrZones`). `retainSessionHrMax`
  * garde la FC max lue dans la séance, datée de son début ; stable, il peut
- * passer à un panneau mémoïsé. `fromWatch` : la FC de la trace est celle de la
- * montre, dont la FC max n'est jamais proposée (22/12).
+ * passer à un panneau mémoïsé. `origin` : l'appareil d'où vient la FC de la
+ * trace ; celle de la montre ne propose que sa FC max tenue (lot 341).
  */
-export const useAnalysisHeart = (track: readonly HeartRatePoint[], params: HeartRateProfile, hrOffsetBpm: number, fromWatch = false) => {
+export const useAnalysisHeart = (track: readonly HeartRatePoint[], params: HeartRateProfile, hrOffsetBpm: number, origin: HeartDevice | null) => {
   const { profile: runner, age, retainHr } = useRunnerProfile();
-  const heart = useSessionHeartRate(track, params, fromWatch);
+  const heart = useSessionHeartRate(track, params, origin);
   const hrZones = useMemo(() => runnerHeartRateZones(runner, params, hrOffsetBpm), [runner, params, hrOffsetBpm]);
   const firstMs = track[0]?.timeMs ?? null;
   const retainSessionHrMax = useCallback((bpm: number) => retainHr('hrMax', bpm, { kind: 'seance', atMs: firstMs }), [retainHr, firstMs]);

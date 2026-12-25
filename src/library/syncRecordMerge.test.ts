@@ -7,7 +7,7 @@ import {
 import { isSummaryOutdated, recordOptionsKey, withSummary, type ActivitySummarySettings } from './summaryOptions';
 import { shownAnalysisValues, withAnalysisSeal, type AnalysisSummaryValues } from './summarySeals';
 import {
-  FUTURE_SKEW_MS, inspectSyncRecord, mergeSyncRecords, renamedSyncRecord, syncRecordChanged, type SyncRecordMerge,
+  FUTURE_SKEW_MS, inspectSyncRecord, mergeSyncRecords, renamedSyncRecord, syncRecordChanged, syncRecordEdited, type SyncRecordMerge,
 } from './syncRecordMerge';
 import { sessionRecord } from '../test/record.fixture';
 
@@ -220,6 +220,25 @@ describe('fusion à trois : ce qu’un côté a changé passe à l’autre', () 
     expect(syncRecordChanged(text(legacy), text(sealed))).toBe(false);
     expect(syncRecordChanged(text(before.computer), text(legacy))).toBe(false);
     expect(syncRecordChanged(text(legacy), text({ ...sealed, name: 'Mistral' }))).toBe(true);
+  });
+
+  it('ce que l’application pose seule change la fiche, mais n’est pas une saisie ; séances et test, si', () => {
+    const place = { name: 'Ville-Essai', kind: 'eau', search: 'eau', version: 1, source: 'osm', fetchedAt: '2026-11-02T10:00:00.000Z' } as const;
+    const jumps = { version: 1, computedAt: '2026-11-02T10:00:00.000Z', jumps: [] };
+    const seen = (patch: Partial<Loose>, from: Partial<Loose> = {}): [boolean, boolean] => {
+      const [old, now] = [text(onPhone(from)), text(onPhone({ ...from, ...patch }))];
+      return [syncRecordChanged(old, now), syncRecordEdited(old, now)];
+    };
+    expect(seen({ jumps })).toEqual([true, false]);
+    expect(seen({ speedAccuracy: { version: 1, cms: [30] } })).toEqual([true, false]);
+    expect(seen({ place })).toEqual([true, false]);
+    expect(seen({ place: { ...place, name: 'Autre', source: 'appris' } }, { place })).toEqual([true, false]);
+    expect(seen({ place: { ...place, name: 'Mon coin', source: 'user' } }, { place })).toEqual([true, true]);
+    expect(seen({ marks: [MARK] })).toEqual([true, true]);
+    expect(seen({ intervals: [{ workout: { reps: 1, workS: 60, restS: 30 }, laps: [{ kind: 'travail', rep: 1, startMs: 0, endMs: 60_000 }] }] })).toEqual([true, true]);
+    expect(seen({})).toEqual([false, false]);
+    // Rien à comparer : dans le doute, la session reste.
+    expect(syncRecordEdited(null, text(onPhone()))).toBe(true);
   });
 
   it('nom changé sur le téléphone : l’ordinateur le reçoit, et garde son GPX, sa date d’entrée et son résumé', () => {
@@ -542,6 +561,66 @@ describe('vitesses visées des séries du fractionné (lot 330)', () => {
   it('première rencontre, ou fiche d’avant elles : la visée passe au côté qui n’en a pas', () => {
     const now: Sides = { computer: onComputer(), phone: onPhone({ analysis: settings({ intervalTargets: TARGETS }) }) };
     expect(after(now, merge(now)).computer.analysis?.intervalTargets).toEqual(TARGETS);
+  });
+});
+
+describe('vent saisi au poignet : son origine suit son vent (lot 341)', () => {
+  const settings = (patch: Partial<SessionAnalysis> = {}): SessionAnalysis => ({
+    windDeg: null, activeThreshold: null, referenceSpeedMs: null, speedRange: null, effortThresholdMs: null, foil: null,
+    pumping: null, waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, intervalTargets: null, savedAt: 100, ...patch,
+  });
+  const WATCH = { windDeg: 240, windWatchDeg: 240 };
+  /** Le vent de chaque côté après la fusion, et s'il est dit de la montre. */
+  const winds = (sides: Sides) => [sides.computer, sides.phone].map(({ analysis }) => [analysis?.windDeg ?? null, analysis?.windWatchDeg]);
+
+  it('posé d’un côté, il passe à l’autre avec son origine, première rencontre comprise ; puis plus rien à faire', () => {
+    for (const analysis of [null, settings({ activeThreshold: 7 })]) {
+      const start: Sides = { computer: onComputer({ analysis }), phone: onPhone({ analysis }) };
+      const now: Sides = { ...start, computer: onComputer({ analysis: settings({ ...analysis, ...WATCH, savedAt: 200 }) }) };
+      for (const before of [start, undefined]) {
+        const both = after(now, merge(now, before));
+        expect(winds(both)).toEqual([[240, 240], [240, 240]]);
+        expect(both.phone.analysis?.activeThreshold ?? null).toBe(analysis?.activeThreshold ?? null);
+        expect(merge(both, both)).toMatchObject({ computer: null, phone: null });
+      }
+    }
+  });
+
+  it('changé ou retiré ensuite d’un côté, l’origine s’en va aussi de l’autre ; de même si une version ancienne l’y laisse traîner', () => {
+    const start: Sides = { computer: onComputer({ analysis: settings(WATCH) }), phone: onPhone({ analysis: settings(WATCH) }) };
+    for (const windDeg of [200, null]) {
+      const changed: Sides = { ...start, phone: onPhone({ analysis: settings({ windDeg, savedAt: 200 }) }) };
+      expect(winds(after(changed, merge(changed, start)))).toEqual([[windDeg, undefined], [windDeg, undefined]]);
+      const old: Sides = { ...start, phone: onPhone({ analysis: settings({ windDeg, windWatchDeg: 240, savedAt: 200 }) }) };
+      expect(winds(after(old, merge(old, start)))[0]).toEqual([windDeg, undefined]);
+    }
+  });
+
+  it('sens des vagues du poignet : il voyage avec son origine, et la perd changé d’un côté', () => {
+    const waves = { waveDirectionDeg: 60, waveWatchDeg: 60 };
+    const [computer, phone] = [onComputer({ sport: 'surf' }), onPhone({ sport: 'surf' })];
+    const start: Sides = { computer, phone };
+    const given: Sides = { computer: onComputer({ sport: 'surf', analysis: settings({ ...waves, savedAt: 200 }) }), phone };
+    const both = after(given, merge(given, start));
+    expect(both.phone.analysis).toMatchObject(waves);
+    const old: Sides = { ...both, phone: { ...both.phone, analysis: settings({ ...waves, waveDirectionDeg: 80, savedAt: 300 }) } };
+    const received = after(old, merge(old, both)).computer.analysis;
+    expect(received?.waveDirectionDeg).toBe(80);
+    expect(received).not.toHaveProperty('waveWatchDeg');
+  });
+
+  it('vent de la montre d’un côté, vent saisi à la main de l’autre : celui qui l’emporte garde sa propre origine, des deux côtés', () => {
+    const start: Sides = { computer: onComputer(), phone: onPhone() };
+    const at = (ms: number) => ({ 'analysis.windDeg': ms });
+    for (const [computerAt, phoneAt, expected] of [[100, 200, [200, undefined]], [200, 100, [240, 240]]] as const) {
+      const now: Sides = {
+        computer: onComputer({ analysis: settings({ ...WATCH, savedAt: computerAt }), editedAt: { ...at(computerAt), 'analysis.windWatchDeg': computerAt } }),
+        phone: onPhone({ analysis: settings({ windDeg: 200, savedAt: phoneAt }), editedAt: at(phoneAt) }),
+      };
+      const both = after(now, merge(now, start, { nowMs: 1000 }));
+      expect(winds(both), `${computerAt}/${phoneAt}`).toEqual([expected, expected]);
+      expect(merge(both, both)).toMatchObject({ computer: null, phone: null });
+    }
   });
 });
 

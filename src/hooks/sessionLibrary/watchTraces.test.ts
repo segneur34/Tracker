@@ -5,9 +5,11 @@ import { TRASH_INDEX_PATH, parseTrashIndex, serializeTrashIndex } from '../../li
 import { WATCH_TRACE_LOG_PATH, parseWatchTraceLog, serializeWatchTraceLog, watchDistanceOf, watchTraceName, watchTracePath } from '../../library/watchTraces';
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import type { WaitingWatchFile, WatchAnnounce, WatchCablePort } from '../../platform/watchCable';
-import { buildFitActivity } from '../../test/fit.fixture';
+import type { SessionAnalysis, SessionRecord } from '../../library/record';
+import { savedEdits } from '../../library/sessionEdits';
+import { buildFitActivity, type FitSessionDeveloperSpec } from '../../test/fit.fixture';
 import { settle, tickTurns, tickUntil, trackTestTimers } from '../../test/library.fixture';
-import { createSyncFolder, putSyncSession, syncGpx, trashSyncSession, type SyncFolder } from '../../test/syncFolder.fixture';
+import { createSyncFolder, putSyncSession, readSyncRecord, syncGpx, trashSyncSession, type SyncFolder } from '../../test/syncFolder.fixture';
 
 /**
  * Traces de la montre rangées à côté des sessions du téléphone (lot 296), sur un faux dossier du disque et un faux pont :
@@ -18,6 +20,7 @@ const DAY = 86_400_000;
 /** Il y a deux jours, à la seconde : la liste des sessions de la montre oublie celles de plus de 60 jours. */
 const T0 = Math.floor((Date.now() - 2 * DAY) / 1000) * 1000;
 const at = (s: number): number => T0 + s * 1000;
+const KEPT_BESIDE = '1 sortie déjà enregistrée par le téléphone : la trace de la montre est gardée avec elle, pour comparer.';
 
 let folder: SyncFolder;
 /** Écritures et retraits du dossier, dans l'ordre. */
@@ -93,9 +96,10 @@ const port: WatchCablePort = {
 };
 
 /** Un FIT de course de `from` à `to` secondes après T0, un point toutes les 10 s. */
-const fit = (from: number, to: number): Uint8Array => buildFitActivity({
+const fit = (from: number, to: number, sessionDeveloper?: FitSessionDeveloperSpec[]): Uint8Array => buildFitActivity({
   points: Array.from({ length: (to - from) / 10 + 1 }, (_, i) => ({ timeMs: at(from + i * 10), lat: 43.6 + i * 0.0003, lon: 3.8, speedMs: 3, hr: 140 })),
   sessionSports: [1],
+  ...(sessionDeveloper ? { sessionDeveloper } : {}),
 });
 const gpxOf = (bytes: Uint8Array): string => {
   const fitted = fitToGpx(bytes);
@@ -280,6 +284,173 @@ describe('FIT en attente', () => {
     expect(folder.text(tracePath(10, 100))).toBe(gpxOf(fit(10, 100)));
   });
 
+  describe('vent saisi au poignet, le téléphone synchronisé avant la montre (lot 341)', () => {
+    const ANALYSIS: SessionAnalysis = {
+      windDeg: null, activeThreshold: null, referenceSpeedMs: null, speedRange: null, effortThresholdMs: null, foil: null, pumping: null,
+      waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, savedAt: 5,
+    };
+    const windFit = (from: number, to: number): Uint8Array => fit(from, to, [{ name: 'activite', num: 0, value: 9 }, { name: 'vent', num: 1, value: 240 }]);
+    /** Un enregistrement de voile du téléphone. */
+    const sail = (from: number, to: number, record: Partial<SessionRecord> = {}): string =>
+      putSyncSession(folder, at(from), { seconds: to - from, record: { sport: 'wingfoil', source: 'enregistrement', ...record } });
+    const recordOf = (file: string): SessionRecord => readSyncRecord(folder, file)!;
+    const recordWrites = (file: string): number => log.filter((l) => l === `write ${sessionPath(file.replace(/\.gpx$/, '.json'))}`).length;
+
+    it('donné à la session qui en couvre le plus, dit de la montre, résumé refait ; fiche écrite avant que l\'attente soit soldée', async () => {
+      const short = sail(0, 20);
+      const long = sail(21, 100, { analysis: { ...ANALYSIS, referenceSpeedMs: 6 } });
+      waiting.set('A.FIT', windFit(10, 100));
+      const { started, settleWatchTraces, state } = await launch();
+      await started;
+      expect(recordOf(long)).toMatchObject({ analysis: { windDeg: 240, windWatchDeg: 240, referenceSpeedMs: 6 }, summary: { windDirDeg: 240 } });
+      // Daté du départ de la montre : un vent saisi depuis sur le téléphone l'emportera à la synchronisation.
+      expect(recordOf(long).editedAt).toMatchObject({ 'analysis.windDeg': at(10) });
+      expect(recordOf(short).analysis).toBeNull();
+      const written = log.indexOf(`write ${sessionPath(long.replace(/\.gpx$/, '.json'))}`);
+      expect(written).toBeGreaterThanOrEqual(0);
+      expect(written).toBeLessThan(log.indexOf('settle A.FIT'));
+      expect(state().incomingNotices).toEqual([]);
+      const writtenOnce = recordWrites(long);
+      await settleWatchTraces();
+      expect(recordWrites(long)).toBe(writtenOnce);
+    });
+
+    it.each<[string, Partial<SessionRecord>, number | null]>([
+      ['vent déjà saisi au téléphone : il reste', { analysis: { ...ANALYSIS, windDeg: 200 } }, 200],
+      ['session à terre : rien n\'y est posé', { sport: 'running' }, null],
+    ])('%s ; l\'attente est soldée', async (_what, record, windDeg) => {
+      const file = sail(0, 100, record);
+      waiting.set('A.FIT', windFit(10, 100));
+      const { started } = await launch();
+      await started;
+      expect(settled).toEqual(['A.FIT']);
+      expect(recordOf(file).analysis?.windDeg ?? null).toBe(windDeg);
+      expect(recordOf(file).analysis ?? {}).not.toHaveProperty('windWatchDeg');
+    });
+
+    it('écriture refusée : la trace est rangée, l\'attente reste, et le passage suivant finit', async () => {
+      const file = sail(0, 100);
+      const { started, settleWatchTraces, state } = await launch();
+      await started;
+      waiting.set('A.FIT', windFit(10, 100));
+      sessionWrites = 'refused';
+      await settleWatchTraces();
+      expect(traces()).toEqual([tracePath(10, 100)]);
+      // Donné en mémoire, pas sur le disque : un second essai ne s'y trompe pas.
+      expect(state().sessions[0].record.analysis?.windDeg).toBe(240);
+      await settleWatchTraces();
+      expect(settled).toEqual([]);
+      expect(recordOf(file).analysis).toBeNull();
+      sessionWrites = 'ok';
+      await settleWatchTraces();
+      expect(settled).toEqual(['A.FIT']);
+      expect(recordOf(file).analysis?.windDeg).toBe(240);
+    });
+
+    it('brouillon ouvert : l\'attente reste, la fiche n\'est pas touchée ; refermé, le vent est donné', async () => {
+      const file = sail(0, 100);
+      const { started, settleWatchTraces, state } = await launch();
+      await started;
+      const { sessionDraftStore } = await import('../sessionDraftStore');
+      const base = savedEdits(state().sessions[0].record);
+      sessionDraftStore.set(file, { base, edits: { ...base, windDeg: 90 } });
+      waiting.set('A.FIT', windFit(10, 100));
+      await settleWatchTraces();
+      expect(settled).toEqual([]);
+      expect(recordOf(file).analysis).toBeNull();
+      sessionDraftStore.set(file, null);
+      await settleWatchTraces();
+      expect(settled).toEqual(['A.FIT']);
+      expect(recordOf(file).analysis?.windDeg).toBe(240);
+    });
+
+    it('pendant une synchronisation ou un import : rien ne s\'écrit ; à sa fin, le vent est donné sans rien demander', async () => {
+      const file = sail(0, 100);
+      const { started, settleWatchTraces, store } = await launch();
+      await started;
+      store.setState({ importing: true });
+      waiting.set('A.FIT', windFit(10, 100));
+      log = [];
+      await settleWatchTraces();
+      expect(recordWrites(file)).toBe(0);
+      expect(settled).toEqual([]);
+      store.setState({ importing: false });
+      expect(await tickUntil(() => settled.length > 0)).toBe(true);
+      expect(recordOf(file).analysis?.windDeg).toBe(240);
+    });
+
+    it('retiré ensuite par l\'utilisateur : il ne revient pas, même si l\'attente n\'avait pas pu être soldée', async () => {
+      const file = sail(0, 100);
+      waiting.set('A.FIT', windFit(10, 100));
+      const { started, settleWatchTraces, library, state } = await launch();
+      await started;
+      library.updateSessionRecord(file, { analysis: { ...state().sessions[0].record.analysis!, windDeg: null } });
+      const { ensureRecordWritten } = await import('./recordWrites');
+      expect(await ensureRecordWritten(file)).toBe(true);
+      // Le même FIT encore en attente : la coquille n'avait pas pu le solder.
+      waiting.set('A.FIT', windFit(10, 100));
+      await settleWatchTraces();
+      expect(settled).toEqual(['A.FIT', 'A.FIT']);
+      expect(recordOf(file).analysis?.windDeg).toBeNull();
+    });
+
+    describe('sens des vagues', () => {
+      const waveFit = (): Uint8Array => fit(10, 100, [{ name: 'activite', num: 0, value: 60 }, { name: 'vagues', num: 2, value: 240 }]);
+
+      it('donné à la session de surf, dit de la montre, fiche écrite avant le solde ; retiré ensuite, il ne revient pas', async () => {
+        const file = sail(0, 100, { sport: 'surf' });
+        const before = recordOf(file).summary.optionsKey;
+        waiting.set('A.FIT', waveFit());
+        const { started, settleWatchTraces, library, state } = await launch();
+        await started;
+        expect(recordOf(file).analysis).toMatchObject({ waveDirectionDeg: 60, waveWatchDeg: 60, windDeg: null });
+        expect(recordOf(file).editedAt).toMatchObject({ 'analysis.waveDirectionDeg': at(10) });
+        expect(recordOf(file).summary.optionsKey).not.toBe(before);
+        expect(log.indexOf(`write ${sessionPath(file.replace(/\.gpx$/, '.json'))}`)).toBeLessThan(log.indexOf('settle A.FIT'));
+        library.updateSessionRecord(file, { analysis: { ...state().sessions[0].record.analysis!, waveDirectionDeg: null } });
+        const { ensureRecordWritten } = await import('./recordWrites');
+        expect(await ensureRecordWritten(file)).toBe(true);
+        waiting.set('A.FIT', waveFit());
+        await settleWatchTraces();
+        expect(settled).toEqual(['A.FIT', 'A.FIT']);
+        expect(recordOf(file).analysis?.waveDirectionDeg).toBeNull();
+      });
+
+      it.each<[string, Partial<SessionRecord>, number | null]>([
+        ['déjà saisi au téléphone : il reste', { sport: 'surf', analysis: { ...ANALYSIS, waveDirectionDeg: 10 } }, 10],
+        ['session à voile : rien n\'y est posé', {}, null],
+      ])('%s ; l\'attente est soldée', async (_what, record, deg) => {
+        const file = sail(0, 100, record);
+        waiting.set('A.FIT', waveFit());
+        const { started } = await launch();
+        await started;
+        expect(settled).toEqual(['A.FIT']);
+        expect(recordOf(file).analysis?.waveDirectionDeg ?? null).toBe(deg);
+        expect(recordOf(file).analysis ?? {}).not.toHaveProperty('waveWatchDeg');
+      });
+
+      it('écriture refusée ou brouillon ouvert : l\'attente reste, et le passage suivant finit', async () => {
+        const file = sail(0, 100, { sport: 'surf' });
+        const { started, settleWatchTraces, state } = await launch();
+        await started;
+        const { sessionDraftStore } = await import('../sessionDraftStore');
+        const base = savedEdits(state().sessions[0].record);
+        sessionDraftStore.set(file, { base, edits: { ...base, waveDirectionDeg: 90 } });
+        waiting.set('A.FIT', waveFit());
+        await settleWatchTraces();
+        sessionDraftStore.set(file, null);
+        sessionWrites = 'refused';
+        await settleWatchTraces();
+        expect(settled).toEqual([]);
+        expect(recordOf(file).analysis).toBeNull();
+        sessionWrites = 'ok';
+        await settleWatchTraces();
+        expect(settled).toEqual(['A.FIT']);
+        expect(recordOf(file).analysis).toMatchObject({ waveDirectionDeg: 60, waveWatchDeg: 60 });
+      });
+    });
+  });
+
   it('un FIT illisible ne retient pas les autres', async () => {
     phoneSession(0, 100);
     waiting.set('A.FIT', new Uint8Array([1, 2, 3]));
@@ -304,7 +475,7 @@ describe('FIT en attente', () => {
     expect(log).toEqual([]);
   });
 
-  it('branchement d\'une sortie déjà couverte : gardée en attente, puis rangée aussitôt ; même phrase qu\'avant', async () => {
+  it('branchement d\'une sortie déjà couverte : gardée en attente, puis rangée aussitôt ; dite gardée pour comparer', async () => {
     phoneSession(0, 100);
     const { started, state } = await launch();
     await started;
@@ -316,7 +487,7 @@ describe('FIT en attente', () => {
     expect(settled).toEqual(['A.FIT']);
     expect(traces()).toEqual([tracePath(10, 100)]);
     expect(gpxs()).toHaveLength(1);
-    expect(state().incomingNotices.map((n) => n.text)).toEqual(['1 sortie déjà enregistrée par le téléphone, gardée pour plus tard.']);
+    expect(state().incomingNotices.map((n) => n.text)).toEqual([KEPT_BESIDE]);
   });
 
   it('rangement qui dure : il ne prend pas l\'import, une synchronisation part et la question d\'un branchement se pose', async () => {
@@ -433,7 +604,7 @@ describe('les deux ordres d\'arrivée donnent le même résultat', () => {
     else {
       expect(gpxs()).toHaveLength(1 + phones.length + (kept ? 1 : 0));
       expect(app.state().incomingNotices.map((n) => n.text)).toEqual([
-        kept ? '1 session de la montre importée.' : '1 sortie déjà enregistrée par le téléphone, gardée pour plus tard.',
+        kept ? '1 session de la montre importée.' : KEPT_BESIDE,
       ]);
     }
     await syncThen(app);

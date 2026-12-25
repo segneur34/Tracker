@@ -1,6 +1,6 @@
 import { getSportProfile, UNCLASSIFIED_PROFILE } from '../core/sportProfiles';
 import type { SportType } from '../core/types';
-import type { WatchHeart } from '../core/watchHeartRate';
+import type { HeartDevice, WatchHeart } from '../core/watchHeartRate';
 import type { SessionRecord } from './record';
 
 /**
@@ -19,6 +19,17 @@ export const heartRateGapS = (sport: SportType | null): number =>
  */
 export const watchHeartOf = (record: Partial<Pick<SessionRecord, 'hrSource' | 'watchHr'>>, sport: SportType | null): WatchHeart | null =>
   record.hrSource && record.watchHr ? { hr: record.watchHr, gapS: heartRateGapS(sport) } : null;
+
+/**
+ * Appareil d'où vient la FC d'une session (lot 341) : la montre si sa FC y est posée, sinon celui de l'enregistrement ;
+ * `null` : la fiche ne le dit pas, et la FC se lit comme avant.
+ */
+export const heartOriginOf = ({ hrSource, hrDevice }: Partial<Pick<SessionRecord, 'hrSource' | 'hrDevice'>>): HeartDevice | null =>
+  hrSource ? 'montre' : hrDevice ?? null;
+
+/** Le même, pour la trace affichée par une analyse : `hrFromWatch` dit si la FC de la montre y est posée, sinon c'est celle du GPX. */
+export const shownHeartOrigin = (hrFromWatch: boolean, record: Pick<SessionRecord, 'hrDevice'> | null | undefined): HeartDevice | null =>
+  hrFromWatch ? 'montre' : record?.hrDevice ?? null;
 
 const CREATOR = /<gpx\b[^>]*?\bcreator="([^"]*)"/;
 const POINT_TIME = /<trkpt\b[^>]*>[\s\S]*?<time>([^<]*)<\/time>/g;

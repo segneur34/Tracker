@@ -136,7 +136,7 @@ describe('preload', () => {
     expect(coquille(readFileSync(path.join(__dirname, 'main.ts'), 'utf8'))).toEqual(coquille(source))
     expect(source).toContain("noter: avec('coquille:noter')")
     expect(source).toContain("ipcRenderer.on('coquille:fermeture',")
-    expect(source).toContain("ipcRenderer.send('coquille:fermeturePrete')")
+    expect(source).toContain("ipcRenderer.send('coquille:fermeturePrete', raison ?? null)")
     expect(source).toMatch(/surFermeture: \(rappel/)
     expect(source).not.toMatch(/exposeInMainWorld\([^)]*ipcRenderer/)
     expect(source).not.toMatch(/from '\.\//)

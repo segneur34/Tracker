@@ -73,25 +73,29 @@ describe('résumé refait', () => {
     return withSummary({ ...sessionRecord(), summary: withAnalysisSeal(old, old) }, summary({ calcVersion: to })).summary;
   };
 
-  it('puissance scellée par la version 31 ou 32, qui donnent les mêmes chiffres que la 33 : elle reste ; par la 30, elle tombe', () => {
-    for (const from of [31, 32, 33]) {
-      for (const to of [32, 33].filter((version) => version >= from)) {
+  it('puissance scellée par les versions 31 à 33, qui donnent les mêmes chiffres que la 34 : elle reste ; par la 30, elle tombe', () => {
+    for (const from of [31, 32, 33, 34]) {
+      for (const to of [32, 33, 34].filter((version) => version >= from)) {
         expect(powerShown(carriedOver({ avgPowerW: 180 }, from, to)), `${from} vers ${to}`).toBe('180 W');
       }
     }
-    expect(carriedOver({ avgPowerW: 180 }, 30, 33).avgPowerW).toBeUndefined();
-    expect(carriedOver({ avgPowerW: 180 }, 33, 34).avgPowerW).toBeUndefined();
+    expect(carriedOver({ avgPowerW: 180 }, 30, 34).avgPowerW).toBeUndefined();
+    expect(carriedOver({ avgPowerW: 180 }, 34, 35).avgPowerW).toBeUndefined();
   });
 
-  it('part du vol pompée, voile : la 33 change les vols, l\'ancienne tombe avec son sceau ; celle de la 33 tient', () => {
+  it('part du vol pompée, voile : la 33 change les vols, l\'ancienne tombe avec son sceau ; celle de la 33 tient, la 34 ne touchant que la FC', () => {
     const pumpingShare = 0.2;
     expect(carriedOver({ pumpingShare }, 31, 32).pumpingShare).toBe(pumpingShare);
     for (const from of [31, 32]) {
-      const redone = carriedOver({ pumpingShare }, from, 33);
-      expect(redone.pumpingShare, `${from}`).toBeUndefined();
-      expect(redone.analysisSeal, `${from}`).toBeUndefined();
+      for (const to of [33, 34]) {
+        const redone = carriedOver({ pumpingShare }, from, to);
+        expect(redone.pumpingShare, `${from} vers ${to}`).toBeUndefined();
+        expect(redone.analysisSeal, `${from} vers ${to}`).toBeUndefined();
+      }
     }
     expect(carriedOver({ pumpingShare }, 33, 33).pumpingShare).toBe(pumpingShare);
+    expect(carriedOver({ pumpingShare }, 33, 34).pumpingShare).toBe(pumpingShare);
+    expect(carriedOver({ pumpingShare }, 34, 35).pumpingShare).toBeUndefined();
     // Écrite par l'analyse avant l'arrivée du résumé refait : elle est déjà scellée pour lui.
     const waiting = withAnalysisSeal(summary({ calcVersion: 32, pumpingShare }), { calcVersion: 33, optionsKey: KEY });
     expect(withSummary({ ...sessionRecord(), summary: waiting }, summary({ calcVersion: 33 })).summary.pumpingShare).toBe(pumpingShare);

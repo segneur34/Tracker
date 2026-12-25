@@ -1,10 +1,12 @@
 import { sessionPath } from '../../library/folderLayout';
 import { DAMAGED_RECORD_WARNING, FUTURE_RECORD_WARNING, isBlankRecordText } from '../../library/recordText';
 import {
-  carryRecordEdits, completeRecord, isWritableRecord, parseRecordParts, parseRecordWithRaw, recordFileName, sameJson, serializeRecord,
-  type LibrarySession, type SessionRecord,
+  applyRecordPatch, carryRecordEdits, completeRecord, isWritableRecord, parseRecordParts, parseRecordWithRaw, recordFileName, sameJson,
+  serializeRecord, type LibrarySession, type RecordPatch, type SessionRecord,
 } from '../../library/record';
-import { addRecordEdits, conflictLabels, mergeChangedRecord, sameStamp } from '../../library/recordMerge';
+import { addRecordEdits, conflictLabels, mergeChangedRecord, sameStamp, withEditTimes } from '../../library/recordMerge';
+import { missingEdits } from '../../library/sessionEdits';
+import { ANALYSIS_SUMMARY_FIELDS } from '../../library/summarySeals';
 import { summarizeGpxOptions } from '../../library/summarizeGpx';
 import { withSummary, type AnalyzedGpx } from '../../library/summaryOptions';
 import { runInWorker } from '../../library/trackWorkerClient';
@@ -16,7 +18,7 @@ import {
   removing, replaceSession, unreadableOf, unwritten,
 } from './memory';
 import {
-  MAX_SUMMARY_RETRIES, refreshFailed, sessionSummarySettings, summaryInputsChanged, summaryOutdatedTest,
+  MAX_SUMMARY_RETRIES, refreshFailed, sessionSummarySettings, summaryInputsChanged, summaryOutdatedTest, withSealedAnalysis,
 } from './summarySettings';
 
 /**
@@ -250,7 +252,7 @@ export const ensureRecordWritten = async (file: string): Promise<boolean> => {
  * est devenue illisible (`reconcileWithDisk`), une session garde en mémoire ce qu'elle venait de recevoir et qui n'a pas
  * pu être écrit : faux alors, à chaque essai. Une fiche d'une version plus récente et entière rend vrai.
  */
-const heldOnDisk = async (session: LibrarySession): Promise<boolean> => {
+export const heldOnDisk = async (session: LibrarySession): Promise<boolean> => {
   const text = await lib.folder?.readText(sessionPath(recordFileName(session.file))).catch(() => null) ?? null;
   const parts = text === null || isBlankRecordText(text) ? null : parseRecordParts(text);
   if (!parts) return false;
@@ -293,6 +295,45 @@ export const resummarize = async (file: string): Promise<void> => {
   } catch {
     // Trace ou fiche illisible : le résumé précédent reste affiché.
   }
+};
+
+/**
+ * Le changement `patch` sur la fiche d'une session qui s'écrit : la liste suit, le fichier est écrit un instant plus
+ * tard, le résumé refait s'il le faut. Rend vrai si quelque chose a changé.
+ */
+export const writeRecordPatch = (session: LibrarySession, patch: RecordPatch): boolean => {
+  const { file } = session;
+  const { record: applied, resummarize: stale } = applyRecordPatch(session.record, patch);
+  const patched = ANALYSIS_SUMMARY_FIELDS.some((field) => patch[field] !== undefined) ? withSealedAnalysis(applied) : applied;
+  if (patched === session.record) return false;
+  const record = withEditTimes(session.record, patched, Date.now());
+  noteRecordEdits(file, session.record, record);
+  replaceSession({ ...session, record });
+  scheduleRecordWrite(file);
+  if (stale) void resummarize(file);
+  return true;
+};
+
+/**
+ * Reporte sur la session `to` ce que l'utilisateur a saisi sur `from` et qui lui manque (`missingEdits`), avant que
+ * `from` ne parte : deux sessions de la même sortie, l'une de la montre, l'autre du téléphone (lot 341). Vrai si la fiche
+ * de `to` est écrite et qu'il ne lui manque plus rien de `from`, saisie faite pendant l'écriture comprise ; faux sinon,
+ * et `from` doit rester : un nouvel essai reprend où celui-ci s'est arrêté. L'appelant s'assure avant qu'aucune des deux
+ * n'a de brouillon.
+ */
+export const carrySessionEdits = async (from: string, to: string): Promise<boolean> => {
+  const source = findSession(from);
+  const target = findSession(to);
+  if (!source || !target) return false;
+  const patch = missingEdits(target.record, source.record, Date.now());
+  if (patch) {
+    if (target.readOnly) return false;
+    writeRecordPatch(target, patch);
+  }
+  // Même sans rien à reporter : un essai d'avant a pu compléter la fiche en mémoire sans pouvoir l'écrire.
+  if (!(await ensureRecordWritten(to))) return false;
+  const [sourceNow, targetNow] = [findSession(from), findSession(to)];
+  return sourceNow !== undefined && targetNow !== undefined && missingEdits(targetNow.record, sourceNow.record, Date.now()) === null;
 };
 
 /**

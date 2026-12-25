@@ -57,7 +57,7 @@ import { useTimeChartAxis } from '../hooks/useTimeChartAxis';
 import { useGpxSession } from '../hooks/useGpxSession';
 import { useAnalysisSession } from '../hooks/useAnalysisSession';
 import { defaultWaveThresholdOf } from '../settings/activitySettings';
-import { carriedSettings } from '../library/record';
+import { carriedSettings, isFromWatch } from '../library/record';
 import { carriedThresholdNote, sessionActivitySettings } from '../library/summaryOptions';
 import { useAnalysisTabs } from '../hooks/useAnalysisTabs';
 import { useExpandedAnalysisMap } from '../hooks/useExpandedAnalysisMap';
@@ -85,6 +85,7 @@ import { useWatchCompare } from '../hooks/useWatchCompare';
 import ZoomView from '../components/ZoomView';
 import type { ChartZoom } from '../hooks/useChartZoom';
 import { pumpingTiles, shareExtraStats } from '../library/shareStats';
+import { shownHeartOrigin } from '../library/watchHeart';
 
 /**
  * Analyse d'une session de surf (§10, point 97), selon le patron commun
@@ -222,8 +223,10 @@ function SurfModule() {
     tabs: SURF_TABS, defaults: SURF_SECTION_DEFAULTS, activity, sessionKey: gpx.sessionKey,
   });
   const graphFolds = useOpenSections(`${STORAGE_ID}.graphes`, GRAPH_FOLDS_DEFAULT);
+  /** Appareil d'où vient la FC (lot 341). */
+  const heartOrigin = shownHeartOrigin(gpx.hrFromWatch, draftRecord);
   /** FC de la session (ceinture, montre) et zones du pratiquant : l'onglet « cardio » et sa courbe sous la vitesse. */
-  const { runner, retainSessionHrMax, heart, hrZones } = useAnalysisHeart(gpx.track, profile.heartRate, hrOffsetBpm, gpx.hrFromWatch);
+  const { runner, retainSessionHrMax, heart, hrZones } = useAnalysisHeart(gpx.track, profile.heartRate, hrOffsetBpm, heartOrigin);
   // Pumping des vols, par les capteurs de la session : il suit les vols, donc le seuil du brouillon.
   // Capteurs lus à l'ouverture de l'onglet « vols » ou « pumping », Pumping coché, comme en voile : une capture entière pèse plusieurs Mo ;
   // et à celle de l'onglet « vagues », pour les virages du gyroscope (lot 40). Lus aussi avec « général », pour ses tuiles
@@ -405,7 +408,7 @@ function SurfModule() {
    */
   const watchView = useWatchCompare({
     file: shownFile, source: draftRecord?.source ?? null, track, settled: gpx.analysis.settled, profile,
-    referenceSpeedMs: gpx.referenceSpeedMs, threshold, hrFromWatch: gpx.hrFromWatch, charts: [{ zoom, axis: trackMinutes }], highlight,
+    referenceSpeedMs: gpx.referenceSpeedMs, threshold, heartOrigin, charts: [{ zoom, axis: trackMinutes }], highlight,
   });
   const watched = watchView?.result ?? null;
   const watchedCurves = watched?.curves ?? null;
@@ -579,6 +582,8 @@ function SurfModule() {
   const { shownDeg: shownWaveDeg, manual: waveManual, reliable: waveReliable, autoDeg: autoWaveDeg } = waveSenseView(
     draft.edits.waveDirectionDeg, analysis?.estimatedWaveSense ?? null, surfProfile?.surf.waveSense.minR ?? 0
   );
+  /** Sens saisi au poignet, tant que personne ne l'a changé (lot 341). */
+  const waveFromWatch = isFromWatch(draftRecord?.analysis, 'waveDirectionDeg', draft.edits.waveDirectionDeg);
   /** La zone du pic et le sens des vagues se montrent avec l'onglet rame, et pendant le réglage du sens à la boussole. */
   const shownPeakZone = open.rame || waveAdjust ? analysis?.peakZone ?? null : null;
 
@@ -611,7 +616,7 @@ function SurfModule() {
         expanded: mapExpanded,
         onExpandedChange: setMapExpanded,
         overlay: waveAdjust && track.length > 0 ? (
-          <WaveSenseOverlay directionDeg={shownWaveDeg} autoDeg={autoWaveDeg} manual={waveManual} reliable={waveReliable}
+          <WaveSenseOverlay directionDeg={shownWaveDeg} autoDeg={autoWaveDeg} manual={waveManual} reliable={waveReliable} fromWatch={waveFromWatch}
             onChange={(deg) => draft.update({ waveDirectionDeg: deg })} onClose={endWaveAdjust} />
         ) : undefined,
         focus: zoomOnMap.focus,
@@ -640,7 +645,7 @@ function SurfModule() {
                         {shownWaveDeg !== null ? `Vagues ${shownWaveDeg}°` : 'Sens des vagues non estimé'}
                       </strong>
                       {shownWaveDeg !== null && (
-                        <span className="ui-muted ui-text-xs">{waveSenseOrigin({ manual: waveManual, reliable: waveReliable, autoDeg: autoWaveDeg })}</span>
+                        <span className="ui-muted ui-text-xs">{waveSenseOrigin({ manual: waveManual, reliable: waveReliable, autoDeg: autoWaveDeg, fromWatch: waveFromWatch })}</span>
                       )}
                     </div>
                     <Button size="s" onClick={startWaveAdjust} disabled={waveAdjust}>Régler</Button>
@@ -982,7 +987,7 @@ function SurfModule() {
                       thresholdUnit={profile.thresholdUnit}
                       onChange={(next) => draft.update({ waveThreshold: next })} />
                   )}
-                  <WaveSenseField directionDeg={shownWaveDeg} autoDeg={autoWaveDeg} manual={waveManual} reliable={waveReliable}
+                  <WaveSenseField directionDeg={shownWaveDeg} autoDeg={autoWaveDeg} manual={waveManual} reliable={waveReliable} fromWatch={waveFromWatch}
                     adjusting={waveAdjust} onAdjust={startWaveAdjust} />
                   {track.length > 0 && (
                     <SessionColorRangeField unit={speedUnit} range={range} isOverridden={draft.edits.speedRange !== null}

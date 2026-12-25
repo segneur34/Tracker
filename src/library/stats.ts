@@ -17,6 +17,7 @@ import type { GearChoice, GearGroup } from './notes';
 import type { ManeuverResults, SessionRecord, SessionSummary, SummaryAerobic, SummaryBests, SummaryHeartRate } from './record';
 import { FITNESS_TESTS, effortOf } from '../recording/fitnessTest';
 import { sessionDisplayName } from './sessionName';
+import { heartOriginOf } from './watchHeart';
 
 export type StatsPeriod = ChartRange;
 
@@ -75,7 +76,7 @@ export interface StatSession {
   reps: number;
   /** FC du résumé, `null` pour une session sans FC. */
   heartRate: SummaryHeartRate | null;
-  /** FC de la montre, au poignet (lot 296) : elle compte partout, sauf dans la FC max ; absent : la ceinture. */
+  /** FC de la montre, au poignet (`heartOriginOf`) : sa FC max est la plus haute tenue, jamais un pic (lot 341) ; absent : ceinture, ou non dit. */
   hrFromWatch?: true;
   /** Cadence moyenne en mouvement (à pied), en pas par minute, `null` sans cadence. */
   cadenceSpm: number | null;
@@ -141,7 +142,7 @@ export const statSessionOf = (file: string, record: SessionRecord, activity: Act
     waterTimeS: summary.waterTimeS ?? null,
     reps: repsDone(record.intervals),
     heartRate: summary.heartRate ?? null,
-    ...(record.hrSource ? { hrFromWatch: true as const } : {}),
+    ...(heartOriginOf(record) === 'montre' ? { hrFromWatch: true as const } : {}),
     cadenceSpm: summary.cadence?.avgSpm ?? null,
     gear: record.notes?.gear ?? null,
     bests: summary.bests ?? null,
@@ -832,6 +833,9 @@ export interface CardioTotals {
 /** Zones de chaque session : celles du pratiquant, décalées pour son activité (`HeartRateZones`). */
 export type ZoneBoundsOf = (s: StatSession) => readonly number[];
 
+/** FC max d'une session : son pic ; de la montre, seulement la plus haute tenue (lot 341), `null` si rien n'a tenu. */
+const sessionHrMax = (s: StatSession, hr: SummaryHeartRate): number | null => (s.hrFromWatch ? hr.heldMaxBpm ?? null : hr.maxBpm);
+
 /** Totaux cardio ; `zoneBoundsOf` `null` : pas de zones (ni FC max, ni âge, ni seuils saisis). */
 export const cardioTotals = (sessions: readonly StatSession[], zoneBoundsOf: ZoneBoundsOf | null, trimpOf: TrimpOf | null): CardioTotals => {
   const t: CardioTotals = {
@@ -845,7 +849,7 @@ export const cardioTotals = (sessions: readonly StatSession[], zoneBoundsOf: Zon
     t.sessions++;
     t.coveredS += hr.coveredS;
     weighted += hr.avgBpm * hr.coveredS;
-    if (!s.hrFromWatch) t.maxBpm = maxOrNull(t.maxBpm, hr.maxBpm);
+    t.maxBpm = maxOrNull(t.maxBpm, sessionHrMax(s, hr));
     if (zoneBoundsOf && t.zoneTimesS) {
       const times = histogramZoneTimes(hr.histogram, zoneBoundsOf(s));
       times.forEach((sec, z) => (t.zoneTimesS![z] += sec));
@@ -861,7 +865,9 @@ export const heartRatePoints = (sessions: readonly StatSession[]): { file: strin
   sessions
     .filter((s) => s.heartRate !== null)
     .sort((a, b) => a.startMs - b.startMs)
-    .map((s) => ({ file: s.file, startMs: s.startMs, activityId: s.activityId, avgBpm: s.heartRate!.avgBpm, maxBpm: s.heartRate!.maxBpm }));
+    .map((s) => ({
+      file: s.file, startMs: s.startMs, activityId: s.activityId, avgBpm: s.heartRate!.avgBpm, maxBpm: sessionHrMax(s, s.heartRate!) ?? s.heartRate!.maxBpm,
+    }));
 
 /** Éléments rangés par activité, dans l'ordre où chaque activité apparaît, chacun gardant son rang d'origine. */
 export const groupByActivity = <T extends { activityId: string }>(items: readonly T[]): [string, T[]][] => {

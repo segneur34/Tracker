@@ -1,9 +1,10 @@
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { isNativeApp } from './runtime';
-import { addBelt, beltEntry, forgetBelt, isBelt, learnBeltAddressType, readBeltList } from './beltList';
+import { addBelt, beltEntry, forgetBelt, isBelt, learnBeltAddressType, markBelt, readBeltList } from './beltList';
 import { jsonStore } from './storage';
 import { createListeners } from '../core/listeners';
 import { STORAGE_KEYS } from '../core/storageKeys';
+import type { HeartDevice } from '../core/watchHeartRate';
 
 /**
  * Ceinture cardio Bluetooth : seul passage autorisé vers elle (règle 12). Sur
@@ -49,6 +50,11 @@ export interface HeartRateBelt {
    * cherche de toute façon avant de s'y connecter.
    */
   random?: boolean;
+  /**
+   * Ceinture, ou montre qui diffuse son cœur (lot 341) : marqué par l'utilisateur dans Réglages, jamais deviné du nom.
+   * L'enregistrement le garde, et la fiche dit alors d'où vient la FC (`hrDevice`). Absent : non marqué, rien n'est noté.
+   */
+  kind?: HeartDevice;
 }
 
 export interface FoundBelt extends HeartRateBelt {
@@ -201,6 +207,13 @@ export const addSavedBelt = (belt: HeartRateBelt, activate: boolean): void => {
   const entry = list.find((b) => b.address === belt.address) ?? beltEntry(belt);
   // Déjà actif : l'ancienne clé suit son entrée (nom, type d'adresse).
   if (activate || active === null || active.address === belt.address) saveBelt(entry);
+};
+
+/** Marque l'appareil retenu d'adresse `address` ceinture ou montre (lot 341), dans la liste et sous l'ancienne clé s'il est actif. */
+export const markSavedBelt = (address: string, kind: HeartDevice): void => {
+  const active = savedBelt();
+  saveBelts(markBelt(savedBelts(), address, kind));
+  if (active?.address === address) saveBelt({ ...active, kind });
 };
 
 /** Oublie l'appareil d'adresse `address` ; si c'était l'actif, le suivant de la liste le devient (aucun si elle est vide). */

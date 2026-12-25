@@ -410,7 +410,7 @@ export const executeSync = async (computer: MemoryFolder, remote: SyncRemote, op
   outcome.phoneWritable = scope.phone;
   /**
    * Vrai dès qu'un fichier de sessions ou d'itinéraires du téléphone a été écrit ou mis de côté, par cette passe ou par
-   * une passe d'avant restée sans marqueur (`phoneChangedBefore`).
+   * une passe d'avant restée sans marqueur (`phoneChangedBefore`, ou son témoin resté sur l'ordinateur).
    */
   let phoneChanged = options.phoneChangedBefore === true;
   /** Ce qui a changé sur le téléphone, fichiers d'à côté compris. */
@@ -454,6 +454,9 @@ export const executeSync = async (computer: MemoryFolder, remote: SyncRemote, op
     const writeWitness = (startedAtMs: number): Promise<void> => computer.writeText(SYNC_RUNNING_PATH,
       `${stringifyJson({ startedAtMs, ...(outcome.safetyCopy ? { safetyCopy: outcome.safetyCopy, safetyCopyAtMs, phone: phoneKey() } : {}) })}\n`);
     const dryRun = options.dryRun === true;
+    // Le témoin est resté : la synchronisation d'avant s'est arrêtée net (programme fermé, poste éteint), peut-être après
+    // avoir écrit sur le téléphone sans le lui dire. Le marqueur posé par celle-ci lui fait relire sa mémoire (lot 341).
+    if (outcome.interrupted && scope.phone && !dryRun) phoneChanged = true;
     const safetyCopyExists = options.safetyCopyExists ?? (async () => false);
     const deviceIdsOf = (): Record<SyncSideName, string | null> => ({ computer: options.computerDeviceId ?? null, phone: readMarkerDevice(markers.phone) });
     if (dryRun) {
@@ -1096,6 +1099,13 @@ export interface SyncLockOptions extends SyncOptions {
 
 const settle = (pending: Promise<unknown> | null): Promise<unknown> => pending?.then(() => undefined, () => undefined) ?? Promise.resolve();
 
+/** Vrai tant qu'une synchronisation tient la mémoire (`synchronizePhone`) : `importing` seul ne la distingue pas d'un import. */
+let synchronizing = false;
+
+/** L'échange qui tient la mémoire, qu'une fermeture couperait (lot 341) ; `null` : rien en cours. */
+export const runningExchange = (): 'synchronisation' | 'import' | null =>
+  !libraryState().importing ? null : synchronizing ? 'synchronisation' : 'import';
+
 /**
  * Synchronise la mémoire ouverte avec le dossier distant `phone` (le téléphone branché) : la mémoire doit être
  * ouverte en écriture sur le dossier du disque du programme Windows (qui a la corbeille). Pendant toute la durée, la
@@ -1110,6 +1120,7 @@ export const synchronizePhone = async (phone: SyncRemote, options: SyncLockOptio
   if (!canImportSessions(memory)) return emptyOutcome('memory');
   // Deux imports, ou un import et une synchronisation, rangeraient deux fois la même session.
   if (memory.importing || options.recording?.()) return emptyOutcome('busy');
+  synchronizing = true;
   setState({ importing: true });
   try {
     return await holdTrashDuring(async () => {
@@ -1140,6 +1151,7 @@ export const synchronizePhone = async (phone: SyncRemote, options: SyncLockOptio
   } finally {
     // Un passage à blanc n'a rien écrit : rien à relire.
     if (options.dryRun !== true) await rereadLibrary().catch(() => undefined);
+    synchronizing = false;
     setState({ importing: false });
     await reloadTrash();
   }

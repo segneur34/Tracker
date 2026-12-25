@@ -1,6 +1,7 @@
 import type { SessionMark } from '../../core/sessionMarks';
 import { isTrashPath } from '../../library/trash';
 import type { SportType } from '../../core/types';
+import type { HeartDevice } from '../../core/watchHeartRate';
 import { describeImport, type ImportReport } from '../../library/importReport';
 import { importRecordChoice } from '../../library/importEntry';
 import { fitToGpx, isFitActivity, type FitConversion } from '../../library/fitToGpx';
@@ -16,7 +17,7 @@ import { errorMessage } from '../../core/basics';
 import { libraryState, reportError, setState, type LibraryState } from './store';
 import { findSessionAt, hasSessionMotion, lib } from './memory';
 import type { WatchSession } from '../../library/watchActivities';
-import type { AnalysisValues } from '../../library/record';
+import { watchDirectionSettings } from '../../library/sessionEdits';
 import { scheduleCacheUpdate } from './cache';
 import { addGpx, type AddResult } from './addSession';
 import { ensureRecordWritten } from './recordWrites';
@@ -30,7 +31,7 @@ import { ensureRecordWritten } from './recordWrites';
  * Range une session qui vient d'être enregistrée, avec les séances du
  * compteur faites pendant elle, ses repères (`marks`), ses capteurs (`motion`, le contenu du
  * `.imu`), le foil de son activité (`foil`, `null` hors voile et surf) son test guidé (`test`) et la précision de sa vitesse
- * (`speedAccuracy`, en voile). Rend son nom dans la mémoire et, en clair, l'endroit où elle se
+ * (`speedAccuracy`, en voile), avec l'appareil qui a donné sa FC s'il est marqué (`hrDevice`, lot 341). Rend son nom dans la mémoire et, en clair, l'endroit où elle se
  * trouve. Ne lève d'erreur que si l'écriture échoue : l'enregistreur garde
  * alors son journal. Une session mise en attente faute de dossier y attend
  * avec ses capteurs et sa fiche (activité, foil, séances, repères, test),
@@ -52,13 +53,14 @@ export const saveRecordedSession = async (
   marks: SessionMark[] = [],
   foil: boolean | null = null,
   test: SessionTest | null = null,
-  speedAccuracy: SpeedAccuracy | null = null
+  speedAccuracy: SpeedAccuracy | null = null,
+  hrDevice: HeartDevice | null = null
 ): Promise<{ file: string | null; location: string; kept: boolean }> => {
   await lib.opening;
   const result = await addGpx(text, 'enregistrement', {
     // Calcul inconnu (journal sans en-tête) : rien de deviné, la session est rangée « à classer ».
     sport, activityId: activityId ?? undefined, intervals, marks, motion: motion ?? undefined, foil: foil ?? undefined, test: test ?? undefined,
-    speedAccuracy: speedAccuracy ?? undefined,
+    speedAccuracy: speedAccuracy ?? undefined, hrDevice: hrDevice ?? undefined,
   });
   switch (result.status) {
     case 'added':
@@ -143,12 +145,6 @@ const askWatchActivity = (fileName: string, watch: WatchSession): Promise<{ spor
     setState({ activityQuestion: { fileName, sport: watch.sport, activityId: watch.activityId } });
   });
 
-/** Ce que la montre a saisi, pour la fiche neuve : vent et sens des vagues, s'ils sont connus. */
-const watchAnalysis = (watch: WatchSession): Partial<AnalysisValues> => ({
-  ...(watch.windDeg !== null ? { windDeg: watch.windDeg } : {}),
-  ...(watch.waveDirectionDeg !== null ? { waveDirectionDeg: watch.waveDirectionDeg } : {}),
-});
-
 /** Porte au compte rendu ce que `addGpx` a fait d'un fichier. */
 const noteAddResult = (report: ImportReport, result: AddResult, name: string): void => {
   // GPX trop gros (lot 239) ou trop long à lire (lot 245) : refusé avec sa raison, sans nouvel essai.
@@ -179,13 +175,15 @@ export const emptyImportReport = (): ImportReport => ({
  * tient lui-même `importing`. Un fichier qui n'est pas un FIT ne le deviendra pas : refusé pour de bon. Un profil natif
  * d'une montre range son calcul d'après le sport du FIT, et son activité s'il en désigne une (« Marche », lot 295).
  * `askActivity` : un FIT de notre application de montre, seul fichier de l'import et session pas encore rangée, fait
- * demander son activité, présélectionnée (lot 247) ; sinon la présélection est gardée sans fenêtre.
+ * demander son activité, présélectionnée (lot 247) ; sinon la présélection est gardée sans fenêtre. `fromWatch` : le
+ * fichier est lu sur la montre branchée, sa FC est donc celle du poignet (`hrDevice`, lot 341) ; d'un FIT choisi à la
+ * main, on ne sait pas.
  */
 export const importFitBytes = async (
   bytes: Uint8Array,
   name: string,
   report: ImportReport,
-  { askActivity = false }: { askActivity?: boolean } = {},
+  { askActivity = false, fromWatch = false }: { askActivity?: boolean; fromWatch?: boolean } = {},
 ): Promise<void> => {
   let fit: FitConversion;
   try {
@@ -194,16 +192,17 @@ export const importFitBytes = async (
     report.failed.push(`${name} : ${errorMessage(err, 'fichier illisible')}`);
     return;
   }
+  const origin = fromWatch && fit.kind === 'session' && fit.gpx.includes(':hr>') ? { hrDevice: 'montre' as const } : {};
   if (fit.kind === 'not-activity') report.notActivities.push(name);
   else if (fit.kind === 'refused') report.failed.push(`${name} : ${fit.reason}`);
-  else if (!fit.watch) noteAddResult(report, await addGpx(fit.gpx, 'import', fit.activityId ? { activityId: fit.activityId } : {}), name);
+  else if (!fit.watch) noteAddResult(report, await addGpx(fit.gpx, 'import', { ...(fit.activityId ? { activityId: fit.activityId } : {}), ...origin }), name);
   else {
     // FIT de la montre (lot 247) : calcul, activité, vent et vagues de son code.
     const { watch } = fit;
     const choice = askActivity && !findSessionAt(fit.startMs) ? await askWatchActivity(name, watch) : null;
     const sport = choice ? choice.sport : watch.sport;
     const activityId = choice ? choice.activityId : watch.activityId ?? undefined;
-    noteAddResult(report, await addGpx(fit.gpx, 'import', { sport, activityId, analysis: watchAnalysis(watch) }), name);
+    noteAddResult(report, await addGpx(fit.gpx, 'import', { sport, activityId, analysis: watchDirectionSettings(watch), ...origin }), name);
   }
 };
 

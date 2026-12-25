@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { rawPointTimeMs } from './kinematics';
 import type { RawTrackPoint } from './types';
 import {
-  chooseWatchHeart, decodeWatchHeartRate, encodeWatchHeartRate, heartRateCoverage, readHrSource, readWatchHeartRate, withWatchHeartRate,
-  type HeartSample,
+  WATCH_HEART_RULES, chooseWatchHeart, decodeWatchHeartRate, encodeWatchHeartRate, heartRateCoverage, readHeartDevice, readHrSource, readWatchHeartRate,
+  watchHeartShare, watchOriginOf, withWatchHeartRate, type HeartSample,
 } from './watchHeartRate';
 
 const T0 = Date.UTC(2026, 11, 13, 13, 0, 0);
@@ -98,6 +99,50 @@ describe('part de la sortie couverte par la FC', () => {
   it('trace clairsemée : la part de ses points à FC ; trace vide : 0', () => {
     expect(heartRateCoverage([0, 30, 60, 90].map((s) => point(s, s < 80 ? 120 : undefined)), GAP_S)).toBe(0.75);
     expect(heartRateCoverage([], GAP_S)).toBe(0);
+  });
+});
+
+describe('origine de la FC captée en direct (lot 341)', () => {
+  /** FC qui bouge à chaque seconde, comme une vraie : l'égalité ne doit rien au hasard. */
+  const bpmAt = (s: number): number => 140 + Math.round(18 * Math.sin(s / 11) + 7 * Math.sin(s / 3.7));
+  const wrist = watch(0, 1200, 1, bpmAt);
+  const measures = (points: RawTrackPoint[]) => points.map((p) => ({ timeMs: rawPointTimeMs(p), hr: p.hr }));
+  const origin = (points: RawTrackPoint[]) => watchOriginOf(measures(points), wrist);
+
+  it.each([1, 5])('la montre qui diffuse, reçue avec un retard qui glisse de 0 à 1 s, est reconnue (%i Hz)', (hz) => {
+    // Le téléphone garde la dernière mesure reçue, sur tous les points de la seconde.
+    const received = phone(0, 1200, hz, (s) => bpmAt(Math.max(0, Math.round(s) - (s > 600 ? 1 : 0))));
+    expect(watchHeartShare(measures(received), wrist)).toEqual({ share: 1, comparedS: 1201 });
+    expect(origin(received)).toBe('montre');
+  });
+
+  it('jamais dans l\'autre sens : une FC en avance sur la montre ne vient pas d\'elle', () => {
+    expect(watchHeartShare(measures(phone(0, 1200, 1, (s) => bpmAt(s + 2))), wrist).share).toBeLessThan(0.5);
+    expect(origin(phone(0, 1200, 1, (s) => bpmAt(s + 2)))).toBe('ceinture');
+  });
+
+  it('9 % de mesures égales : une ceinture ; 70 % : on ne sait pas', () => {
+    const partly = (percent: number) => phone(0, 1200, 1, (s) => (s % 100 < percent ? bpmAt(s) : 60 + (s % 5)));
+    expect(origin(partly(9))).toBe('ceinture');
+    expect(origin(partly(70))).toBeNull();
+    expect(origin(partly(95))).toBe('montre');
+  });
+
+  it('moins de 5 min en commun, FC absente ou invraisemblable : on ne sait pas', () => {
+    expect(origin(phone(0, 298, 1, bpmAt))).toBeNull();
+    expect(origin(phone(0, 299, 1, bpmAt))).toBe('montre');
+    expect(origin(phone(0, 1200))).toBeNull();
+    expect(origin(phone(0, 1200, 1, () => 0))).toBeNull();
+    expect(watchOriginOf([], [])).toBeNull();
+  });
+
+  it('les seuils sont des paramètres', () => {
+    expect(watchOriginOf(measures(phone(0, 100, 1, bpmAt)), wrist, { ...WATCH_HEART_RULES, minComparedS: 60 })).toBe('montre');
+  });
+
+  it('appareil relu : ceinture ou montre, rien d\'autre', () => {
+    expect([readHeartDevice('ceinture'), readHeartDevice('montre')]).toEqual(['ceinture', 'montre']);
+    for (const raw of ['bague', '', null, undefined, 3, {}]) expect(readHeartDevice(raw)).toBeNull();
   });
 });
 

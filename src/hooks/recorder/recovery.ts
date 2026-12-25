@@ -22,7 +22,7 @@ import {
 } from '../../recording/resume';
 import { splitIntoSegments, type RecordingStats } from '../../recording/session';
 import { effectiveRecordingProfile, readStoredActivities } from '../../settings/storedSettings';
-import { rememberRecordingBelt, takeBelt, takeBeltOrWarn, watchResumedBelt, wireBelt } from './belt';
+import { noteHeartDevice, rememberRecordingBelt, takeBelt, takeBeltOrWarn, watchResumedBelt, wireBelt } from './belt';
 import { continueCapture } from './capture';
 import { applyCatchUpPhase, catchUpJournal } from './catchUp';
 import { flushJournal } from './journalWriter';
@@ -141,6 +141,7 @@ export const restoreFromJournal = (parsed: ParsedJournal, activity: Activity, so
   rec.resumedSession = true;
   // Muscu partie sans la ceinture : ses points d'heure seule reprennent (lot 210).
   rec.withoutBelt = !withPositions && parsed.header?.withoutBelt === true;
+  rec.hrDevice = parsed.hrDevice;
   setState({
     status: 'starting', resuming: true, sport: activity.base, activity, sourceLabel: withPositions ? source?.label ?? null : heartSourceLabel(!rec.withoutBelt), pausedReason: null, pauseClock: null,
     measuringMotion: false, motionSetup: null, heartRate: null, marks: rec.marks, stats, pending: null, rangeFailed: false, saved: null, alerts: NO_ALERTS, gpsLost: false, beltLost: false,
@@ -205,6 +206,7 @@ const resumeSilently = async (text: string, read: ParsedJournal, activity: Activ
       } else if (!withPositions) {
         const belt = savedBelt();
         if (belt === null) throw new Error('ceinture introuvable');
+        noteHeartDevice(belt);
         await takeBelt(belt, beltMaxAgeS);
         beltRewired = true;
       } else if (parsed.header?.belt && !parsed.beltStopped) {
@@ -299,7 +301,7 @@ export const recoveredPending = async (parsed: ParsedJournal, activity: Activity
     heart: splitIntoSegments(parsed.heartFixes, parsed.heartBreaks),
   };
   const { intervals, marks: recoveredMarks, test } = journalExtras(parsed, recordedWithPositions(activity?.base ?? null, recorded));
-  return buildPendingSession(activity, recorded, true, intervals, recoveredMarks, motion, test, parsed.header?.startedAtMs ?? null);
+  return buildPendingSession(activity, recorded, true, intervals, recoveredMarks, motion, test, parsed.header?.startedAtMs ?? null, parsed.hrDevice);
 };
 
 /**

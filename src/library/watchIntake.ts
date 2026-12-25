@@ -1,4 +1,5 @@
-import { SPORT_FAMILIES, sportFamily, type SportFamily } from '../core/sportProfiles';
+import { SPORT_FAMILIES, hasPositions, sportFamily, type SportFamily } from '../core/sportProfiles';
+import type { SportType } from '../core/types';
 import type { FitConversion } from './fitToGpx';
 import type { SessionSource } from './record';
 import { TRASH_KEEP_DAYS } from './trash';
@@ -102,7 +103,7 @@ export const watchFileAction = (cls: WatchFileClass, answer: WatchAnswer): Watch
 export interface WatchIntakeOutcome {
   /** Sessions rangées, par la famille de leur calcul (`null` : à classer). */
   imported: (SportFamily | null)[];
-  /** Sorties gardées pour plus tard, déjà enregistrées par le téléphone. */
+  /** Sorties déjà enregistrées par le téléphone : leur trace est gardée à côté, pour comparer. */
   waiting: number;
   /** Sorties gardées pour plus tard, déjà dans la mémoire par une session importée. */
   waitingImported: number;
@@ -133,8 +134,8 @@ export const watchNotice = (outcome: WatchIntakeOutcome): WatchNotice | null => 
   if (n > 0) parts.push(n === 1 ? '1 session de la montre importée.' : `${n} sessions de la montre importées.`);
   if (outcome.waiting > 0) {
     parts.push(outcome.waiting === 1
-      ? '1 sortie déjà enregistrée par le téléphone, gardée pour plus tard.'
-      : `${outcome.waiting} sorties déjà enregistrées par le téléphone, gardées pour plus tard.`);
+      ? '1 sortie déjà enregistrée par le téléphone : la trace de la montre est gardée avec elle, pour comparer.'
+      : `${outcome.waiting} sorties déjà enregistrées par le téléphone : les traces de la montre sont gardées avec elles, pour comparer.`);
   }
   if (outcome.waitingImported > 0) {
     parts.push(outcome.waitingImported === 1
@@ -208,6 +209,8 @@ export const pruneWatchImports = (list: readonly number[], nowMs: number, keepMs
 /** Une session de la mémoire et ce qui l'a apportée : un enregistrement du téléphone, ou un import. */
 export interface WatchSourceSpan extends WatchMemorySpan {
   source: SessionSource;
+  /** Calcul de la session, `null` à classer. */
+  sport: SportType | null;
 }
 
 /** Une session de la mémoire, pour retrouver les doublons de la montre. */
@@ -215,8 +218,13 @@ export interface WatchLibrarySpan extends WatchSourceSpan {
   file: string;
 }
 
-/** Parmi ces sessions, celles qu'un téléphone a enregistrées : elles seules disent qu'une sortie de la montre est en double. */
-export const recordedSpans = <T extends { source: SessionSource }>(sessions: readonly T[]): T[] => sessions.filter((s) => s.source === 'enregistrement');
+/**
+ * Parmi ces sessions, celles qu'un téléphone a enregistrées avec des positions : elles seules disent qu'une sortie de la
+ * montre est en double. Une séance sans position (muscu, FC de nuit) oubliée en marche ne tient lieu d'aucune sortie ;
+ * une session à classer, dont on ne sait rien, compte.
+ */
+export const recordedSpans = <T extends Pick<WatchSourceSpan, 'source' | 'sport'>>(sessions: readonly T[]): T[] =>
+  sessions.filter((s) => s.source === 'enregistrement' && (s.sport === null || hasPositions(s.sport)));
 
 /**
  * Vrai si les enregistrements du téléphone, comptés ensemble, couvrent assez cette sortie de la montre pour que ce soit
@@ -225,11 +233,27 @@ export const recordedSpans = <T extends { source: SessionSource }>(sessions: rea
 export const coveredByPhone = (span: WatchMemorySpan, sessions: readonly WatchSourceSpan[], share = WATCH_SAME_OUTING_SHARE): boolean =>
   coveredShare(span, recordedSpans(sessions)) >= share;
 
-/** Ce qu'il faut faire des sessions importées de la montre : `withdraw`, les retirer ; `gone`, les oublier (plus dans la mémoire). */
+/**
+ * Ce qu'il faut faire des sessions importées de la montre : `withdraw`, les retirer, leur saisie reportée d'abord sur
+ * `phoneFile`, la session du téléphone qui en couvre le plus ; `gone`, les oublier (plus dans la mémoire).
+ */
 export interface WatchDuplicatePlan {
-  withdraw: { file: string; startMs: number }[];
+  withdraw: { file: string; startMs: number; phoneFile: string }[];
   gone: number[];
 }
+
+/** Parmi ces sessions, celle du téléphone qui couvre le plus cette sortie de la montre, la première à égalité ; `null` si aucune ne la touche. */
+export const mostCoveringPhone = <T extends WatchSourceSpan>(span: WatchMemorySpan, sessions: readonly T[]): T | null => {
+  let best: T | null = null;
+  let bestShare = 0;
+  for (const session of recordedSpans(sessions)) {
+    const share = coveredShare(span, [session]);
+    if (share <= bestShare) continue;
+    best = session;
+    bestShare = share;
+  }
+  return best;
+};
 
 /**
  * Les sessions importées de la montre (`imports`, leurs débuts) qui doublent un enregistrement du téléphone arrivé
@@ -254,7 +278,8 @@ export const watchDuplicatesOf = (
       continue;
     }
     if (same.length > 1) continue;
-    if (coveredByPhone(watchSpanOf(own), sessions, share)) plan.withdraw.push({ file: own.file, startMs });
+    const phone = coveredByPhone(watchSpanOf(own), sessions, share) ? mostCoveringPhone(watchSpanOf(own), sessions) : null;
+    if (phone) plan.withdraw.push({ file: own.file, startMs, phoneFile: phone.file });
   }
   return plan;
 };

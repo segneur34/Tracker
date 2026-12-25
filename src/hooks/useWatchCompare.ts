@@ -5,6 +5,7 @@ import type { KinematicsProfile } from '../core/sessionSpeed';
 import type { SportProfile } from '../core/sportProfiles';
 import type { TrackPoint } from '../core/types';
 import { compareSummary, compareWatch, watchPositionAt, type WatchComparison, type WatchGap } from '../core/watchCompare';
+import type { HeartDevice } from '../core/watchHeartRate';
 import { GAP_MARGIN_SHARE, gapAxisRange, gapPoints, nextGapIndex, watchCurves, type WatchCurves } from '../core/watchView';
 import type { SessionSource } from '../library/record';
 import { runInWorker } from '../library/trackWorkerClient';
@@ -40,8 +41,8 @@ export interface WatchCompareInput {
   referenceSpeedMs: number;
   /** Seuil d'activité de la session, brouillon compris, dans `thresholdUnit`. */
   threshold: number;
-  /** La FC de la session vient déjà de la montre. */
-  hrFromWatch: boolean;
+  /** Appareil d'où vient la FC de la session (`heartOriginOf`) ; `null` : la fiche ne le dit pas, la comparaison le cherche. */
+  heartOrigin: HeartDevice | null;
   /** Lissage de plus de la vitesse dans les graphes de l'analyse, en secondes ; 0 par défaut (voile, surf) : la vitesse de la trace. */
   chartSmoothingS?: number;
   /** Graphes qui montrent la montre : un écart choisi les zoome. */
@@ -64,6 +65,8 @@ export interface WatchResult {
 }
 
 export interface WatchCompareView {
+  /** Traces de la montre comparées, par leurs noms. */
+  traces: readonly WatchTrace[];
   on: boolean;
   toggle: () => void;
   /** Montre comparée ; `null` éteint, pendant la lecture, ou s'il n'y a rien à comparer. */
@@ -122,7 +125,7 @@ const lazily = <T>(compute: () => T): (() => T) => {
 };
 
 export const useWatchCompare = ({
-  file, source, track, settled, profile, referenceSpeedMs, threshold, hrFromWatch, chartSmoothingS = 0, charts, highlight,
+  file, source, track, settled, profile, referenceSpeedMs, threshold, heartOrigin, chartSmoothingS = 0, charts, highlight,
 }: WatchCompareInput): WatchCompareView | null => {
   const narrow = useNarrowScreen();
   const [stored, setState] = useState(() => newState(file));
@@ -168,13 +171,13 @@ export const useWatchCompare = ({
   const compared = useMemo(
     () => lazily((): WatchResult | null => {
       if (!reading || 'problem' in reading) return null;
-      const comparison = compareWatch(track, reading.tracks, profile, { threshold, phoneHeart: !hrFromWatch });
+      const comparison = compareWatch(track, reading.tracks, profile, { threshold, heartOrigin });
       return comparison && {
         comparison, curves: watchCurves(comparison, profile, chartSmoothingS), wristM: reading.wristM,
         summary: compareSummary(comparison, profile.watchCompare), startMs: track[0].timeMs,
       };
     }),
-    [reading, track, profile, threshold, hrFromWatch, chartSmoothingS]
+    [reading, track, profile, threshold, heartOrigin, chartSmoothingS]
   );
 
   // Une surbrillance d'onglet montrée : l'écart choisi et son cadrage s'effacent (une seule à la fois sur la carte).
@@ -209,6 +212,7 @@ export const useWatchCompare = ({
   };
 
   return {
+    traces,
     on,
     toggle: () => {
       if (!on) {

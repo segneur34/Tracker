@@ -9,6 +9,8 @@
 // l'environnement toute variable du téléphone d'essai qu'il ne pose pas lui-même). Les GPX sont synthétiques, leurs
 // fiches écrites par le programme lui-même (une préparation les importe) ; le disque se lit par Node : c'est lui qui prouve.
 // Cas (un clic, une fenêtre ; une question seulement si une perte est possible) :
+//  341. la croix de la fenêtre pendant une synchronisation (l'écran de départ la tient) : la coquille demande, « Rester »
+//     (`TRACKER_BANC_QUITTER=non`) garde la fenêtre et la synchronisation ;
 //  a. première synchronisation : le bouton ouvre la fenêtre, l'écran de départ qui n'écrit rien et montre le dossier
 //     des copies, sa croix qui ne fait rien, « Choisir un autre dossier » auquel on renonce (lot 242-3), puis
 //     « Commencer » : copie de sécurité des deux dossiers sous `Documents\Tracker-copies`, sept sessions entières de
@@ -370,6 +372,23 @@ try {
   console.log(`téléphone factice : ${surTel.join(' ; ')}`);
   const SOUS_TITRE = SANSFIL ? "Téléphone d'essai · par le Wi-Fi" : "Téléphone d'essai · par le câble";
   const marqueurTel = () => { try { return JSON.parse(readFileSync(join(racineDe(tel), 'tracker.json'), 'utf8')); } catch { return null; } };
+
+  // ---------- fermeture pendant un échange (lot 341) ----------
+  // L'écran de départ tient déjà la mémoire (« import en cours ») : l'échange y attend, sans minuterie à viser.
+  console.log("\n== 341. La croix pendant une synchronisation : la question, « Rester » ne coupe rien");
+  const telCroix = telephone('telephone-croix', MP);
+  await avecProgramme(dossier('croix-profil'), dossier('croix-memoire'), { TRACKER_BANC_TELEPHONE: telCroix, TRACKER_BANC_QUITTER: 'non' }, '341', async (b, p) => {
+    await reglages(b);
+    await synchroniser(b, '341');
+    spawnSync('taskkill', ['/PID', String(p.child.pid)], { stdio: 'ignore', windowsHide: true });
+    await pause(3000); // trois secondes pleines : le contrôle qui suit prouve une absence (la fenêtre ne se ferme pas)
+    check('341. la fenêtre reste : le programme tourne encore', vivant(p.child.pid));
+    check('341. la question dit la synchronisation en cours (rester)', p.journal.some((l) => /fermeture pendant un échange \(synchronisation\) : rester/.test(l)), p.journal.slice(-5).join(' | '));
+    check('341. la synchronisation est toujours là', (await releve(b))?.boutons?.includes('Commencer') === true);
+    await fermerFenetre(b, true);
+    // Plus rien en cours : la fermeture qui suit (`fermer`) ne doit plus rien demander.
+    await b.settle({ max: 1500, label: 'mémoire relâchée' });
+  });
 
   // ---------- a, b, c ----------
   console.log('\n== a, b, c. Première synchronisation, une suppression sans question, puis le garde-fou');

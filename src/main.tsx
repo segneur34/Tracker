@@ -7,7 +7,7 @@ import './theme/tokens.css';
 import './theme/base.css';
 import './components/ui/ui.css';
 import './components/AppShell.css';
-import { confirmLeaveByBack, installLeaveGuard } from './hooks/leaveGuard';
+import { confirmLeaveByBack, hasUnsavedWork, installLeaveGuard } from './hooks/leaveGuard';
 import { isIntervalTimerActive, startIntervalTimer } from './hooks/useIntervalTimer';
 import { startLiveRecording } from './hooks/useLiveRecording';
 import { startMarkGuide } from './hooks/useMarkGuide';
@@ -18,7 +18,7 @@ import { isStopwatchRunning, startStopwatchStore } from './hooks/useStopwatch';
 import { getRecorderState, isRecordingActive, recoverInterruptedRecording, subscribeToRecorder } from './hooks/useRecorder';
 import { retrySetAsideJournals } from './hooks/setAsideJournals';
 import {
-  flushBeforeExit, openLibrary, reportStartupError, settingsUpgraded, startIncomingFiles, startLibraryUi, startPlaceSearch, startWatchPlug,
+  flushBeforeExit, openLibrary, reportStartupError, runningExchange, settingsUpgraded, startIncomingFiles, startLibraryUi, startPlaceSearch, startWatchPlug,
 } from './hooks/useSessionLibrary';
 import { watchCableAvailable } from './platform/watchCable';
 import { importRouteGpx } from './hooks/routeFiles';
@@ -101,12 +101,16 @@ void initStorage()
       const detail = plainError(upgradeError, 'erreur inconnue');
       reportStartupError(`Réglages de l'appareil non mis à jour pour cette version : ${detail}`);
     }
-    installLeaveGuard();
+    installLeaveGuard(() => appShell() === 'navigateur' && runningExchange() !== null);
     // Pendant un enregistrement, une séance du compteur ou un chrono en marche, la touche retour met l'application en
     // arrière-plan ; sinon, elle la ferme une fois les écritures en attente sur le disque, comme la croix du programme
     // Windows (lot 232).
     void installBackButton(() => isRecordingActive() || isIntervalTimerActive() || isStopwatchRunning(), confirmLeaveByBack, flushBeforeExit);
-    onDesktopClose(flushBeforeExit);
+    // Un import ou une synchronisation en cours se dit avant de fermer, avec le brouillon s'il y en a un (lot 341).
+    onDesktopClose(flushBeforeExit, () => {
+      const enCours = runningExchange();
+      return enCours === null ? null : { enCours, brouillon: hasUnsavedWork() };
+    });
     // Un enregistrement coupé reprend seul si son service a survécu à la page ; sinon il est rangé, ou attend « Continuer » s'il est frais.
     const recovered = recoverInterruptedRecording();
     // Bips d'approche des balises, pendant un enregistrement de voile qui suit un parcours.

@@ -2,10 +2,11 @@ import { plainError } from '../platform/errorText';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { useBeltLive } from '../hooks/useBeltLive';
 import { useRecorderStatus } from '../hooks/useRecorder';
-import { beltLabels } from '../platform/beltList';
+import type { HeartDevice } from '../core/watchHeartRate';
+import { beltKindOf, beltLabels } from '../platform/beltList';
 import {
   RECORDING_BELT_HOLDER, addSavedBelt, beltHeldBy, bluetoothReady, chooseSavedBelt, forgetSavedBelt, heartRateSupported, heldBeltAddress,
-  holdBelt, releaseBelt, savedBelt, savedBelts, scanBelts, stopBeltScan,
+  holdBelt, markSavedBelt, releaseBelt, savedBelt, savedBelts, scanBelts, stopBeltScan,
   type FoundBelt, type HeartRateBelt,
 } from '../platform/heartRate';
 import BeltStatus from './BeltStatus';
@@ -14,6 +15,9 @@ import Button from './ui/Button';
 
 /** Nom de la connexion prise par l'essai, rendue en quittant la page. */
 const HOLDER = 'reglages';
+
+/** Ce que peut être un appareil retenu (lot 341) ; rien n'est choisi d'office. */
+const KIND_CHOICES: { value: HeartDevice; label: string }[] = [{ value: 'ceinture', label: 'Ceinture' }, { value: 'montre', label: 'Montre' }];
 
 /** Force du signal, en dBm, au-dessus de laquelle un appareil est dit « proche », puis « à portée » ; en dessous, « loin ». */
 const SIGNAL_NEAR_DBM = -60;
@@ -30,7 +34,7 @@ const signalLabel = (rssi: number): string => (rssi >= SIGNAL_NEAR_DBM ? 'proche
  * connexion se lit toujours, essai ou enregistrement en cours ; une recherche
  * dit, pour chaque appareil retenu, s'il est à portée, et propose les autres.
  * Pendant un enregistrement, rien ne change l'appareil utilisé : « Utiliser »,
- * « Oublier » et l'essai d'un autre sont grisés.
+ * « Oublier », la marque « Ceinture » ou « Montre » et l'essai d'un autre sont grisés.
  */
 function HeartRateBeltSettings() {
   const [belts, setBelts] = useState<HeartRateBelt[]>(savedBelts);
@@ -109,6 +113,11 @@ function HeartRateBeltSettings() {
     reload();
   };
 
+  const markAs = (belt: HeartRateBelt, kind: HeartDevice) => {
+    markSavedBelt(belt.address, kind);
+    reload();
+  };
+
   const stopTest = () => {
     releaseBelt(HOLDER);
     setTesting(null);
@@ -157,12 +166,13 @@ function HeartRateBeltSettings() {
   return (
     <>
       <SettingRow label="Ceintures et montres" helpKey="capteurs:ceinture"
-        help="Ceinture ou montre qui diffuse sa fréquence cardiaque en Bluetooth Smart, sans appairage ni application de sa marque : portez-la, électrodes humidifiées, puis « Ajouter ». L'application s'en souvient de plusieurs et n'en lit qu'une à la fois, celle « utilisée au prochain départ » : « Utiliser » la change ici, « Changer » à la page Enregistrer. Elle est proposée à l'enregistrement des activités où « Ceinture cardio » est cochée.">
+        help="Ceinture ou montre qui diffuse sa fréquence cardiaque en Bluetooth Smart, sans appairage ni application de sa marque : portez-la, électrodes humidifiées, puis « Ajouter ». L'application s'en souvient de plusieurs et n'en lit qu'une à la fois, celle « utilisée au prochain départ » : « Utiliser » la change ici, « Changer » à la page Enregistrer. Elle est proposée à l'enregistrement des activités où « Ceinture cardio » est cochée. Dites pour chacune si c'est une ceinture ou une montre : la session retient d'où vient sa FC, et un pic de quelques secondes lu au poignet n'y compte pas comme FC max.">
         {belts.length === 0 && <span className="settings-sports__mark">aucune</span>}
       </SettingRow>
       {belts.map((b, i) => {
         const isActive = active?.address === b.address;
         const usedByRecording = recording && held === b.address;
+        const kind = beltKindOf(b);
         const mark = searchMark(b);
         const signal = found?.find((f) => f.address === b.address)?.rssi;
         return (
@@ -180,6 +190,15 @@ function HeartRateBeltSettings() {
                   {testing === b.address ? "Arrêter l'essai" : 'Essayer'}
                 </Button>
                 <Button size="s" disabled={busy} onClick={() => forget(b)}>Oublier</Button>
+              </div>
+            </div>
+            <div className="settings-row settings-row--sub">
+              <span className="settings-row__label">{kind === null ? 'Ceinture ou montre ?' : 'Type'}</span>
+              <div className="settings-sports__pair">
+                {KIND_CHOICES.map(({ value, label }) => (
+                  <Button key={value} size="s" variant={kind === value ? 'primary' : 'secondary'} aria-pressed={kind === value} disabled={busy}
+                    onClick={() => markAs(b, value)}>{label}</Button>
+                ))}
               </div>
             </div>
             {statusAddress === b.address && (

@@ -2,12 +2,13 @@ import { errorMessage } from '../../core/basics';
 import { WATCH_DIR } from '../../core/folderNames';
 import { singleFlight } from '../../core/singleFlight';
 import { fitToGpx } from '../../library/fitToGpx';
-import { isBlankGpxText, parseRecordWithRaw, recordFileName, type SessionSource } from '../../library/record';
+import { isBlankGpxText, parseRecordWithRaw, recordFileName, type LibrarySession, type SessionSource } from '../../library/record';
 import { TRASH_DIR, isTrashDirName, isWritableTrash, trashFilePath, type TrashEntry } from '../../library/trash';
 import { readTrashIndex } from '../../library/trashFolder';
 import {
-  coveredByPhone, recordedSpans, spansOverlap, watchSpanOf, type WatchMemorySpan, type WatchSourceSpan,
+  coveredByPhone, mostCoveringPhone, recordedSpans, spansOverlap, watchSpanOf, type WatchLibrarySpan, type WatchMemorySpan,
 } from '../../library/watchIntake';
+import { watchOfferOf, type WatchOffer, type WatchOfferNotice } from '../../library/watchTake';
 import {
   WATCH_TRACE_LOG_PATH, keepsFiledTrace, parseWatchTraceLog, sameWatchTraces, serializeWatchTraceLog, watchTraceName,
   watchTracePath, watchTracePurge, watchTracesIn, watchTracesOf, type WatchTrace, type WatchTraceLog,
@@ -19,7 +20,7 @@ import { canImportSessions } from './importer';
 import { lib, libraryReady } from './memory';
 import { libraryState, subscribe } from './store';
 import { holdTrashDuring, trashFolderOf } from './trash';
-import { tendWatchHeart } from './watchHeart';
+import { giveWatchDirections, tendWatchHeart } from './watchHeart';
 
 /**
  * Traces de la montre gardées à côté des sessions du téléphone (lot 296), dans `montre/` de la mémoire de l'ordinateur
@@ -27,7 +28,8 @@ import { tendWatchHeart } from './watchHeart';
  * (`settleWatchTraces`) au lancement, après chaque branchement traité et après chaque synchronisation :
  *
  * 1. les FIT en attente chez la coquille : une sortie que le téléphone couvre au moins à moitié est convertie, sa trace
- *    rangée, relue, et seulement alors l'attente est soldée ; couverte à moins de la moitié, elle devient une session
+ *    rangée, relue, le vent ou les vagues saisis au poignet donnés à la session du téléphone s'ils lui manquent
+ *    (`giveWatchDirections`), et seulement alors l'attente est soldée ; couverte à moins de la moitié, elle devient une session
  *    (`importUncovered`) ; sans rien du téléphone, elle attend toujours ;
  * 2. la corbeille d'avant ce lot, une fois : le GPX des sessions importées que le téléphone couvre est recopié, l'entrée
  *    reste. Ses sessions sont arrêtées au premier passage, même s'il n'y en a aucune (`trashLeft`) : un GPX supprimé
@@ -39,9 +41,9 @@ import { tendWatchHeart } from './watchHeart';
  * Une écriture dans `montre/` qui échoue laisse tout comme avant, sans rien dire : le passage suivant recommence. Un
  * passage de plus ne change rien. Une mémoire absente ou en lecture seule fait attendre. Personne n'attend un passage :
  * ni la question de la montre, ni l'import, ni « Synchroniser » ne sont retenus. Il écrit dans `montre/`, que rien d'autre
- * ne lit, sans prendre `importing` (sauf le temps d'importer une session en attente) ; dans `sessions/`, la FC de la
- * montre ne s'écrit jamais pendant un import ou une synchronisation, qui la font remettre à leur fin (`waitingForImport`),
- * et une synchronisation qui part pendant l'écriture d'une fiche attend cette écriture seule. La corbeille est tenue, le
+ * ne lit, sans prendre `importing` (sauf le temps d'importer une session en attente) ; dans `sessions/`, la FC et le
+ * vent ou les vagues de la montre ne s'écrivent jamais pendant un import ou une synchronisation, qui les font remettre à
+ * leur fin (`waitingForImport`), et une synchronisation qui part pendant l'écriture d'une fiche attend cette écriture seule. La corbeille est tenue, le
  * temps de la lire. « Tout supprimer » attend la fin du passage (`watchTracesSettled`). La trace d'une session de la montre arrivée avant celle du téléphone est rangée par
  * `watchDuplicates.ts` (`fileWatchTrace`), avant le retrait de la session.
  */
@@ -50,7 +52,7 @@ import { tendWatchHeart } from './watchHeart';
 let port: WaitingWatchPort | null = null;
 /** La mémoire manquait : un passage part quand elle permet d'écrire. */
 let waitingForMemory = false;
-/** La pose de la FC de la montre s'est arrêtée devant un import ou une synchronisation : un passage part à sa fin. */
+/** La pose de la FC ou du vent de la montre s'est arrêtée devant un import ou une synchronisation : un passage part à sa fin. */
 let waitingForImport = false;
 /** Début et fin des FIT en attente déjà lus pendant ce lancement ; `null` : pas une session. Un FIT n'est converti qu'une fois. */
 const readSpans = new Map<string, WatchMemorySpan | null>();
@@ -60,9 +62,25 @@ const warn = (what: string, err: unknown): void => console.warn(`Montre : ${what
 /** Le dossier où ranger à l'instant ; `null` sans mémoire ouverte en écriture, ou pendant une remise à zéro. */
 const usableFolder = (): MemoryFolder | null => (canImportSessions(libraryState()) && !writesSuspended() ? lib.folder : null);
 
-/** Sessions de la mémoire, par leur début, leur fin et leur source. */
-export const sessionSpans = (): WatchSourceSpan[] =>
-  lib.all.map(({ record }) => ({ startMs: record.summary.startMs, endMs: record.summary.endMs, source: record.source }));
+/** Sessions, par leur début, leur fin, leur source et leur calcul. */
+const spansOf = (sessions: readonly LibrarySession[]): WatchLibrarySpan[] =>
+  sessions.map(({ file, record }) => ({
+    file, startMs: record.summary.startMs, endMs: record.summary.endMs, source: record.source, sport: record.sport,
+  }));
+
+/** Les sessions de la mémoire, copies en double comprises. */
+export const sessionSpans = (): WatchLibrarySpan[] => spansOf(lib.all);
+
+/** Ce que la montre a de plus que le téléphone sur cette sortie, d'après la liste publiée (une session par sortie) ; `null` : rien à proposer. */
+export const watchOfferNow = (span: WatchMemorySpan): WatchOffer<WatchLibrarySpan> | null =>
+  watchOfferOf(span, spansOf(libraryState().sessions));
+
+/** Parmi ces sorties de la montre, celles à proposer dans un bandeau (lot 341). */
+export const watchOffersOf = (spans: readonly WatchMemorySpan[]): WatchOfferNotice[] =>
+  spans.flatMap((span) => {
+    const offer = watchOfferNow(span);
+    return offer ? [{ span, extraS: offer.extraS }] : [];
+  });
 
 /**
  * Range une trace de la montre dans `montre/`, puis la relit ; rend vrai si elle y est (déjà rangée comprise), faux si
@@ -86,17 +104,30 @@ export const fileWatchTrace = async (f: MemoryFolder, span: WatchMemorySpan, gpx
 
 const waitingKey = (file: WaitingWatchFile): string => `${file.watch}/${file.name}|${file.size}`;
 
-/** Un FIT en attente : sa trace rangée si le téléphone le couvre assez, puis son attente soldée. */
-const fileWaiting = async (source: WaitingWatchPort, file: WaitingWatchFile): Promise<void> => {
+/**
+ * Un FIT en attente : si le téléphone le couvre assez, sa trace rangée, puis le vent ou les vagues saisis au poignet donnés
+ * à la session du téléphone qui en couvre le plus (`giveWatchDirections`, lot 341), puis son attente soldée. Rend vrai s'ils
+ * attendent la fin d'un import ou d'une synchronisation.
+ */
+const fileWaiting = async (source: WaitingWatchPort, file: WaitingWatchFile): Promise<boolean> => {
   const known = readSpans.get(waitingKey(file));
-  if (known === null || (known && !coveredByPhone(known, sessionSpans()))) return;
+  if (known === null || (known && !coveredByPhone(known, sessionSpans()))) return false;
   const conversion = fitToGpx(await source.readWaiting(file));
   const span = conversion.kind === 'session' ? watchSpanOf(conversion) : null;
   readSpans.set(waitingKey(file), span);
-  if (conversion.kind !== 'session' || !span || !coveredByPhone(span, sessionSpans())) return;
+  if (conversion.kind !== 'session' || !span || !coveredByPhone(span, sessionSpans())) return false;
   // La mémoire a pu être quittée pendant la lecture.
   const f = usableFolder();
-  if (f && await fileWatchTrace(f, span, conversion.gpx) && usableFolder() === f) await source.settleWaiting(file);
+  if (!f || !(await fileWatchTrace(f, span, conversion.gpx)) || usableFolder() !== f) return false;
+  const { watch } = conversion;
+  const phone = mostCoveringPhone(span, sessionSpans());
+  if (!phone) return false;
+  if (watch && (watch.windDeg !== null || watch.waveDirectionDeg !== null)) {
+    const given = await giveWatchDirections(f, phone.file, watch, span.startMs, () => usableFolder() === f);
+    if (given !== 'done' || usableFolder() !== f) return given === 'later';
+  }
+  await source.settleWaiting(file);
+  return false;
 };
 
 /** Un FIT en attente à importer, son début et sa fin. */
@@ -242,11 +273,19 @@ const run = async (takeAgain: () => boolean): Promise<void> => {
       warn('attente non lue', err);
       return [];
     });
-    for (const file of files) await fileWaiting(port, file).catch((err: unknown) => warn('sortie en attente non rangée', err));
+    let held = false;
+    for (const file of files) {
+      const windHeld = await fileWaiting(port, file).catch((err: unknown) => {
+        warn('sortie en attente non rangée', err);
+        return false;
+      });
+      held ||= windHeld;
+    }
     await importUncovered(files).catch((err: unknown) => warn('sortie en attente non importée', err));
     await tend();
     const f = usableFolder();
-    if (f && await tendWatchHeart(f, () => usableFolder() === f)) {
+    const heartHeld = f !== null && await tendWatchHeart(f, () => usableFolder() === f);
+    if (held || heartHeld) {
       waitingForImport = true;
       resumeAfterImport();
     }
@@ -258,7 +297,7 @@ const pass = singleFlight(run, (err) => warn('traces non rangées', err));
 /** Un passage ; pendant un passage, en demande un autre après lui. Ne lève pas ; sans effet hors du programme Windows. */
 export const settleWatchTraces = (): Promise<void> => pass.request();
 
-/** Un passage de plus si la pose de la FC s'était arrêtée devant un import, et qu'il est fini. */
+/** Un passage de plus si la pose de la FC ou du vent s'était arrêtée devant un import, et qu'il est fini. */
 const resumeAfterImport = (): void => {
   if (!waitingForImport || libraryState().importing) return;
   waitingForImport = false;
