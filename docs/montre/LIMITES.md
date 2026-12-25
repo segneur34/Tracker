@@ -29,7 +29,7 @@ Relevé le 04/12/2026 dans `%APPDATA%\Garmin\ConnectIQ\Devices\<modèle>\compile
 | 4 | haute | La montre ne relit pas son FIT : pour envoyer par la liaison, il faut une seconde copie de la trace sur la montre | copie compacte à 1 Hz, capacité de stockage à mesurer d'abord |
 | 5 | haute | Course et vélo enregistrés par les profils natifs de Garmin (gardés, réponse du 04/12) ne remontent par aucune liaison | import automatique par le PC à la recharge ; essai d'un champ de données Tracker dans le profil natif |
 | 6 | moyenne | Enregistrement « intelligent » (1 à 9 s entre points) : pointes écrêtées, moins de manœuvres lues (41 contre 65 le 27/11) | régler « chaque seconde » sur la montre ; la copie à 1 Hz y échappe |
-| 7 | moyenne | La diffusion de FC de la montre se coupe quand notre application s'ouvre | FC par le fichier, recopiée dans la session du téléphone (538 de Gtracker) |
+| 7 | moyenne | La diffusion de FC de la montre se coupe quand notre application s'ouvre | FC envoyée en direct par Garmin Connect (lot 348, LIAISON.md §4) ; à défaut, par le fichier, au passage par le PC |
 | 8 | moyenne | Le serveur local du téléphone n'a aucune authentification : une autre application peut écrire une fausse session ou lire les balises | jeton donné à la montre par message, tailles bornées, validation stricte |
 | 9 | moyenne | Envois partiels, doublons (avec le même FIT importé par câble, ou une session du téléphone au même moment) | identifiant de session, morceaux numérotés, accusé, dédoublonnage |
 | 10 | moyenne | Activités en dur sur la montre contre activités créées par l'utilisateur dans Tracker ; activité supprimée ou cachée | table de secours sur la montre, liste reçue du téléphone, codes stables |

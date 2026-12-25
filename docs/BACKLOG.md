@@ -1,6 +1,6 @@
 # Reste à faire
 
-Tenu par Claude ; l'utilisateur n'a jamais à l'ouvrir. `node outils/backlog.mjs` vérifie la forme et imprime le tableau de bord : aucun résumé fait à la main ne le remplace. Prochains numéros : élément 348, essai 278, question Q95.
+Tenu par Claude ; l'utilisateur n'a jamais à l'ouvrir. `node outils/backlog.mjs` vérifie la forme et imprime le tableau de bord : aucun résumé fait à la main ne le remplace. Prochains numéros : élément 350, essai 280, question Q95.
 - Une ligne par élément : `- N · [type] Titre · noté jj/mm · petit|gros · Modèle/effort · état · dépend de : … · détail : chemin` (champs sans objet omis, ordre gardé). N unique, dans la suite des lots, jamais réutilisé ; type `[bogue]`, `[idée]`, `[dette]` ou `[outil]` ; petit = un lot Sonnet ou Opus, une session ; gros = plusieurs lots, ou des données réelles ; détail dans `docs/backlog/N-titre.md` quand la ligne ne suffit pas.
 - Quatre zones, un élément dans une seule : **Maintenant** (en cours ou à valider, sans limite de lots depuis le 25/11 ; un lot sans essai est clos par Claude, jamais soumis à l'utilisateur, depuis le 22/12 ; première ligne : l'APK installée) ; **Ensuite** (prêts, liste numérotée, l'ordre est la priorité, 7 au plus) ; **Ça attend une occasion** (sous une condition écrite en gras, hors de toute limite) ; **Plus tard** (daté, une phrase avec le résultat attendu ; proposé à l'abandon à la revue après 90 jours).
 - Rangement à la mise au propre, posé en clair à l'utilisateur : un chiffre faux ou un usage cassé → tête d'Ensuite ; « vous en servirez-vous à votre prochaine sortie ? » oui → Ensuite, non → Plus tard ; petit et utile passe avant gros et utile. Pas de note de priorité.
@@ -27,6 +27,9 @@ APK 1.1.17 et programme Windows 1.1.17 construits et installés le 25/12 vers 13
   - essai 276 : prochaine APK, enregistrer puis verrouiller l'écran, pause manuelle d'une à deux minutes puis reprise ; ensuite un compteur de fractionné → la durée tourne dans la notification et reste celle de la page, sans saut à la reprise ; le décompte de la phase se lit écran verrouillé, fin de phase comprise
 - 341 · [bogue] Montre, téléphone et synchronisation : familles de la montre, origine du cœur, saisie reportée avant le retrait, « Prendre celle de la montre », suppression qui ne revient plus, question à la fermeture ; résultat attendu : la bonne session, la bonne source, et rien de saisi qui disparaît · noté 24/12 · gros · Opus/high · à valider (HISTORIQUE, point 434 ; version 1.1.17, dans la prochaine APK et le prochain programme Windows) · détail : docs/backlog/341-montre-telephone-synchro.md
   - essai 277 : prochaine APK et prochain programme Windows ; marquer d'abord la montre et la ceinture dans Réglages › Connexion, puis une même sortie sur la montre et le téléphone, la montre branchée au PC en premier et sa session nommée, puis synchroniser par le Wi-Fi → une seule session, celle du téléphone, avec le nom et, en voile, « vent saisi montre » ; l'onglet cardio dit d'où vient le cœur ; un nom changé sur le PC arrive au téléphone
+- 348 · [bogue] Montre et téléphone ensemble : le cœur n'arrive plus au téléphone dès que l'application de la montre est ouverte (wing du 25/12 : 0 mesure sur 2 677 points, contre toutes avec le profil Course) ; la montre l'envoie par Garmin Connect, enregistre les mouvements du poignet en voile et en surf, et s'appelle Tracker ; résultat attendu : le cœur en direct pendant toute la sortie · noté 25/12 · gros · Opus/high · à valider (version 1.1.18, APK et application de la montre)
+  - essai 278 : à la maison, montre choisie comme appareil cardio dans Tracker, ouvrir Tracker sur la montre puis Enregistrer sur le téléphone, 2 minutes en Surf en secouant le poignet, téléphone verrouillé une minute → les BPM vivent sur le téléphone, et la session a du cœur ; rebrancher la montre au PC pour que Claude lise les mouvements
+  - essai 279 : prochaine wing ou surf, montre et téléphone ensemble → le cœur sans trou du début à la fin ; batterie de la montre notée au départ et à l'arrivée
 
 ## Ensuite
 
@@ -107,6 +110,9 @@ APK 1.1.17 et programme Windows 1.1.17 construits et installés le 25/12 vers 13
 
 **Le téléphone branché, avec une APK de débogage (en même temps que la mesure du 272)**
 - 346 · [dette] Durée du calcul du pumping et ouverture des longues sessions mesurées sur le téléphone (relecture du 24/12, T2-2) ; résultat attendu : savoir si la page se fige vraiment sur le téléphone, pas seulement au PC · noté 24/12 · petit · Opus/medium
+
+**Une sortie voile ou surf avec les mouvements de la montre et la capture du téléphone (lot 348)**
+- 349 · [idée] Pumping mesuré par la montre : lire les mouvements du poignet du fichier FIT (champs décrits dans `montre/LISEZMOI.md`), les garder à l'import, régler la cadence sur celle du téléphone à la poitrine, puis la montrer dans l'onglet « pumping », et en direct sur l'écran « Pumping » de la montre ; résultat attendu : la cadence de pumping sans porter le téléphone · noté 25/12 · gros · Opus/high · dépend de : 348
 
 **L'écran « À pied » de la montre essayé en course**
 - 347 · [idée] Une voix à chaque kilomètre (relecture du 24/12, T4-5) : à décider seulement si la montre ne suffit pas ; résultat attendu : son allure connue sans regarder le téléphone · noté 24/12 · gros · Opus/high

@@ -96,6 +96,10 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    // Messages de l'application de la montre Garmin (WatchLink.java), par Garmin Connect. Le SDK porte des classes Kotlin
+    // sans déclarer leur bibliothèque : sans elle, l'application plante à la réception d'un message (docs/montre/PIEGES.md).
+    implementation "com.garmin.connectiq:ciq-companion-app-sdk:$garminConnectIqVersion@aar"
+    implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlinStdlibVersion"
     testImplementation "junit:junit:$junitVersion"
     // Android simulé pour les essais du dossier mémoire et de la liaison sans fil (faux fournisseur de documents) : FakeDocuments.
     testImplementation "org.robolectric:robolectric:$robolectricVersion"

@@ -73,6 +73,11 @@ import java.util.UUID;
  * `LOST_FAST_MS` de perte. Chaque tentative laisse une ligne au journal.
  * Une ceinture jamais jointe depuis `connect` (laissée à la maison) est
  * recherchée au même rythme, compté depuis `connect` (lot 115).
+ *
+ * Montre Garmin (25/12) : elle coupe sa diffusion dès que l'application Tracker s'y ouvre. L'application lui envoie
+ * alors sa fréquence par `WatchLink`, et ces mesures prennent le relais de la diffusion pour l'appareil choisi, si
+ * c'est cette montre : même événement `heartRate`, état « connecté » tant qu'elles arrivent. La diffusion, quand elle
+ * marche, garde la main.
  */
 @CapacitorPlugin(
     name = "HeartRate",
@@ -119,6 +124,8 @@ public class HeartRatePlugin extends Plugin {
      * lot 232), en millisecondes : Android refuse plus de 5 recherches par 30 s.
      */
     private static final long RETRY_GAP_MS = 6000;
+    /** Mesures de l'application de la montre tenues pour arrêtées après ce silence, en millisecondes. */
+    private static final long WATCH_SILENT_MS = 10000;
     /** Étiquette du journal (`adb logcat -s TrackerHR`). */
     private static final String TAG = "TrackerHR";
 
@@ -134,6 +141,17 @@ public class HeartRatePlugin extends Plugin {
     private boolean located = false;
     /** Vrai entre `connect` et `disconnect` : une coupure est alors relancée. */
     private boolean wanted = false;
+    /** Sorte de l'appareil choisi (« ceinture », « montre »), ou `null` s'il n'est pas marqué dans Réglages. */
+    private String kind;
+    private WatchLink watchLink;
+    private final WatchLink.Listener watchListener = (watchName, message) -> main.post(() -> watchMeasured(watchName, message));
+    /** Vrai tant que les mesures viennent de l'application de la montre ; l'état de la diffusion est alors tu. */
+    private boolean watchLive = false;
+    /** État de la diffusion, annoncé quand l'application de la montre se tait. */
+    private String broadcastStatus = "off";
+    private final Runnable watchSilent = this::watchWentSilent;
+    /** Dernière trame de la diffusion (`SystemClock.elapsedRealtime`), ou -1 depuis `connect`. */
+    private long lastFrameAt = -1;
     /** Dernier état annoncé à la page, rendu par `connection` à une page rechargée. */
     private String lastStatus = "off";
     /** Vrai dès que la ceinture a été jointe (abonnement posé) depuis `connect` : une coupure est alors une perte. */
@@ -420,8 +438,12 @@ public class HeartRatePlugin extends Plugin {
         // Type d'adresse retenu par l'application (vrai : aléatoire), absent s'il n'est pas connu.
         Object rawRandom = call.getData().opt("random");
         Boolean random = rawRandom instanceof Boolean ? (Boolean) rawRandom : null;
+        String targetKind = call.getString("kind");
         main.post(() -> {
             disarm();
+            kind = targetKind;
+            lastFrameAt = -1;
+            if (!"ceinture".equals(targetKind)) listenToWatch();
             address = target;
             name = targetName;
             device = remoteDevice(adapter, target, random);
@@ -455,6 +477,8 @@ public class HeartRatePlugin extends Plugin {
         stopLocating();
         main.removeCallbacks(lostRetry);
         main.removeCallbacks(openGuard);
+        main.removeCallbacks(watchSilent);
+        watchLive = false;
         closeGatt();
         answerRetries(false);
     }
@@ -481,7 +505,7 @@ public class HeartRatePlugin extends Plugin {
                 call.reject("Bluetooth éteint");
                 return;
             }
-            if (gatt != null && linked) {
+            if ((gatt != null && linked) || watchLive) {
                 Log.d(TAG, "nouvel essai demandé : déjà liée, rien à faire");
                 JSObject ret = new JSObject();
                 ret.put("seen", true);
@@ -599,6 +623,7 @@ public class HeartRatePlugin extends Plugin {
                 // Déjà retiré.
             }
         }
+        if (watchLink != null) watchLink.release(watchListener);
         main.post(() -> {
             wanted = false;
             disarm();
@@ -658,6 +683,12 @@ public class HeartRatePlugin extends Plugin {
         main.removeCallbacks(lostRetry);
         if (!wanted || device == null) {
             answerRetries(false);
+            return;
+        }
+        if (watchLive) {
+            // L'application de la montre mesure : la diffusion est coupée, la chercher userait la batterie pour rien.
+            // `watchWentSilent` relance la recherche.
+            answerRetries(true);
             return;
         }
         BluetoothAdapter adapter = adapter();
@@ -724,6 +755,8 @@ public class HeartRatePlugin extends Plugin {
      */
     private void afterSearch(BluetoothDevice found) {
         if (!wanted) return;
+        // L'application de la montre mesure et la diffusion n'a pas été vue : rien à ouvrir.
+        if (found == null && watchLive) return;
         if (found != null) {
             // L'appareil rendu par la recherche porte le bon type d'adresse (ceinture à adresse aléatoire).
             device = found;
@@ -871,8 +904,15 @@ public class HeartRatePlugin extends Plugin {
     /** Une trame vient d'arriver : la liaison vit, le garde-fou repart, la perte en cours est finie. */
     private void framed() {
         if (gatt == null || !linked) return;
+        lastFrameAt = SystemClock.elapsedRealtime();
         main.removeCallbacks(stall);
         main.postDelayed(stall, STALL_MS);
+        if (watchLive) {
+            // La diffusion est revenue (application de la montre fermée) : elle reprend la main.
+            watchLive = false;
+            main.removeCallbacks(watchSilent);
+            sendStatus("connected");
+        }
         if (lostSince >= 0) {
             Log.d(TAG, "reprise après " + lostSeconds() + " s de perte, " + vainSearches + " recherches vaines");
             lostSince = -1;
@@ -948,6 +988,12 @@ public class HeartRatePlugin extends Plugin {
                         dropped();
                         return;
                     }
+                    if (watchLink != null && watchLink.knows(kind, name)) {
+                        // Une montre jointe pendant que sa diffusion est coupée : elle peut revenir, ou son application écrire.
+                        Log.d(TAG, "montre sans service cardio pour le moment");
+                        dropped();
+                        return;
+                    }
                     // Première jonction réussie sans service cardio : pas une ceinture, inutile d'insister.
                     wanted = false;
                     disarm();
@@ -996,6 +1042,44 @@ public class HeartRatePlugin extends Plugin {
         }
     }
 
+    // --- Application de la montre ---
+
+    private void listenToWatch() {
+        watchLink = WatchLink.shared(getContext());
+        watchLink.start(watchListener);
+    }
+
+    /**
+     * Une fréquence envoyée par l'application de la montre : passée à la page si l'appareil choisi est cette montre et
+     * que sa diffusion ne mesure plus depuis `WATCH_SILENT_MS` (une liaison ouverte mais muette ne compte pas).
+     */
+    private void watchMeasured(String watchName, WatchHeartMessage message) {
+        if (!wanted || (lastFrameAt >= 0 && SystemClock.elapsedRealtime() - lastFrameAt < WATCH_SILENT_MS) || !WatchLink.isThisWatch(kind, name, watchName)) return;
+        // Une mesure restée en file ne prouve pas que la montre envoie encore.
+        if (System.currentTimeMillis() - message.timeMs > WatchHeartMessage.FRESH_MS) return;
+        main.removeCallbacks(watchSilent);
+        main.postDelayed(watchSilent, WATCH_SILENT_MS);
+        if (!watchLive) {
+            Log.d(TAG, "fréquence reçue de l'application de la montre");
+            watchLive = true;
+            announce("connected");
+        }
+        JSObject data = new JSObject();
+        data.put("bpm", message.bpm);
+        data.put("timeMs", message.timeMs);
+        notifyListeners("heartRate", data);
+    }
+
+    /** L'application de la montre se tait (fermée, hors de portée) : l'état de la diffusion revaut, et elle est cherchée. */
+    private void watchWentSilent() {
+        if (!watchLive) return;
+        watchLive = false;
+        Log.d(TAG, "application de la montre muette depuis " + WATCH_SILENT_MS / 1000 + " s");
+        if (!wanted) return;
+        announce("connected".equals(broadcastStatus) || "connecting".equals(broadcastStatus) ? "searching" : broadcastStatus);
+        if (gatt == null && locating == null) locate();
+    }
+
     // --- Événements ---
 
     /**
@@ -1015,7 +1099,13 @@ public class HeartRatePlugin extends Plugin {
         notifyListeners("heartRate", data);
     }
 
+    /** État de la diffusion : annoncé, sauf pendant que l'application de la montre mesure. */
     private void sendStatus(String state) {
+        broadcastStatus = state;
+        if (!watchLive) announce(state);
+    }
+
+    private void announce(String state) {
         lastStatus = state;
         JSObject data = new JSObject();
         data.put("state", state);

@@ -23,7 +23,9 @@
             <iq:uses-permission id="FitContributor"/>
             <!-- Positioning : le GPS, une position par seconde. -->
             <iq:uses-permission id="Positioning"/>
-            <!-- Sensor : la boussole de la montre (Sensor.getInfo), lue pendant la saisie du vent. -->
+            <!-- Communications : la fréquence cardiaque envoyée en direct à Tracker sur le téléphone. -->
+            <iq:uses-permission id="Communications"/>
+            <!-- Sensor : la boussole de la montre (Sensor.getInfo), lue pendant la saisie du vent, et l'accéléromètre. -->
             <iq:uses-permission id="Sensor"/>
         </iq:permissions>
         <iq:languages>

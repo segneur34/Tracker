@@ -1,0 +1,80 @@
+package io.github.segneur.tracker;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.HashMap;
+import java.util.Map;
+import org.junit.Test;
+
+/** Messages de l'application de la montre : lecture, date, et choix de l'appareil. */
+public class WatchHeartMessageTest {
+
+    private static final long NOW = 1_798_201_700_400L;
+
+    private static Map<String, Object> message(Object bpm, Object seconds) {
+        Map<String, Object> map = new HashMap<>();
+        map.put("t", "fc");
+        map.put("b", bpm);
+        map.put("s", seconds);
+        return map;
+    }
+
+    @Test
+    public void mesureRecenteDateeDeSaReception() {
+        WatchHeartMessage read = WatchHeartMessage.read(message(142, (int) (NOW / 1000 - 4)), NOW);
+        assertNotNull(read);
+        assertEquals(142, read.bpm);
+        assertEquals(NOW, read.timeMs);
+        // Le SDK rend un entier long selon la valeur.
+        assertEquals(142, WatchHeartMessage.read(message(142L, NOW / 1000), NOW).bpm);
+    }
+
+    @Test
+    public void mesureResteeEnFileGardeSaDate() {
+        long late = NOW / 1000 - 30;
+        assertEquals(late * 1000, WatchHeartMessage.read(message(120, late), NOW).timeMs);
+    }
+
+    @Test
+    public void horlogesEnDesaccordLaReception() {
+        assertEquals(NOW, WatchHeartMessage.read(message(120, NOW / 1000 - 3600), NOW).timeMs);
+        assertEquals(NOW, WatchHeartMessage.read(message(120, NOW / 1000 + 3600), NOW).timeMs);
+    }
+
+    @Test
+    public void messageEtrangerIgnore() {
+        assertNull(WatchHeartMessage.read(null, NOW));
+        assertNull(WatchHeartMessage.read("fc", NOW));
+        assertNull(WatchHeartMessage.read(new HashMap<>(), NOW));
+        assertNull(WatchHeartMessage.read(message("142", NOW / 1000), NOW));
+        assertNull(WatchHeartMessage.read(message(142, null), NOW));
+        assertNull(WatchHeartMessage.read(message(0, NOW / 1000), NOW));
+        assertNull(WatchHeartMessage.read(message(300, NOW / 1000), NOW));
+        Map<String, Object> other = message(142, NOW / 1000);
+        other.put("t", "ping");
+        assertNull(WatchHeartMessage.read(other, NOW));
+    }
+
+    @Test
+    public void seuleLaMontreChoisieEstLue() {
+        assertTrue(WatchLink.isThisWatch("montre", "peu importe", null));
+        assertFalse(WatchLink.isThisWatch("ceinture", "Instinct 3 - 45mm", "Instinct 3 - 45mm"));
+        assertTrue(WatchLink.isThisWatch(null, "instinct 3", "Instinct 3 - 45mm"));
+        assertFalse(WatchLink.isThisWatch(null, "HRM-Dual", "Instinct 3 - 45mm"));
+        assertFalse(WatchLink.isThisWatch(null, "", "Instinct 3 - 45mm"));
+        assertFalse(WatchLink.isThisWatch(null, "Instinct 3", null));
+    }
+
+    @Test
+    public void memeIdentifiantQueLeManifesteDeLaMontre() throws Exception {
+        String manifest = new String(Files.readAllBytes(Paths.get("../../montre/manifest.xml")), StandardCharsets.UTF_8);
+        assertTrue(manifest.contains("iq:application id=\"" + WatchLink.WATCH_APP_ID + "\""));
+    }
+}

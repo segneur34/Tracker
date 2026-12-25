@@ -1,6 +1,6 @@
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { isNativeApp } from './runtime';
-import { addBelt, beltEntry, forgetBelt, isBelt, learnBeltAddressType, markBelt, readBeltList } from './beltList';
+import { addBelt, beltEntry, beltKindOf, forgetBelt, isBelt, learnBeltAddressType, markBelt, readBeltList } from './beltList';
 import { jsonStore } from './storage';
 import { createListeners } from '../core/listeners';
 import { STORAGE_KEYS } from '../core/storageKeys';
@@ -30,6 +30,10 @@ import type { HeartDevice } from '../core/watchHeartRate';
  * `TrackerHR` dans le greffon). Pendant la perte, `latestHeartRate` est nul :
  * un trou dans la FC, jamais une valeur figée ; la première mesure revenue
  * rend l'état `connected`.
+ *
+ * Une montre Garmin coupe sa diffusion quand l'application Tracker s'y ouvre : le greffon reçoit alors la FC de cette
+ * application, par Garmin Connect, et la livre comme celle de la diffusion (`WatchLink.java`, 25/12). La page n'y voit
+ * aucune différence ; l'appareil choisi reste la montre.
  *
  * Une muscu (lot I du 25/10) n'a pas de service GPS pour tenir l'application
  * écran éteint : `keepBeltAlive` démarre un service au premier plan du greffon
@@ -94,7 +98,7 @@ interface HeartRatePlugin {
   requestPermission(): Promise<{ permission: string }>;
   scan(options: { durationMs: number }): Promise<{ devices: FoundBelt[] }>;
   stopScan(): Promise<void>;
-  connect(options: { address: string; name: string; random?: boolean }): Promise<void>;
+  connect(options: { address: string; name: string; random?: boolean; kind?: HeartDevice }): Promise<void>;
   disconnect(): Promise<void>;
   openBluetoothSettings(): Promise<void>;
   keepAlive(options: { title: string; text: string; maxClosedS: number; stoppedTitle: string; stoppedText: string }): Promise<void>;
@@ -318,7 +322,12 @@ export const holdBelt = async (holder: string, belt: HeartRateBelt): Promise<() 
   const first = addHolder(holder, belt);
   if (first || state === 'off' || state === 'unsupported') {
     try {
-      await plugin.connect({ address: belt.address, name: belt.name, ...(belt.random !== undefined && { random: belt.random }) });
+      const kind = beltKindOf(belt);
+      await plugin.connect({
+        address: belt.address, name: belt.name,
+        ...(belt.random !== undefined && { random: belt.random }),
+        ...(kind !== null && { kind }),
+      });
     } catch (err) {
       holders.delete(holder);
       if (holders.size === 0) heldAddress = null;

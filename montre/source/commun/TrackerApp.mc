@@ -28,6 +28,7 @@ class TrackerApp extends Application.AppBase {
     hidden var _positionDessinee as Boolean = false;
 
     hidden var _enregistreur as Enregistreur;
+    hidden var _envoiFc as EnvoiFc or Null = null;
     hidden var _minuteur as Timer.Timer or Null = null;
     hidden var _vue as TrackerVue or Null = null;
     hidden var _ouverture as [SaisieDirectionVue, SaisieVentBoutons] or Null = null;
@@ -38,6 +39,9 @@ class TrackerApp extends Application.AppBase {
     function initialize() {
         AppBase.initialize();
         _enregistreur = new Enregistreur();
+        if (Toybox has :Communications) {
+            _envoiFc = new EnvoiFc();
+        }
     }
 
     // Ouverture de l'application, avant la première vue.
@@ -159,6 +163,10 @@ class TrackerApp extends Application.AppBase {
             var info = Activity.getActivityInfo();
             if (info != null) {
                 _enregistreur.recevoirFc(info.currentHeartRate);
+                var envoi = _envoiFc;
+                if (envoi != null) {
+                    envoi.envoyer(info.currentHeartRate);
+                }
                 if (_enregistreur.etat != AVANT_DEPART) {
                     _enregistreur.recevoirDuree(info.timerTime);
                 }

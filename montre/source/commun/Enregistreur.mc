@@ -107,6 +107,8 @@ class Enregistreur {
     hidden var _cleVoile as Number = -1;
 
     hidden var _session as ActivityRecording.Session or Null = null;
+    // Les mouvements du poignet de la session en cours, sur l'eau ; null à terre, hors session ou sans accéléromètre.
+    hidden var _mouvements as Mouvements or Null = null;
     // Vrai entre la fin de la session par le menu et la fermeture de l'application : l'écran ne montre que le message,
     // les boutons ne font rien.
     var fermeture as Boolean = false;
@@ -362,7 +364,13 @@ class Enregistreur {
         if (Application has :Storage) {
             Application.Storage.setValue(CLE_DERNIERE_ACTIVITE, choisie.code);
         }
+        // Sur l'eau, les mouvements du poignet, pour le pumping.
+        var mouvements = choisie.saisitDirection() ? mouvementsDe(session) : null;
         session.start();
+        if (mouvements != null) {
+            mouvements.ecouter();
+        }
+        _mouvements = mouvements;
         _session = session;
         mesures = new Mesures(choisie.avecVent());
         _versionEntrees += 1;
@@ -425,6 +433,10 @@ class Enregistreur {
         var session = _session;
         if (session != null && !session.isRecording()) {
             session.start();
+            var mouvements = _mouvements;
+            if (mouvements != null) {
+                mouvements.ecouter();
+            }
         }
         var m = mesures;
         if (m != null) {
@@ -461,6 +473,10 @@ class Enregistreur {
 
     // La session de la montre s'arrête, si elle enregistre.
     hidden function arreterSession(session as ActivityRecording.Session or Null) as Void {
+        var mouvements = _mouvements;
+        if (mouvements != null) {
+            mouvements.arreter();
+        }
         if (session != null && session.isRecording()) {
             session.stop();
         }
@@ -529,6 +545,7 @@ class Enregistreur {
         dureeMs = null;
         _champDirection = null;
         _champActivite = null;
+        _mouvements = null;
         fermeture = true;
         if (quitterALaFin) {
             var minuteur = new Timer.Timer();

@@ -52,6 +52,7 @@ Une ligne chacun. Le détail est dans `D:\gong tracker\Gtracker\montre\LISEZMOI.
 - Le code de sortie de `monkeydo` vaut 1 même quand tout va bien : juger sur la sortie.
 - Le simulateur met quelques secondes à répondre, exige une session Windows ouverte ; un port pris par un autre programme bloque `monkeydo`.
 - Changer de modèle demande environ 5 s avant une capture ; une capture a déjà montré l'écran de la construction précédente (`--secondes 8` et un regard sur l'image).
+- Sans positions ni mouvements simulés, une session n'y écrit qu'un point : un champ des points se voit déclaré, pas rempli.
 - Un écran vide se juge à l'écart à la couleur dominante (le cadran du modèle transparaît).
 - Le simulateur se met parfois à n'écrire que des `.fit` de 107 octets : le quitter puis le relancer.
 - Une session laissée ouverte par `capture` finit dans le fichier suivant : simulateur frais avant de relire un champ.
@@ -75,6 +76,7 @@ Une ligne chacun. Le détail est dans `D:\gong tracker\Gtracker\montre\LISEZMOI.
 
 - Le SDK compagnon 2.4.0 exige `kotlin-stdlib`, qu'il ne déclare pas.
 - Le mode « service lié » de la 2.4.0 ne livre rien.
+- Le SDK est unique dans le processus : une seconde `initialize` (activité recréée) n'est jamais annoncée prête et coupe les messages ; une seule `WatchLink` partagée (lot 348).
 - Xiaomi : un `adb install` doit être accepté en 10 s, écran déverrouillé.
 - Forums : `SensorLogging` est défectueux ; fēnix 8 et Enduro 3 perdent le GPS dans les applications ; pause automatique imposée sur fēnix 8 et FR570.
 

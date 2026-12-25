@@ -1757,3 +1757,45 @@ function essaiMaxAMontrerMaintenant(logger as Logger) as Boolean {
     Planche.verifierProche(logger, "max du bord fini", max[1], 8.0f, 0.01f);
     return true;
 }
+
+// Envoi de la fréquence au téléphone : un message à la fois, repos après un échec, message perdu oublié, horloge reculée.
+(:test)
+function essaiCadenceEnvoi(logger as Logger) as Boolean {
+    var c = new CadenceEnvoi();
+    Test.assert(c.peutPartir(1000));
+    c.parti(1000);
+    Test.assert(!c.peutPartir(1001));
+    c.rendu(true, 1001);
+    Test.assert(c.peutPartir(1001));
+    c.parti(1002);
+    c.rendu(false, 1003);
+    Test.assert(!c.peutPartir(1012));
+    Test.assert(c.peutPartir(1013));
+    Test.assert(c.peutPartir(500));
+    c.parti(2000);
+    Test.assert(!c.peutPartir(2000 + ENVOI_FC_PERDU_S - 1));
+    Test.assert(c.peutPartir(2000 + ENVOI_FC_PERDU_S));
+    Test.assert(c.peutPartir(1900));
+    return true;
+}
+
+// Un lot de mouvements fait toujours 25 valeurs de 16 bits : complété, coupé, borné sans jamais valoir « absente ».
+(:test)
+function essaiLotDeMouvements(logger as Logger) as Boolean {
+    var vide = lotDeMouvements(null);
+    Test.assertEqual(vide.size(), MOUVEMENTS_HZ);
+    Test.assertEqual(vide[0], ACCEL_ABSENTE);
+    var court = lotDeMouvements([12, -40000, 40000] as Array<Number>);
+    Test.assertEqual(court.size(), MOUVEMENTS_HZ);
+    Test.assertEqual(court[0], 12);
+    Test.assertEqual(court[1], -ACCEL_MAX);
+    Test.assertEqual(court[2], ACCEL_MAX);
+    Test.assertEqual(court[3], ACCEL_ABSENTE);
+    var long = new [30] as Array<Number>;
+    for (var i = 0; i < 30; i++) {
+        long[i] = i;
+    }
+    Test.assertEqual(lotDeMouvements(long).size(), MOUVEMENTS_HZ);
+    Test.assertEqual(lotDeMouvements(long)[24], 24);
+    return true;
+}

@@ -34,7 +34,7 @@ Le téléphone tient un petit serveur sur son adresse locale, dans un service au
 
 ### 4. La FC diffusée par la montre
 
-Tracker lit déjà une montre qui diffuse sa FC comme une ceinture (`src/platform/heartRate.ts`, lot 198). Le 27/11, la diffusion s'est coupée au bout de 20 s, sans doute à l'ouverture de notre application de montre : **les deux usages s'excluent**. La FC d'une sortie enregistrée par les deux passe donc par le fichier (élément 538 de Gtracker : recopier la FC de la montre dans la session du téléphone, à la fin).
+Tracker lit déjà une montre qui diffuse sa FC comme une ceinture (`src/platform/heartRate.ts`, lot 198). Le 27/11, la diffusion s'est coupée au bout de 20 s, sans doute à l'ouverture de notre application de montre : **les deux usages s'excluent** (confirmé le 25/12 : aucune mesure sur une wing de 45 min, toutes avec le profil Course de Garmin). Aucune application de montre ne peut s'annoncer comme une ceinture. Depuis le lot 348, l'application envoie donc sa FC par la voie 1, une mesure par seconde au plus, un message à la fois (`montre/source/commun/EnvoiFc.mc` : `{t: "fc", b: bpm, s: secondes depuis 1970}`), et `WatchLink.java` la remet à `HeartRatePlugin.java`, qui la livre comme celle de la diffusion si l'appareil choisi est cette montre. Pas encore vu au téléphone : écran éteint, longue sortie, batterie. Sans cette voie, la FC d'une sortie enregistrée par les deux passe donc par le fichier (élément 538 de Gtracker : recopier la FC de la montre dans la session du téléphone, à la fin).
 
 ## Architecture proposée
 
