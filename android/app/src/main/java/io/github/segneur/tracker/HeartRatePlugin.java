@@ -481,6 +481,7 @@ public class HeartRatePlugin extends Plugin {
         main.removeCallbacks(openGuard);
         main.removeCallbacks(watchSilent);
         watchLive = false;
+        lastWatchRefusal = null;
         closeGatt();
         answerRetries(false);
     }
