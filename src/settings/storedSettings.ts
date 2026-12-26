@@ -7,7 +7,7 @@ import { createJsonSelector, sameJson, type JsonSelector } from '../platform/jso
 import { jsonStore } from '../platform/storage';
 import { FITNESS_TESTS, defaultEffortS, sanitizeFitnessTestSettings, type FitnessTestId, type FitnessTestSettings } from '../recording/fitnessTest';
 import {
-  DEFAULT_INTERVAL_WORKOUT, DEFAULT_TIMER_WORKOUT, addPreset, replacePreset, sameWorkout, sanitizePresets, sanitizeWorkout, withoutPreset,
+  DEFAULT_INTERVAL_WORKOUT, DEFAULT_TIMER_WORKOUT, MAX_INTERVAL_PRESETS, addPreset, replacePreset, sameWorkout, sanitizePresets, sanitizeWorkout, withoutPreset,
   type IntervalPreset, type IntervalWorkout, type WorkoutKind,
 } from '../recording/intervalTimer';
 import type { LiveFieldKey } from '../recording/liveFields';
@@ -23,6 +23,7 @@ import type { WayType } from '../planning/brouterProfile';
 import type { GradeRange } from '../land/grade';
 import { DEFAULT_INTERVAL_PRESETS } from './activityPresets';
 import { sanitizeGearGroups, withGearItem } from './gear';
+import { currentPreset } from './settingsMerge';
 import {
   DEFAULT_LONG_PRESS_MS, DEFAULT_STOP_HOLD_MS, PRESETS_VERSION, defaultSpeedRangeOf, durationSettingsOf, isValidLongPress, isValidStopHold,
   readHiddenFamilies, resetStoredPresets, resolveActivityPace, resolveBikeKg, resolveBikeType, resolveCadence,
@@ -284,12 +285,28 @@ export const rememberIntervalWorkout = (kind: WorkoutKind, workout: IntervalWork
 export const saveIntervalPreset = (kind: WorkoutKind, name: string, workout: IntervalWorkout): void =>
   writePresets(kind, (presets) => addPreset(presets, name, workout));
 
-/** Modifie une séance gardée : son nom (vide : son libellé) et ses blocs ; sans effet si elle n'existe plus ou n'est pas valable. */
-export const updateIntervalPreset = (kind: WorkoutKind, id: string, name: string, workout: IntervalWorkout): void =>
-  writePresets(kind, (presets) => replacePreset(presets, id, name, workout));
+/**
+ * Enregistre la séance d'une page ouverte : `shown`, telle qu'à l'ouverture, prend ce nom (vide : son libellé) et ces
+ * blocs, où qu'une fusion avec un autre appareil l'ait rangée depuis (`currentPreset`, lot 361) ; nouvelle (`null`) ou
+ * retirée entre-temps, elle s'ajoute. Rend faux, sans rien écrire, si la liste est pleine.
+ */
+export const saveShownPreset = (kind: WorkoutKind, shown: IntervalPreset | null, name: string, workout: IntervalWorkout): boolean => {
+  let saved = true;
+  writePresets(kind, (presets) => {
+    const current = shown && currentPreset(presets, shown);
+    if (current) return replacePreset(presets, current.id, name, workout);
+    saved = presets.length < MAX_INTERVAL_PRESETS;
+    return addPreset(presets, name, workout);
+  });
+  return saved;
+};
 
-/** Retire une séance gardée. */
-export const removeIntervalPreset = (kind: WorkoutKind, id: string): void => writePresets(kind, (presets) => withoutPreset(presets, id));
+/** Retire la séance `shown` d'une page ouverte, où qu'une fusion l'ait rangée depuis (`currentPreset`). */
+export const removeShownPreset = (kind: WorkoutKind, shown: IntervalPreset): void =>
+  writePresets(kind, (presets) => {
+    const current = currentPreset(presets, shown);
+    return current ? withoutPreset(presets, current.id) : presets;
+  });
 
 /** Réglages des tests, rendus tels quels tant que leur texte ne change pas (`useSyncExternalStore` compare les références). */
 export const fitnessTestSettings = createJsonSelector<Record<FitnessTestId, FitnessTestSettings>>(STORAGE_KEY, () => {

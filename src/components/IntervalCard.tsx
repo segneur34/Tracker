@@ -13,10 +13,10 @@ import {
 import {
   lapStopwatch, pauseStopwatch, resetStopwatch, resumeStopwatch, startStopwatchRun, useStopwatch,
 } from '../hooks/useStopwatch';
-import { removeIntervalPreset, saveIntervalPreset, useIntervalSettings } from '../hooks/useSportSettings';
+import { removeShownPreset, saveIntervalPreset, useIntervalSettings } from '../hooks/useSportSettings';
 import {
   INTERVAL_LEAD_IN_S, MAX_INTERVAL_PRESETS, nextPhase, phaseName, sameWorkout, workoutBlocks, workoutDurationS, workoutFromBlocks, workoutLabel,
-  type IntervalBlock, type WorkoutKind,
+  type IntervalBlock, type IntervalPreset, type WorkoutKind,
 } from '../recording/intervalTimer';
 import { formatStopwatch, type StopwatchState } from '../recording/stopwatch';
 import { counterLaunchQuestion, type CounterKind } from '../recording/unrecordedCounter';
@@ -59,8 +59,8 @@ function WorkoutEditor({ kind, recording, muscu }: { kind: WorkoutKind; recordin
   const launch = () => {
     if (workout) askLaunch('compteur', recording, () => startIntervals(workout, kind));
   };
-  const askRemove = (id: string, name: string) => {
-    askThen(`Retirer la séance « ${name} » ?`, () => removeIntervalPreset(kind, id), { danger: true });
+  const askRemove = (preset: IntervalPreset) => {
+    askThen(`Retirer la séance « ${preset.name} » ?`, () => removeShownPreset(kind, preset), { danger: true });
   };
 
   return (
@@ -74,7 +74,7 @@ function WorkoutEditor({ kind, recording, muscu }: { kind: WorkoutKind; recordin
                 {p.name}
                 {p.name !== workoutLabel(p.workout) && <span className="ivl-preset__detail">{workoutLabel(p.workout)}</span>}
               </button>
-              <button type="button" className="ivl-preset__remove" aria-label={`Retirer ${p.name}`} onClick={() => askRemove(p.id, p.name)}>×</button>
+              <button type="button" className="ivl-preset__remove" aria-label={`Retirer ${p.name}`} onClick={() => askRemove(p)}>×</button>
             </span>
           ))}
         </div>

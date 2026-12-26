@@ -15,7 +15,7 @@
  * « Passer » compris ; les instants, en millisecondes de l'horloge.
  */
 
-import { readCommands } from '../core/basics';
+import { newId, readCommands } from '../core/basics';
 import { TONE_MS, type ToneKind } from '../core/beepDurations';
 import type {
   IntervalBlock, IntervalFreeBlock, IntervalFreeLabel, IntervalLap, IntervalSeries, IntervalSeriesBlock, IntervalWorkout,
@@ -194,19 +194,17 @@ export const sanitizePresets = (value: unknown): IntervalPreset[] => {
   return list;
 };
 
-/** Identifiant libre pour une nouvelle séance gardée. */
-export const newPresetId = (existing: IntervalPreset[]): string => {
-  const taken = new Set(existing.map((p) => p.id));
-  let n = existing.length + 1;
-  while (taken.has(`s${n}`)) n++;
-  return `s${n}`;
-};
+/**
+ * Identifiant d'une nouvelle séance gardée, tiré au hasard : les séances passent d'un appareil à l'autre (lot 361), et
+ * deux appareils donnaient le même numéro (`s4`) à deux séances différentes. Celles d'avant gardent leur numéro.
+ */
+export const newPresetId = (): string => newId();
 
 /** Liste avec une séance de plus, sous ce nom (vide : son libellé) ; telle quelle au-delà de `MAX_INTERVAL_PRESETS` ou pour une séance non valable. */
 export const addPreset = (presets: IntervalPreset[], name: string, workout: IntervalWorkout): IntervalPreset[] => {
   const clean = sanitizeWorkout(workout);
   if (!clean || presets.length >= MAX_INTERVAL_PRESETS) return presets;
-  return [...presets, { id: newPresetId(presets), name: name.trim() || workoutLabel(clean), workout: clean }];
+  return [...presets, { id: newPresetId(), name: name.trim() || workoutLabel(clean), workout: clean }];
 };
 
 /** Liste où la séance `id` prend ce nom (vide : son libellé) et ces blocs ; telle quelle si elle n'y est plus ou n'est pas valable. */

@@ -19,6 +19,7 @@ describe('clés du stockage de l’appareil', () => {
       deviceName: 'tracker.deviceName',
       seenSettingsFiles: 'tracker.seenSettingsFiles',
       answeredSettings: 'tracker.answeredSettings',
+      settingsEdits: 'tracker.settingsEdits',
       summaryGestures: 'tracker.summaryGestures',
       sailingNotes: 'tracker.sailingNotes',
       followedTrace: 'tracker.followedTrace',

@@ -1,9 +1,10 @@
 import { SETTINGS_DIR, SETTINGS_FILE, settingsPath } from '../../library/folderLayout';
 import {
-  TRAVELLING_KEYS, adoptedValues, alikeSettingsToRemember, answeredWithSeen, buildSettingsFile, checkedValues, chooseSettings, cleanDeviceName,
-  deviceFileName, freeDeviceName, importedSettingsFileName, isWritableSettingsFile, newestSettingsEntry, ownSettingsEntry,
-  parseSettingsFile, serializeSettingsFile, settingsEntryName, settingsFileInfo, settingsSignature, settingsToOffer,
-  sortedSettingsFiles, withAnsweredSettings, type SettingsEntry, type SettingsFileInfo, type SportSettingsUpgrade,
+  TRAVELLING_KEYS, adoptedValues, alikeSettingsToRemember, answeredStates, answeredWithSeen, askedValues, buildSettingsFile, checkedValues,
+  chooseSettings, cleanDeviceName, deviceFileName, freeDeviceName, importedSettingsFileName, isWritableSettingsFile, newestSettingsEntry,
+  normalizedJson, ownSettingsEntry, parseSettingsFile, serializeSettingsFile, settingsEntryKey, settingsEntryName, settingsFileInfo,
+  settingsSignature, settingsToOffer, sortedSettingsFiles, takenFromDevice, withAnsweredSettings, type SettingsEdits, type SettingsEntry,
+  type SettingsFileInfo, type SportSettingsUpgrade,
 } from '../../library/settingsFile';
 import { ownSettingsFiles } from '../../library/resetPlan';
 import { readPickedFile } from '../../platform/files';
@@ -11,6 +12,7 @@ import type { MemoryFolder } from '../../platform/memoryFolder';
 import { isNativeApp } from '../../platform/runtime';
 import { jsonStore, settleStoredWrites, storageStartupFailure } from '../../platform/storage';
 import { upgradedStoredSettings, type StoredSettings } from '../../settings/activitySettings';
+import { mergeSettings, readLocalSettingsEdits, trackSettingsEdits, type LocalSettingsEdits } from '../../settings/settingsMerge';
 import { subscribeStoredSettings } from '../../settings/storedSettings';
 import { syncRestingHrFile } from '../restingHrFile';
 import { errorMessage, finiteOr, isObject, newId } from '../../core/basics';
@@ -23,7 +25,7 @@ import { queueOutdatedRefresh } from './summaryQueue';
 
 /**
  * Réglages de l'appareil, un fichier par appareil dans `reglages/` (§10, point 90 ; lot 113) : rapprochement à
- * l'ouverture, écriture différée, reprise du fichier d'un autre appareil, renommage, import ; et le vidage de
+ * l'ouverture, fusion du matériel, des séances et du profil des autres appareils (lot 361), écriture différée, reprise du fichier d'un autre appareil, renommage, import ; et le vidage de
  * toutes les écritures en attente (`flushWrites`).
  */
 
@@ -108,6 +110,19 @@ const upgradeForComparison: SportSettingsUpgrade = (sport) =>
 /** Empreinte au dernier rapprochement ou au dernier vrai changement. */
 let lastSignature: string | null = null;
 
+/** Dates des éléments fondus d'un appareil à l'autre (`settings/settingsMerge.ts`, lot 361) : elles voyagent dans le fichier de l'appareil. */
+const SETTINGS_EDITS_KEY = STORAGE_KEYS.settingsEdits;
+
+const readEdits = (): LocalSettingsEdits => readLocalSettingsEdits(jsonStore.read<unknown>(SETTINGS_EDITS_KEY));
+
+const writeEdits = (next: LocalSettingsEdits): void => {
+  // Texte exact : un fichier lu sans rien à retenir (`seen` vide) n'est pas un fichier jamais lu.
+  if (JSON.stringify(next) !== JSON.stringify(readEdits())) jsonStore.write(SETTINGS_EDITS_KEY, next);
+};
+
+/** Réglages au dernier geste suivi (`watchDeviceSettings`) : ce qu'un geste y change prend sa date. */
+let trackedValues: Record<string, unknown> = {};
+
 /** Identifiant de l'appareil, tiré au hasard la première fois. */
 export const deviceId = (): string => {
   const stored = jsonStore.read<string>(DEVICE_ID_KEY);
@@ -185,9 +200,10 @@ const ownFileIsNewer = (id: string): boolean =>
  * appareil qui porte déjà ce nom n'est jamais écrasé, ni un fichier qui ne se
  * lit pas, fût-il le sien : l'appareil prend un nom libre (« Téléphone 2 »)
  * et l'annonce. Son fichier précédent, sous un autre nom, est retiré. `takenFrom` : appareil dont les réglages
- * viennent d'être pris (`buildSettingsFile`) ; absent, le fichier garde ce qu'il en disait.
+ * viennent d'être pris (`buildSettingsFile`), `partial` s'il ne s'agit que des réglages à question ; absent, le fichier
+ * garde ce qu'il en disait.
  */
-const writeOwnSettings = async (f: MemoryFolder, savedAt: number, takenFrom?: string | null): Promise<void> => {
+const writeOwnSettings = async (f: MemoryFolder, savedAt: number, takenFrom?: string | null, partial = false): Promise<void> => {
   // Stockage illisible au démarrage : les réglages en mémoire ne sont pas ceux de l'appareil, son fichier reste tel quel.
   // Mémoire en lecture seule : rien n'y est écrit.
   if (storageStartupFailure() || f.readOnly || ownFileIsNewer(deviceId())) {
@@ -210,7 +226,7 @@ const writeOwnSettings = async (f: MemoryFolder, savedAt: number, takenFrom?: st
     });
   }
   const fileName = deviceFileName(name);
-  const file = buildSettingsFile(localTravellingValues(), savedAt, own?.file ?? null, { id, name }, takenFrom);
+  const file = buildSettingsFile(localTravellingValues(), savedAt, own?.file ?? null, { id, name }, takenFrom, readEdits().edits, partial);
   await f.writeText(settingsPath(fileName), serializeSettingsFile(file));
   if (own && own.fileName !== fileName) await f.remove(settingsPath(own.fileName));
   settingsEntries = [...settingsEntries.filter((e) => e !== own && e.fileName !== fileName), { fileName, file }];
@@ -243,7 +259,7 @@ export const settingsUpgraded = async (): Promise<void> => {
   await lib.opening;
   lastSignature = settingsSignature(localTravellingValues());
   await flushSettings();
-  if (lib.folder) offerNewSettings(false);
+  if (lib.folder) offerNewSettings();
   // Pré-réglages changés par la mise à jour : un geste comme un autre, pris en compte après l'ouverture.
   void queueOutdatedRefresh();
 };
@@ -275,15 +291,19 @@ const markSettingsAnswered = (entries: readonly SettingsEntry[]): void => {
   jsonStore.write(ANSWERED_SETTINGS_KEY, withAnsweredSettings(readAnsweredSettings(), entries, upgradeForComparison));
 };
 
+/** L'appareil vient de reprendre tout seul le plus récent : les fichiers déjà là sont tenus pour répondus. */
+const markOthersAnswered = (): void => {
+  const id = deviceId();
+  markSettingsAnswered(settingsEntries.filter((e) => e.file.device?.id !== id));
+};
+
 /**
  * Propose, s'il y en a, les réglages d'un autre appareil qui diffèrent de ceux-ci et ont changé depuis la dernière
- * réponse (`settingsToOffer`) : le bandeau reste jusqu'à « Garder les miens » ou « Prendre ceux de … ». Rien quand
- * l'appareil vient de reprendre tout seul le plus récent : les fichiers déjà là sont tenus pour répondus. Une
+ * réponse (`settingsToOffer`) : le bandeau reste jusqu'à « Garder les miens » ou « Prendre ceux de … ». Une
  * proposition affichée reste la même tant qu'elle vaut.
  */
-const offerNewSettings = (autoAdopted: boolean): void => {
+const offerNewSettings = (): void => {
   const id = deviceId();
-  if (autoAdopted) markSettingsAnswered(settingsEntries.filter((e) => e.file.device?.id !== id));
   // Réglages identiques à ceux-ci, vus : retenus tels qu'ils sont, ils ne seront pas proposés si l'on change les siens
   // ici (lot 294). Pas sur un stockage illisible au démarrage : les réglages en mémoire ne sont pas ceux de l'appareil.
   const local = localTravellingValues();
@@ -306,7 +326,7 @@ export const keepOwnSettings = (fileName: string): void => {
   const entry = settingsEntries.find((e) => e.fileName === fileName);
   if (entry) markSettingsAnswered([entry]);
   setState({ settingsOffer: null });
-  offerNewSettings(false);
+  offerNewSettings();
 };
 
 /** Remplace les réglages de l'appareil par `values`, clé par clé ; rend vrai si l'un d'eux a changé. */
@@ -322,8 +342,48 @@ const applySettingsValues = (values: Record<string, unknown>): boolean => {
     }
   } finally {
     applyingSettings = false;
+    trackedValues = localTravellingValues();
   }
   return changed;
+};
+
+/**
+ * Prend des fichiers des autres appareils ce qui passe sans question (matériel, « Zones », séances gardées, tests,
+ * profil ; lot 361), le plus récent l'emportant élément par élément (`mergeSettings`). Ce n'est pas un geste : ni la
+ * date des réglages ni la page ne bougent, ces champs se lisent en direct. Rien sur un stockage illisible ou une mémoire
+ * en lecture seule, ni pendant un enregistrement (la relecture suivante s'en charge), sauf `asked` : l'utilisateur vient
+ * de prendre les réglages d'un autre appareil. Un fichier sans appareil ou d'une version plus récente est laissé.
+ */
+const mergeOtherSettings = (f: MemoryFolder, asked = false): void => {
+  if (storageStartupFailure() || f.readOnly || (!asked && !canReload())) return;
+  const id = deviceId();
+  // Un appareil renommé peut avoir deux fichiers : le plus récent seul parle pour lui.
+  const latest = new Map<string, SettingsEntry>();
+  for (const e of [...settingsEntries].sort((a, b) => a.file.savedAt - b.file.savedAt)) {
+    if (e.file.device && e.file.device.id !== id && isWritableSettingsFile(e.file)) latest.set(settingsEntryKey(e), e);
+  }
+  if (latest.size === 0) return;
+  const answered = readAnsweredSettings();
+  const mine = localTravellingValues();
+  let values = mine;
+  let local = readEdits();
+  for (const [key, entry] of latest) {
+    const { file } = entry;
+    try {
+      const merged = mergeSettings(values, local.edits, {
+        values: file.values, edits: file.edits ?? {}, savedAt: file.savedAt, seen: local.seen[key],
+        answered: answeredStates(answered[key], file.values), takenFromHere: takenFromDevice(file, id) && !file.source?.partial,
+        mine: { answered: answeredStates(answered[key], mine), savedAt: readLocalSavedAt() ?? 0 },
+      }, local.floor);
+      values = merged.values;
+      local = { ...local, edits: merged.edits, seen: { ...local.seen, [key]: { at: file.savedAt, paths: merged.seen } } };
+    } catch (err) {
+      // Un fichier d'une forme inattendue n'empêche ni les autres, ni l'ouverture.
+      reportError(`Réglages de « ${settingsEntryName(entry)} » non relus : ${errorMessage(err, 'erreur inconnue')}`);
+    }
+  }
+  if (values !== mine) applySettingsValues(values);
+  writeEdits(local);
 };
 
 /**
@@ -337,9 +397,11 @@ const applySettingsValues = (values: Record<string, unknown>): boolean => {
  *   d'avant le point 90 joue une dernière fois (le plus récent l'emporte).
  * - Sinon, les réglages de l'appareil sont les siens, quoi que contiennent
  *   les autres fichiers.
- * L'appareil écrit ensuite son fichier s'il manque ou diffère, et l'ancien
- * `reglages.json` est retiré. Les réglages d'un autre appareil qui diffèrent
- * des siens lui sont proposés (`offerNewSettings`).
+ * Le matériel, les séances gardées, les tests et le profil des autres appareils
+ * sont ensuite fondus dans les siens (`mergeOtherSettings`, lot 361), sans que
+ * cela compte pour un remplacement. L'appareil écrit son fichier s'il manque
+ * ou diffère, et l'ancien `reglages.json` est retiré. Les réglages d'un autre
+ * appareil qui diffèrent des siens lui sont proposés (`offerNewSettings`).
  */
 const syncSettings = async (f: MemoryFolder): Promise<boolean> => {
   const id = deviceId();
@@ -357,6 +419,8 @@ const syncSettings = async (f: MemoryFolder): Promise<boolean> => {
     if (source) {
       autoAdopted = true;
       changed = applySettingsValues(adoptedValues(source.values, localTravellingValues()));
+      // Avec leurs dates : un retrait fait là-bas ne revient pas ici d'un troisième appareil.
+      writeEdits({ ...readEdits(), edits: source.edits ?? {} });
       savedAt = source.savedAt;
       if (newest && newest !== own) setState({ message: `Réglages repris de « ${settingsEntryName(newest)} », le fichier le plus récent du dossier.` });
     }
@@ -366,15 +430,19 @@ const syncSettings = async (f: MemoryFolder): Promise<boolean> => {
   }
   if (savedAt === null) savedAt = Date.now();
   jsonStore.write(SETTINGS_SAVED_AT_KEY, savedAt);
+  if (autoAdopted) markOthersAnswered();
+  mergeOtherSettings(f);
   lastSignature = settingsSignature(localTravellingValues());
   const upToDate = own !== null && own.file.savedAt === savedAt && own.fileName === deviceFileName(deviceName())
-    && settingsSignature(own.file.values) === lastSignature;
+    && settingsSignature(own.file.values) === lastSignature && sameEdits(own.file.edits, readEdits().edits);
   if (upToDate) publishSettingsFiles();
   else await writeOwnSettings(f, savedAt);
   if (legacy && !startupFailed && !f.readOnly) await f.remove(SETTINGS_FILE);
-  offerNewSettings(autoAdopted);
+  offerNewSettings();
   return changed;
 };
+
+const sameEdits = (a: SettingsEdits | undefined, b: SettingsEdits): boolean => normalizedJson(a) === normalizedJson(b);
 
 /** `syncSettings`, dont l'échec est dit sans empêcher d'ouvrir ni de relire le dossier. */
 export const syncSettingsSafely = async (f: MemoryFolder): Promise<boolean> => {
@@ -390,13 +458,13 @@ export const syncSettingsSafely = async (f: MemoryFolder): Promise<boolean> => {
 };
 
 /**
- * Reprend le fichier de réglages d'un autre appareil (Réglages › Mémoire) :
- * ses activités et leurs réglages, profil, séances du compteur et barre du
- * bas remplacent ceux de cet appareil, dont seuls les choix retenus restent
- * (`adoptedValues`). Le fichier de l'appareil est récrit, puis la page se
- * recharge, sauf pendant un enregistrement.
+ * Prend les réglages du fichier d'un autre appareil. `tout` (« Reprendre », Réglages › Mémoire) : ses activités et
+ * leurs réglages, profil, matériel et séances du compteur remplacent ceux de cet appareil, dont seuls les choix retenus
+ * restent (`adoptedValues`) ; ce qui diffère est daté de ce geste, et l'autre appareil suivra (lot 361). `question` (« Prendre
+ * ceux de … », le bandeau) : ses seuls réglages à question (`askedValues`), le reste passant de lui-même, le plus récent
+ * l'emportant. Le fichier de l'appareil est récrit, puis la page se recharge, sauf pendant un enregistrement.
  */
-export const adoptSettingsFile = async (fileName: string): Promise<void> => {
+export const adoptSettingsFile = async (fileName: string, scope: 'tout' | 'question' = 'tout'): Promise<void> => {
   await lib.opening;
   const f = lib.folder;
   if (!f) return;
@@ -408,15 +476,20 @@ export const adoptSettingsFile = async (fileName: string): Promise<void> => {
     }
     if (settingsTimer !== null) clearTimeout(settingsTimer);
     settingsTimer = null;
-    applySettingsValues(adoptedValues(file.values, localTravellingValues()));
+    await readSettingsEntries(f);
     const now = Date.now();
+    const before = localTravellingValues();
+    applySettingsValues(scope === 'question' ? askedValues(file.values, before, upgradeForComparison) : adoptedValues(file.values, before));
+    // Des réglages demandés à un autre appareil : « Réglages d'usine » ne retient plus les siens.
+    const local = readEdits();
+    writeEdits({ ...local, edits: trackSettingsEdits(local.edits, before, localTravellingValues(), now), floor: 0 });
+    if (scope === 'question') mergeOtherSettings(f, true);
     jsonStore.write(SETTINGS_SAVED_AT_KEY, now);
     lastSignature = settingsSignature(localTravellingValues());
     // Réponse retenue : ses réglages ne sont plus proposés tant que l'autre appareil ne les change pas.
     markSettingsAnswered([{ fileName, file }]);
-    await readSettingsEntries(f);
     // Le fichier dit de qui viennent ses réglages : cet appareil-là ne se les voit pas proposer en retour (lot 294).
-    await writeOwnSettings(f, now, file.device?.id ?? null);
+    await writeOwnSettings(f, now, file.device?.id ?? null, scope === 'question');
     setState({ message: `Réglages repris de « ${settingsEntryName({ fileName, file })} ».`, settingsOffer: null });
     await applySettingsChange(true);
   } catch (err) {
@@ -522,19 +595,26 @@ export const applySettingsChange = async (changed: boolean): Promise<void> => {
 };
 
 /**
- * Une fois l'interface affichée : un réglage qui voyage, changé ici, date les réglages de l'appareil et réécrit
- * son fichier un instant plus tard ; un réglage d'activité qui change les résumés les fait refaire. `isBusy` dit si
+ * Une fois l'interface affichée : un réglage qui voyage, changé ici, date les réglages de l'appareil (et l'élément
+ * changé, s'il se fond d'un appareil à l'autre) et réécrit son fichier un instant plus tard ; un réglage d'activité qui change les résumés les fait refaire. `isBusy` dit si
  * un rechargement interromprait quelque chose (`applySettingsChange`).
  */
 export const watchDeviceSettings = (isBusy: () => boolean): void => {
   uiStarted = true;
   canReload = () => !isBusy();
+  trackedValues = localTravellingValues();
   jsonStore.subscribe((key) => {
     if (applyingSettings || resetting || !(TRAVELLING_KEYS as readonly string[]).includes(key)) return;
-    const signature = settingsSignature(localTravellingValues());
+    const values = localTravellingValues();
+    const signature = settingsSignature(values);
     if (signature === lastSignature) return;
     lastSignature = signature;
-    jsonStore.write(SETTINGS_SAVED_AT_KEY, Date.now());
+    const now = Date.now();
+    // Matériel, « Zones », séances, tests ou profil changés, d'où que ce soit : leur date les fera passer (lot 361).
+    const local = readEdits();
+    writeEdits({ ...local, edits: trackSettingsEdits(local.edits, trackedValues, values, now) });
+    trackedValues = values;
+    jsonStore.write(SETTINGS_SAVED_AT_KEY, now);
     if (settingsTimer !== null) clearTimeout(settingsTimer);
     settingsTimer = setTimeout(() => void flushSettings(), SETTINGS_WRITE_DELAY_MS);
   });

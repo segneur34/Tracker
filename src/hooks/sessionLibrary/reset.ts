@@ -1,3 +1,4 @@
+import { STORAGE_KEYS } from '../../core/storageKeys';
 import { settingsPath } from '../../library/folderLayout';
 import {
   FOLDER_CLOSED_REFUSAL, RESET_RUNNING_REFUSAL, eraseAppFiles, eraseKeyPlan, factoryKeyPlan, forgetSyncId, memoryResetTargets,
@@ -11,6 +12,7 @@ import { isDesktopApp } from '../../platform/runtime';
 import {
   jsonStore, removeStoredKeys, resumeWrites, settleStoredWrites, storedKeys, suspendWrites,
 } from '../../platform/storage';
+import { editsAfterFactoryReset, readLocalSettingsEdits } from '../../settings/settingsMerge';
 import { routeDraftStore } from '../routeDraftStore';
 import { sessionDraftStore } from '../sessionDraftStore';
 import { libraryState, setState } from './store';
@@ -85,7 +87,11 @@ export const factoryReset = async (): Promise<string | null> => {
   await lib.opening;
   await flushBeforeReset();
   stopSettingsWrites();
-  const plan = factoryKeyPlan(Date.now());
+  const now = Date.now();
+  const plan = factoryKeyPlan(now);
+  // Avant d'effacer : le matériel et les séances des autres appareils ne reviendront pas d'eux-mêmes (lot 361), et ceux
+  // d'ici ne sont pas retirés chez eux ; le profil, qui reste, garde ses dates.
+  jsonStore.write(STORAGE_KEYS.settingsEdits, editsAfterFactoryReset(readLocalSettingsEdits(jsonStore.read<unknown>(STORAGE_KEYS.settingsEdits)), now));
   for (const [key, value] of Object.entries(plan.write)) jsonStore.write(key, value);
   restartSettingsGestures();
   suspendWrites();

@@ -36,6 +36,8 @@ export const STORAGE_KEYS = {
   seenSettingsFiles: 'tracker.seenSettingsFiles',
   /** Réponses au bandeau « Les réglages de … sont différents » (lot 294). */
   answeredSettings: 'tracker.answeredSettings',
+  /** Dates du matériel, des séances gardées, des tests et du profil changés ici, fondus d'un appareil à l'autre (lot 361). */
+  settingsEdits: 'tracker.settingsEdits',
   /** Réglages au dernier calcul des résumés (`hooks/sessionLibrary/summarySettings.ts`). */
   summaryGestures: 'tracker.summaryGestures',
   /** Anciennes notes de voile rangées sur l'appareil, relues pour les reporter dans les fiches. */

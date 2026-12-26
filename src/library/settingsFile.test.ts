@@ -7,6 +7,7 @@ import {
   adoptedValues,
   alikeSettingsToRemember,
   answeredWithSeen,
+  askedValues,
   buildSettingsFile,
   checkedValues,
   chooseSettings,
@@ -306,10 +307,23 @@ describe('appareils et noms de fichier', () => {
         expect(settingsDiffer(sport({ thresholds: { wingfoil: 9 } }), {})).toBe(true);
       });
 
-      it('un vrai réglage compte toujours, une liste vide aussi (matériel coché, rien de créé)', () => {
+      it('un vrai réglage compte toujours, une liste vide aussi', () => {
         expect(settingsDiffer(sport({ thresholds: { wingfoil: 9 } }), sport({ thresholds: { wingfoil: 8 } }))).toBe(true);
-        expect(settingsDiffer(sport({ gearGroups: { wingfoil: [] } }), sport({}))).toBe(true);
+        expect(settingsDiffer(sport({ liveFields: { wingfoil: [] } }), sport({}))).toBe(true);
         expect(settingsDiffer(sport({ cadence: { running: false } }), sport({}))).toBe(true);
+      });
+
+      it('ce qui passe sans question, et un réglage que l’application ne connaît pas ou plus (lot 361)', () => {
+        const theirs = {
+          ...sport({
+            thresholds: { wingfoil: 9 }, gearGroups: { wingfoil: [] }, hrZoneLines: { running: true }, intervalPresets: [], timerPresets: [],
+            fitnessTests: { vo2max: { effortS: 720 } }, textScales: { voile: 2 }, navHoldMs: 900,
+          }),
+          'tracker.runnerProfile': { me: { ...EMPTY_RUNNER_PROFILE, name: 'Autre', weightKg: 80 } },
+        };
+        const mine = { ...sport({ thresholds: { wingfoil: 9 } }), 'tracker.runnerProfile': { me: { ...EMPTY_RUNNER_PROFILE, name: 'Léa' } } };
+        expect(settingsDiffer(theirs, mine)).toBe(false);
+        expect(settingsDiffer(mine, theirs)).toBe(false);
       });
 
       it('les deux côtés remis à la version de l’application avant de se comparer', () => {
@@ -362,12 +376,15 @@ describe('appareils et noms de fichier', () => {
 
     describe('une différence déjà répondue ne revient pas à chaque synchronisation (lot 303)', () => {
       // Forme des vrais fichiers du 08/12 : l'ordinateur a pris les réglages du téléphone, puis en diffère par une
-      // activité de la liste et un champ du profil ; le téléphone a répondu « Garder les miens ».
+      // activité de la liste et une charge portée ; le téléphone a répondu « Garder les miens ». Le profil, qui passe sans
+      // question depuis le lot 361, y diffère aussi.
       const wing = { id: 'wingfoil', name: 'Wing', base: 'wingfoil', color: '#004aad' };
       const rest = DEFAULT_ACTIVITIES.slice(1);
-      const settings = (activities: unknown[], weightKg: number, extra: Record<string, unknown> = {}, me: Record<string, unknown> = {}) => ({
-        'tracker.sportSettings': { activities, thresholds: { wingfoil: 9, running: 2 }, activitiesVersion: 11, presetsVersion: 5, ...extra },
-        'tracker.runnerProfile': { me: { ...EMPTY_RUNNER_PROFILE, name: 'Léa', weightKg, hrMax: 180, ...me } },
+      const settings = (activities: unknown[], loadKg: number, extra: Record<string, unknown> = {}, longPressMs = 1800) => ({
+        'tracker.sportSettings': {
+          activities, thresholds: { wingfoil: 9, running: 2 }, carriedLoads: { running: loadKg }, longPressMs, activitiesVersion: 11, presetsVersion: 5, ...extra,
+        },
+        'tracker.runnerProfile': { me: { ...EMPTY_RUNNER_PROFILE, name: 'Léa', weightKg: loadKg } },
       });
       const phoneValues = settings([wing, ...rest], 60, { moduleActivity: { voile: 'wingfoil' } });
       const pcValues = settings(rest, 64, { moduleActivity: { voile: 'a-bateau' } });
@@ -383,10 +400,10 @@ describe('appareils et noms de fichier', () => {
       });
 
       it('l’autre appareil change un réglage où les deux s’accordent : pas de bandeau', () => {
-        // FC max retenue des deux côtés, la même : le poids et la liste diffèrent toujours, comme à la réponse.
-        const phoneHr = settings([wing, ...rest], 60, { moduleActivity: { voile: 'wingfoil' } }, { hrMax: 186 });
-        const pcHr = pcEntry(settings(rest, 64, {}, { hrMax: 186 }));
-        expect(settingsToOffer([pcHr], 'tel', phoneHr, kept)).toEqual([]);
+        // Appui long changé des deux côtés, le même : la charge et la liste diffèrent toujours, comme à la réponse.
+        const phonePress = settings([wing, ...rest], 60, { moduleActivity: { voile: 'wingfoil' } }, 2600);
+        const pcPress = pcEntry(settings(rest, 64, {}, 2600));
+        expect(settingsToOffer([pcPress], 'tel', phonePress, kept)).toEqual([]);
         // Un seuil mis des deux côtés à la même valeur, et un choix retenu changé là-bas.
         const sameThreshold = (base: Record<string, unknown>) => ({
           ...base, 'tracker.sportSettings': { ...(base['tracker.sportSettings'] as object), thresholds: { wingfoil: 10, running: 2 } },
@@ -398,8 +415,8 @@ describe('appareils et noms de fichier', () => {
       });
 
       it('un réglage changé ici seulement ne le fait pas revenir non plus', () => {
-        // Le téléphone change sa FC max ; l'ordinateur, lui, a changé autre chose (son poids, rendu égal).
-        const phoneChanged = settings([wing, ...rest], 60, {}, { hrMax: 190 });
+        // Le téléphone change son appui long ; l'ordinateur, lui, a changé autre chose (la charge, rendue égale).
+        const phoneChanged = settings([wing, ...rest], 60, {}, 3000);
         expect(settingsToOffer([pcEntry(settings(rest, 60))], 'tel', phoneChanged, kept)).toEqual([]);
       });
 
@@ -417,7 +434,7 @@ describe('appareils et noms de fichier', () => {
       it('une réponse d’avant le lot 303 (empreintes seules) : tout changement là-bas fait revenir le bandeau, comme avant', () => {
         const old = { [settingsEntryKey({ fileName: 'pc.json', file: pcFile })]: settingsFingerprint(pcFile.values) };
         expect(settingsToOffer([{ fileName: 'pc.json', file: pcFile }], 'tel', phoneValues, old)).toEqual([]);
-        expect(settingsToOffer([pcEntry(settings(rest, 64, {}, { hrMax: 186 }))], 'tel', settings([wing, ...rest], 60, {}, { hrMax: 186 }), old)).toHaveLength(1);
+        expect(settingsToOffer([pcEntry(settings(rest, 64, {}, 2600))], 'tel', settings([wing, ...rest], 60, {}, 2600), old)).toHaveLength(1);
       });
     });
 
@@ -457,6 +474,22 @@ describe('appareils et noms de fichier', () => {
         expect(buildSettingsFile(sameSettings, 7000, taken, { id: 'pc', name: 'PC' }).source).toEqual(taken.source);
       });
 
+      it('une pièce, une séance ou un poids passés depuis : encore pris de lui, l’empreinte refaite pour une application d’avant (lot 361)', () => {
+        const taken = buildSettingsFile(phoneSettings, 6000, null, { id: 'pc', name: 'PC' }, 'tel');
+        const merged = {
+          'tracker.sportSettings': { thresholds: { wingfoil: 9 }, gearGroups: { running: [{ id: 'g', name: 'Chaussures', items: [] }] } },
+          'tracker.runnerProfile': { me: { weightKg: 70 } },
+        };
+        const after = buildSettingsFile(merged, 6000, taken, { id: 'pc', name: 'PC' }, undefined, { 'profil/me/weightKg': { at: 5 } });
+        expect(after.source).toEqual({ device: 'tel', fingerprint: rawSettingsFingerprint(merged) });
+        expect(parseSettingsFile(serializeSettingsFile(after))).toEqual(after);
+        const pcFile: SettingsEntry = { fileName: 'pc.json', file: after };
+        expect(settingsToOffer([pcFile], 'tel', { 'tracker.sportSettings': { thresholds: { wingfoil: 11 } } }, {})).toEqual([]);
+        // Un réglage à question changé en même temps : il n'est plus pris de lui.
+        const both = { ...merged, 'tracker.sportSettings': { ...merged['tracker.sportSettings'], thresholds: { wingfoil: 14 } } };
+        expect(buildSettingsFile(both, 7000, taken, { id: 'pc', name: 'PC' })).not.toHaveProperty('source');
+      });
+
       it('jamais proposés à l’appareil d’où ils viennent tant qu’ils n’ont pas changé, même s’il a changé les siens depuis', () => {
         const pcFile: SettingsEntry = { fileName: 'pc.json', file: buildSettingsFile(phoneSettings, 6000, null, { id: 'pc', name: 'PC' }, 'tel') };
         const phoneNow = { 'tracker.sportSettings': { thresholds: { wingfoil: 11 } } };
@@ -487,6 +520,36 @@ describe('appareils et noms de fichier', () => {
     const old = buildSettingsFile(values, 1000);
     expect(importedSettingsFileName(old, 'Réglages Léa.json', [], new Set())).toBe('reglages-lea.json');
     expect(importedSettingsFileName(old, 'reglages-lea.JSON', [], new Set(['reglages-lea.json']))).toBe('reglages-lea-2.json');
+  });
+});
+
+describe('askedValues, « Prendre ceux de … » du bandeau (lot 361)', () => {
+  const extra = { id: 'a-essai', name: 'Essai', base: 'running', color: '#d11a1a' };
+
+  it('prend les réglages à question et leur tenue, laisse ici le reste', () => {
+    const theirs = {
+      'tracker.sportSettings': {
+        thresholds: { wingfoil: 12 }, activitiesVersion: 11, recordActivity: 'a-trail', timerPresets: [2], gearGroups: { running: [] }, futur: 1, textScales: 2,
+      },
+      'tracker.runnerProfile': { me: { weightKg: 80 } },
+    };
+    const mine = {
+      'tracker.sportSettings': { thresholds: { wingfoil: 9 }, longPressMs: 1500, activitiesVersion: 10, recordActivity: 'wingfoil', timerPresets: [1], textScales: 3 },
+      'tracker.runnerProfile': { me: { weightKg: 70 } },
+    };
+    expect(askedValues(theirs, mine)).toEqual({
+      'tracker.sportSettings': { thresholds: { wingfoil: 12 }, activitiesVersion: 11, recordActivity: 'wingfoil', timerPresets: [1], textScales: 3, futur: 1 },
+    });
+    expect(askedValues({ 'tracker.runnerProfile': { me: {} } }, mine)).toEqual({});
+  });
+
+  it('activité que l’autre n’a plus : elle part, avec son matériel et sa case « Zones »', () => {
+    const mine = {
+      'tracker.sportSettings': { activities: [...DEFAULT_ACTIVITIES, extra], gearGroups: { running: [], 'a-essai': [] }, hrZoneLines: { 'a-essai': true } },
+    };
+    expect(askedValues({ 'tracker.sportSettings': { activities: DEFAULT_ACTIVITIES } }, mine)).toEqual({
+      'tracker.sportSettings': { activities: DEFAULT_ACTIVITIES, gearGroups: { running: [] }, hrZoneLines: {} },
+    });
   });
 });
 

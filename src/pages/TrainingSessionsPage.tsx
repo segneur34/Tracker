@@ -10,7 +10,7 @@ import { askThen } from '../hooks/confirmDialog';
 import { isIntervalTimerActive, startIntervals } from '../hooks/useIntervalTimer';
 import { useRecorderStatus } from '../hooks/useRecorder';
 import {
-  lastRecordedOrFirst, rememberIntervalWorkout, removeIntervalPreset, saveIntervalPreset, useIntervalSettings, useVisibility,
+  lastRecordedOrFirst, rememberIntervalWorkout, removeShownPreset, saveIntervalPreset, useIntervalSettings, useVisibility,
 } from '../hooks/useSportSettings';
 import {
   MAX_INTERVAL_PRESETS, formatIntervalClock, workoutDurationS, workoutLabel,
@@ -86,7 +86,7 @@ function TrainingSessionsPage({ kind }: { kind: WorkoutKind }) {
   };
   const askRemove = (preset: IntervalPreset) => {
     askThen(`Retirer la séance « ${preset.name} » ?`, () => {
-      removeIntervalPreset(kind, preset.id);
+      removeShownPreset(kind, preset);
       setOpenId(null);
     }, { danger: true });
   };

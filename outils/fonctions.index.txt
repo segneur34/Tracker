@@ -1112,7 +1112,7 @@ flushCacheUpdate | src/hooks/sessionLibrary/cache.ts | Fait tout de suite la mis
 readCache | src/hooks/sessionLibrary/cache.ts
 rebuildCache | src/hooks/sessionLibrary/cache.ts | Cache refait en entier, d'après tout `all` (fin de balayage).
 scheduleCacheUpdate | src/hooks/sessionLibrary/cache.ts | Met à jour le cache dans `CACHE_UPDATE_DELAY_MS`, une fois pour toutes les demandes faites d'ici là.
-adoptSettingsFile | src/hooks/sessionLibrary/deviceSettings.ts | Reprend le fichier de réglages d'un autre appareil (Réglages › Mémoire) :
+adoptSettingsFile | src/hooks/sessionLibrary/deviceSettings.ts | Prend les réglages du fichier d'un autre appareil. `tout` (« Reprendre », Réglages › Mémoire) : ses…
 applySettingsChange | src/hooks/sessionLibrary/deviceSettings.ts | Les pages lisent les réglages à leur premier affichage : des réglages repris
 deviceId | src/hooks/sessionLibrary/deviceSettings.ts | Identifiant de l'appareil, tiré au hasard la première fois.
 flushWrites | src/hooks/sessionLibrary/deviceSettings.ts | Écrit tout de suite les fiches et les réglages en attente d'écriture, puis le cache des fiches s'il
@@ -1759,9 +1759,11 @@ isSessionSort | src/library/sessionSort.ts
 sortSessions | src/library/sessionSort.ts | Copie de `sessions` rangée selon `sort` ; l'ordre reçu est laissé tel quel pour « récentes » seulem…
 sessionColorTrack | src/library/sessionTrack.ts | Trace colorée tirée du GPX, pour le support de la session et l'allure imposée
 sessionSpeedRange | src/library/sessionTrack.ts | Bornes de couleur d'une session hors de son analyse, dans l'ordre de
-adoptedValues | src/library/settingsFile.ts | Valeurs à prendre en reprenant le fichier d'un autre appareil : les
+adoptedValues | src/library/settingsFile.ts | Valeurs à prendre en reprenant le fichier d'un autre appareil (« Reprendre ») : les
 alikeSettingsToRemember | src/library/settingsFile.ts | Fichiers d'autres appareils aux réglages identiques à ceux-ci (`settingsDiffer`), pas encore retenu…
+answeredStates | src/library/settingsFile.ts | Ce que la réponse `answer` sait de chaque réglage du fichier (`settingsLeaves` : `[clé, réglage]` o…
 answeredWithSeen | src/library/settingsFile.ts | Réponses retenues, complétées par l'ancienne liste des fichiers vus
+askedValues | src/library/settingsFile.ts | Valeurs à prendre par « Prendre ceux de … » (le bandeau, lot 361) : les réglages à question de l'au…
 buildSettingsFile | src/library/settingsFile.ts | Fichier à écrire, toujours à la version de cette application. Les clés qu'elle ne connaît pas, pris…
 checkedValues | src/library/settingsFile.ts | Valeurs d'un fichier relues avec contrôle avant d'être reprises : chaque
 chooseSettings | src/library/settingsFile.ts | Règle d'avant le point 90, entre l'ancien `reglages.json` et l'appareil : le plus récent l'emporte.
@@ -1771,9 +1773,11 @@ freeDeviceName | src/library/settingsFile.ts | Nom libre pour un appareil : le n
 importedSettingsFileName | src/library/settingsFile.ts | Nom sous lequel ranger dans `reglages/` un fichier choisi à la main
 isWritableSettingsFile | src/library/settingsFile.ts | Faux pour un fichier écrit par une version plus récente : on le lit (on peut reprendre ses réglages…
 newestSettingsEntry | src/library/settingsFile.ts | Le plus récent des fichiers, `null` s'il n'y en a aucun.
+normalizedJson | src/library/settingsFile.ts | `canonicalJson` où ce qui vaut le défaut ne compte pas (lot 294) : une valeur `null` ou absente, un…
 ownSettingsEntry | src/library/settingsFile.ts | Fichier de l'appareil : celui qui porte son identifiant.
 parseSettingsFile | src/library/settingsFile.ts
 rawSettingsFingerprint | src/library/settingsFile.ts | Empreinte des réglages d'un fichier tels qu'écrits, sans les choix retenus ni la tenue, valeurs par…
+readSettingsEdits | src/library/settingsFile.ts | Dates relues d'un fichier ou de l'appareil : celles qui ont un instant, les autres écartées.
 serializeSettingsFile | src/library/settingsFile.ts | Texte du fichier, indenté, tableaux de nombres sur une ligne (`stringifyJson`).
 settingsActivityCount | src/library/settingsFile.ts | Nombre d'activités d'un fichier ; sans liste rangée, celles du premier lancement.
 settingsDiffer | src/library/settingsFile.ts | Les réglages d'un autre appareil (`theirs`, valeurs de son fichier)
@@ -1783,6 +1787,7 @@ settingsFileInfo | src/library/settingsFile.ts | Ce que Réglages › Mémoire m
 settingsFingerprint | src/library/settingsFile.ts | Empreintes que la réponse retient, séparées d'une espace : celle des réglages tels qu'écrits
 settingsSignature | src/library/settingsFile.ts | Empreinte des réglages qui voyagent, sans les choix retenus : ouvrir une
 settingsToOffer | src/library/settingsFile.ts | Fichiers d'autres appareils à proposer (bandeau « Garder les miens » ou
+shortHash | src/library/settingsFile.ts | Empreinte très courte (FNV-1a sur 32 bits) : celle d'un réglage, rangée par centaines dans une répo…
 sortedSettingsFiles | src/library/settingsFile.ts | Liste de Réglages › Mémoire : le fichier de l'appareil en tête, puis les autres du plus récent au p…
 takenFromDevice | src/library/settingsFile.ts | Le fichier porte des réglages pris de l'appareil `deviceId`, sans changement depuis (`SettingsSourc…
 withAnsweredSettings | src/library/settingsFile.ts | Réponses retenues avec celle donnée à l'instant pour chacun de `entries`, tels qu'ils sont : ses em…
@@ -2539,7 +2544,7 @@ handsOverToRecording | src/recording/intervalTimer.ts | Séance confiée à l'en
 intervalStepAt | src/recording/intervalTimer.ts | Étape à l'instant `nowMs`, pour la notification (26/10) : les répétitions
 isRunClosed | src/recording/intervalTimer.ts | Séance close, finie ou arrêtée : il n'en reste que l'écran « terminée »,
 lapsWithin | src/recording/intervalTimer.ts | Phases ramenées à une fenêtre (celle d'un enregistrement) : celles qui la touchent, bornées à elle.
-newPresetId | src/recording/intervalTimer.ts | Identifiant libre pour une nouvelle séance gardée.
+newPresetId | src/recording/intervalTimer.ts | Identifiant d'une nouvelle séance gardée, tiré au hasard : les séances passent d'un appareil à l'au…
 nextPhase | src/recording/intervalTimer.ts | Phase qui suit `phase` dans la séance ; `null` après la dernière.
 nextPhaseName | src/recording/intervalTimer.ts | Nom court de la phase à venir : « Travail 4 », « Repos », un bloc libre ; la série n'est dite que s…
 phaseName | src/recording/intervalTimer.ts | Nom d'une phase : « Départ », « Travail 3/10 », « Repos 3/10 », le nom d'un
@@ -2946,6 +2951,11 @@ withGearItem | src/settings/gear.ts | Liste avec une pièce de plus dans un grou
 isPlaceSearchOn | src/settings/placeSearch.ts | Vrai sauf si l'utilisateur l'a coupée sur cet appareil.
 setPlaceSearch | src/settings/placeSearch.ts
 subscribePlaceSearch | src/settings/placeSearch.ts | Prévient `listener` à chaque changement du choix.
+currentPreset | src/settings/settingsMerge.ts | La séance `shown`, qu'une page montre ou modifie, dans la liste d'à présent : une fusion a pu la mo…
+editsAfterFactoryReset | src/settings/settingsMerge.ts | Après « Réglages d'usine » : seules les dates du profil, qui reste, sont gardées ; le reste repart…
+mergeSettings | src/settings/settingsMerge.ts | Réglages d'ici (`mine`, ses dates `mineEdits`) après avoir pris du fichier d'un autre appareil ce q…
+readLocalSettingsEdits | src/settings/settingsMerge.ts
+trackSettingsEdits | src/settings/settingsMerge.ts | Dates après un changement fait ici : chaque élément ajouté, changé ou retiré entre `before` et `aft…
 checkedRunnerProfile | src/settings/storedProfile.ts | Relecture contrôlée du profil rangé : il voyage par le fichier de réglages, d'où il peut revenir ab…
 readHeartRateZoneBounds | src/settings/storedProfile.ts | Bornes des zones cardiaques du pratiquant pour une activité, hors composant (chiffres du direct).
 readHeartRateZones | src/settings/storedProfile.ts | Zones et seuils cardiaques du pratiquant pour une activité (décalage compris), hors composant.
@@ -2988,12 +2998,12 @@ readStoredSettings | src/settings/storedSettings.ts | Réglages enregistrés, po
 rememberHeartBandPicks | src/settings/storedSettings.ts | Retient les bornes de la course à bornes de l'activité, proposées pré-remplies la fois suivante.
 rememberIntervalWorkout | src/settings/storedSettings.ts | Retient la séance lancée, proposée au prochain lancement de son genre.
 rememberRecordActivity | src/settings/storedSettings.ts
-removeIntervalPreset | src/settings/storedSettings.ts | Retire une séance gardée.
+removeShownPreset | src/settings/storedSettings.ts | Retire la séance `shown` d'une page ouverte, où qu'une fusion l'ait rangée depuis (`currentPreset`).
 saveFitnessTestSettings | src/settings/storedSettings.ts | Change les réglages d'un test ; une valeur égale à celle du protocole n'est pas écrite.
 saveIntervalPreset | src/settings/storedSettings.ts | Garde une séance, sous le nom donné (vide : son libellé) ; sans effet au-delà de `MAX_INTERVAL_PRES…
+saveShownPreset | src/settings/storedSettings.ts | Enregistre la séance d'une page ouverte : `shown`, telle qu'à l'ouverture, prend ce nom (vide : son…
 storedActivities | src/settings/storedSettings.ts | Activités des réglages, même tableau tant que leur texte ne change pas :
 subscribeStoredSettings | src/settings/storedSettings.ts | Abonnement aux seules écritures des réglages : les autres clés du stockage ne réveillent personne.
-updateIntervalPreset | src/settings/storedSettings.ts | Modifie une séance gardée : son nom (vide : son libellé) et ses blocs ; sans effet si elle n'existe…
 updateStoredSettings | src/settings/storedSettings.ts | Réécrit les réglages à partir de ceux du moment, relus à l'instant et non
 upgradeStoredActivities | src/settings/storedSettings.ts | Met à jour, une fois, une liste d'activités d'une version d'avant
 upgradeStoredPresets | src/settings/storedSettings.ts | Efface, une fois, les réglages des calculs dont les pré-réglages ont été

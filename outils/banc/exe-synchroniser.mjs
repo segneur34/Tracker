@@ -16,7 +16,7 @@
 //     « Commencer » : copie de sécurité des deux dossiers sous `Documents\Tracker-copies`, sept sessions entières de
 //     chaque côté, « Synchronisation terminée », le téléphone averti dans son marqueur (`synchro`) ;
 //     les réglages du téléphone (`reglages/telephone.json`, autres que ceux de l'ordinateur) arrivent avec la
-//     synchronisation : le bandeau les propose sans les imposer (lot 242-3) ; « Prendre ceux de … » ouvre une fenêtre
+//     synchronisation : le nom du profil passe sans question (lot 361), et le bandeau propose le seuil sans l'imposer (lot 242-3) ; « Prendre ceux de … » ouvre une fenêtre
 //     de l'application, « Annuler » n'y change rien ; « Garder les miens » retire le bandeau, qui ne revient pas ;
 //  b. une session supprimée sur le téléphone (une sur sept) : un clic, aucune question, dans la corbeille de l'ordinateur ;
 //  c. deux autres supprimées sur le téléphone (le quart d'un appareil passé) : le garde-fou pose sa question, rien
@@ -362,11 +362,12 @@ try {
   /** La trace est restée telle quelle sur l'ordinateur, et `montre/` n'est pas arrivé sur le téléphone. */
   const verifierTraceMontre = (quoi) => check(`${quoi} : la trace de la montre reste sur l’ordinateur, jamais envoyée au téléphone`,
     existsSync(join(MC, TRACE_MONTRE)) && readFileSync(join(MC, TRACE_MONTRE), 'utf8') === traceMontre && !existsSync(join(racineDe(tel), 'montre')), arbre(racineDe(tel)).join(' | '));
-  // Les réglages du téléphone, autres que ceux de l'ordinateur (format de `src/library/settingsFile.ts`).
+  // Les réglages du téléphone, autres que ceux de l'ordinateur (format de `src/library/settingsFile.ts`) : un seuil, qui
+  // fait paraître le bandeau, et un nom du profil, qui passe sans question (lot 361).
   mkdirSync(join(racineDe(tel), 'reglages'), { recursive: true });
   writeFileSync(join(racineDe(tel), 'reglages', 'telephone.json'), `${JSON.stringify({
     format: 'tracker-reglages', version: 2, savedAt: Date.UTC(2026, 10, 1), device: { id: 'telephone-essai', name: 'Téléphone' },
-    values: { 'tracker.runnerProfile': { me: { name: 'Banc' } } },
+    values: { 'tracker.sportSettings': { thresholds: { wingfoil: 7 }, presetsVersion: 5 }, 'tracker.runnerProfile': { me: { name: 'Banc' } } },
   }, null, 2)}\n`);
   const surTel = gpxDe(racineDe(tel));
   console.log(`téléphone factice : ${surTel.join(' ; ')}`);
@@ -451,18 +452,22 @@ try {
       typeof bandeau === 'string' && bandeau.startsWith('Les réglages de « Téléphone » sont différents de ceux de cet ordinateur.'), String(bandeau));
     const boutonsBandeau = await b.evaluate(`[...([...document.querySelectorAll('.ui-alert')].find((x) => x.textContent.includes('sont différents de ceux de cet ordinateur'))?.querySelectorAll('button') ?? [])].map((x) => x.textContent.trim()).join('/')`);
     check('a. deux réponses : « Garder les miens » / « Prendre ceux de « Téléphone » »', boutonsBandeau === 'Garder les miens/Prendre ceux de « Téléphone »', String(boutonsBandeau));
-    const profilAvant = await b.evaluate(`localStorage.getItem('tracker.runnerProfile')`);
+    check('a. le nom du profil du téléphone est passé sans question (lot 361)', (await b.evaluate(`JSON.parse(localStorage.getItem('tracker.runnerProfile') ?? '{}').me?.name ?? null`)) === 'Banc');
+    /** Seuil de wing rangé sur l'ordinateur : le réglage que le bandeau propose. */
+    const seuil = () => b.evaluate(`JSON.parse(localStorage.getItem('tracker.sportSettings') ?? '{}').thresholds?.wingfoil ?? null`);
+    const seuilAvant = await seuil();
+    check('a. le seuil du téléphone n’est pas pris de lui-même', seuilAvant !== 7, String(seuilAvant));
     check('a. clic sur « Prendre ceux de « Téléphone » »', (await b.clickText('Prendre ceux de « Téléphone »', '.ui-alert button')) === 'ok');
     const confirmation = await b.waitFor(`document.querySelector('.ui-dialog[aria-label^="Prendre les réglages"]') ? [...document.querySelectorAll('.ui-dialog[aria-label^="Prendre les réglages"] button')].map((x) => x.textContent.trim()).join('/') : null`, { timeout: 5000, label: 'fenêtre de confirmation' });
     check('a. une fenêtre de l’application demande confirmation : « Annuler » / « Remplacer » (pas de boîte du navigateur)', confirmation === '×/Annuler/Remplacer', String(confirmation));
     check('a. clic sur « Annuler »', (await b.clickText('Annuler', '.ui-dialog[aria-label^="Prendre les réglages"] button')) === 'ok');
     await b.waitFor(`!document.querySelector('.ui-dialog[aria-label^="Prendre les réglages"]')`, { timeout: 3000, label: 'confirmation fermée' });
-    check('a. « Annuler » : rien de pris, le bandeau reste', (await b.evaluate(`localStorage.getItem('tracker.runnerProfile')`)) === profilAvant
+    check('a. « Annuler » : rien de pris, le bandeau reste', (await seuil()) === seuilAvant
       && (await b.evaluate(`[...document.querySelectorAll('.ui-alert')].some((x) => x.textContent.includes('sont différents de ceux de cet ordinateur'))`)));
     check('a. clic sur « Garder les miens »', (await b.clickText('Garder les miens', '.ui-alert button')) === 'ok');
     check('a. « Garder les miens » : le bandeau disparaît, les réglages restent les siens',
       Boolean(await b.waitFor(`![...document.querySelectorAll('.ui-alert')].some((x) => x.textContent.includes('sont différents de ceux de cet ordinateur'))`, { timeout: 3000, label: 'bandeau retiré' }))
-      && (await b.evaluate(`localStorage.getItem('tracker.runnerProfile')`)) === profilAvant);
+      && (await seuil()) === seuilAvant);
 
     // b
     supprimerSurTelephone(tel, surTel[0]);

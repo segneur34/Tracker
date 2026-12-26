@@ -5,7 +5,8 @@
 //  2. passage depuis l'ancien reglages.json : plus récent que l'appareil, il est repris une dernière fois,
 //     puis retiré ; pc.json est récrit ;
 //  3. le fichier d'un autre appareil (« Léa », liste d'activités de la version 3, anciennes couleurs) déposé
-//     dans reglages/ : absent de la liste avant « Mettre à jour », présent après, et pas repris de lui-même ;
+//     dans reglages/ : absent de la liste avant « Mettre à jour », présent après, et pas repris de lui-même, hors de
+//     son poids, qui passe sans question comme tout le profil (lot 361) ;
 //     le bandeau « Les réglages de « Léa » sont différents de ceux de cet ordinateur » paraît (lot 242-3 : proposé
 //     parce qu'il diffère, jusqu'à la réponse) ;
 //  4. « Prendre ceux de « Léa » » du bandeau : fenêtre de l'application, « Remplacer », rechargement, activités de Léa
@@ -139,6 +140,7 @@ await waitFor(async () => /Léa/.test(await fileList()), { timeout: 2500, label:
 await settle({ max: 2500 });
 console.log('liste après :', await fileList());
 console.log('seuil de l\'appareil, inchangé :', (await stored())?.thresholds?.wingfoil);
+console.log('poids de Léa, passé sans question (58 attendu, lot 361) :', await evaluate(`JSON.parse(localStorage.getItem('tracker.runnerProfile') ?? 'null')?.me?.weightKg`));
 console.log('bandeau :', await banner());
 await shoot('reglages-liste');
 

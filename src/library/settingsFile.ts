@@ -14,7 +14,9 @@ import { ROOT_GOAL } from './rootGrowth';
  * Chaque appareil écrit le sien et ne remplace jamais ses réglages par ceux
  * d'un autre de lui-même : on choisit dans Réglages › Mémoire le fichier à
  * reprendre (« Reprendre »), ou l'on répond au bandeau qui propose ceux d'un
- * autre appareil quand ils diffèrent (`settingsToOffer`, lot 242-3). Seul un appareil neuf, sans réglage à lui,
+ * autre appareil quand ils diffèrent (`settingsToOffer`, lot 242-3). Par exception (lot 361), le matériel, la case
+ * « Zones », les séances gardées, les réglages des tests et le profil passent d'eux-mêmes, le plus récent l'emportant
+ * (`SPORT_FIELD_CLASSES`, `settings/settingsMerge.ts`) : le bandeau ne les compte pas. Seul un appareil neuf, sans réglage à lui,
  * reprend tout seul le plus récent. L'appareil reconnaît son fichier à son
  * identifiant, tiré au hasard, et non à son nom : deux téléphones nommés
  * « Téléphone » ne s'écrasent pas.
@@ -49,7 +51,63 @@ export interface SettingsDevice {
 export interface SettingsSource {
   device: string;
   fingerprint: string;
+  /**
+   * Seuls les réglages à question ont été pris (lot 361) : matériel, séances et profil du fichier restent ceux de
+   * l'appareil qui l'a écrit, et passent à l'autre comme d'habitude. Absent des fichiers d'avant, où tout l'était.
+   */
+  partial?: true;
 }
+
+/** Dernier changement d'un élément fondu (une pièce, une séance, un champ du profil) : son instant ; `removed` : c'est un retrait. */
+export interface SettingsEdit {
+  at: number;
+  removed?: true;
+}
+
+/** Derniers changements des éléments fondus, par chemin d'élément (`settings/settingsMerge.ts`). */
+export type SettingsEdits = Readonly<Record<string, SettingsEdit>>;
+
+/** Dates relues d'un fichier ou de l'appareil : celles qui ont un instant, les autres écartées. */
+export const readSettingsEdits = (raw: unknown): SettingsEdits => {
+  if (!isObject(raw)) return {};
+  const edits: Record<string, SettingsEdit> = {};
+  for (const [path, edit] of Object.entries(raw)) {
+    if (!isObject(edit) || typeof edit.at !== 'number' || !isFinite(edit.at) || edit.at <= 0) continue;
+    edits[path] = edit.removed === true ? { at: edit.at, removed: true } : { at: edit.at };
+  }
+  return edits;
+};
+
+/**
+ * Sort de chaque réglage de `tracker.sportSettings` d'un appareil à l'autre (décision du 26/12, lot 361) :
+ * - `question` : ce qui se règle dans Réglages, comparé par le bandeau et pris par lui seulement ;
+ * - `fondu` : passe sans question, élément par élément, le plus récent l'emportant (`settings/settingsMerge.ts`) ;
+ * - `choix` : choix retenu d'une fois sur l'autre, qui n'est pas un réglage et reste à l'appareil : le support ou
+ *   l'activité du module (`sport`, l'ancienne clé, et `moduleActivity`), l'activité proposée à l'enregistrement, la
+ *   dernière séance lancée au compteur, du fractionné comme du Timer, et les dernières bornes de la course à bornes ;
+ * - `tenue` : versions de la liste d'activités et des pré-réglages (posées par toute écriture, ou par la mise à jour
+ *   d'une version), ancienne allure imposée par support, abandonnée.
+ * Un réglage absent d'ici (d'une version future, ou disparu de l'application) est gardé, sans jamais de question.
+ */
+export type SportFieldClass = 'question' | 'fondu' | 'choix' | 'tenue';
+export const SPORT_FIELD_CLASSES = {
+  sport: 'choix', moduleActivity: 'choix', recordActivity: 'choix', lastIntervalWorkout: 'choix', lastTimerWorkout: 'choix', heartBands: 'choix',
+  activitiesVersion: 'tenue', presetsVersion: 'tenue', referenceSpeeds: 'tenue',
+  gearGroups: 'fondu', hrZoneLines: 'fondu', intervalPresets: 'fondu', timerPresets: 'fondu', fitnessTests: 'fondu',
+  activities: 'question', hiddenFamilies: 'question', thresholds: 'question', terrainSteps: 'question', speedUnits: 'question',
+  distanceUnits: 'question', speedRanges: 'question', gradeRanges: 'question', autoPause: 'question', liveFields: 'question',
+  notificationFields: 'question', markGuide: 'question', foils: 'question', pumping: 'question', turns: 'question', jumps: 'question',
+  heartRate: 'question', cadence: 'question', bikeTypes: 'question', bikeWeights: 'question', carriedLoads: 'question', energyModels: 'question',
+  hrOffsets: 'question', gearLabels: 'question', tabs: 'question', paceLevels: 'question', customFlatSpeeds: 'question', wayTypes: 'question',
+  loopReturnRatios: 'question', longPressMs: 'question', stopHoldMs: 'question', beepSound: 'question',
+} as const satisfies Record<string, SportFieldClass>;
+
+const sportFieldClass = (field: string): SportFieldClass | undefined =>
+  Object.hasOwn(SPORT_FIELD_CLASSES, field) ? SPORT_FIELD_CLASSES[field as keyof typeof SPORT_FIELD_CLASSES] : undefined;
+
+/** Les réglages de `sport` dont `keep` accepte le sort (`undefined` : réglage inconnu). */
+const pickSportFields = (sport: Record<string, unknown>, keep: (c: SportFieldClass | undefined) => boolean): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(sport).filter(([field]) => keep(sportFieldClass(field))));
 
 export interface SettingsFile {
   format: typeof SETTINGS_FORMAT;
@@ -60,6 +118,11 @@ export interface SettingsFile {
   device: SettingsDevice | null;
   /** Appareil dont ces réglages ont été pris, s'il y en a un (lot 294) ; absent des fichiers d'avant. */
   source?: SettingsSource;
+  /**
+   * Dates des éléments fondus (lot 361), à côté des valeurs et sans changer de version : une application d'avant les
+   * ignore et lit le reste comme toujours. Absentes : aucun changement daté.
+   */
+  edits?: SettingsEdits;
   /** Valeur de chaque clé, telle que `jsonStore` la garde. */
   values: Record<string, unknown>;
 }
@@ -72,7 +135,7 @@ const readDevice = (raw: unknown): SettingsDevice | null => {
 
 const readSource = (raw: unknown): SettingsSource | null =>
   isObject(raw) && typeof raw.device === 'string' && raw.device !== '' && typeof raw.fingerprint === 'string'
-    ? { device: raw.device, fingerprint: raw.fingerprint }
+    ? { device: raw.device, fingerprint: raw.fingerprint, ...(raw.partial === true ? { partial: true } : {}) }
     : null;
 
 export const parseSettingsFile = (text: string | null): SettingsFile | null => {
@@ -82,9 +145,10 @@ export const parseSettingsFile = (text: string | null): SettingsFile | null => {
   if (typeof raw.version !== 'number' || typeof raw.savedAt !== 'number' || !isFinite(raw.savedAt)) return null;
   if (!isObject(raw.values)) return null;
   const source = readSource(raw.source);
+  const edits = readSettingsEdits(raw.edits);
   return {
     format: SETTINGS_FORMAT, version: raw.version, savedAt: raw.savedAt, device: readDevice(raw.device), ...(source ? { source } : {}),
-    values: raw.values,
+    ...(Object.keys(edits).length > 0 ? { edits } : {}), values: raw.values,
   };
 };
 
@@ -100,21 +164,29 @@ export const isWritableSettingsFile = (file: Pick<SettingsFile, 'version'>): boo
  * `previous`, sont gardées plutôt que perdues. L'appelant ne passe jamais un `previous` d'une version plus
  * récente (`isWritableSettingsFile`) : il ne l'écrit pas du tout. `takenFrom` : identifiant de l'appareil dont les
  * réglages viennent d'être pris (`SettingsSource`, empreinte des valeurs écrites), `null` pour n'en dire aucun ;
- * absent, celui de `previous` reste tant que son empreinte est encore celle des valeurs : un réglage changé depuis,
- * le fichier ne se dit plus pris d'un autre appareil (lot 309).
+ * absent, celui de `previous` reste tant qu'aucun réglage à question n'a changé depuis (lot 309), son empreinte refaite :
+ * une pièce ou un poids fondu (lot 361) ne fait pas proposer de nouveau à un appareil ses propres réglages d'avant.
+ * `edits` : dates des éléments fondus. `partial` : avec `takenFrom`, seuls les réglages à question en viennent.
  */
 export const buildSettingsFile = (
   values: Record<string, unknown>,
   savedAt: number,
   previous: SettingsFile | null = null,
   device: SettingsDevice | null = null,
-  takenFrom?: string | null
+  takenFrom?: string | null,
+  edits: SettingsEdits = {},
+  partial = false
 ): SettingsFile => {
   const merged = { ...previous?.values, ...values };
   const fingerprint = rawSettingsFingerprint(merged);
-  const kept = previous?.source?.fingerprint === fingerprint ? previous.source : undefined;
-  const source = takenFrom === undefined ? kept : takenFrom === null ? undefined : { device: takenFrom, fingerprint };
-  return { format: SETTINGS_FORMAT, version: SETTINGS_VERSION, savedAt, device, ...(source ? { source } : {}), values: merged };
+  const stillFrom = previous?.source && previous.source.fingerprint === rawSettingsFingerprint(previous.values)
+    && askedText(previous.values) === askedText(merged) ? { ...previous.source, fingerprint } : null;
+  const source: SettingsSource | null = takenFrom === undefined ? stillFrom
+    : takenFrom === null ? null : { device: takenFrom, fingerprint, ...(partial ? { partial: true } : {}) };
+  return {
+    format: SETTINGS_FORMAT, version: SETTINGS_VERSION, savedAt, device, ...(source ? { source } : {}),
+    ...(Object.keys(edits).length > 0 ? { edits } : {}), values: merged,
+  };
 };
 
 /** Texte du fichier, indenté, tableaux de nombres sur une ligne (`stringifyJson`). */
@@ -241,7 +313,7 @@ const canonicalJson = (value: unknown): string => {
  * à `null` par une version (`favoriteActivityId`) et absent chez l'autre ne fait donc pas de différence. Les tableaux
  * restent tels quels, vides compris : une liste vide de matériel n'est pas une liste absente.
  */
-const normalizedJson = (value: unknown): string | undefined => {
+export const normalizedJson = (value: unknown): string | undefined => {
   if (value === null || value === undefined) return undefined;
   if (Array.isArray(value)) return `[${value.map((item) => normalizedJson(item) ?? 'null').join(',')}]`;
   if (isObject(value)) {
@@ -255,49 +327,44 @@ const normalizedJson = (value: unknown): string | undefined => {
   return JSON.stringify(value);
 };
 
-/**
- * Tenue des réglages, qui n'en est pas un : versions de la liste d'activités et des pré-réglages (posées par toute
- * écriture, ou par la mise à jour d'une version), ancienne allure imposée par support, abandonnée.
- */
-const BOOKKEEPING = ['activitiesVersion', 'presetsVersion', 'referenceSpeeds'];
-
 /** `tracker.sportSettings` sans les choix retenus ni la tenue. */
 const settingsProper = (sport: Record<string, unknown>): Record<string, unknown> =>
-  Object.fromEntries(Object.entries(sport).filter(([k]) => !REMEMBERED_CHOICES.includes(k) && !BOOKKEEPING.includes(k)));
+  pickSportFields(sport, (c) => c !== 'choix' && c !== 'tenue');
+
+/** Texte des seuls réglages à question, tels qu'écrits : ce qui doit tenir pour qu'un fichier se dise encore pris d'un autre appareil. */
+const askedText = (values: Record<string, unknown>): string => {
+  const sport = values[SPORT_KEY];
+  return normalizedJson(isObject(sport) ? pickSportFields(sport, (c) => c === 'question') : undefined) ?? '';
+};
+
+/** `upgrade`, dont une remise qui lève (réglages d'une forme inattendue) laisse les réglages tels quels. */
+const safeUpgrade = (sport: Record<string, unknown>, upgrade: SportSettingsUpgrade): Record<string, unknown> => {
+  try {
+    return upgrade(sport);
+  } catch {
+    return sport;
+  }
+};
 
 /**
- * Ce que « Prendre ceux de … » donnerait sur cet appareil : les réglages qui voyagent, contrôlés comme à la reprise
- * (`checkedValues`), remis à la version de cette application (`upgrade` : ce que son démarrage ferait), sans les
- * choix retenus, qui restent ceux de l'appareil (`adoptedValues`), ni la tenue ; la liste des activités relue
- * (`readActivities` : absente, celle du premier lancement). Une remise qui lève (réglages d'une forme inattendue)
- * laisse les réglages tels quels.
+ * Ce que « Prendre ceux de … » donnerait sur cet appareil (`askedValues`) : les réglages à question
+ * (`SPORT_FIELD_CLASSES`), remis à la version de cette application (`upgrade` : ce que son démarrage ferait) ; la
+ * liste des activités relue (`readActivities` : absente, celle du premier lancement). Ni le profil ni les autres
+ * éléments fondus, qui passent d'eux-mêmes (lot 361), ni les choix retenus, ni la tenue, ni un réglage inconnu.
  */
 const comparableSettings = (values: Record<string, unknown>, upgrade: SportSettingsUpgrade): Record<string, unknown> => {
-  const checked = checkedValues(values);
-  const picked: Record<string, unknown> = {};
-  for (const key of TRAVELLING_KEYS) {
-    if (!(key in checked)) continue;
-    const value = checked[key];
-    if (key !== SPORT_KEY || !isObject(value)) {
-      picked[key] = value;
-      continue;
-    }
-    let sport = value;
-    try {
-      sport = upgrade(value);
-    } catch {
-      // Tels quels.
-    }
-    picked[key] = { ...settingsProper(sport), activities: readActivities(sport.activities) };
-  }
-  return picked;
+  if (!(SPORT_KEY in values)) return {};
+  const value = values[SPORT_KEY];
+  if (!isObject(value)) return { [SPORT_KEY]: value };
+  const sport = safeUpgrade(value, upgrade);
+  return { [SPORT_KEY]: { ...pickSportFields(sport, (c) => c === 'question'), activities: readActivities(sport.activities) } };
 };
 
 /**
  * Les réglages d'un autre appareil (`theirs`, valeurs de son fichier)
- * changeraient ceux de cet appareil (`mine`) s'ils étaient pris : une clé qui
- * voyage, présente dans son fichier, a une autre valeur ici, une fois les deux
- * remis à la version de cette application (`upgrade`). Ni les choix retenus, ni
+ * changeraient ceux de cet appareil (`mine`) s'ils étaient pris : un réglage à question,
+ * dans son fichier, a une autre valeur ici, une fois les deux
+ * remis à la version de cette application (`upgrade`). Ni ce qui passe sans question (lot 361), ni les choix retenus, ni
  * la tenue (versions), ni l'ordre des clés, ni une valeur par défaut présente
  * d'un côté et absente de l'autre (`normalizedJson`) ne comptent.
  */
@@ -384,7 +451,7 @@ const settingsLeaves = (picked: Record<string, unknown>): Map<string, string> =>
 };
 
 /** Empreinte très courte (FNV-1a sur 32 bits) : celle d'un réglage, rangée par centaines dans une réponse. */
-const shortHash = (text: string): string => {
+export const shortHash = (text: string): string => {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
   return (h >>> 0).toString(36);
@@ -414,9 +481,7 @@ const legacyFingerprint = (values: Record<string, unknown>): string => {
   for (const key of TRAVELLING_KEYS) {
     if (!(key in checked)) continue;
     const value = checked[key];
-    picked[key] = key === SPORT_KEY && isObject(value)
-      ? Object.fromEntries(Object.entries(value).filter(([k]) => !REMEMBERED_CHOICES.includes(k)))
-      : value;
+    picked[key] = key === SPORT_KEY && isObject(value) ? withoutChoices(value) : value;
   }
   return hashText(canonicalJson(picked));
 };
@@ -426,6 +491,35 @@ const stillAnswered = (answer: string | undefined, values: Record<string, unknow
   if (answer === undefined) return false;
   const kept = new Set(answer.split(' '));
   return settingsFingerprint(values, upgrade).split(' ').some((fp) => kept.has(fp)) || kept.has(legacyFingerprint(values));
+};
+
+/** Valeur de chaque réglage au moment de la réponse `answer` (`answeredLeaves`), par empreinte de son chemin ; vide avant le lot 303. */
+const answeredLeafHashes = (answer: string): Map<string, string> => {
+  const kept = new Map<string, string>();
+  for (const word of answer.split(' ')) {
+    const match = /^p:([0-9a-z]+)\.([0-9a-z]+)$/.exec(word);
+    if (match) kept.set(match[1], match[2]);
+  }
+  return kept;
+};
+
+/** Réglage d'un fichier par rapport à la dernière réponse : le même qu'alors, changé depuis, ou réponse muette. */
+export type AnsweredState = 'same' | 'changed' | 'unknown';
+
+/**
+ * Ce que la réponse `answer` sait de chaque réglage du fichier (`settingsLeaves` : `[clé, réglage]` ou `[clé, réglage,
+ * activité]`), pour dater un élément sans date au premier rapprochement (lot 361).
+ */
+export const answeredStates = (answer: string | undefined, values: Record<string, unknown>): ((path: readonly string[]) => AnsweredState) => {
+  if (answer === undefined) return () => 'unknown';
+  if (answer.split(' ').includes(rawSettingsFingerprint(values))) return () => 'same';
+  const kept = answeredLeafHashes(answer);
+  if (kept.size === 0) return () => 'unknown';
+  const now = settingsLeaves(rawSettings(values));
+  return (path) => {
+    const text = now.get(JSON.stringify(path));
+    return kept.get(shortHash(JSON.stringify(path))) === (text === undefined ? undefined : shortHash(text)) ? 'same' : 'changed';
+  };
 };
 
 /**
@@ -441,11 +535,7 @@ const onlyAnsweredDifferences = (
   upgrade: SportSettingsUpgrade
 ): boolean => {
   if (answer === undefined) return false;
-  const kept = new Map<string, string>();
-  for (const word of answer.split(' ')) {
-    const match = /^p:([0-9a-z]+)\.([0-9a-z]+)$/.exec(word);
-    if (match) kept.set(match[1], match[2]);
-  }
+  const kept = answeredLeafHashes(answer);
   if (kept.size === 0) return false;
   const now = settingsLeaves(rawSettings(values));
   // Un réglage absent de la réponse n'avait pas de valeur là-bas : il n'a pas bougé s'il n'en a toujours pas.
@@ -570,14 +660,8 @@ export const settingsActivityCount = (file: SettingsFile): number => {
 
 // --- Choix retenus ---
 
-/**
- * Choix retenus d'une fois sur l'autre, qui ne sont pas des réglages : le
- * support ou l'activité du module (`sport`, l'ancienne clé, et
- * `moduleActivity`), l'activité proposée à l'enregistrement, la dernière
- * séance lancée au compteur, du fractionné comme du Timer, et les dernières
- * bornes de la course à bornes.
- */
-const REMEMBERED_CHOICES = ['sport', 'moduleActivity', 'recordActivity', 'lastIntervalWorkout', 'lastTimerWorkout', 'heartBands'];
+/** `tracker.sportSettings` sans les choix retenus (`SPORT_FIELD_CLASSES`). */
+const withoutChoices = (sport: Record<string, unknown>): Record<string, unknown> => pickSportFields(sport, (c) => c !== 'choix');
 
 /**
  * Empreinte des réglages qui voyagent, sans les choix retenus : ouvrir une
@@ -587,8 +671,7 @@ const REMEMBERED_CHOICES = ['sport', 'moduleActivity', 'recordActivity', 'lastIn
 export const settingsSignature = (values: Record<string, unknown>): string => {
   const sportSettings = values[SPORT_KEY];
   if (!isObject(sportSettings)) return JSON.stringify(values);
-  const settings = Object.fromEntries(Object.entries(sportSettings).filter(([key]) => !REMEMBERED_CHOICES.includes(key)));
-  return JSON.stringify({ ...values, [SPORT_KEY]: settings });
+  return JSON.stringify({ ...values, [SPORT_KEY]: withoutChoices(sportSettings) });
 };
 
 /**
@@ -606,7 +689,7 @@ export const checkedValues = (values: Record<string, unknown>): Record<string, u
 };
 
 /**
- * Valeurs à prendre en reprenant le fichier d'un autre appareil : les
+ * Valeurs à prendre en reprenant le fichier d'un autre appareil (« Reprendre ») : les
  * siennes, sauf les choix retenus, qui restent ceux de cet appareil.
  */
 export const adoptedValues = (raw: Record<string, unknown>, mine: Record<string, unknown>): Record<string, unknown> => {
@@ -614,9 +697,35 @@ export const adoptedValues = (raw: Record<string, unknown>, mine: Record<string,
   const theirSport = theirs[SPORT_KEY];
   if (!isObject(theirSport)) return theirs;
   const mySport = mine[SPORT_KEY];
-  const settings: Record<string, unknown> = Object.fromEntries(Object.entries(theirSport).filter(([key]) => !REMEMBERED_CHOICES.includes(key)));
-  if (isObject(mySport)) for (const key of REMEMBERED_CHOICES) if (key in mySport) settings[key] = mySport[key];
-  return { ...theirs, [SPORT_KEY]: settings };
+  const myChoices = isObject(mySport) ? pickSportFields(mySport, (c) => c === 'choix') : {};
+  return { ...theirs, [SPORT_KEY]: { ...withoutChoices(theirSport), ...myChoices } };
+};
+
+/**
+ * Valeurs à prendre par « Prendre ceux de … » (le bandeau, lot 361) : les réglages à question de l'autre appareil, et
+ * la tenue qui va avec sa liste d'activités ; le reste ne bouge pas ici (éléments fondus, choix retenus, réglages
+ * inconnus, dont ceux que l'autre a seul sont ajoutés), hors du matériel et de la case « Zones » d'une activité que
+ * sa liste n'a plus : elle est supprimée ici aussi. `{}` si son fichier n'a pas de réglages.
+ */
+export const askedValues = (theirs: Record<string, unknown>, mine: Record<string, unknown>, upgrade: SportSettingsUpgrade = asIs): Record<string, unknown> => {
+  const theirSport = theirs[SPORT_KEY];
+  if (!isObject(theirSport)) return {};
+  const mySport = isObject(mine[SPORT_KEY]) ? mine[SPORT_KEY] : {};
+  const listed = (sport: Record<string, unknown>) => new Set(readActivities(safeUpgrade(sport, upgrade).activities).map((a) => a.id));
+  const kept = listed(theirSport);
+  const gone = new Set([...listed(mySport)].filter((id) => !kept.has(id)));
+  const settings: Record<string, unknown> = {
+    ...pickSportFields(theirSport, (c) => c === undefined),
+    ...pickSportFields(mySport, (c) => c !== 'question' && c !== 'tenue'),
+    ...pickSportFields(theirSport, (c) => c === 'question' || c === 'tenue'),
+  };
+  if (gone.size > 0) {
+    for (const field of ['gearGroups', 'hrZoneLines']) {
+      const table = settings[field];
+      if (isObject(table)) settings[field] = Object.fromEntries(Object.entries(table).filter(([id]) => !gone.has(id)));
+    }
+  }
+  return { [SPORT_KEY]: settings };
 };
 
 // --- Ancien `reglages.json` ---

@@ -92,7 +92,13 @@ console.log('réglages posés :', await setStored('tracker.sportSettings', { ...
 console.log('fichier à la main :', await writeFile('a-moi.txt', 'à garder'));
 const lea = {
   format: 'tracker-reglages', version: 2, savedAt: Date.now() + 3_600_000, device: { id: 'appareil-de-lea', name: 'Léa' },
-  values: { 'tracker.sportSettings': { thresholds: { running: 9 }, presetsVersion: 3 } },
+  // Du matériel et une séance, qui passent d'ordinaire sans question (lot 361) : « Réglages d'usine » ne doit pas les ramener.
+  values: {
+    'tracker.sportSettings': {
+      thresholds: { running: 9 }, presetsVersion: 3, gearGroups: { running: [{ id: 'g1', name: 'Chaussures', items: [{ id: 'i1', name: 'Route' }] }] },
+      timerPresets: [{ id: 'banc-1', name: 'Gainage', workout: { reps: 4, workS: 40, restS: 20 } }],
+    },
+  },
 };
 console.log('fichier de Léa :', await writeFile('reglages/lea.json', JSON.stringify(lea, null, 2)));
 
@@ -126,6 +132,7 @@ const factory = await stored('tracker.sportSettings');
 console.log('réglages des activités :', JSON.stringify(factory));
 check("réglages d'usine : seuil de Course effacé", factory?.thresholds?.running === undefined, JSON.stringify(factory?.thresholds));
 check("réglages d'usine : réglages de Léa pas repris d'office", factory?.thresholds?.running !== 9);
+check("réglages d'usine : ni le matériel ni la séance de Léa ne reviennent (lot 361)", !factory?.gearGroups?.running && !factory?.timerPresets, JSON.stringify(factory));
 check("réglages d'usine : tailles de panneaux effacées", (await stored('tracker.panelSizes')) === null);
 check("réglages d'usine : instant des réglages posé", typeof (await stored('tracker.settingsSavedAt')) === 'number');
 check("réglages d'usine : profil gardé", (await stored('tracker.runnerProfile'))?.me?.weightKg === 71);

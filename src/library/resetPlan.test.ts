@@ -65,6 +65,8 @@ describe("clés de l'appareil", () => {
     const { remove, write } = factoryKeyPlan(1);
     const touched = [...remove, ...Object.keys(write)];
     for (const key of [
+      // Récrites à part, jamais retirées : sans elles, la fusion ramènerait matériel et séances (lot 361).
+      STORAGE_KEYS.settingsEdits,
       STORAGE_KEYS.runnerProfile, STORAGE_KEYS.restingHr, STORAGE_KEYS.deviceId, STORAGE_KEYS.deviceName, STORAGE_KEYS.summaryGestures,
       STORAGE_KEYS.followedTrace, STORAGE_KEYS.libraryCache, STORAGE_KEYS.permissionsSeenVersion, STORAGE_KEYS.autostartOpened,
       STORAGE_KEYS.brouillons, STORAGE_KEYS.itineraireEnCours, STORAGE_KEYS.intervalRun, STORAGE_KEYS.stopwatch, STORAGE_KEYS.memoryFolder,

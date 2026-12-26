@@ -46,6 +46,9 @@ export const KEY_CLASSES: Record<StorageKeyName, KeyClass> = {
   seenSettingsFiles: 'reglage',
   // Retirées, les réponses au bandeau des réglages laissent proposer de nouveau ceux des autres appareils : proposés, jamais repris d'office.
   answeredSettings: 'reglage',
+  // Dates des réglages fondus d'un appareil à l'autre : « Réglages d'usine » les récrit au lieu de les retirer
+  // (`editsAfterFactoryReset`), sans quoi la fusion ramènerait aussitôt le matériel et les séances effacés.
+  settingsEdits: 'donnee',
   summaryGestures: 'donnee',
   sailingNotes: 'donnee',
   followedTrace: 'donnee',

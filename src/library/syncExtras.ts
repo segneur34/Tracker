@@ -15,7 +15,9 @@ import { SYNC_SIDES, otherSyncSide, syncFileRole, type SyncSideName, type SyncSt
  * supprimé, d'aucun côté, et rien ne compte pour le garde-fou.
  *
  * Fichiers de réglages : recopiés comme des fichiers, jamais adoptés. Aucune valeur de réglage d'un appareil ne
- * change : chaque appareil garde les siens (DECISIONS §8), et ceux reçus ne s'adoptent que par « Reprendre ».
+ * change ici : chaque appareil garde les siens (DECISIONS §8), et ceux reçus ne s'adoptent que par « Reprendre » ; le
+ * matériel, les séances gardées, les tests et le profil, eux, se fondent quand l'appareil relit sa mémoire
+ * (`hooks/sessionLibrary/deviceSettings.ts`, lot 361).
  * - Un fichier que l'autre côté n'a pas lui est recopié, sauf s'il ne se lit pas, s'il porte l'identifiant de
  *   l'appareil qui le recevrait (chaque appareil écrit seul son fichier), ou si ce côté a déjà, sous un autre nom,
  *   un fichier du même appareil au moins aussi récent (appareil renommé : l'ancien nom ne revient pas ; renommé sans

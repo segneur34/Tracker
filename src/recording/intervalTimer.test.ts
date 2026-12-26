@@ -185,8 +185,9 @@ describe('séances gardées et relecture', () => {
       { id: 's1', name: 'Pyramide', workout },
       { id: 's2', name: '4 × 2:00 / 1:00', workout: { reps: 4, workS: 120, restS: 60 } },
     ]);
-    expect(newPresetId(presets)).toBe('s3');
-    expect(newPresetId([{ id: 's2', name: 'x', workout }])).toBe('s3');
+    // Tiré au hasard : deux appareils ne donnent pas le même identifiant à deux séances (lot 361).
+    expect(newPresetId()).not.toBe(newPresetId());
+    expect(newPresetId()).not.toMatch(/^s\d+$/);
   });
 
   it('relit les séances d’une fiche et une séance du journal', () => {
@@ -201,9 +202,11 @@ describe('séances gardées et relecture', () => {
 
   it('ajoute, modifie et retire une séance gardée, plafond compris', () => {
     const one = addPreset([], ' Gainage ', workout);
-    expect(one).toEqual([{ id: 's1', name: 'Gainage', workout }]);
-    const two = addPreset(one, '', { reps: 4, workS: 120, restS: 60 });
-    expect(two[1]).toEqual({ id: 's2', name: '4 × 2:00 / 1:00', workout: { reps: 4, workS: 120, restS: 60 } });
+    expect(one).toEqual([{ id: expect.any(String), name: 'Gainage', workout }]);
+    const added = addPreset(one, '', { reps: 4, workS: 120, restS: 60 });
+    expect(added[1]).toEqual({ id: expect.any(String), name: '4 × 2:00 / 1:00', workout: { reps: 4, workS: 120, restS: 60 } });
+    expect(added[1].id).not.toBe(added[0].id);
+    const two = added.map((p, i) => ({ ...p, id: `s${i + 1}` }));
     // Séance non valable : la liste rendue telle quelle, même référence.
     expect(addPreset(two, 'x', { reps: 0, workS: 60, restS: 0 })).toBe(two);
     const full = Array.from({ length: MAX_INTERVAL_PRESETS }, (_, i) => ({ id: `s${i + 1}`, name: `n${i}`, workout }));
@@ -215,8 +218,8 @@ describe('séances gardées et relecture', () => {
     expect(replacePreset(two, 's9', 'x', workout)).toBe(two);
 
     expect(withoutPreset(two, 's1')).toEqual([two[1]]);
-    // Un identifiant libre, pas celui d'une séance restante.
-    expect(addPreset(withoutPreset(two, 's1'), 'neuve', workout)[1].id).toBe('s3');
+    // Un identifiant neuf, jamais celui d'une séance retirée ou restante.
+    expect(['s1', 's2']).not.toContain(addPreset(withoutPreset(two, 's1'), 'neuve', workout)[1].id);
   });
 
   it('une séance du Timer garde son genre, une séance d’avant reste du fractionné', () => {

@@ -18,7 +18,9 @@ import { plural } from '../core/basics';
  * propose de le reprendre : seul moyen là où l'on ne peut rien déposer dans
  * la mémoire (celle du navigateur, sous Firefox). `SettingsOfferBanner` propose les réglages d'un autre appareil
  * quand ils diffèrent de ceux-ci (carte Mémoire, en tête des bibliothèques comme dans Réglages ; lot 242-3, d'après
- * Gtracker) : rien n'est remplacé sans « Remplacer » dans une fenêtre de l'application.
+ * Gtracker) : rien n'est remplacé sans « Remplacer » dans une fenêtre de l'application. Le matériel, les séances
+ * gardées, les réglages des tests et le profil passent sans question (lot 361) : le bandeau n'en parle pas et ne les
+ * prend pas, « Reprendre » remplace tout.
  */
 
 
@@ -27,21 +29,26 @@ const mutedStyle = { margin: 0, color: 'var(--muted)', fontSize: 'var(--text-s)'
 /**
  * Confirmation avant de prendre les réglages d'un autre appareil, depuis le bandeau, la liste ou un import :
  * « Remplacer » les prend (la page se recharge ensuite), « Annuler », × ou le fond ne changent rien.
- * `onClose` dit si l'on a pris.
+ * `scope` : `question` depuis le bandeau, `tout` ailleurs (`adoptSettingsFile`). `onClose` dit si l'on a pris.
  */
-function AdoptSettingsDialog({ file, onClose }: { file: SettingsFileInfo; onClose: (adopted: boolean) => void }) {
+function AdoptSettingsDialog({ file, scope, onClose }: {
+  file: SettingsFileInfo;
+  scope: 'tout' | 'question';
+  onClose: (adopted: boolean) => void;
+}) {
   const cancel = () => onClose(false);
   const confirm = () => {
-    void adoptSettingsFile(file.fileName);
+    void adoptSettingsFile(file.fileName, scope);
     onClose(true);
   };
+  const here = isNativeApp() ? 'ce téléphone' : 'cet ordinateur';
   return (
     <Dialog title={`Prendre les réglages de « ${file.name} » ?`} onClose={cancel}>
       <div className="ui-stack-2">
         <p className="ui-m-0">
-          {isNativeApp()
-            ? 'Ils remplacent ceux de ce téléphone : activités et leurs réglages, profil du pratiquant, séances du compteur.'
-            : 'Ils remplacent ceux de cet ordinateur : activités et leurs réglages, profil du pratiquant, séances du compteur.'}
+          {scope === 'question'
+            ? `Ils remplacent ceux de ${here} : activités et leurs réglages. Le matériel, les séances gardées et le profil passent d'eux-mêmes d'un appareil à l'autre.`
+            : `Ils remplacent ceux de ${here} : activités et leurs réglages, matériel, profil du pratiquant, séances gardées.`}
         </p>
         <p className="ui-hint">Une session dont l'activité n'existe pas dans ces réglages s'affichera sous le nom de son calcul.</p>
       </div>
@@ -71,7 +78,7 @@ export function SettingsOfferBanner() {
         <Button size="s" onClick={() => keepOwnSettings(settingsOffer.fileName)}>Garder les miens</Button>
         <Button size="s" variant="primary" onClick={() => setConfirming(settingsOffer.fileName)}>Prendre ceux de « {settingsOffer.name} »</Button>
       </span>
-      {confirming === settingsOffer.fileName && <AdoptSettingsDialog file={settingsOffer} onClose={() => setConfirming(null)} />}
+      {confirming === settingsOffer.fileName && <AdoptSettingsDialog file={settingsOffer} scope="question" onClose={() => setConfirming(null)} />}
     </div>
   );
 }
@@ -157,7 +164,7 @@ function SettingsFiles() {
           <input type="file" accept=".json,application/json" hidden onChange={(e) => void handleImport(e)} />
         </label>
       </div>
-      {adopting && <AdoptSettingsDialog file={adopting.file} onClose={closeAdopting} />}
+      {adopting && <AdoptSettingsDialog file={adopting.file} scope="tout" onClose={closeAdopting} />}
       {importNote && <p style={{ ...mutedStyle, color: importNote.failed ? 'var(--danger)' : 'var(--muted)' }}>{importNote.text}</p>}
     </div>
   );

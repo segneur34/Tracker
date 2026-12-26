@@ -175,7 +175,7 @@ Un script **à verdict** contrôle lui-même des chiffres ou des états attendus
 - `reglages.mjs <port> [<dossier des captures>]` : un fichier de réglages par appareil (point 90), sur un profil neuf, sans réseau, dans la mémoire du navigateur. Les fichiers de réglages qu'il fabrique portent `presetsVersion` à 3 : sans elle, un fichier d'avant verrait ses seuils effacés une fois à la reprise (point 168), et le seuil relu serait `undefined`. Il vérifie :
   - `reglages/pc.json` écrit au premier lancement ;
   - le passage depuis un ancien `reglages.json` plus récent : repris une dernière fois, puis retiré ;
-  - le fichier d'un autre appareil (« Léa », activités de la version 3) déposé dans `reglages/` : visible après « Mettre à jour », pas repris de lui-même, proposé parce qu'il diffère par le bandeau « Les réglages de « Léa » sont différents de ceux de cet ordinateur » (lot 242-3) ;
+  - le fichier d'un autre appareil (« Léa », activités de la version 3) déposé dans `reglages/` : visible après « Mettre à jour », pas repris de lui-même (hors de son poids, qui passe sans question comme tout le profil, lot 361), proposé parce qu'il diffère par le bandeau « Les réglages de « Léa » sont différents de ceux de cet ordinateur » (lot 242-3) ;
   - « Prendre ceux de « Léa » » du bandeau, puis « Remplacer » dans la fenêtre de la page (aucune boîte du navigateur) : activités recolorées dans les nuances de leur famille, seuil repris, choix retenus de l'appareil gardés ; plus de bandeau ensuite ;
   - le renommage de l'appareil, qui renomme son fichier, et le refus d'un nom déjà pris ;
   - un autre appareil sous le nom de celui-ci : l'appareil prend un nom libre et le dit ; le bandeau le propose, « Garder les miens » le retire pour de bon ;
