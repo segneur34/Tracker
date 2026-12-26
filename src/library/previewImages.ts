@@ -29,7 +29,7 @@ export const PREVIEW_IMAGE_INDEX_VERSION = 2;
  * Borne des images gardées en octets (somme des PNG), calme avant de réécrire l'index, et attente du ménage après la
  * lecture de l'index, pour qu'il passe après les premières images montrées.
  */
-export const PREVIEW_IMAGE_DEFAULTS = { maxBytes: 10e6, writeDelayMs: 2000, tidyDelayMs: 10_000 } as const;
+export const PREVIEW_IMAGE_DEFAULTS = { maxBytes: 40e6, writeDelayMs: 2000, tidyDelayMs: 10_000 } as const;
 
 export interface PreviewImageStoreOptions {
   maxBytes: number;

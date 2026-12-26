@@ -1,6 +1,6 @@
 # 345 · Une carte de toutes mes sorties
 
-Écrit le 26/12, avant réponse de l'utilisateur sur la maquette : **aucun code avant elle.**
+Écrit le 26/12. Maquette acceptée le même jour, conseils compris (https://claude.ai/artifact/VGFvisqCzGbifZno1fdUcr, chapitre 4).
 
 But : voir d'un coup d'œil où l'on est allé, tous sports, et rouvrir une sortie depuis la carte. Ordinateur et téléphone.
 

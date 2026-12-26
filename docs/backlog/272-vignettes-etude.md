@@ -90,5 +90,5 @@ Preuve finale : `mesure-vignettes-tel.mjs` sur une APK de débogage, mêmes page
 
 - **Le brief se trompait** sur `OffscreenCanvas.convertToBlob` : dans la page, il attend 4 s lui aussi dès qu'elle est au repos (4 073 ms pour quatre images ; 55 à 105 ms dans un worker, page au repos ou défilée). D'où `canvasPngWorker.ts`.
 - Reste : ce qui attend encore dans Itinéraires (2,2 s) est la lecture des 28 fiches par le dossier mémoire, de 1,9 à 3,4 s du lancement.
-- Plafond : 10 Mo en attendant la réponse de l'utilisateur (40 conseillé).
+- Plafond : 40 Mo (réponse de l'utilisateur, 26/12).
 - Revenir à la 1.1.23 efface les images gardées par le lot (index version 2) ; elles se refont.
