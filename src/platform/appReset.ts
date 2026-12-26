@@ -3,7 +3,7 @@ import { incomingFiles } from './incomingFile';
 import { PENDING_DIR } from './memoryFolder';
 import { MOTION_DIR } from './motion';
 import { clearPreviewImages } from './previewImages';
-import { clearPreviewDocument } from './previewStore';
+import { clearOutingTracksDocument, clearPreviewDocument } from './previewStore';
 import { isNativeApp } from './runtime';
 import { tileStore } from './tileCache';
 import { forgetWatchFiles } from './watchCable';
@@ -14,12 +14,13 @@ import { forgetWatchFiles } from './watchCable';
  *
  * - Sur le téléphone, dans le dossier privé : les sessions en attente d'un dossier (`en-attente/`), les captures
  *   des capteurs (`capteurs/`), le journal de l'enregistrement et ceux mis de côté, les tuiles gardées (`tuiles/`),
- *   les vignettes (`vignettes.json`, `vignettes-images/`), la file des fichiers reçus d'une autre application (sinon
- *   l'un d'eux se rangerait au lancement suivant) ; dans le cache, l'image partagée (`partage/`). L'appairage avec
- *   l'ordinateur, gardé par Android hors de l'application web, reste : la synchronisation doit pouvoir tout rendre.
- * - Dans le navigateur et le programme Windows : les caches des tuiles et des vignettes ; dans le programme Windows,
- *   ce que la coquille a gardé de la montre (fichiers déjà vus, copies, FIT en attente). Le profil du programme
- *   garde son journal, la place de sa fenêtre, le dossier retenu et l'appairage sans fil.
+ *   les vignettes (`vignettes.json`, `vignettes-images/`), les traces de la carte des sorties (`carte-sorties.json`),
+ *   la file des fichiers reçus d'une autre application (sinon l'un d'eux se rangerait au lancement suivant) ; dans le
+ *   cache, l'image partagée (`partage/`). L'appairage avec l'ordinateur, gardé par Android hors de l'application web,
+ *   reste : la synchronisation doit pouvoir tout rendre.
+ * - Dans le navigateur et le programme Windows : les caches des tuiles, des vignettes et de la carte des sorties ;
+ *   dans le programme Windows, ce que la coquille a gardé de la montre (fichiers déjà vus, copies, FIT en attente). Le
+ *   profil du programme garde son journal, la place de sa fenêtre, le dossier retenu et l'appairage sans fil.
  *
  * Chaque effacement est tenté, même si un autre échoue : il n'y a plus rien à garder.
  */
@@ -43,6 +44,7 @@ export const clearDeviceFiles = async (): Promise<void> => {
   await quietly(() => tileStore.clear());
   await quietly(clearPreviewDocument);
   await quietly(clearPreviewImages);
+  await quietly(clearOutingTracksDocument);
   await quietly(clearRecordingJournals);
   await quietly(forgetWatchFiles);
   if (!isNativeApp()) return;

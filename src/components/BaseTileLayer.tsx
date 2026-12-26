@@ -4,9 +4,8 @@ import { createPortal } from 'react-dom';
 import { useMap } from './map/mapContext';
 import L from 'leaflet';
 import { MAP_BASES, type MapBase } from '../core/mapBase';
-import type { SportFamily } from '../core/sportProfiles';
 import { TILE_CACHE_DEFAULTS, tilesToRetry, tileViewOf, type TileCoord, type TileView } from '../core/tiles';
-import { useMapBase } from '../hooks/useMapBase';
+import { useMapBase, type MapBaseOwner } from '../hooks/useMapBase';
 import { onNetworkBack, resolveExactTile, resolveTile } from '../platform/mapTiles';
 import { isForeground, onForeground } from '../platform/screen';
 import { NARROW_QUERY } from '../hooks/useNarrowScreen';
@@ -379,13 +378,14 @@ const BASE_CHOICES: ReadonlyArray<{ base: MapBase; label: string }> = [
 
 /**
  * Bouton du coin haut gauche, sous le + et le −, qui ouvre le choix du fond
- * (plan ou satellite) à sa droite. Un choix le ferme ; un toucher ailleurs ou
+ * (plan ou satellite) à sa droite ; dans un coin droit (carte des sorties), le
+ * choix s'ouvre à sa gauche. Un choix le ferme ; un toucher ailleurs ou
  * Échap aussi, sans rien changer.
  */
-function BaseSwitch({ base, onChange }: { base: MapBase; onChange: (base: MapBase) => void }) {
+function BaseSwitch({ base, position, onChange }: { base: MapBase; position: 'topleft' | 'topright'; onChange: (base: MapBase) => void }) {
   const [open, setOpen] = useState(false);
   // Un toucher sur le bouton ou le menu ne va pas à la carte : ni plein écran, ni point posé.
-  const container = useMapControl('leaflet-bar map-base-switch');
+  const container = useMapControl(position === 'topright' ? 'leaflet-bar map-base-switch map-base-switch--right' : 'leaflet-bar map-base-switch', position);
   useCloseOnOutsideOrEscape(open, () => container, () => setOpen(false));
   return createPortal(
     <>
@@ -412,12 +412,16 @@ function BaseSwitch({ base, onChange }: { base: MapBase; onChange: (base: MapBas
   );
 }
 
-function BaseTileLayer({ family }: { family?: SportFamily }) {
+function BaseTileLayer({ family, position = 'topleft' }: {
+  family?: MapBaseOwner;
+  /** Coin du bouton du fond, sous le + et le −. */
+  position?: 'topleft' | 'topright';
+}) {
   const [base, setBase] = useMapBase(family ?? null);
   return (
     <>
       <TileLayer base={base} />
-      {family && <BaseSwitch base={base} onChange={setBase} />}
+      {family && <BaseSwitch base={base} position={position} onChange={setBase} />}
     </>
   );
 }

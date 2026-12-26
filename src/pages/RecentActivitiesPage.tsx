@@ -6,12 +6,13 @@ import PageBackdrop from '../components/PageBackdrop';
 import RecentActivities from '../components/RecentActivities';
 import { IconHistory, IconPin } from '../components/icons';
 import { plural } from '../core/basics';
-import { FROM_RECENT, spotFilterOf, type RecentOrigin } from '../core/parentPage';
+import { FROM_RECENT, isTraceless, spotFilterOf, type RecentOrigin } from '../core/parentPage';
 import { useFavoriteBackdrop } from '../hooks/useFavoriteBackdrop';
-import { useRecentActivities } from '../hooks/useRecentActivities';
+import { useRecentActivities, useTracelessActivities } from '../hooks/useRecentActivities';
 import { useRetainedScroll } from '../hooks/useRetainedScroll';
 import { useRouteLibrary } from '../hooks/useRouteLibrary';
 import { useLibraryFields } from '../hooks/useSessionLibrary';
+import { TRACELESS_TITLE } from '../library/outingsView';
 import { RECENT_ACTIVITIES_TITLE, recentActivitiesCount } from '../library/recentActivities';
 
 /**
@@ -21,6 +22,8 @@ import { RECENT_ACTIVITIES_TITLE, recentActivitiesCount } from '../library/recen
  * préféré, défilement retenu au retour d'une analyse, qui revient ici (`FROM_RECENT`).
  * Avec `?lieu=` (lot 300, médaillon « Spot préféré » du Profil, qui est alors sa page au-dessus) : toutes les sessions
  * de ce lieu dans la période du Profil, sans itinéraire ; le bandeau porte le nom du lieu et leur nombre.
+ * Avec `?sanstrace=1` (lot 345, « Les voir » de la carte des sorties, qui est alors sa page au-dessus) : toutes les
+ * sorties sans trace, celles que la carte compte à part.
  */
 function RecentActivitiesPage() {
   const { status } = useLibraryFields('status');
@@ -28,21 +31,25 @@ function RecentActivitiesPage() {
   const backdrop = useFavoriteBackdrop();
   const { search } = useLocation();
   const spot = spotFilterOf(search);
-  const { recent, activities } = useRecentActivities(spot);
-  useRetainedScroll(spot ? `recentes:${spot.name}` : 'recentes', status !== 'opening');
+  const traceless = spot === null && isTraceless(search);
+  const { recent: latest, activities } = useRecentActivities(spot);
+  const without = useTracelessActivities(traceless);
+  const recent = traceless ? without : latest;
+  useRetainedScroll(spot ? `recentes:${spot.name}` : traceless ? 'recentes:sanstrace' : 'recentes', status !== 'opening');
   const count = spot ? plural(recent.length, 'session') : recentActivitiesCount(recent);
-  const from: RecentOrigin = spot ? { ...FROM_RECENT, lieu: spot.name, periode: spot.period ?? undefined } : FROM_RECENT;
+  const from: RecentOrigin = spot ? { ...FROM_RECENT, lieu: spot.name, periode: spot.period ?? undefined }
+    : traceless ? { ...FROM_RECENT, sansTrace: true } : FROM_RECENT;
+  const title = spot ? spot.name : traceless ? TRACELESS_TITLE : RECENT_ACTIVITIES_TITLE;
+  const none = spot ? 'Aucune session à ce lieu.' : traceless ? 'Aucune sortie sans trace.' : "Aucune sortie ni itinéraire pour l'instant.";
 
   return (
     <div className="ui-page ui-page--backdrop lib-page">
       <PageBackdrop variant={backdrop} />
-      <LibraryBanner photo={photo} icon={spot ? <IconPin size={44} /> : <IconHistory size={44} />} title={spot ? spot.name : RECENT_ACTIVITIES_TITLE}>
+      <LibraryBanner photo={photo} icon={spot ? <IconPin size={44} /> : <IconHistory size={44} />} title={title}>
         {count && <p className="lib-banner__count">{count}</p>}
       </LibraryBanner>
       <MemoryStatus compact />
-      {status === 'ready' && loaded && recent.length === 0 && (
-        <p className="ui-hint ui-hint--m">{spot ? 'Aucune session à ce lieu.' : "Aucune sortie ni itinéraire pour l'instant."}</p>
-      )}
+      {status === 'ready' && loaded && recent.length === 0 && <p className="ui-hint ui-hint--m">{none}</p>}
       <RecentActivities entries={recent} activities={activities} from={from} />
     </div>
   );

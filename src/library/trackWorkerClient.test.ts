@@ -187,7 +187,9 @@ describe('runInWorker', () => {
 
   it('l’analyse ouverte ne passe pas derrière les résumés : chaque file son worker', async () => {
     vi.stubGlobal('Worker', FakeWorker);
-    expect(TRACK_QUEUE).toEqual({ prepare: 'analyse', analyzeSailing: 'analyse', release: 'analyse', summarize: 'fond', colorTrack: 'fond' });
+    expect(TRACK_QUEUE).toEqual({
+      prepare: 'analyse', analyzeSailing: 'analyse', release: 'analyse', summarize: 'fond', colorTrack: 'fond', outingTrack: 'fond',
+    });
     FakeWorker.hold = true;
     const record = sessionRecord({ sport: 'wingfoil' });
     const summary = runInWorker('summarize', textA, summarizeGpxOptions(record, () => ({ thresholdOverride: 8, foil: true })));

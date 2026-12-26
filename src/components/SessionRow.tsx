@@ -1,5 +1,4 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { plural } from '../core/basics';
 import { timeOfDayShort, weekdayDayMonthYear } from '../core/calendar';
 import type { AnalysisFrom } from '../core/parentPage';
 import type { Activity } from '../core/activities';
@@ -10,14 +9,13 @@ import { launchMark } from '../core/launchTiming';
 import { smoothHeartRate } from '../core/heartRate';
 import { heartRatePointsFrom } from '../core/heartRateSession';
 import type { ShareView } from '../core/shareImage';
-import { getSportProfile, hasPositions, sportFamily, sportTreatment, type SportFamily } from '../core/sportProfiles';
+import { getSportProfile, hasPositions, sportFamily, type SportFamily } from '../core/sportProfiles';
 import { coloredSegments } from '../core/trackColor';
-import { formatDecimal, formatDuration, formatMeters, formatShortDuration, formatLandSpeed, formatSpeed, formatDistanceAuto } from '../core/units';
-import { heartRatePreviewPath, repsDone } from '../land/heartRateSession';
+import { heartRatePreviewPath } from '../land/heartRateSession';
 import { useOpenSession } from '../hooks/useLibraryNavigation';
 import { useNearViewport } from '../hooks/useNearViewport';
 import { readSessionGpx, removeSession, updateSessionRecord } from '../hooks/useSessionLibrary';
-import { activitySpeedRanges, effectiveDistanceUnit, effectiveSpeedUnit } from '../hooks/useSportSettings';
+import { activitySpeedRanges } from '../hooks/useSportSettings';
 import { useDeletesToTrash } from '../hooks/useTrash';
 import { previewImageStore } from '../library/previewImageStore';
 import { previewImageKey, type PreviewMeta } from '../library/previewImages';
@@ -25,15 +23,14 @@ import { previewStore } from '../library/previewStore';
 import { previewFingerprint, previewKey, roundPreviewPoints, type PreviewTrack } from '../library/previewTracks';
 import type { LibrarySession } from '../library/record';
 import { readRenameDraft, sessionDisplayName } from '../library/sessionName';
-import { summaryMovingSpeedMs } from '../library/shareStats';
 import { sessionSpeedRange, type SessionColorTrack } from '../library/sessionTrack';
 import { runInWorker } from '../library/trackWorkerClient';
 import { trashDeleteButton } from '../library/trash';
-import { heartOriginOf } from '../library/watchHeart';
 import ActivitySelect, { ActivitySheet } from './ActivitySelect';
 import { TRACK_PREVIEW, thinForPreview } from './drawTrackPreview';
 import { HEART_RATE_COLOR } from './heartRateColors';
 import ListRow from './ListRow';
+import { rowStats } from './sessionRowStats';
 import SessionRenameField from './SessionRenameField';
 import { TrackPreviewFrame, TrackPreviewImage, TrackPreviewStatus } from './TrackPreviewFrame';
 import Button from './ui/Button';
@@ -48,54 +45,6 @@ import './SessionRow.css';
  * de la bibliothèque pour être la même aux deux endroits. Les vignettes
  * déjà dessinées sont gardées ici, communes aux deux pages.
  */
-
-
-/** Chiffres d'une ligne, selon le traitement de son calcul. */
-const rowStats = (session: LibrarySession, activity: Activity | null): string[] => {
-  const { summary } = session.record;
-  // Sans trace (muscu, lot I du 25/10) : durée, FC moyenne et max, répétitions ; ni distance ni vitesse.
-  if (session.record.sport !== null && !hasPositions(session.record.sport)) {
-    const stats = [formatDuration(summary.endMs - summary.startMs)];
-    // Nuit du test « FC de nuit » (lot 213) : sa FC la plus basse (le nom de l'activité est déjà sur la ligne).
-    if (summary.night?.lowBpm != null) return [...stats, `creux ${Math.round(summary.night.lowBpm)} bpm`];
-    if (summary.heartRate) stats.push(`FC moy. ${summary.heartRate.avgBpm}`, `FC max ${summary.heartRate.maxBpm}`);
-    const reps = repsDone(session.record.intervals);
-    if (reps > 0) stats.push(`${reps} rép.`);
-    return stats;
-  }
-  const distanceUnit = activity ? effectiveDistanceUnit(activity) : 'km';
-  const stats = [formatDuration(summary.endMs - summary.startMs), formatDistanceAuto(summary.distanceM, distanceUnit)];
-  if (activity === null) return stats;
-  if (sportTreatment(activity.base) === 'voile') {
-    stats.push(`max ${formatSpeed(summary.maxSpeedMs, effectiveSpeedUnit(activity))}`);
-    if (summary.maneuverCount !== undefined) stats.push(plural(summary.maneuverCount, 'manœuvre'));
-  } else if (sportTreatment(activity.base) === 'surf') {
-    // Vagues, plus longue vague ; sur foil, le plus long vol.
-    if (summary.waveCount !== undefined) stats.push(`${summary.waveCount} vague${summary.waveCount > 1 ? 's' : ''}`);
-    if (summary.longestWaveM != null) stats.push(`plus longue ${Math.round(summary.longestWaveM)} m`);
-    if (summary.longestFlightS != null) stats.push(`vol ${formatShortDuration(summary.longestFlightS)}`);
-  } else if (summary.test?.effortS !== undefined) {
-    // Test de VO2max (263b) : sa VO2max, sinon l'effort interrompu, et la distance de l'effort.
-    const { vo2, effortM, effortS } = summary.test;
-    stats.push(vo2 != null ? `VO2 max ${formatDecimal(vo2, 0)}` : 'effort interrompu');
-    if (effortM != null) stats.push(vo2 != null ? `${formatMeters(effortM)} en ${Math.round(effortS / 60)} min` : formatMeters(effortM));
-  } else if (summary.test) {
-    // Test guidé : FC max (tenue, si la FC vient de la montre) et vitesse du dernier palier tenu.
-    const hrMaxBpm = heartOriginOf(session.record) === 'montre' ? summary.test.hrHeldBpm ?? null : summary.test.hrMaxBpm;
-    if (hrMaxBpm !== null) stats.push(`FC max ${hrMaxBpm}`);
-    if (summary.test.lastStepSpeedMs !== null) stats.push(formatLandSpeed(summary.test.lastStepSpeedMs, effectiveSpeedUnit(activity), distanceUnit));
-  } else {
-    const movingSpeedMs = summaryMovingSpeedMs(summary);
-    if (movingSpeedMs !== null && movingSpeedMs > 0) {
-      stats.push(formatLandSpeed(movingSpeedMs, effectiveSpeedUnit(activity), distanceUnit));
-    }
-    if (summary.elevationGainM !== null) stats.push(`D+ ${Math.round(summary.elevationGainM)} m`);
-  }
-  // Répétitions du compteur, quand la session en a (fractionné).
-  const reps = repsDone(session.record.intervals);
-  if (reps > 0) stats.push(`${reps} rép.`);
-  return stats;
-};
 
 /** Courbes de FC des vignettes sans trace (muscu), déjà calculées : comme `previewCache`. */
 const heartPreviewCache = new Map<string, string | null>();

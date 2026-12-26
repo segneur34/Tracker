@@ -591,6 +591,13 @@ export const IconNote = ({ size = 24, ...props }: IconProps) => (
   </svg>
 );
 
+/** Quatre coins d'un cadre : tout voir (carte des sorties). */
+export const IconCorners = ({ size = 20, ...props }: IconProps) => (
+  <svg {...strokeProps(size)} {...props}>
+    <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
+  </svg>
+);
+
 /** Épingle de carte : le spot préféré du Profil. */
 export const IconPin = ({ size = 20, ...props }: IconProps) => (
   <svg {...strokeProps(size)} {...props}>

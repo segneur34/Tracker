@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FROM_RECENT, HOME_PATH, LEGACY_PROFILE_PATH, PROFILE_PATH, RECENT_PATH, SETTINGS_SENSORS_PATH, analysisBackPath, analysisPath, isFromRecent, recentSpotPath, spotFilterOf,
+  FROM_MAP, FROM_RECENT, HOME_PATH, LEGACY_PROFILE_PATH, MAP_PATH, MAP_RESUME_PATH, PROFILE_PATH, RECENT_PATH, SETTINGS_SENSORS_PATH, TRACELESS_PATH,
+  analysisBackPath, analysisPath, isFromMap, isFromRecent, isMapResume, isSportSubpage, isTraceless, recentSpotPath, spotFilterOf,
   legacyRedirect, libraryPath, parentPage, sessionFamily, settingsBlockFromSearch, settingsTrashPath,
 } from './parentPage';
 
@@ -96,6 +97,34 @@ describe('parentPage', () => {
     expect(isFromRecent(search)).toBe(true);
     expect(analysisBackPath('surf', search)).toBe(list);
     expect(parentPage('/surf/analyse', search)).toBe(list);
+  });
+
+  it('carte des sorties : remonte à l\'accueil ; une analyse et la liste sans trace ouvertes de là y reviennent telle qu\'on l\'a quittée (lot 345)', () => {
+    expect(parentPage(MAP_PATH, '')).toBe(HOME_PATH);
+    expect(parentPage(MAP_PATH, MAP_RESUME_PATH.slice(MAP_PATH.length))).toBe(HOME_PATH);
+    expect(isMapResume(MAP_RESUME_PATH.slice(MAP_PATH.length))).toBe(true);
+    expect(isMapResume('')).toBe(false);
+    const path = analysisPath('voile', 'a.gpx', FROM_MAP);
+    expect(path).toBe('/voile/analyse?session=a.gpx&depuis=carte');
+    const search = path.slice(path.indexOf('?'));
+    expect(isFromMap(search)).toBe(true);
+    expect(isFromRecent(search)).toBe(false);
+    expect(analysisBackPath('voile', search)).toBe(MAP_RESUME_PATH);
+    expect(parentPage('/voile/analyse', search)).toBe(MAP_RESUME_PATH);
+    // « Les voir » : la liste remonte à la carte, une analyse ouverte de la liste à la liste.
+    const listSearch = TRACELESS_PATH.slice(RECENT_PATH.length);
+    expect(TRACELESS_PATH).toBe('/recentes?sanstrace=1');
+    expect(parentPage(RECENT_PATH, listSearch)).toBe(MAP_RESUME_PATH);
+    const muscu = analysisPath('fractionne', 'm.gpx', { ...FROM_RECENT, sansTrace: true });
+    expect(isTraceless(muscu.slice(muscu.indexOf('?')))).toBe(true);
+    expect(analysisBackPath('fractionne', muscu.slice(muscu.indexOf('?')))).toBe(TRACELESS_PATH);
+  });
+
+  it('« Sport » reste allumé sur la carte des sorties (lot 345)', () => {
+    expect(isSportSubpage(MAP_PATH)).toBe(true);
+    expect(isSportSubpage(RECENT_PATH)).toBe(false);
+    expect(isSportSubpage(HOME_PATH)).toBe(false);
+    expect(isSportSubpage('/course')).toBe(false);
   });
 
   it("une page de l'Entraînement remonte d'un cran, jusqu'à sa bibliothèque", () => {

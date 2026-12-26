@@ -5,7 +5,8 @@ import { FAMILY_ACCENT } from '../core/activities';
 import type { ShareLegend, ShareStat } from '../core/shareImage';
 import { shareableStats } from '../core/shareImage';
 import type { SportFamily } from '../core/sportProfiles';
-import { analysisBackPath, isFromRecent, spotFilterOf } from '../core/parentPage';
+import { analysisBackPath, isFromMap, isFromRecent, isTraceless, spotFilterOf } from '../core/parentPage';
+import { OUTINGS_MAP_TITLE, TRACELESS_TITLE } from '../library/outingsView';
 import { RECENT_ACTIVITIES_TITLE } from '../library/recentActivities';
 import { useScrollToTopOnMount } from '../hooks/useRetainedScroll';
 import { useNarrowScreen } from '../hooks/useNarrowScreen';
@@ -112,10 +113,13 @@ function AnalysisShell<K extends string>({
 }: AnalysisShellProps<K>) {
   const watchView = watch?.view ?? null;
   // Le filtre d'activité de la bibliothèque d'où l'on vient (lot 158) est rendu au retour ; ouverte depuis les activités
-  // récentes, le retour y ramène (lot 285b).
+  // récentes ou la carte des sorties, le retour y ramène (lots 285b et 345).
   const { search } = useLocation();
   const back = analysisBackPath(family, search);
-  const backName = isFromRecent(search) ? spotFilterOf(search)?.name ?? RECENT_ACTIVITIES_TITLE : backLabel;
+  const backName = isFromMap(search) ? OUTINGS_MAP_TITLE
+    : !isFromRecent(search) ? backLabel
+    : isTraceless(search) ? TRACELESS_TITLE
+    : spotFilterOf(search)?.name ?? RECENT_ACTIVITIES_TITLE;
   useScrollToTopOnMount();
   // Panneaux tassés par colonne sur ordinateur (lot 245) : un panneau court ne laisse plus de vide sous lui.
   const panelsRef = usePanelPacking();

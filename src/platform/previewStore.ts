@@ -3,14 +3,17 @@ import { isNativeApp } from './runtime';
 import { writesSuspended } from './storage';
 
 /**
- * Document des vignettes de la bibliothèque gardées sur l'appareil d'un
- * lancement à l'autre (lot 118) : seul point d'accès autorisé. Le document est
- * opaque ici (du texte lu et écrit d'un bloc) ; son contenu, sa borne et son
- * écriture différée sont tenus par `library/previewStore.ts`.
+ * Documents gardés sur l'appareil d'un lancement à l'autre, recalculables
+ * depuis la mémoire : les vignettes de la bibliothèque (lot 118) et les traces
+ * de la carte des sorties (lot 345). Seul point d'accès autorisé. Un document
+ * est opaque ici (du texte lu et écrit d'un bloc) ; son contenu, sa borne et
+ * son écriture différée sont tenus par `library/previewStore.ts` et
+ * `library/outingTrackStore.ts`.
  *
- * - Sur le téléphone, `vignettes.json` du dossier privé de l'application
- *   (`Directory.Data`), comme les tuiles (`tileCache.ts`).
- * - Dans le navigateur, une entrée du Cache API (`tracker-vignettes`).
+ * - Sur le téléphone, `vignettes.json` et `carte-sorties.json` du dossier privé
+ *   de l'application (`Directory.Data`), comme les tuiles (`tileCache.ts`).
+ * - Dans le navigateur, une entrée du Cache API chacun (`tracker-vignettes`,
+ *   `tracker-carte-sorties`).
  *
  * Hors du stockage clé-valeur (`storage.ts`, quelques Mo en tout) et du
  * dossier mémoire : ce n'est pas une donnée de session. Une lecture manquée
@@ -23,35 +26,41 @@ export interface PreviewBackend {
   write(text: string): Promise<void>;
 }
 
-const NATIVE_FILE = 'vignettes.json';
+/** Où vit un document sur chaque plateforme. */
+interface DocumentPlace {
+  /** Fichier du dossier privé de l'application, sur le téléphone. */
+  nativeFile: string;
+  /** Cache du navigateur, et l'adresse fictive du document, jamais demandée au réseau. */
+  cacheName: string;
+  cacheUrl: string;
+}
+
+const PREVIEWS: DocumentPlace = { nativeFile: 'vignettes.json', cacheName: 'tracker-vignettes', cacheUrl: '/vignettes-gardees/vignettes.json' };
+const OUTINGS: DocumentPlace = { nativeFile: 'carte-sorties.json', cacheName: 'tracker-carte-sorties', cacheUrl: '/carte-gardee/carte-sorties.json' };
 
 /** Document dans le dossier privé de l'application, sur le téléphone. */
-const nativeBackend: PreviewBackend = {
+const createNativeBackend = ({ nativeFile }: DocumentPlace): PreviewBackend => ({
   read: async () => {
     const { Filesystem, Directory, Encoding } = await filesystem();
     try {
-      const { data } = await Filesystem.readFile({ path: NATIVE_FILE, directory: Directory.Data, encoding: Encoding.UTF8 });
+      const { data } = await Filesystem.readFile({ path: nativeFile, directory: Directory.Data, encoding: Encoding.UTF8 });
       return typeof data === 'string' ? data : null;
     } catch {
-      // Absent : aucune vignette gardée.
+      // Absent : rien de gardé.
       return null;
     }
   },
   write: async (text) => {
     const { Filesystem, Directory, Encoding } = await filesystem();
-    await Filesystem.writeFile({ path: NATIVE_FILE, data: text, directory: Directory.Data, encoding: Encoding.UTF8 });
+    await Filesystem.writeFile({ path: nativeFile, data: text, directory: Directory.Data, encoding: Encoding.UTF8 });
   },
-};
+});
 
-const CACHE_NAME = 'tracker-vignettes';
-/** Adresse fictive du document dans le cache, jamais demandée au réseau. */
-const CACHE_URL = '/vignettes-gardees/vignettes.json';
-
-/** Document dans le Cache API de `storage` (`null` : sans cache, rien n'est gardé). */
-export const createCachePreviewBackend = (storage: Pick<CacheStorage, 'open'> | null): PreviewBackend => {
+/** Document dans le Cache API de `storage` (`null` : sans cache, rien n'est gardé) ; celui des vignettes sans `place`. */
+export const createCachePreviewBackend = (storage: Pick<CacheStorage, 'open'> | null, { cacheName, cacheUrl }: DocumentPlace = PREVIEWS): PreviewBackend => {
   const openCache = async (): Promise<Cache | null> => {
     try {
-      return storage ? await storage.open(CACHE_NAME) : null;
+      return storage ? await storage.open(cacheName) : null;
     } catch {
       return null;
     }
@@ -59,12 +68,12 @@ export const createCachePreviewBackend = (storage: Pick<CacheStorage, 'open'> | 
   return {
     read: async () => {
       const cache = await openCache();
-      const response = await cache?.match(CACHE_URL).catch(() => undefined);
+      const response = await cache?.match(cacheUrl).catch(() => undefined);
       return response ? response.text() : null;
     },
     write: async (text) => {
       const cache = await openCache();
-      await cache?.put(CACHE_URL, new Response(text, { headers: { 'content-type': 'application/json' } }));
+      await cache?.put(cacheUrl, new Response(text, { headers: { 'content-type': 'application/json' } }));
     },
   };
 };
@@ -77,20 +86,31 @@ const unlessSuspended = (backend: PreviewBackend): PreviewBackend => ({
   },
 });
 
-/** Document de l'appareil, téléphone ou navigateur. */
-export const previewDocument: PreviewBackend = unlessSuspended(isNativeApp()
-  ? nativeBackend
-  : createCachePreviewBackend(typeof caches === 'undefined' ? null : caches));
+/** Un document de l'appareil, téléphone ou navigateur. */
+const deviceDocument = (place: DocumentPlace): PreviewBackend => unlessSuspended(isNativeApp()
+  ? createNativeBackend(place)
+  : createCachePreviewBackend(typeof caches === 'undefined' ? null : caches, place));
 
-/** Efface le document (remise à zéro, lot 252) ; sans effet s'il n'existe pas. */
-export const clearPreviewDocument = async (): Promise<void> => {
+const clearDocument = async ({ nativeFile, cacheName }: DocumentPlace): Promise<void> => {
   if (isNativeApp()) {
     const { Filesystem, Directory } = await filesystem();
-    await Filesystem.deleteFile({ path: NATIVE_FILE, directory: Directory.Data }).catch(() => undefined);
+    await Filesystem.deleteFile({ path: nativeFile, directory: Directory.Data }).catch(() => undefined);
     return;
   }
-  if (typeof caches !== 'undefined') await caches.delete(CACHE_NAME).catch(() => false);
+  if (typeof caches !== 'undefined') await caches.delete(cacheName).catch(() => false);
 };
+
+/** Vignettes de la bibliothèque. */
+export const previewDocument: PreviewBackend = deviceDocument(PREVIEWS);
+
+/** Traces de la carte des sorties. */
+export const outingTracksDocument: PreviewBackend = deviceDocument(OUTINGS);
+
+/** Efface les vignettes (remise à zéro, lot 252) ; sans effet s'il n'y en a pas. */
+export const clearPreviewDocument = (): Promise<void> => clearDocument(PREVIEWS);
+
+/** Efface les traces de la carte des sorties (remise à zéro) ; sans effet s'il n'y en a pas. */
+export const clearOutingTracksDocument = (): Promise<void> => clearDocument(OUTINGS);
 
 /**
  * Appelle `callback` quand la page est quittée ou cachée (l'application passée

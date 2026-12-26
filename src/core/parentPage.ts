@@ -31,18 +31,47 @@ export interface RecentOrigin {
   lieu?: string;
   /** Période du Profil au toucher (`StatsPeriod`), pour que la liste compte comme le médaillon. */
   periode?: string;
+  /** Liste réduite aux sorties sans trace (`TRACELESS_PATH`). */
+  sansTrace?: boolean;
 }
+
+/** Carte de toutes les sorties (lot 345), sous la page Sport comme les activités récentes. */
+export const MAP_PATH = '/carte';
+
+/** Origine d'une analyse ouverte depuis la carte des sorties : son retour y ramène. */
+export interface MapOrigin {
+  page: 'carte';
+}
+export const FROM_MAP: MapOrigin = { page: 'carte' };
 
 /**
  * D'où s'ouvre une analyse, rendu au retour : le filtre d'activité de la bibliothèque (son identifiant, `null` sans
- * filtre) ou les activités récentes (`FROM_RECENT`), le cas échéant filtrées sur un lieu.
+ * filtre), les activités récentes (`FROM_RECENT`), le cas échéant filtrées sur un lieu ou sur les sorties sans trace,
+ * ou la carte des sorties (`FROM_MAP`).
  */
-export type AnalysisFrom = string | null | RecentOrigin;
+export type AnalysisFrom = string | null | RecentOrigin | MapOrigin;
 
-/** Paramètre d'adresse d'une analyse ouverte depuis les activités récentes (`?depuis=recentes`). */
+/** Paramètre d'adresse d'une analyse ouverte depuis les activités récentes ou la carte (`?depuis=recentes`, `?depuis=carte`). */
 const FROM_PARAM = 'depuis';
 const SPOT_PARAM = 'lieu';
 const SPOT_PERIOD_PARAM = 'periode';
+const TRACELESS_PARAM = 'sanstrace';
+const MAP_RESUME_PARAM = 'reprise';
+
+/** Activités récentes réduites aux sorties sans trace (« Les voir » de la carte des sorties). */
+export const TRACELESS_PATH = `${RECENT_PATH}?${TRACELESS_PARAM}=1`;
+
+/** Carte des sorties telle qu'on l'a quittée (cadrage, filtres, sortie choisie) : l'adresse des retours qui y mènent. */
+export const MAP_RESUME_PATH = `${MAP_PATH}?${MAP_RESUME_PARAM}=1`;
+
+/** Cette adresse demande-t-elle la carte telle qu'on l'a quittée ? */
+export const isMapResume = (search: string): boolean => new URLSearchParams(search).has(MAP_RESUME_PARAM);
+
+/** Cette adresse est-elle celle des sorties sans trace, ou d'une analyse ouverte de là ? */
+export const isTraceless = (search: string): boolean => new URLSearchParams(search).has(TRACELESS_PARAM);
+
+/** L'analyse de cette adresse a-t-elle été ouverte depuis la carte des sorties ? */
+export const isFromMap = (search: string): boolean => new URLSearchParams(search).get(FROM_PARAM) === FROM_MAP.page;
 
 /** L'analyse de cette adresse a-t-elle été ouverte depuis les activités récentes ? */
 export const isFromRecent = (search: string): boolean => new URLSearchParams(search).get(FROM_PARAM) === FROM_RECENT.page;
@@ -62,11 +91,13 @@ export const recentSpotPath = (name: string, period: string): string => {
 
 /**
  * Retour d'une analyse (lien « ← » de son en-tête, touche retour d'Android) : les activités récentes si elle a été
- * ouverte de là (filtrées sur le lieu s'il y en avait un), sinon la bibliothèque de sa famille, filtre d'activité
- * compris (lot 158).
+ * ouverte de là (filtrées sur le lieu s'il y en avait un, ou sur les sorties sans trace), la carte des sorties telle
+ * qu'on l'a quittée (lot 345), sinon la bibliothèque de sa famille, filtre d'activité compris (lot 158).
  */
 export const analysisBackPath = (family: SportFamily, search: string): string => {
+  if (isFromMap(search)) return MAP_RESUME_PATH;
   if (!isFromRecent(search)) return libraryPath(family, new URLSearchParams(search).get('activite') ?? undefined);
+  if (isTraceless(search)) return TRACELESS_PATH;
   const spot = spotFilterOf(search);
   return spot ? recentSpotPath(spot.name, spot.period ?? 'tout') : RECENT_PATH;
 };
@@ -168,9 +199,14 @@ export const parentPage = (pathname: string, search: string): string | null => {
   // itinéraires, les activités récentes (lot 285b).
   // Liste filtrée sur un lieu (médaillon du Profil, lot 300) : ouverte du Profil, elle y ramène.
   if (path === RECENT_PATH && spotFilterOf(search) !== null) return PROFILE_PATH;
-  if (isFamily(parts[0]) || parts[0] === 'itineraires' || path === RECENT_PATH) return HOME_PATH;
+  // Sorties sans trace : ouvertes de la carte des sorties (lot 345), elles y ramènent.
+  if (path === RECENT_PATH && isTraceless(search)) return MAP_RESUME_PATH;
+  if (isFamily(parts[0]) || parts[0] === 'itineraires' || path === RECENT_PATH || path === MAP_PATH) return HOME_PATH;
   return PROFILE_PATH;
 };
+
+/** Carte des sorties (lot 345), ouverte de la page Sport : « Sport » y reste allumé dans les barres. */
+export const isSportSubpage = (path: string): boolean => path === MAP_PATH;
 
 /** Bibliothèque d'une famille, filtrée sur une activité si `activityId` est donné. */
 export const libraryPath = (family: SportFamily, activityId?: string): string =>
@@ -179,13 +215,16 @@ export const libraryPath = (family: SportFamily, activityId?: string): string =>
 /**
  * Module d'analyse d'une famille, ouvert sur une session de la mémoire si `file`
  * est donné. `from` : le filtre d'activité de la bibliothèque d'où l'on
- * vient (`?activite=`), ou les activités récentes (`?depuis=recentes`, lot 285b), que le retour rend.
+ * vient (`?activite=`), les activités récentes (`?depuis=recentes`, lot 285b) ou la carte des sorties
+ * (`?depuis=carte`, lot 345), que le retour rend.
  */
 export const analysisPath = (family: SportFamily, file?: string | null, from?: AnalysisFrom): string => {
   if (!file) return `/${family}/analyse`;
-  const spot = typeof from === 'object' && from !== null && from.lieu
-    ? `&${SPOT_PARAM}=${encodeURIComponent(from.lieu)}&${SPOT_PERIOD_PARAM}=${encodeURIComponent(from.periode ?? 'tout')}` : '';
-  const origin = typeof from === 'object' && from !== null ? `&${FROM_PARAM}=${from.page}${spot}`
+  const recent = typeof from === 'object' && from?.page === 'recentes' ? from : null;
+  const filter = recent?.lieu
+    ? `&${SPOT_PARAM}=${encodeURIComponent(recent.lieu)}&${SPOT_PERIOD_PARAM}=${encodeURIComponent(recent.periode ?? 'tout')}`
+    : recent?.sansTrace ? `&${TRACELESS_PARAM}=1` : '';
+  const origin = typeof from === 'object' && from !== null ? `&${FROM_PARAM}=${from.page}${filter}`
     : typeof from === 'string' && from !== '' ? `&activite=${encodeURIComponent(from)}` : '';
   return `/${family}/analyse?session=${encodeURIComponent(file)}${origin}`;
 };

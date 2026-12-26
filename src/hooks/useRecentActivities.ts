@@ -1,6 +1,9 @@
 import { useMemo } from 'react';
-import { RECENT_ACTIVITIES_MAX, recentActivities, spotActivities } from '../library/recentActivities';
+import { tracelessActivities } from '../library/outingsView';
+import { RECENT_ACTIVITIES_MAX, recentActivities, spotActivities, type RecentActivity } from '../library/recentActivities';
+import type { LibrarySession } from '../library/record';
 import { isStatsPeriod, statsPeriodBounds } from '../library/stats';
+import { useEmptyOutings } from './useOutingsMap';
 import { useNow } from './useNow';
 import { useRouteLibrary } from './useRouteLibrary';
 import { useLibraryFields } from './useSessionLibrary';
@@ -25,4 +28,15 @@ export const useRecentActivities = (spot?: { name: string; period: string | null
     return spotActivities(sessions, activities, isShown, name, bounds);
   }, [sessions, routes, activities, isShown, name, period, nowMs]);
   return { recent, activities };
+};
+
+/** Toutes les sorties sans trace (« Les voir » de la carte des sorties, lot 345), celles que la carte compte ; vide si `active` est faux. */
+export const useTracelessActivities = (active: boolean): RecentActivity<LibrarySession, never>[] => {
+  const { sessions } = useLibraryFields('sessions');
+  const { activities, isShown } = useVisibility();
+  const empty = useEmptyOutings();
+  return useMemo(
+    () => (active ? tracelessActivities(sessions, activities, isShown, empty) : []),
+    [active, sessions, activities, isShown, empty]
+  );
 };

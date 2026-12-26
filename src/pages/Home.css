@@ -32,6 +32,16 @@
   --family-color: var(--neutral-accent);
 }
 
+/* Carte des sorties (lot 345) : le bleu gris des boutons d'itinéraires, hors famille lui aussi. */
+.home-family--map {
+  --family-color: var(--home-action);
+}
+
+/* Le dessin est clair, contrairement aux photos : le nom garde un fond de sa couleur là où il le touche. */
+.home-family--map .home-family__text {
+  text-shadow: 0 0 4px var(--family-color), 0 0 10px var(--family-color), 0 0 10px var(--family-color);
+}
+
 .home-family__icon {
   flex-shrink: 0;
 }

@@ -53,6 +53,8 @@ export const SCRIPTS = [
   { nom: 'carte-perf', args: ['{port}', '{travail}', '{captures?}'], pages: ['course', 'bibliotheque'], sansCache: true, delaiMin: 15 },
   // Le fond de carte revient seul après une veille : tuiles coupées, cases en échec, page cachée puis gelée ; relevés détaillés sur la sortie d'erreur.
   { nom: 'carte-reveil', args: ['{port}', '{travail}'], pages: ['course'], solo: true },
+  // Carte de toutes les sorties (lot 345) : 300 sorties synthétiques, fausses tuiles ; durées en secondes, changent à chaque passage.
+  { nom: 'carte-sorties', args: ['{port}', '{captures?}'], pages: ['accueil', 'bibliotheque'], solo: true, sansCache: true, delaiMin: 20 },
   { nom: 'cardio', args: ['{port}', '{captures?}'], pages: ['course', 'surf', 'fractionne', 'voile', 'reglages', 'statistiques'] },
   // Sans `Network.enable`, rien n'est bloqué : l'altitude de l'IGN remplace la côte (SCRIPTS.md, « Scripts à revoir »).
   { nom: 'charge', args: ['{port}', '{captures?}'], pages: ['course', 'velo', 'reglages'], reseau: true },

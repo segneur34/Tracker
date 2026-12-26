@@ -1,0 +1,586 @@
+/*
+ * Carte des sorties (`OutingsMapPage.tsx`, lot 345) : la carte remplit l'écran
+ * sous la barre du haut (ordinateur) ou au-dessus de celle du bas (téléphone).
+ * Ordinateur : panneau flottant à gauche, qui grandit avec l'écran et défile
+ * s'il est bas. Téléphone : une bande en haut, des pastilles au bas de la
+ * carte. Téléphone tourné : le panneau à côté de la carte, sans la couvrir.
+ */
+
+.outings {
+  /* Barres du cadre : celle du bas, sur un téléphone ; celle du haut, sur un ordinateur et dans le programme Windows. */
+  --outings-bars: calc(var(--tabbar-h) + var(--inset-bottom));
+  --outings-gap: var(--space-5);
+  /* Au moins la rangée des cinq périodes. */
+  --outings-panel-w: clamp(300px, 22vw, 400px);
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - var(--outings-bars) - var(--shell-top));
+  height: calc(100dvh - var(--outings-bars) - var(--shell-top));
+  min-height: 240px;
+}
+
+@media (min-width: 768px) and (min-height: 500px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
+  .outings {
+    --outings-bars: var(--topbar-h);
+    position: relative;
+  }
+}
+
+:root[data-shell='ordinateur'] .outings {
+  --outings-bars: var(--topbar-h);
+}
+
+.outings--side {
+  flex-direction: row;
+}
+
+/* Ce qui se pose sur la carte s'y range ; Leaflet garde ses plans dans la sienne. */
+.outings-stage {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.outings-map {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  /* Leaflet prend le focus à chaque toucher : le cadre de l'écran n'a pas à s'allumer. */
+  outline: none;
+}
+
+/* --- Titre et compte --- */
+
+.outings-title {
+  margin: 0;
+  font-family: var(--font-title);
+  font-size: var(--text-l);
+  font-weight: var(--title-weight);
+  letter-spacing: var(--title-spacing);
+  text-transform: uppercase;
+}
+
+.outings-count {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-s);
+}
+
+/* --- Panneau --- */
+
+.outings-panel {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+/* Un panneau trop haut défile, il n'écrase pas ses blocs. */
+.outings-panel > * {
+  flex: 0 0 auto;
+}
+
+.outings-panel--floating {
+  position: absolute;
+  z-index: 1;
+  top: var(--outings-gap);
+  left: var(--outings-gap);
+  width: var(--outings-panel-w);
+  max-height: calc(100% - 2 * var(--outings-gap));
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--shadow-color) 20%, transparent);
+}
+
+.outings--side .outings-panel {
+  flex: 0 0 clamp(284px, 36%, 320px);
+  border-right: 1px solid var(--line);
+}
+
+/* --- Bande du haut, téléphone --- */
+
+.outings-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.outings-head__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.outings-head .outings-count {
+  flex: 0 0 auto;
+}
+
+/* --- Filtres --- */
+
+.outings-families {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.outings-families--compact {
+  flex-direction: row;
+}
+
+/* Pleine à la couleur de sa famille quand elle est montrée ; éteinte, en creux, l'icône gardant la couleur. */
+.outings-family {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 38px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-m);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.outings-family svg {
+  flex: 0 0 auto;
+  color: var(--family);
+}
+
+.outings-family[aria-pressed='true'] {
+  border-color: var(--family);
+  background: var(--family);
+  color: var(--on-accent);
+}
+
+.outings-family[aria-pressed='true'] svg {
+  color: inherit;
+}
+
+.outings-family__name {
+  flex: 1;
+  text-align: left;
+}
+
+.outings-families--compact .outings-family {
+  flex: 1 1 0;
+  justify-content: center;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0;
+}
+
+/* Aucun mot coupé : « Depuis le début » seul prend deux lignes, à sa césure. */
+.outings-periods button {
+  flex: 1 0 auto;
+  hyphens: none;
+  line-height: 1.15;
+  overflow-wrap: normal;
+}
+
+.outings-periods button:last-of-type {
+  flex: 1 1 min-content;
+}
+
+.outings-panel .outings-periods button {
+  padding: 0 var(--space-1);
+  font-size: clamp(11px, 0.85vw, var(--text-s));
+}
+
+/* --- Endroits, panneau --- */
+
+.outings-places__title {
+  margin: 0 0 var(--space-1);
+}
+
+.outings-places {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.outings-place {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 38px;
+  padding: var(--space-1) var(--space-3);
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-m);
+  text-align: left;
+  cursor: pointer;
+}
+
+.outings-place svg {
+  flex: 0 0 auto;
+}
+
+.outings-place__name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.outings-place .num {
+  color: var(--muted);
+}
+
+.outings-place[aria-pressed='true'] {
+  background: var(--surface-hover);
+  font-weight: 700;
+}
+
+@media (hover: hover) {
+  .outings-place:hover {
+    background: var(--surface-hover);
+  }
+}
+
+.outings-traceless {
+  margin: 0;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
+.outings-traceless a {
+  color: var(--voile);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+:root[data-theme='dark'] .outings-traceless a {
+  color: var(--focus);
+}
+
+/* --- Bas de la carte d'un téléphone : sorties sans trace (« Tout voir ») et endroits --- */
+
+/* Au-dessus de la mention du fond, qui reste lisible, et du bouton rond de la barre. */
+.outings-foot {
+  position: absolute;
+  z-index: 1;
+  left: var(--space-3);
+  right: var(--space-3);
+  bottom: 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.outings-foot__line {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  text-align: center;
+  pointer-events: auto;
+}
+
+/* Le cadrage de « Tout voir » n'est pas encore atteint, ou l'on s'en est rapproché. */
+.outings-foot__line[data-shown='false'] {
+  visibility: hidden;
+}
+
+.outings-foot__line .outings-traceless {
+  padding-top: 0;
+  border-top: none;
+}
+
+.outings-chips {
+  position: relative;
+  align-self: stretch;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.outings-chips__ruler {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  gap: 6px;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.outings-chips__ruler .outings-chip {
+  flex: 0 0 auto;
+}
+
+.outings-chip {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-s);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.outings-chip__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.outings-chip .num {
+  color: var(--muted);
+}
+
+.outings-chip[aria-pressed='true'] {
+  border-color: var(--neutral-accent);
+  background: var(--neutral-accent);
+  color: var(--on-accent);
+}
+
+.outings-chip[aria-pressed='true'] .num {
+  color: inherit;
+  opacity: 0.75;
+}
+
+/* --- Message sur la carte (lecture en cours, rien à montrer) --- */
+
+.outings-status {
+  position: absolute;
+  z-index: 1;
+  top: var(--space-3);
+  left: var(--space-3);
+  max-width: calc(100% - 100px);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+/* Ordinateur : à droite du panneau flottant. */
+.outings-panel--floating + .outings-stage .outings-status {
+  top: var(--outings-gap);
+  left: calc(var(--outings-panel-w) + 2 * var(--outings-gap));
+  max-width: calc(100% - var(--outings-panel-w) - 2 * var(--outings-gap) - 80px);
+}
+
+/* --- Fiche de la sortie touchée --- */
+
+.outing-card {
+  position: absolute;
+  z-index: 1;
+  right: var(--space-3);
+  bottom: 28px;
+  left: var(--space-3);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: calc(100% - 40px);
+  padding: var(--space-4);
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--btn-accent);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--shadow-color) 20%, transparent);
+}
+
+.outings-panel + .outings-stage .outing-card {
+  left: auto;
+  width: clamp(280px, 27vw, 440px);
+}
+
+.outings-panel--floating + .outings-stage .outing-card {
+  right: var(--outings-gap);
+}
+
+.outing-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.outing-card__icon {
+  flex: 0 0 auto;
+  color: var(--btn-accent);
+}
+
+.outing-card__name {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-l);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+/* 24 px à l'œil, la zone du doigt déborde de la fiche sans la grandir. */
+.outing-card__close,
+.outing-card__step {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  margin: -10px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.outing-card__date {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-s);
+}
+
+.outing-card__stats {
+  margin: 0;
+  font-size: var(--text-m);
+  line-height: 1.4;
+}
+
+.outing-card__steps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 28px;
+  font-size: var(--text-s);
+  font-weight: 600;
+  text-align: center;
+}
+
+.outing-card__step--back svg {
+  transform: rotate(180deg);
+}
+
+.outing-card__open {
+  flex: 0 0 auto;
+}
+
+/* --- Sur la carte --- */
+
+/* Boutons à la taille du doigt : +, − et le fond, d'une seule colonne. Doublés pour passer devant `leaflet.css`. */
+.outings-map.outings-map .leaflet-bar a,
+.outings-map .map-base-switch__button {
+  width: 40px;
+  height: 40px;
+  line-height: 40px;
+}
+
+.outings-map.outings-map .leaflet-bar {
+  margin: 0 var(--outings-corner) 0 0;
+  border: none;
+  background: var(--surface);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--shadow-color) 25%, transparent);
+}
+
+.outings {
+  --outings-corner: var(--space-3);
+}
+
+.outings-panel--floating + .outings-stage {
+  --outings-corner: var(--outings-gap);
+}
+
+.outings-map.outings-map .leaflet-control-zoom {
+  margin-top: var(--outings-corner);
+  border-radius: var(--radius-s) var(--radius-s) 0 0;
+}
+
+.outings-map.outings-map .leaflet-control-zoom a:last-child {
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+
+.outings-map.outings-map .map-base-switch {
+  border-radius: 0 0 var(--radius-s) var(--radius-s);
+}
+
+/* Anneau d'un endroit : nombre au milieu, nom dessous. */
+.outings-ring {
+  position: relative;
+  cursor: pointer;
+}
+
+.outings-ring svg {
+  display: block;
+}
+
+.outings-ring__disc {
+  fill: var(--surface);
+}
+
+.outings-ring__count {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  color: var(--ink);
+  font-size: var(--text-l);
+  font-weight: 700;
+}
+
+.outings-ring__name {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 50%;
+  max-width: 160px;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: var(--text-m);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 0 3px var(--surface), 0 0 3px var(--surface), 0 0 3px var(--surface);
+  transform: translateX(-50%);
+}
+
+/* Téléphone debout : un nom au bord de la carte y tient. */
+.outings-head + .outings-stage .outings-ring__name {
+  font-size: var(--text-s);
+}

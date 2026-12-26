@@ -4,7 +4,9 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { Activity } from '../core/activities';
 import { sportFamily, type SportFamily } from '../core/sportProfiles';
 import type { LibrarySession } from '../library/record';
-import { FROM_RECENT, analysisPath, isFromRecent, sessionFamily, spotFilterOf, type AnalysisFrom } from '../core/parentPage';
+import {
+  FROM_MAP, FROM_RECENT, analysisPath, isFromMap, isFromRecent, isTraceless, sessionFamily, spotFilterOf, type AnalysisFrom,
+} from '../core/parentPage';
 import { askToReplacePage } from './leaveGuard';
 import { librarySession, loadFullSession, loadSessionGpx, updateSessionRecord, useLibrarySelector, useLibrarySession } from './useSessionLibrary';
 import { readStoredActivities } from './useSportSettings';
@@ -66,9 +68,11 @@ export const useRequestedTab = (): OpenSessionTab | null => {
   return request !== null && request.session === session ? request.tab : null;
 };
 
-/** D'où vient l'analyse à cette adresse, à passer à celle qui la remplace : les activités récentes, sinon `null`. */
+/** D'où vient l'analyse à cette adresse, à passer à celle qui la remplace : les activités récentes ou la carte des sorties, sinon `null`. */
 export const analysisOriginOf = (search: string): AnalysisFrom => {
+  if (isFromMap(search)) return FROM_MAP;
   if (!isFromRecent(search)) return null;
+  if (isTraceless(search)) return { ...FROM_RECENT, sansTrace: true };
   const spot = spotFilterOf(search);
   return spot ? { ...FROM_RECENT, lieu: spot.name, periode: spot.period ?? undefined } : FROM_RECENT;
 };

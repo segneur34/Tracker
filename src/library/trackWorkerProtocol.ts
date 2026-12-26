@@ -2,6 +2,7 @@ import { prepareTrack, type PreparedTrack, type PrepareTrackOptions } from '../c
 import type { SportFamily } from '../core/sportProfiles';
 import type { SportType } from '../core/types';
 import { createAnalysisStore, type AnalyzeSailingOptions, type SailingAnalysisReply } from './analysisStore';
+import { outingTrackFromGpx, type EncodedTrack } from './outingTrack';
 import { sessionColorTrack, type SessionColorTrack } from './sessionTrack';
 import { summarizeGpx, type SummarizeGpxOptions } from './summarizeGpx';
 import type { AnalyzedGpx } from './summaryOptions';
@@ -12,7 +13,7 @@ import {
 /**
  * Messages entre l'application et le worker des traces (lot 126 B) : lire un GPX et préparer sa trace pour
  * l'analyse (`prepare`), le résumer pour sa fiche (`summarize`), ou tirer sa trace colorée pour une vignette ou une
- * image partagée (`colorTrack`, lot 245) ; depuis le lot 235, analyser la session à voile ouverte (`analyzeSailing`)
+ * image partagée (`colorTrack`, lot 245), ou sa trace réduite pour la carte des sorties (`outingTrack`, lot 345) ; depuis le lot 235, analyser la session à voile ouverte (`analyzeSailing`)
  * et oublier sa mémoire quand la page la quitte (`release`). Le worker et le calcul en ligne passent par le même
  * aiguillage (`runTrackJob`) : mêmes chiffres par construction.
  */
@@ -49,11 +50,17 @@ export interface ColorTrackOptions {
   family: SportFamily;
 }
 
+/** Ce que prend la trace réduite d'une sortie (`outingTrackFromGpx`) : son calcul, dont les filtres écartent les points aberrants. */
+export interface OutingTrackJobOptions {
+  sport: SportType | null;
+}
+
 /** Ce que prend et rend chaque calcul. */
 export interface TrackJobs {
   prepare: { options: PrepareJobOptions; result: PreparedTrack };
   summarize: { options: SummarizeGpxOptions; result: AnalyzedGpx | null };
   colorTrack: { options: ColorTrackOptions; result: SessionColorTrack | null };
+  outingTrack: { options: OutingTrackJobOptions; result: EncodedTrack };
   analyzeSailing: { options: AnalyzeSailingOptions; result: SailingAnalysisReply };
   /** Le texte du GPX n'y sert pas : une chaîne vide. */
   release: { options: ReleaseOptions; result: null };
@@ -97,6 +104,7 @@ export const runTrackJob = <K extends TrackJobKind>(kind: K, gpxText: string, op
     const { sport, referenceOverrideMs, family } = options as ColorTrackOptions;
     return sessionColorTrack(gpxText, sport, referenceOverrideMs, family) as TrackJobs[K]['result'];
   }
+  if (kind === 'outingTrack') return outingTrackFromGpx(gpxText, (options as OutingTrackJobOptions).sport) as TrackJobs[K]['result'];
   return summarizeGpx(gpxText, options as SummarizeGpxOptions) as TrackJobs[K]['result'];
 };
 

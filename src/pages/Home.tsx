@@ -1,5 +1,6 @@
 import { Suspense, lazy, useMemo, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
+import mapDrawing from '../assets/accueil/carte-sorties.svg';
 import recentPhoto from '../assets/accueil/entete-accueil.webp';
 import vignetteAPied from '../assets/accueil/vignette-a-pied.webp';
 import vignetteFractionne from '../assets/accueil/vignette-fractionne.webp';
@@ -16,11 +17,12 @@ import PageBackdrop from '../components/PageBackdrop';
 import { OpeningPrompts } from '../components/ProfilePrompt';
 import TutorialOfDay from '../components/TutorialOfDay';
 import { FAMILY_ICON } from '../components/familyIcons';
-import { IconFlag, IconHistory, IconRoute } from '../components/icons';
+import { IconFlag, IconHistory, IconMap, IconRoute } from '../components/icons';
 import { FAMILY_ACCENT, FAMILY_LABEL } from '../core/activities';
 import type { SportFamily } from '../core/sportProfiles';
-import { RECENT_PATH, libraryPath } from '../core/parentPage';
+import { MAP_PATH, RECENT_PATH, libraryPath } from '../core/parentPage';
 import { useRecentActivities } from '../hooks/useRecentActivities';
+import { OUTINGS_MAP_TITLE, outingsTotals, outingsTotalsText } from '../library/outingsView';
 import { RECENT_ACTIVITIES_TITLE, recentActivitiesCount } from '../library/recentActivities';
 import { useRouteLibrary } from '../hooks/useRouteLibrary';
 import { useFavoriteBackdrop } from '../hooks/useFavoriteBackdrop';
@@ -43,7 +45,8 @@ const RecentActivities = lazy(() => import('../components/RecentActivities'));
  * en sous-titre et sa photo fondue dans sa couleur (après les cartes de la
  * mémoire, des autorisations, le pop-up du profil, la ligne de la dernière
  * activité, lots 285 et 285b, et la leçon du jour des tutoriels, chacune s'il y a
- * lieu), précédées de celle des activités récentes (lot 285b) ; puis créer un parcours et
+ * lieu), précédées de celle des activités récentes (lot 285b) et de celle de la carte
+ * des sorties (lot 345) ; puis créer un parcours et
  * la liste des itinéraires planifiés (leur nombre dès que la mémoire est prête),
  * sur un fond de courbes de niveau. Enregistrer est le bouton rond de la barre
  * du bas. Une famille cachée dans Réglages n'y a pas sa carte, une activité
@@ -68,7 +71,7 @@ const FAMILY_WIDE_PHOTO: Record<SportFamily, string> = {
 };
 
 function Home() {
-  const { status, error } = useLibraryFields('status', 'error');
+  const { status, error, sessions } = useLibraryFields('status', 'error', 'sessions');
   const backdrop = useFavoriteBackdrop();
   const { routes: allRoutes, loaded: routesLoaded } = useRouteLibrary();
   const { activities, families, isShown, shownActivities } = useVisibility();
@@ -76,6 +79,8 @@ function Home() {
   const { recent } = useRecentActivities();
   const latest = useMemo(() => recent.slice(0, 1), [recent]);
   const recentCount = recentActivitiesCount(recent);
+  // D'après les fiches seules : aucun GPX lu ici, ni aucune trace gardée.
+  const mapCount = useMemo(() => outingsTotalsText(outingsTotals(sessions, activities, isShown)), [sessions, activities, isShown]);
   // Premier lancement sur le téléphone, ou dossier devenu inaccessible : la mémoire d'abord. Une erreur
   // (écriture refusée, réglages du dossier illisibles) se voit aussi dès l'accueil.
   const memoryNeedsAction = status === 'unavailable' || status === 'needs-permission' || error !== null;
@@ -112,6 +117,14 @@ function Home() {
             {recentCount && <span className="home-family__activities">{recentCount}</span>}
           </span>
           <img className="home-family__photo" src={recentPhoto} alt="" />
+        </Link>
+        <Link to={MAP_PATH} className="home-family home-family--map">
+          <IconMap size={29} className="home-family__icon" />
+          <span className="home-family__text">
+            <span className="home-family__name">{OUTINGS_MAP_TITLE}</span>
+            {mapCount && <span className="home-family__activities">{mapCount}</span>}
+          </span>
+          <img className="home-family__photo" src={mapDrawing} alt="" />
         </Link>
         {families.map((family) => {
           const Icon = FAMILY_ICON[family];

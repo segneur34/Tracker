@@ -3,7 +3,7 @@ import { BrowserRouter as Router, Navigate, Routes, Route, useLocation, useNavig
 import AppShell from './components/AppShell';
 import ConfirmHost from './components/ConfirmHost';
 import { DevThrow } from './components/ErrorBoundary';
-import { HOME_PATH, LEGACY_PROFILE_PATH, PROFILE_PATH, RECENT_PATH, legacyRedirect } from './core/parentPage';
+import { HOME_PATH, LEGACY_PROFILE_PATH, MAP_PATH, PROFILE_PATH, RECENT_PATH, legacyRedirect } from './core/parentPage';
 import { hasPositions } from './core/sportProfiles';
 import { useComputerLinkLauncher } from './hooks/useComputerLink';
 import { acknowledgeRecordingLanding, useRecorderSelector } from './hooks/useRecorder';
@@ -23,6 +23,7 @@ const loaders = {
   Home: () => import('./pages/Home'),
   SessionLibrary: () => import('./pages/SessionLibrary'),
   RecentActivitiesPage: () => import('./pages/RecentActivitiesPage'),
+  OutingsMapPage: () => import('./pages/OutingsMapPage'),
   RecordingPage: () => import('./pages/RecordingPage'),
   LandModule: () => import('./pages/LandModule'),
   MuscuModule: () => import('./pages/MuscuModule'),
@@ -45,6 +46,7 @@ const loaders = {
 const Home = lazy(loaders.Home);
 const SessionLibrary = lazy(loaders.SessionLibrary);
 const RecentActivitiesPage = lazy(loaders.RecentActivitiesPage);
+const OutingsMapPage = lazy(loaders.OutingsMapPage);
 const RecordingPage = lazy(loaders.RecordingPage);
 const LandModule = lazy(loaders.LandModule);
 const MuscuModule = lazy(loaders.MuscuModule);
@@ -76,7 +78,7 @@ const PRELOAD_FALLBACK_MS = 1500;
 const preloadPages = (): (() => void) => {
   const order: (keyof typeof loaders)[] = [
     'Home', 'RecordingPage', 'SessionLibrary', 'RecentActivitiesPage', 'LandModule', 'SailingModule', 'SurfModule', 'MuscuModule', 'StatisticsPage',
-    'SettingsPage', 'PlanningPage', 'RoutesPage', 'TrainingSessionsPage', 'TrainingSessionEditPage', 'TestsPage',
+    'SettingsPage', 'OutingsMapPage', 'PlanningPage', 'RoutesPage', 'TrainingSessionsPage', 'TrainingSessionEditPage', 'TestsPage',
     'FitnessTestPage', 'RestingHrTestPage', 'NightHrTestPage', 'TutorialPage', 'TutorialsPage',
   ];
   let cancelled = false;
@@ -152,6 +154,7 @@ function App() {
           <Route path={PROFILE_PATH} element={<ProfilePage />} />
           <Route path={HOME_PATH} element={<Home />} />
           <Route path={RECENT_PATH} element={<RecentActivitiesPage />} />
+          <Route path={MAP_PATH} element={<OutingsMapPage />} />
           <Route path={LEGACY_PROFILE_PATH} element={<LegacyProfile />} />
           {/* Chaque famille : sa bibliothèque, et son module d'analyse ouvert sur une session (`?session=`). */}
           <Route path="/voile" element={<SessionLibrary key="voile" family="voile" />} />

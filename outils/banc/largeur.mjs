@@ -81,13 +81,15 @@ const liste = (page) => ({
  * Tuiles de la page Sport, boutons d'itinéraires compris quand ils prennent une case : toutes sur une rangée sur un écran
  * très large, sinon sans rangée dépareillée.
  */
-const tuilesParRangee = (tuiles) => (largeur) => (largeur >= TRES_LARGE ? tuiles + 1 : [0, 2, 3, 4, 4, 3, 3, 4][tuiles]);
-/** `n` tuiles : les dernières retirées, ou une septième ajoutée (« Carte des sorties », lot 345). */
+const tuilesParRangee = (largeur, { rangees }) => {
+  const n = rangees.filter((b) => b.s.startsWith('.home-family')).length;
+  return largeur >= TRES_LARGE ? n + 1 : [0, 2, 3, 4, 4, 3, 3, 4][n];
+};
+/** `n` tuiles au plus, les dernières retirées : des familles cachées dans Réglages (sept en tout depuis le lot 345). */
 const tuiles = (n) => ({
   nom: `${n} tuile${n > 1 ? 's' : ''}`,
-  colonnes: tuilesParRangee(n),
-  ouvrir: `(() => { const nav = document.querySelector('.home-families'); window.__tuiles = [...nav.children]; if (${n} > nav.children.length) { const c = nav.firstElementChild.cloneNode(true); c.classList.add('banc-tuile'); nav.firstElementChild.after(c); } while (nav.children.length > ${n}) nav.lastElementChild.remove(); })()`,
-  fermer: `(() => { const nav = document.querySelector('.home-families'); document.querySelector('.banc-tuile')?.remove(); nav.append(...window.__tuiles); })()`,
+  ouvrir: `(() => { const nav = document.querySelector('.home-families'); window.__tuiles = [...nav.children]; while (nav.children.length > ${n}) nav.lastElementChild.remove(); })()`,
+  fermer: `document.querySelector('.home-families').append(...window.__tuiles)`,
 });
 
 /**
@@ -140,14 +142,14 @@ const TOUTES = [
     reperes: ['.recent-activities', '.lib-row__preview', '.tutorial-card', '.home-family', '.home-family ~ .home-family', '.home-family:last-child', '.home-action', '.home-action ~ .home-action'],
     cartes: ['.recent-activities', '.tutorial-card', '.home-family', '.home-actions', '.banc-carte'],
     rangees: ['.home-family', '.home-actions'],
-    colonnes: tuilesParRangee(6),
+    colonnes: tuilesParRangee,
     ecart: 16,
     entiere: true,
     lot357: true,
     etats: [...etatsLigne('.recent-activities'), message('.recent-activities')],
     // La leçon en dernier : fermée, elle ne revient qu'au chargement suivant.
     etatsOrdinateur: [
-      ...[1, 2, 3, 4, 5, 7].map(tuiles), ...themes,
+      ...[1, 2, 3, 4, 5, 6].map(tuiles), ...themes,
       { nom: 'leçon fermée', ouvrir: cliquer('.tutorial-card__close'), fermer: '0' },
     ],
   },
