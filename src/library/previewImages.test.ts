@@ -46,7 +46,8 @@ describe('clé de l’image d’une vignette', () => {
 });
 
 describe('index lu sur l’appareil', () => {
-  const entry = { image: 'k', name: 'abc123', bytes: 4000, usedAt: 1 };
+  const meta = { fp: 'fp', bounds: [[43, 3], [44, 4]] as [[number, number], [number, number]], suggested: null };
+  const entry = { image: 'k', name: 'abc123', bytes: 4000, usedAt: 1, meta };
 
   it('relit un index bien formé', () => {
     const parsed = parsePreviewImageIndex({ version: PREVIEW_IMAGE_INDEX_VERSION, entries: { 'T|a.gpx': entry } });
@@ -65,6 +66,11 @@ describe('index lu sur l’appareil', () => {
       version: PREVIEW_IMAGE_INDEX_VERSION,
       entries: {
         bonne: entry,
+        itineraire: { ...entry, meta: null },
+        sansCadrage: { image: 'k', name: 'abc123', bytes: 4000, usedAt: 1 },
+        empriseAbimee: { ...entry, meta: { ...meta, bounds: [[43, 3], [44, null]] } },
+        bornesAbimees: { ...entry, meta: { ...meta, suggested: { minMs: 1 } } },
+        sansEmpreinte: { ...entry, meta: { ...meta, fp: undefined } },
         sansImage: { ...entry, image: 3 },
         nomDouteux: { ...entry, name: '../x' },
         poidsNegatif: { ...entry, bytes: -1 },
@@ -72,7 +78,7 @@ describe('index lu sur l’appareil', () => {
         rien: null,
       },
     });
-    expect([...parsed.keys()]).toEqual(['bonne']);
+    expect([...parsed.keys()]).toEqual(['bonne', 'itineraire']);
   });
 });
 

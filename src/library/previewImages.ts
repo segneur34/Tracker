@@ -1,32 +1,57 @@
 import { isFiniteNumber } from '../core/basics';
+import { isPreviewMeta, previewKey, type PreviewTrack } from './previewTracks';
 
 /**
- * Images finies des vignettes de la bibliothèque (trace sur son fond de
- * carte), gardées sur l'appareil d'un lancement à l'autre (lot 121, décision
- * du 01/11) : calculs purs de l'index que tient `library/previewImageStore.ts`
- * et des fichiers que range `platform/previewImages.ts`. Une entrée par
- * session, sous `previewKey(folderLabel, file)` comme les traces réduites
- * (`previewTracks.ts`), avec la clé complète de son image : une image d'une
- * autre clé (taille, densité, bornes, trace) n'est jamais montrée.
+ * Images finies des vignettes (trace sur son fond de carte), gardées sur
+ * l'appareil d'un lancement à l'autre (lot 121, décision du 01/11) : calculs
+ * purs de l'index que tient `library/previewImageStore.ts` et des fichiers que
+ * range `platform/previewImages.ts`. Une entrée par session, sous
+ * `previewKey(folderLabel, file)` comme les traces réduites
+ * (`previewTracks.ts`), ou par itinéraire (`routePreviewKey`, lot 272b), avec
+ * la clé complète de son image : une image d'une autre clé (taille, densité,
+ * bornes, trace) n'est jamais montrée. Celle d'une session porte aussi son
+ * emprise et ses bornes suggérées, qui donnent sa clé : elle se montre sans
+ * attendre le document des traces.
  */
 
 /**
  * Version du dessin des vignettes : à augmenter dès que l'image change
  * (`TRACK_PREVIEW`, fond de Leaflet, dégradé, ordre de peinture, réduction des
- * points) ; toutes les images gardées sont alors oubliées.
+ * points, tracé et balises d'un itinéraire) ; toutes les images gardées sont
+ * alors oubliées.
  */
 export const PREVIEW_IMAGE_VERSION = 1;
 
-/** Version de l'index rangé : l'augmenter oublie toutes les images gardées. */
-export const PREVIEW_IMAGE_INDEX_VERSION = 1;
+/** Version de l'index rangé : l'augmenter oublie toutes les images gardées. 2 : emprise et bornes suggérées (lot 272b). */
+export const PREVIEW_IMAGE_INDEX_VERSION = 2;
 
-/** Borne des images gardées en octets (somme des PNG) et calme avant de réécrire l'index. */
-export const PREVIEW_IMAGE_DEFAULTS = { maxBytes: 10e6, writeDelayMs: 2000 } as const;
+/**
+ * Borne des images gardées en octets (somme des PNG), calme avant de réécrire l'index, et attente du ménage après la
+ * lecture de l'index, pour qu'il passe après les premières images montrées.
+ */
+export const PREVIEW_IMAGE_DEFAULTS = { maxBytes: 10e6, writeDelayMs: 2000, tidyDelayMs: 10_000 } as const;
 
 export interface PreviewImageStoreOptions {
   maxBytes: number;
   writeDelayMs: number;
+  tidyDelayMs: number;
 }
+
+/** Ce qu'il faut savoir d'une session pour cadrer et colorer sa vignette. */
+export type PreviewMeta = Pick<PreviewTrack, 'bounds' | 'suggested'>;
+
+/** Le même, gardé avec l'image : `fp`, l'empreinte de la trace dont il vient (`previewFingerprint`). */
+export interface StoredPreviewMeta extends PreviewMeta {
+  fp: string;
+}
+
+/** Début de la clé d'un itinéraire : `\0` n'est jamais dans un nom de dossier, aucune session ne porte cette clé. */
+const ROUTE_KEY_START = '\0itineraire|';
+
+/** Clé de l'image d'un itinéraire (`SavedRoute.base`), qui ne se confond avec celle d'aucune session. */
+export const routePreviewKey = (folderLabel: string | null, base: string): string => ROUTE_KEY_START + previewKey(folderLabel, base);
+
+export const isRoutePreviewKey = (key: string): boolean => key.startsWith(ROUTE_KEY_START);
 
 /** Ce dont l'image d'une vignette dépend. */
 export interface PreviewImageParts {
@@ -49,6 +74,14 @@ export interface PreviewImageParts {
  */
 export const previewImageKey = ({ cacheKey, fingerprint, width, height, pixelRatio, eco, minMs, maxMs }: PreviewImageParts): string =>
   `${cacheKey}|${width}x${height}@${pixelRatio}|${eco ? 'econome' : 'plan'}|${minMs}|${maxMs}|${fingerprint}|v${PREVIEW_IMAGE_VERSION}`;
+
+/**
+ * Clé de l'image d'un itinéraire, en mémoire comme sur l'appareil. `shapeKey` : l'itinéraire, sa date de rangement (une
+ * fiche réécrite a une autre date, donc une autre image) et ce qui en est montré.
+ */
+export const routePreviewImageKey = (
+  { shapeKey, width, height, pixelRatio, eco }: { shapeKey: string } & Pick<PreviewImageParts, 'width' | 'height' | 'pixelRatio' | 'eco'>
+): string => `${shapeKey}|${width}x${height}@${pixelRatio}|${eco ? 'econome' : 'plan'}|v${PREVIEW_IMAGE_VERSION}`;
 
 /** Hachage cyrb53 : 53 bits, stable d'un lancement à l'autre. */
 const cyrb53 = (text: string): number => {
@@ -73,12 +106,13 @@ const cyrb53 = (text: string): number => {
 export const previewImageName = (sessionKey: string, imageKey: string): string =>
   cyrb53(`${sessionKey}\n${imageKey}`).toString(36);
 
-/** Entrée de l'index : clé complète de l'image, nom de son fichier, poids, dernière vue (ms). */
+/** Entrée de l'index : clé complète de l'image, nom de son fichier, poids, dernière vue (ms), cadrage (`null` : itinéraire). */
 export interface StoredPreviewImage {
   image: string;
   name: string;
   bytes: number;
   usedAt: number;
+  meta: StoredPreviewMeta | null;
 }
 
 /** Index rangé sur l'appareil. */
@@ -93,7 +127,8 @@ const isStoredPreviewImage = (value: unknown): value is StoredPreviewImage => {
   return typeof e.image === 'string'
     && typeof e.name === 'string' && /^[0-9a-z]+$/.test(e.name)
     && isFiniteNumber(e.bytes) && e.bytes >= 0
-    && isFiniteNumber(e.usedAt);
+    && isFiniteNumber(e.usedAt)
+    && (e.meta === null || (typeof e.meta === 'object' && typeof e.meta.fp === 'string' && isPreviewMeta(e.meta)));
 };
 
 /**

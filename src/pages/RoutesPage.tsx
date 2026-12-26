@@ -11,7 +11,9 @@ import Card from '../components/ui/Card';
 import PageHeader from '../components/ui/PageHeader';
 import { activityCounts } from '../core/activities';
 import { HOME_PATH } from '../core/parentPage';
+import { usePreviewCleanup } from '../hooks/usePreviewCleanup';
 import { useRouteLibrary, type SavedRoute } from '../hooks/useRouteLibrary';
+import { useLibraryFields } from '../hooks/useSessionLibrary';
 import { useVisibility } from '../hooks/useSportSettings';
 import { ROUTE_SORTS, isRouteSort, routeActivity, routeDistanceM, shownRoutes, sortRoutes, type RouteSort } from '../planning/routeList';
 import { plainError } from '../platform/errorText';
@@ -46,6 +48,10 @@ const readSort = (): RouteSort => {
 
 function RoutesPage() {
   const { routes: allRoutes, loaded, error, canSave, importGpx, remove } = useRouteLibrary();
+  // La liste complète, activités cachées comprises : les vignettes gardées des itinéraires supprimés sont oubliées.
+  const { folderLabel } = useLibraryFields('folderLabel');
+  usePreviewCleanup('itineraires', folderLabel,
+    useMemo(() => (loaded && error === null ? allRoutes.map((r) => r.base) : null), [loaded, error, allRoutes]));
   /** Programme Windows : l'itinéraire supprimé part à la corbeille, et le bouton le dit. */
   const toTrash = useDeletesToTrash();
   const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);

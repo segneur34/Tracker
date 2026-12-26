@@ -5,6 +5,7 @@ import { tileKey, type TileCoord } from '../core/tiles';
 import { lightToken } from '../theme/lightToken';
 import { loadMapTile, tileImage } from '../platform/mapTiles';
 import type { RouteShareContent, SurfaceBandPart } from '../planning/routeShareImage';
+import { canvasToPng } from './canvasPng';
 import { drawNorthArrow, drawSurfaceBand, NORTH_ARROW_ROOM_PX, roundedRect, routeOverlay, SURFACE_BAND_ROOM_PX } from './drawRouteOverlay';
 import { strokeColoredTrack } from './drawTrackPreview';
 import type { TrackSegment } from './TrackSegmentsLayer';
@@ -312,7 +313,7 @@ export const drawShareImage = async (content: ShareImageContent, tileImage: Tile
     ctx.textAlign = 'left';
   }
 
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Image impossible à produire.'))), 'image/png');
-  });
+  const png = await canvasToPng(canvas);
+  if (!png) throw new Error('Image impossible à produire.');
+  return png;
 };

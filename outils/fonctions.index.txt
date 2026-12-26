@@ -297,6 +297,8 @@ DurationField | src/components/WorkoutBlocksEditor.tsx | Une durée en minutes e
 ZoomPathLayer | src/components/ZoomPathLayer.tsx | Tronçon du graphe montré, en violet : il suit le zoom de ce graphe (§2,
 ZoomView | src/components/ZoomView.tsx | Bloc de graphes qui suit un zoom (lot 127) : seul ce bloc se redessine à
 ChartZoomProbe | src/components/ZoomableChart.tsx | À placer dans le graphe : transmet sa zone de tracé à `ZoomableChart`. Ne dessine rien.
+canvasToPng | src/components/canvasPng.ts | Le canevas en PNG, tel qu'il est à l'appel : il peut être repeint aussitôt. `null` si l'image ne se…
+resetPngWorker | src/components/canvasPng.ts | Oublie le worker (tests) : le prochain appel relit `Worker`.
 chartXAxis | src/components/chartAxes.ts | `XAxis` d'un graphe de trace, sur la plage zoomée de `zoom`.
 distanceX | src/components/chartAxes.ts | Distance dans l'unité de l'activité (« 2.5 km ») : lignes à clé `dist`.
 elapsedX | src/components/chartAxes.ts | Temps écoulé depuis le départ (« 12:30 ») : lignes à clé `minutes`.
@@ -334,7 +336,7 @@ roundedRect | src/components/drawRouteOverlay.ts | Rectangle aux coins arrondis,
 routeOverlay | src/components/drawRouteOverlay.ts | Cadrage de l'itinéraire entre le titre et `bottomPx` (le haut du cartouche, ou de la bande du revêt…
 createTileImageLoader | src/components/drawShareImage.ts | Chargeur des tuiles de `base` qui garde chacune le temps d'une fenêtre de
 drawShareImage | src/components/drawShareImage.ts | L'image, en PNG.
-drawTrackPreview | src/components/drawTrackPreview.ts | La vignette, en PNG : d'abord la trace seule, rendue à `onTrace` (sur le
+drawTrackPreview | src/components/drawTrackPreview.ts | La vignette, en PNG : la trace sur ses tuiles, ou seule sans fond. Si le fond
 strokeColoredTrack | src/components/drawTrackPreview.ts | Trace colorée sur un canevas : sous elle, si `halo`, un liseré d'un seul
 thinForPreview | src/components/drawTrackPreview.ts | Points de la trace réduits au zoom de la vignette (`thinToPixels`).
 trackPreviewView | src/components/drawTrackPreview.ts | Cadrage de la vignette de `widthPx` × `heightPx` sur l'emprise de la trace.
@@ -1437,6 +1439,7 @@ usePerActivityChoice | src/hooks/usePerActivityChoice.ts | Choix d'Enregistrer q
 usePermissions | src/hooks/usePermissions.ts | État des autorisations du téléphone, relu au retour au premier plan (après un écran système), et pr…
 usePlaceSearch | src/hooks/usePlaceSearch.ts | La recherche du lieu est-elle active, et son changement.
 usePlannedRoute | src/hooks/usePlannedRoute.ts
+usePreviewCleanup | src/hooks/usePreviewCleanup.ts | Une fois par lancement et par sorte, oublie les vignettes gardées des
 useProfileRoot | src/hooks/useProfileRoot.ts | Racine du Profil : son niveau, rejoué sur les sessions du Profil (classées,
 useRecentActivities | src/hooks/useRecentActivities.ts | Activités récentes (lots 285 et 285b) : les `RECENT_ACTIVITIES_MAX` dernières sessions et itinérair…
 useLivePosition | src/hooks/useRecorder.ts | Position de la carte du direct, pour la carte seule (point 210) : redessine à chaque position gardé…
@@ -1624,12 +1627,16 @@ isCompleteGpxText | src/library/pendingTemps.ts | Vrai si le texte est un GPX é
 planPendingTemps | src/library/pendingTemps.ts | Partage les fichiers du dossier en attente (`names`). `busy` : GPX dont
 createPreviewImageStore | src/library/previewImageStore.ts | Magasin sur `backend`. La date de dernière vue d'une image relue n'est
 allTilesPresent | src/library/previewImages.ts | Vrai si chaque tuile du fond était là au dessin : gardée ou reçue (un
+isRoutePreviewKey | src/library/previewImages.ts
 parsePreviewImageIndex | src/library/previewImages.ts | Entrées d'un index lu sur l'appareil : illisible ou d'une autre version, il
 previewImageKey | src/library/previewImages.ts | Clé de l'image d'une vignette, en mémoire comme sur l'appareil : tout ce
 previewImageName | src/library/previewImages.ts | Nom du fichier de l'image `imageKey` de la session `sessionKey` : court,
+routePreviewImageKey | src/library/previewImages.ts | Clé de l'image d'un itinéraire, en mémoire comme sur l'appareil. `shapeKey` : l'itinéraire, sa date…
+routePreviewKey | src/library/previewImages.ts | Clé de l'image d'un itinéraire (`SavedRoute.base`), qui ne se confond avec celle d'aucune session.
 createPreviewStore | src/library/previewStore.ts | Magasin sur `backend`. La date de dernière vue d'une trace relue n'est
 decodePreview | src/library/previewTracks.ts | Trace d'une entrée rangée ; les points sont ceux de `roundPreviewPoints`.
 encodePreview | src/library/previewTracks.ts | Entrée rangée d'une trace, vue à `usedAt`.
+isPreviewMeta | src/library/previewTracks.ts | Emprise et bornes suggérées bien formées, lues sur l'appareil (ici et dans l'index des images, `pre…
 parsePreviewDocument | src/library/previewTracks.ts | Entrées d'un document lu sur l'appareil : illisible ou d'une autre version,
 previewEntriesToEvict | src/library/previewTracks.ts | Entrées à oublier, les moins récemment vues d'abord, pour repasser sous `maxBytes` (comme `tilesToE…
 previewEntryBytes | src/library/previewTracks.ts | Place d'une entrée, à peu près en octets : sa clé et son JSON.

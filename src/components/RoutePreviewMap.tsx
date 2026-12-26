@@ -1,13 +1,16 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { createHeldCache } from '../core/heldCache';
 import type { ShareView } from '../core/shareImage';
 import { useNearViewport } from '../hooks/useNearViewport';
+import { useLibraryFields } from '../hooks/useSessionLibrary';
+import { previewImageStore } from '../library/previewImageStore';
+import { routePreviewImageKey, routePreviewKey } from '../library/previewImages';
 import type { RouteRecord } from '../planning/routeRecord';
 import { ROUTE_COLOR } from '../planning/routeColors';
 import { routePreviewShape, type RoutePreviewShape } from '../planning/routePreview';
 import { TRACK_PREVIEW, thinForPreview } from './drawTrackPreview';
 import { TrackPreviewFrame, TrackPreviewImage, TrackPreviewStatus } from './TrackPreviewFrame';
-import { useTrackPreviewImage, type TrackPreviewFrameParts, type TrackPreviewPaint } from './useTrackPreviewImage';
+import { useTrackPreviewImage, type KeptTrackPreview, type TrackPreviewFrameParts, type TrackPreviewPaint } from './useTrackPreviewImage';
 
 /**
  * Formes des itinéraires déjà lues (`routePreviewShape`), par itinéraire et
@@ -47,7 +50,8 @@ const paintRoute = (view: ShareView, shape: RoutePreviewShape): TrackPreviewPain
  * le tracé seul. Rien n'est lu ni dessiné avant que la ligne n'approche de
  * l'écran ; le tracé, réduit au demi-pixel du zoom de la vignette, est
  * redessiné seulement si la vignette change de taille ou l'itinéraire est
- * réécrit. Aucune image gardée d'un lancement à l'autre : les tuiles, si.
+ * réécrit. L'image finie est gardée d'un lancement à l'autre
+ * (`previewImageStore`, lot 272b), jamais en économe.
  */
 function RoutePreviewMap({ base, record, markCourse, onOpen }: {
   /** Clé de l'itinéraire (`SavedRoute.base`). */
@@ -62,11 +66,15 @@ function RoutePreviewMap({ base, record, markCourse, onOpen }: {
   const near = useNearViewport(frame, false, TRACK_PREVIEW.preloadMargin);
   // Lue une fois par clé (`shapes`), jamais avant que la ligne approche.
   const shape = near ? shapeOf(shapeKey, record, markCourse) : undefined;
-  const imageKey = useCallback(
-    ({ width, height, pixelRatio, eco }: TrackPreviewFrameParts) => `${shapeKey}|${width}|${height}|${pixelRatio}|${eco ? 'econome' : 'plan'}`,
-    [shapeKey]
-  );
-  const { image, withMap } = useTrackPreviewImage(frame, { source: shape ?? null, cache: images, imageKey, paint: paintRoute });
+  const imageKey = useCallback((parts: TrackPreviewFrameParts) => routePreviewImageKey({ shapeKey, ...parts }), [shapeKey]);
+  /** Image finie gardée d'un lancement à l'autre, comme celle d'une session (lot 272b). */
+  const { folderLabel } = useLibraryFields('folderLabel');
+  const storeKey = routePreviewKey(folderLabel, base);
+  const kept = useMemo<KeptTrackPreview<RoutePreviewShape>>(() => ({
+    read: (key) => previewImageStore.stored(storeKey, key),
+    write: (key, png) => void previewImageStore.keep(storeKey, key, png, null),
+  }), [storeKey]);
+  const { image, withMap } = useTrackPreviewImage(frame, { source: shape ?? null, cache: images, imageKey, paint: paintRoute, kept });
 
   return (
     <TrackPreviewFrame ref={frame} label="Ouvrir l'itinéraire" onOpen={onOpen}>

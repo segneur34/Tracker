@@ -131,14 +131,18 @@ const isRange = (value: unknown): value is SpeedRangeMs =>
   typeof value === 'object' && value !== null
   && isFiniteNumber((value as SpeedRangeMs).minMs) && isFiniteNumber((value as SpeedRangeMs).maxMs);
 
+/** Emprise et bornes suggérées bien formées, lues sur l'appareil (ici et dans l'index des images, `previewImages.ts`). */
+export const isPreviewMeta = (value: { bounds?: unknown; suggested?: unknown }): boolean =>
+  Array.isArray(value.bounds) && value.bounds.length === 2 && isPair(value.bounds[0]) && isPair(value.bounds[1])
+  && (value.suggested === null || isRange(value.suggested));
+
 const isStoredPreview = (value: unknown): value is StoredPreview => {
   if (typeof value !== 'object' || value === null) return false;
   const e = value as Partial<StoredPreview>;
   return typeof e.fp === 'string'
     && isFiniteNumber(e.usedAt)
     && isFiniteNumber(e.zoom)
-    && Array.isArray(e.bounds) && e.bounds.length === 2 && isPair(e.bounds[0]) && isPair(e.bounds[1])
-    && (e.suggested === null || isRange(e.suggested))
+    && isPreviewMeta(e)
     && isIntegerList(e.lat) && isIntegerList(e.lon) && isIntegerList(e.colorMs)
     && e.lat.length >= 1 && e.lon.length === e.lat.length && e.colorMs.length === e.lat.length;
 };

@@ -20,7 +20,7 @@ import { readSessionGpx, removeSession, updateSessionRecord } from '../hooks/use
 import { activitySpeedRanges, effectiveDistanceUnit, effectiveSpeedUnit } from '../hooks/useSportSettings';
 import { useDeletesToTrash } from '../hooks/useTrash';
 import { previewImageStore } from '../library/previewImageStore';
-import { previewImageKey } from '../library/previewImages';
+import { previewImageKey, type PreviewMeta } from '../library/previewImages';
 import { previewStore } from '../library/previewStore';
 import { previewFingerprint, previewKey, roundPreviewPoints, type PreviewTrack } from '../library/previewTracks';
 import type { LibrarySession } from '../library/record';
@@ -159,14 +159,13 @@ function SessionHeartRatePreview({ session, folderLabel, onOpen }: { session: Li
 }
 
 
+/** Ce qu'une vignette dessine : son emprise et ses bornes de couleur (`useTrackPreviewImage`). */
+type DrawnPreview = PreviewMeta & { minMs: number; maxMs: number };
 /**
  * Ce qu'il faut savoir d'une trace pour cadrer et colorer sa vignette :
  * emprise et, en voile, bornes suggérées par l'allure. La clé tient tout ce
  * dont la trace dépend ; un GPX rangé n'est jamais réécrit.
  */
-type PreviewMeta = Pick<SessionColorTrack, 'bounds' | 'suggested'>;
-/** Ce qu'une vignette dessine : son emprise et ses bornes de couleur (`useTrackPreviewImage`). */
-type DrawnPreview = PreviewMeta & { minMs: number; maxMs: number };
 const previewMeta = new Map<string, PreviewMeta>();
 const PREVIEW_META_MAX = 400;
 
@@ -184,10 +183,13 @@ const previewPoints = new Map<string, { points: SessionColorTrack['points']; zoo
 const PREVIEW_POINTS_MAX = 400_000;
 let previewPointCount = 0;
 
-const rememberMeta = (key: string, meta: PreviewMeta): void => {
+/** Garde et rend l'emprise de `key` : l'objet déjà gardé s'il y en a un, un autre ferait redessiner la vignette. */
+const rememberMeta = (key: string, found: PreviewMeta): PreviewMeta => {
+  const meta = previewMeta.get(key) ?? { bounds: found.bounds, suggested: found.suggested };
   previewMeta.delete(key);
   if (previewMeta.size >= PREVIEW_META_MAX) previewMeta.delete(previewMeta.keys().next().value!);
   previewMeta.set(key, meta);
+  return meta;
 };
 
 const rememberPoints = (key: string, points: SessionColorTrack['points'], zoom: number): void => {
@@ -259,7 +261,7 @@ function SessionPreviewMap({ session, activity, family, folderLabel, onOpen }: {
   const loadTrack = useCallback(async (minZoom: number): Promise<PreviewTrack | null> => {
     const kept = await previewStore.stored(storeKey, fingerprint);
     if (kept && kept.zoom >= minZoom) {
-      rememberMeta(cacheKey, { bounds: kept.bounds, suggested: kept.suggested });
+      rememberMeta(cacheKey, kept);
       rememberPoints(cacheKey, kept.points, kept.zoom);
       return kept;
     }
@@ -269,7 +271,7 @@ function SessionPreviewMap({ session, activity, family, folderLabel, onOpen }: {
       // Hors du fil de l'affichage, sur la file du fond (lot 245) : une longue trace ne fige plus le défilement.
       const track = await runInWorker('colorTrack', gpx, { sport, referenceOverrideMs, family });
       if (!track) return null;
-      rememberMeta(cacheKey, { bounds: track.bounds, suggested: track.suggested });
+      rememberMeta(cacheKey, track);
       // Points entiers, réduits au premier dessin.
       rememberPoints(cacheKey, track.points, Infinity);
       return { ...track, zoom: Infinity };
@@ -281,14 +283,16 @@ function SessionPreviewMap({ session, activity, family, folderLabel, onOpen }: {
   useEffect(() => {
     if (!near || meta) return undefined;
     let cancelled = false;
-    // Emprise seule : toute trace gardée convient, quel que soit son zoom.
-    void loadTrack(0).then((track) => {
+    void (async () => {
+      // Gardée avec l'image finie, sans attendre le document des traces (lot 272b) ; sinon toute trace gardée convient,
+      // quel que soit son zoom.
+      const found = await previewImageStore.meta(storeKey, fingerprint) ?? await loadTrack(0);
       if (cancelled) return;
-      if (track) setLoaded({ key: cacheKey, meta: { bounds: track.bounds, suggested: track.suggested } });
+      if (found) setLoaded({ key: cacheKey, meta: rememberMeta(cacheKey, found) });
       else setFailed(true);
-    });
+    })();
     return () => { cancelled = true; };
-  }, [near, meta, cacheKey, loadTrack]);
+  }, [near, meta, cacheKey, storeKey, fingerprint, loadTrack]);
 
   const range = useMemo(
     () => (meta ? sessionSpeedRange(session.record, activity ? activitySpeedRanges(activity) : null, family, meta.suggested) : null),
@@ -333,13 +337,8 @@ function SessionPreviewMap({ session, activity, family, folderLabel, onOpen }: {
   /** Image finie gardée d'un lancement à l'autre (`previewImageStore`, lot 121). */
   const kept = useMemo<KeptTrackPreview<DrawnPreview>>(() => ({
     read: (key) => previewImageStore.stored(storeKey, key),
-    // Trace oubliée du magasin des traces mais image gardée : l'emprise vient d'être relue du GPX, la trace réduite y retourne.
-    onRead: (view, shown) => {
-      const whole = previewPoints.get(cacheKey);
-      if (whole?.zoom === Infinity) thinned(whole, view, shown);
-    },
-    write: (key, png) => void previewImageStore.keep(storeKey, key, png),
-  }), [storeKey, cacheKey, thinned]);
+    write: (key, png, { bounds, suggested }) => void previewImageStore.keep(storeKey, key, png, { fp: fingerprint, bounds, suggested }),
+  }), [storeKey, fingerprint]);
   const drawing = useTrackPreviewImage(frame, {
     source: drawn,
     cache: previewImages,

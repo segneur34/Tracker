@@ -77,3 +77,18 @@ Inchangé (§8) : aspect, dégradé, demi-pixel, rien dans la fiche ni le dossie
 Tests : index d'ancienne version oublié sans erreur ; image absente du disque ; session renommée ou supprimée ; itinéraire réécrit ; repli sans `OffscreenCanvas` ; ordre d'écriture après un arrêt brutal.
 Banc : `vignettes-relance` (avant/après, `--sessions 100`), `vignettes`, `itineraires`, `partage`, empreintes d'images identiques.
 Preuve finale : `mesure-vignettes-tel.mjs` sur une APK de débogage, mêmes pages (`--famille course`, `--famille voile`, `--chemin /recentes`, `--chemin /itineraires/liste`).
+
+## Résultat du 272b (26/12, même téléphone, version de test 1.1.23 avec le lot)
+
+| Depuis le toucher | Avant | Après |
+|---|---|---|
+| Sorties jamais vues : tracé, puis image complète | 5 à 14 s, puis 4 s de plus | 0,6 s, puis 0,9 à 1,3 s (depuis le défilement) |
+| Itinéraires, à chaque lancement | 10,5 s (tracé 6,2 s) | 2,2 s |
+| Course, images gardées | 0,97 s | 0,87 s |
+| Voile, images gardées | 1,01 s | 0,88 s |
+| Activités récentes, images gardées | 1,54 s | 1,42 s |
+
+- **Le brief se trompait** sur `OffscreenCanvas.convertToBlob` : dans la page, il attend 4 s lui aussi dès qu'elle est au repos (4 073 ms pour quatre images ; 55 à 105 ms dans un worker, page au repos ou défilée). D'où `canvasPngWorker.ts`.
+- Reste : ce qui attend encore dans Itinéraires (2,2 s) est la lecture des 28 fiches par le dossier mémoire, de 1,9 à 3,4 s du lancement.
+- Plafond : 10 Mo en attendant la réponse de l'utilisateur (40 conseillé).
+- Revenir à la 1.1.23 efface les images gardées par le lot (index version 2) ; elles se refont.

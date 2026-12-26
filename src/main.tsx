@@ -21,6 +21,7 @@ import { retrySetAsideJournals } from './hooks/setAsideJournals';
 import {
   flushBeforeExit, openLibrary, reportStartupError, runningExchange, settingsUpgraded, startIncomingFiles, startLibraryUi, startPlaceSearch, startWatchPlug,
 } from './hooks/useSessionLibrary';
+import { previewImageStore } from './library/previewImageStore';
 import { watchCableAvailable } from './platform/watchCable';
 import { importRouteGpx } from './hooks/routeFiles';
 import { incomingFiles } from './platform/incomingFile';
@@ -63,6 +64,8 @@ void initStorage()
   .then(() => {
     startTheme();
     resetOrientationLock();
+    // Index des vignettes gardées, prêt avant la première liste (lot 272b).
+    void previewImageStore.open();
     return Promise.race([openLibrary(), new Promise((resolve) => setTimeout(resolve, LIBRARY_OPEN_WAIT_MS))]);
   })
   .then(() => {

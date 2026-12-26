@@ -4,6 +4,7 @@ import { thinToPixels } from '../core/simplify';
 import { PAINT_ORDER_TRANCHES, pathsByColor } from '../core/trackColor';
 import { allTilesPresent } from '../library/previewImages';
 import { loadMapTile, tileImage } from '../platform/mapTiles';
+import { canvasToPng } from './canvasPng';
 
 /**
  * Vignette carte d'une session de la bibliothèque, dessinée une fois en image
@@ -33,6 +34,11 @@ export const TRACK_PREVIEW = {
   dotRingPx: 1.5,
   /** Marge sous l'écran où une vignette de liste se charge déjà, pour être prête quand on y arrive (`useNearViewport`). */
   preloadMargin: '200px',
+  /**
+   * Attente du fond avant de montrer la trace seule (ms) : des tuiles gardées arrivent avant, et l'image finie se
+   * montre d'un coup, sans payer deux conversions en PNG (lot 272b).
+   */
+  traceDelayMs: 100,
 } as const;
 
 /** Fond de la carte de Leaflet sous les tuiles (`leaflet.css`) : donnée de carte, en dur. */
@@ -98,9 +104,6 @@ export const strokeColoredTrack = (
   }
 };
 
-const toPng = (canvas: HTMLCanvasElement): Promise<Blob | null> =>
-  new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/png'));
-
 export interface TrackPreviewContent {
   view: ShareView;
   segments: ReadonlyArray<PaintedSegment>;
@@ -119,8 +122,9 @@ export interface DrawnTrackPreview {
 }
 
 /**
- * La vignette, en PNG : d'abord la trace seule, rendue à `onTrace` (sur le
- * gris de Leaflet avec un fond), puis, avec un fond, la trace sur ses tuiles.
+ * La vignette, en PNG : la trace sur ses tuiles, ou seule sans fond. Si le fond
+ * tarde plus de `traceDelayMs`, la trace seule, sur le gris de Leaflet, est
+ * rendue à `onTrace` en l'attendant ; jamais une fois l'image finie prête.
  * `null` si `signal` est coupé ou si le canevas manque. Sans fond, l'image
  * est complète d'emblée ; avec, si chaque tuile était gardée ou reçue (ni case
  * vide hors réseau, ni agrandissement d'un zoom inférieur).
@@ -165,17 +169,26 @@ export const drawTrackPreview = async (
     }
   };
 
-  paint([]);
-  const trace = await toPng(canvas);
-  if (signal.aborted) return null;
-  if (!trace) return null;
-  if (!withMap) return { png: trace, complete: true };
-  onTrace?.(trace);
+  if (!withMap) {
+    paint([]);
+    const png = await canvasToPng(canvas);
+    return png && !signal.aborted ? { png, complete: true } : null;
+  }
+
+  let finished = false;
+  const showTrace = async () => {
+    if (signal.aborted) return;
+    paint([]);
+    const trace = await canvasToPng(canvas);
+    if (trace && !finished && !signal.aborted) onTrace?.(trace);
+  };
+  const waiting = onTrace ? setTimeout(() => void showTrace(), TRACK_PREVIEW.traceDelayMs) : undefined;
 
   const placed = viewTiles(view);
   const tiles = await Promise.all(placed.map((p) => loadMapTile(p.tile, 'plan', signal)
     .catch(() => null)
     .then(async (content) => ({ content, image: content === null ? null : await tileImage(content).catch(() => null) }))));
+  clearTimeout(waiting);
   const images = tiles.map((t) => t.image);
   if (signal.aborted) {
     for (const image of images) if (image && 'close' in image) image.close();
@@ -183,6 +196,7 @@ export const drawTrackPreview = async (
   }
   paint(placed.map((p, i) => ({ ...p, image: images[i] })));
   for (const image of images) if (image && 'close' in image) image.close();
-  const png = await toPng(canvas);
+  const png = await canvasToPng(canvas);
+  finished = true;
   return png ? { png, complete: allTilesPresent(tiles) } : null;
 };

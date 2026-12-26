@@ -1,7 +1,7 @@
 import { plural } from '../core/basics';
 import { STORAGE_KEYS } from '../core/storageKeys';
 import { settingsTrashPath } from '../core/parentPage';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import PageBackdrop from '../components/PageBackdrop';
 import { hasField } from '../components/fieldFamilies';
@@ -24,6 +24,7 @@ import Card from '../components/ui/Card';
 import MoreMenu from '../components/ui/MoreMenu';
 import { FAMILY_ACCENT, FAMILY_LABEL, activitiesOfFamily, activityCounts, sessionActivity, type Activity } from '../core/activities';
 import { sportFamily, type SportFamily } from '../core/sportProfiles';
+import { usePreviewCleanup } from '../hooks/usePreviewCleanup';
 import { useRetainedScroll } from '../hooks/useRetainedScroll';
 import { useRouteLibrary } from '../hooks/useRouteLibrary';
 import { useHasTrash } from '../hooks/useTrash';
@@ -33,8 +34,6 @@ import { useVisibility } from '../hooks/useSportSettings';
 import type { LibrarySession } from '../library/record';
 import { routeActivity, routesOfFamily } from '../planning/routeList';
 import { isNativeApp } from '../platform/runtime';
-import { previewStore } from '../library/previewStore';
-import { previewImageStore } from '../library/previewImageStore';
 import bannerCourse from '../assets/bandeaux/course.webp';
 import bannerFractionne from '../assets/bandeaux/fractionne.webp';
 import bannerSurf from '../assets/bandeaux/surf.webp';
@@ -85,22 +84,13 @@ const readSort = (): SessionSort => {
   return isSessionSort(stored) ? stored : SESSION_SORT_DEFAULT;
 };
 
-/** Vignettes gardées des sessions disparues déjà oubliées dans ce lancement. */
-let previewsPruned = false;
-
 function SessionLibrary({ family }: { family: SportFamily }) {
   // Les champs lus seulement : ni le compteur du balayage ni les messages ne redessinent la liste.
   const library = useLibraryFields('sessions', 'status', 'scanning', 'folderLabel');
-  // Une fois par lancement, la bibliothèque complète : les vignettes gardées des sessions qu'elle ne porte plus sont oubliées.
-  // Vide, elle n'oublie rien (dossier mémoire mal ouvert) : la borne du magasin finit par les écarter.
-  const complete = library.status === 'ready' && library.scanning === null && library.sessions.length > 0;
-  useEffect(() => {
-    if (!complete || previewsPruned) return;
-    previewsPruned = true;
-    const files = library.sessions.map((s) => s.file);
-    void previewStore.prune(library.folderLabel, files);
-    void previewImageStore.prune(library.folderLabel, files);
-  }, [complete, library.folderLabel, library.sessions]);
+  // La bibliothèque complète : les vignettes gardées des sessions qu'elle ne porte plus sont oubliées.
+  const complete = library.status === 'ready' && library.scanning === null;
+  usePreviewCleanup('sessions', library.folderLabel,
+    useMemo(() => (complete ? library.sessions.map((s) => s.file) : null), [complete, library.sessions]));
   const { title, accent, banner } = FAMILY[family];
   const { activities, families, isShown } = useVisibility();
   /** Famille cachée, ouverte par son adresse : tout y est montré. */

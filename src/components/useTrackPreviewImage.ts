@@ -18,14 +18,12 @@ export interface TrackPreviewFrameParts {
   eco: boolean;
 }
 
-/** Image finie gardée d'un lancement à l'autre (sessions, `previewImageStore`), jamais en économe. */
+/** Image finie gardée d'un lancement à l'autre (`previewImageStore`), jamais en économe. */
 export interface KeptTrackPreview<S> {
   /** Image gardée sous `imageKey`, `null` si elle manque. */
   read: (imageKey: string) => Promise<Blob | null>;
-  /** Appelé quand l'image gardée est montrée, à la place du dessin. */
-  onRead?: (view: ShareView, source: S) => void;
   /** Garde une image dont le fond est entier. */
-  write: (imageKey: string, png: Blob) => void;
+  write: (imageKey: string, png: Blob, source: S) => void;
 }
 
 export interface TrackPreviewImageOptions<S extends { bounds: TrackBounds }> {
@@ -50,8 +48,8 @@ export interface TrackPreviewImageOptions<S extends { bounds: TrackBounds }> {
  * bibliothèque (`SessionPreviewMap`) ou itinéraire planifié (`RoutePreviewMap`).
  * Au cadrage de `frame` sur l'emprise de `source`, l'image est prise du cache
  * de la liste, sinon de l'appareil (`kept`, hors économe), sinon dessinée
- * (`drawTrackPreview`) : la trace seule d'abord, en image d'attente, puis sur
- * son fond. Redessinée seulement si la vignette change de taille, le thème
+ * (`drawTrackPreview`) : sur son fond, la trace seule en image d'attente s'il
+ * tarde. Redessinée seulement si la vignette change de taille, le thème
  * d'économe, ou ce que la trace dessine (`source`, `imageKey`, `paint`) ; un
  * dessin dépassé est abandonné. Une image affichée n'est jamais libérée.
  * `failed` : la trace manquait (`paint` a rendu `null`).
@@ -106,7 +104,6 @@ export const useTrackPreviewImage = <S extends { bounds: TrackBounds }>(
           held = true;
           setImage(cache.put(key, URL.createObjectURL(stored)));
           markShown('image');
-          kept.onRead?.(view, source);
           return;
         }
       }
@@ -133,7 +130,7 @@ export const useTrackPreviewImage = <S extends { bounds: TrackBounds }>(
       setImage(cache.put(key, URL.createObjectURL(drawn.png)));
       markShown('image');
       // Gardée pour le lancement suivant si son fond est entier (une tuile manquante hors réseau : non).
-      if (!eco && kept && drawn.complete) kept.write(key, drawn.png);
+      if (!eco && kept && drawn.complete) kept.write(key, drawn.png, source);
       // L'image d'attente, remplacée, part après le rendu.
       setTimeout(dropDraft, 0);
     })();

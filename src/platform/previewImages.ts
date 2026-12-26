@@ -1,10 +1,11 @@
+import { Capacitor } from '@capacitor/core';
 import { base64ToBlob, blobToBase64 } from '../core/base64';
 import { filesystem } from './files';
 import { isNativeApp } from './runtime';
 import { writesSuspended } from './storage';
 
 /**
- * Images finies des vignettes de la bibliothèque (trace sur son fond), gardées
+ * Images finies des vignettes (sessions et itinéraires, sur leur fond), gardées
  * sur l'appareil d'un lancement à l'autre (lot 121) : seul point d'accès
  * autorisé. Un fichier PNG par image et un index, opaque ici (du texte lu et
  * écrit d'un bloc) ; leur contenu, leur borne et l'écriture différée de
@@ -52,6 +53,30 @@ const ensureNativeDir = (): Promise<void> => (nativeDir ??= (async () => {
   }
 })());
 
+/** Adresse du dossier des images pour la WebView, demandée une fois. */
+let nativeDirAddress: string | null = null;
+
+/**
+ * Image lue par l'adresse de son fichier, sans passer par le pont ni le base64
+ * (lot 272b : 0,03 s au lieu de 0,11 s pour six images). Rendue en objet, pas
+ * en adresse : une image effacée ensuite (borne, ménage) reste affichable.
+ */
+const readByAddress = async (name: string): Promise<Blob | null> => {
+  try {
+    if (nativeDirAddress === null) {
+      const { Filesystem, Directory } = await filesystem();
+      const { uri } = await Filesystem.getUri({ path: NATIVE_DIR, directory: Directory.Data });
+      nativeDirAddress = Capacitor.convertFileSrc(uri);
+    }
+    const response = await fetch(`${nativeDirAddress}/${name}.png`, { cache: 'no-store' });
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    return blob.size > 0 ? blob : null;
+  } catch {
+    return null;
+  }
+};
+
 /** Images dans le dossier privé de l'application, sur le téléphone. */
 const nativeBackend: PreviewImageBackend = {
   readIndex: async () => {
@@ -70,6 +95,9 @@ const nativeBackend: PreviewImageBackend = {
     await Filesystem.writeFile({ path: NATIVE_INDEX, data: text, directory: Directory.Data, encoding: Encoding.UTF8 });
   },
   read: async (name) => {
+    const direct = await readByAddress(name);
+    if (direct) return direct;
+    // Adresse refusée ou image absente : par le pont, qui tranche.
     const { Filesystem, Directory } = await filesystem();
     try {
       const { data } = await Filesystem.readFile({ path: nativePath(name), directory: Directory.Data });

@@ -2,34 +2,44 @@ import { launchMark } from '../core/launchTiming';
 import { previewImageFiles, type PreviewImageBackend } from '../platform/previewImages';
 import { onPageHidden } from '../platform/previewStore';
 import {
-  PREVIEW_IMAGE_DEFAULTS, PREVIEW_IMAGE_INDEX_VERSION, parsePreviewImageIndex, previewImageName,
-  type PreviewImageIndex, type PreviewImageStoreOptions, type StoredPreviewImage,
+  PREVIEW_IMAGE_DEFAULTS, PREVIEW_IMAGE_INDEX_VERSION, isRoutePreviewKey, parsePreviewImageIndex, previewImageName, routePreviewKey,
+  type PreviewImageIndex, type PreviewImageStoreOptions, type PreviewMeta, type StoredPreviewImage, type StoredPreviewMeta,
 } from './previewImages';
 import { previewEntriesToEvict, unknownPreviewKeys } from './previewTracks';
 
 /**
- * Images finies des vignettes de la bibliothèque, gardées sur l'appareil d'un
- * lancement à l'autre (lot 121) : un PNG par session, sous la clé complète de
- * son image (`previewImageKey`), et un index lu une fois au premier besoin,
- * tenu en mémoire, réécrit `writeDelayMs` après le dernier changement et
- * aussitôt quand la page est cachée. Les moins récemment vues sont oubliées
- * d'abord au-delà de `maxBytes`. Aucune erreur ne remonte : un index illisible
- * est un index vide, une image illisible une image absente.
+ * Images finies des vignettes, gardées sur l'appareil d'un lancement à l'autre
+ * (lot 121) : un PNG par session ou par itinéraire (lot 272b), sous la clé
+ * complète de son image (`previewImageKey`, `routePreviewImageKey`), et un
+ * index lu dès le lancement (`open`), tenu en mémoire, réécrit `writeDelayMs`
+ * après le dernier changement et aussitôt quand la page est cachée. Les moins
+ * récemment vues sont oubliées d'abord au-delà de `maxBytes`. Aucune erreur ne
+ * remonte : un index illisible est un index vide, une image illisible une
+ * image absente.
  *
  * Ordre d'écriture : l'image sous son propre nom (tiré de sa clé), puis
  * l'index en mémoire, puis l'ancienne image effacée. Deux images différentes
  * n'ayant jamais le même nom, un arrêt brutal laisse au pire une entrée sans
- * fichier (retirée à la lecture) ou un fichier sans entrée (effacé au
- * lancement suivant), jamais une image fausse.
+ * fichier (retirée à la lecture) ou un fichier sans entrée (effacé par un
+ * ménage suivant), jamais une image fausse.
  */
 
 export interface PreviewImageStore {
-  /** Image gardée de la session `sessionKey` si sa clé est `imageKey` (sinon `null`) ; la marque vue. */
-  stored(sessionKey: string, imageKey: string): Promise<Blob | null>;
-  /** Garde l'image d'une session, à la place de la précédente ; une image plus grosse que la borne ne l'est pas. */
-  keep(sessionKey: string, imageKey: string, png: Blob): Promise<void>;
-  /** Oublie les images des sessions que la bibliothèque complète ne porte pas (`unknownPreviewKeys`). */
+  /** Lit l'index s'il ne l'est pas déjà, pour qu'il soit prêt avant la première vignette. */
+  open(): Promise<void>;
+  /** Emprise et bornes suggérées gardées avec l'image de la session, si leur empreinte est `fp` (sinon `null`). */
+  meta(sessionKey: string, fp: string): Promise<PreviewMeta | null>;
+  /** Image gardée sous `ownerKey` (session ou itinéraire) si sa clé est `imageKey` (sinon `null`) ; la marque vue. */
+  stored(ownerKey: string, imageKey: string): Promise<Blob | null>;
+  /**
+   * Garde l'image d'une session (avec son cadrage `meta`) ou d'un itinéraire (`null`), à la place de la précédente ;
+   * une image plus grosse que la borne ne l'est pas.
+   */
+  keep(ownerKey: string, imageKey: string, png: Blob, meta: StoredPreviewMeta | null): Promise<void>;
+  /** Oublie les images des sessions que la bibliothèque complète ne porte pas (`unknownPreviewKeys`) ; jamais celles des itinéraires. */
   prune(folderLabel: string | null, files: Iterable<string>): Promise<void>;
+  /** Oublie les images des itinéraires que la liste complète ne porte pas (`SavedRoute.base`) ; jamais celles des sessions. */
+  pruneRoutes(folderLabel: string | null, bases: Iterable<string>): Promise<void>;
   /** Réécrit l'index s'il a changé depuis sa dernière écriture. */
   flush(): Promise<void>;
 }
@@ -80,13 +90,14 @@ export const createPreviewImageStore = (
     try {
       await backend.remove(names);
     } catch {
-      // Laissées là : effacées comme orphelines au lancement suivant.
+      // Laissées là : effacées comme orphelines par un ménage suivant.
     }
   };
 
   /**
-   * Ménage du chargement, en arrière-plan : les images qu'aucune entrée ne
-   * nomme sont effacées, les entrées lues dont l'image manque sont retirées.
+   * Ménage, `tidyDelayMs` après la lecture de l'index : les images qu'aucune
+   * entrée ne nomme sont effacées, les entrées lues dont l'image manque sont
+   * retirées.
    */
   const tidy = async (entries: Map<string, StoredPreviewImage>, loaded: ReadonlyArray<[string, StoredPreviewImage]>): Promise<void> => {
     let present: Set<string>;
@@ -102,10 +113,12 @@ export const createPreviewImageStore = (
         changed = true;
       }
     }
-    const named = new Set([...entries.values()].map((e) => e.name));
-    const orphans = [...present].filter((name) => !named.has(name) && !writing.has(name));
     if (changed) schedule();
-    await removeFiles(orphans);
+    // Une à une, jugée au moment de l'effacer : une image oubliée (index d'une autre version) peut être redessinée
+    // et rangée sous le même nom pendant le ménage.
+    for (const name of present) {
+      if (!writing.has(name) && ![...entries.values()].some((e) => e.name === name)) await removeFiles([name]);
+    }
   };
 
   const load = async (): Promise<Map<string, StoredPreviewImage>> => {
@@ -119,16 +132,37 @@ export const createPreviewImageStore = (
     }
     const entries = parsePreviewImageIndex(raw);
     launchMark('index-images-lu');
-    void tidy(entries, [...entries]);
+    const loaded = [...entries];
+    setTimeout(() => void tidy(entries, loaded), options.tidyDelayMs);
     return entries;
   };
 
   const entries = (): Promise<Map<string, StoredPreviewImage>> => (held ??= load());
 
+  /** Oublie les entrées `keys` et leurs images. */
+  const forget = async (known: Map<string, StoredPreviewImage>, keys: readonly string[]): Promise<void> => {
+    if (keys.length === 0) return;
+    const names: string[] = [];
+    for (const key of keys) {
+      const entry = known.get(key);
+      if (entry) names.push(entry.name);
+      known.delete(key);
+    }
+    schedule();
+    await removeFiles(names);
+  };
+
   return {
-    stored: async (sessionKey, imageKey) => {
+    open: async () => {
+      await entries();
+    },
+    meta: async (sessionKey, fp) => {
+      const meta = (await entries()).get(sessionKey)?.meta;
+      return meta?.fp === fp ? { bounds: meta.bounds, suggested: meta.suggested } : null;
+    },
+    stored: async (ownerKey, imageKey) => {
       const known = await entries();
-      const entry = known.get(sessionKey);
+      const entry = known.get(ownerKey);
       if (!entry || entry.image !== imageKey) return null;
       let png: Blob | null = null;
       try {
@@ -136,10 +170,10 @@ export const createPreviewImageStore = (
       } catch {
         png = null;
       }
-      if (!png) {
-        // Image perdue : l'entrée part, la vignette sera redessinée et regardée.
-        if (known.get(sessionKey) === entry) {
-          known.delete(sessionKey);
+      // Image perdue, ou coupée (son poids n'est pas celui rangé) : l'entrée part, la vignette sera redessinée et regardée.
+      if (!png || png.size !== entry.bytes) {
+        if (known.get(ownerKey) === entry) {
+          known.delete(ownerKey);
           schedule();
         }
         return null;
@@ -147,22 +181,18 @@ export const createPreviewImageStore = (
       entry.usedAt = Date.now();
       return png;
     },
-    keep: async (sessionKey, imageKey, png) => {
+    keep: async (ownerKey, imageKey, png, meta) => {
       const known = await entries();
-      const current = known.get(sessionKey);
+      const current = known.get(ownerKey);
       if (current?.image === imageKey) {
         current.usedAt = Date.now();
         return;
       }
       if (png.size > options.maxBytes) {
-        if (current) {
-          known.delete(sessionKey);
-          schedule();
-          await removeFiles([current.name]);
-        }
+        if (current) await forget(known, [ownerKey]);
         return;
       }
-      const name = previewImageName(sessionKey, imageKey);
+      const name = previewImageName(ownerKey, imageKey);
       writing.add(name);
       try {
         await backend.write(name, png);
@@ -172,10 +202,10 @@ export const createPreviewImageStore = (
         return;
       }
       // Relue après l'écriture : une autre image de la session a pu être gardée entre-temps.
-      const previous = known.get(sessionKey);
+      const previous = known.get(ownerKey);
       // En fin d'index : à date de vue égale, la plus récente gardée part la dernière.
-      known.delete(sessionKey);
-      known.set(sessionKey, { image: imageKey, name, bytes: png.size, usedAt: Date.now() });
+      known.delete(ownerKey);
+      known.set(ownerKey, { image: imageKey, name, bytes: png.size, usedAt: Date.now(), meta });
       writing.delete(name);
       const evicted = previewEntriesToEvict(
         [...known].map(([key, e]) => ({ key, bytes: e.bytes, usedAt: e.usedAt })),
@@ -193,16 +223,13 @@ export const createPreviewImageStore = (
     },
     prune: async (folderLabel, files) => {
       const known = await entries();
-      const unknown = unknownPreviewKeys(known.keys(), folderLabel, files);
-      if (unknown.length === 0) return;
-      const names: string[] = [];
-      for (const key of unknown) {
-        const entry = known.get(key);
-        if (entry) names.push(entry.name);
-        known.delete(key);
-      }
-      schedule();
-      await removeFiles(names);
+      await forget(known, unknownPreviewKeys([...known.keys()].filter((key) => !isRoutePreviewKey(key)), folderLabel, files));
+    },
+    pruneRoutes: async (folderLabel, bases) => {
+      const known = await entries();
+      const kept = new Set<string>();
+      for (const base of bases) kept.add(routePreviewKey(folderLabel, base));
+      await forget(known, [...known.keys()].filter((key) => isRoutePreviewKey(key) && !kept.has(key)));
     },
     flush,
   };
