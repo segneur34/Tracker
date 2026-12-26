@@ -33,3 +33,8 @@ Vitesses (355) :
 - 353 : un bouton de pause évident, avec un petit logo à l'écran ; la pause va de la montre au téléphone aussi bien que l'inverse.
 - 354 : savoir d'un coup d'œil si la montre enregistre, pendant un fractionné ; si elle n'enregistre pas, le dire clairement.
 - 355 : un écran de fractionné avec vitesse actuelle, répétition, temps dans la répétition (idées, « en vrac ») ; et les répétitions retrouvées telles quelles dans l'analyse d'une session faite à la montre seule (proposition de Claude). Maquette avant tout code.
+
+## Reprise (26/12)
+
+- Plan : `docs/backlog/353-plan.md`. Maquette commune aux trois lots créée le 26/12, réponses attendues avant tout code.
+- Tranché par Claude, à faire au code : quand personne n'enregistre, l'écran ouvert par le haut droit ne s'intitule pas « Pause » (il propose aussi « enregistrer ici ») ; montre sans session et téléphone en pause, le signe dit « tél. en pause ».
