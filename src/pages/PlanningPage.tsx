@@ -93,7 +93,7 @@ import {
 } from '../planning/route';
 import { wayTypesOf, waysMode } from '../planning/wayTypes';
 import { buildRouteGpx, markLabel, waypointLabel } from '../planning/routeGpx';
-import type { RouteDraft } from '../planning/routeDraft';
+import { isOpenedRouteChanged, type RouteDraft } from '../planning/routeDraft';
 import { recordToRoute, routeImportedElevation, routeMarkGuide } from '../planning/routeRecord';
 import { END_COLOR, ROUTE_COLOR, START_COLOR } from '../planning/routeColors';
 import { routeSurfacePaths, routeSurfaces, type SurfaceCategory } from '../planning/surface';
@@ -284,8 +284,6 @@ function MapEvents({ onTap, onTakeOver }: { onTap: (w: Waypoint) => void; onTake
   return null;
 }
 
-const sameGuide = (a: MarkGuideSettings | null, b: MarkGuideSettings | null): boolean => JSON.stringify(a) === JSON.stringify(b);
-
 /** Aucune action à mener en quittant une carte vide : ce qui reste (nom, bips) est simplement abandonné. */
 const noop = () => {};
 
@@ -295,6 +293,7 @@ interface ErasedRoute {
   /** Sa fiche, à retrouver dans la liste. */
   saved: NonNullable<RouteDraft['saved']>;
   savedRoute: PlannedRoute;
+  openedActivityId: string | null | undefined;
   name: string;
   courseGuide: MarkGuideSettings | null;
   locked: boolean;
@@ -471,6 +470,8 @@ function PlanningPage() {
    */
   const chooseActivity = (id: string) => {
     setActivityId(id);
+    // Choisie à la main : elle se compare désormais à la fiche, et s'enregistre même si la page la montrait déjà.
+    setOpenedActivityId(undefined);
     const next = findActivity(activities, id);
     const nextMode = activityMode(next);
     const nextFamily = next ? activityFamily(next) : 'course';
@@ -491,6 +492,8 @@ function PlanningPage() {
   // Itinéraire enregistré en cours d'édition, et l'état enregistré, pour savoir s'il a changé.
   const [current, setCurrent] = useState<SavedRoute | null>(null);
   const [savedRoute, setSavedRoute] = useState<PlannedRoute>(EMPTY_ROUTE);
+  /** Activité posée à l'ouverture de l'itinéraire rangé, connue de sa fiche ou non ; `undefined` : celle de la fiche. */
+  const [openedActivityId, setOpenedActivityId] = useState<string | null | undefined>(undefined);
   /** Itinéraire rangé que modifie celui repris de l'appareil, le temps que la liste soit lue ; `null` ensuite. */
   const [awaited, setAwaited] = useState(draft?.saved ?? null);
   if (awaited !== null && (library.loaded || library.error !== null)) {
@@ -619,8 +622,9 @@ function PlanningPage() {
   const markerFill = (i: number) => (i === 0 && looped ? LOOP_FILL : pointFill(i));
 
   const dirty = current !== null
-    ? route !== savedRoute || name.trim() !== current.record.name || (activity?.id ?? null) !== current.record.activityId
-      || !sameGuide(courseGuide, routeMarkGuide(current.record))
+    ? isOpenedRouteChanged(
+      { record: current.record, savedRoute, openedActivityId }, { route, name, activityId: activity?.id ?? null, markGuide: courseGuide }
+    )
     : route.waypoints.length > 0 || courseGuide !== null;
   /** Source de l'altitude à ranger avec l'itinéraire ; `null` : inconnue, ou sans trace importée. */
   const settledElevation = isSettledElevation(planner.importedElevation) && hasImportedLeg(route) ? planner.importedElevation : null;
@@ -952,6 +956,7 @@ function PlanningPage() {
       // Altitude reçue pendant l'écriture : l'itinéraire rangé la prend aussi, sinon il passerait pour modifié.
       const adopted = adoptedWhileSaving.current as ((r: PlannedRoute) => PlannedRoute) | null;
       setSavedRoute(adopted ? adopted(route) : route);
+      setOpenedActivityId(saved.record.activityId);
       setName(finalName);
       locatePlace(saved);
       setMessage(`Enregistré dans ${ROUTES_DIR}/${saved.base}.json, avec son GPX.`);
@@ -989,6 +994,7 @@ function PlanningPage() {
     setLocked(true);
     setCurrent(saved);
     setSavedRoute(opened);
+    setOpenedActivityId(openedActivity?.id ?? null);
     setName(saved.record.name);
     if (known) setActivityId(known.id);
     setSelected(null);
@@ -1035,7 +1041,7 @@ function PlanningPage() {
   const eraseRoute = () => {
     const saved = current ? { base: current.base, updatedAt: current.record.updatedAt } : awaited;
     if (saved) {
-      setErased({ route, saved, savedRoute, name, courseGuide, locked });
+      setErased({ route, saved, savedRoute, openedActivityId, name, courseGuide, locked });
       detachSaved();
       setMessage(null);
     }
@@ -1051,6 +1057,7 @@ function PlanningPage() {
     setErased(null);
     setAwaited(erased.saved);
     setSavedRoute(erased.savedRoute);
+    setOpenedActivityId(erased.openedActivityId);
     setName(erased.name);
     setCourseGuide(erased.courseGuide);
     setLocked(erased.locked);

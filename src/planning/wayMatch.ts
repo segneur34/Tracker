@@ -1,7 +1,7 @@
 import { pointSegmentDistanceM } from '../core/geoPlane';
 import type { PlanePoint } from '../core/geo';
 import { buildSegmentGrid } from './segmentGrid';
-import { haversineDistance, planeProjection } from '../core/geo';
+import { haversineDistance, pathLengthM, planeProjection } from '../core/geo';
 import type { Waypoint } from './route';
 import { buildSurfaceRuns, type SurfaceRuns } from './surface';
 
@@ -28,9 +28,11 @@ export interface WayMatchOptions {
   querySpacingM: number;
   /** Écart entre deux points au-delà duquel la ligne envoyée est coupée (trajet en pause), en mètres. */
   lineBreakM: number;
+  /** Longueur cherchée au-delà de laquelle une trace sans aucune voie est une recherche manquée, en mètres. */
+  noWayFailureM: number;
 }
 
-export const WAY_MATCH_DEFAULTS: WayMatchOptions = { radiusM: 25, switchMarginM: 5, querySpacingM: 25, lineBreakM: 200 };
+export const WAY_MATCH_DEFAULTS: WayMatchOptions = { radiusM: 25, switchMarginM: 5, querySpacingM: 25, lineBreakM: 200, noWayFailureM: 500 };
 
 /** Une voie d'OpenStreetMap : ses étiquettes de revêtement (`wayTagsText`) et son tracé. */
 export interface OsmWay {
@@ -68,6 +70,20 @@ export const queryLines = (
   }
   if (line.length > 0) lines.push(line);
   return lines;
+};
+
+/**
+ * Recherche manquée : aucune voie du tout le long d'une trace de plus de `noWayFailureM`, sans compter les trajets en
+ * pause. OpenStreetMap a répondu vide ; le résultat n'est ni rangé, ni repris d'une fiche (V2-2). Les deux passent par
+ * ce test : une fiche refusée et un résultat accepté se réécriraient sans fin. La longueur n'est mesurée que sans voie.
+ */
+export const missedWaysTest = (points: ReadonlyArray<Waypoint>, options: Pick<WayMatchOptions, 'querySpacingM' | 'lineBreakM' | 'noWayFailureM'>) => {
+  let searchedM: number | null = null;
+  return (surfaces: Pick<SurfaceRuns, 'tags'>): boolean => {
+    if (surfaces.tags.length > 0) return false;
+    searchedM ??= queryLines(points, options).reduce((sum, line) => sum + pathLengthM(line), 0);
+    return searchedM > options.noWayFailureM;
+  };
 };
 
 /**

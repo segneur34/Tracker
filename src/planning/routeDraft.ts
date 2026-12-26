@@ -3,7 +3,7 @@ import { IMPORTED_ELEVATION_STATUSES, type ImportedElevationStatus } from './imp
 import { LOOP_RETURN_VARIANTS } from './loopReturn';
 import type { Snapshot } from './plannedRouteReducer';
 import { DEFAULT_ROUTE_MODE, acceptLoopReturn, readRouteMode, type LoopReturn, type PlannedRoute } from './route';
-import { isWritableRouteRecord, readRouteRecord, recordToRoute, routeMarkGuide, routeToRecord } from './routeRecord';
+import { isWritableRouteRecord, readRouteRecord, recordToRoute, routeMarkGuide, routeToRecord, type RouteRecord } from './routeRecord';
 
 /**
  * Itinéraire en cours de la planification, gardé sur l'appareil jusqu'à « Enregistrer » ou « Tout effacer »
@@ -83,6 +83,27 @@ export const parseRouteDraft = (raw: unknown): RouteDraft | null => {
     locked: raw.locked === true,
     importedElevation: IMPORTED_ELEVATION_STATUSES.find((status) => status === raw.importedElevation) ?? null,
   };
+};
+
+/** Un itinéraire rangé et ouvert, tel que la page le montre, à comparer à sa fiche. */
+export interface OpenedRoute {
+  record: Pick<RouteRecord, 'name' | 'activityId' | 'markGuide'>;
+  /** Tracé tel qu'il a été ouvert, puis enregistré ; se compare par son objet. */
+  savedRoute: PlannedRoute;
+  /**
+   * Activité que l'ouverture a posée dans la page, qui en montre toujours une même quand la fiche n'en désigne aucune
+   * de connue ; absente : celle de la fiche.
+   */
+  openedActivityId?: string | null;
+}
+
+/** Vrai si la page porte autre chose que l'itinéraire rangé `opened` : il y a de quoi l'enregistrer. */
+export const isOpenedRouteChanged = (
+  opened: OpenedRoute, shown: Pick<RouteDraft, 'route' | 'name' | 'activityId' | 'markGuide'>
+): boolean => {
+  const { record, savedRoute, openedActivityId = record.activityId } = opened;
+  return shown.route !== savedRoute || shown.name.trim() !== record.name || shown.activityId !== openedActivityId
+    || JSON.stringify(shown.markGuide) !== JSON.stringify(routeMarkGuide(record));
 };
 
 /** Vrai si les deux portent le même itinéraire en cours : rien à écrire. L'itinéraire se compare par son objet, neuf à chaque modification. */

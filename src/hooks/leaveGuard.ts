@@ -42,43 +42,39 @@ interface LeaveWindow {
 
 export type LeaveWarning = LeaveQuestion | LeaveWindow;
 
-/** Avertissement en place et réponse à un départ ; `confirm` fait `onYes` si l'on accepte, plus tard (injectée pour le test). */
+/**
+ * Avertissements en place et réponse à un départ ; `confirm` fait `onYes` si l'on accepte, plus tard (injectée pour le
+ * test). Une page peut en poser plusieurs (le nom en cours de saisie et le brouillon de la session, L5-3) : chacun pose
+ * sa question, le dernier posé d'abord, et rien n'est abandonné avant que toutes soient acceptées.
+ */
 export const createLeaveDesk = (confirm: (message: string, onYes: () => void) => void) => {
-  let current: LeaveWarning | null = null;
+  let pile: LeaveWarning[] = [];
+
+  /**
+   * Pose la question suivante, `accepted` étant déjà acceptées (vrai : à abandonner) ; sans plus rien à demander, lève
+   * tout et rend vrai. Un avertissement changé pendant que la fenêtre était ouverte est un autre : il redemande.
+   */
+  const askNext = (accepted: ReadonlyMap<LeaveWarning, boolean>, go: () => void): boolean => {
+    const warning = pile.filter((w) => !accepted.has(w)).pop();
+    if (warning === undefined) {
+      const lost = pile.filter((w) => accepted.get(w) === true);
+      pile = [];
+      lost.forEach((w) => w.discard());
+      return true;
+    }
+    const answered = (lose: boolean) => () => {
+      if (askNext(new Map([...accepted, [warning, lose]]), go)) go();
+    };
+    if ('ask' in warning) warning.ask({ keep: answered(false), discard: answered(true) });
+    else confirm(warning.message, answered(true));
+    return false;
+  };
 
   /**
    * Vrai si l'on peut partir tout de suite : rien en attente. Faux : on reste, une fenêtre est ouverte ; `go` fera le
-   * départ retenu une fois qu'elle l'aura choisi, l'avertissement déjà levé.
+   * départ retenu une fois qu'elle l'aura choisi, les avertissements déjà levés.
    */
-  const canLeave = (go: () => void): boolean => {
-    const warning = current;
-    if (warning === null) return true;
-    if ('ask' in warning) {
-      warning.ask({
-        keep: () => {
-          current = null;
-          go();
-        },
-        discard: () => {
-          current = null;
-          warning.discard();
-          go();
-        },
-      });
-      return false;
-    }
-    confirm(warning.message, () => {
-      // Avertissement changé pendant que la fenêtre était ouverte : levé, on part ; un autre, il redemande.
-      if (current !== warning) {
-        if (canLeave(go)) go();
-        return;
-      }
-      current = null;
-      warning.discard();
-      go();
-    });
-    return false;
-  };
+  const canLeave = (go: () => void): boolean => askNext(new Map(), go);
 
   return {
     canLeave,
@@ -86,13 +82,17 @@ export const createLeaveDesk = (confirm: (message: string, onYes: () => void) =>
     leave: (go: () => void): void => {
       if (canLeave(go)) go();
     },
-    current: (): LeaveWarning | null => current,
+    /** Avertissement qui demandera le premier ; `null` sans aucun. */
+    current: (): LeaveWarning | null => pile[pile.length - 1] ?? null,
+    /** Vrai si un des avertissements en place répond à `test`. */
+    some: (test: (warning: LeaveWarning) => boolean): boolean => pile.some(test),
+    /** Ajoute un avertissement ; ceux des autres pièces de la page restent. */
     set: (warning: LeaveWarning): void => {
-      current = warning;
+      pile = [...pile, warning];
     },
-    /** Lève l'avertissement, ou seulement `own` s'il est encore en place. */
+    /** Lève tous les avertissements, ou seulement `own` s'il est encore en place. */
     clear: (own?: LeaveWarning): void => {
-      if (own === undefined || current === own) current = null;
+      pile = own === undefined ? [] : pile.filter((w) => w !== own);
     },
   };
 };
@@ -100,10 +100,7 @@ export const createLeaveDesk = (confirm: (message: string, onYes: () => void) =>
 const desk = createLeaveDesk(askThen);
 
 /** Vrai si fermer ou recharger perdrait un travail en cours. Une page à fenêtre garde le sien : elle ne compte pas. */
-export const hasUnsavedWork = (): boolean => {
-  const warning = desk.current();
-  return warning !== null && 'message' in warning;
-};
+export const hasUnsavedWork = (): boolean => desk.some((warning) => 'message' in warning);
 
 /**
  * Départ voulu par un bouton (session reçue, bibliothèque, autre module) : `go` part tout de suite s'il n'y a rien à
@@ -279,6 +276,12 @@ export const leaveWithoutAsking = (go: () => void): void => {
   if (isNativeApp()) go();
   else historyGuard.disarm(go);
 };
+
+/**
+ * Départ voulu par un bouton, où `go` remplace la page (session changée de module, L5-4) : la question d'abord, puis la
+ * garde retirée. Sans cela, `go` ne remplacerait que la garde, et « précédent » rouvrirait la page quittée.
+ */
+export const askToReplacePage = (go: () => void): void => askToLeave(() => leaveWithoutAsking(go));
 
 /**
  * Pose l'avertissement tant que `warning` n'est pas `null` et que la page est affichée. `message` et `ask` doivent

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MARK_GUIDE_DEFAULTS } from '../recording/markGuide';
 import { EMPTY_ROUTE, addWaypoint, legKey, routeFromTrack, withLegResult, withLoopReturn, withReturnResult, type PlannedRoute } from './route';
-import { parseRouteDraft, routeDraftDocument, sameRouteDraft, type RouteDraft } from './routeDraft';
+import { isOpenedRouteChanged, parseRouteDraft, routeDraftDocument, sameRouteDraft, type RouteDraft } from './routeDraft';
 import { ROUTE_VERSION } from './routeRecord';
 
 const A = { lat: 43.6, lon: 3.8 };
@@ -30,6 +30,32 @@ const draft = (patch: Partial<RouteDraft> = {}): RouteDraft => ({
 });
 const viaJson = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 const reread = (d: RouteDraft) => parseRouteDraft(viaJson(routeDraftDocument(d)));
+
+describe('itinéraire rangé ouvert : modifié ou non (L5-2)', () => {
+  const route = open();
+  const record = { name: 'Tour du Pic', activityId: null };
+  const shown = { route, name: 'Tour du Pic', activityId: 'cycling', markGuide: null };
+
+  it('sans activité connue : celle que la page montre à sa place n’est pas une modification', () => {
+    expect(isOpenedRouteChanged({ record, savedRoute: route, openedActivityId: 'cycling' }, shown)).toBe(false);
+    // Une activité effacée depuis, dont la fiche garde l'identifiant.
+    expect(isOpenedRouteChanged({ record: { ...record, activityId: 'a-effacee' }, savedRoute: route, openedActivityId: 'cycling' }, shown)).toBe(false);
+  });
+
+  it('autre activité choisie ensuite, nom, tracé ou bips changés : modifié', () => {
+    const opened = { record, savedRoute: route, openedActivityId: 'cycling' };
+    expect(isOpenedRouteChanged(opened, { ...shown, activityId: 'a-gravel' })).toBe(true);
+    expect(isOpenedRouteChanged(opened, { ...shown, name: 'Autre' })).toBe(true);
+    expect(isOpenedRouteChanged(opened, { ...shown, name: ' Tour du Pic ' })).toBe(false);
+    expect(isOpenedRouteChanged(opened, { ...shown, route: open() })).toBe(true);
+    expect(isOpenedRouteChanged(opened, { ...shown, markGuide: MARK_GUIDE_DEFAULTS })).toBe(true);
+  });
+
+  it('activité choisie à la main : comparée à la fiche, celle que la page montrait peut enfin s’enregistrer', () => {
+    expect(isOpenedRouteChanged({ record, savedRoute: route }, shown)).toBe(true);
+    expect(isOpenedRouteChanged({ record: { ...record, activityId: 'cycling' }, savedRoute: route }, shown)).toBe(false);
+  });
+});
 
 describe('itinéraire en cours gardé sur l’appareil', () => {
   it('relu tel qu’écrit : points, tronçons calculés ou en attente, nom, activité, verrou, itinéraire rangé', () => {

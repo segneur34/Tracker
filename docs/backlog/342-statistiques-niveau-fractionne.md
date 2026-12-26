@@ -105,3 +105,8 @@ Aucun d'office. Si L5-3 modifie `hooks/leaveGuard.ts`, `docs/ESSAIS_REFERENCE.md
 - Ne pas écrire le nom en sortant du champ : toucher « Annuler » le validerait.
 - Ne pas changer les semaines du calendrier des barres et des séries, ni le format des cases de FC dans les fiches.
 - Ne pas mettre le pumping dans le calcul d'arrière-plan : c'est T2-2, en attente d'une mesure au téléphone.
+
+## Fait (26/12)
+
+- Parties A et B codées et relues ; reste l'essai 285. Résumés en version 36.
+- Vus en route, non corrigés : les échelles de « Courbes » et du « Cœur au repos » comptent encore les répétitions écourtées ; renommer puis enregistrer un itinéraire sans activité lui donne celle que la page affiche ; une longue sortie vraiment hors de toute voie dit toujours « Réessayer » pour son revêtement.

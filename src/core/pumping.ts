@@ -1,3 +1,4 @@
+import { median } from './basics';
 import { nearestIndexAtTime, valueAtTime } from './search';
 import type { ImuRecording } from './imuFile';
 import {
@@ -179,7 +180,7 @@ export interface MeasuredPumpSeries extends TrackSpan {
   strokes: number;
   /** Heure de chaque coup, en ms, dans l'ordre. */
   strokesMs: number[];
-  /** Cadence des coups comptés : (coups − 1) ÷ (dernier − premier), en coups par minute. */
+  /** Cadence, en coups par minute, tirée de l'intervalle médian entre deux coups (`strokesCadence`). */
   strokesPerMin: number;
   /** Distance par coup : distance de la série ÷ ses coups, en mètres. */
   perStrokeM: number;
@@ -208,7 +209,7 @@ export interface FlightPumping {
   strokes: number;
   pumpS: number;
   pumpDistanceM: number;
-  /** Coups par minute de pumping ; `null` sans coup. */
+  /** Cadence des séries, moyenne pondérée par leur durée ; `null` sans coup. */
   strokesPerMin: number | null;
   /** Distance par coup ; `null` sans coup. */
   perStrokeM: number | null;
@@ -522,6 +523,24 @@ export const flightCapture = (
   return { v, covered, start, liftoff, from: liftoff === null ? start : Math.min(start, liftoff) };
 };
 
+/**
+ * Cadence d'une série, en coups par minute : 60 ÷ intervalle médian entre deux coups, instants en secondes (deux au
+ * moins). Un coup manqué ne fait qu'un intervalle double et ne la baisse pas (V5-4).
+ */
+export const strokesCadence = (strokesS: readonly number[]): number => 60 / median(strokesS.slice(1).map((t, k) => t - strokesS[k]));
+
+/** Cadence de plusieurs séries ou vols : moyenne des leurs pondérée par leur temps de pumping ; `null` sans pumping. */
+const cadenceOver = (parts: readonly Pick<FlightPumping, 'strokesPerMin' | 'pumpS'>[]): number | null => {
+  let weighted = 0;
+  let totalS = 0;
+  for (const { strokesPerMin, pumpS } of parts) {
+    if (strokesPerMin === null) continue;
+    weighted += strokesPerMin * pumpS;
+    totalS += pumpS;
+  }
+  return totalS > 0 ? weighted / totalS : null;
+};
+
 /** Un saut, vu du pumping : ses heures de décollage et d'arrivée, en ms. */
 export type PumpJump = { takeoffMs: number; landingMs: number };
 
@@ -562,8 +581,7 @@ export const measureFlightPumping = (
       return {
         start, end, startMs, endMs, durationS, distanceM,
         flight: f.n, strokes: s.strokes, strokesMs: s.strokesS.map(seriesMs),
-        // Un demi-coup de part et d'autre : coups ÷ durée vaut (coups − 1) ÷ (dernier − premier).
-        strokesPerMin: (s.strokes / durationS) * 60,
+        strokesPerMin: strokesCadence(s.strokesS),
         perStrokeM: distanceM / s.strokes,
         speedBeforeMs: speedAt(startMs), speedAfterMs: speedAt(endMs),
       };
@@ -579,7 +597,7 @@ export const measureFlightPumping = (
     const measuredS = Math.max(0, v.n - 1 - from) * v.dt;
     return {
       n: f.n, covered, liftoffMs, takeoffSpeedMs, series, strokes, pumpS, pumpDistanceM,
-      strokesPerMin: strokes > 0 && pumpS > 0 ? (strokes / pumpS) * 60 : null,
+      strokesPerMin: cadenceOver(series.map((s) => ({ strokesPerMin: s.strokesPerMin, pumpS: s.durationS }))),
       perStrokeM: strokes > 0 ? pumpDistanceM / strokes : null,
       measuredS,
       pumpShare: measuredS > 0 ? Math.min(1, pumpS / measuredS) : 0,
@@ -615,7 +633,7 @@ export const summarizePumping = (list: (FlightPumping | null)[]): PumpingSummary
   const flightS = measured.reduce((s, x) => s + x.measuredS, 0);
   return {
     strokes, pumpS, pumpDistanceM,
-    strokesPerMin: strokes > 0 && pumpS > 0 ? (strokes / pumpS) * 60 : null,
+    strokesPerMin: cadenceOver(measured),
     perStrokeM: strokes > 0 ? pumpDistanceM / strokes : null,
     measured: measured.length,
     series: measured.reduce((s, x) => s + x.series.length, 0),

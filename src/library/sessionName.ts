@@ -38,6 +38,10 @@ export const sessionDisplayName = (record: Pick<SessionRecord, 'name' | 'place'>
 export const sessionFileLabel = (record: Pick<SessionRecord, 'name' | 'place'>): string | null =>
   record.name ?? placeLabel(record.place);
 
+/** Vrai si le champ « Renommer » porte un autre texte que celui dont il a été pré-rempli (`prefilled`) : quitter la page le perdrait. `draft` : `null` hors renommage. */
+export const isRenamePending = (draft: string | null, prefilled: string): boolean =>
+  draft !== null && draft.trim() !== prefilled.trim();
+
 /**
  * Changement de la fiche demandé par le champ « Renommer », pré-rempli du nom
  * montré. Champ vidé : plus de nom saisi, le nom calculé revient. Texte

@@ -25,3 +25,8 @@
 « Le vent, la couleur de la trace, les équipements, je sais plus, peut-être une note. »
 
 D'après le code, le vent, la couleur de la trace et les notes restent dans la fiche de la session ; seul l'équipement ajouté à la liste écrit dans les réglages. Au plan : reproduire les quatre cas ; si le vent, la couleur ou une note font aussi paraître le message, chercher une autre cause (ancienne différence jamais répondue, réglage écrit à l'ouverture d'une session).
+
+## Limites connues (26/12)
+
+- Le temps que les deux appareils soient à jour seulement : une pièce retirée ou renommée sur un appareil encore en 1.1.21 peut revenir ou garder deux noms ; une séance modifiée en 1.1.21 laisse une copie ; le même champ du profil changé des deux côtés garde la saisie de l'appareil à jour.
+- Au-delà de 30 séances gardées, le surplus reste sur l'autre appareil. L'ordre des pièces et des séances peut différer.

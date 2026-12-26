@@ -76,6 +76,12 @@ const makeBrowser = (answers: boolean[], canLeave?: (go: () => void) => boolean)
       entries.push({ href, guard: false });
       at += 1;
     },
+    /** Navigation du routeur en remplacement (`replace`). */
+    replace: (href: string) => {
+      entries[at] = { href, guard: false };
+    },
+    /** Adresses où « précédent » peut mener, page courante comprise. */
+    reachable: () => entries.slice(0, at + 1).map((e) => e.href),
     here: () => ({ ...entries[at], at, length: entries.length }),
   };
 };
@@ -136,6 +142,22 @@ describe('createHistoryGuard', () => {
     expect(steps).toHaveLength(1);
     b.guard.disarm(() => steps.push('direct'));
     expect(steps).toEqual(['/s, garde false', 'direct']);
+  });
+
+  it('session changée de module : l\'ancienne analyse n\'est plus dans l\'historique (L5-4)', () => {
+    let yes = (): void => undefined;
+    const desk = createLeaveDesk((_, onYes) => { yes = onYes; });
+    const b = makeBrowser([], desk.canLeave);
+    desk.set({ message: 'Quitter ?', discard: () => undefined });
+    b.guard.arm();
+    // `askToReplacePage` : la question, la garde retirée, puis le remplacement.
+    desk.leave(() => b.guard.disarm(() => b.replace('/velo')));
+    expect(b.reachable()).toEqual(['/a', '/s', '/s']);
+    yes();
+    b.flush();
+    expect(b.reachable()).toEqual(['/a', '/velo']);
+    b.userBack();
+    expect(b.here().href).toBe('/a');
   });
 
   it('levée puis reposée avant le retrait : la garde est remise en tête', () => {
@@ -256,6 +278,95 @@ describe('createLeaveDesk, question de confirmation', () => {
     p.yes();
     expect(go).toHaveBeenCalledTimes(1);
     expect(discard).not.toHaveBeenCalled();
+  });
+});
+
+describe('nom et brouillon de la session en attente ensemble (L5-3)', () => {
+  /** Une page aux deux avertissements ; `answer` répond à la question ouverte. */
+  const makePage = () => {
+    const lost: string[] = [];
+    const asked: string[] = [];
+    let yes: (() => void) | null = null;
+    const desk = createLeaveDesk((message, onYes) => {
+      asked.push(message);
+      yes = onYes;
+    });
+    const draft = { message: 'Brouillon ?', discard: () => { lost.push('brouillon'); } };
+    const name = { message: 'Nom ?', discard: () => { lost.push('nom'); } };
+    desk.set(draft);
+    desk.set(name);
+    return {
+      desk, draft, name, asked, lost,
+      answer: (ok: boolean) => {
+        const go = yes;
+        yes = null;
+        if (ok) go?.();
+      },
+    };
+  };
+
+  it('chacun pose sa question ; on ne part, et rien n\'est abandonné, qu\'après les deux « oui »', () => {
+    const p = makePage();
+    const go = vi.fn(() => expect(p.lost).toEqual(['brouillon', 'nom']));
+    p.desk.leave(go);
+    expect(p.asked).toEqual(['Nom ?']);
+    p.answer(true);
+    expect(p.asked).toEqual(['Nom ?', 'Brouillon ?']);
+    expect(p.lost).toEqual([]);
+    expect(go).not.toHaveBeenCalled();
+    p.answer(true);
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(p.desk.current()).toBeNull();
+  });
+
+  it('second refusé : on reste, le nom tapé et le brouillon intacts, et le départ suivant redemande les deux', () => {
+    const p = makePage();
+    const go = vi.fn();
+    p.desk.leave(go);
+    p.answer(true);
+    p.answer(false);
+    expect(p.lost).toEqual([]);
+    expect(go).not.toHaveBeenCalled();
+    p.desk.leave(go);
+    p.answer(true);
+    expect(p.asked).toEqual(['Nom ?', 'Brouillon ?', 'Nom ?', 'Brouillon ?']);
+  });
+
+  it('nom validé ou annulé : la question du brouillon reste, et l\'inverse', () => {
+    const p = makePage();
+    p.desk.clear(p.name);
+    expect(p.desk.current()).toBe(p.draft);
+    p.desk.leave(vi.fn());
+    expect(p.asked).toEqual(['Brouillon ?']);
+    const q = makePage();
+    q.desk.clear(q.draft);
+    q.desk.leave(vi.fn());
+    expect(q.asked).toEqual(['Nom ?']);
+  });
+
+  it('retour d\'Android : retenu, puis on remonte une seule fois', () => {
+    const p = makePage();
+    const navigate = vi.fn(() => true);
+    const remove = setBackNavigator(navigate);
+    expect(dispatchBack(p.desk.canLeave)).toBe('held');
+    p.answer(true);
+    expect(navigate).not.toHaveBeenCalled();
+    p.answer(true);
+    expect(navigate).toHaveBeenCalledTimes(1);
+    remove();
+  });
+
+  it('retour du navigateur : une page en arrière après les deux « oui », pas deux', () => {
+    const p = makePage();
+    const b = makeBrowser([], p.desk.canLeave);
+    b.guard.arm();
+    b.userBack();
+    p.answer(true);
+    b.flush();
+    expect(b.here()).toEqual({ href: '/s', guard: true, at: 2, length: 3 });
+    p.answer(true);
+    b.flush();
+    expect(b.here()).toEqual({ href: '/a', guard: false, at: 0, length: 3 });
   });
 });
 

@@ -108,8 +108,8 @@ export const restartSettingsGestures = (): void => {
 
 /**
  * Activité dont un geste s'applique à une session : celle sous laquelle elle est rangée (`sessionActivity` :
- * la sienne, l'activité de départ de son calcul si la sienne a disparu, la première de son calcul sans
- * activité choisie) ; `null` si aucune n'existe plus dans la liste : elle ne suit plus aucun geste et garde
+ * la sienne, l'activité de départ de son calcul, sinon une autre du même, si la sienne a disparu, la première de
+ * son calcul sans activité choisie) ; `null` si aucune n'existe plus dans la liste : elle ne suit plus aucun geste et garde
  * ce qu'elle porte.
  */
 const gestureActivityId = (sport: SportType, activityId: string | null | undefined): string | null => {

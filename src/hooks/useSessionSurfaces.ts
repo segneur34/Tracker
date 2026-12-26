@@ -5,7 +5,7 @@ import { fetchWays } from '../planning/overpass';
 import {
   summarizeSurfaces, surfacePaths, trackSurfaceStretches, type SurfacePath, type SurfaceStretch, type SurfaceTotal,
 } from '../planning/surface';
-import { WAY_MATCH_DEFAULTS, WAY_MATCH_VERSION, queryLines, trackSurfaceRuns } from '../planning/wayMatch';
+import { WAY_MATCH_DEFAULTS, WAY_MATCH_VERSION, missedWaysTest, queryLines, trackSurfaceRuns } from '../planning/wayMatch';
 import { createSessionAssetCache, useSessionAsset } from './sessionAsset';
 
 /**
@@ -23,9 +23,13 @@ import { createSessionAssetCache, useSessionAsset } from './sessionAsset';
 /** Voies trouvées pendant ce lancement, par instant du premier point de la trace. */
 const cache = createSessionAssetCache<SessionSurfaces>();
 
-const search = async (track: ReadonlyArray<TrackPoint>): Promise<SessionSurfaces> => {
+/** Voies de la trace ; lève sur une réponse vide (`missedWaysTest`) : rien n'est rangé, « Réessayer » s'affiche. */
+export const searchSurfaces = async (track: ReadonlyArray<TrackPoint>): Promise<SessionSurfaces> => {
   const ways = await fetchWays(queryLines(track, WAY_MATCH_DEFAULTS), WAY_MATCH_DEFAULTS.radiusM);
   const matched = trackSurfaceRuns(track, ways, WAY_MATCH_DEFAULTS);
+  if (missedWaysTest(track, WAY_MATCH_DEFAULTS)(matched.surfaces)) {
+    throw new Error('Aucune voie trouvée le long de la trace sur OpenStreetMap : réessayez dans un moment.');
+  }
   return {
     source: 'overpass',
     fetchedAt: new Date().toISOString(),
@@ -35,16 +39,21 @@ const search = async (track: ReadonlyArray<TrackPoint>): Promise<SessionSurfaces
   };
 };
 
-const isCurrent = (surfaces: SessionSurfaces | undefined): surfaces is SessionSurfaces =>
-  surfaces !== undefined && surfaces.matchVersion >= WAY_MATCH_VERSION;
+/** Test « voies de la fiche à jour » pour cette trace ; des voies vides rangées avant (V2-2) sont cherchées de nouveau. */
+export const currentSurfacesTest = (track: ReadonlyArray<TrackPoint>) => {
+  const missed = missedWaysTest(track, WAY_MATCH_DEFAULTS);
+  return (surfaces: SessionSurfaces | undefined): surfaces is SessionSurfaces =>
+    surfaces !== undefined && surfaces.matchVersion >= WAY_MATCH_VERSION && !missed(surfaces);
+};
 
 export type SurfaceSearchStatus = 'idle' | 'searching' | 'error' | 'ready';
 
 export const useSessionSurfaces = (track: TrackPoint[], file: string | null, active: boolean) => {
   const startMs = track.length > 1 ? track[0].timeMs : null;
+  const isCurrent = useMemo(() => currentSurfacesTest(track), [track]);
   const { value: surfaces, error: failed, retry } = useSessionAsset({
     cache, file, key: startMs !== null ? String(startMs) : null,
-    isCurrent, active, compute: () => search(track), field: 'surfaces', errorText: 'Recherche des voies impossible.',
+    isCurrent, active, compute: () => searchSurfaces(track), field: 'surfaces', errorText: 'Recherche des voies impossible.',
   });
 
   /**

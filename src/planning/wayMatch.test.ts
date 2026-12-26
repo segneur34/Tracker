@@ -3,7 +3,7 @@ import { computeKinematics } from '../core/kinematics';
 import type { RawTrackPoint } from '../core/types';
 import type { Waypoint } from './route';
 import { summarizeSurfaces, trackSurfaceStretches } from './surface';
-import { WAY_MATCH_DEFAULTS, matchTrackToWays, queryLines, trackSurfaceRuns, type OsmWay } from './wayMatch';
+import { WAY_MATCH_DEFAULTS, matchTrackToWays, missedWaysTest, queryLines, trackSurfaceRuns, type OsmWay } from './wayMatch';
 import { at as geoAt } from '../test/geo.fixture';
 
 /** Point à `x` mètres à l'est et `y` mètres au nord de l'origine. */
@@ -32,6 +32,20 @@ describe('lignes envoyées au serveur', () => {
     expect(lines).toHaveLength(2);
     expect(lines[0][lines[0].length - 1]).toEqual(points[2]);
     expect(lines[1]).toEqual([points[3], points[4]]);
+  });
+});
+
+describe('recherche manquée (V2-2)', () => {
+  const missed = (points: Waypoint[], tags: string[]) => missedWaysTest(points, WAY_MATCH_DEFAULTS)({ tags });
+
+  it('aucune voie sur plus de 500 m, et là seulement', () => {
+    expect(missed([at(0, 0), at(180, 0), at(360, 0), at(490, 0)], [])).toBe(false);
+    expect(missed([at(0, 0), at(180, 0), at(360, 0), at(510, 0)], [])).toBe(true);
+    expect(missed([at(0, 0), at(180, 0), at(360, 0), at(510, 0)], ['highway=track'])).toBe(false);
+  });
+
+  it('un trajet en pause n\'a pas été cherché : il ne compte pas', () => {
+    expect(missed([at(0, 0), at(100, 0), at(5000, 0), at(5100, 0)], [])).toBe(false);
   });
 });
 

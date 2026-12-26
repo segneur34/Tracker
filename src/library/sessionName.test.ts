@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyRecordPatch } from './record';
-import { computedSessionName, placeLabel, readRenameDraft, sessionDisplayName, sessionFileLabel } from './sessionName';
+import { computedSessionName, isRenamePending, placeLabel, readRenameDraft, sessionDisplayName, sessionFileLabel } from './sessionName';
 import { PLACE_VERSION, type SessionPlace } from './sessionPlace';
 import { shareLabels } from './shareStats';
 import { sessionRecord } from '../test/record.fixture';
@@ -9,6 +9,18 @@ const AT = '2026-11-21T10:00:00.000Z';
 
 const place = (name: string | null, over: Partial<SessionPlace> = {}): SessionPlace => ({
   name, kind: 'eau', search: 'eau', source: 'osm', version: PLACE_VERSION, fetchedAt: '2026-11-20T08:00:00.000Z', ...over,
+});
+
+describe('nom en cours de saisie (L5-3)', () => {
+  it('en attente seulement si le texte diffère du nom montré', () => {
+    expect(isRenamePending(null, 'Sortie')).toBe(false);
+    expect(isRenamePending('Sortie', 'Sortie')).toBe(false);
+    expect(isRenamePending('Sortie ', 'Sortie')).toBe(false);
+    expect(isRenamePending('', '')).toBe(false);
+    expect(isRenamePending('Sortie du soir', 'Sortie')).toBe(true);
+    expect(isRenamePending('', 'Sortie')).toBe(true);
+    expect(isRenamePending('Sortie', '')).toBe(true);
+  });
 });
 
 describe('nom calculé d\'une session (lot 215)', () => {

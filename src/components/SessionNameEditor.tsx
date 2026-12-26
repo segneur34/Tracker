@@ -6,7 +6,8 @@ import type { SportFamily } from '../core/sportProfiles';
 import { findLibrarySession, librarySession, updateSessionRecord, useLibrarySelector, useSessionName } from '../hooks/useSessionLibrary';
 import { readStoredActivities } from '../hooks/useSportSettings';
 import { useTransientValue } from '../hooks/useTransientValue';
-import { readRenameDraft, sessionDisplayName, sessionFileLabel } from '../library/sessionName';
+import { useLeaveWarning } from '../hooks/leaveGuard';
+import { isRenamePending, readRenameDraft, sessionDisplayName, sessionFileLabel } from '../library/sessionName';
 import { shareLabels } from '../library/shareStats';
 import { safeFileName, saveToDownloads } from '../platform/files';
 import { IconDownload } from './icons';
@@ -57,17 +58,23 @@ function SessionNameEditor({ file, share, discard }: { file: string | null; shar
   const [sharing, setSharing] = useState(false);
   /** Nom en cours de saisie ; `null` hors renommage. */
   const [draft, setDraft] = useState<string | null>(null);
+  /** Texte dont le champ a été pré-rempli : le nom calculé peut changer pendant la saisie (lieu trouvé en fond). */
+  const [prefilled, setPrefilled] = useState('');
   /** Compte rendu du dernier téléchargement, effacé après quelques secondes. */
   const [note, setNote] = useTransientValue<{ text: string; error: boolean }>(DOWNLOAD_NOTE_MS);
   const session = file === null ? undefined : librarySession(file);
-  if (!session || file === null) return null;
-
-  const { record } = session;
-  // Activité sous laquelle la session est rangée (celle de départ de son calcul si la sienne a été supprimée).
-  const namedActivity = sessionActivity(readStoredActivities(), record.activityId, record.sport);
+  // Activité sous laquelle la session est rangée (une autre de son calcul si la sienne a été supprimée).
+  const namedActivity = session ? sessionActivity(readStoredActivities(), session.record.activityId, session.record.sport) : null;
   const activityName = namedActivity?.name ?? null;
   // Nom saisi, sinon « Activité · Lieu », sinon l'activité (lot 215).
   const name = sessionDisplayName({ name: typedName, place }, activityName);
+  // Un nom tapé et pas validé se perdrait avec la page (L5-3), à côté du brouillon de la session, qui a sa question.
+  useLeaveWarning(session && isRenamePending(draft, prefilled)
+    ? { message: 'Le nouveau nom de la session n\'est pas enregistré. Quitter sans l\'enregistrer ?', discard: () => setDraft(null) }
+    : null);
+  if (!session || file === null) return null;
+
+  const { record } = session;
   const fileLabel = sessionFileLabel({ name: typedName, place });
 
   /** « Renommer » : un nom libre, ou « Activité · Lieu » qui corrige le lieu (`readRenameDraft`). */
@@ -124,7 +131,7 @@ function SessionNameEditor({ file, share, discard }: { file: string | null; shar
         </span>
         <span className="ui-row-s2 ui-center ui-no-shrink">
           {!session.readOnly && (
-            <Button size="s" variant="ghost" onClick={() => setDraft(name ?? '')}>Renommer</Button>
+            <Button size="s" variant="ghost" onClick={() => { setPrefilled(name ?? ''); setDraft(name ?? ''); }}>Renommer</Button>
           )}
           <MoreMenu label="Plus d'actions sur la session">
             <SessionShareEntries onShareImage={share ? () => setSharing(true) : undefined} onShareTrace={() => void shareTrace()} />

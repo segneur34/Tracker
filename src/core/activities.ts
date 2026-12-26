@@ -1,4 +1,4 @@
-import { isObject } from './basics';
+import { isObject, plural } from './basics';
 import {
   SPORT_FAMILIES, SPORT_PROFILES, TRAINING_KINDS, TRAINING_KIND_LABEL, familySports, isIntervalSport, isSportType, sportFamily, sportTreatment, trainingKind,
   type SportFamily, type TrainingKind, type Treatment,
@@ -333,7 +333,8 @@ const departureActivityId = (sport: SportType): string => DEFAULT_ACTIVITIES.fin
  * - Elle en désigne une qui n'existe plus, ou d'un autre calcul que la session :
  *   l'activité de départ de son calcul (`departureActivityId`) si elle est
  *   encore dans la liste, avec son nom, sa couleur et ses réglages (04/12,
- *   comme Gtracker) ; sinon l'activité de base (sous le nom du calcul).
+ *   comme Gtracker) ; sinon la première de la liste au même calcul (L7-5) ;
+ *   sinon l'activité de base (sous le nom du calcul).
  * - Elle n'en désigne aucune (fiche d'avant les activités, import) : la
  *   première activité de son calcul, sinon l'activité de base.
  * - Sans calcul (session à classer) : `null`.
@@ -349,9 +350,24 @@ export const sessionActivity = (
     const chosen = activities.find((a) => a.id === activityId);
     if (chosen && chosen.base === sport) return chosen;
     const departure = departureActivityId(sport);
-    return activities.find((a) => a.id === departure && a.base === sport) ?? baseActivity(sport);
+    return activities.find((a) => a.id === departure && a.base === sport) ?? activities.find((a) => a.base === sport) ?? baseActivity(sport);
   }
   return activities.find((a) => a.id === sport) ?? activities.find((a) => a.base === sport) ?? baseActivity(sport);
+};
+
+/**
+ * Question posée avant de supprimer `removed` : l'activité sous laquelle ses sessions seront vraiment rangées
+ * (`sessionActivity` sur la liste restante), et ses itinéraires, qui ne passent à aucune autre. `routeActivityIds` :
+ * activité de chaque itinéraire rangé.
+ */
+export const activityRemovalQuestion = (
+  activities: Activity[], removed: Activity, routeActivityIds: ReadonlyArray<string | null>
+): string => {
+  const left = activities.filter((a) => a.id !== removed.id);
+  const next = sessionActivity(left, removed.id, removed.base) ?? baseActivity(removed.base);
+  const orphans = findActivity(left, removed.id) ? 0 : routeActivityIds.filter((id) => id === removed.id).length;
+  const routes = orphans === 0 ? '' : ` ${plural(orphans, 'itinéraire')} ${orphans > 1 ? 'n\'auront' : 'n\'aura'} plus d'activité.`;
+  return `Supprimer l'activité « ${removed.name} » ? Ses sessions restent, rangées sous « ${next.name} », et ses réglages sont effacés.${routes}`;
 };
 
 /** Nom sans casse, accents ni espaces autour, pour reconnaître une activité déjà créée. */

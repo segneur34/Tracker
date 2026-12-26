@@ -65,6 +65,10 @@ const store = <F extends SessionAssetField>(file: string | null, field: F, value
   if (session && !session.readOnly) updateSessionRecord(session.file, { [field]: value } as RecordPatch);
 };
 
+/** Vrai si le résultat trouvé pendant ce lancement est à ranger dans la fiche : elle n'en a pas d'à jour, et le tiendra pour tel. */
+export const shouldStoreFound = <V>(found: V | undefined, storedCurrent: boolean, isCurrent: (value: V | undefined) => boolean): boolean =>
+  found !== undefined && !storedCurrent && isCurrent(found);
+
 /**
  * Résultat d'une recherche par trace : celui de la fiche s'il est à jour
  * (`isCurrent`), sinon celui trouvé pendant ce lancement, sinon cherché
@@ -100,10 +104,13 @@ export const useSessionAsset = <F extends SessionAssetField>({
   const failed = error !== null && error.key === key ? error.message : null;
   const storedCurrent = isCurrent(stored);
 
+  // Un résultat que la fiche refuserait une fois rangé s'y réécrirait sans fin.
+  const storable = shouldStoreFound(local, storedCurrent, isCurrent);
+
   // Trouvé avant que la bibliothèque connaisse la session : rangé dès qu'elle la connaît.
   useEffect(() => {
-    if (local !== undefined && !storedCurrent && session && !session.readOnly && !partial) store(session.file, field, local);
-  }, [local, storedCurrent, session, partial, field]);
+    if (storable && local !== undefined && session && !session.readOnly && !partial) store(session.file, field, local);
+  }, [local, storable, session, partial, field]);
 
   useEffect(() => {
     if (!active || value !== undefined || failed !== null || key === null || partial) return;

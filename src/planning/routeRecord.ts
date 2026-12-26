@@ -155,7 +155,7 @@ export const routeImportedElevation = (record: RouteRecord): SettledElevation | 
   isSettledElevation(record.importedElevation) ? record.importedElevation : null;
 
 /** Bips d'approche propres au parcours, s'ils sont lisibles ; `null` : ceux de l'activité. */
-export const routeMarkGuide = (record: RouteRecord): MarkGuideSettings | null => sanitizeMarkGuide(record.markGuide);
+export const routeMarkGuide = (record: Pick<RouteRecord, 'markGuide'>): MarkGuideSettings | null => sanitizeMarkGuide(record.markGuide);
 
 /**
  * Itinéraire d'une fiche. Un tronçon illisible, ou des tronçons qui ne

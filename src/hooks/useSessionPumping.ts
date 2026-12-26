@@ -7,6 +7,7 @@ import {
 import type { CumulativeTrack, TrackPoint } from '../core/types';
 import { cachedSessionMotion, loadSessionMotion, useSessionMotionReader } from './sessionMotion';
 import { hasSessionMotion, useLibrarySession } from './useSessionLibrary';
+import { useKeptForTrack } from './useTrackAnalysis';
 
 /**
  * Capteurs d'une session sur foil, surf ou voile, pour le pumping des vols
@@ -59,6 +60,10 @@ const NO_SERIES: PumpingSeries[] = [];
 /** Aucun saut : la même liste d'un rendu à l'autre. */
 const NO_JUMPS: readonly PumpJump[] = [];
 
+/** Ce que la mesure lit des vols, en texte : numéro, début et fin de chacun. */
+const flightSpansKey = (flights: readonly Pick<FlightSpan, 'n' | 'startMs' | 'endMs'>[]): string =>
+  flights.map((f) => `${f.n}|${f.startMs}|${f.endMs}`).join(';');
+
 /**
  * Pumping des vols (voile, surf), mesuré sur la capture lue par `useSessionPumping` :
  * par vol (`byFlight`, par numéro), son résumé, les séries de coups de la
@@ -71,11 +76,13 @@ export const useFlightPumping = <F extends Pick<FlightSpan, 'n' | 'startMs' | 'e
   recording: ImuRecording | null, detection: PumpDetection | null, track: TrackPoint[], cumulative: CumulativeTrack, flights: F[],
   jumps: readonly PumpJump[] = NO_JUMPS
 ) => {
+  // Un réglage qui rend les mêmes vols dans une liste neuve ne refait pas la mesure (T2-1).
+  const spans = useKeptForTrack(track, flightSpansKey(flights), () => flights);
   const byFlight = useMemo(() => {
-    if (!recording || !detection || flights.length === 0) return null;
-    const list = measureFlightPumping(recording, detection, track, cumulative, flights, jumps);
+    if (!recording || !detection || spans.length === 0) return null;
+    const list = measureFlightPumping(recording, detection, track, cumulative, spans, jumps);
     return new Map(list.flatMap((x): [number, FlightPumping][] => (x ? [[x.n, x]] : [])));
-  }, [recording, detection, track, cumulative, flights, jumps]);
+  }, [recording, detection, track, cumulative, spans, jumps]);
   const summary = useMemo(() => (byFlight ? summarizePumping([...byFlight.values()]) : null), [byFlight]);
   const series = useMemo(() => (byFlight ? sessionPumpSeries([...byFlight.values()]) : NO_SERIES), [byFlight]);
   const seriesPodium = useMemo(() => longestPumpSeries(series, 3), [series]);

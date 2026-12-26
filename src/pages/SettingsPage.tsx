@@ -1,6 +1,6 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent, type ReactNode } from 'react';
 import {
-  FAMILY_ACCENT, FAMILY_LABEL, FAMILY_SHADES, activitiesOfFamily, activityBases, activityFamily, isFamilyHidden, nextActivityColor, visibleActivities, visibleFamilies,
+  FAMILY_ACCENT, FAMILY_LABEL, FAMILY_SHADES, activitiesOfFamily, activityBases, activityFamily, activityRemovalQuestion, isFamilyHidden, nextActivityColor, visibleActivities, visibleFamilies,
   type Activity,
 } from '../core/activities';
 import {
@@ -27,6 +27,7 @@ import { isTileTemplate, type MapBase } from '../core/mapBase';
 import { useThemedShade, useThemeSettings } from '../hooks/useTheme';
 import { THEME_CHOICES } from '../theme/theme';
 import { RUNNER_NAME_MAX, runnerHeartRateZones, runnerHrSource, type RunnerNumberField, type RunnerProfile } from '../library/athleteProfile';
+import { useRouteLibrary } from '../hooks/useRouteLibrary';
 import { useRunnerProfile } from '../hooks/useRunnerProfile';
 import { ROOT_GOAL } from '../library/rootGrowth';
 import { zoneLabel } from '../components/heartRateColors';
@@ -779,6 +780,8 @@ function SettingsPage() {
     activities, view, setFor, resetActivity, addActivity, updateActivity, removeActivity, longPressMs, setLongPressMs,
     stopHoldMs, setStopHoldMs, beepSound, setBeepSound, hiddenFamilies, setActivityHidden, setFamilyHidden,
   } = useAllSportSettings();
+  /** Itinéraires rangés, comptés par la question de suppression d'une activité. */
+  const { routes } = useRouteLibrary();
   const { profile, setName, setNumber, setSex, setThresholds, setFavoriteActivity, age } = useRunnerProfile();
   /** Activités visibles : celles que propose « Sport préféré » ; une activité cachée ou supprimée vaut « Automatique ». */
   const { activities: shownActivities } = useVisibility();
@@ -853,9 +856,8 @@ function SettingsPage() {
   }, [setFor]);
 
   const askRemove = useCallback((a: Activity) => {
-    askThen(`Supprimer l'activité « ${a.name} » ? Ses sessions restent, rangées sous « ${SPORT_PROFILES[a.base].label} », et ses réglages sont effacés.`,
-      () => removeActivity(a.id), { danger: true });
-  }, [removeActivity]);
+    askThen(activityRemovalQuestion(activities, a, routes.map((r) => r.record.activityId)), () => removeActivity(a.id), { danger: true });
+  }, [activities, routes, removeActivity]);
 
   /** Actions des cartes d'activité, les mêmes d'un rendu à l'autre (`ActivityCard`, mémoïsée). */
   const cardActions = useMemo<ActivityCardActions>(() => ({

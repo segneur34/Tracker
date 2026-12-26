@@ -3,7 +3,7 @@ import {
   BATEAU_ACTIVITY, BIKE_INTERVALS_ACTIVITY, DEFAULT_ACTIVITIES, FAMILY_SHADES, GRAVEL_ACTIVITY, MARCHE_ACTIVITY, RUN_INTERVALS_ACTIVITY, SURF_ACTIVITY, SURF_FOIL_ACTIVITY, TESTS_ACTIVITY,
   MUSCU_ACTIVITY,
   VTT_ACTIVITY, activitiesOfFamily, activityBases,
-  activityCounts, activityFamily, activityTreatment, baseActivity, findActivity, insertActivity, intervalActivityFor, isActivityShown, isFamilyHidden,
+  activityCounts, activityFamily, activityRemovalQuestion, activityTreatment, baseActivity, findActivity, insertActivity, intervalActivityFor, isActivityShown, isFamilyHidden,
   kindActivityLabel, trainingKindsOf,
   newActivityId, nextActivityColor, readActivities, recolorActivities, sessionActivity, upgradeActivities,
   visibleActivities, visibleFamilies, withHidden, type Activity,
@@ -264,24 +264,26 @@ describe('sessionActivity', () => {
 
   it("une activité supprimée rattache la session à l'activité de départ de son calcul, si elle existe (04/12)", () => {
     expect(sessionActivity(activities, 'a-supprimee', 'wingfoil')).toBe(voile);
-    expect(sessionActivity([moth, trail], 'a-supprimee', 'running')).toEqual(baseActivity('running'));
+    expect(sessionActivity([trail, ...DEFAULT_ACTIVITIES], 'a-supprimee', 'running')?.id).toBe('running');
   });
 
-  it("une activité supprimée sans activité de départ laisse la session sous le nom de son calcul", () => {
-    expect(sessionActivity([moth, trail], 'a-supprimee', 'wingfoil')).toEqual(baseActivity('wingfoil'));
+  it("sans activité de départ, la première de la liste au même calcul ; sans aucune, le nom du calcul (L7-5)", () => {
+    expect(sessionActivity([moth, trail], 'a-supprimee', 'wingfoil')).toBe(moth);
+    expect(sessionActivity([moth, trail], 'a-supprimee', 'running')).toBe(trail);
     expect(sessionActivity(activities, 'a-supprimee', 'kite')).toEqual(baseActivity('kite'));
   });
 
   it("l'activité de départ supprimée puis recréée sous le même identifiant reprend les sessions, nom et couleur compris", () => {
-    // Voile de départ supprimée : ses sessions et celles d'une activité disparue tombent sous le nom du calcul.
-    expect(sessionActivity([moth, trail], 'wingfoil', 'wingfoil')).toEqual(baseActivity('wingfoil'));
+    // Voile de départ supprimée : ses sessions et celles d'une activité disparue vont à une autre du même calcul.
+    expect(sessionActivity([moth, trail], 'wingfoil', 'wingfoil')).toBe(moth);
     // Recréée (identifiant du calcul), renommée et recolorée : elle reprend les deux.
     const wing: Activity = { id: 'wingfoil', name: 'Wing', base: 'wingfoil', color: '#6236c9' };
     expect(sessionActivity([moth, wing], 'wingfoil', 'wingfoil')).toBe(wing);
     expect(sessionActivity([moth, wing], 'a-supprimee', 'wingfoil')).toBe(wing);
-    // Une « Voile » créée à neuf porte un autre identifiant : ce n'est pas l'activité de départ.
+    // Une « Voile » créée à neuf porte un autre identifiant : elle ne reprend les sessions que sans celle de départ.
     const neuve: Activity = { id: 'a-voile', name: 'Voile', base: 'wingfoil', color: '#6236c9' };
-    expect(sessionActivity([neuve, trail], 'a-supprimee', 'wingfoil')).toEqual(baseActivity('wingfoil'));
+    expect(sessionActivity([neuve, trail], 'a-supprimee', 'wingfoil')).toBe(neuve);
+    expect(sessionActivity([neuve, wing], 'a-supprimee', 'wingfoil')).toBe(wing);
   });
 
   it("bateau : l'activité de départ est « Bateau » (a-bateau), pas l'identifiant du calcul", () => {
@@ -305,7 +307,31 @@ describe('sessionActivity', () => {
 
   it("n'accepte pas une activité d'un autre calcul", () => {
     expect(sessionActivity(activities, 'a-trail', 'wingfoil')).toBe(voile);
-    expect(sessionActivity([moth, trail], 'a-trail', 'wingfoil')).toEqual(baseActivity('wingfoil'));
+    expect(sessionActivity([moth, trail], 'a-trail', 'wingfoil')).toBe(moth);
+    expect(sessionActivity([trail], 'a-trail', 'wingfoil')).toEqual(baseActivity('wingfoil'));
+  });
+});
+
+describe('question avant de supprimer une activité (L7-5)', () => {
+  const route: Activity = { id: 'a-route', name: 'Route', base: 'cycling', color: '#2c7231' };
+  const vtt: Activity = { ...VTT_ACTIVITY, name: 'Tout-terrain' };
+
+  it('nomme l’activité où les sessions seront rangées, et compte les itinéraires', () => {
+    // « Route » recréée sous un autre identifiant que celle de départ.
+    const list = [route, GRAVEL_ACTIVITY, vtt];
+    const ask = (ids: (string | null)[]) => activityRemovalQuestion(list, GRAVEL_ACTIVITY, ids);
+    const base = 'Supprimer l\'activité « Gravel » ? Ses sessions restent, rangées sous « Route », et ses réglages sont effacés.';
+    expect(ask([null, 'a-route'])).toBe(base);
+    expect(ask(['a-route', GRAVEL_ACTIVITY.id])).toBe(`${base} 1 itinéraire n'aura plus d'activité.`);
+    expect(ask([GRAVEL_ACTIVITY.id, null, GRAVEL_ACTIVITY.id])).toBe(`${base} 2 itinéraires n'auront plus d'activité.`);
+    expect(sessionActivity([route, vtt], GRAVEL_ACTIVITY.id, 'cycling')).toBe(route);
+  });
+
+  it('activité de départ supprimée : une autre du même calcul, sinon le nom du calcul, que ses itinéraires gardent', () => {
+    expect(activityRemovalQuestion([voile, moth], voile, [])).toContain('rangées sous « Moth à foil »');
+    const alone = activityRemovalQuestion([voile, trail], voile, [voile.id]);
+    expect(alone).toContain(`rangées sous « ${SPORT_PROFILES.wingfoil.label} »`);
+    expect(alone).not.toContain('itinéraire');
   });
 });
 

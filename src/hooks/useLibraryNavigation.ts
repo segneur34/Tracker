@@ -5,7 +5,7 @@ import type { Activity } from '../core/activities';
 import { sportFamily, type SportFamily } from '../core/sportProfiles';
 import type { LibrarySession } from '../library/record';
 import { FROM_RECENT, analysisPath, isFromRecent, sessionFamily, spotFilterOf, type AnalysisFrom } from '../core/parentPage';
-import { askToLeave } from './leaveGuard';
+import { askToReplacePage } from './leaveGuard';
 import { librarySession, loadFullSession, loadSessionGpx, updateSessionRecord, useLibrarySelector, useLibrarySession } from './useSessionLibrary';
 import { readStoredActivities } from './useSportSettings';
 
@@ -78,8 +78,9 @@ export const analysisOriginOf = (search: string): AnalysisFrom => {
  * l'activité du module suit (`setActivity`) et la fiche de la session est
  * réécrite, comme avant. Vers l'autre famille, la session change de module :
  * on quitte la page (le brouillon est abandonné, après confirmation,
- * `askToLeave`), la fiche prend le nouveau support, et le module de l'autre
- * famille l'ouvre, résumé recalculé en arrière-plan. Sans fiche (`file` nul,
+ * `askToReplacePage`), la fiche prend le nouveau support, et le module de
+ * l'autre famille l'ouvre à sa place dans l'historique, résumé recalculé en
+ * arrière-plan. Sans fiche (`file` nul,
  * GPX lu hors de la mémoire), rien ne change de famille.
  *
  * L'activité de base d'un calcul n'est pas une activité de la liste : la fiche
@@ -101,7 +102,7 @@ export const useChangeSessionActivity = (family: SportFamily, setActivity: (id: 
         return;
       }
       if (!file) return;
-      askToLeave(() => {
+      askToReplacePage(() => {
         updateSessionRecord(file, patch);
         navigate(analysisPath(nextFamily, file, origin), { replace: true });
       });

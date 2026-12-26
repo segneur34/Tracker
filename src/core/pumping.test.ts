@@ -3,7 +3,7 @@ import { selectImuWindows, type ImuRecording } from './imuFile';
 import { SYNTH_WALL_MS, synthImu } from './imuSynthetic.fixture';
 import {
   capturedWindows, flightCapture, flightSpans, keepsWholeCaptureForPumping, liftoffFloorMs, longestPumpSeries, measureFlightPumping, pumpSeries, pumpStrokes,
-  sessionPumpSeries, summarizePumping, type FlightPumping, type FlightSpan, type MeasuredPumpSeries, type PumpDetection,
+  sessionPumpSeries, strokesCadence, summarizePumping, type FlightPumping, type FlightSpan, type MeasuredPumpSeries, type PumpDetection,
 } from './pumping';
 import { activeRuns, buildCumulativeTrack } from './sessionStats';
 import { SPORT_PROFILES } from './sportProfiles';
@@ -287,6 +287,33 @@ describe('pumping : séries validées par leur cadence', () => {
     // Les sommes du vol sont celles de ses séries.
     expect(p!.strokes).toBe(s.strokes);
     expect(p!.pumpS).toBeCloseTo(s.durationS, 9);
+  });
+
+  it('un coup manqué ne baisse pas la cadence (V5-4)', () => {
+    // 20 coups à 0,6 s, le dixième effacé.
+    const strokesS = Array.from({ length: 20 }, (_, k) => k * 0.6).filter((_, k) => k !== 9);
+    expect(strokesCadence(strokesS)).toBeCloseTo(100, 6);
+  });
+
+  it.each([1, 5])('dans une capture, un coup sauté laisse la cadence de la série et du vol (%i Hz)', (hz) => {
+    const [p] = measureFlights(pumpCapture([[50, 58, 1.5], [58 + 2 / 3, 66, 1.5]], 40, 120), trackWith(hz, 120), [[40, 100]]);
+    expect(p!.series).toHaveLength(1);
+    const [s] = p!.series;
+    expect(Math.max(...s.strokesMs.slice(1).map((t, k) => t - s.strokesMs[k]))).toBeGreaterThan(1200);
+    expect((s.strokes / s.durationS) * 60).toBeLessThan(88);
+    expect(Math.abs(s.strokesPerMin - 90)).toBeLessThan(1);
+    expect(p!.strokesPerMin).toBeCloseTo(s.strokesPerMin, 9);
+  });
+
+  it('cadence du vol et de la session : moyenne des séries, pondérée par leur durée', () => {
+    const [p] = measureFlights(pumpCapture([[45, 55, 1.5], [65, 85, 2]], 40, 120), trackWith(1, 120), [[40, 100]]);
+    expect(p!.series).toHaveLength(2);
+    const [a, b] = p!.series;
+    const mean = (a.strokesPerMin * a.durationS + b.strokesPerMin * b.durationS) / (a.durationS + b.durationS);
+    expect(p!.strokesPerMin).toBeCloseTo(mean, 9);
+    const other = { ...p!, strokesPerMin: 60, pumpS: 10 };
+    expect(summarizePumping([p, other, { ...p!, strokesPerMin: null, pumpS: 0 }]).strokesPerMin)
+      .toBeCloseTo((mean * p!.pumpS + 600) / (p!.pumpS + 10), 9);
   });
 
   it('ne fait pas de série d’un clapot irrégulier, que l’ancien calcul prenait pour du pumping', () => {
