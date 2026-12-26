@@ -2127,3 +2127,10 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Après** : sortie jamais vue 1,3 s au plus, Itinéraires 2,2 s, images gardées 0,9 s. La liste paraît à 0,9 s : la montrer d'avance (272c) est abandonné, sans utilité.
 437. Séance à lancer repliée sur Enregistrer, Timer compris (26/12, lot 359, clos sans essai).
     - **Pourquoi** : tous ses blocs ouverts prenaient la page ; repliée (nom, « 5 × 30 s », repos, durée), une flèche les ouvre. Elle reste ouverte tant qu'elle n'est pas valable, et s'ouvre après « Modifier » au Timer.
+438. Profil sur toute la largeur de l'ordinateur (lot 356, 27/12, clos sans essai).
+    - **Décision** : sans largeur maximale fixe, le nombre de colonnes suit l'écran, deux puis trois ; la racine fait le tour des rangées, toujours en 26 semaines ; rien au téléphone ni sur tablette.
+    - **Piège** : un bloc qui se déplie fait paraître la barre de défilement, la page rétrécit et la racine raccourcissait de 20 px ; invisible avec `--hide-scrollbars`. Le tour se mesure sans la barre, sur des hauteurs de référence par rangée.
+439. Page Sport et listes de sorties sur toute la largeur (lot 357, 27/12, clos sans essai).
+    - **Décision** : les sports en grandes tuiles, les lignes d'aujourd'hui côte à côte plutôt qu'étirées.
+    - **Vignettes** : cadre fixe de 280 × 110, l'image gardée dépendant de la taille du cadre ; un cadre qui suivrait la fenêtre la ferait refaire.
+    - **Banc** : `passe.mjs --scripts-par-cote` fausse la comparaison de `largeur`, à jouer sans. Dans le programme Windows, `largeur` est écarté et `coquille` a dépassé son délai ; une sonde à part, à 1440 × 900, n'a vu aucun débordement sur le Profil, la page Sport et une liste.
