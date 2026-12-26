@@ -2125,3 +2125,5 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Cause, trouvée en mesurant sur le téléphone** : l'étude accusait la lecture des fichiers ; c'était la conversion du canevas en PNG. Dans la page, Chromium la remet à un moment calme et ne force qu'au bout de 4 s, deux fois par vignette : 5 à 14 s pour une sortie jamais vue, 10,5 s à chaque ouverture d'Itinéraires. Le banc ne le voit pas.
     - **Piège** : `OffscreenCanvas.convertToBlob` n'y échappe pas dans la page. Il est rapide quand elle bouge (0,25 s, premier essai trompeur) et attend 4 s quand elle est au repos. Seul un worker est toujours rapide (0,1 s pour quatre images).
     - **Après** : sortie jamais vue 1,3 s au plus, Itinéraires 2,2 s, images gardées 0,9 s. La liste paraît à 0,9 s : la montrer d'avance (272c) est abandonné, sans utilité.
+437. Séance à lancer repliée sur Enregistrer, Timer compris (26/12, lot 359, clos sans essai).
+    - **Pourquoi** : tous ses blocs ouverts prenaient la page ; repliée (nom, « 5 × 30 s », repos, durée), une flèche les ouvre. Elle reste ouverte tant qu'elle n'est pas valable, et s'ouvre après « Modifier » au Timer.
