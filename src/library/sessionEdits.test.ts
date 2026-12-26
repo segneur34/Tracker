@@ -8,7 +8,9 @@ import {
 } from './record';
 import { withEditTimes } from './recordMerge';
 import type { SessionPlace } from './sessionPlace';
-import { changedParts, editsPatch, missingEdits, rebaseDraft, savedEdits, type EditedPart, type EditsPatch, type SessionEdits } from './sessionEdits';
+import {
+  changedParts, editsPatch, missingEdits, rebaseDraft, savedEdits, watchDirectionEdits, type EditedPart, type EditsPatch, type SessionEdits,
+} from './sessionEdits';
 import { familyRecords, sessionRecord } from '../test/record.fixture';
 import { parseSessionDrafts, sessionDraftsDocument } from './sessionDrafts';
 
@@ -584,6 +586,32 @@ describe('saisie reportée d\'une session sur l\'autre de la même sortie (lot 3
     const dated = withEditTimes(target, given.record, NOW);
     const removed = applyRecordPatch(dated, { analysis: { ...dated.analysis!, waveDirectionDeg: null } }).record;
     expect(missingEdits(removed, from, NOW + 1)).toBeNull();
+  });
+
+  describe('répétitions de la montre (élément 355)', () => {
+    const lap = (rep: number, fromS: number, toS: number) => ({ kind: 'travail' as const, rep, startMs: START_MS + fromS * 1000, endMs: START_MS + toS * 1000 });
+    const series = (...laps: ReturnType<typeof lap>[]) => ({ workout: { reps: 3, workS: 60, restS: 30 }, laps });
+
+    it('données à la session qui n\'en a aucune, bornées à sa trace ; le résumé se refait, puis plus rien à faire', () => {
+      const from = watchDirectionEdits({ windDeg: null, waveDirectionDeg: null }, [
+        series(lap(1, -90, -30)), series(lap(1, -20, 40), lap(2, 70, 130)), series(lap(1, 3570, 3630), lap(2, 3660, 3720)),
+      ]);
+      const target = record({ sport: 'running' });
+      const patch = missingEdits(target, from, NOW)!;
+      expect(patch).toEqual({ intervals: [series(lap(1, 0, 40), lap(2, 70, 130)), series(lap(1, 3570, 3600))] });
+      const { record: next, resummarize } = applyRecordPatch(target, patch);
+      expect(resummarize).toBe(true);
+      expect(missingEdits(next, from, NOW)).toBeNull();
+      expect(withEditTimes(target, next, NOW)).toBe(next);
+    });
+
+    it('jamais à la place des siennes ; hors de sa trace, ou aucune : rien', () => {
+      const own = [series(lap(1, 10, 70))];
+      const from = record({ sport: 'running', intervals: [series(lap(1, 0, 60))] });
+      expect(missingEdits(record({ sport: 'running', intervals: own }), from, NOW)).toBeNull();
+      expect(missingEdits(record({ sport: 'running' }), record({ intervals: [series(lap(1, 4000, 4060))] }), NOW)).toBeNull();
+      expect(missingEdits(record({ sport: 'running' }), watchDirectionEdits({ windDeg: null, waveDirectionDeg: null }), NOW)).toBeNull();
+    });
   });
 });
 

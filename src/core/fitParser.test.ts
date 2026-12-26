@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { FIT_BASE, FIT_INVALID, FIT_MESG, buildFitActivity, fitCrc, fitTime, fitWriter, semicircles } from '../test/fit.fixture';
+import {
+  FIT_BASE, FIT_INVALID, FIT_MESG, buildFitActivity, fitCrc, fitTime, fitWriter, semicircles, type FitSessionDeveloperSpec,
+} from '../test/fit.fixture';
 import { FIT_FILE_ACTIVITY, MAX_FIT_RECORDS, parseFit, readFitFileType } from './fitParser';
 
 const T0 = Date.UTC(2026, 9, 10, 10, 0, 0);
@@ -325,6 +327,23 @@ describe('champs développeur de la session (lot 247, montre)', () => {
   it('une autre application garde ses noms, à son numéro ; sans champ développeur : rien', () => {
     expect(watch([{ name: 'puissance', num: 0, value: 250, index: 1 }, { name: 'activite', num: 0, value: 2 }])).toEqual({ puissance: 250, activite: 2 });
     expect(parseFit(buildFitActivity({ points })).sessionDeveloper).toEqual({});
+  });
+
+  it('une liste d’entiers de 16 bits (timers de la montre, élément 355) : valeurs brutes, dans les deux boutismes', () => {
+    const lists = (fields: FitSessionDeveloperSpec[], bigEndian = false) =>
+      parseFit(buildFitActivity({ points, sessionSports: [1], sessionDeveloper: fields, bigEndian }));
+    const words = [1, 0, FIT_INVALID.uint16, 25_939, 0x8001];
+    for (const bigEndian of [false, true]) {
+      const fit = lists([{ name: 'activite', num: 0, value: 20 }, { name: 'timers', num: 8, value: words }, { name: 'vent', num: 1, value: 240 }], bigEndian);
+      expect(fit.sessionDeveloperLists).toEqual({ timers: words });
+      // Les champs d'une seule valeur, eux, se lisent comme avant.
+      expect(fit.sessionDeveloper).toMatchObject({ activite: 20, vent: 240 });
+    }
+    // Une seule valeur, un autre type, aucune description, aucun champ : pas de liste.
+    expect(lists([{ name: 'activite', num: 0, value: 20 }]).sessionDeveloperLists).toEqual({});
+    expect(lists([{ name: 'octets', num: 3, value: [1, 2, 3, 4], base: FIT_BASE.uint8 }]).sessionDeveloperLists).toEqual({});
+    expect(lists([{ name: 'timers', num: 8, value: words, undescribed: true }]).sessionDeveloperLists).toEqual({});
+    expect(parseFit(buildFitActivity({ points })).sessionDeveloperLists).toEqual({});
   });
 
   it('les points restent lus comme sans champ développeur', () => {

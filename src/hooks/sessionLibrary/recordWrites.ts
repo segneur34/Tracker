@@ -5,12 +5,13 @@ import {
   serializeRecord, type LibrarySession, type RecordPatch, type SessionRecord,
 } from '../../library/record';
 import { addRecordEdits, conflictLabels, mergeChangedRecord, sameStamp, withEditTimes } from '../../library/recordMerge';
-import { missingEdits } from '../../library/sessionEdits';
+import { missingEdits, watchIntervalEdits, type CarriedEdits } from '../../library/sessionEdits';
 import { ANALYSIS_SUMMARY_FIELDS } from '../../library/summarySeals';
 import { summarizeGpxOptions } from '../../library/summarizeGpx';
 import { withSummary, type AnalyzedGpx } from '../../library/summaryOptions';
 import { runInWorker } from '../../library/trackWorkerClient';
 import type { FileStat, MemoryFolder } from '../../platform/memoryFolder';
+import type { IntervalSeries } from '../../recording/intervalTimer';
 import { errorMessage } from '../../core/basics';
 import { libraryState, reportError } from './store';
 import {
@@ -319,21 +320,32 @@ export const writeRecordPatch = (session: LibrarySession, patch: RecordPatch): b
  * `from` ne parte : deux sessions de la même sortie, l'une de la montre, l'autre du téléphone (lot 341). Vrai si la fiche
  * de `to` est écrite et qu'il ne lui manque plus rien de `from`, saisie faite pendant l'écriture comprise ; faux sinon,
  * et `from` doit rester : un nouvel essai reprend où celui-ci s'est arrêté. L'appelant s'assure avant qu'aucune des deux
- * n'a de brouillon.
+ * n'a de brouillon. `intervals` : les répétitions du fichier de la montre, pas encore bornées à une trace (élément 355) ; la
+ * fiche de `from` n'en a que ce qui tombe dans la sienne.
  */
-export const carrySessionEdits = async (from: string, to: string): Promise<boolean> => {
-  const source = findSession(from);
+export const carrySessionEdits = (from: string, to: string, intervals: IntervalSeries[] = []): Promise<boolean> =>
+  carryEdits(() => {
+    const record = findSession(from)?.record;
+    return record && intervals.length > 0 ? { ...record, intervals } : record;
+  }, to);
+
+/** Donne à la session `to` les répétitions du fichier de la montre qui tombent dans sa trace, si elle n'en a aucune ; rend comme `carrySessionEdits`. */
+export const carryIntervals = (intervals: IntervalSeries[], to: string): Promise<boolean> => carryEdits(() => watchIntervalEdits(intervals), to);
+
+/** Le report commun ; `editsNow` est relu après l'écriture, `undefined` : sa session est partie. */
+const carryEdits = async (editsNow: () => CarriedEdits | undefined, to: string): Promise<boolean> => {
+  const source = editsNow();
   const target = findSession(to);
   if (!source || !target) return false;
-  const patch = missingEdits(target.record, source.record, Date.now());
+  const patch = missingEdits(target.record, source, Date.now());
   if (patch) {
     if (target.readOnly) return false;
     writeRecordPatch(target, patch);
   }
   // Même sans rien à reporter : un essai d'avant a pu compléter la fiche en mémoire sans pouvoir l'écrire.
   if (!(await ensureRecordWritten(to))) return false;
-  const [sourceNow, targetNow] = [findSession(from), findSession(to)];
-  return sourceNow !== undefined && targetNow !== undefined && missingEdits(targetNow.record, sourceNow.record, Date.now()) === null;
+  const [sourceNow, targetNow] = [editsNow(), findSession(to)];
+  return sourceNow !== undefined && targetNow !== undefined && missingEdits(targetNow.record, sourceNow, Date.now()) === null;
 };
 
 /**

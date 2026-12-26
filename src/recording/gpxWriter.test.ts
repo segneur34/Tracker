@@ -112,6 +112,21 @@ describe('buildGpx', () => {
     }
   });
 
+  it('répétitions de la montre (élément 355) : sur la même ligne, échappées ; aucune : la sortie d\'avant à l\'octet', () => {
+    const fixes = [[{ timeMs: T0, lat: 43, lon: 3, speedMs: 3 }, { timeMs: T0 + 1000, lat: 43.0001, lon: 3, speedMs: 3 }]];
+    const meta = { name: 'Footing', sport: 'running' };
+    const series = { workout: { reps: 1, workS: 30, restS: 20, label: '<a>&"' }, laps: [{ kind: 'travail' as const, rep: 1, startMs: T0, endMs: T0 + 1000 }] };
+    const plain = buildGpx(fixes, meta);
+    expect(buildGpx(fixes, { ...meta, watchIntervals: [] })).toBe(plain);
+    expect(buildGpx(fixes, { ...meta, watchDistanceM: 12, watchIntervals: [] })).toBe(buildGpx(fixes, { ...meta, watchDistanceM: 12 }));
+    for (const watchDistanceM of [undefined, 12]) {
+      const written = buildGpx(fixes, { ...meta, watchDistanceM, watchIntervals: [series] });
+      expect(written.match(/<extensions><tracker:/g)).toHaveLength(1);
+      expect(written).toContain('&lt;a&gt;&amp;');
+      expect(parseGpx(written)).toStrictEqual(parseGpx(plain));
+    }
+  });
+
   it('filtre un segment vide intercalé', () => {
     const withEmpty = buildGpx(
       [[{ timeMs: T0, lat: 1, lon: 1 }], [], [{ timeMs: T0 + 1000, lat: 2, lon: 2 }]],

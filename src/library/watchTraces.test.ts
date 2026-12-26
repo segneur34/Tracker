@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { WATCH_DIR } from '../core/folderNames';
 import { escapeXmlText } from '../core/xml';
 import { buildGpx } from '../recording/gpxWriter';
+import type { IntervalSeries } from '../recording/intervalTimer';
 import { sessionRecord } from '../test/record.fixture';
 import { isAppMemoryFile } from './resetPlan';
 import { isFitFileName, isGpxFileName } from './record';
@@ -11,7 +12,8 @@ import { syncFileRole } from './syncBase';
 import { coveredByPhone } from './watchIntake';
 import {
   WATCH_TRACE_KEEP_MS, WATCH_TRACE_LOG_PATH, keepsFiledTrace, parseWatchTraceLog, readWatchTraceName, sameWatchTraces,
-  serializeWatchTraceLog, watchDistanceOf, watchTraceName, watchTracePath, watchTracePurge, watchTracesIn, watchTracesOf, type WatchTraceLog,
+  serializeWatchTraceLog, watchDistanceOf, watchIntervalsOf, watchTraceName, watchTracePath, watchTracePurge, watchTracesIn, watchTracesOf,
+  type WatchTraceLog,
 } from './watchTraces';
 
 const T0 = Date.UTC(2026, 11, 13, 9, 0, 0);
@@ -158,6 +160,37 @@ describe('distance que la montre affiche', () => {
     const shared = bundleSessionGpx(gpxText, sessionRecord({ name: 'Footing du port' }), null);
     expect(watchDistanceOf(shared)).toBe(5240.06);
     expect(unbundleSessionGpx(shared).gpx).toBe(gpxText);
+  });
+});
+
+describe('répétitions de la montre gardées dans la trace (élément 355)', () => {
+  const SERIES: IntervalSeries[] = [{ workout: { reps: 1, workS: 60, restS: 30 }, laps: [{ kind: 'travail', rep: 1, startMs: T0, endMs: T0 + MIN }] }];
+  const withSeries = (count: number, watchIntervals: IntervalSeries[] = SERIES): string => buildGpx(
+    [Array.from({ length: count }, (_, i) => ({ timeMs: T0 + i * 200, lat: 43.6, lon: 3.8 + i * 1e-5 }))],
+    { name: 'Course', sport: 'running', watchDistanceM: 12, watchIntervals },
+  );
+
+  it('relues ; vide sans elles, abîmées, ou écrites ailleurs qu\'en tête de la trace', () => {
+    expect(watchIntervalsOf(withSeries(3))).toEqual(SERIES);
+    expect(watchDistanceOf(withSeries(3))).toBe(12);
+    for (const none of ['', written(3), written(3, 12), withSeries(3, [])]) expect(watchIntervalsOf(none)).toEqual([]);
+    const text = /<tracker:intervals[^>]*>([^<]*)</.exec(withSeries(3))![1];
+    for (const bad of ['', '{', '[]', '[{"laps":[]}]', text.slice(0, -4)]) expect(watchIntervalsOf(withSeries(3).replace(text, bad)), bad).toEqual([]);
+    const tag = `<tracker:intervals>${text}</tracker:intervals>`;
+    expect(watchIntervalsOf(written(3).replace('</trkseg>', `</trkseg>${tag}`))).toEqual([]);
+  });
+
+  it('la trace rangée reste si elle seule les a ; elle cède à la même qui les apporte, puis plus rien ne change', () => {
+    expect(keepsFiledTrace(withSeries(3), written(3, 12))).toBe(true);
+    expect(keepsFiledTrace(written(3, 12), withSeries(3))).toBe(false);
+    expect(keepsFiledTrace(withSeries(3), withSeries(3))).toBe(true);
+    expect(keepsFiledTrace(withSeries(3), written(4, 12))).toBe(false);
+  });
+
+  it('un GPX partagé avec sa fiche les garde, et redonne la trace d\'origine à l\'octet', () => {
+    const shared = bundleSessionGpx(withSeries(3), sessionRecord({ name: 'Footing du port' }), null);
+    expect(watchIntervalsOf(shared)).toEqual(SERIES);
+    expect(unbundleSessionGpx(shared).gpx).toBe(withSeries(3));
   });
 });
 

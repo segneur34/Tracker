@@ -1,11 +1,12 @@
 import { errorMessage } from '../../core/basics';
 import { sessionPath } from '../../library/folderLayout';
-import { watchDuplicatesOf, watchWithdrawnNotice, type WatchMemorySpan } from '../../library/watchIntake';
+import { otherPhones, watchDuplicatesOf, watchWithdrawnNotice, type WatchMemorySpan } from '../../library/watchIntake';
 import { withWatchOffers } from '../../library/watchTake';
+import { watchIntervalsOf } from '../../library/watchTraces';
 import { sessionDraftStore } from '../sessionDraftStore';
 import { canImportSessions } from './importer';
 import { findSession, lib, libraryReady } from './memory';
-import { carrySessionEdits } from './recordWrites';
+import { carryIntervals, carrySessionEdits } from './recordWrites';
 import { removeSession } from './sessionRecords';
 import { libraryState, setState } from './store';
 import { keepWatchImports, watchImports } from './watchPlug';
@@ -25,6 +26,7 @@ import { fileWatchTrace, sessionSpans, settleWatchTraces, watchOffersOf, watchTr
  *   reste, et c'est retenté à la synchronisation suivante.
  * - Ce qu'on y a saisi (nom, notes, lieu corrigé, vent ou vagues) est ensuite reporté sur la session du téléphone qui en
  *   couvre le plus, là où elle n'a rien, et sa fiche écrite (`carrySessionEdits`, lot 341) ; sinon la session reste, de même.
+ *   Les répétitions de son timer vont à chaque session du téléphone qu'elle touche, si celle-ci n'en a aucune (355).
  * - Tant que l'une ou l'autre a un brouillon, la session n'est pas retirée : elle l'est à la synchronisation suivante.
  * - Une session retirée, ou qui n'est plus dans la mémoire, est oubliée : restaurée de la corbeille, elle reste.
  * - Une mémoire fermée ou en lecture seule : rien.
@@ -32,13 +34,13 @@ import { fileWatchTrace, sessionSpans, settleWatchTraces, watchOffersOf, watchTr
 
 let noticeCount = 0;
 
-/** Vrai si la trace de cette session est dans `montre/`, rangée à l'instant ou déjà là. */
-const traceFiled = async (file: string): Promise<boolean> => {
+/** Le GPX de cette session si sa trace est dans `montre/`, rangée à l'instant ou déjà là ; `null` sinon. */
+const filedGpx = async (file: string): Promise<string | null> => {
   const f = lib.folder;
   const session = findSession(file);
-  if (!f || !session) return false;
+  if (!f || !session) return null;
   const gpx = await f.readText(sessionPath(file)).catch(() => null);
-  return gpx !== null && await fileWatchTrace(f, session.record.summary, gpx) && lib.folder === f;
+  return gpx !== null && await fileWatchTrace(f, session.record.summary, gpx) && lib.folder === f ? gpx : null;
 };
 
 const withdraw = async (): Promise<number> => {
@@ -51,10 +53,18 @@ const withdraw = async (): Promise<number> => {
   for (const { file, startMs, phoneFile } of plan.withdraw) {
     // Son début et sa fin, ceux de sa trace rangée ; lus avant qu'elle ne parte.
     const span = { startMs, endMs: findSession(file)?.record.summary.endMs ?? startMs };
-    const beingEdited = (): boolean => sessionDraftStore.get(file) !== null || sessionDraftStore.get(phoneFile) !== null;
-    if (beingEdited() || !(await traceFiled(file))) continue;
+    const beingEdited = (...others: string[]): boolean => [file, phoneFile, ...others].some((one) => sessionDraftStore.get(one) !== null);
+    if (beingEdited()) continue;
+    const gpx = await filedGpx(file);
+    if (gpx === null) continue;
+    const intervals = watchIntervalsOf(gpx);
+    // Une sortie coupée au téléphone : ses autres sessions reçoivent aussi leurs répétitions. Une fiche en lecture seule ne retient rien.
+    const others = intervals.length === 0 ? [] : otherPhones(span, sessionSpans(), phoneFile).map((s) => s.file).filter((one) => !findSession(one)?.readOnly);
     // Un brouillon a pu s'ouvrir pendant ces écritures.
-    if (beingEdited() || !(await carrySessionEdits(file, phoneFile)) || beingEdited()) continue;
+    if (beingEdited(...others) || !(await carrySessionEdits(file, phoneFile, intervals))) continue;
+    let carried = true;
+    for (const other of others) carried = carried && !beingEdited(...others) && await carryIntervals(intervals, other);
+    if (!carried || beingEdited(...others)) continue;
     try {
       await removeSession(file);
     } catch (err) {

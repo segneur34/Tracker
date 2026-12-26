@@ -37,8 +37,8 @@ export interface FitDeveloperFieldDef {
 export interface FitSessionDeveloperSpec {
   name: string;
   num: number;
-  /** Valeur écrite ; 65535 : inconnue, comme la montre. */
-  value: number;
+  /** Valeur écrite, ou la liste des valeurs d'un champ à plusieurs éléments ; 65535 : inconnue, comme la montre. */
+  value: number | readonly number[];
   /** Type de base, `uint16` par défaut. */
   base?: number;
   /** Application qui le décrit, 0 par défaut. */
@@ -46,6 +46,21 @@ export interface FitSessionDeveloperSpec {
   /** Ne pas écrire sa description (champ sans 206). */
   undescribed?: boolean;
 }
+
+/**
+ * Champ `timers` de l'application de montre (journal de ses timers, élément 355), tel qu'elle l'écrit : un seul timer parti à
+ * `startMs`, une série `[répétitions, travail, repos]` en secondes, et ses commandes `[numéro, ms depuis le départ]`.
+ */
+export const watchTimersField = (
+  startMs: number, series: readonly [number, number, number], commands: readonly (readonly [number, number])[] = [],
+): FitSessionDeveloperSpec => {
+  const seconds = Math.floor(startMs / 1000);
+  const words = [
+    1, 1, 0, 1, commands.length, Math.floor(seconds / 0x10000), seconds % 0x10000, startMs % 1000, ...series,
+    ...commands.flatMap(([kind, ms]) => [kind * 0x4000 + Math.floor(ms / 0x10000), ms % 0x10000]),
+  ];
+  return { name: 'timers', num: 8, value: [...words, ...new Array<number>(96 - words.length).fill(FIT_INVALID.uint16)] };
+};
 
 const FIT_EPOCH_MS = Date.UTC(1989, 11, 31);
 
@@ -235,7 +250,8 @@ export const buildFitActivity = (spec: FitActivitySpec): Uint8Array => {
       writer.raw([...name, ...new Array<number>(FIELD_NAME_BYTES - name.length).fill(0)]);
     }
   }
-  const developerDefs = developer.map((d) => ({ num: d.num, size: BASE_SIZE[d.base ?? FIT_BASE.uint16], index: d.index ?? 0 }));
+  const valuesOf = ({ value }: FitSessionDeveloperSpec): readonly number[] => (typeof value === 'number' ? [value] : value);
+  const developerDefs = developer.map((d) => ({ num: d.num, size: valuesOf(d).length * BASE_SIZE[d.base ?? FIT_BASE.uint16], index: d.index ?? 0 }));
   writer.define(3, FIT_MESG.session, [
     { num: 253, base: FIT_BASE.uint32 }, { num: 5, base: FIT_BASE.enum },
     // start_time (2) et total_distance (9).
@@ -268,7 +284,7 @@ export const buildFitActivity = (spec: FitActivitySpec): Uint8Array => {
   for (const step of steps) step.write();
 
   const last = spec.points[spec.points.length - 1]?.timeMs ?? Date.UTC(2026, 0, 1);
-  const developerBytes = developer.flatMap((d) => writer.encode(d.value, d.base ?? FIT_BASE.uint16));
+  const developerBytes = developer.flatMap((d) => valuesOf(d).flatMap((value) => writer.encode(value, d.base ?? FIT_BASE.uint16)));
   if (spec.sessions) {
     for (const s of spec.sessions) {
       writer.message(3, [

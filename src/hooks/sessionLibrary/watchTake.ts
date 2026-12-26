@@ -5,7 +5,7 @@ import { sameJson, type LibrarySession } from '../../library/record';
 import { isWatchGpx } from '../../library/watchHeart';
 import type { WatchMemorySpan } from '../../library/watchIntake';
 import { watchTakeOptions, watchTakeQuestion } from '../../library/watchTake';
-import { sameWatchTraces, watchTracePath, watchTracesIn } from '../../library/watchTraces';
+import { sameWatchTraces, watchIntervalsOf, watchTracePath, watchTracesIn } from '../../library/watchTraces';
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import { writesSuspended } from '../../platform/storage';
 import { sessionDraftStore } from '../sessionDraftStore';
@@ -101,12 +101,12 @@ export const watchTakeRequest = async (span: WatchMemorySpan): Promise<string | 
   return phones ? watchTakeQuestion(span, phones.map(({ file, record }) => ({ record, motion: hasSessionMotion(file) }))) : refused(LOCKED);
 };
 
-/** Le GPX rangé de cette sortie de la montre, entier ; `null` s'il manque ou ne se lit pas. */
-const filedTrace = async (f: MemoryFolder, span: WatchMemorySpan): Promise<string | null> => {
+/** Le GPX rangé de cette sortie de la montre, entier, avec son début et sa fin ; `null` s'il manque ou ne se lit pas. */
+const filedTrace = async (f: MemoryFolder, span: WatchMemorySpan): Promise<(WatchMemorySpan & { gpx: string }) | null> => {
   try {
     const [trace] = sameWatchTraces(span, watchTracesIn(await f.list(WATCH_DIR))).sort((a, b) => b.endMs - a.endMs);
-    const text = trace ? await f.readText(watchTracePath(trace.name)) : null;
-    return text !== null && /<\/gpx>\s*$/.test(text) ? text : null;
+    const gpx = trace ? await f.readText(watchTracePath(trace.name)) : null;
+    return gpx !== null && /<\/gpx>\s*$/.test(gpx) ? { gpx, startMs: trace.startMs, endMs: trace.endMs } : null;
   } catch {
     return null;
   }
@@ -125,8 +125,9 @@ const exchange = async (span: WatchMemorySpan): Promise<TakeOutcome> => {
   const phones = await wholePhones(f, files);
   if (!phones) return stopped(LOCKED);
   for (const file of files) if (!(await ensureRecordWritten(file))) return stopped(LOCKED);
-  const gpx = await filedTrace(f, span);
-  if (gpx === null) return stopped(NO_TRACE);
+  const trace = await filedTrace(f, span);
+  if (trace === null) return stopped(NO_TRACE);
+  const { gpx, startMs: traceStartMs, endMs } = trace;
   if (!isWatchGpx(gpx)) return stopped(FOREIGN);
   if (!served()) return stopped(NO_MEMORY);
   if (hasDraft(files)) return stopped(DRAFT);
@@ -134,7 +135,8 @@ const exchange = async (span: WatchMemorySpan): Promise<TakeOutcome> => {
   let added: AddResult;
   try {
     added = await addGpx(gpx, 'import', {
-      ...watchTakeOptions(phones.map((p) => p.record)), ...(gpx.includes(':hr>') ? { hrDevice: 'montre' } : {}), fromTrash: [], into: f,
+      ...watchTakeOptions(phones.map((p) => p.record), { intervals: watchIntervalsOf(gpx), startMs: traceStartMs, endMs }),
+      ...(gpx.includes(':hr>') ? { hrDevice: 'montre' } : {}), fromTrash: [], into: f,
     });
   } catch (err) {
     return stopped(notAdded(errorMessage(err, 'erreur inconnue')));

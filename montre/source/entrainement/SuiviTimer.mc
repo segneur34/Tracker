@@ -42,7 +42,11 @@ class SuiviTimer {
     var aDire as Boolean = false;
     // L'enregistrement du téléphone, au dernier message.
     var telephone as Number = ENR_AUCUN;
+    // Vrai quand le journal du fichier de la session (JournalTimers.mc) ne dit plus tout : un timer ou une commande de plus.
+    var journalAEcrire as Boolean = false;
 
+    // Les timers de la session en cours que d'autres ont remplacés, du plus ancien au plus récent ; null hors session.
+    hidden var _faits as Array<CourseTimer> or Null = null;
     hidden var _minuteur as Timer.Timer or Null = null;
     // Début de la phase au dernier battement, pour en voir le changement ; -1 sans phase.
     hidden var _phaseDebutMs as Number = -1;
@@ -94,9 +98,49 @@ class SuiviTimer {
         return c != null && c.actif();
     }
 
+    // Une session part : son journal repart de zéro. Le timer qui court déjà en est, pas celui qui est déjà fini.
+    function commencerSession() as Void {
+        _faits = [] as Array<CourseTimer>;
+        var c = courant();
+        if (c != null && !c.actif()) {
+            c.auJournal = false;
+        }
+        journalAEcrire = true;
+    }
+
+    // Les timers de la session, du plus ancien au plus récent, chacun avec son départ à l'heure de la montre.
+    function pourLeJournal() as Array<CourseTimer> {
+        var courses = [] as Array<CourseTimer>;
+        var faits = _faits;
+        if (faits != null) {
+            courses.addAll(faits);
+        }
+        var c = course;
+        if (c != null && c.auJournal) {
+            c.departMontreMs = horloge.aLaMontre(c.departMs);
+            courses.add(c);
+        }
+        return courses;
+    }
+
+    // Un timer prend la place de celui d'ici, qui s'arrête là pour le journal ; son départ à l'heure de la montre est figé,
+    // l'écart avec celle du téléphone pouvant changer ensuite.
+    hidden function remplacer(neuf as CourseTimer) as Void {
+        var c = course;
+        var faits = _faits;
+        if (c != null && c.auJournal && faits != null) {
+            var ms = neuf.departMs - c.departMs;
+            c.commander(CMD_ARRETER, ms < 0 ? 0 : (ms > 0x7FFFFFFF ? 0x7FFFFFFF : ms.toNumber()));
+            c.departMontreMs = horloge.aLaMontre(c.departMs);
+            faits.add(c);
+        }
+        course = neuf;
+        journalAEcrire = true;
+    }
+
     // Lance une séance tout de suite ; un timer en cours est remplacé.
     function lancer(seance as Seance) as Void {
-        course = new CourseTimer(horloge.maintenant(System.getTimer()), seance.nom, seance.blocs);
+        remplacer(new CourseTimer(horloge.maintenant(System.getTimer()), seance.nom, seance.blocs));
         // Ce que faisait le téléphone pendant le timer d'avant ne vaut plus : il le redira pour celui-ci.
         telephone = ENR_AUCUN;
         aDire = true;
@@ -110,6 +154,7 @@ class SuiviTimer {
             return false;
         }
         aDire = true;
+        journalAEcrire = true;
         if (commande == CMD_PASSER) {
             vibrer(VIBRATION_PHASE_MS);
         }
@@ -153,6 +198,7 @@ class SuiviTimer {
                 aDire = false;
             }
             if (c.fusionner(commandes)) {
+                journalAEcrire = true;
                 reprendreLeBattement();
             }
             return false;
@@ -166,7 +212,7 @@ class SuiviTimer {
         if (!neuf.actif()) {
             return false;
         }
-        course = neuf;
+        remplacer(neuf);
         aDire = false;
         vibrer(VIBRATION_PHASE_MS);
         reprendreLeBattement();

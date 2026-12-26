@@ -97,6 +97,8 @@
         <string id="PhaseTravail">work</string>
         <string id="PhaseRepos">rest</string>
         <string id="PhaseLibre">free</string>
+        <string id="MoyenneRepetition">rep average</string>
+        <string id="DerniereRepetition">last rep</string>
         <string id="TitreTimer">Timer</string>
         <string id="TitreSeance">Workout</string>
         <string id="LibelleSeance">workout</string>

@@ -1539,6 +1539,8 @@ export interface RecordPatch {
   jumps?: SessionJumps | null;
   /** Repères du bouton « Note » ; `null` ou une liste vide les retire. */
   marks?: SessionMark[] | null;
+  /** Séances du compteur apportées par le fichier de la montre (élément 355) ; elles remplacent celles de la fiche. */
+  intervals?: IntervalSeries[];
   /** Lieu de la session (lot 215) ; `null` le retire. Ne change pas le résumé. */
   place?: SessionPlace | null;
 }
@@ -1552,7 +1554,7 @@ const isTreatedAs = (sport: SessionRecord['sport'], treatment: Treatment): boole
  * d'analyse, pumping et puissance, voies suivies, altitude du terrain et sa
  * source, sauts, repères. Rend la fiche d'origine, à l'identique, si rien ne change.
  * `resummarize` : le résumé est à recalculer (support, activité, seuil, allure
- * imposée, vent saisi en voile, poids du vélo, altitude ou source de l'altitude changés).
+ * imposée, vent saisi en voile, poids du vélo, altitude ou source de l'altitude, séances du compteur changés).
  *
  * Un changement de support efface le seuil propre à la session, exprimé dans
  * l'unité de l'ancien support ; un changement de traitement (voile ↔ course ↔
@@ -1577,6 +1579,9 @@ export const applyRecordPatch = (record: SessionRecord, patch: RecordPatch): { r
     const { marks: _previous, ...others } = next;
     next = patch.marks?.length ? { ...others, marks: patch.marks } : others;
   }
+  // La VO2 max du fractionné à pied, au résumé, lit les répétitions.
+  const intervalsChanged = patch.intervals !== undefined && !sameJson(patch.intervals, next.intervals);
+  if (intervalsChanged) next = { ...next, intervals: patch.intervals };
   if (patch.surfaces !== undefined) {
     const { surfaces: _previous, ...others } = next;
     next = patch.surfaces ? { ...others, surfaces: patch.surfaces } : others;
@@ -1659,5 +1664,5 @@ export const applyRecordPatch = (record: SessionRecord, patch: RecordPatch): { r
     (next.analysis?.waveDirectionDeg ?? null) !== waveDirectionBefore ||
     (isTreatedAs(next.sport, 'voile') && (next.analysis?.windDeg ?? null) !== windBefore) ||
     (isTreatedAs(next.sport, 'velo') && (next.analysis?.bikeWeightKg ?? null) !== bikeBefore);
-  return { record: next, resummarize: sportChanged || activityChanged || analysisChanged || elevationChanged };
+  return { record: next, resummarize: sportChanged || activityChanged || analysisChanged || elevationChanged || intervalsChanged };
 };

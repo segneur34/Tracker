@@ -1,6 +1,7 @@
 import { isFiniteNumber, isObject, parseJson, stringifyJson } from '../core/basics';
 import { WATCH_DIR } from '../core/folderNames';
-import { WATCH_DISTANCE_TAG } from '../core/xml';
+import { WATCH_DISTANCE_TAG, WATCH_INTERVALS_TAG, unescapeXml } from '../core/xml';
+import { readIntervalSeries, type IntervalSeries } from '../recording/intervalTimer';
 import { TRASH_KEEP_MS } from './trash';
 import type { WatchMemorySpan } from './watchIntake';
 
@@ -65,16 +66,30 @@ export const watchDistanceOf = (gpx: string): number | null => {
   return found ? Number(found[1]) : null;
 };
 
+const WATCH_INTERVALS = new RegExp(`<${WATCH_INTERVALS_TAG}(?: [^<>]*)?>([^<>]*)</${WATCH_INTERVALS_TAG}>`);
+
+/**
+ * Répétitions de fractionné du fichier de la montre, écrites dans le GPX à la conversion de son FIT
+ * (`GpxMeta.watchIntervals`, élément 355), à borner à la trace qui les reçoit (`intervalsWithin`) ; vide sans elles, ou si
+ * elles ne se lisent pas. Cherchées avant les points.
+ */
+export const watchIntervalsOf = (gpx: string): IntervalSeries[] => {
+  const points = gpx.indexOf('<trkseg');
+  const found = WATCH_INTERVALS.exec(points < 0 ? gpx : gpx.slice(0, points));
+  return found ? readIntervalSeries(parseJson(unescapeXml(found[1]))) ?? [] : [];
+};
+
 const pointCount = (gpx: string): number => gpx.split('<trkpt').length - 1;
 
 /**
  * Vrai si la trace rangée (`filed`, `null` : absente) vaut celle qu'on rangerait : identique, plus de points, ou autant
- * et elle seule a la distance de la montre (la même sortie, reprise d'un GPX converti avant qu'on la garde).
+ * et elle seule a la distance de la montre ou ses répétitions (la même sortie, reprise d'un GPX converti avant qu'on les garde).
  */
 export const keepsFiledTrace = (filed: string | null, gpx: string): boolean => {
   if (filed === null || filed === gpx) return filed !== null;
   const more = pointCount(filed) - pointCount(gpx);
-  return more > 0 || (more === 0 && watchDistanceOf(filed) !== null && watchDistanceOf(gpx) === null);
+  if (more !== 0) return more > 0;
+  return (watchDistanceOf(filed) !== null && watchDistanceOf(gpx) === null) || (watchIntervalsOf(filed).length > 0 && watchIntervalsOf(gpx).length === 0);
 };
 
 // --- Suivi : ce qui reste à lire de la corbeille d'avant, et depuis quand une trace n'a plus de session ---

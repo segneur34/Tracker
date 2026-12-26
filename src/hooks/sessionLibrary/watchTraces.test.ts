@@ -2,12 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fitToGpx } from '../../library/fitToGpx';
 import { sessionPath } from '../../library/folderLayout';
 import { TRASH_INDEX_PATH, parseTrashIndex, serializeTrashIndex } from '../../library/trash';
-import { WATCH_TRACE_LOG_PATH, parseWatchTraceLog, serializeWatchTraceLog, watchDistanceOf, watchTraceName, watchTracePath } from '../../library/watchTraces';
+import {
+  WATCH_TRACE_LOG_PATH, parseWatchTraceLog, serializeWatchTraceLog, watchDistanceOf, watchIntervalsOf, watchTraceName, watchTracePath,
+} from '../../library/watchTraces';
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import type { WaitingWatchFile, WatchAnnounce, WatchCablePort } from '../../platform/watchCable';
 import type { SessionAnalysis, SessionRecord } from '../../library/record';
 import { savedEdits } from '../../library/sessionEdits';
-import { buildFitActivity, type FitSessionDeveloperSpec } from '../../test/fit.fixture';
+import { buildFitActivity, watchTimersField, type FitSessionDeveloperSpec } from '../../test/fit.fixture';
 import { settle, tickTurns, tickUntil, trackTestTimers } from '../../test/library.fixture';
 import { createSyncFolder, putSyncSession, readSyncRecord, syncGpx, trashSyncSession, type SyncFolder } from '../../test/syncFolder.fixture';
 
@@ -31,6 +33,8 @@ let reads: string[] = [];
 let writes: 'ok' | 'refused' | 'cut' | 'noTrash' = 'ok';
 /** Écriture dans `sessions/`. */
 let sessionWrites: 'ok' | 'refused' = 'ok';
+/** Le seul fichier de `sessions/` dont l'écriture est refusée ; `null` : aucun. */
+let refusedPath: string | null = null;
 /** Écriture d'une trace retenue tant que cette promesse court. */
 let writeGate: Promise<void> = Promise.resolve();
 let brokenReads = new Set<string>();
@@ -44,7 +48,7 @@ const memory = (): MemoryFolder => ({
     return folder.readText(path);
   },
   writeText: async (path, text) => {
-    if (path.startsWith('sessions/') && sessionWrites === 'refused') throw new Error('disque plein');
+    if ((path.startsWith('sessions/') && sessionWrites === 'refused') || path === refusedPath) throw new Error('disque plein');
     if (path.startsWith('montre/')) await writeGate;
     if (path.startsWith('montre/') && writes === 'refused') throw new Error('disque plein');
     if (path === TRASH_INDEX_PATH && writes === 'noTrash') throw new Error('disque plein');
@@ -141,9 +145,9 @@ const launch = async ({ before }: { before?: (store: typeof import('./store')) =
   before?.(store);
   log = [];
   const started = library.startWatchPlug(port);
-  const { settleWatchTraces } = await import('./watchTraces');
+  const { settleWatchTraces, watchTracesSettled } = await import('./watchTraces');
   const { withdrawWatchDuplicates } = await import('./watchDuplicates');
-  return { library, store, started, settleWatchTraces, withdrawWatchDuplicates, state: () => library.readLibraryState() };
+  return { library, store, started, settleWatchTraces, watchTracesSettled, withdrawWatchDuplicates, state: () => library.readLibraryState() };
 };
 
 const stored = new Map<string, string>();
@@ -159,6 +163,7 @@ beforeEach(() => {
   folder = createSyncFolder();
   writes = 'ok';
   sessionWrites = 'ok';
+  refusedPath = null;
   writeGate = Promise.resolve();
   reads = [];
   brokenReads = new Set();
@@ -451,6 +456,95 @@ describe('FIT en attente', () => {
     });
   });
 
+  describe('répétitions du timer de la montre (élément 355), le téléphone synchronisé avant elle', () => {
+    /** Une course de la montre de 10 à 100 s, son timer parti à 0 s : travail de 3 à 33 s, repos, travail de 53 à 83 s. */
+    const timerFit = (): Uint8Array => fit(10, 100, [{ name: 'activite', num: 0, value: 20 }, watchTimersField(at(0), [2, 30, 20])]);
+    const lap = (kind: 'travail' | 'repos', rep: number, from: number, to: number) => ({ kind, rep, startMs: at(from), endMs: at(to), block: 0 });
+    const workout = { reps: 2, workS: 30, restS: 20 };
+    /** Bornées à la trace du téléphone, qui commence à 0 s : le premier travail entier, pas depuis le premier point de la montre. */
+    const SERIES = [{ workout, laps: [lap('travail', 1, 3, 33), lap('repos', 1, 33, 53), lap('travail', 2, 53, 83)] }];
+    const run = (record: Partial<SessionRecord> = {}): string =>
+      putSyncSession(folder, at(0), { seconds: 100, record: { sport: 'running', source: 'enregistrement', ...record } });
+    const recordOf = (file: string): SessionRecord => readSyncRecord(folder, file)!;
+    const recordWrites = (file: string): number => log.filter((l) => l === `write ${sessionPath(file.replace(/\.gpx$/, '.json'))}`).length;
+
+    it('données à la session qui n\'en a pas, fiche écrite avant le solde ; un passage de plus n\'écrit rien', async () => {
+      const file = run();
+      waiting.set('A.FIT', timerFit());
+      const { started, settleWatchTraces, state } = await launch();
+      await started;
+      expect(recordOf(file).intervals).toEqual(SERIES);
+      expect(recordOf(file).analysis).toBeNull();
+      expect(watchIntervalsOf(folder.text(tracePath(10, 100))!)).toEqual(SERIES);
+      expect(log.indexOf(`write ${sessionPath(file.replace(/\.gpx$/, '.json'))}`)).toBeLessThan(log.indexOf('settle A.FIT'));
+      expect(state().incomingNotices).toEqual([]);
+      const once = log.length;
+      await settleWatchTraces();
+      // Le même FIT encore en attente : la coquille n'avait pas pu le solder.
+      waiting.set('A.FIT', timerFit());
+      await settleWatchTraces();
+      expect(settled).toEqual(['A.FIT', 'A.FIT']);
+      expect(log.slice(once)).toEqual(['settle A.FIT']);
+    });
+
+    it('sortie coupée en deux au téléphone : chacune reçoit celles de sa trace ; un passage de plus n\'écrit rien', async () => {
+      const part = (from: number, to: number): string =>
+        putSyncSession(folder, at(from), { seconds: to - from, record: { sport: 'running', source: 'enregistrement' } });
+      const first = part(0, 40);
+      const second = part(60, 100);
+      const { started, settleWatchTraces } = await launch();
+      await started;
+      waiting.set('A.FIT', timerFit());
+      await settleWatchTraces();
+      expect(recordOf(first).intervals).toEqual([{ workout, laps: [lap('travail', 1, 3, 33), lap('repos', 1, 33, 40)] }]);
+      expect(recordOf(second).intervals).toEqual([{ workout, laps: [lap('travail', 2, 60, 83)] }]);
+      expect(settled).toEqual(['A.FIT']);
+      log = [];
+      waiting.set('A.FIT', timerFit());
+      await settleWatchTraces();
+      expect(log).toEqual(['settle A.FIT']);
+    });
+
+    it('la session qui a déjà les siennes les garde : rien d\'autre que la FC n\'y est écrit', async () => {
+      const own = [{ workout: { reps: 1, workS: 40, restS: 0 }, laps: [lap('travail', 1, 20, 60)] }];
+      const file = run({ intervals: own });
+      const other = createSyncFolder();
+      const twin = putSyncSession(other, at(0), { seconds: 100, record: { sport: 'running', source: 'enregistrement', intervals: own } });
+      waiting.set('A.FIT', timerFit());
+      const { started } = await launch();
+      await started;
+      expect(settled).toEqual(['A.FIT']);
+      expect(recordOf(file).intervals).toEqual(own);
+      expect(recordWrites(file)).toBe(1);
+      expect(recordOf(file)).toMatchObject({ name: null, notes: null, analysis: readSyncRecord(other, twin)!.analysis });
+    });
+
+    it('écriture refusée, brouillon ouvert ou import en route : l\'attente reste, et la suite finit', async () => {
+      const file = run();
+      const { started, settleWatchTraces, state, store } = await launch();
+      await started;
+      const { sessionDraftStore } = await import('../sessionDraftStore');
+      const base = savedEdits(state().sessions[0].record);
+      sessionDraftStore.set(file, { base, edits: { ...base, activeThreshold: 9 } });
+      waiting.set('A.FIT', timerFit());
+      await settleWatchTraces();
+      expect(settled).toEqual([]);
+      sessionDraftStore.set(file, null);
+      sessionWrites = 'refused';
+      await settleWatchTraces();
+      expect(settled).toEqual([]);
+      expect(recordOf(file).intervals).toBeUndefined();
+      sessionWrites = 'ok';
+      store.setState({ importing: true });
+      log = [];
+      await settleWatchTraces();
+      store.setState({ importing: false });
+      expect(await tickUntil(() => settled.length > 0)).toBe(true);
+      expect(settled).toEqual(['A.FIT']);
+      expect(recordOf(file).intervals).toEqual(SERIES);
+    });
+  });
+
   it('un FIT illisible ne retient pas les autres', async () => {
     phoneSession(0, 100);
     waiting.set('A.FIT', new Uint8Array([1, 2, 3]));
@@ -536,15 +630,15 @@ describe('FIT en attente', () => {
 
 describe('montre arrivée avant le téléphone', () => {
   /** La montre importée d'abord, puis l'enregistrement du téléphone apporté par la synchronisation. */
-  const watchFirst = async () => {
+  const watchFirst = async (watchFit = fit(10, 100), phones: [number, number][] = [[0, 100]]) => {
     // Une autre session du téléphone, sans rapport : la mémoire n'est pas vide.
     phoneSession(5000, 5100);
     const app = await launch();
     await app.started;
-    plug({ 'A.FIT': fit(10, 100) });
+    plug({ 'A.FIT': watchFit });
     const { drainWatchPlug } = await import('./watchPlug');
     await drainWatchPlug();
-    phoneSession(0, 100);
+    for (const [from, to] of phones) phoneSession(from, to);
     await app.library.refreshLibrary();
     await settle(app.library);
     log = [];
@@ -561,6 +655,85 @@ describe('montre arrivée avant le téléphone', () => {
     expect(log.indexOf(`write ${tracePath(10, 100)}`)).toBeLessThan(log.indexOf(`remove ${sessionPath(imported.file)}`));
     expect(gpxs()).not.toContain(sessionPath(imported.file));
     expect(trashEntries().map((e) => e.startMs)).toEqual([at(10)]);
+  });
+
+  it('les répétitions du timer (élément 355) : importées avec la session, puis reportées sur celle du téléphone avant le retrait', async () => {
+    const app = await watchFirst(fit(10, 100, [{ name: 'activite', num: 0, value: 20 }, watchTimersField(at(20), [1, 30, 0])]));
+    const intervals = [{ workout: { reps: 1, workS: 30, restS: 0 }, laps: [{ kind: 'travail', rep: 1, startMs: at(23), endMs: at(53), block: 0 }] }];
+    const imported = app.library.readLibraryState().sessions.find((s) => s.record.source === 'import')!;
+    expect(imported.record.intervals).toEqual(intervals);
+    expect(readSyncRecord(folder, imported.file)!.intervals).toEqual(intervals);
+    expect(await app.withdrawWatchDuplicates()).toBe(1);
+    const phone = gpxs().map((path) => path.replace('sessions/', '')).find((file) => readSyncRecord(folder, file)!.summary.startMs === at(0))!;
+    expect(readSyncRecord(folder, phone)!.intervals).toEqual(intervals);
+    const written = log.indexOf(`write ${sessionPath(phone.replace(/\.gpx$/, '.json'))}`);
+    expect(written).toBeGreaterThanOrEqual(0);
+    expect(written).toBeLessThan(log.indexOf(`remove ${sessionPath(imported.file)}`));
+  });
+
+  it.each<[string, [number, number][], [number, number, number][]]>([
+    ['une session partie avant la montre : le premier travail entier', [[0, 100]], [[0, 3, 33]]],
+    ['une sortie coupée en deux : chacune les siennes', [[0, 25], [30, 100]], [[0, 3, 25], [30, 30, 33]]],
+  ])('répétitions bornées à la trace du téléphone, pas à celle de la montre : %s', async (_what, phones, expected) => {
+    // Timer parti à 0 s, premier point de la montre à 10 s : la fiche de la montre commence à 10 s.
+    const app = await watchFirst(fit(10, 100, [{ name: 'activite', num: 0, value: 20 }, watchTimersField(at(0), [1, 30, 0])]), phones);
+    const spanOf = (file: string) => readSyncRecord(folder, file)!.intervals?.map(({ laps }) => laps.map((l) => [l.startMs, l.endMs]));
+    const fileAt = (from: number) => app.state().sessions.find((s) => s.record.summary.startMs === at(from))!.file;
+    expect(spanOf(fileAt(10))).toEqual([[[at(10), at(33)]]]);
+    expect(await app.withdrawWatchDuplicates()).toBe(1);
+    for (const [start, from, to] of expected) expect(spanOf(fileAt(start))).toEqual([[[at(from), at(to)]]]);
+    await app.watchTracesSettled();
+    log = [];
+    expect(await app.withdrawWatchDuplicates()).toBe(0);
+    await app.watchTracesSettled();
+    expect(log).toEqual([]);
+  });
+
+  it('sortie coupée en deux, la seconde session du téléphone refuse l\'écriture, puis a un brouillon : celle de la montre reste, et la suite finit sans réécrire la première', async () => {
+    const app = await watchFirst(fit(10, 100, [{ name: 'activite', num: 0, value: 20 }, watchTimersField(at(0), [2, 30, 20])]), [[0, 40], [45, 100]]);
+    const fileAt = (from: number) => app.state().sessions.find((s) => s.record.summary.startMs === at(from))!.file;
+    const recordPath = (file: string) => sessionPath(file.replace(/\.gpx$/, '.json'));
+    // Celle que la montre recouvre le plus passe la première ; l'autre échoue.
+    const [watch, first, second] = [fileAt(10), fileAt(45), fileAt(0)];
+    const spans = (file: string) => readSyncRecord(folder, file)!.intervals?.map(({ laps }) => laps.map((l) => [l.startMs, l.endMs]));
+    const firstSpans = [[[at(45), at(53)], [at(53), at(83)]]];
+    const watchGpx = folder.text(sessionPath(watch));
+    const watchKept = () => {
+      expect(folder.text(sessionPath(watch))).toBe(watchGpx);
+      expect(spans(watch)).toHaveLength(1);
+      expect(trashEntries()).toEqual([]);
+      expect(spans(first)).toEqual(firstSpans);
+      expect(spans(second)).toBeUndefined();
+    };
+
+    refusedPath = recordPath(second);
+    expect(await app.withdrawWatchDuplicates()).toBe(0);
+    watchKept();
+    await app.watchTracesSettled();
+    // Avant de compter, ce que la première reçoit d'ordinaire ensuite : son résumé refait en fond (`resummarize`), puis la FC.
+    const { ensureRecordWritten, isWritePending } = await import('./recordWrites');
+    expect(await tickUntil(() => isWritePending(first))).toBe(true);
+    expect(await ensureRecordWritten(first)).toBe(true);
+    await app.settleWatchTraces();
+    expect(readSyncRecord(folder, first)!.hrSource).toBeDefined();
+    const firstWrites = () => log.filter((l) => l === `write ${recordPath(first)}`).length;
+    const firstText = folder.text(recordPath(first));
+    log = [];
+
+    refusedPath = null;
+    const { sessionDraftStore } = await import('../sessionDraftStore');
+    const base = savedEdits(app.state().sessions.find((s) => s.file === second)!.record);
+    sessionDraftStore.set(second, { base, edits: { ...base, activeThreshold: 9 } });
+    expect(await app.withdrawWatchDuplicates()).toBe(0);
+    expect(folder.text(sessionPath(watch))).toBe(watchGpx);
+    expect(trashEntries()).toEqual([]);
+
+    sessionDraftStore.set(second, null);
+    expect(await app.withdrawWatchDuplicates()).toBe(1);
+    expect(spans(second)).toEqual([[[at(3), at(33)], [at(33), at(40)]]]);
+    expect(trashEntries().map((e) => e.startMs)).toEqual([at(10)]);
+    expect(firstWrites()).toBe(0);
+    expect(folder.text(recordPath(first))).toBe(firstText);
   });
 
   it('trace non écrite : la session reste, rien à la corbeille, et la synchronisation suivante recommence', async () => {

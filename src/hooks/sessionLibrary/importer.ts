@@ -17,7 +17,7 @@ import { errorMessage } from '../../core/basics';
 import { libraryState, reportError, setState, type LibraryState } from './store';
 import { findSessionAt, hasSessionMotion, lib } from './memory';
 import type { WatchSession } from '../../library/watchActivities';
-import { watchDirectionSettings } from '../../library/sessionEdits';
+import { intervalsWithin, watchDirectionSettings } from '../../library/sessionEdits';
 import { scheduleCacheUpdate } from './cache';
 import { addGpx, type AddResult } from './addSession';
 import { ensureRecordWritten } from './recordWrites';
@@ -197,12 +197,13 @@ export const importFitBytes = async (
   else if (fit.kind === 'refused') report.failed.push(`${name} : ${fit.reason}`);
   else if (!fit.watch) noteAddResult(report, await addGpx(fit.gpx, 'import', { ...(fit.activityId ? { activityId: fit.activityId } : {}), ...origin }), name);
   else {
-    // FIT de la montre (lot 247) : calcul, activité, vent et vagues de son code.
+    // FIT de la montre (lot 247) : calcul, activité, vent et vagues de son code, et les répétitions de son timer (355).
     const { watch } = fit;
+    const intervals = intervalsWithin(fit.intervals, fit);
     const choice = askActivity && !findSessionAt(fit.startMs) ? await askWatchActivity(name, watch) : null;
     const sport = choice ? choice.sport : watch.sport;
     const activityId = choice ? choice.activityId : watch.activityId ?? undefined;
-    noteAddResult(report, await addGpx(fit.gpx, 'import', { sport, activityId, analysis: watchDirectionSettings(watch), ...origin }), name);
+    noteAddResult(report, await addGpx(fit.gpx, 'import', { sport, activityId, analysis: watchDirectionSettings(watch), intervals, ...origin }), name);
   }
 };
 

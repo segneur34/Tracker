@@ -31,6 +31,11 @@ const DIRECTION_ABSENTE_FIT = 0xFFFF;
 // la range sous elle. Les n° 3 à 6 sont ceux des mouvements (Mouvements.mc).
 const CHAMP_ACTIVITE_TEXTE_ID = 7;
 const ACTIVITE_TEXTE_MAX = 40;
+// Champ ajouté au résumé de toute session : ses timers de fractionné (JournalTimers.mc), en JOURNAL_MOTS entiers de 16 bits
+// sans signe. Avec lui, les champs du résumé font 236 octets au plus sur les 256 que la montre permet.
+const CHAMP_TIMERS_ID = 8;
+// Clé de la marque posée le temps de demander ce champ à la montre (creerChampTimers) : le nombre de mots demandé.
+const CLE_JOURNAL_ESSAI = "journalEssai";
 // Clés de la mémoire de l'application où sont gardés le dernier vent et les dernières vagues validés, chacun à part,
 // pour pré-remplir la saisie.
 const CLE_DERNIER_VENT = "dernierVentDeg";
@@ -96,8 +101,13 @@ class Enregistreur {
     hidden var _champDirection as FitContributor.Field or Null = null;
     hidden var _champActivite as FitContributor.Field or Null = null;
     hidden var _champActiviteTexte as FitContributor.Field or Null = null;
+    // Le journal des timers de la session en cours ; null hors session, ou si la montre a refusé le champ.
+    hidden var _champTimers as FitContributor.Field or Null = null;
     // Le timer de fractionné, commun avec le téléphone.
     var timer as SuiviTimer = new SuiviTimer();
+    // La vitesse moyenne de la répétition, nourrie des positions de la session ; et si elle en a reçu une.
+    var repetition as VitesseRepetition = new VitesseRepetition();
+    var positionsVues as Boolean = false;
     // Vrai quand la session en cours a couru avec le timer (relierAuTimer).
     hidden var _avecTimer as Boolean = false;
     // Fréquence cardiaque, en battements par minute ; null sans mesure.
@@ -155,9 +165,20 @@ class Enregistreur {
         gps.recevoir(Time.now().value(), utilisable);
         var m = mesures;
         if (etat == EN_COURS && utilisable && m != null) {
+            var avantM = m.distanceM;
             m.ajouterAvecCap(secondesDepuisOrigine(dateS), vitesse, lat, lon, capGps);
             _versionEntrees += 1;
+            positionsVues = true;
+            var c = timer.courant();
+            if (c != null && c.auJournal) {
+                repetition.ajouter(c, dateS, System.getTimer(), m.distanceM - avantM);
+            }
         }
+    }
+
+    // La moyenne de la dernière répétition finie du timer, en m/s ; null si le GPS n'en a pas couvert assez.
+    function moyenneDeRepetition(c as CourseTimer) as Float or Null {
+        return repetition.moyenne(c, REPETITION_PART_MIN);
     }
 
     // La direction saisie aux boutons pour l'activité choisie, d'où viennent le vent ou les vagues selon sa saisie, en
@@ -466,6 +487,8 @@ class Enregistreur {
         if (choisie.saisitDirection()) {
             creerChampDirection(session, choisie.saisie != :vent);
         }
+        // Après les autres : s'il n'a pas sa place, c'est lui qui manque.
+        creerChampTimers(session);
         // Le choix utilisé est proposé à l'ouverture suivante.
         if (Application has :Storage) {
             Application.Storage.setValue(CLE_DERNIERE_ACTIVITE, choisie.codeFit);
@@ -480,11 +503,14 @@ class Enregistreur {
         _mouvements = mouvements;
         _session = session;
         mesures = new Mesures(choisie.avecVent());
+        repetition = new VitesseRepetition();
+        positionsVues = false;
         _versionEntrees += 1;
         dureeMs = 0;
         message = null;
         etat = EN_COURS;
         vibrer();
+        timer.commencerSession();
         // La séance choisie part avec la session, sauf si un timer court déjà.
         var seance = timer.choisie;
         if (seance != null && !timer.actif()) {
@@ -548,6 +574,44 @@ class Enregistreur {
         }
     }
 
+    // Le champ du journal des timers, vide. Un message trop long pour la montre (plus de 256 octets, essayé au simulateur)
+    // ferme l'application sans que try n'y puisse rien, juste avant le départ de la session : la mémoire de l'application
+    // garde donc une marque le temps de la création. Retrouvée au départ suivant, ce champ-là n'est plus jamais demandé, et
+    // la session part sans lui.
+    hidden function creerChampTimers(session as ActivityRecording.Session) as Void {
+        _champTimers = null;
+        if (!(Toybox has :FitContributor) || !(Application has :Storage) || estNombre(Application.Storage.getValue(CLE_JOURNAL_ESSAI) as Object or Null, JOURNAL_MOTS)) {
+            return;
+        }
+        Application.Storage.setValue(CLE_JOURNAL_ESSAI, JOURNAL_MOTS);
+        try {
+            var champ = session.createField("timers", CHAMP_TIMERS_ID, FitContributor.DATA_TYPE_UINT16, {
+                :mesgType => FitContributor.MESG_TYPE_SESSION,
+                :count => JOURNAL_MOTS
+            });
+            champ.setData(journalDesTimers([] as Array<CourseTimer>, JOURNAL_MOTS));
+            _champTimers = champ;
+        } catch (erreur) {
+            journalDeMiseAuPoint("champ des timers refuse");
+        }
+        Application.Storage.deleteValue(CLE_JOURNAL_ESSAI);
+    }
+
+    // Le journal des timers, réécrit s'il ne dit plus tout : chaque seconde, et une dernière fois avant d'enregistrer. Un
+    // échec laisse la session telle quelle.
+    function ecrireJournal() as Void {
+        var champ = _champTimers;
+        if (champ == null || !timer.journalAEcrire) {
+            return;
+        }
+        try {
+            champ.setData(journalDesTimers(timer.pourLeJournal(), JOURNAL_MOTS));
+            timer.journalAEcrire = false;
+        } catch (erreur) {
+            journalDeMiseAuPoint("journal des timers non ecrit");
+        }
+    }
+
     // Le message bref s'efface : il ne vaut que pour l'état où il est né (un refus d'enregistrement ne se lit plus après
     // une reprise, une nouvelle pause ou le menu rouvert).
     function effacerMessage() as Void {
@@ -605,6 +669,7 @@ class Enregistreur {
         if (m != null) {
             m.pause();
         }
+        repetition.couper();
         _versionEntrees += 1;
         etat = EN_PAUSE;
     }
@@ -648,6 +713,9 @@ class Enregistreur {
         if (refusSimule()) {
             return false;
         }
+        // L'heure de la montre a pu être corrigée depuis la dernière écriture : le journal est refait dans tous les cas.
+        timer.journalAEcrire = true;
+        ecrireJournal();
         try {
             return session.save();
         } catch (erreur) {
@@ -691,6 +759,7 @@ class Enregistreur {
         _champDirection = null;
         _champActivite = null;
         _champActiviteTexte = null;
+        _champTimers = null;
         _mouvements = null;
         fermeture = true;
         if (quitterALaFin) {

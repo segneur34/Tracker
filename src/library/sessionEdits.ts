@@ -1,5 +1,6 @@
 import type { SessionMark } from '../core/sessionMarks';
 import { sportFamily, type SportFamily } from '../core/sportProfiles';
+import { lapsWithin, type IntervalSeries } from '../recording/intervalTimer';
 import { EMPTY_NOTES, type GearChoice, type SailingSessionNotes } from './notes';
 import {
   ANALYSIS_FIELDS,
@@ -204,7 +205,7 @@ const filledNotes = (target: SessionRecord['notes'], from: SessionRecord['notes'
 };
 
 /** Ce qui se reporte d'une session à l'autre de la même sortie (`missingEdits`). */
-export type CarriedEdits = Pick<SessionRecord, 'name' | 'notes' | 'place' | 'analysis'>;
+export type CarriedEdits = Pick<SessionRecord, 'name' | 'notes' | 'place' | 'analysis' | 'intervals'>;
 
 /** Vent et sens des vagues saisis au poignet (`WatchSession`), `null` pour celui qui ne l'est pas. */
 export type WatchDirections = Readonly<Record<WatchDirectionKey, number | null>>;
@@ -219,10 +220,29 @@ export const watchDirectionSettings = (watch: WatchDirections): Partial<Omit<Ses
   return settings;
 };
 
-/** Les directions saisies au poignet, seules, telles qu'un FIT de la montre les apporte. */
-export const watchDirectionEdits = (watch: WatchDirections): CarriedEdits => ({
-  name: null, notes: null, analysis: { ...mapAnalysis(() => null), ...watchDirectionSettings(watch), savedAt: 0 },
+/** Les directions saisies au poignet et les répétitions du timer, seules, telles qu'un FIT de la montre les apporte. */
+export const watchDirectionEdits = (watch: WatchDirections, intervals: IntervalSeries[] = []): CarriedEdits => ({
+  name: null, notes: null, analysis: { ...mapAnalysis(() => null), ...watchDirectionSettings(watch), savedAt: 0 }, intervals,
 });
+
+/** Les répétitions du timer de la montre seules, sans vent ni vagues (`missingEdits`). */
+export const watchIntervalEdits = (intervals: IntervalSeries[]): CarriedEdits => ({ name: null, notes: null, analysis: null, intervals });
+
+/** Des répétitions bornées à la trace qui les reçoit ; une séance sans phase dans cette trace tombe (élément 355). */
+export const intervalsWithin = (intervals: readonly IntervalSeries[], { startMs, endMs }: { startMs: number; endMs: number }): IntervalSeries[] =>
+  intervals
+    .map((series) => ({ ...series, laps: lapsWithin(series.laps, startMs, endMs) }))
+    .filter((series) => series.laps.length > 0);
+
+/**
+ * Les répétitions de `from`, bornées à la trace de `target`, si `target` n'en a aucune (élément 355) ; `null` sinon : une
+ * session du téléphone garde toujours les siennes.
+ */
+const missingIntervals = (target: SessionRecord, from: CarriedEdits): IntervalSeries[] | null => {
+  if (target.intervals?.length) return null;
+  const intervals = intervalsWithin(from.intervals ?? [], target.summary);
+  return intervals.length > 0 ? intervals : null;
+};
 
 /** La famille où chaque direction a un sens : le vent en voile, les vagues en surf. */
 const DIRECTION_FAMILY: Readonly<Record<WatchDirectionKey, SportFamily>> = { windDeg: 'voile', waveDirectionDeg: 'surf' };
@@ -243,8 +263,9 @@ const missingDirection = (key: WatchDirectionKey, target: SessionRecord, from: C
  * partir (lot 341) : le nom, les notes, le lieu corrigé et la direction saisie, vent si `target` est à voile, vagues si
  * elle est en surf, avec son origine (`isFromWatch`). Rien de saisi sur `target` n'est remplacé ; seuil, allure et
  * couleurs, propres à la trace de `from`, ne passent pas ; une direction de la montre déjà donnée une fois, puis retirée
- * par l'utilisateur, ne revient pas. `from` peut être les seules directions d'un FIT (`watchDirectionEdits`). À écrire
- * par `applyRecordPatch` (une direction y fait refaire le résumé) ; `null` : rien à reporter.
+ * par l'utilisateur, ne revient pas. Les répétitions de fractionné passent aussi, si `target` n'en a aucune
+ * (`missingIntervals`). `from` peut être ce qu'apporte un FIT (`watchDirectionEdits`). À écrire par `applyRecordPatch` (une
+ * direction ou des répétitions y font refaire le résumé) ; `null` : rien à reporter.
  */
 export const missingEdits = (target: SessionRecord, from: CarriedEdits, now: number): RecordPatch | null => {
   const patch: RecordPatch = {};
@@ -257,6 +278,8 @@ export const missingEdits = (target: SessionRecord, from: CarriedEdits, now: num
     if (!direction) continue;
     patch.analysis = { ...(target.analysis ?? mapAnalysis(() => null)), ...direction, savedAt: Math.max(target.analysis?.savedAt ?? 0, now) };
   }
+  const intervals = missingIntervals(target, from);
+  if (intervals) patch.intervals = intervals;
   return Object.keys(patch).length > 0 ? patch : null;
 };
 

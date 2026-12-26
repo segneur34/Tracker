@@ -85,6 +85,24 @@ describe('ce qui passe sur la session de la montre', () => {
     });
     expect(watchTakeOptions([record(0, 20)])).toEqual({ sport: 'running' });
   });
+
+  it('les séances de la montre d\'abord, et celles du téléphone qu\'elle n\'a pas vues, dans l\'ordre du temps (élément 355)', () => {
+    const at = (min: number) => T0 + min * MIN;
+    const watch = (...intervals: ReturnType<typeof lap>[]) => ({ intervals, ...span(10, 90) });
+    const phones = [
+      record(40, 80, { intervals: [lap(at(60)), lap(at(75))] as SessionRecord['intervals'] }),
+      record(0, 30, { intervals: [lap(at(15)), lap(at(20) + 30_000)] as SessionRecord['intervals'] }),
+    ];
+    // Chevauchée d'une demi-minute : le même timer, celle de la montre reste. Bord à bord (61 min) : deux séances.
+    expect(watchTakeOptions(phones, watch(lap(at(20)), lap(at(61)))).intervals).toEqual([lap(at(15)), lap(at(20)), lap(at(60)), lap(at(61)), lap(at(75))]);
+    expect(watchTakeOptions(phones, watch()).intervals).toEqual([lap(at(60)), lap(at(75)), lap(at(15)), lap(at(20) + 30_000)]);
+    expect(watchTakeOptions([record(0, 20)], watch(lap(at(20)))).intervals).toEqual([lap(at(20))]);
+    // Bornée à la trace de la montre ; toute hors d'elle, elle ne chasse pas celle du téléphone.
+    const [cut] = watchTakeOptions([record(0, 20)], watch(lap(at(9) + 30_000))).intervals!;
+    expect(cut.laps[0]).toMatchObject({ startMs: at(10), endMs: at(10) + 30_000 });
+    const early = [record(0, 20, { intervals: [lap(at(5))] as SessionRecord['intervals'] })];
+    expect(watchTakeOptions(early, watch(lap(at(5)))).intervals).toEqual([lap(at(5))]);
+  });
 });
 
 describe('question posée avant l\'échange', () => {

@@ -159,10 +159,11 @@ export const syncRecordChanged = (ancestorText: string | null, text: string): bo
 /**
  * Champs que l'application pose d'elle-même, sans geste de l'utilisateur : ils ne retiennent pas une session supprimée de
  * l'autre côté (`syncRecordEdited`). Un champ neuf posé tout seul s'ajoute ici ; absent de cette liste, il compte comme
- * une saisie, de même qu'un champ d'une version plus récente.
+ * une saisie, de même qu'un champ d'une version plus récente. Les séances du compteur en sont (élément 355) : personne ne
+ * les retouche, et l'ordinateur donne seul celles de la montre à la session du téléphone.
  */
 const AUTOMATIC_FIELDS: ReadonlySet<string> = new Set(
-  ['terrainElevation', 'surfaces', 'jumps', 'speedAccuracy', 'hrDevice', ...WATCH_HEART_FIELDS] satisfies (keyof SessionRecord)[],
+  ['terrainElevation', 'surfaces', 'jumps', 'speedAccuracy', 'hrDevice', 'intervals', ...WATCH_HEART_FIELDS] satisfies (keyof SessionRecord)[],
 );
 
 /**

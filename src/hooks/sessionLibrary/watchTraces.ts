@@ -3,10 +3,11 @@ import { WATCH_DIR } from '../../core/folderNames';
 import { singleFlight } from '../../core/singleFlight';
 import { fitToGpx } from '../../library/fitToGpx';
 import { isBlankGpxText, parseRecordWithRaw, recordFileName, type LibrarySession, type SessionSource } from '../../library/record';
+import { watchDirectionEdits, watchIntervalEdits } from '../../library/sessionEdits';
 import { TRASH_DIR, isTrashDirName, isWritableTrash, trashFilePath, type TrashEntry } from '../../library/trash';
 import { readTrashIndex } from '../../library/trashFolder';
 import {
-  coveredByPhone, mostCoveringPhone, recordedSpans, spansOverlap, watchSpanOf, type WatchLibrarySpan, type WatchMemorySpan,
+  coveredByPhone, mostCoveringPhone, otherPhones, recordedSpans, spansOverlap, watchSpanOf, type WatchLibrarySpan, type WatchMemorySpan,
 } from '../../library/watchIntake';
 import { watchOfferOf, type WatchOffer, type WatchOfferNotice } from '../../library/watchTake';
 import {
@@ -17,7 +18,7 @@ import type { MemoryFolder } from '../../platform/memoryFolder';
 import { writesSuspended } from '../../platform/storage';
 import type { WaitingWatchFile, WaitingWatchPort } from '../../platform/watchCable';
 import { canImportSessions } from './importer';
-import { lib, libraryReady } from './memory';
+import { findSession, lib, libraryReady } from './memory';
 import { libraryState, subscribe } from './store';
 import { holdTrashDuring, trashFolderOf } from './trash';
 import { giveWatchDirections, tendWatchHeart } from './watchHeart';
@@ -105,9 +106,9 @@ export const fileWatchTrace = async (f: MemoryFolder, span: WatchMemorySpan, gpx
 const waitingKey = (file: WaitingWatchFile): string => `${file.watch}/${file.name}|${file.size}`;
 
 /**
- * Un FIT en attente : si le téléphone le couvre assez, sa trace rangée, puis le vent ou les vagues saisis au poignet donnés
- * à la session du téléphone qui en couvre le plus (`giveWatchDirections`, lot 341), puis son attente soldée. Rend vrai s'ils
- * attendent la fin d'un import ou d'une synchronisation.
+ * Un FIT en attente : si le téléphone le couvre assez, sa trace rangée, puis le vent, les vagues ou les répétitions faits au
+ * poignet donnés à la session du téléphone qui en couvre le plus (`giveWatchDirections`, lot 341), les répétitions aussi aux
+ * autres qu'il touche, puis son attente soldée. Rend vrai s'ils attendent la fin d'un import ou d'une synchronisation.
  */
 const fileWaiting = async (source: WaitingWatchPort, file: WaitingWatchFile): Promise<boolean> => {
   const known = readSpans.get(waitingKey(file));
@@ -119,11 +120,17 @@ const fileWaiting = async (source: WaitingWatchPort, file: WaitingWatchFile): Pr
   // La mémoire a pu être quittée pendant la lecture.
   const f = usableFolder();
   if (!f || !(await fileWatchTrace(f, span, conversion.gpx)) || usableFolder() !== f) return false;
-  const { watch } = conversion;
+  const { watch, intervals } = conversion;
   const phone = mostCoveringPhone(span, sessionSpans());
   if (!phone) return false;
-  if (watch && (watch.windDeg !== null || watch.waveDirectionDeg !== null)) {
-    const given = await giveWatchDirections(f, phone.file, watch, span.startMs, () => usableFolder() === f);
+  if (watch && (watch.windDeg !== null || watch.waveDirectionDeg !== null || intervals.length > 0)) {
+    const given = await giveWatchDirections(f, phone.file, watchDirectionEdits(watch, intervals), span.startMs, () => usableFolder() === f);
+    if (given !== 'done' || usableFolder() !== f) return given === 'later';
+  }
+  // Une sortie coupée au téléphone : les répétitions qui tombent dans ses autres sessions. Une fiche en lecture seule ne retient pas l'attente.
+  for (const { file: other } of intervals.length > 0 ? otherPhones(span, sessionSpans(), phone.file) : []) {
+    if (findSession(other)?.readOnly) continue;
+    const given = await giveWatchDirections(f, other, watchIntervalEdits(intervals), span.startMs, () => usableFolder() === f);
     if (given !== 'done' || usableFolder() !== f) return given === 'later';
   }
   await source.settleWaiting(file);

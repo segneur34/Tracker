@@ -20,6 +20,9 @@ import Toybox.WatchUi;
 // cours, 2 en pause), et dans « ok » celui du téléphone tel que la montre le connaît. On ne suit qu'une pause plus récente
 // que celle connue. Jamais une commande n° 4 dans c : l'autre version refuserait tout le message.
 //
+// Une séance « Timer » (muscu) du téléphone porte k à 1 dans « tm » (élément 355) : la montre la montre, sans la prendre
+// pour les répétitions de sa trace. Un téléphone d'avant ne le dit pas, elle compte alors comme un fractionné.
+//
 // La fréquence cardiaque part par ici car la montre coupe sa propre diffusion dès qu'une application Connect IQ s'ouvre,
 // et qu'aucune ne peut s'annoncer comme une ceinture : { "t" => "fc", "b" => battements par minute, "s" => date de la
 // mesure, en secondes depuis 1970 }. Le fichier de la montre la garde de toute façon.
@@ -253,6 +256,9 @@ class Liaison extends Communications.ConnectionListener {
             _accuse = { "t" => "ok", "i" => contenu["i"], "n" => commandes.size() / 2, "s" => pause != null ? pause : [], "p" => telephone };
             envoyer(null);
             return;
+        }
+        if (estNombre(contenu["k"] as Object or Null, 1)) {
+            c.auJournal = false;
         }
         _ouvrirTelephone = estNombre(contenu["e"] as Object or Null, 1) && c.actif();
         timer.telephone = telephone;

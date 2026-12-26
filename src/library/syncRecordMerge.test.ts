@@ -222,7 +222,7 @@ describe('fusion à trois : ce qu’un côté a changé passe à l’autre', () 
     expect(syncRecordChanged(text(legacy), text({ ...sealed, name: 'Mistral' }))).toBe(true);
   });
 
-  it('ce que l’application pose seule change la fiche, mais n’est pas une saisie ; séances et test, si', () => {
+  it('ce que l’application pose seule change la fiche, mais n’est pas une saisie, séances du compteur comprises (355)', () => {
     const place = { name: 'Ville-Essai', kind: 'eau', search: 'eau', version: 1, source: 'osm', fetchedAt: '2026-11-02T10:00:00.000Z' } as const;
     const jumps = { version: 1, computedAt: '2026-11-02T10:00:00.000Z', jumps: [] };
     const seen = (patch: Partial<Loose>, from: Partial<Loose> = {}): [boolean, boolean] => {
@@ -235,7 +235,7 @@ describe('fusion à trois : ce qu’un côté a changé passe à l’autre', () 
     expect(seen({ place: { ...place, name: 'Autre', source: 'appris' } }, { place })).toEqual([true, false]);
     expect(seen({ place: { ...place, name: 'Mon coin', source: 'user' } }, { place })).toEqual([true, true]);
     expect(seen({ marks: [MARK] })).toEqual([true, true]);
-    expect(seen({ intervals: [{ workout: { reps: 1, workS: 60, restS: 30 }, laps: [{ kind: 'travail', rep: 1, startMs: 0, endMs: 60_000 }] }] })).toEqual([true, true]);
+    expect(seen({ intervals: [{ workout: { reps: 1, workS: 60, restS: 30 }, laps: [{ kind: 'travail', rep: 1, startMs: 0, endMs: 60_000 }] }] })).toEqual([true, false]);
     expect(seen({})).toEqual([false, false]);
     // Rien à comparer : dans le doute, la session reste.
     expect(syncRecordEdited(null, text(onPhone()))).toBe(true);
@@ -719,6 +719,10 @@ describe('altitude reçue de l’autre appareil : le dénivelé du résumé est 
     { what: 'altitude redemandée à un autre pas', from: { terrainElevation: terrain([10, 60]) }, to: { terrainElevation: terrain([10, 30, 60]) } },
     { what: 'altitude du GPS gardée', from: { terrainElevation: terrain([10, 60]) }, to: { elevationSource: 'gps' } },
     { what: 'retour à celle du terrain', from: { terrainElevation: terrain([10, 60]), elevationSource: 'gps' }, to: { elevationSource: undefined } },
+    {
+      what: 'répétitions de la montre reçues (élément 355)', from: {},
+      to: { intervals: [{ workout: { reps: 1, workS: 60, restS: 30 }, laps: [{ kind: 'travail', rep: 1, startMs: 0, endMs: 60_000 }] }] },
+    },
   ];
   for (const { what, from, to } of CASES) {
     for (const [side, other] of [['computer', 'phone'], ['phone', 'computer']] as const) {
@@ -729,6 +733,7 @@ describe('altitude reçue de l’autre appareil : le dénivelé du résumé est 
         const both = after(now, merge(now, before));
         expect(both[other].terrainElevation).toEqual(now[side].terrainElevation);
         expect(both[other].elevationSource).toBe(now[side].elevationSource);
+        expect(both[other].intervals).toEqual(now[side].intervals);
         expect(outdated(both[other])).toBe(true);
         expect(outdated(both[side])).toBe(false);
         expect(both[other].summary.activitySettings).toEqual({ threshold: 0 });

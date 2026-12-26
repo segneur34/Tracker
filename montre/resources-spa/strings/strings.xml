@@ -97,6 +97,8 @@
         <string id="PhaseTravail">trabajo</string>
         <string id="PhaseRepos">descanso</string>
         <string id="PhaseLibre">libre</string>
+        <string id="MoyenneRepetition">media de la repetición</string>
+        <string id="DerniereRepetition">última repetición</string>
         <string id="TitreTimer">Timer</string>
         <string id="TitreSeance">Sesión</string>
         <string id="LibelleSeance">sesión</string>

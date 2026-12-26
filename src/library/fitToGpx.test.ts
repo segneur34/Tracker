@@ -4,11 +4,15 @@ import { parseGpx } from '../core/gpxParser';
 import { computeKinematics } from '../core/kinematics';
 import { buildCumulativeTrack, segmentDistanceM } from '../core/sessionStats';
 import { MAX_FIT_RECORDS } from '../core/fitParser';
-import { buildFitActivity, type FitActivitySpec, type FitPointSpec } from '../test/fit.fixture';
+import {
+  FIT_BASE, FIT_MESG, buildFitActivity, fitTime, fitWriter, semicircles, watchTimersField, type FitActivitySpec, type FitPointSpec,
+  type FitSessionDeveloperSpec,
+} from '../test/fit.fixture';
 import { fitToGpx, isFitActivity } from './fitToGpx';
 import { guessSport } from './naming';
 import { MAX_LISTED_FILE_BYTES } from './reconcile';
-import { watchDistanceOf } from './watchTraces';
+import { intervalsWithin } from './sessionEdits';
+import { watchDistanceOf, watchIntervalsOf } from './watchTraces';
 
 const T0 = Date.UTC(2026, 9, 10, 10, 0, 0);
 
@@ -352,5 +356,74 @@ describe('FIT de la montre (lot 247)', () => {
     expect(unknown.watch).toBeNull();
     expect(guessSport(unknown.type)).toBe('windsurf');
     expect(convert([]).watch).toBeNull();
+  });
+});
+
+describe('répétitions du timer de la montre (élément 355)', () => {
+  const RUN = { name: 'activite', num: 0, value: 20 };
+  /** Une trace de 120 s : `hz` points par seconde, ou un toutes les 1/hz secondes (le FIT date à la seconde). */
+  const convert = (sessionDeveloper: FitSessionDeveloperSpec[], hz = 1) => {
+    const points = Array.from({ length: 120 * hz + 1 }, (_, k) => ({ ...point(Math.floor(k / hz)), lat: 43.5 + ((k / hz) * 3) / 111_195 }));
+    const out = fitToGpx(buildFitActivity({ points, sessionSports: [1], sessionDeveloper }));
+    if (out.kind !== 'session') throw new Error(out.kind);
+    return out;
+  };
+  const lap = (kind: 'travail' | 'repos', rep: number, fromS: number, toS: number) => ({ kind, rep, startMs: T0 + fromS * 1000, endMs: T0 + toS * 1000, block: 0 });
+
+  it('rendues et écrites dans le GPX, les mêmes à 1 point toutes les 4 s, à 1 Hz et à 5 Hz ; la trace n\'en dépend pas', () => {
+    // Parti 5 s avant la trace ; « Passer » après 10 s du second travail (3 + 30 + 20 + 10 s).
+    const timers = watchTimersField(T0 - 5000, [3, 30, 20], [[2, 63_000]]);
+    const rest = [lap('repos', 1, 28, 48), lap('travail', 2, 48, 58), lap('repos', 2, 58, 78), lap('travail', 3, 78, 108)];
+    const workout = { reps: 3, workS: 30, restS: 20 };
+    for (const hz of [0.25, 1, 5]) {
+      const out = convert([RUN, timers], hz);
+      const { intervals, gpx } = out;
+      // Entières : la trace du téléphone peut avoir commencé avant. La fiche de la montre les borne à la sienne.
+      expect(intervals, `${hz} Hz`).toEqual([{ workout, laps: [lap('travail', 1, -2, 28), ...rest] }]);
+      expect(intervalsWithin(intervals, out)).toEqual([{ workout, laps: [lap('travail', 1, 0, 28), ...rest] }]);
+      expect(watchIntervalsOf(gpx)).toEqual(intervals);
+      const plain = convert([RUN], hz);
+      expect(plain.intervals).toEqual([]);
+      expect(plain.gpx).not.toContain('tracker:intervals');
+      expect(parseGpx(gpx)).toStrictEqual(parseGpx(plain.gpx));
+    }
+  });
+
+  it('arrêtées à la fin de la session de la montre, même après son dernier point ; un timer fini avant la trace, ou parti après, n\'y laisse rien', () => {
+    const late = watchTimersField(T0 + 100_000, [3, 30, 20]);
+    expect(convert([RUN, late]).intervals[0].laps).toEqual([lap('travail', 1, 103, 120)]);
+    const lost = fitToGpx(buildFitActivity({ points: seconds(121), sessions: [{ sport: 1, startMs: T0, endMs: T0 + 130_000 }], sessionDeveloper: [RUN, late] }));
+    expect(lost).toMatchObject({ endMs: T0 + 120_000, intervals: [{ laps: [lap('travail', 1, 103, 130)] }] });
+    const early = convert([RUN, watchTimersField(T0 - 500_000, [3, 30, 20])]);
+    expect(intervalsWithin(early.intervals, early)).toEqual([]);
+    expect(convert([RUN, watchTimersField(T0 + 500_000, [3, 30, 20])]).intervals).toEqual([]);
+  });
+
+  it('journal d\'une version inconnue ou abîmé : la session se convertit comme sans lui', () => {
+    const plain = convert([RUN]);
+    const words = watchTimersField(T0, [3, 30, 20]).value as number[];
+    for (const value of [[2, ...words.slice(1)], words.slice(0, 7), words.map(() => 0xffff), words.map((_, k) => (k * 7919) % 65536)]) {
+      expect(convert([RUN, { name: 'timers', num: 8, value }])).toEqual(plain);
+    }
+  });
+
+  it('une autre application au champ du même nom, un profil natif, des tours automatiques : rien, au caractère près', () => {
+    const native = convert([]);
+    expect(native.intervals).toEqual([]);
+    expect(convert([watchTimersField(T0, [3, 30, 20])])).toEqual(native);
+    // Deux tours de la montre (message 19) ajoutés à la même course.
+    const course = (laps: boolean): Uint8Array => {
+      const writer = fitWriter()
+        .define(0, FIT_MESG.fileId, [{ num: 0, base: FIT_BASE.enum }]).message(0, [4])
+        .define(1, FIT_MESG.record, [{ num: 253, base: FIT_BASE.uint32 }, { num: 0, base: FIT_BASE.sint32 }, { num: 1, base: FIT_BASE.sint32 }]);
+      if (laps) writer.define(2, FIT_MESG.lap, [{ num: 253, base: FIT_BASE.uint32 }, { num: 2, base: FIT_BASE.uint32 }, { num: 24, base: FIT_BASE.enum }]);
+      for (let s = 0; s <= 60; s++) {
+        writer.message(1, [fitTime(T0 + s * 1000), semicircles(43.5 + (s * 3) / 111_195), semicircles(3.9)]);
+        if (laps && s % 30 === 29) writer.message(2, [fitTime(T0 + s * 1000), fitTime(T0 + (s - 29) * 1000), 2]);
+      }
+      return writer.define(3, FIT_MESG.session, [{ num: 253, base: FIT_BASE.uint32 }, { num: 5, base: FIT_BASE.enum }]).message(3, [fitTime(T0 + 60_000), 1]).bytes();
+    };
+    expect(fitToGpx(course(true))).toEqual(fitToGpx(course(false)));
+    expect(fitToGpx(course(true))).toMatchObject({ kind: 'session', intervals: [] });
   });
 });

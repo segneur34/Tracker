@@ -8,7 +8,7 @@ import { TRASH_INDEX_PATH, parseTrashIndex } from '../../library/trash';
 import { watchTraceName, watchTracePath } from '../../library/watchTraces';
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import type { WaitingWatchFile, WatchAnnounce, WatchCablePort } from '../../platform/watchCable';
-import { buildFitActivity, type FitSessionDeveloperSpec } from '../../test/fit.fixture';
+import { buildFitActivity, watchTimersField, type FitSessionDeveloperSpec } from '../../test/fit.fixture';
 import { settle, tickTurns, tickUntil, trackTestTimers } from '../../test/library.fixture';
 import { putSyncSession, readSyncRecord, syncMemoryFolder, syncSessionFiles, type SyncFolder } from '../../test/syncFolder.fixture';
 
@@ -208,6 +208,23 @@ describe('échange', () => {
     expect(notices()).toEqual([]);
     // La trace reste rangée, tenue par la nouvelle session.
     expect(folder.text(tracePath(10, LONG))).not.toBeNull();
+  });
+
+  it('les répétitions du fichier de la montre, entières, prennent la place du même timer au téléphone, dont l\'autre séance reste (élément 355)', async () => {
+    const cut = { workout: { reps: 2, workS: 300, restS: 60 }, laps: [{ kind: 'travail', rep: 1, startMs: at(PHONE_S - 297), endMs: at(PHONE_S), block: 0 }] };
+    phoneSession(0, PHONE_S, { ...SAID, intervals: [...SAID.intervals!, cut] as unknown as SessionRecord['intervals'] });
+    const app = await launch();
+    // Un timer parti 5 min avant que le téléphone s'éteigne : lui seul n'en aurait que le début.
+    await plug('A.FIT', fit(10, LONG, [{ name: 'activite', num: 0, value: 9 }, watchTimersField(at(PHONE_S - 300), [2, 300, 60])]));
+    await app.settleWatchTraces();
+    const file = await app.library.takeWatchSession(spanAt(10, LONG));
+    expect(readSyncRecord(folder, file!)!.intervals).toEqual([...SAID.intervals!, {
+      workout: { reps: 2, workS: 300, restS: 60 },
+      laps: [[3, 303], [303, 363], [363, 663]].map(([from, to], k) => (
+        { kind: k === 1 ? 'repos' : 'travail', rep: k === 2 ? 2 : 1, startMs: at(PHONE_S - 300 + from), endMs: at(PHONE_S - 300 + to), block: 0 }
+      )),
+    }]);
+    expect(trashed()).toEqual([at(0)]);
   });
 
   it('demandée avant que la trace soit rangée : l\'échange attend le rangement', async () => {

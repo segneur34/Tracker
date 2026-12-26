@@ -215,8 +215,10 @@ export const mergeChangedRecord = (
   const summary = mergedSummary(disk.summary, mine.summary, edits, datedByClock ? null : { settingsMoved });
   // Altitude du terrain, ou choix du GPS, venus de l'autre côté : le dénivelé du résumé gardé n'est pas celui de la fiche
   // fondue. L'altitude n'est pas dans l'empreinte (absente de la fiche allégée) : l'empreinte tombe, et le résumé se refait.
+  // De même pour des séances du compteur (celles de la montre, élément 355), hors de l'empreinte elles aussi.
   const from = keepsMySummary(disk.summary, mine.summary, edits) ? mine : disk;
-  out.summary = sameJson(summaryElevation(from), summaryElevation(fused)) ? summary : summaryToRedo(summary, from);
+  const fits = sameJson(summaryElevation(from), summaryElevation(fused)) && sameJson(from.intervals ?? [], fused.intervals ?? []);
+  out.summary = fits ? summary : summaryToRedo(summary, from);
   const editedAt = mergedEditTimes(disk, mine.editedAt, fused);
   if (editedAt) out.editedAt = editedAt;
   else delete out.editedAt;

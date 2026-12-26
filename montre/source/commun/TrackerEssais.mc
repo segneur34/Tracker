@@ -2268,3 +2268,253 @@ function essaiTimerClos(logger as Logger) as Boolean {
     Application.Storage.deleteValue(CLE_TIMER_CLOS);
     return true;
 }
+
+// --- Le journal des timers dans le fichier de la session, et la vitesse de « Timer » (élément 355). ---
+
+(:test)
+class PlancheTimer {
+
+    // 2 × 30 s / 20 s : travail de 3 à 33 s, repos jusqu'à 53 s, travail jusqu'à 83 s.
+    static function course() as CourseTimer {
+        return new CourseTimer(1000000000000l, "", [[1, 2, 30, 20]] as Array<Array<Number>>);
+    }
+
+    // Des positions tous les pasS, de deS à aS secondes après le départ du timer, à cette vitesse (m/s).
+    static function courir(v as VitesseRepetition, c as CourseTimer, deS as Number, aS as Number, pasS as Number, vitesse as Float) as Void {
+        for (var t = deS; t <= aS; t += pasS) {
+            c.calculer(t * 1000);
+            v.ajouter(c, 1000 + t, 50000 + t * 1000, vitesse * pasS);
+        }
+    }
+
+    // Vrai si le journal commence par ces mots et n'a plus ensuite que des mots absents, sur nbMots.
+    static function commencePar(mots as Array<Number>, attendus as Array<Number>, nbMots as Number) as Boolean {
+        for (var i = 0; i < mots.size(); i++) {
+            if (mots[i] != (i < attendus.size() ? attendus[i] : 0xFFFF)) {
+                return false;
+            }
+        }
+        return mots.size() == nbMots;
+    }
+}
+
+// Le journal, mot par mot : la même liste est relue par src/recording/watchTimer.test.ts (JOURNAL), les deux côtés
+// parlent donc le même format.
+(:test)
+function essaiJournalDesTimers(logger as Logger) as Boolean {
+    Test.assert(PlancheTimer.commencePar(journalDesTimers([] as Array<CourseTimer>, JOURNAL_MOTS), [1, 0, 0] as Array<Number>, 96));
+    var a = new CourseTimer(1700000000250l, "A", [[0, 1, 60], [1, 3, 30, 20]] as Array<Array<Number>>);
+    a.fusionner([CMD_PAUSE, 5000, CMD_REPRENDRE, 9000, CMD_PASSER, 70000] as Array<Number>);
+    var b = new CourseTimer(1700000200000l, "B", [[1, 2, 15, 0]] as Array<Array<Number>>);
+    var attendus = [
+        1, 2, 0,
+        2, 3, 25939, 61696, 250, 101, 60, 3, 30, 20, 0, 5000, 16384, 9000, 32769, 4464,
+        1, 0, 25939, 61896, 0, 2, 15, 0
+    ] as Array<Number>;
+    var mots = journalDesTimers([a, b] as Array<CourseTimer>, JOURNAL_MOTS);
+    logger.debug("journal " + mots);
+    Test.assert(PlancheTimer.commencePar(mots, attendus, 96));
+    return true;
+}
+
+// Faute de place : la commande de trop devient « arrêter » à son instant ; un timer qui ne tient pas est omis et compté,
+// le suivant garde sa chance.
+(:test)
+function essaiJournalPlein(logger as Logger) as Boolean {
+    var a = new CourseTimer(1700000000250l, "A", [[1, 3, 30, 20]] as Array<Array<Number>>);
+    a.fusionner([CMD_PAUSE, 5000, CMD_REPRENDRE, 9000, CMD_PASSER, 70000] as Array<Number>);
+    Test.assert(PlancheTimer.commencePar(journalDesTimers([a] as Array<CourseTimer>, 16),
+        [1, 1, 0, 1, 2, 25939, 61696, 250, 3, 30, 20, 0, 5000, 0xC000, 9000] as Array<Number>, 16));
+    // Aucune place pour ses commandes : écrit sans elles, il mentirait.
+    Test.assert(PlancheTimer.commencePar(journalDesTimers([a] as Array<CourseTimer>, 12), [1, 0, 1] as Array<Number>, 12));
+    var b = new CourseTimer(1700000200000l, "B", [[1, 2, 15, 0]] as Array<Array<Number>>);
+    Test.assert(PlancheTimer.commencePar(journalDesTimers([a, b] as Array<CourseTimer>, 12),
+        [1, 1, 1, 1, 0, 25939, 61896, 0, 2, 15, 0] as Array<Number>, 12));
+    // La plus longue séance permise, 20 blocs et cent commandes : jamais plus de mots que le champ.
+    var blocs = [] as Array<Array<Number>>;
+    for (var i = 0; i < 20; i++) {
+        blocs.add([1, 99, 30, 20]);
+    }
+    var longue = new CourseTimer(1700000000250l, "", blocs);
+    for (var i = 0; i < 100; i++) {
+        longue.fusionner([i % 2, 1000 * i] as Array<Number>);
+    }
+    var mots = journalDesTimers([longue] as Array<CourseTimer>, JOURNAL_MOTS);
+    Test.assert(mots.size() == 96 && mots[1] == 1 && mots[4] == 14 && mots[3 + 5 + 60 + 26] == 0xC000 && mots[3 + 5 + 60 + 27] == 13000);
+    // Un instant hors de portée : « arrêter » au dernier instant qui s'écrit.
+    var tard = motsDesCommandes([CMD_PASSER, 0x40000000, CMD_PASSER, 0x40000001] as Array<Number>, 5) as Array<Number>;
+    Test.assert(tard.size() == 2 && tard[0] == 0xFFFF && tard[1] == 0xFFFF);
+    return true;
+}
+
+// Les timers d'une session : celui qui court déjà à son départ en est, celui qui est fini non ; un timer remplacé s'arrête
+// là ; une commande du téléphone arrivée en retard y prend sa place ; une séance « Timer » (k) n'en est pas.
+(:test)
+function essaiTimersDeLaSession(logger as Logger) as Boolean {
+    var e = EnregistreurEssai.enTimer();
+    var s = e.timer;
+    s.commencerSession();
+    Test.assert(s.journalAEcrire && s.pourLeJournal().size() == 1);
+    s.journalAEcrire = false;
+    var liaison = new LiaisonEssai(e);
+    var premier = s.course as CourseTimer;
+    // Le téléphone a passé une phase, sa commande n'arrive que maintenant ; redite, elle ne refait rien écrire.
+    var enRetard = EnregistreurEssai.duTelephone(e, [CMD_PASSER, 0] as Array<Number>, {} as Dictionary);
+    liaison.recevoir(enRetard);
+    Test.assert(s.journalAEcrire && journalDesTimers(s.pourLeJournal(), 96)[4] == 1);
+    s.journalAEcrire = false;
+    liaison.recevoir(enRetard);
+    Test.assert(!s.journalAEcrire);
+    // Un timer du téléphone, plus récent, le remplace : arrêté au départ de l'autre.
+    s.recevoir(premier.departMs + 1, "B", [[1, 2, 15, 0]] as Array<Array<Number>>, [] as Array<Number>, null);
+    var courses = s.pourLeJournal();
+    Test.assert(s.journalAEcrire && courses.size() == 2 && courses[0] == premier);
+    Test.assert(premier.commandes.size() == 4 && premier.commandes[2] == CMD_ARRETER && premier.commandes[3] == 1);
+    // Une séance « Timer » du téléphone.
+    s.recevoir(premier.departMs + 2, "C", [[1, 2, 15, 0]] as Array<Array<Number>>, [] as Array<Number>, null);
+    var muscu = s.course as CourseTimer;
+    Test.assert(muscu.auJournal && s.pourLeJournal().size() == 3);
+    liaison.recevoir({
+        "t" => "tm", "i" => [(muscu.departMs / 1000).toNumber(), (muscu.departMs % 1000).toNumber()], "n" => "C",
+        "w" => [[1, 2, 15, 0]], "c" => [], "r" => 0, "e" => 0, "k" => 1
+    } as Dictionary);
+    Test.assert(!muscu.auJournal && s.pourLeJournal().size() == 2);
+    // La session d'après repart de zéro : le timer arrêté reste montré, hors de son journal.
+    s.lancer(s.seances[0]);
+    s.commander(CMD_ARRETER);
+    s.commencerSession();
+    Test.assert(s.course != null && s.pourLeJournal().size() == 0);
+    s.taire();
+    return true;
+}
+
+// Le départ d'un timer du téléphone, écrit à l'heure de la montre : celle des points de son fichier.
+(:test)
+function essaiHeureDeLaMontre(logger as Logger) as Boolean {
+    var h = new Horloge();
+    Test.assert(h.aLaMontre(123456l) == 123456l);
+    h.lireMontre(100000, 0);
+    Test.assert(h.aLaMontre(100005000l) == 100005000l);
+    // Le téléphone avance de 7 secondes ; l'heure de la montre est ensuite corrigée de 3.
+    h.lireTelephone(100008000l, 900, 1100);
+    Test.assert(h.maintenant(1000) == 100008000l && h.aLaMontre(100008000l) == 100001000l);
+    h.lireMontre(100013, 10000);
+    Test.assert(h.maintenant(1000) == 100008000l && h.aLaMontre(100008000l) == 100004000l);
+    return true;
+}
+
+// La moyenne d'une répétition ne dépend pas de la cadence des positions, ni de l'endroit où tombe le changement de phase.
+(:test)
+function essaiMoyenneDeRepetition(logger as Logger) as Boolean {
+    var pas = [1, 2, 4, 7] as Array<Number>;
+    for (var i = 0; i < pas.size(); i++) {
+        var v = new VitesseRepetition();
+        var c = PlancheTimer.course();
+        PlancheTimer.courir(v, c, 0, 31, pas[i], 4.0f);
+        // Pendant le premier travail, rien à dire.
+        Test.assert(v.moyenne(c, REPETITION_PART_MIN) == null);
+        PlancheTimer.courir(v, c, 31 / pas[i] * pas[i] + pas[i], 48, pas[i], 4.0f);
+        Planche.verifierProche(logger, "pas de " + pas[i] + " s", v.moyenne(c, 0.9f), 4.0f, 0.01f);
+    }
+    // Une seconde de positions, 4 m/s au travail et 1 m/s au repos : seul le travail compte.
+    var v = new VitesseRepetition();
+    var c = PlancheTimer.course();
+    PlancheTimer.courir(v, c, 0, 33, 1, 4.0f);
+    PlancheTimer.courir(v, c, 34, 50, 1, 1.0f);
+    Planche.verifierProche(logger, "travail seul", v.moyenne(c, 1.0f), 4.0f, 0.01f);
+    // Un pas de 6 s à 2 m/s, à cheval sur la fin du travail : sa moitié seulement. (27 s à 4 m/s, 3 s à 2 m/s.)
+    v = new VitesseRepetition();
+    c = PlancheTimer.course();
+    PlancheTimer.courir(v, c, 0, 30, 1, 4.0f);
+    PlancheTimer.courir(v, c, 36, 36, 6, 2.0f);
+    Planche.verifierProche(logger, "pas a cheval", v.moyenne(c, 1.0f), 3.8f, 0.01f);
+    // La répétition suivante prend sa place.
+    PlancheTimer.courir(v, c, 37, 83, 1, 5.0f);
+    Planche.verifierProche(logger, "seconde repetition", v.moyenne(c, 0.9f), 5.0f, 0.01f);
+    Test.assert(c.etat == TIMER_FINI);
+    // Deux positions livrées ensemble, une fois sur deux : rien ne manque.
+    v = new VitesseRepetition();
+    c = PlancheTimer.course();
+    for (var t = 1; t <= 40; t++) {
+        var recue = (t + 1) / 2 * 2;
+        c.calculer(recue * 1000);
+        v.ajouter(c, 1000 + t, recue * 1000, 4.0f);
+    }
+    Planche.verifierProche(logger, "par deux", v.moyenne(c, 0.9f), 4.0f, 0.01f);
+    return true;
+}
+
+// « Passer », la pause du timer, celle de l'enregistrement et les trous du GPS n'entrent pas dans la moyenne.
+(:test)
+function essaiMoyenneInterrompue(logger as Logger) as Boolean {
+    // « Passer » après 10 s de travail : la moyenne de ces 10 s, déjà complète.
+    var v = new VitesseRepetition();
+    var c = PlancheTimer.course();
+    PlancheTimer.courir(v, c, 0, 13, 1, 4.0f);
+    Test.assert(c.commander(CMD_PASSER, 13400));
+    var phase = dernierTravail(c.blocs, c.ecouleMs);
+    Test.assert(phase != null && phase.debutMs == 3000 && c.travailFaitMs(phase) == 10400);
+    PlancheTimer.courir(v, c, 14, 20, 1, 1.0f);
+    Planche.verifierProche(logger, "passer", v.moyenne(c, 0.9f), 4.0f, 0.01f);
+    // Pause du timer pendant le travail, à l'arrêt ; le reste est entier.
+    v = new VitesseRepetition();
+    c = PlancheTimer.course();
+    PlancheTimer.courir(v, c, 0, 13, 1, 4.0f);
+    c.commander(CMD_PAUSE, 13000);
+    PlancheTimer.courir(v, c, 14, 40, 1, 0.0f);
+    c.commander(CMD_REPRENDRE, 40000);
+    PlancheTimer.courir(v, c, 41, 65, 1, 4.0f);
+    Planche.verifierProche(logger, "pause", v.moyenne(c, 1.0f), 4.0f, 0.01f);
+    // Enregistrement en pause (couper) : le pas de la reprise ne compte pas.
+    v = new VitesseRepetition();
+    c = PlancheTimer.course();
+    PlancheTimer.courir(v, c, 0, 20, 1, 4.0f);
+    v.couper();
+    PlancheTimer.courir(v, c, 25, 40, 1, 4.0f);
+    Planche.verifierProche(logger, "enregistrement", v.moyenne(c, 0.5f), 4.0f, 0.01f);
+    Test.assert(v.moyenne(c, 0.9f) == null);
+    // Un trou de 14 s laisse 16 s sur 30, un trou de 16 s n'en laisse que 14.
+    for (var trou = 14; trou <= 16; trou += 2) {
+        v = new VitesseRepetition();
+        c = PlancheTimer.course();
+        PlancheTimer.courir(v, c, 0, 10, 1, 4.0f);
+        PlancheTimer.courir(v, c, 10 + trou, 40, 1, 4.0f);
+        var ms = v.moyenne(c, REPETITION_PART_MIN);
+        Test.assert(trou == 14 ? Planche.proche(ms, 4.0f, 0.01f) : ms == null);
+    }
+    // Aucune position, ou celles d'un autre timer.
+    v = new VitesseRepetition();
+    c.calculer(40000);
+    Test.assert(v.moyenne(c, 0.0f) == null);
+    PlancheTimer.courir(v, c, 0, 40, 1, 4.0f);
+    var autre = new CourseTimer(1000000500000l, "", c.blocs);
+    autre.calculer(40000);
+    Test.assert(v.moyenne(c, 0.5f) != null && v.moyenne(autre, 0.0f) == null);
+    return true;
+}
+
+// Ce que « Timer » met au milieu, pour chaque état.
+(:test)
+function essaiMilieuDuTimer(logger as Logger) as Boolean {
+    var c = new CourseTimer(1l, "", [[0, 0, 60], [0, 1, 60], [1, 2, 30, 20], [0, 1, 60], [0, 2, 60]] as Array<Array<Number>>);
+    // Instant, ce qui est attendu : départ, échauffement, récupération sans travail avant elle, travail, repos, travail,
+    // récupération, retour au calme.
+    var cas = [
+        [1000, :temps], [10000, :vitesse], [70000, :vitesse], [130000, :vitesse], [160000, :moyenne], [180000, :vitesse],
+        [210000, :moyenne], [270000, :vitesse]
+    ] as Array<[Number, Symbol]>;
+    for (var i = 0; i < cas.size(); i++) {
+        c.calculer(cas[i][0]);
+        var phase = phaseA(c.blocs, c.ecouleMs) as PhaseTimer;
+        Test.assert(milieuDuTimer(c, phase, EN_COURS, true) == cas[i][1]);
+        // Sans position (salle), sans session ou en pause : l'écran du temps.
+        Test.assert(milieuDuTimer(c, phase, EN_COURS, false) == :temps);
+        Test.assert(milieuDuTimer(c, phase, EN_PAUSE, true) == :temps && milieuDuTimer(c, phase, AVANT_DEPART, true) == :temps);
+    }
+    c.auJournal = false;
+    Test.assert(milieuDuTimer(c, phaseA(c.blocs, c.ecouleMs) as PhaseTimer, EN_COURS, true) == :temps);
+    c.auJournal = true;
+    c.commander(CMD_PAUSE, 270000);
+    Test.assert(milieuDuTimer(c, phaseA(c.blocs, c.ecouleMs) as PhaseTimer, EN_COURS, true) == :temps);
+    return true;
+}

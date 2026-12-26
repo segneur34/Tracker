@@ -204,6 +204,7 @@ class TrackerApp extends Application.AppBase {
             }
         }
         _enregistreur.timer.horloge.lireMontre(Time.now().value(), System.getTimer());
+        _enregistreur.ecrireJournal();
         var liaison = _liaison;
         if (liaison != null && _mesuresDeLaMontre) {
             liaison.envoyer(_enregistreur.fcBpm);

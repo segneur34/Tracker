@@ -128,6 +128,9 @@
         <string id="PhaseTravail">travail</string>
         <string id="PhaseRepos">repos</string>
         <string id="PhaseLibre">libre</string>
+        <!-- La vitesse moyenne d'une répétition : au repos, puis une fois la séance terminée. -->
+        <string id="MoyenneRepetition">moyenne de la répétition</string>
+        <string id="DerniereRepetition">dernière répétition</string>
         <string id="TitreTimer">Timer</string>
         <string id="TitreSeance">Séance</string>
         <string id="LibelleSeance">séance</string>

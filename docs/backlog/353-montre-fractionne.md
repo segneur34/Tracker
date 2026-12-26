@@ -41,3 +41,12 @@ Vitesses (355) :
 - 353 et 354 codés le 26/12, relus (trois défauts corrigés, dont un départ d'enregistrement perdu au téléphone), 81 essais de la montre passés sur deux modèles, cinq modèles compilés. Rien recopié sur la vraie montre. Reste l'essai 284.
 - Écarts à la maquette : l'écran « Général » ne porte que le petit logo, pas le signe ; sur les grands écrans, « enreg. en pause ». Sans aucun timer lancé, une pause faite au téléphone n'atteint pas la montre.
 - À documenter une fois validé : `docs/montre/LIAISON.md`, clés `s` ([0 pause ou 1 reprise, ms depuis le départ], vide sans aucune) et `p` (0 aucun, 1 en cours, 2 en pause) de « tm » et de « ok », jamais de commande n° 4 dans `c` ; `montre/LISEZMOI.md`, `EcranPause.mc`, tableau des boutons, menu, 81 essais ; INVENTAIRE, les deux `watchTimer.ts` et `setRecordingPaused`.
+
+## 355, codé le 26/12
+
+Plan suivi : `docs/backlog/355-plan.md`. Prouvé au simulateur : les 96 mots du champ n° 8 relus tels quels, commande arrivée après l'arrêt comprise ; au-delà de 256 octets par message l'application se ferme malgré `try`, d'où une marque en mémoire qui abandonne le champ au lancement suivant. Pas prouvé : le champ sur la vraie montre, la lisibilité en courant.
+
+À documenter une fois validé :
+- `docs/montre/LIAISON.md` : `k` = 1 dans « tm » (séance « Timer », hors journal) ; `APPLICATION.md` l. 90 : tour par répétition non retenu ; `PIEGES.md` : 256 octets au plus par message, dépassement non rattrapable.
+- `montre/LISEZMOI.md` : champ `timers` n° 8 (format en tête de `JournalTimers.mc`), fichiers neufs, scénarios `timervitesse`, `timermoyenne`, `timerjournal`, 88 essais, écran « Timer ».
+- ETAT, réunion montre et téléphone : `giveWatchDirections` donne aussi les répétitions, à chaque session du téléphone qui n'en a pas.

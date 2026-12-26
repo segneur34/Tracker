@@ -14,7 +14,8 @@ import {
  *
  * Un message : dictionnaire de textes, d'entiers de 32 bits et de listes ; un instant y est [secondes, millisecondes].
  * Une clé inconnue y est ignorée, un numéro de commande inconnu fait rejeter le message : du neuf passe par une clé
- * neuve (`s` et `p`, la pause de l'enregistrement, élément 353), jamais par une commande de plus.
+ * neuve (`s` et `p`, la pause de l'enregistrement, élément 353 ; `k`, une séance du Timer, élément 355), jamais par une
+ * commande de plus.
  */
 
 /** Commandes, par leur numéro dans les messages. */
@@ -117,6 +118,8 @@ export const watchTimerMessage = (run: IntervalRun, recording: Activity | null, 
     c: run.commands.flatMap(({ kind, atMs }) => [COMMANDS.indexOf(kind), Math.max(0, Math.round(atMs - run.startedAtMs))]),
     r: card ? 1 : 0, ...(card ? { a: card } : {}), e: openPhone ? 1 : 0,
     s: encodePause(pause, run.startedAtMs), p: PHASES.indexOf(phase),
+    // Une séance du Timer (muscu) : la montre la montre, sans la prendre pour les répétitions de sa trace.
+    ...(run.kind === 'timer' ? { k: 1 } : {}),
   };
 };
 
@@ -156,6 +159,52 @@ export const readWatchMessage = (value: unknown): WatchMessage | null => {
     type: 'timer', run: { workout, startedAtMs, commands }, recording: m.r === 1,
     activityId: typeof m.a === 'string' && m.a !== '' ? m.a : null, sharing,
   };
+};
+
+/** Forme du journal des timers (`montre/source/entrainement/JournalTimers.mc`) : sa version, ses bornes, un bloc libre. */
+const JOURNAL = { version: 1, headerWords: 3, timerWords: 5, freeBlock: 100 } as const;
+
+/**
+ * Les timers de fractionné qu'une session de la montre a vus passer, lus dans le champ `timers` de son fichier FIT
+ * (élément 355), un tableau de mots de 16 bits sans signe : version, timers écrits, timers omis faute de place ; puis, par
+ * timer, nombre de blocs, nombre de commandes, départ en secondes depuis 1970 (mot haut, mot bas) et ses millisecondes ; un
+ * bloc de séries (répétitions, travail, repos) ou libre (100 + son nom, durée) ; une commande (son numéro × 0x4000 + le
+ * haut de son instant, puis le bas, en millisecondes depuis le départ).
+ *
+ * Tout ou rien : une version inconnue, un nombre faux ou des mots manquants rendent une liste vide, jamais d'erreur ni de
+ * répétitions fausses. Le départ est à l'horloge de la montre, celle des points du même fichier.
+ */
+export const readTimerJournal = (words: readonly number[] | undefined): IntervalRun[] => {
+  if (!words || words[0] !== JOURNAL.version || !words.every((word) => isInt(word, 0, 0xffff))) return [];
+  const runs: IntervalRun[] = [];
+  let at: number = JOURNAL.headerWords;
+  for (let k = 0; k < (words[1] ?? 0); k++) {
+    if (at + JOURNAL.timerWords > words.length) return [];
+    const [blockCount, commandCount, high, low, ms] = words.slice(at, at + JOURNAL.timerWords);
+    at += JOURNAL.timerWords;
+    const startedAtMs = decodeInstant([high * 0x10000 + low, ms]);
+    if (startedAtMs === null || commandCount > MAX_COMMANDS) return [];
+    const blocks: Blocks = [];
+    for (let b = 0; b < blockCount; b++) {
+      const free = words[at] >= JOURNAL.freeBlock;
+      const size = free ? 2 : 3;
+      if (at + size > words.length) return [];
+      blocks.push(free ? [0, words[at] - JOURNAL.freeBlock, words[at + 1]] : [1, words[at], words[at + 1], words[at + 2]]);
+      at += size;
+    }
+    // Une séance que la saisie corrigerait (bloc nul ou hors bornes) n'est pas celle qui a couru.
+    const workout = decodeBlocks(blocks);
+    if (workout === null || JSON.stringify(encodeBlocks(workout)) !== JSON.stringify(blocks)) return [];
+    if (at + 2 * commandCount > words.length) return [];
+    const commands: IntervalRun['commands'] = [];
+    for (let c = 0; c < commandCount; c++, at += 2) {
+      const atMs = startedAtMs + (words[at] % 0x4000) * 0x10000 + words[at + 1];
+      if (c > 0 && atMs < commands[c - 1].atMs) return [];
+      commands.push({ kind: COMMANDS[words[at] >> 14], atMs });
+    }
+    runs.push({ workout, startedAtMs, commands });
+  }
+  return runs;
 };
 
 /** La plus récente des deux est `a` ; à date égale, la reprise l'emporte, des deux côtés. */

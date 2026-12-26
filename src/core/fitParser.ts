@@ -7,7 +7,7 @@
  * (`file_id`), le sport (`session`, à défaut `sport`), la minuterie (`event`),
  * les points (`record`) et les champs développeur numériques de la session,
  * nommés par leur description (`field_description`, lot 247 : l'activité, le
- * vent et les vagues saisis sur la montre). La distance que la montre affiche
+ * vent, les vagues et les timers de la montre). La distance que la montre affiche
  * (`sessions`, à défaut `recordDistanceM`, lot 296) n'est lue que pour être montrée
  * à côté : celle d'une session est toujours l'intégrale de la vitesse retenue.
  *
@@ -74,6 +74,11 @@ export interface ParsedFit {
   sessionDeveloper: Record<string, number>;
   /** Les champs développeur de texte du même message (`activite_id`, l'activité choisie sur la montre). */
   sessionDeveloperText: Record<string, string>;
+  /**
+   * Les champs développeur du même message faits d'une liste d'entiers de 16 bits sans signe (`timers`, les timers de
+   * fractionné de la montre, élément 355), valeurs brutes : 65535 y reste, ce peut être une vraie moitié de nombre.
+   */
+  sessionDeveloperLists: Record<string, number[]>;
 }
 
 /**
@@ -110,8 +115,9 @@ const MESG_RECORD = 20;
 const MESG_EVENT = 21;
 const MESG_FIELD_DESCRIPTION = 206;
 const FIELD_TIMESTAMP = 253;
-/** Type de base du texte (`string`). */
+/** Types de base du texte (`string`) et de l'entier de 16 bits sans signe, dans les 5 bits bas. */
 const BASE_STRING = 7;
+const BASE_UINT16 = 4;
 const EVENT_TIMER = 0;
 const EVENT_TYPE_START = 0;
 const EVENT_TYPES_STOP = new Set([1, 4, 8, 9]); // stop, stop_all, stop_disable, stop_disable_all
@@ -220,6 +226,8 @@ interface ExtraReader {
   text: (num: number) => string | undefined;
   developer: (num: number, developerIndex: number, baseType: number) => number | undefined;
   developerText: (num: number, developerIndex: number) => string | undefined;
+  /** Champ développeur de plusieurs entiers de 16 bits sans signe, valeurs brutes ; `undefined` s'il manque ou n'en a qu'un. */
+  developerWords: (num: number, developerIndex: number) => number[] | undefined;
 }
 
 /** Reçoit chaque message de données ; rend `true` pour arrêter la lecture. */
@@ -314,6 +322,11 @@ const walkFit = (bytes: Uint8Array, visit: MessageVisitor): boolean => {
         developerText: (num, developerIndex) => {
           const field = definition.developer.find((f) => f.num === num && f.developerIndex === developerIndex);
           return field ? readText(bytes, at + field.offset, field.size) : undefined;
+        },
+        developerWords: (num, developerIndex) => {
+          const field = definition.developer.find((f) => f.num === num && f.developerIndex === developerIndex);
+          if (!field || field.size < 4) return undefined;
+          return Array.from({ length: field.size >> 1 }, (_, k) => view.getUint16(at + field.offset + 2 * k, definition.littleEndian));
         },
         developer: (num, developerIndex, baseType) => {
           const field = definition.developer.find((f) => f.num === num && f.developerIndex === developerIndex);
@@ -421,6 +434,7 @@ export const parseFit = (bytes: Uint8Array, { maxRecords = MAX_FIT_RECORDS }: Pa
   const descriptions: { developerIndex: number; num: number; baseType: number; name: string }[] = [];
   let sessionDeveloper: Record<string, number> | null = null;
   const sessionDeveloperText: Record<string, string> = {};
+  const sessionDeveloperLists: Record<string, number[]> = {};
 
   const truncated = walkFit(bytes, (global, timestampS, read, extra) => {
     switch (global) {
@@ -460,6 +474,8 @@ export const parseFit = (bytes: Uint8Array, { maxRecords = MAX_FIT_RECORDS }: Pa
               if (text !== undefined) sessionDeveloperText[d.name] ??= text;
               continue;
             }
+            const words = (d.baseType & 0x1f) === BASE_UINT16 ? extra.developerWords(d.num, d.developerIndex) : undefined;
+            if (words !== undefined) sessionDeveloperLists[d.name] ??= words;
             const value = extra.developer(d.num, d.developerIndex, d.baseType);
             if (value !== undefined && !(d.name in values)) values[d.name] = value;
           }
@@ -501,6 +517,7 @@ export const parseFit = (bytes: Uint8Array, { maxRecords = MAX_FIT_RECORDS }: Pa
     fileType, sportCodes: sessionSports.length > 0 ? sessionSports : sportMessages, sessions, records, timerEvents, truncated, tooManyRecords,
     sessionDeveloper: sessionDeveloper ?? {},
     sessionDeveloperText,
+    sessionDeveloperLists,
     ...(recordDistanceM !== undefined && !distanceRestarts ? { recordDistanceM } : {}),
   };
 };

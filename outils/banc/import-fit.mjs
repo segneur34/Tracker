@@ -7,14 +7,17 @@
 //  2. le même FIT réimporté : « déjà présente », rien de plus ;
 //  3. un faux FIT, un FIT de salle sans position : refusés, nommés, avec la raison ;
 //  4. un FIT qui n'est pas une activité, seul : phrase claire, rien de rangé ;
-//  5. un dossier de deux activités : question dessinée, « Annuler » n'importe rien, « Tout importer » range les deux.
+//  5. un dossier de deux activités : question dessinée, « Annuler » n'importe rien, « Tout importer » range les deux ;
+//  6. un FIT de l'application de montre avec le journal de son timer (élément 355), couru à vitesse constante : aucune
+//     répétition ne s'y devine, l'onglet « fractionné » montre celles du timer, l'une écourtée par « Passer ».
 import './charge-ts.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BLOCKED_URLS, connect } from './lib/cdp.mjs';
 import { ONGLETS } from './lib/onglets.mjs';
+import { DEPLIER_SEANCES } from './lib/seances.mjs';
 
-const { buildFitActivity } = await import('../../src/test/fit.fixture.ts');
+const { buildFitActivity, watchTimersField } = await import('../../src/test/fit.fixture.ts');
 
 const [port, workDir, shotDir] = process.argv.slice(2);
 if (!port || !workDir) {
@@ -53,6 +56,13 @@ mkdirSync(dossier, { recursive: true });
 for (const [name, day] of [['a.fit', 2], ['b.fit', 3]]) {
   writeFileSync(join(dossier, name), buildFitActivity({ points: run(T0 + day * 86_400_000, range(0, 300)), sessionSports: [1] }));
 }
+// 4 × 1:00 / 0:30, parti 30 s après la trace ; « Passer » (commande 2) après 20 s de la troisième répétition.
+const T_TIMER = T0 + 5 * 86_400_000;
+const timerPath = write('timer.fit', buildFitActivity({
+  points: run(T_TIMER, range(0, 480)),
+  sessionSports: [1],
+  sessionDeveloper: [{ name: 'activite', num: 0, value: 80 }, watchTimersField(T_TIMER + 30_000, [4, 60, 30], [[2, 203_000]])],
+}));
 
 // --- Protocole (lib/cdp.mjs) ---
 const { send, evaluate, go, settle, waitFor, wait, blockNetwork, importFiles, records, shoot, clickText, check, finish, logs } = await connect({ port, width: 1400, height: 1000, shotDir });
@@ -93,7 +103,8 @@ check('le GPX et sa fiche, jamais le .fit', files.length === 2 && files.some((n)
 const gpx = await readSessionText(course.gpx);
 check('deux continus dans le GPX (la pause)', (gpx.match(/<trkseg>/g) ?? []).length === 2);
 check('FC et cadence dans le GPX', gpx.includes('<gpxtpx:hr>150</gpxtpx:hr>') && gpx.includes('<gpxtpx:cad>85</gpxtpx:cad>'));
-check('ni distance du fichier ni trace du .fit', !/distance/i.test(gpx));
+// Celle que la montre affiche est gardée à part, dans sa balise (lot 296).
+check('ni distance du fichier ni trace du .fit', !/distance/i.test(gpx.replace(/<tracker:watchDistanceM[^<]*<\/tracker:watchDistanceM>/, '')));
 
 await go(`/course/analyse?session=${encodeURIComponent(course.gpx)}`, 6000);
 await waitFor(`document.querySelectorAll('.an-carte-col .ui-tab').length > 0`, { timeout: 10000, label: 'onglets' });
@@ -147,6 +158,30 @@ await waitFor(async () => (await records()).length === 3, { timeout: 8000, label
 await wait(200);
 check('Tout importer : les deux sessions rangées', (await records()).length === 3);
 check('Tout importer : la question est fermée', (await dialogText()) === '');
+
+// --- 6. Les répétitions du timer de la montre ---
+await go('/fractionne', 4000);
+console.log('FIT au timer :', await importFiles(timerPath, IMPORT_INPUT));
+await waitFor(async () => (await dialogText()) !== '', { timeout: 8000, label: 'question de l\'activité' });
+console.log('  Ranger :', await clickText('Ranger', '.ui-dialog button'));
+await waitFor(async () => (await records()).length === 4, { timeout: 8000, label: 'fiche du timer' });
+const timed = (await records()).find((r) => r.summary?.startMs === T_TIMER);
+const laps = timed?.intervals?.[0]?.laps ?? [];
+check('timer : session de fractionné', timed?.sport === 'run-intervals', timed?.sport);
+check('timer : 4 travaux et 3 repos dans la fiche', laps.map((l) => l.kind[0]).join('') === 'trtrtrt', laps.map((l) => l.kind).join(', '));
+check('timer : la première répétition à l\'heure du timer', laps[0]?.startMs === T_TIMER + 33_000 && laps[0]?.endMs === T_TIMER + 93_000);
+check('timer : la troisième écourtée par « Passer »', laps[4]?.endMs - laps[4]?.startMs === 20_000, laps[4]?.endMs - laps[4]?.startMs);
+await go(`/fractionne/analyse?session=${encodeURIComponent(timed?.gpx ?? '')}`, 6000);
+await waitFor(`document.querySelectorAll('.an-carte-col .ui-tab').length > 0`, { timeout: 10000, label: 'onglets' });
+// L'onglet « fractionné » est ouvert d'office dans ce module.
+await evaluate(DEPLIER_SEANCES);
+await clickText('Plus de chiffres', '.an-ivl-link');
+await evaluate(`document.querySelector('.an-ivl-split')?.scrollIntoView({ block: 'center' })`);
+await settle({ max: 2000, label: 'fractionné' });
+const seriesText = (await bodyText()).replace(/\s+/g, ' ');
+check('onglet fractionné : la séance du timer, pas une détection', /Série 1 · 4 × 1:00/.test(seriesText) && !seriesText.includes('≈'), seriesText.match(/Série 1.{0,60}/)?.[0]);
+check('onglet fractionné : 4 répétitions faites sur 4', /Répétitions 4 \/ 4/.test(seriesText));
+await shoot('import-fit-timer');
 
 console.log(logs.length ? `console :\n${[...new Set(logs)].join('\n')}` : 'console : aucune erreur');
 await finish();

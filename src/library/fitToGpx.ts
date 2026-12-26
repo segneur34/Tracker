@@ -6,7 +6,9 @@ import { getSportProfile } from '../core/sportProfiles';
 import type { SportType } from '../core/types';
 import type { LocationFix } from '../platform/location';
 import { buildGpx } from '../recording/gpxWriter';
+import { seriesWithin, type IntervalSeries } from '../recording/intervalTimer';
 import { sessionTitle } from '../recording/session';
+import { readTimerJournal } from '../recording/watchTimer';
 import { guessSport } from './naming';
 import { watchSessionOf, type WatchSession } from './watchActivities';
 
@@ -125,10 +127,13 @@ export type FitConversion =
    * Une session, en GPX ; `watch` : ce que la montre y a saisi (activité, vent, vagues, lot 247), `null` pour le FIT
    * d'une autre montre ou d'une autre application ; `startMs`, `endMs` : instants du premier et du dernier point
    * gardés ; `sport` : le calcul reconnu, `null` pour une session à classer ; `activityId` : hors de notre application
-   * de montre, l'activité de départ que désigne le sport du FIT (« Marche » pour la marche et la randonnée), `null` sinon.
+   * de montre, l'activité de départ que désigne le sport du FIT (« Marche » pour la marche et la randonnée), `null` sinon ;
+   * `intervals` : les répétitions du timer de notre application de montre (élément 355), vide sinon ; pas bornées à la
+   * trace, comme dans le GPX : qui les reçoit les borne à la sienne (`intervalsWithin`), celle du téléphone peut commencer avant.
    */
   | {
     kind: 'session'; gpx: string; watch: WatchSession | null; startMs: number; endMs: number; sport: SportType | null; activityId: string | null;
+    intervals: IntervalSeries[];
   }
   /** Un FIT lisible qui n'est pas une activité (réglages, parcours, données du jour…). */
   | { kind: 'not-activity' }
@@ -171,8 +176,13 @@ export const fitToGpx = (bytes: Uint8Array, options: ParseFitOptions = {}): FitC
   const code = watch ? null : fitSportCode(fit.sportCodes);
   const activityId = code === null ? null : FIT_SPORT_ACTIVITIES[code] ?? null;
   const last = segments[segments.length - 1];
+  const startMs = segments[0][0].timeMs;
+  const endMs = last[last.length - 1].timeMs;
+  // Le timer s'arrête avec la session de la montre, sans que son journal le dise ; sa fin peut suivre le dernier point.
+  const timerEndMs = Math.max(endMs, ...fit.sessions.map((s) => s.endMs ?? endMs));
+  const intervals = watch ? seriesWithin(readTimerJournal(fit.sessionDeveloperLists.timers), -Infinity, timerEndMs) : [];
   return {
-    kind: 'session', gpx: buildGpx(segments, { name, sport: type, watchDistanceM: watchDistance(fit, segments) }), watch,
-    startMs: segments[0][0].timeMs, endMs: last[last.length - 1].timeMs, sport, activityId,
+    kind: 'session', gpx: buildGpx(segments, { name, sport: type, watchDistanceM: watchDistance(fit, segments), watchIntervals: intervals }), watch,
+    startMs, endMs, sport, activityId, intervals,
   };
 };

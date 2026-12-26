@@ -365,6 +365,12 @@ describe('séances du compteur de la fiche', () => {
     const changed = applyRecordPatch(record({ sport: 'run-intervals', intervals }), { sport: 'running', activityId: 'running' });
     expect(changed.record.intervals).toEqual(intervals);
   });
+
+  it('posées par un changement (celles de la montre, élément 355) : le résumé se refait ; les mêmes : rien', () => {
+    const added = applyRecordPatch(record({ sport: 'running' }), { intervals });
+    expect(added).toMatchObject({ resummarize: true, record: { intervals } });
+    expect(applyRecordPatch(added.record, { intervals: structuredClone(intervals) })).toEqual({ record: added.record, resummarize: false });
+  });
 });
 
 describe('sauts de la fiche', () => {

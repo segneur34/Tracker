@@ -1,6 +1,9 @@
-import { GARMIN_TRACKPOINT_NAMESPACE, TRACKER_SESSION_NAMESPACE, WATCH_DISTANCE_TAG, escapeXmlAttr, gpxDocument } from '../core/xml';
+import {
+  GARMIN_TRACKPOINT_NAMESPACE, TRACKER_SESSION_NAMESPACE, WATCH_DISTANCE_TAG, WATCH_INTERVALS_TAG, escapeXmlAttr, escapeXmlText, gpxDocument,
+} from '../core/xml';
 import type { LocationFix } from '../platform/location';
 import { gpxStrideCadence } from '../running/cadence';
+import type { IntervalSeries } from './intervalTimer';
 import type { HeartRateFix } from './session';
 
 /**
@@ -31,10 +34,22 @@ export interface GpxMeta {
    * sans elle, rien. Pour la comparaison seule : `parseGpx` l'ignore, les autres applications aussi.
    */
   watchDistanceM?: number;
+  /**
+   * Répétitions de fractionné du fichier de la montre (élément 355), écrites au même endroit : la trace gardée à côté de la
+   * session du téléphone (`library/watchTraces.ts`) les porte, son FIT ne l'étant pas. Pas bornées à la trace. Sans elles, rien.
+   */
+  watchIntervals?: readonly IntervalSeries[];
 }
 
-const watchDistanceLine = (meters: number): string =>
-  `    <extensions><${WATCH_DISTANCE_TAG} xmlns:tracker="${TRACKER_SESSION_NAMESPACE}">${Math.round(meters * 100) / 100}</${WATCH_DISTANCE_TAG}></extensions>`;
+/** La ligne d'extension de la trace : ce que la montre en dit ; aucune ligne si elle n'en dit rien. */
+const watchLines = ({ watchDistanceM, watchIntervals }: GpxMeta): string[] => {
+  const element = (tag: string, text: string): string => `<${tag} xmlns:tracker="${TRACKER_SESSION_NAMESPACE}">${text}</${tag}>`;
+  const elements = [
+    ...(watchDistanceM !== undefined ? [element(WATCH_DISTANCE_TAG, String(Math.round(watchDistanceM * 100) / 100))] : []),
+    ...(watchIntervals?.length ? [element(WATCH_INTERVALS_TAG, escapeXmlText(JSON.stringify(watchIntervals)))] : []),
+  ];
+  return elements.length > 0 ? [`    <extensions>${elements.join('')}</extensions>`] : [];
+};
 
 const isoTime = (ms: number): string => new Date(ms).toISOString();
 
@@ -91,7 +106,7 @@ const renderGpx = <F extends { timeMs: number }>(segments: F[][], meta: GpxMeta,
       '  <trk>',
       `    <name>${name}</name>`,
       ...(meta.sport !== null ? [`    <type>${meta.sport}</type>`] : []),
-      ...(meta.watchDistanceM !== undefined ? [watchDistanceLine(meta.watchDistanceM)] : []),
+      ...watchLines(meta),
       ...toRender.map(segment),
       '  </trk>',
     ],

@@ -10,7 +10,7 @@ const T0 = Date.UTC(2026, 11, 7, 10, 0, 0);
 const MIN = 60_000;
 
 const session = (startMin: number, endMin: number, sport: SportType | null = 'surf'): FitConversion => ({
-  kind: 'session', gpx: '', watch: null, startMs: T0 + startMin * MIN, endMs: T0 + endMin * MIN, sport, activityId: null,
+  kind: 'session', gpx: '', watch: null, startMs: T0 + startMin * MIN, endMs: T0 + endMin * MIN, sport, activityId: null, intervals: [],
 });
 const span = (startMin: number, endMin: number) => ({ startMs: T0 + startMin * MIN, endMs: T0 + endMin * MIN });
 

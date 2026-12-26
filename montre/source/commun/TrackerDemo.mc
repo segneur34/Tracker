@@ -2,6 +2,7 @@ import Toybox.Application;
 import Toybox.Lang;
 import Toybox.Math;
 import Toybox.Position;
+import Toybox.System;
 import Toybox.Time;
 import Toybox.Timer;
 import Toybox.WatchUi;
@@ -326,6 +327,25 @@ function scenarioDemo() as Symbol {
     return :timertel;
 }
 
+// « Timer » avec la vitesse, en session d'entraînement et avec des positions : pendant un travail ; pendant un repos, la
+// moyenne de la répétition finie.
+(:scenario_timervitesse)
+function scenarioDemo() as Symbol {
+    return :timervitesse;
+}
+
+(:scenario_timermoyenne)
+function scenarioDemo() as Symbol {
+    return :timermoyenne;
+}
+
+// Le journal des timers dans le fichier FIT : une session de voile au résumé le plus rempli, deux timers, « Passer », pause
+// et reprise, une commande après l'arrêt de la session, puis « Enregistrer ». La sortie du simulateur dit les mots attendus.
+(:scenario_timerjournal)
+function scenarioDemo() as Symbol {
+    return :timerjournal;
+}
+
 (:scenario_seances)
 function scenarioDemo() as Symbol {
     return :seances;
@@ -382,10 +402,10 @@ module Demonstration {
         :sportvelo => 2, :velo => 2, :velomarche => 2,
         :sportsurf => 3, :surf => 3, :surfmarche => 3, :surfmenu => 3, :vagues => 3, :surfsansvagues => 3, :surfbasdroit => 3,
         :sportentrainement => 4, :entrainement => 4, :timer => 4, :timerrepos => 4, :timerpause => 4, :seances => 4,
-        :timergeneral => 4, :pausetotale => 4, :choixpause => 4, :timermenu => 4
+        :timergeneral => 4, :pausetotale => 4, :choixpause => 4, :timermenu => 4, :timervitesse => 4, :timermoyenne => 4
     } as Dictionary<Symbol, Number>;
-    // Scénarios du timer, en session d'entraînement.
-    const AVEC_TIMER = [:timer, :timerrepos, :timerpause, :timergeneral, :pausetotale, :choixpause, :timermenu] as Array<Symbol>;
+    // Scénarios du timer, en session d'entraînement ; les deux derniers ont aussi des positions.
+    const AVEC_TIMER = [:timer, :timerrepos, :timerpause, :timergeneral, :pausetotale, :choixpause, :timermenu, :timervitesse, :timermoyenne] as Array<Symbol>;
     // Scénarios du timer du téléphone, sans session ici.
     const TIMER_SEUL = [:timersansenreg, :choixsansenreg, :timertel] as Array<Symbol>;
     // Durée de l'appui tenu du scénario « tenue », en secondes (battements de seconde()).
@@ -460,6 +480,18 @@ module Demonstration {
             e.ouverture.changerSport(e, 1);
             return;
         }
+        if (_scenario == :timerjournal) {
+            // Un identifiant aussi long que le champ en permet, un vent : 236 octets au résumé.
+            retenirActivites([["a-0123456789abcdef0123456789abcdef01234", "Wing", 9, 0x2F6FD6]]);
+            e.activite = CODE_RECUES;
+            e.saisirDirection(VENT_DEG);
+            e.timer.retenirSeances([["A", [[0, 0, 10], [1, 3, 10, 5]]], ["B", [[1, 4, 8, 0], [0, 1, 20]]]]);
+            e.timer.choisie = e.timer.seances[0];
+            e.demarrerOuPause();
+            app.montrerTimer();
+            relancer(:journal, 1000);
+            return;
+        }
         if (TIMER_SEUL.indexOf(_scenario) >= 0) {
             // Le timer pris comme de la liaison, sans message : la démonstration n'a pas de téléphone.
             e.activite = FAMILLE_ENTRAINEMENT;
@@ -474,7 +506,7 @@ module Demonstration {
             return;
         }
         if (AVEC_TIMER.indexOf(_scenario) >= 0 || _scenario == :seances) {
-            e.timer.retenirSeances([["10 × 1:00", [[1, 10, 60, 60]]], ["Pyramide", [[0, 0, 600], [1, 3, 30, 30], [1, 3, 60, 60]]]]);
+            e.timer.retenirSeances([["10 × 1:00", [[1, 10, 60, 60]]], ["Pyramide", [[0, 0, 600], [1, 3, 30, 30], [1, 3, 60, 60]]], ["Courtes", [[1, 1, 60, 0], [1, 10, 10, 45]]]]);
         }
         // L'écran « Sport », depuis la voile : y choisir la famille par les fonctions des boutons de gauche, puis le
         // laisser à l'écran, ou valider.
@@ -533,11 +565,13 @@ module Demonstration {
         if (AVEC_TIMER.indexOf(_scenario) >= 0) {
             // Le menu des séances refermé sur la première ; le timer avancé de deux répétitions, ou jusqu'à un repos.
             WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
-            e.timer.choisie = e.timer.seances[_scenario == :timerrepos ? 1 : 0];
+            e.timer.choisie = e.timer.seances[_scenario == :timerrepos ? 1 : (_scenario == :timermoyenne ? 2 : 0)];
             e.demarrerOuPause();
             var c = e.timer.course;
             if (c != null) {
-                c.departMs -= _scenario == :timerrepos ? 795000 : 255000;
+                // « timermoyenne » commence avec la troisième répétition de sa seconde série : dix secondes de positions, puis
+                // le repos.
+                c.departMs -= _scenario == :timerrepos ? 795000 : (_scenario == :timermoyenne ? 173000 : 255000);
                 e.timer.recevoir(c.departMs, c.nom, c.blocs, [] as Array<Number>, null);
             }
             var vueTimer = app.vue();
@@ -560,6 +594,9 @@ module Demonstration {
                 }
             }
             e.recevoirFc(FC_SESSION);
+            if (_scenario == :timervitesse || _scenario == :timermoyenne) {
+                relancer(:seconde, 1000);
+            }
             return;
         }
         // Le bouton du haut, comme un appui : la session démarre.
@@ -572,6 +609,34 @@ module Demonstration {
         // dépassent le temps de calcul qu'une petite montre accorde.
         _origine = maintenant() - SECONDES_PASSEES;
         relancer(:rattraper, PAQUET_MS);
+    }
+
+    // Le scénario « timerjournal », une étape par seconde.
+    function journal() as Void {
+        var e = _enregistreur;
+        if (e == null) {
+            return;
+        }
+        _pas += 1;
+        if (_pas == 4 || _pas == 9) {
+            e.timer.commander(CMD_PASSER);
+        } else if (_pas == 6) {
+            e.timer.commander(CMD_PAUSE);
+        } else if (_pas == 8) {
+            e.timer.commander(CMD_REPRENDRE);
+        } else if (_pas == 11) {
+            e.timer.lancer(e.timer.seances[1]);
+        } else if (_pas == 14) {
+            // La dernière commande n'est écrite qu'une fois la session de la montre arrêtée (sauver).
+            var minuteur = _minuteur;
+            if (minuteur != null) {
+                minuteur.stop();
+            }
+            e.mettreEnPause();
+            e.timer.commander(CMD_PASSER);
+            System.println("journal " + journalDesTimers(e.timer.pourLeJournal(), JOURNAL_MOTS));
+            choisirDansMenu(e, :enregistrer);
+        }
     }
 
     // Un paquet du parcours passé ; le dernier fini, la suite du scénario.
@@ -689,7 +754,7 @@ module Demonstration {
         if (_scenario == :apied) {
             facteurPremier = FACTEUR_A_PIED;
             facteurSecond = FACTEUR_A_PIED;
-        } else if (_scenario == :piedmarche || _scenario == :piedmenu) {
+        } else if (_scenario == :piedmarche || _scenario == :piedmenu || _scenario == :timervitesse || _scenario == :timermoyenne) {
             facteurPremier = FACTEUR_COURSE;
             facteurSecond = FACTEUR_COURSE;
         } else if (_scenario == :velomarche) {

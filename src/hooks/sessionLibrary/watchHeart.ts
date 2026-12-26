@@ -7,7 +7,7 @@ import { WATCH_HEART_RULES, chooseWatchHeart, watchOriginOf, type HeartDevice, t
 import { sessionPath } from '../../library/folderLayout';
 import { applyRecordPatch, type LibrarySession, type SessionRecord } from '../../library/record';
 import { withEditTimes } from '../../library/recordMerge';
-import { missingEdits, watchDirectionEdits, type WatchDirections } from '../../library/sessionEdits';
+import { missingEdits, type CarriedEdits } from '../../library/sessionEdits';
 import { summarizeGpxOptions } from '../../library/summarizeGpx';
 import { withSummary } from '../../library/summaryOptions';
 import { runInWorker } from '../../library/trackWorkerClient';
@@ -37,7 +37,7 @@ import { sessionSummarySettings, summaryInputsChanged } from './summarySettings'
  * - Une trace dont on n'est pas sûr qu'elle vienne d'une montre (`isWatchGpx`) ne donne pas de FC ; une séance sans
  *   positions (muscu, nuit) n'en reçoit pas.
  *
- * Le vent et le sens des vagues saisis au poignet se posent par le même geste, sous les mêmes règles, quand le FIT d'une
+ * Le vent, le sens des vagues et les répétitions du timer, faits au poignet, se posent par le même geste, sous les mêmes règles, quand le FIT d'une
  * sortie déjà enregistrée par le téléphone est rangé (`giveWatchDirections`, lot 341).
  */
 
@@ -158,15 +158,15 @@ const writeWatchGift = async (
 
 /**
  * Donne à une session du téléphone le vent (à voile) ou le sens des vagues (en surf) saisi au poignet pour la même
- * sortie, si elle n'en a pas (`missingEdits`, lot 341), avant que le FIT qui le porte ne soit soldé. Il est daté du départ
- * de la montre (`atMs`), où il se saisit : une saisie faite depuis sur le téléphone, pas encore synchronisée, l'emporte.
+ * sortie, et les répétitions du timer de la montre (élément 355), si elle n'en a pas (`missingEdits`, lot 341), avant que
+ * le FIT qui les porte (`from`, `watchDirectionEdits`) ne soit soldé. Une direction est datée du départ de la montre
+ * (`atMs`), où elle se saisit : une saisie faite depuis sur le téléphone, pas encore synchronisée, l'emporte.
  * `done` : la fiche est écrite, ou n'avait rien à recevoir ; `retry` : session à brouillon, en lecture seule, ou écriture en attente ou refusée ;
  * `later` : un import ou une synchronisation court. Lève si la session change pendant le calcul : à retenter aussi.
  */
 export const giveWatchDirections = async (
-  f: MemoryFolder, file: string, directions: WatchDirections, atMs: number, mayWrite: () => boolean,
+  f: MemoryFolder, file: string, from: CarriedEdits, atMs: number, mayWrite: () => boolean,
 ): Promise<'done' | 'retry' | 'later'> => {
-  const from = watchDirectionEdits(directions);
   const missingIn = (record: SessionRecord) => missingEdits(record, from, atMs);
   const session = findSession(file);
   if (!session) return 'retry';

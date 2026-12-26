@@ -156,6 +156,29 @@ function phaseA(blocs as Array<Array<Number>>, ecouleMs as Number) as PhaseTimer
     return null;
 }
 
+// Le dernier travail fini au temps de séance ecouleMs ; null avant la fin du premier.
+function dernierTravail(blocs as Array<Array<Number>>, ecouleMs as Number) as PhaseTimer or Null {
+    var dernier = null as PhaseTimer or Null;
+    var debut = TIMER_DEPART_MS;
+    for (var i = 0; i < blocs.size(); i++) {
+        var bloc = blocs[i];
+        if (bloc[0] == 1) {
+            var travail = bloc[2] * 1000;
+            if (ecouleMs < debut + travail) {
+                break;
+            }
+            var cycle = travail + bloc[3] * 1000;
+            var rang = (ecouleMs - debut - travail) / cycle;
+            if (rang >= bloc[1]) {
+                rang = bloc[1] - 1;
+            }
+            dernier = new PhaseTimer(PHASE_TRAVAIL, debut + rang * cycle, debut + rang * cycle + travail);
+        }
+        debut += dureeBloc(bloc);
+    }
+    return dernier;
+}
+
 // Un timer lancé. Les instants des commandes sont en millisecondes depuis le départ, dans l'ordre.
 class CourseTimer {
 
@@ -170,12 +193,23 @@ class CourseTimer {
     // dans ses commandes. La plus récente fait foi, les précédentes ne servent plus.
     var pauseEnr as Array<Number> = [] as Array<Number>;
 
+    // Le départ à l'horloge de la montre, celle des points de son fichier (SuiviTimer.pourLeJournal).
+    var departMontreMs as Long;
+    // Faux pour un timer qui n'a rien à voir avec la trace de la session : une séance « Timer » (muscu) du téléphone, ou un
+    // timer déjà fini à son départ.
+    var auJournal as Boolean = true;
+
     // Temps de séance écoulé et état, au dernier calcul (calculer).
     var ecouleMs as Number = 0;
     var etat as EtatTimer = TIMER_COURT;
+    // Le dernier travail écourté par « Passer », au dernier calcul : son début en temps de séance (-1 : aucun) et ce qui en a
+    // été fait.
+    hidden var _passeDebutMs as Number = -1;
+    hidden var _passeFaitMs as Number = 0;
 
     function initialize(departMs as Long, nom as String, blocs as Array<Array<Number>>) {
         self.departMs = departMs;
+        departMontreMs = departMs;
         self.nom = nom;
         self.blocs = blocs;
     }
@@ -186,6 +220,7 @@ class CourseTimer {
         var ecoule = 0;
         var t = 0;
         var enMarche = true;
+        _passeDebutMs = -1;
         for (var i = 0; i + 1 < commandes.size(); i += 2) {
             var quand = commandes[i + 1];
             if (quand > instantMs) {
@@ -207,6 +242,10 @@ class CourseTimer {
                 enMarche = true;
             } else if (commande == CMD_PASSER) {
                 var phase = phaseA(blocs, ecoule);
+                if (phase != null && phase.sorte == PHASE_TRAVAIL) {
+                    _passeDebutMs = phase.debutMs;
+                    _passeFaitMs = ecoule - phase.debutMs;
+                }
                 ecoule = phase != null ? phase.finMs : total;
             } else {
                 ecouleMs = ecoule;
@@ -219,6 +258,11 @@ class CourseTimer {
         }
         ecouleMs = ecoule < total ? ecoule : total;
         etat = ecoule >= total ? TIMER_FINI : (enMarche ? TIMER_COURT : TIMER_PAUSE);
+    }
+
+    // Le temps vraiment passé dans un travail fini, en millisecondes, au dernier calcul : moins que prévu après « Passer ».
+    function travailFaitMs(phase as PhaseTimer) as Number {
+        return phase.debutMs == _passeDebutMs ? _passeFaitMs : phase.finMs - phase.debutMs;
     }
 
     // Vrai tant que le timer court ou attend en pause, au dernier calcul.
@@ -322,26 +366,36 @@ function formaterReste(ms as Number) as String {
 // l'heure resserre l'écart entre les deux. minuteurMs : ce compteur au moment de l'appel.
 class Horloge {
 
-    // Heure = compteur + écart.
+    // Heure = compteur + écart : l'écart retenu, et celui de la montre seule, tenu à jour même quand l'heure est celle du
+    // téléphone.
     hidden var _ecartMs as Long or Null = null;
+    hidden var _ecartMontreMs as Long or Null = null;
     // Aller-retour de la meilleure réponse du téléphone ; null tant que l'heure est celle de la montre.
     hidden var _allerRetourMs as Number or Null = null;
 
     function initialize() {
     }
 
-    // L'heure de la montre, à la seconde (chaque seconde) ; sans effet une fois l'heure du téléphone connue.
+    // L'heure de la montre, à la seconde (chaque seconde) ; elle ne règle plus l'heure retenue une fois celle du téléphone
+    // connue.
     function lireMontre(secondes as Number, minuteurMs as Number) as Void {
-        if (_allerRetourMs != null) {
-            return;
-        }
         // La seconde lue est commencée depuis 0 à 999 ms : le plus grand écart vu est le plus juste. Un écart qui recule
         // de plus d'une seconde est une heure corrigée.
         var ecart = secondes.toLong() * 1000 - minuteurMs;
-        var garde = _ecartMs;
+        var garde = _ecartMontreMs;
         if (garde == null || ecart > garde || ecart < garde - 1000) {
-            _ecartMs = ecart;
+            _ecartMontreMs = ecart;
+            if (_allerRetourMs == null) {
+                _ecartMs = ecart;
+            }
         }
+    }
+
+    // Un instant de l'heure retenue, à l'horloge de la montre : celle que portent les points de son fichier.
+    function aLaMontre(instantMs as Long) as Long {
+        var ecart = _ecartMs;
+        var montre = _ecartMontreMs;
+        return ecart != null && montre != null ? instantMs - ecart + montre : instantMs;
     }
 
     // La réponse du téléphone à une demande partie à departMs du compteur : son heure, tenue pour celle du milieu du

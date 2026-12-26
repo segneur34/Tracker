@@ -256,6 +256,13 @@ export const mostCoveringPhone = <T extends WatchSourceSpan>(span: WatchMemorySp
 };
 
 /**
+ * Les autres sessions du téléphone que cette sortie de la montre touche, `main` à part (`mostCoveringPhone`) : une sortie
+ * coupée en deux au téléphone, dont chacune reçoit les répétitions qui tombent dans sa trace (élément 355).
+ */
+export const otherPhones = <T extends WatchLibrarySpan>(span: WatchMemorySpan, sessions: readonly T[], main: string): T[] =>
+  recordedSpans(sessions).filter((s) => s.file !== main && spansOverlap(span, s));
+
+/**
  * Les sessions importées de la montre (`imports`, leurs débuts) qui doublent un enregistrement du téléphone arrivé
  * après elles (lot 306) : la mémoire ne l'avait pas encore quand la montre a été lue, et la session n'a pas été gardée
  * de côté. Une session de la montre l'est quand les enregistrements du téléphone qui la recouvrent en couvrent au moins

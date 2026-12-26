@@ -2,8 +2,10 @@ import { getSportProfile, sportFamily } from '../core/sportProfiles';
 import type { SportType } from '../core/types';
 import { formatDuration, formatSessionDate } from '../core/units';
 import { roughDuration } from '../core/watchCompare';
+import type { IntervalSeries } from '../recording/intervalTimer';
 import type { NewRecordOptions } from './newRecord';
 import type { RecordEditTimes, SessionAnalysis, SessionRecord } from './record';
+import { intervalsWithin } from './sessionEdits';
 import { TRASH_KEEP_DAYS } from './trash';
 import {
   WATCH_SAME_OUTING_SHARE, coveredShare, mostCoveringPhone, recordedSpans, spansOverlap, type WatchMemorySpan, type WatchSourceSpan,
@@ -90,16 +92,36 @@ const clearedEdits = (phones: readonly SessionRecord[]): RecordEditTimes =>
 /** Réglages de la session qui disent le matériel du jour, pas la trace : ils passent de l'une à l'autre. */
 const GEAR_SETTINGS = ['foil', 'bikeWeightKg', 'loadKg'] as const satisfies readonly (keyof SessionAnalysis)[];
 
+/** Du début de la première phase d'une séance à la fin de la dernière. */
+const seriesSpan = ({ laps }: IntervalSeries): WatchMemorySpan => ({ startMs: laps[0].startMs, endMs: laps[laps.length - 1].endMs });
+
+/**
+ * Séances de la session de la montre (élément 355) : celles de son fichier, bornées à sa trace, et celles du téléphone que le
+ * timer de la montre n'a pas vues, dans l'ordre du temps. Deux séances qui se chevauchent sont le même timer : celle de la
+ * montre, dont la trace est la plus longue, l'emporte ; elle se compare entière, avant d'être bornée.
+ */
+const takenIntervals = (phones: readonly SessionRecord[], { intervals, startMs, endMs }: WatchTimers): IntervalSeries[] => {
+  const kept = intervals.filter((series) => intervalsWithin([series], { startMs, endMs }).length > 0);
+  const own = phones.flatMap((p) => p.intervals ?? []).filter((series) => !kept.some((w) => spansOverlap(seriesSpan(w), seriesSpan(series))));
+  return [...intervalsWithin(kept, { startMs, endMs }), ...own].sort((a, b) => seriesSpan(a).startMs - seriesSpan(b).startMs);
+};
+
+/** Les séances du fichier de la montre, pas encore bornées (`watchIntervalsOf`), et le début et la fin de sa trace. */
+export interface WatchTimers extends WatchMemorySpan {
+  intervals: IntervalSeries[];
+}
+
 /**
  * Ce que la session de la montre reçoit en entrant dans la mémoire des sessions du téléphone qu'elle remplace (`phones`,
  * la plus couverte d'abord) et que le report de la saisie (`missingEdits`) ne porte pas : calcul, activité et matériel de
- * la première, séances, repères et test de toutes. Seuil et allure, réglés sur l'autre trace, ne passent pas.
+ * la première, séances, repères et test de toutes. Seuil et allure, réglés sur l'autre trace, ne passent pas. `watch` :
+ * les séances de son fichier (`takenIntervals`).
  */
 export const watchTakeOptions = (
-  phones: readonly SessionRecord[],
+  phones: readonly SessionRecord[], watch: WatchTimers | null = null,
 ): Pick<NewRecordOptions, 'activityId' | 'intervals' | 'marks' | 'test' | 'analysis' | 'editedAt'> & { sport: SportType | null } => {
   const [main] = phones;
-  const intervals = phones.flatMap((p) => p.intervals ?? []);
+  const intervals = watch?.intervals.length ? takenIntervals(phones, watch) : phones.flatMap((p) => p.intervals ?? []);
   const marks = phones.flatMap((p) => p.marks ?? []).sort((a, b) => a.timeMs - b.timeMs);
   const test = phones.find((p) => p.test)?.test;
   const cleared = clearedEdits(phones);
