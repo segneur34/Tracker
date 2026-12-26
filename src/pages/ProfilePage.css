@@ -504,3 +504,106 @@ button.profile-legend__row {
     gap: var(--space-5);
   }
 }
+
+/* Ordinateur (lot 356, maquette A du 26/12) : la page prend toute la largeur de l'écran, le niveau et les périodes sur
+   une rangée, puis les cartes deux par deux. Une carte seule sur la dernière rangée prend la largeur qui reste : on
+   compte les cartes depuis la première (`of`), quelles que soient celles qui manquent (pas de charge sans FC max, pas
+   de répartition sans session). Le reste (bande, messages, choix de la photo, phrases) va d'un bord à l'autre. */
+@media (min-width: 1100px) and (pointer: fine) {
+  .ui-page.profile {
+    --page-min-h: calc(100dvh - var(--topbar-h));
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    max-width: none;
+    min-height: var(--page-min-h);
+  }
+
+  /* `:where` ne pèse rien : chaque carte reprend sa place d'une classe. Le fond et la racine, en absolu, partent du bord de la page. */
+  :where(.profile > :not(.page-backdrop, .page-field, .profile-root, .profile-root__bubble)) {
+    grid-column: 1 / -1;
+  }
+
+  .profile > .profile-level,
+  .profile > .profile-periods,
+  .profile > :is(.profile-figures, .profile-split, .actchart) {
+    grid-column: auto;
+  }
+
+  /* Les périodes ont la hauteur de la ligne « Niveau » repliée, bords compris. */
+  .profile > .profile-periods {
+    box-sizing: border-box;
+    height: calc(var(--touch-target) + 2px);
+  }
+
+  /* Niveau déplié : toute la largeur, les périodes dessous, plutôt qu'un vide à côté de son détail. */
+  .ui-page.profile > .profile-level:has(> .profile-level__body),
+  .ui-page.profile > .profile-level:has(> .profile-level__body) + .profile-periods {
+    grid-column: 1 / -1;
+  }
+
+  .profile > :nth-child(odd of .profile-figures, .profile-split, .actchart):nth-last-child(1 of .profile-figures, .profile-split, .actchart) {
+    grid-column: 1 / -1;
+  }
+
+  /* Choix de la photo : au-dessus de la racine, qui descend de la bande et le traverserait (même plan que les messages). */
+  .profile > .avatar-picker {
+    position: relative;
+    z-index: 4;
+  }
+
+  /* Chiffres deux sur deux, avec ou sans spot, sauf seuls sur leur rangée ; étirés à la hauteur de la carte voisine, chaque
+     valeur au milieu de sa case, son libellé et sa légende contre elle. */
+  .profile-figures:not(:nth-last-child(1 of .profile-figures, .profile-split, .actchart)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, 1fr auto 1fr);
+  }
+
+  .profile-figures:not(:nth-last-child(1 of .profile-figures, .profile-split, .actchart)) .profile-figure {
+    padding: var(--space-3) var(--space-6);
+  }
+
+  .profile-figures:not(:nth-last-child(1 of .profile-figures, .profile-split, .actchart)) .profile-figure > .ui-eyebrow {
+    align-self: end;
+  }
+
+  .profile-figures:not(:nth-last-child(1 of .profile-figures, .profile-split, .actchart)) .profile-figure:nth-child(odd) {
+    border-left: none;
+  }
+
+  .profile-figures:not(:nth-last-child(1 of .profile-figures, .profile-split, .actchart)) .profile-figure:nth-child(n + 3) {
+    border-top: 1px solid var(--line-soft);
+  }
+
+  .profile-figures--three:not(:nth-last-child(1 of .profile-figures, .profile-split, .actchart)) .profile-figure:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+
+  /* L'anneau et le détail au milieu de la carte, quand la voisine est plus haute. */
+  .profile-split__body {
+    flex: 1;
+  }
+}
+
+/* Écran très large : trois cartes par rangée ; la dernière rangée se remplit de même. */
+@media (min-width: 2200px) and (pointer: fine) {
+  .ui-page.profile {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .profile > .profile-periods {
+    grid-column: span 2;
+  }
+
+  .profile > :nth-child(odd of .profile-figures, .profile-split, .actchart):nth-last-child(1 of .profile-figures, .profile-split, .actchart) {
+    grid-column: auto;
+  }
+
+  .profile > :nth-child(3n + 1 of .profile-figures, .profile-split, .actchart):nth-last-child(1 of .profile-figures, .profile-split, .actchart) {
+    grid-column: 1 / -1;
+  }
+
+  .profile > :nth-child(3n + 2 of .profile-figures, .profile-split, .actchart):nth-last-child(1 of .profile-figures, .profile-split, .actchart) {
+    grid-column: span 2;
+  }
+}

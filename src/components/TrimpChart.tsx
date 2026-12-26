@@ -35,6 +35,8 @@ interface Props {
   helpKey: string;
   /** Profil : une carte à part ; Statistiques : posé dans son panneau. */
   card?: boolean;
+  /** Hauteur des barres, en pixels. */
+  plotH?: number;
 }
 
 /**
@@ -45,7 +47,7 @@ interface Props {
  * ouvrant son analyse. Au Profil, sur 30 jours, le total de chaque semaine
  * est écrit sous ses jours (lot 335). Rien sans session à TRIMP dans la période.
  */
-function TrimpChart({ sessions, trimpOf, basis, period, nowMs, activityById, activityOrder, helpKey, card = false }: Props) {
+function TrimpChart({ sessions, trimpOf, basis, period, nowMs, activityById, activityOrder, helpKey, card = false, plotH = PLOT_H }: Props) {
   const openSession = useOpenSession();
   const shown = useThemedShade();
   const help = useHelp(helpKey);
@@ -59,7 +61,7 @@ function TrimpChart({ sessions, trimpOf, basis, period, nowMs, activityById, act
   const highest = Math.max(...chart.bars.map((b) => b.total));
   // Les piles d'une barre sont séparées de 2 px (ActivityChart.css) : la hauteur les laisse de côté.
   const gaps = 2 * Math.max(0, ...chart.bars.map((b) => b.stacks.length - 1));
-  const scale = (PLOT_H - 4 - gaps) / highest;
+  const scale = (plotH - 4 - gaps) / highest;
   const grid = trimpGridLines(highest, scale, GRID_MIN_GAP_PX);
   const bar = picked === null ? null : chart.bars[picked] ?? null;
   const gap = chart.bars.length > 30 ? '2px' : '3px';
@@ -77,7 +79,7 @@ function TrimpChart({ sessions, trimpOf, basis, period, nowMs, activityById, act
       {help?.open && <CardioLoadHelp basis={basis} period />}
 
       <div className="trimpchart">
-      <div className="actchart__plot" style={{ height: `${PLOT_H}px`, gap }}>
+      <div className="actchart__plot" style={{ height: `${plotH}px`, gap }}>
         {/* Lignes de 25 en 25, chiffre une ligne sur deux (demande du 08/12), devant les barres pour s'y lire. */}
         {grid.map((g) => (
           <span key={g.value} className="trimpchart__line" style={{ bottom: `${g.value * scale}px` }} aria-hidden="true">

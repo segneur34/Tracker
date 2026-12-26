@@ -75,6 +75,14 @@
   }
 }
 
+/* Ordinateur : les seize sur une ligne, la carte a toute la largeur (lot 356). */
+@media (min-width: 1100px) and (pointer: fine) {
+  .avatar-picker__grid {
+    grid-template-columns: repeat(16, minmax(0, 1fr));
+    max-width: 1280px;
+  }
+}
+
 .avatar-picker__choice {
   aspect-ratio: 1;
   padding: 0;

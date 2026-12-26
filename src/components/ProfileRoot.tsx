@@ -191,11 +191,13 @@ const seenFrame = (rest: RootFrame, seen: LastSeen, goalMin: number, period: num
   fallen: seen.period === period ? rest.fallen : 0,
 });
 
-function ProfileRoot({ growth, goalMin, cardSelectors, ready, open, onClose }: {
+function ProfileRoot({ growth, goalMin, cardSelectors, referenceHeights, ready, open, onClose }: {
   growth: RootGrowth;
   goalMin: number;
   /** Cadres de la page, dans l'ordre ; ceux qui manquent sont sautés. */
   cardSelectors: readonly string[];
+  /** Hauteurs qui règlent la longueur du tour (`tourLength`) : les rangées sur ordinateur, sinon celles d'une colonne. */
+  referenceHeights?: readonly number[];
   /** Bibliothèque lue et fiches calculées : la racine peut rejouer ce qui a changé depuis la dernière visite. */
   ready: boolean;
   open: boolean;
@@ -248,15 +250,23 @@ function ProfileRoot({ growth, goalMin, cardSelectors, ready, open, onClose }: {
     const cards = cardSelectors.map((s) => page.querySelector(s)).filter((el): el is Element => el !== null).map(boxOf);
     // La graine au milieu du bas du carré de la pousse (`rootRoute`, sans `seed`).
     const layout: RootLayout = { slot: boxOf(slotEl), cards };
+    // Page à toute la largeur (ordinateur) : elle perd celle de la barre de défilement quand un bloc déplié la fait paraître.
+    // Le choix de la photo, lui, s'ouvre entre la bande et le premier cadre : ni l'un ni l'autre ne change la longueur du tour.
+    if (referenceHeights) {
+      layout.scrollbar = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
+      const banner = [...page.children].find((child) => child.contains(slotEl));
+      if (banner) layout.firstTop = boxOf(banner).b + (parseFloat(getComputedStyle(page).rowGap) || 0);
+    }
     const width = page.offsetWidth;
-    const layoutId = `${layoutKey(layout)}|${width}`;
-    if (builtRef.current?.key !== layoutId) builtRef.current = { key: layoutId, model: buildRootModel(layout, ROOT_STYLE) };
+    const layoutId = `${layoutKey(layout)}|${width}|${referenceHeights?.join(',') ?? ''}`;
+    if (builtRef.current?.key !== layoutId) builtRef.current = { key: layoutId, model: buildRootModel(layout, ROOT_STYLE, referenceHeights) };
     const model = builtRef.current.model;
     // Sa longueur ne suit pas la page : une page plus courte que la page de référence descend jusqu'au bas de la racine.
     const style = getComputedStyle(page);
     const padding = style.boxSizing === 'border-box' ? 0
       : ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth'].reduce((sum, k) => sum + (parseFloat(style[k as 'paddingTop']) || 0), 0);
-    if (model) page.style.setProperty('min-height', `${Math.ceil(model.bottom + ROOT_BOTTOM_MARGIN - padding)}px`);
+    // `--page-min-h` (ordinateur, `ProfilePage.css`) : le fond dessiné descend au moins jusqu'au bas de l'écran.
+    if (model) page.style.setProperty('min-height', `max(var(--page-min-h, 0px), ${Math.ceil(model.bottom + ROOT_BOTTOM_MARGIN - padding)}px)`);
     else page.style.removeProperty('min-height');
     const height = page.offsetHeight;
     const key = `${layoutId}x${height}`;
@@ -272,7 +282,7 @@ function ProfileRoot({ growth, goalMin, cardSelectors, ready, open, onClose }: {
     colorsRef.current = readRootColors(canvas);
     modelRef.current = { key, model, width, height, dpr };
     paint();
-  }, [cardSelectors, paint]);
+  }, [cardSelectors, referenceHeights, paint]);
 
   // Thème changé (clair, sombre, économe) : les couleurs `--root-*` relues, la racine redessinée telle quelle.
   const theme = useAppliedTheme();
@@ -288,10 +298,19 @@ function ProfileRoot({ growth, goalMin, cardSelectors, ready, open, onClose }: {
     if (!page) return;
     measure();
     const observer = new ResizeObserver(() => measure());
-    observer.observe(page);
+    // La page, et chacun de ses blocs (lot 356) : sur un grand écran, un détail déplié ne change pas la hauteur de la page,
+    // qui remplit déjà l'écran, mais déplace les cadres. Le canevas, que `measure` dimensionne, est laissé de côté.
+    const watch = () => {
+      observer.observe(page);
+      for (const child of page.children) if (child !== canvasRef.current) observer.observe(child);
+    };
+    watch();
+    const arrivals = new MutationObserver(watch);
+    arrivals.observe(page, { childList: true });
     window.addEventListener('resize', measure);
     return () => {
       observer.disconnect();
+      arrivals.disconnect();
       window.removeEventListener('resize', measure);
       page.style.removeProperty('min-height');
     };

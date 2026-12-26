@@ -786,6 +786,7 @@ inCard | src/core/rootPath.ts | Point dans un cadre, à `inset` pixels de son bo
 indexAt | src/core/rootPath.ts | Indice du premier point d'abscisse au moins `s`.
 layoutKey | src/core/rootPath.ts | Clé d'une disposition, au pixel près : la racine se reconstruit quand elle change.
 placeRootlets | src/core/rootPath.ts | Radicelles de la période : une par tranche de 5 minutes d'activité (120 au
+referenceRowHeights | src/core/rootPath.ts | Hauteurs des rangées de la page de référence sur `columns` colonnes : le niveau et les périodes, pu…
 rootMaturity | src/core/rootPath.ts | Épaississement de la racine mûre : 1 jusqu'au tour, puis jusqu'à 1,6.
 rootRoute | src/core/rootPath.ts | Chemin de la racine mère et des branches qui ferment les cadres, sans
 rootVisibility | src/core/rootPath.ts | Longueur visible de chaque morceau au niveau `level` (en étapes, le tour
@@ -1430,6 +1431,7 @@ useMediaQuery | src/hooks/useNarrowScreen.ts | Vrai tant que la requête répond
 useNarrowScreen | src/hooks/useNarrowScreen.ts | Vrai sur un écran de téléphone, droit ou tourné.
 usePhoneLandscape | src/hooks/useNarrowScreen.ts | Vrai sur un téléphone tourné.
 usePrefersReducedMotion | src/hooks/useNarrowScreen.ts | Vrai quand le système demande moins de mouvement.
+useViewportHeight | src/hooks/useNarrowScreen.ts | Hauteur de la fenêtre en pixels, suivie en direct ; `null`, sans rien suivre, tant que `enabled` es…
 useNearViewport | src/hooks/useNearViewport.ts | Vrai dès que `frame` approche de l'écran (à `margin` près), et le reste :
 useNow | src/hooks/useNow.ts | « Maintenant », pour les pages qui comptent en jours et en semaines
 forgetFormerAnalysisTabs | src/hooks/useOpenSections.ts | Efface au démarrage les onglets ouverts que les analyses retenaient avant le

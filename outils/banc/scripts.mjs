@@ -100,6 +100,8 @@ export const SCRIPTS = [
     manuel: 'à lancer après library.mjs, sur le même profil Chrome' },
   { nom: 'library3', args: ['{port}', '{dossierGpx}'], pages: ['bibliotheque', 'course'],
     manuel: 'il faut course.gpx dans le dossier de --gpx' },
+  // Pages à toute la largeur sur ordinateur, inchangées ailleurs (lot 356) : la partie « ordinateur » se saute sur une version d'avant.
+  { nom: 'largeur', args: ['{port}', '{captures?}'], pages: ['profil'] },
   { nom: 'marche', args: ['{port}', '{captures?}'], pages: ['reglages', 'enregistrer'] },
   { nom: 'materiel', args: ['{port}', '{captures?}'], pages: ['course', 'velo', 'surf', 'reglages'] },
   { nom: 'materiel-fin', args: ['{port}', '{travail}', '{captures?}'], pages: ['enregistrer', 'course'], solo: true, accelerable: true },

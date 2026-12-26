@@ -100,6 +100,13 @@ export interface RootLayout {
    * l'eau peinte du coin de la bande du Profil, juste au-dessus du premier cadre.
    */
   seed?: { x: number; y: number };
+  /**
+   * Largeur prise à la page par la barre de défilement, sur ordinateur (lot 356) : le tour se mesure sans elle, pour que
+   * sa longueur ne change pas quand un bloc déplié la fait paraître. Le dessin, lui, suit la page réelle.
+   */
+  scrollbar?: number;
+  /** Haut du premier cadre quand rien ne s'est ouvert entre lui et la bande (le choix de la photo), sur ordinateur : le tour se mesure de là. */
+  firstTop?: number;
 }
 
 export interface RootStyle {
@@ -223,6 +230,28 @@ interface Route {
   branches: { vertices: Vertex[]; radii: number[] }[];
 }
 
+/** Rangée de cadres côte à côte (lot 356, ordinateur) : son contour, et ses cadres de gauche à droite. */
+interface CardRow {
+  box: Box;
+  cards: Box[];
+}
+
+/** Rangées de la page : un cadre qui commence avant le bas de la rangée en cours en fait partie. Une colonne : un cadre par rangée. */
+const cardRows = (cards: readonly Box[]): CardRow[] => {
+  const rows: CardRow[] = [];
+  for (const c of cards) {
+    const row = rows.at(-1);
+    if (row && c.y < row.box.b) {
+      row.box = { x: Math.min(row.box.x, c.x), y: Math.min(row.box.y, c.y), r: Math.max(row.box.r, c.r), b: Math.max(row.box.b, c.b) };
+      row.cards.push(c);
+    } else rows.push({ box: c, cards: [c] });
+  }
+  return rows;
+};
+
+/** Rayon du départ d'une branche d'allée, qui quitte la racine mère dans son sens avant de descendre. */
+const ALLEY_RADIUS = 14;
+
 /** Hauteur, au-dessus du premier cadre, où la racine le longe avant de descendre dans la marge de droite. */
 const HUG_ABOVE = 5;
 
@@ -236,6 +265,11 @@ const HUG_ABOVE = 5;
  * Départ (lot 279) : de la graine (`seed`, sinon le milieu du bas du carré),
  * la racine descend s'il le faut jusqu'au-dessus du premier cadre, le longe
  * vers la droite jusqu'à la marge, puis serpente ; aucune boucle hors de la page.
+ *
+ * Cadres côte à côte (lot 356) : la racine mère contourne chaque rangée comme un
+ * seul cadre, et une branche descend dans chaque allée, d'un intervalle au
+ * suivant ; pas dans la première rangée (le niveau et les périodes), dont la
+ * racine ne longe que le dessus, la droite et le dessous.
  */
 export const rootRoute = ({ slot, cards, seed: at }: RootLayout, tail = 0): Route | null => {
   if (cards.length === 0) return null;
@@ -252,18 +286,25 @@ export const rootRoute = ({ slot, cards, seed: at }: RootLayout, tail = 0): Rout
   const radii = flat ? [0, 9] : [0, 9, 9];
   const branches: Route['branches'] = [];
   let side = 1;
-  const yB = cards[cards.length - 1].b + o;
-  for (let k = 0; k + 1 < cards.length; k++) {
-    const gap = (cards[k].b + cards[k + 1].y) / 2;
+  const rows = cardRows(cards);
+  const yB = rows[rows.length - 1].box.b + o;
+  for (let k = 0; k + 1 < rows.length; k++) {
+    const gap = (rows[k].box.b + rows[k + 1].box.y) / 2;
     vertices.push({ x: lane(side), y: gap }, { x: lane(-side), y: gap });
     radii.push(rc, rc);
     // Le côté `side` du cadre k + 1 reste libre : une branche le longe jusqu'au virage suivant.
     const x = lane(side);
-    if (k + 2 < cards.length) {
-      const next = (cards[k + 1].b + cards[k + 2].y) / 2;
+    const next = k + 2 < rows.length ? (rows[k + 1].box.b + rows[k + 2].box.y) / 2 : yB;
+    if (k + 2 < rows.length) {
       branches.push({ vertices: [{ x, y: gap - rc }, { x, y: next + rc * 0.55 }], radii: [0, 0] });
     } else {
       branches.push({ vertices: [{ x, y: gap - rc }, { x, y: yB }, { x: x - side * 16, y: yB }], radii: [0, 12, 0] });
+    }
+    // Allées de la rangée k + 1, dans l'ordre où la racine mère les passe.
+    const row = rows[k + 1].cards;
+    const alleys = row.slice(1).map((c, i) => (row[i].r + c.x) / 2);
+    for (const at of side > 0 ? alleys.reverse() : alleys) {
+      branches.push({ vertices: [{ x: at + side * ALLEY_RADIUS, y: gap }, { x: at, y: gap }, { x: at, y: next }], radii: [0, ALLEY_RADIUS, 0] });
     }
     side = -side;
   }
@@ -292,6 +333,27 @@ export const REFERENCE_CARD_HEIGHTS: readonly number[] = [46, 34, 178, 318, 273]
 /** Gouttière entre deux cadres de la page de référence. */
 export const REFERENCE_GAP = 20;
 
+/**
+ * Hauteurs de référence des cadres côte à côte (lot 356), relevées sur le Profil « Année » à 1440 × 900 : la rangée du
+ * niveau et des périodes, un cadre de chiffres ou de répartition, une carte de graphe sans ses barres.
+ */
+const ROW_LEVEL_H = 46;
+const ROW_FIGURES_H = 266;
+const ROW_CHART_H = 128;
+
+/**
+ * Hauteurs des rangées de la page de référence sur `columns` colonnes : le niveau et les périodes, puis les chiffres, la
+ * répartition, la charge (`charge`, absente sans FC max) et les activités, à la suite. `plotH` : hauteur des barres des
+ * deux graphes. Ni la période ni un détail déplié n'y entrent : la longueur du tour n'en dépend pas.
+ */
+export const referenceRowHeights = (columns: number, charge: boolean, plotH: number): number[] => {
+  const chart = ROW_CHART_H + plotH;
+  const cards = [ROW_FIGURES_H, ROW_FIGURES_H, ...(charge ? [chart] : []), chart];
+  const rows = [ROW_LEVEL_H];
+  for (let i = 0; i < cards.length; i += columns) rows.push(Math.max(...cards.slice(i, i + columns)));
+  return rows;
+};
+
 const routeLength = (route: Route): number => sampleRoute(route.trunk.vertices, route.trunk.radii).at(-1)!.s;
 
 /**
@@ -299,11 +361,16 @@ const routeLength = (route: Route): number => sampleRoute(route.trunk.vertices, 
  * qui garde du réel la largeur de la colonne, le carré et le haut du premier
  * cadre, et pour le reste des cadres de hauteur fixe. `null` sans cadre.
  */
-export const tourLength = ({ slot, cards, seed }: RootLayout, heights: readonly number[] = REFERENCE_CARD_HEIGHTS): number | null => {
+export const tourLength = (
+  { slot: slotAt, cards, seed: seedAt, scrollbar = 0, firstTop }: RootLayout, heights: readonly number[] = REFERENCE_CARD_HEIGHTS,
+): number | null => {
   if (cards.length === 0) return null;
   const x = Math.min(...cards.map((c) => c.x));
-  const r = Math.max(...cards.map((c) => c.r));
-  let y = cards[0].y;
+  // Sans la barre de défilement, le bord droit et le carré, calé sur lui, seraient plus loin d'autant.
+  const r = Math.max(...cards.map((c) => c.r)) + scrollbar;
+  const slot = { ...slotAt, x: slotAt.x + scrollbar, r: slotAt.r + scrollbar };
+  const seed = seedAt && { x: seedAt.x + scrollbar, y: seedAt.y };
+  let y = firstTop ?? cards[0].y;
   const reference = heights.map((h): Box => {
     const box = { x, y, r, b: y + h };
     y += h + REFERENCE_GAP;
@@ -387,9 +454,12 @@ export const buildRootModel = (
   const tour = tourLength(layout, referenceHeights);
   if (!route || tour === null) return null;
   // Une page plus courte que la référence prolonge la racine sous son dernier cadre, jusqu'à la longueur du tour.
+  // Cadres côte à côte : pas de queue, qui rallongerait de plus d'un écran une page faite pour tenir dans un seul ; une
+  // rangée absente (période sans session) laisse seulement la racine finir son tour plus tôt.
+  const column = cardRows(layout.cards).every((row) => row.cards.length === 1);
   let have = routeLength(route);
   let tail = 0;
-  for (let k = 0; k < 3 && have < tour - 0.5; k++) {
+  for (let k = 0; column && k < 3 && have < tour - 0.5; k++) {
     tail += tour - have;
     route = rootRoute(layout, tail)!;
     have = routeLength(route);
@@ -538,6 +608,7 @@ export const placeRootlets = (model: RootModel, vis: readonly (number | null)[],
 };
 
 /** Clé d'une disposition, au pixel près : la racine se reconstruit quand elle change. */
-export const layoutKey = ({ slot, cards, seed }: RootLayout): string =>
+export const layoutKey = ({ slot, cards, seed, scrollbar }: RootLayout): string =>
   [slot, ...cards].map((b) => [b.x, b.y, b.r, b.b].map(Math.round).join(',')).join(';')
-  + (seed ? `@${Math.round(seed.x)},${Math.round(seed.y)}` : '');
+  + (seed ? `@${Math.round(seed.x)},${Math.round(seed.y)}` : '')
+  + (scrollbar ? `+${scrollbar}` : '');

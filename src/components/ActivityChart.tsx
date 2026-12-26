@@ -41,7 +41,8 @@ const TOTALS_DEFAULT = { totaux: false };
 const distanceText = (m: number, activity: Activity): string => formatDistance(m, effectiveDistanceUnit(activity), 1);
 
 
-function ActivityChart({ period, nowMs }: { period: ChartRange; nowMs: number }) {
+/** `plotH` : hauteur des barres, celle du téléphone par défaut ; la hauteur maximale d'une session la suit. */
+function ActivityChart({ period, nowMs, plotH = PLOT_H }: { period: ChartRange; nowMs: number; plotH?: number }) {
   const { all, activityById } = useVisibleStatSessions();
   const openSession = useOpenSession();
   const navigate = useNavigate();
@@ -63,7 +64,7 @@ function ActivityChart({ period, nowMs }: { period: ChartRange; nowMs: number })
     [chartSessions, period, nowMs, activities]
   );
 
-  const unitH = activityBarUnit(chart.bars, PLOT_H - 4, STACK_GAP, UNIT_MAX_H);
+  const unitH = activityBarUnit(chart.bars, plotH - 4, STACK_GAP, (UNIT_MAX_H * plotH) / PLOT_H);
   const totalSessions = chart.totals.reduce((n, t) => n + t.sessions, 0);
   const bar = picked === null ? null : chart.bars[picked] ?? null;
   // Une barre par semaine ou par mois : le détail donne aussi le jour de chaque session.
@@ -77,7 +78,7 @@ function ActivityChart({ period, nowMs }: { period: ChartRange; nowMs: number })
       </div>
       <HelpText helpKey="profil:activites" note>Toucher une barre pour le détail de ses sessions.</HelpText>
 
-      <div className="actchart__plot" style={{ height: `${PLOT_H}px`, gap: chart.bars.length > 30 ? '2px' : '3px' }}>
+      <div className="actchart__plot" style={{ height: `${plotH}px`, gap: chart.bars.length > 30 ? '2px' : '3px' }}>
         {chart.bars.map((b, i) => (
           <button
             key={b.startMs}

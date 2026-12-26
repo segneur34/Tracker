@@ -14,12 +14,14 @@ import WelcomeBanner from '../components/WelcomeBanner';
 import { IconChevronRight, IconPin } from '../components/icons';
 import SegmentedControl from '../components/ui/SegmentedControl';
 import { activityFamily, type Activity } from '../core/activities';
-import { plural } from '../core/basics';
+import { clamp, plural } from '../core/basics';
+import { referenceRowHeights } from '../core/rootPath';
 import { STORAGE_KEYS } from '../core/storageKeys';
 import { activityIcon } from '../core/activityIcons';
 import { DISTANCE_UNIT_SYMBOL, formatDuration, toDisplayDistance } from '../core/units';
 import { libraryPath, recentSpotPath } from '../core/parentPage';
 import { useFavoriteBackdrop } from '../hooks/useFavoriteBackdrop';
+import { SCREEN_BREAKPOINTS, useMediaQuery, useViewportHeight } from '../hooks/useNarrowScreen';
 import { useOpenSections } from '../hooks/useOpenSections';
 import { useProfileRoot } from '../hooks/useProfileRoot';
 import { useSportLevel } from '../hooks/useSportLevel';
@@ -51,6 +53,9 @@ import './ProfilePage.css';
  * plus de temps, avec son dessin) ; la répartition du temps par activité en
  * anneau (le total au centre ; « Autres » se déplie dans le détail), la charge
  * (TRIMP), et le graphe d'activités de la même période.
+ * Sur ordinateur (lot 356), la page prend toute la largeur : les cartes deux
+ * par deux, trois par trois sur un écran très large (`ProfilePage.css`, en CSS
+ * seul), et les graphes suivent la hauteur de l'écran.
  * Mêmes sessions que les statistiques : ni celles d'une activité ou d'une
  * famille cachée, ni celles à classer. Distance en km quelle que soit l'unité
  * des activités : une somme de toutes les familles ne tient qu'en une unité.
@@ -73,6 +78,16 @@ const DETAIL_DEFAULT = { detail: false };
 
 /** Cadres que la racine entoure (`ProfileRoot`), dans l'ordre de la page : la ligne « Niveau » en tête, toujours rendue. */
 const ROOT_CARDS = ['.profile-level', '.profile-periods', '.profile-figures', '.profile-split', '.actchart', '.actchart ~ .actchart'];
+
+/**
+ * Hauteur des barres des deux graphes sur ordinateur, en pixels : `min` jusqu'à une fenêtre de `fromH` de haut, puis la
+ * moitié de la hauteur en plus, `max` au plus ; de `step` en `step`, pour ne pas tout redessiner à chaque pixel.
+ */
+const PLOT_ON_DESKTOP = { min: 80, max: 320, fromH: 820, share: 0.5, step: 10 } as const;
+const desktopPlotHeight = (viewportH: number): number => {
+  const { min, max, fromH, share, step } = PLOT_ON_DESKTOP;
+  return clamp(min + Math.floor(((viewportH - fromH) * share) / step) * step, min, max);
+};
 
 /** Au-delà, les plus petites parts se regroupent en « Autres » : un anneau ne se lit plus. */
 const MAX_SLICES = 6;
@@ -148,6 +163,17 @@ function ProfilePage() {
   // Charge (TRIMP, lot 301) : graphe à part, entre la répartition du temps et le graphe d'activités ; rien sans FC max connue.
   const trimpOf = useTrimpOf(activityById);
   const trimpBase = useMemo(() => trimpFor(profile, null, effectiveHrOffset), [profile]);
+
+  // Ordinateur (lot 356) : hauteur des graphes, et rangées de référence de la racine ; `undefined` ailleurs, rien ne change.
+  const desktop = useMediaQuery(SCREEN_BREAKPOINTS.desktop);
+  const ultraWide = useMediaQuery(SCREEN_BREAKPOINTS.desktopUltraWide);
+  const viewportH = useViewportHeight(desktop);
+  const plotH = viewportH === null ? undefined : desktopPlotHeight(viewportH);
+  const hasCharge = Boolean(trimpOf && trimpBase);
+  const referenceHeights = useMemo(
+    () => (plotH === undefined ? undefined : referenceRowHeights(ultraWide ? 3 : 2, hasCharge, plotH)),
+    [plotH, ultraWide, hasCharge],
+  );
 
   const shown = useThemedShade();
   const { slices, others } = useMemo((): { slices: Slice[]; others: Slice[] } => {
@@ -367,10 +393,10 @@ function ProfilePage() {
 
       {sessions.length > 0 && trimpOf && trimpBase && (
         <TrimpChart key={`trimp-${period}`} sessions={all} trimpOf={trimpOf} basis={trimpBase} period={period} nowMs={nowMs}
-          activityById={activityById} activityOrder={activityOrder} helpKey="profil:charge" card />
+          activityById={activityById} activityOrder={activityOrder} helpKey="profil:charge" card plotH={plotH} />
       )}
-      {sessions.length > 0 && <ActivityChart key={period} period={period} nowMs={nowMs} />}
-      <ProfileRoot growth={root.growth} goalMin={root.goalMin} cardSelectors={ROOT_CARDS}
+      {sessions.length > 0 && <ActivityChart key={period} period={period} nowMs={nowMs} plotH={plotH} />}
+      <ProfileRoot growth={root.growth} goalMin={root.goalMin} cardSelectors={ROOT_CARDS} referenceHeights={referenceHeights}
         ready={status === 'ready' && !scanning} open={rootOpen} onClose={closeRoot} />
     </div>
   );

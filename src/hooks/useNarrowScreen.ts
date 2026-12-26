@@ -49,6 +49,12 @@ export const SCREEN_BREAKPOINTS = {
   fieldPortrait: '(max-aspect-ratio: 3/4)',
   /** Écran tactile : pas de texte sélectionné par l'appui long d'Enregistrer (`RecordingPage.css`, lot 360). */
   touchScreen: '(pointer: coarse)',
+  /** Ordinateur : la page prend toute la largeur, cartes côte à côte (lot 356) ; ni un doigt ni une fenêtre étroite. */
+  desktop: '(min-width: 1100px) and (pointer: fine)',
+  /** Ordinateur à l'écran très large : une colonne de plus (lot 356). */
+  desktopUltraWide: '(min-width: 2200px) and (pointer: fine)',
+  /** Ordinateur à l'écran bas, un portable de 1366 × 768 : tête de page resserrée (lot 356). */
+  desktopLow: '(min-width: 1100px) and (max-height: 839.98px) and (pointer: fine)',
   /** Planification, grand écran (`PlanningPage.css`). */
   planningWide: '(min-width: 1200px)',
   /** Mouvement réduit demandé au système (case du bouton glissant, `ui.css` ; animation de la racine du Profil). */
@@ -75,6 +81,21 @@ export function useMediaQuery(media: string): boolean {
 /** Vrai quand le système demande moins de mouvement. */
 export function usePrefersReducedMotion(): boolean {
   return useMediaQuery(SCREEN_BREAKPOINTS.reducedMotion);
+}
+
+/** Hauteur de la fenêtre en pixels, suivie en direct ; `null`, sans rien suivre, tant que `enabled` est faux. */
+export function useViewportHeight(enabled: boolean): number | null {
+  const [height, setHeight] = useState(() => window.innerHeight);
+
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const onResize = () => setHeight(window.innerHeight);
+    onResize();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [enabled]);
+
+  return enabled ? height : null;
 }
 
 /** Vrai sur un écran de téléphone, droit ou tourné. */
