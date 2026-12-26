@@ -25,6 +25,13 @@ enum CommandeTimer {
     CMD_ARRETER
 }
 
+// L'enregistrement d'un appareil, tel qu'un message le dit : aucun, en cours, en pause demandée à la main.
+enum EtatEnregistrement {
+    ENR_AUCUN,
+    ENR_COURS,
+    ENR_PAUSE
+}
+
 // Sortes de phases.
 enum SortePhase {
     PHASE_DEPART,
@@ -158,6 +165,10 @@ class CourseTimer {
     var blocs as Array<Array<Number>>;
     // Les commandes, deux nombres chacune : la commande, puis son instant.
     var commandes as Array<Number> = [] as Array<Number>;
+    // La dernière pause (CMD_PAUSE) ou reprise (CMD_REPRENDRE) de l'enregistrement demandée à la main, ici ou au
+    // téléphone, pendant ce timer, et son instant ; vide sans aucune. Le timer n'y est pour rien : ses pauses à lui sont
+    // dans ses commandes. La plus récente fait foi, les précédentes ne servent plus.
+    var pauseEnr as Array<Number> = [] as Array<Number>;
 
     // Temps de séance écoulé et état, au dernier calcul (calculer).
     var ecouleMs as Number = 0;
@@ -249,6 +260,39 @@ class CourseTimer {
         }
         return neuve;
     }
+
+    // Une pause ou une reprise de l'enregistrement faite ici, toujours après la dernière connue : l'horloge du téléphone
+    // peut avancer d'une seconde sur celle de la montre.
+    function noterPause(commande as CommandeTimer, instantMs as Number) as Void {
+        var apres = pauseEnr.size() == 2 && pauseEnr[1] >= instantMs ? pauseEnr[1] + 1 : instantMs;
+        pauseEnr = [commande, apres] as Array<Number>;
+    }
+
+    // Celle que dit le téléphone ; vrai si elle est plus récente que celle d'ici : elle seule est alors à suivre.
+    function recevoirPause(recue as Array<Number>) as Boolean {
+        if (!pausePlusRecente(recue, pauseEnr)) {
+            return false;
+        }
+        pauseEnr = recue;
+        return true;
+    }
+}
+
+// Vrai si la pause ou la reprise a est plus récente que b (vides : aucune) ; à date égale, la reprise l'emporte, des deux
+// côtés (isNewerPause au téléphone).
+function pausePlusRecente(a as Array<Number>, b as Array<Number>) as Boolean {
+    return a.size() == 2 && (b.size() != 2 || a[1] > b[1] || (a[1] == b[1] && a[0] > b[0]));
+}
+
+// La dernière pause ou reprise de l'enregistrement d'un message, relue ; null d'un téléphone qui ne la partage pas.
+function lirePause(valeur as Object or Null) as Array<Number> or Null {
+    if (!(valeur instanceof Lang.Array) || (valeur.size() != 0 && valeur.size() != 2)) {
+        return null;
+    }
+    if (valeur.size() == 2 && (!entierEntre(valeur[0] as Object or Null, CMD_PAUSE, CMD_REPRENDRE) || !entierEntre(valeur[1] as Object or Null, 0, 0x7FFFFFFE))) {
+        return null;
+    }
+    return valeur as Array<Number>;
 }
 
 // Les commandes d'un message, relues ; null si elles ne sont pas valables.

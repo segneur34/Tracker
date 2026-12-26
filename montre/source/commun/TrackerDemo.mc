@@ -287,6 +287,45 @@ function scenarioDemo() as Symbol {
     return :timerpause;
 }
 
+// Le même timer : « Général » avec le logo du haut droit ; tout en pause ; l'écran de choix de la pause. Puis le timer seul,
+// venu du téléphone, sans session ici : personne n'enregistre, l'écran de choix ouvert (« enregistrer ici »), ou le
+// téléphone seul enregistre.
+(:scenario_timergeneral)
+function scenarioDemo() as Symbol {
+    return :timergeneral;
+}
+
+(:scenario_pausetotale)
+function scenarioDemo() as Symbol {
+    return :pausetotale;
+}
+
+(:scenario_choixpause)
+function scenarioDemo() as Symbol {
+    return :choixpause;
+}
+
+// Le timer seul en pause, puis le bas droit : le menu, « Tout mettre en pause » en tête.
+(:scenario_timermenu)
+function scenarioDemo() as Symbol {
+    return :timermenu;
+}
+
+(:scenario_timersansenreg)
+function scenarioDemo() as Symbol {
+    return :timersansenreg;
+}
+
+(:scenario_choixsansenreg)
+function scenarioDemo() as Symbol {
+    return :choixsansenreg;
+}
+
+(:scenario_timertel)
+function scenarioDemo() as Symbol {
+    return :timertel;
+}
+
 (:scenario_seances)
 function scenarioDemo() as Symbol {
     return :seances;
@@ -342,8 +381,13 @@ module Demonstration {
         :sportpied => 1, :pied => 1, :retour => 1, :piedmarche => 1, :piedmenu => 1,
         :sportvelo => 2, :velo => 2, :velomarche => 2,
         :sportsurf => 3, :surf => 3, :surfmarche => 3, :surfmenu => 3, :vagues => 3, :surfsansvagues => 3, :surfbasdroit => 3,
-        :sportentrainement => 4, :entrainement => 4, :timer => 4, :timerrepos => 4, :timerpause => 4, :seances => 4
+        :sportentrainement => 4, :entrainement => 4, :timer => 4, :timerrepos => 4, :timerpause => 4, :seances => 4,
+        :timergeneral => 4, :pausetotale => 4, :choixpause => 4, :timermenu => 4
     } as Dictionary<Symbol, Number>;
+    // Scénarios du timer, en session d'entraînement.
+    const AVEC_TIMER = [:timer, :timerrepos, :timerpause, :timergeneral, :pausetotale, :choixpause, :timermenu] as Array<Symbol>;
+    // Scénarios du timer du téléphone, sans session ici.
+    const TIMER_SEUL = [:timersansenreg, :choixsansenreg, :timertel] as Array<Symbol>;
     // Durée de l'appui tenu du scénario « tenue », en secondes (battements de seconde()).
     const SECONDES_TENUE = 3;
     const SECONDES_PASSEES = 140;
@@ -416,7 +460,20 @@ module Demonstration {
             e.ouverture.changerSport(e, 1);
             return;
         }
-        if (_scenario == :timer || _scenario == :timerrepos || _scenario == :timerpause || _scenario == :seances) {
+        if (TIMER_SEUL.indexOf(_scenario) >= 0) {
+            // Le timer pris comme de la liaison, sans message : la démonstration n'a pas de téléphone.
+            e.activite = FAMILLE_ENTRAINEMENT;
+            e.recevoirFc(FC_SESSION);
+            e.timer.telephone = _scenario == :timertel ? ENR_COURS : ENR_AUCUN;
+            e.timer.recevoir(maintenant().toLong() * 1000 - 255000, "10 × 1:00", [[1, 10, 60, 45]] as Array<Array<Number>>, [] as Array<Number>, null);
+            app.montrerTimer();
+            var vueSeule = app.vue();
+            if (_scenario == :choixsansenreg && vueSeule != null) {
+                new TrackerBoutons(e, vueSeule).boutonHaut();
+            }
+            return;
+        }
+        if (AVEC_TIMER.indexOf(_scenario) >= 0 || _scenario == :seances) {
             e.timer.retenirSeances([["10 × 1:00", [[1, 10, 60, 60]]], ["Pyramide", [[0, 0, 600], [1, 3, 30, 30], [1, 3, 60, 60]]]]);
         }
         // L'écran « Sport », depuis la voile : y choisir la famille par les fonctions des boutons de gauche, puis le
@@ -473,7 +530,7 @@ module Demonstration {
         if (_scenario == :seances) {
             return;
         }
-        if (_scenario == :timer || _scenario == :timerrepos || _scenario == :timerpause) {
+        if (AVEC_TIMER.indexOf(_scenario) >= 0) {
             // Le menu des séances refermé sur la première ; le timer avancé de deux répétitions, ou jusqu'à un repos.
             WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
             e.timer.choisie = e.timer.seances[_scenario == :timerrepos ? 1 : 0];
@@ -481,10 +538,26 @@ module Demonstration {
             var c = e.timer.course;
             if (c != null) {
                 c.departMs -= _scenario == :timerrepos ? 795000 : 255000;
-                e.timer.recevoir(c.departMs, c.nom, c.blocs, [] as Array<Number>);
+                e.timer.recevoir(c.departMs, c.nom, c.blocs, [] as Array<Number>, null);
             }
-            if (_scenario == :timerpause) {
-                e.timer.commander(CMD_PAUSE);
+            var vueTimer = app.vue();
+            if (vueTimer != null) {
+                // Les vrais boutons : le haut droit ouvre l'écran de choix, un second appui met le timer seul en pause, le
+                // milieu gauche tout.
+                var boutons = new TrackerBoutons(e, vueTimer);
+                if (_scenario == :choixpause || _scenario == :timerpause || _scenario == :pausetotale || _scenario == :timermenu) {
+                    boutons.boutonHaut();
+                }
+                if (_scenario == :timerpause || _scenario == :timermenu) {
+                    boutons.boutonHaut();
+                    if (_scenario == :timermenu) {
+                        boutons.boutonRetour();
+                    }
+                } else if (_scenario == :pausetotale) {
+                    boutons.choisirToutOuIci();
+                } else if (_scenario == :timergeneral) {
+                    vueTimer.montrer(:vitesse);
+                }
             }
             e.recevoirFc(FC_SESSION);
             return;

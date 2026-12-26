@@ -1913,16 +1913,66 @@ function essaiSuiviDuTimer(logger as Logger) as Boolean {
     var c = s.course as CourseTimer;
     Test.assert(s.actif() && s.aDire);
     // Le téléphone le redit tel quel : il le connaît, plus rien à dire, et ce n'est pas un timer neuf.
-    Test.assert(!s.recevoir(c.departMs + 0, "A", c.blocs, [] as Array<Number>) && !s.aDire);
+    Test.assert(!s.recevoir(c.departMs + 0, "A", c.blocs, [] as Array<Number>, null) && !s.aDire);
     // Une commande d'ici qu'il ne connaît pas encore reste à dire.
     Test.assert(s.commander(CMD_PAUSE) && s.aDire);
-    s.recevoir(c.departMs + 0, "A", c.blocs, [] as Array<Number>);
+    s.recevoir(c.departMs + 0, "A", c.blocs, [] as Array<Number>, null);
     Test.assert(s.aDire);
     // Un timer plus ancien est ignoré ; un plus récent prend la place ; un déjà fini, non.
-    Test.assert(!s.recevoir(c.departMs - 5000, "B", c.blocs, [] as Array<Number>) && s.course == c);
-    Test.assert(!s.recevoir(c.departMs + 1, "B", c.blocs, [CMD_ARRETER, 0] as Array<Number>) && s.course == c);
-    Test.assert(s.recevoir(c.departMs + 10, "B", c.blocs, [] as Array<Number>) && !s.aDire && s.actif());
+    Test.assert(!s.recevoir(c.departMs - 5000, "B", c.blocs, [] as Array<Number>, null) && s.course == c);
+    Test.assert(!s.recevoir(c.departMs + 1, "B", c.blocs, [CMD_ARRETER, 0] as Array<Number>, null) && s.course == c);
+    Test.assert(s.recevoir(c.departMs + 10, "B", c.blocs, [] as Array<Number>, null) && !s.aDire && s.actif());
     s.taire();
+    return true;
+}
+
+// La pause de l'enregistrement : la plus récente fait foi, la reprise à date égale ; une pause d'ici passe toujours après
+// la dernière connue ; un message d'avant ce partage, ou abîmé, n'en dit rien.
+(:test)
+function essaiPauseEnregistrement(logger as Logger) as Boolean {
+    var vide = [] as Array<Number>;
+    var pause = [CMD_PAUSE, 5000] as Array<Number>;
+    var reprise = [CMD_REPRENDRE, 5000] as Array<Number>;
+    Test.assert(pausePlusRecente(pause, vide) && !pausePlusRecente(vide, pause) && !pausePlusRecente(pause, pause));
+    Test.assert(pausePlusRecente(reprise, pause) && !pausePlusRecente(pause, reprise));
+    var c = new CourseTimer(1l, "", [[1, 3, 30, 20]] as Array<Array<Number>>);
+    Test.assert(c.recevoirPause(pause) && !c.recevoirPause(pause) && !c.recevoirPause([CMD_REPRENDRE, 4000] as Array<Number>));
+    c.noterPause(CMD_REPRENDRE, 4500);
+    Test.assert(c.pauseEnr[0] == CMD_REPRENDRE && c.pauseEnr[1] == 5001 && c.commandes.size() == 0);
+    Test.assert(lirePause(null) == null && lirePause([0]) == null && lirePause([2, 1]) == null && lirePause([0, -1]) == null);
+    Test.assert((lirePause([]) as Array<Number>).size() == 0 && (lirePause([0, 12]) as Array<Number>)[1] == 12);
+    return true;
+}
+
+// Ce que fait le haut droit, ce que propose le milieu gauche et ce que dit le signe, pour tous les états.
+(:test)
+function essaiChoixDePause(logger as Logger) as Boolean {
+    Test.assert(actionHautDroit(false, false, false) == :direct && actionHautDroit(false, true, false) == :direct);
+    Test.assert(actionHautDroit(true, false, false) == :choisir && actionHautDroit(true, false, true) == :pauseTimer);
+    Test.assert(actionHautDroit(true, true, false) == :reprendre && actionHautDroit(true, true, true) == :reprendre);
+    Test.assert(choixMilieuGauche(true, ENR_AUCUN) == :tout && choixMilieuGauche(false, ENR_COURS) == :tout);
+    Test.assert(choixMilieuGauche(false, ENR_AUCUN) == :ici);
+    Test.assert(signeEnregistrement(EN_COURS, true, ENR_PAUSE) == :enregistre && signeEnregistrement(EN_PAUSE, false, ENR_COURS) == :pause);
+    Test.assert(signeEnregistrement(AVANT_DEPART, false, ENR_COURS) == :tel && signeEnregistrement(AVANT_DEPART, false, ENR_PAUSE) == :telPause);
+    Test.assert(signeEnregistrement(AVANT_DEPART, false, ENR_AUCUN) == :non);
+    // Une session que la montre a arrêtée d'elle-même ne se dit pas en cours.
+    Test.assert(signeEnregistrement(EN_COURS, false, ENR_AUCUN) == :non);
+    return true;
+}
+
+// Le menu pendant un timer : « Tout mettre en pause » en tête quand il reste de quoi, jamais de retour depuis l'écran de
+// choix, « Passer » et « Arrêter » directement sans session.
+(:test)
+function essaiMenuPendantUnTimer(logger as Logger) as Boolean {
+    var pret = lignesDuMenu(AVANT_DEPART, false, false);
+    var aPied = lignesDuMenu(EN_COURS, false, false);
+    var voile = lignesDuMenu(EN_COURS, true, false);
+    Planche.verifierLignes(logger, lignesDuMenuTimer(pret, AVANT_DEPART, true, false), [:passer, :arreterTimer] as Array<Symbol>);
+    Planche.verifierLignes(logger, lignesDuMenuTimer(pret, AVANT_DEPART, false, true), [:tout, :retour, :passer, :arreterTimer, :quitter] as Array<Symbol>);
+    Planche.verifierLignes(logger, lignesDuMenuTimer(aPied, EN_COURS, true, false), [:timer, :enregistrer, :supprimer] as Array<Symbol>);
+    Planche.verifierLignes(logger, lignesDuMenuTimer(voile, EN_COURS, true, false), [:direction, :timer, :enregistrer, :supprimer] as Array<Symbol>);
+    Planche.verifierLignes(logger, lignesDuMenuTimer(aPied, EN_COURS, false, true), [:tout, :retour, :enregistrer, :supprimer, :timer] as Array<Symbol>);
+    Planche.verifierLignes(logger, lignesDuMenuTimer(aPied, EN_PAUSE, false, false), [:retour, :enregistrer, :supprimer, :timer] as Array<Symbol>);
     return true;
 }
 
@@ -1993,6 +2043,181 @@ class LiaisonEssai extends Liaison {
     function transmettre(message as Dictionary) as Void {
         parti = message;
     }
+}
+
+// L'enregistreur des essais : sans session de la montre, il compte les départs demandés par le téléphone et dit
+// enregistrer quand il est en cours.
+(:test)
+class EnregistreurEssai extends Enregistreur {
+    var departs as Number = 0;
+
+    function initialize() {
+        Enregistreur.initialize();
+        quitterALaFin = false;
+        timer.horloge.lireMontre(Time.now().value(), System.getTimer());
+    }
+
+    function enregistreVraiment() as Boolean {
+        return etat == EN_COURS;
+    }
+
+    function demarrerAvecLeTelephone(fiche as FicheRecue or Null) as Void {
+        departs += 1;
+        etat = EN_COURS;
+        relierAuTimer();
+    }
+
+    // Une session en cours et un timer lancé ici, dit au téléphone et connu de lui.
+    static function enTimer() as EnregistreurEssai {
+        var e = new EnregistreurEssai();
+        e.etat = EN_COURS;
+        e.timer.retenirSeances([["A", [[1, 3, 30, 20]]]]);
+        e.timer.lancer(e.timer.seances[0]);
+        e.relierAuTimer();
+        e.timer.aDire = false;
+        return e;
+    }
+
+    // Un message du timer de cet enregistreur, tel que le téléphone l'enverrait : le reste en plus de sa forme d'avant.
+    static function duTelephone(e as Enregistreur, commandes as Array<Number>, plus as Dictionary) as Dictionary {
+        var c = e.timer.course as CourseTimer;
+        var m = {
+            "t" => "tm", "i" => [(c.departMs / 1000).toNumber(), (c.departMs % 1000).toNumber()], "n" => "A",
+            "w" => [[1, 3, 30, 20]], "c" => commandes, "r" => 1, "e" => 0
+        } as Dictionary;
+        var cles = plus.keys();
+        for (var i = 0; i < cles.size(); i++) {
+            m.put(cles[i], plus[cles[i]]);
+        }
+        return m;
+    }
+}
+
+// Tout en pause au poignet, puis tout repris : le timer et la session d'ici, et ce qui en part au téléphone. La pause du
+// timer seul ne touche pas à la session.
+(:test)
+function essaiToutEnPause(logger as Logger) as Boolean {
+    var e = EnregistreurEssai.enTimer();
+    var c = e.timer.course as CourseTimer;
+    Test.assert(!e.quelqueChoseEnPause());
+    e.timer.commander(CMD_PAUSE);
+    Test.assert(e.etat == EN_COURS && c.pauseEnr.size() == 0 && e.quelqueChoseEnPause());
+    e.toutReprendre();
+    Test.assert(!e.quelqueChoseEnPause() && c.pauseEnr.size() == 0);
+    e.timer.taire();
+    // Un autre timer : deux pauses de la même milliseconde n'en font qu'une.
+    e = EnregistreurEssai.enTimer();
+    c = e.timer.course as CourseTimer;
+    e.toutMettreEnPause();
+    Test.assert(e.etat == EN_PAUSE && c.etat == TIMER_PAUSE && c.pauseEnr[0] == CMD_PAUSE && e.timer.aDire);
+    e.toutReprendre();
+    Test.assert(e.etat == EN_COURS && e.timer.actif() && !e.quelqueChoseEnPause() && c.pauseEnr[0] == CMD_REPRENDRE);
+    // Sans session ici, « tout » vaut pour celle du téléphone ; tenue pour repartie dès la reprise, il ne bloque rien.
+    var seul = EnregistreurEssai.enTimer();
+    seul.etat = AVANT_DEPART;
+    seul.timer.telephone = ENR_COURS;
+    seul.toutMettreEnPause();
+    Test.assert(seul.etat == AVANT_DEPART && (seul.timer.course as CourseTimer).pauseEnr[0] == CMD_PAUSE);
+    seul.timer.telephone = ENR_PAUSE;
+    seul.toutReprendre();
+    Test.assert(!seul.quelqueChoseEnPause() && (seul.timer.course as CourseTimer).pauseEnr[0] == CMD_REPRENDRE);
+    // Repris avant que le téléphone ait répondu à « tout » : il se dit encore en cours, sa reprise est notée quand même.
+    // La montre n'accorde que trois minuteurs : ceux d'avant s'arrêtent.
+    e.timer.taire();
+    seul.timer.taire();
+    var vite = EnregistreurEssai.enTimer();
+    vite.etat = AVANT_DEPART;
+    vite.timer.telephone = ENR_COURS;
+    vite.toutMettreEnPause();
+    vite.toutReprendre();
+    Test.assert((vite.timer.course as CourseTimer).pauseEnr[0] == CMD_REPRENDRE && vite.timer.aDire);
+    // Un timer neuf ne garde rien de ce que disait le téléphone pendant celui d'avant.
+    vite.timer.lancer(vite.timer.seances[0]);
+    Test.assert(vite.timer.telephone == ENR_AUCUN);
+    vite.timer.taire();
+    return true;
+}
+
+// La pause faite au téléphone arrête la session d'ici, sans toucher au timer ; redite, elle ne la remet pas en pause après
+// une reprise au poignet ; arrivée trop tard, le téléphone ayant fini, elle n'arrête rien.
+(:test)
+function essaiPauseDuTelephone(logger as Logger) as Boolean {
+    var e = EnregistreurEssai.enTimer();
+    var liaison = new LiaisonEssai(e);
+    var c = e.timer.course as CourseTimer;
+    var rien = [] as Array<Number>;
+    var pause = { "s" => [CMD_PAUSE, 40], "p" => ENR_PAUSE };
+    liaison.recevoir(EnregistreurEssai.duTelephone(e, rien, { "s" => rien, "p" => ENR_COURS }));
+    Test.assert(e.etat == EN_COURS && !e.timer.aDire && e.departs == 0);
+    liaison.recevoir(EnregistreurEssai.duTelephone(e, rien, pause));
+    Test.assert(e.etat == EN_PAUSE && c.etat == TIMER_COURT && !e.timer.aDire);
+    // Rien à redire de ce qui vient de lui : au plus un accusé.
+    if (liaison.parti != null) {
+        Test.assert("ok".equals((liaison.parti as Dictionary)["t"]));
+    }
+    e.toutReprendre();
+    Test.assert(e.etat == EN_COURS && c.pauseEnr[0] == CMD_REPRENDRE && e.timer.aDire);
+    liaison.recevoir(EnregistreurEssai.duTelephone(e, rien, pause));
+    Test.assert(e.etat == EN_COURS && e.timer.aDire);
+    // Un accusé d'avant la reprise ne la fait pas oublier ; celui qui la connaît, oui.
+    liaison.recevoir({ "t" => "ok", "i" => EnregistreurEssai.duTelephone(e, rien, {})["i"], "n" => 0, "s" => [CMD_PAUSE, 40] });
+    Test.assert(e.timer.aDire);
+    liaison.recevoir({ "t" => "ok", "i" => EnregistreurEssai.duTelephone(e, rien, {})["i"], "n" => 0, "s" => c.pauseEnr });
+    Test.assert(!e.timer.aDire);
+    // Pause puis fin au téléphone, apprises ensemble : la session d'ici continue.
+    liaison.recevoir(EnregistreurEssai.duTelephone(e, rien, { "s" => [CMD_PAUSE, 100000], "p" => ENR_AUCUN, "r" => 0 }));
+    Test.assert(e.etat == EN_COURS);
+    // La session d'ici partie après le timer ne se partage pas.
+    var autre = EnregistreurEssai.enTimer();
+    var liaisonAutre = new LiaisonEssai(autre);
+    // Arrêté d'abord : la fin de la session l'enverrait sinon par la vraie liaison, où le simulateur se fige.
+    autre.timer.commander(CMD_ARRETER);
+    autre.supprimer();
+    autre.fermeture = false;
+    autre.etat = EN_COURS;
+    Application.Storage.deleteValue(CLE_TIMER_CLOS);
+    liaisonAutre.recevoir(EnregistreurEssai.duTelephone(autre, rien, pause));
+    Test.assert(autre.etat == EN_COURS);
+    e.timer.taire();
+    autre.timer.taire();
+    return true;
+}
+
+// Un téléphone d'avant ce partage : la pause du timer marche comme avant, celle de l'enregistrement reste ici, sans être
+// redite sans fin.
+(:test)
+function essaiAncienTelephone(logger as Logger) as Boolean {
+    var e = EnregistreurEssai.enTimer();
+    var liaison = new LiaisonEssai(e);
+    var c = e.timer.course as CourseTimer;
+    e.toutMettreEnPause();
+    Test.assert(e.timer.aDire);
+    liaison.recevoir({ "t" => "ok", "i" => EnregistreurEssai.duTelephone(e, c.commandes, {})["i"], "n" => 1 });
+    Test.assert(!e.timer.aDire && e.etat == EN_PAUSE);
+    liaison.recevoir(EnregistreurEssai.duTelephone(e, c.commandes, {}));
+    Test.assert(!e.timer.aDire && e.etat == EN_PAUSE && e.timer.telephone == ENR_COURS);
+    e.timer.taire();
+    return true;
+}
+
+// Téléphone en pause quand son timer arrive : la session d'ici attend sa reprise, et ne part qu'une fois.
+(:test)
+function essaiDepartRetenu(logger as Logger) as Boolean {
+    var e = EnregistreurEssai.enTimer();
+    e.etat = AVANT_DEPART;
+    var liaison = new LiaisonEssai(e);
+    var rien = [] as Array<Number>;
+    liaison.recevoir(EnregistreurEssai.duTelephone(e, rien, { "s" => rien, "p" => ENR_PAUSE }));
+    Test.assert(e.departs == 0 && signeEnregistrement(e.etat, false, e.timer.telephone) == :telPause && e.quelqueChoseEnPause());
+    var reprise = { "s" => [CMD_REPRENDRE, 50], "p" => ENR_COURS };
+    liaison.recevoir(EnregistreurEssai.duTelephone(e, rien, reprise));
+    Test.assert(e.departs == 1 && e.etat == EN_COURS && !e.quelqueChoseEnPause());
+    // La session d'ici finie : le même message redit n'en fait pas partir une autre.
+    e.etat = AVANT_DEPART;
+    liaison.recevoir(EnregistreurEssai.duTelephone(e, rien, reprise));
+    Test.assert(e.departs == 1);
+    e.timer.taire();
+    return true;
 }
 
 // Un accusé parti avant la dernière commande ne la fait pas oublier ; celui qui la compte, oui.

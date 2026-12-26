@@ -98,6 +98,8 @@ class Enregistreur {
     hidden var _champActiviteTexte as FitContributor.Field or Null = null;
     // Le timer de fractionné, commun avec le téléphone.
     var timer as SuiviTimer = new SuiviTimer();
+    // Vrai quand la session en cours a couru avec le timer (relierAuTimer).
+    hidden var _avecTimer as Boolean = false;
     // Fréquence cardiaque, en battements par minute ; null sans mesure.
     var fcBpm as Number or Null = null;
     // Durée de la session au chronomètre, pauses exclues, en millisecondes ; null avant le départ.
@@ -323,12 +325,104 @@ class Enregistreur {
         return message;
     }
 
-    // Bouton du haut à droite : démarrer, mettre en pause, reprendre.
+    // Bouton du haut à droite, sans timer en cours : démarrer, mettre en pause, reprendre. Le timer fini, la pause d'une
+    // session qui a couru avec lui se dit encore au téléphone.
     function demarrerOuPause() as Void {
         if (etat == AVANT_DEPART) {
             demarrer();
-        } else if (etat == EN_COURS) {
+            return;
+        }
+        var commande = etat == EN_COURS ? CMD_PAUSE : CMD_REPRENDRE;
+        if (commande == CMD_PAUSE) {
             mettreEnPause();
+        } else {
+            reprendre();
+        }
+        if (_avecTimer) {
+            timer.noterPause(commande);
+        }
+    }
+
+    // --- La pause pendant un timer, partagée avec le téléphone (élément 353). ---
+
+    // Vrai si la montre enregistre pour de bon : lu dans sa session, jamais déduit de l'état de l'application.
+    function enregistreVraiment() as Boolean {
+        var session = _session;
+        return session != null && session.isRecording();
+    }
+
+    // L'enregistrement d'ici, tel qu'il se dit au téléphone.
+    function enregistrement() as EtatEnregistrement {
+        return etat == EN_PAUSE ? ENR_PAUSE : (enregistreVraiment() ? ENR_COURS : ENR_AUCUN);
+    }
+
+    // Lie la session en cours au timer qui court avec elle : leurs pauses se partagent, même le timer fini. Une session
+    // partie après lui n'a rien à voir avec ce que fait le téléphone.
+    function relierAuTimer() as Void {
+        if (etat != AVANT_DEPART && timer.actif()) {
+            _avecTimer = true;
+        }
+    }
+
+    // Vrai si un appui sur le haut droit a quelque chose à reprendre : le timer, la session d'ici, ou, sans session ici,
+    // celle du téléphone. Une session qui tourne ici n'attend pas le téléphone, qui peut s'être tu en pause.
+    function quelqueChoseEnPause() as Boolean {
+        var c = timer.courant();
+        return (c != null && c.etat == TIMER_PAUSE) || etat == EN_PAUSE || (etat == AVANT_DEPART && timer.telephone == ENR_PAUSE);
+    }
+
+    // Tout en pause : le timer, et l'enregistrement des deux côtés.
+    function toutMettreEnPause() as Void {
+        effacerMessage();
+        timer.commander(CMD_PAUSE);
+        arreter();
+        if (_avecTimer || etat == AVANT_DEPART) {
+            timer.noterPause(CMD_PAUSE);
+        }
+    }
+
+    // Reprend tout ce qui est en pause, des deux côtés.
+    function toutReprendre() as Void {
+        timer.commander(CMD_REPRENDRE);
+        var enPause = etat == EN_PAUSE;
+        if (enPause) {
+            relancer();
+        }
+        // Une pause demandée au téléphone se lève même s'il n'a pas encore répondu : il se dit alors toujours en cours.
+        if ((enPause && _avecTimer) || timer.telephone == ENR_PAUSE || timer.pauseSansReponse()) {
+            timer.noterPause(CMD_REPRENDRE);
+            // Tenu pour reparti : s'il ne l'est pas, son prochain message le redira.
+            if (timer.telephone == ENR_PAUSE) {
+                timer.telephone = ENR_COURS;
+            }
+        }
+    }
+
+    // La pause ou la reprise d'enregistrement que le téléphone vient de dire ; vrai si elle a changé quelque chose ici.
+    // Elle arrive parfois tard : une pause ne vaut que si le téléphone y est encore, sa session peut être finie depuis.
+    function suivrePause() as Boolean {
+        var c = timer.course;
+        if (c == null || !_avecTimer || fermeture) {
+            return false;
+        }
+        if (c.pauseEnr[0] == CMD_PAUSE) {
+            if (etat != EN_COURS || timer.telephone != ENR_PAUSE) {
+                return false;
+            }
+            mettreEnPause();
+        } else {
+            if (etat != EN_PAUSE) {
+                return false;
+            }
+            reprendre();
+        }
+        return true;
+    }
+
+    // « Enregistrer ici » : la session part, ou repart si la montre l'avait arrêtée d'elle-même.
+    function enregistrerIci() as Void {
+        if (etat == AVANT_DEPART) {
+            demarrer();
         } else {
             reprendre();
         }
@@ -397,6 +491,7 @@ class Enregistreur {
             timer.lancer(seance);
         }
         timer.choisie = null;
+        relierAuTimer();
     }
 
     // Le téléphone enregistre un fractionné : la session démarre ici aussi, pour la même activité (fiche, null si le
@@ -459,14 +554,20 @@ class Enregistreur {
         message = null;
     }
 
-    // Bouton du haut à droite, la session en cours : en pause, avec une vibration.
+    // La session en cours mise en pause, avec une vibration.
     function mettreEnPause() as Void {
         effacerMessage();
         arreter();
         vibrer();
     }
 
+    // La session reprise, avec une vibration.
     function reprendre() as Void {
+        relancer();
+        vibrer();
+    }
+
+    hidden function relancer() as Void {
         effacerMessage();
         var session = _session;
         if (session != null && !session.isRecording()) {
@@ -482,7 +583,6 @@ class Enregistreur {
         }
         _versionEntrees += 1;
         etat = EN_COURS;
-        vibrer();
     }
 
     // Termine la session en l'enregistrant, depuis la session en cours comme depuis la pause, puis ferme l'application.
@@ -584,6 +684,7 @@ class Enregistreur {
         timer.retenirLaFin();
         timer.taire();
         etat = AVANT_DEPART;
+        _avecTimer = false;
         _versionEntrees += 1;
         mesures = null;
         dureeMs = null;
@@ -615,7 +716,7 @@ class Enregistreur {
         }
     }
 
-    hidden function vibrer() as Void {
+    function vibrer() as Void {
         if (Attention has :vibrate) {
             Attention.vibrate([new Attention.VibeProfile(VIBRATION_FORCE, VIBRATION_MS)]);
         }

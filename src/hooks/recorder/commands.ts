@@ -263,7 +263,7 @@ export const continuePendingSession = exclusive(async (source: LocationSource | 
  * qui continue d'avancer, et la reprise ne relance rien (pas de première
  * position périmée). Depuis une pause automatique, la reprise devient manuelle.
  */
-export const pauseRecording = exclusive(async (): Promise<void> => {
+const pause = async (): Promise<void> => {
   const autoPaused = isAutoPause(state);
   if (state.status !== 'recording' && !autoPaused) return;
   // La durée se fige à cet instant ; depuis une pause automatique, celle-ci y reste comptée.
@@ -282,10 +282,11 @@ export const pauseRecording = exclusive(async (): Promise<void> => {
   // Le journal d'abord, le service ensuite, à l'heure de la ligne : il n'apprend jamais une pause que le journal ignore.
   await tellSourcePaused(true, frozenAtMs);
   if (state.measuringMotion) await pauseMotionCapture().catch(() => setAlert('sensors', SENSORS_PAUSE_ERROR));
-});
+};
+export const pauseRecording = exclusive(pause);
 
 /** Reprend après une pause manuelle : le prochain point gardé ouvre un nouveau segment. La source n'est relancée que si elle s'est arrêtée. */
-export const resumeRecording = exclusive(async (): Promise<void> => {
+const resume = async (): Promise<void> => {
   // Sans position (muscu), la ceinture est restée prise : un point d'heure seule ouvre le segment tout de suite, avec ou
   // sans elle (lots 210 et 338) ; l'arrêt s'y colle si elle ne mesure plus, et la pause ne compte pas.
   if (rec.heartOnly && isManualPause(state)) {
@@ -341,6 +342,17 @@ export const resumeRecording = exclusive(async (): Promise<void> => {
     // Ajouté aux autres causes, sans en effacer aucune ; un nouvel échec remplace le précédent.
     setAlert('outcome', `Reprise impossible : ${errorMessage(err, 'erreur inconnue')}`);
   }
+};
+export const resumeRecording = exclusive(resume);
+
+/**
+ * Pause ou reprise demandée par la montre (élément 353). Contrairement à un appui, elle n'est pas perdue si une commande
+ * est en route (démarrage qui prend la ceinture, reprise qui relance le GPS) : elle attend son tour. `wanted` est lu à
+ * ce moment-là, l'ordre ayant pu changer entre-temps : vrai pour la pause, faux pour la reprise, `null` pour rien.
+ */
+export const setRecordingPaused = afterCurrent(async (wanted: () => boolean | null): Promise<void> => {
+  const paused = wanted();
+  if (paused !== null) await (paused ? pause() : resume());
 });
 
 /**

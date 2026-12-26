@@ -7,10 +7,14 @@ import { getMotionCapabilities } from '../platform/motion';
 import { jsonStore } from '../platform/storage';
 import { listenToWatchApp, proposeWatchAppOpening, sendToWatchApp } from '../platform/watchApp';
 import { readIntervalRun, timerStateAt, type IntervalRun } from '../recording/intervalTimer';
-import { knowsAllOf, mergeRuns, readWatchMessage, takesOver, watchAckMessage, watchSettingsMessage, watchTimerMessage } from '../recording/watchTimer';
+import { isManualPause, isRecordingSession } from '../recording/session';
+import {
+  isNewerPause, knowsAllOf, mergeRuns, notePause, readWatchMessage, takesOver, watchAckMessage, watchSettingsMessage, watchTimerMessage,
+  type RecordingPause, type RecordingPhase,
+} from '../recording/watchTimer';
 import { effectiveCadence, effectiveHeartRate, intervalSettings, lastRecordedOrFirst, subscribeStoredSettings, visibility } from '../settings/storedSettings';
 import { adoptIntervalRun, getIntervalRun, subscribeToIntervalCommands } from './useIntervalTimer';
-import { getRecorderState, startRecording, subscribeToRecorder } from './useRecorder';
+import { getRecorderState, setRecordingPaused, startRecording, subscribeToRecorder } from './useRecorder';
 
 /**
  * Le timer de fractionné, le même sur la montre et sur le téléphone (élément 352, décision du 25/12) : lancé d'un côté,
@@ -20,6 +24,10 @@ import { getRecorderState, startRecording, subscribeToRecorder } from './useReco
  *
  * Android refuse de démarrer un enregistrement quand Tracker n'est pas à l'écran : le timer est pris quand même, la
  * montre dit d'ouvrir Tracker, et l'enregistrement part à son ouverture si la séance court encore.
+ *
+ * L'enregistrement mis en pause ou repris à la main d'un côté l'est aussi de l'autre, sans toucher au timer (élément
+ * 353, décision du 26/12), pour une session qui a couru en même temps que ce timer seulement. La dernière pause ou
+ * reprise demandée fait foi ; une pause automatique ne sort jamais d'ici.
  */
 
 /** Répétition d'un timer que la montre n'a pas confirmé, et nombre d'essais. */
@@ -44,21 +52,67 @@ let lastHeardMs = 0;
 let lastSettings = '';
 /** Départ du timer de la montre dont l'enregistrement attend que Tracker soit à l'écran, avec son activité. */
 let waiting: { startedAtMs: number; activityId: string | null } | null = null;
+/** Dernière pause ou reprise de l'enregistrement demandée à la main pendant `latest`, ici ou sur la montre. */
+let pause: RecordingPause | null = null;
+/** Vrai si la montre dit tenir sa session en pause. */
+let watchPaused = false;
+/** Départ du timer avec lequel l'enregistrement d'ici a couru : ses pauses se partagent ; `null` pour tout autre. */
+let sharedWith: number | null = null;
+/** Ordres de la montre en route vers l'enregistreur : ce qu'il change alors n'est pas une demande faite ici. */
+let applying = 0;
+/** Fin du dernier de ces ordres. */
+let applied: Promise<void> = Promise.resolve();
+/** Dernier état de l'enregistrement dit à la montre (`sharedPhase`). */
+let toldPhase: RecordingPhase = 'none';
 
 const isRunning = (run: IntervalRun): boolean => timerStateAt(run, Date.now()).phase !== null;
+const recorderPhase = (): RecordingPhase => {
+  const recorder = getRecorderState();
+  if (isManualPause(recorder)) return 'paused';
+  return recorder.status === 'recording' || recorder.status === 'paused' ? 'on' : 'none';
+};
+/** Lie l'enregistrement en cours au timer qui court avec lui ; le lien survit à la fin du timer, pas à celle de la session. */
+const share = (): void => {
+  const recorder = getRecorderState();
+  if (recorder.status === 'idle') sharedWith = null;
+  else if (latest && sharedWith !== latest.startedAtMs && isRecordingSession(recorder) && isRunning(latest)) sharedWith = latest.startedAtMs;
+};
+const isShared = (): boolean => latest !== null && sharedWith === latest.startedAtMs;
+/** Ce que la montre en sait : l'état d'une session sans rapport avec ce timer ne la regarde pas. */
+const sharedPhase = (): RecordingPhase => (isShared() ? recorderPhase() : 'none');
+/** L'enregistrement demandé par la montre attend aussi qu'elle reprenne la sienne. */
+const isHeld = (): boolean => watchPaused || pause?.paused === true;
+
 /** Retient le dernier timer ; arrêté, aussi sur l'appareil : Tracker relancé, la montre ne le fait pas repartir. */
 const setLatest = (run: IntervalRun): void => {
+  if (run.startedAtMs !== latest?.startedAtMs) {
+    pause = null;
+    watchPaused = false;
+  }
   latest = run;
+  share();
   if (run.commands.some((c) => c.kind === 'stop')) jsonStore.write(STORAGE_KEYS.watchClosedTimer, run);
 };
 const onScreen = (): boolean => document.visibilityState === 'visible';
+
+/**
+ * Met l'enregistrement dans l'état demandé en dernier, une fois la commande en cours finie. C'est alors seulement qu'on
+ * regarde s'il est partagé : pendant un départ, il ne se dit pas encore en cours.
+ */
+const applyPause = (): void => {
+  applying += 1;
+  applied = setRecordingPaused(() => (isShared() && pause !== null ? pause.paused : null)).catch(() => undefined).finally(() => { applying -= 1; });
+};
 
 const sendTimer = (): void => {
   if (repeatTimer !== null) clearTimeout(repeatTimer);
   repeatTimer = null;
   if (!latest) return;
-  const { status, activity } = getRecorderState();
-  sendToWatchApp(watchTimerMessage(latest, status === 'recording' || status === 'paused' ? activity : null, waiting !== null));
+  const { activity } = getRecorderState();
+  share();
+  const phase = sharedPhase();
+  toldPhase = phase;
+  sendToWatchApp(watchTimerMessage(latest, phase === 'none' ? null : activity, waiting !== null && !isHeld(), { pause, phase }));
   if (acknowledged) return;
   repeats += 1;
   if (repeats >= MAX_REPEATS && (lastHeardMs === 0 || repeats >= MAX_REPEATS + MAX_SLOW_REPEATS)) return;
@@ -87,7 +141,7 @@ const activityFor = (id: string | null): Activity | null => {
 
 /** Démarre l'enregistrement demandé par la montre, avec les réglages de l'activité (ceinture ou montre, cadence). */
 const startWaiting = async (): Promise<void> => {
-  if (waiting === null || !onScreen()) return;
+  if (waiting === null || !onScreen() || isHeld()) return;
   const { activityId, startedAtMs } = waiting;
   const activity = activityFor(activityId);
   waiting = null;
@@ -97,6 +151,14 @@ const startWaiting = async (): Promise<void> => {
   // La ceinture est tenue d'un bout à l'autre du départ, comme par la page Enregistrer (`useBeltWarmup`).
   if (belt) await holdBelt(HOLDER, belt).catch(() => undefined);
   try {
+    // Un départ demandé pendant une autre commande est ignoré sans rien dire : celle de la montre d'abord.
+    while (applying > 0) await applied;
+    if (latest?.startedAtMs !== startedAtMs || !isRunning(latest)) return;
+    if (isHeld()) {
+      // Mise en pause au poignet pendant ces préparatifs : le départ attend la reprise.
+      waiting = { activityId, startedAtMs };
+      return;
+    }
     await startRecording(activity, deviceLocationSource(), {
       motion: cadence ? { placement: 'taille', foil: false, jumps: false, cadence: true } : null, heartRate: belt,
     });
@@ -116,17 +178,28 @@ const receive = (value: unknown): void => {
     return;
   }
   if (message.type === 'ack') {
-    if (latest?.startedAtMs === message.startedAtMs && message.commands >= latest.commands.length) acknowledged = true;
+    // Une montre d'avant le partage des pauses ne dit rien de l'enregistrement : le compte des commandes suffit.
+    const { sharing } = message;
+    const pauseKnown = sharing === null || (!isNewerPause(pause, sharing.pause) && sharing.phase === sharedPhase());
+    if (latest?.startedAtMs === message.startedAtMs && message.commands >= latest.commands.length && pauseKnown) acknowledged = true;
     return;
   }
-  const { run, recording, activityId } = message;
+  const { run, recording, activityId, sharing } = message;
   if (latest?.startedAtMs === run.startedAtMs) {
     const merged = mergeRuns(latest, run);
-    if (merged === latest && knowsAllOf(run, latest)) {
+    const pauseKnown = sharing === null || !isNewerPause(pause, sharing.pause);
+    const newPause = sharing !== null && isNewerPause(sharing.pause, pause);
+    watchPaused = sharing?.phase === 'paused';
+    if (newPause) {
+      pause = sharing.pause;
+      applyPause();
+    }
+    if (merged === latest && knowsAllOf(run, latest) && pauseKnown && !newPause) {
       // Rien de neuf d'un côté ni de l'autre : un simple accusé, auquel la montre ne répond pas. Une montre qui a clos ce
       // timer répond à tout état par sa fin, jamais par un accusé : sa fin connue d'ici en tient lieu.
       if (!isRunning(latest)) acknowledged = true;
-      sendToWatchApp(watchAckMessage(run));
+      sendToWatchApp(watchAckMessage(run, pause));
+      void startWaiting();
       return;
     }
     if (merged !== latest) {
@@ -136,18 +209,33 @@ const receive = (value: unknown): void => {
     }
   } else if (takesOver(run, latest?.startedAtMs ?? null, Date.now())) {
     setLatest(run);
+    pause = sharing?.pause ?? null;
+    watchPaused = sharing?.phase === 'paused';
     adoptIntervalRun(run);
-    if (recording && getRecorderState().status === 'idle') {
-      waiting = { startedAtMs: run.startedAtMs, activityId };
-      void startWaiting();
-    }
+    if (pause !== null) applyPause();
+    if (recording && getRecorderState().status === 'idle') waiting = { startedAtMs: run.startedAtMs, activityId };
   } else {
     // Fini ou remplacé avant d'arriver ici : rien à prendre, mais la montre n'a plus à le redire.
-    sendToWatchApp(watchAckMessage(run));
+    sendToWatchApp(watchAckMessage(run, sharing?.pause ?? null));
     return;
   }
+  void startWaiting();
   // L'état d'ici en retour, qui vaut accusé ; la montre le confirme à son tour.
   tellTimer();
+};
+
+/** Ce que l'enregistreur vient de changer : une pause ou une reprise faite ici se note, tout changement d'état se dit. */
+let seenPhase: RecordingPhase = 'none';
+const recorderChanged = (): void => {
+  share();
+  const phase = recorderPhase();
+  const before = seenPhase;
+  seenPhase = phase;
+  // D'une session en cours à la pause, ou de la pause à la suite : ni départ, ni fin, ni session restaurée.
+  const byHand = applying === 0 && before !== phase && before !== 'none' && phase !== 'none';
+  if (byHand && latest && isShared() && pause?.paused !== (phase === 'paused')) pause = notePause(phase === 'paused', pause, latest, Date.now());
+  // La fin d'une session partagée se dit aussi, même le timer arrêté avant elle : la montre la croirait en cours.
+  if (sharedPhase() !== toldPhase) tellTimer();
 };
 
 let started = false;
@@ -171,14 +259,9 @@ export const startWatchTimer = (): void => {
       if (fresh && Date.now() - lastHeardMs > SILENT_MS) proposeWatchAppOpening();
       tellTimer();
     });
-    let recordingNow = false;
-    subscribeToRecorder(() => {
-      const { status } = getRecorderState();
-      const next = status === 'recording' || status === 'paused';
-      if (next === recordingNow) return;
-      recordingNow = next;
-      if (next && latest && isRunning(latest)) tellTimer();
-    });
+    share();
+    seenPhase = recorderPhase();
+    subscribeToRecorder(recorderChanged);
     subscribeStoredSettings(() => {
       if (settingsTimer !== null) clearTimeout(settingsTimer);
       settingsTimer = setTimeout(() => {

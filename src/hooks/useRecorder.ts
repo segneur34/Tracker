@@ -99,7 +99,8 @@ export { discardFailedSession, retryLeftCapture, savePendingSession } from './re
 export { recoverInterruptedRecording } from './recorder/recovery';
 export type { JournalRecovery } from './recorder/recovery';
 export {
-  changeRecordingActivity, continuePendingSession, pauseRecording, resumeRecording, startRecording, stopRecording, togglePauseRecording,
+  changeRecordingActivity, continuePendingSession, pauseRecording, resumeRecording, setRecordingPaused, startRecording, stopRecording,
+  togglePauseRecording,
 } from './recorder/commands';
 export { addRecordingMark, noteFitnessTest, noteIntervalRun } from './recorder/notes';
 

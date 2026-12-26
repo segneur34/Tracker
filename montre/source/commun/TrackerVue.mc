@@ -62,11 +62,14 @@ class TrackerVue extends WatchUi.View {
     hidden var _avantDepart as EcranAvantDepart;
     hidden var _palette as Palette;
     hidden var _indice as Number = 0;
+    hidden var _choixOuvert as Boolean = false;
+    hidden var _ecranPause as EcranPause;
 
     function initialize(enregistreur as Enregistreur) {
         View.initialize();
         _enregistreur = enregistreur;
         _avantDepart = new EcranAvantDepart();
+        _ecranPause = new EcranPause();
         _palette = new Palette();
     }
 
@@ -87,15 +90,40 @@ class TrackerVue extends WatchUi.View {
         return _ecrans;
     }
 
+    // Ouvre l'écran de choix de la pause (EcranPause) par-dessus l'écran montré ; fermerChoix y ramène.
+    function ouvrirChoix() as Void {
+        _choixOuvert = true;
+        WatchUi.requestUpdate();
+    }
+
+    function fermerChoix() as Void {
+        _choixOuvert = false;
+        WatchUi.requestUpdate();
+    }
+
+    // Vrai si l'écran de choix est montré. Il se ferme de lui-même quand il n'a plus lieu d'être : le timer fini, ou une
+    // pause venue du téléphone.
+    function choixMontre() as Boolean {
+        if (_choixOuvert && (_enregistreur.fermeture || !_enregistreur.timer.actif() || _enregistreur.quelqueChoseEnPause())) {
+            _choixOuvert = false;
+        }
+        return _choixOuvert;
+    }
+
     // Couleurs et polices de la montre, communes aux vues de l'application (saisie du vent).
     function palette() as Palette {
         return _palette;
     }
 
     function onUpdate(dc as Dc) as Void {
+        if (choixMontre()) {
+            _ecranPause.dessiner(dc, _enregistreur, _palette);
+            return;
+        }
+        var avecLogo = _enregistreur.timer.actif() && !_enregistreur.fermeture;
         if (_enregistreur.etat == AVANT_DEPART) {
             // Le timer seul, lancé au téléphone sans enregistrement : son écran à la place de « Prêt ».
-            if (_enregistreur.timer.actif() && !_enregistreur.fermeture) {
+            if (avecLogo) {
                 montrer(:timer);
                 ecrans()[_indice].dessiner(dc, _enregistreur, _palette);
             } else {
@@ -127,6 +155,10 @@ class TrackerVue extends WatchUi.View {
                     y += pas;
                 }
             }
+        }
+        // Un timer lancé : ce que fait le haut droit, mettre en pause ou reprendre, à côté de lui.
+        if (avecLogo) {
+            dessinerLogoHautDroit(dc, _palette, _enregistreur.quelqueChoseEnPause());
         }
     }
 

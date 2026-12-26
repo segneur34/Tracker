@@ -40,6 +40,8 @@ class SuiviTimer {
     var horloge as Horloge = new Horloge();
     // Vrai tant que le téléphone n'a pas dit connaître l'état d'ici.
     var aDire as Boolean = false;
+    // L'enregistrement du téléphone, au dernier message.
+    var telephone as Number = ENR_AUCUN;
 
     hidden var _minuteur as Timer.Timer or Null = null;
     // Début de la phase au dernier battement, pour en voir le changement ; -1 sans phase.
@@ -95,6 +97,8 @@ class SuiviTimer {
     // Lance une séance tout de suite ; un timer en cours est remplacé.
     function lancer(seance as Seance) as Void {
         course = new CourseTimer(horloge.maintenant(System.getTimer()), seance.nom, seance.blocs);
+        // Ce que faisait le téléphone pendant le timer d'avant ne vaut plus : il le redira pour celui-ci.
+        telephone = ENR_AUCUN;
         aDire = true;
         reprendreLeBattement();
     }
@@ -113,15 +117,39 @@ class SuiviTimer {
         return true;
     }
 
+    // Une pause (CMD_PAUSE) ou une reprise (CMD_REPRENDRE) de l'enregistrement faite ici, à dire au téléphone ; rien sans
+    // timer, qui seul relie les deux appareils.
+    function noterPause(commande as CommandeTimer) as Void {
+        var c = course;
+        if (c != null) {
+            c.noterPause(commande, instant(c));
+            aDire = true;
+        }
+    }
+
+    // Vrai quand l'enregistrement devrait être en pause des deux côtés depuis plus de delaiMs et que le téléphone dit
+    // encore enregistrer (hors de portée, ou d'une version qui ne connaît pas cette pause).
+    function telephoneEnregistreEncore(delaiMs as Number) as Boolean {
+        var c = course;
+        return c != null && pauseSansReponse() && instant(c) - c.pauseEnr[1] > delaiMs;
+    }
+
+    // Vrai si une pause de l'enregistrement est demandée et que le téléphone se dit toujours en cours.
+    function pauseSansReponse() as Boolean {
+        var c = course;
+        return c != null && telephone == ENR_COURS && c.pauseEnr.size() == 2 && c.pauseEnr[0] == CMD_PAUSE;
+    }
+
     // Le timer du téléphone : le même qu'ici, ses commandes s'ajoutent ; un plus récent, il prend la place, s'il court
-    // encore. Vrai si un timer neuf est pris.
-    function recevoir(departMs as Long, nom as String, blocs as Array<Array<Number>>, commandes as Array<Number>) as Boolean {
+    // encore. pause : la dernière pause d'enregistrement qu'il connaît, null s'il ne les partage pas ; elle n'est
+    // que comparée ici, Liaison la prend et la suit. Vrai si un timer neuf est pris.
+    function recevoir(departMs as Long, nom as String, blocs as Array<Array<Number>>, commandes as Array<Number>, pause as Array<Number> or Null) as Boolean {
         var c = course;
         if (c != null && c.departMs == departMs) {
             // Le téléphone connaît tout ce qu'on sait ici : plus rien à dire.
             var chezLui = new CourseTimer(departMs, nom, blocs);
             chezLui.fusionner(commandes);
-            if (!chezLui.fusionner(c.commandes)) {
+            if (!chezLui.fusionner(c.commandes) && (pause == null || !pausePlusRecente(c.pauseEnr, pause))) {
                 aDire = false;
             }
             if (c.fusionner(commandes)) {

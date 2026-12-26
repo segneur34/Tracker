@@ -17,15 +17,15 @@ const POLICES_NOMBRES = [
 ] as Array<FontType>;
 
 // Écran « Timer » : l'anneau de la phase, au bord du cadran, qui se vide avec son décompte ; en titre le nom de l'écran,
-// puis la phase, le temps qu'il lui reste en très grand, la répétition, ce qui vient ensuite et la fréquence cardiaque.
-// Le même que la carte du compteur sur le téléphone (IntervalRing.tsx). Il se montre aussi sans session, quand le timer
-// seul a été lancé au téléphone.
-class EcranTimer extends EcranDonnees {
+// le signe qui dit si l'on enregistre, puis la phase, le temps qu'il lui reste en très grand, la répétition, ce qui vient
+// ensuite et la fréquence cardiaque. Le même que la carte du compteur sur le téléphone (IntervalRing.tsx). Il se montre
+// aussi sans session, quand le timer seul a été lancé au téléphone.
+class EcranTimer extends EcranFractionne {
 
     hidden var _nom as String;
 
     function initialize() {
-        EcranDonnees.initialize();
+        EcranFractionne.initialize();
         _nom = WatchUi.loadResource(Rez.Strings.NomTimer) as String;
     }
 
@@ -46,35 +46,30 @@ class EcranTimer extends EcranDonnees {
             palette.prendreEncre(dc);
             dc.drawText(w / 2, h * 45 / 100, policeTexte(dc, texte, w * 80 / 100, h * 12 / 100), texte, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
         }
-        // En bas : la session en pause d'abord, puis le téléphone à ouvrir, sinon la fréquence cardiaque.
-        palette.prendreEncreDouce(dc);
-        var aide = null as ResourceId or Null;
-        if (enregistreur.etat == EN_PAUSE) {
-            aide = Rez.Strings.SessionEnPause;
-        } else if (telephoneAOuvrir()) {
-            aide = Rez.Strings.OuvrirTelephone;
-        }
+        dessinerSigne(dc, enregistreur, palette);
+        // En bas : ce que le téléphone ne suit pas, sinon la fréquence cardiaque.
+        var aide = aideDuTelephone();
         if (aide != null) {
             var mots = WatchUi.loadResource(aide) as String;
+            palette.prendreEncreDouce(dc);
             ecrireSurLigne(dc, w / 2, h * 90 / 100, policeTexte(dc, mots, w * 52 / 100, h * 7 / 100), mots, Graphics.TEXT_JUSTIFY_CENTER);
         } else {
-            var fc = enregistreur.fcBpm;
-            var valeur = fc != null ? fc.toString() : MANQUANT;
-            var police = policeTexte(dc, "188", w * 20 / 100, h * 8 / 100);
-            var largeur = dc.getTextWidthInPixels(valeur, police);
-            var coeur = w * 6 / 100;
-            var gauche = w / 2 - (coeur + w * 2 / 100 + largeur) / 2;
-            palette.prendreEncre(dc);
-            dessinerCoeur(dc, gauche + coeur / 2, h * 90 / 100 - Graphics.getFontAscent(police) * 40 / 100, coeur);
-            ecrireSurLigne(dc, gauche + coeur + w * 2 / 100, h * 90 / 100, police, valeur, Graphics.TEXT_JUSTIFY_LEFT);
+            dessinerCoeurDuBas(dc, palette, enregistreur.fcBpm);
         }
         dessinerNom(dc, enregistreur.activiteCourante().couleur, palette.gabarit(true), _nom);
     }
 
-    // Vrai si le timer d'ici court sans que le téléphone suive (Liaison) ; jamais sans application en marche (essais).
-    hidden function telephoneAOuvrir() as Boolean {
+    // Le téléphone enregistre encore malgré la pause d'ici, ou ne suit pas le timer : il faut l'ouvrir (Liaison) ; rien sans
+    // application en marche (essais).
+    hidden function aideDuTelephone() as ResourceId or Null {
         var liaison = liaisonDeLApplication();
-        return liaison != null && liaison.telephoneMuet();
+        if (liaison == null) {
+            return null;
+        }
+        if (liaison.telephoneEnregistreEncore()) {
+            return Rez.Strings.TelephoneEnregistreEncore;
+        }
+        return liaison.telephoneMuet() ? Rez.Strings.OuvrirTelephone : null;
     }
 
     hidden function dessinerPhase(dc as Dc, enregistreur as Enregistreur, palette as Palette, c as CourseTimer, phase as PhaseTimer) as Void {
@@ -83,25 +78,11 @@ class EcranTimer extends EcranDonnees {
         var couleur = couleurDePhase(phase);
         var enPause = c.etat == TIMER_PAUSE;
         var reste = phase.finMs - c.ecouleMs;
-        // L'anneau : ce qui reste de la phase, depuis le haut, dans le sens des aiguilles d'une montre.
-        var r = (w < h ? w : h) / 2 - 7;
-        dc.setPenWidth(12);
-        dc.setColor(0x33383D, Graphics.COLOR_TRANSPARENT);
-        dc.drawCircle(w / 2, h / 2, r);
-        var degres = (reste.toFloat() * 360 / (phase.finMs - phase.debutMs)).toNumber();
-        if (degres > 0) {
-            dc.setColor(couleur, Graphics.COLOR_TRANSPARENT);
-            if (degres >= 360) {
-                dc.drawCircle(w / 2, h / 2, r);
-            } else {
-                dc.drawArc(w / 2, h / 2, r, Graphics.ARC_CLOCKWISE, 90, (450 - degres) % 360);
-            }
-        }
-        dc.setPenWidth(1);
-        // La phase, ou la pause du timer.
+        dessinerAnneau(dc, c, phase);
+        // La phase, ou la pause du timer, entre le signe de l'enregistrement et le logo du haut droit.
         var nomPhase = enPause ? WatchUi.loadResource(Rez.Strings.EnPause) as String : nomDePhase(phase);
         dc.setColor(enPause ? palette.encre : couleur, Graphics.COLOR_TRANSPARENT);
-        ecrireSurLigne(dc, w / 2, h * 31 / 100, policeTexte(dc, nomPhase, w * 66 / 100, h * 11 / 100), nomPhase, Graphics.TEXT_JUSTIFY_CENTER);
+        ecrireSurLigne(dc, w / 2, h * 32 / 100, policeTexte(dc, nomPhase, w * 60 / 100, h * 11 / 100), nomPhase, Graphics.TEXT_JUSTIFY_CENTER);
         // Le temps restant.
         var temps = formaterReste(reste);
         palette.prendreEncre(dc);
@@ -143,15 +124,17 @@ function nomDePhase(phase as PhaseTimer) as String {
     return WatchUi.loadResource(mot) as String;
 }
 
-// Le menu du timer (bas droit) : pause ou reprise, passer, arrêter pour un timer lancé ; sinon les séances du téléphone, à
-// lancer tout de suite. avantDepart : la séance se choisit pour la session à venir, « sans timer » compris.
-function ouvrirMenuTimer(enregistreur as Enregistreur, avantDepart as Boolean) as Void {
+// Le menu du timer (bas droit) : pause, passer, arrêter pour un timer qui court (sans la pause quand on vient du menu de
+// l'application, avecPause faux : le haut droit la commande) ; sinon les séances du téléphone, à lancer tout de suite.
+// avantDepart : la séance se choisit pour la session à venir, « sans timer » compris.
+function ouvrirMenuTimer(enregistreur as Enregistreur, avantDepart as Boolean, avecPause as Boolean) as Void {
     var timer = enregistreur.timer;
     var menu = new WatchUi.Menu2({:title => avantDepart ? Rez.Strings.TitreSeance : Rez.Strings.TitreTimer});
     var c = avantDepart ? null : timer.courant();
     if (c != null && c.actif()) {
-        var enPause = c.etat == TIMER_PAUSE;
-        menu.addItem(new WatchUi.MenuItem(enPause ? Rez.Strings.TimerReprendre : Rez.Strings.TimerPause, null, enPause ? CMD_REPRENDRE : CMD_PAUSE, null));
+        if (avecPause) {
+            menu.addItem(new WatchUi.MenuItem(Rez.Strings.TimerPause, null, CMD_PAUSE, null));
+        }
         menu.addItem(new WatchUi.MenuItem(Rez.Strings.TimerPasser, null, CMD_PASSER, null));
         menu.addItem(new WatchUi.MenuItem(Rez.Strings.TimerArreter, null, CMD_ARRETER, null));
     } else {
@@ -190,6 +173,7 @@ function choisirDansMenuTimer(enregistreur as Enregistreur, id as Object, avantD
         timer.choisie = id instanceof Seance ? id : null;
     } else if (id instanceof Seance) {
         timer.lancer(id);
+        enregistreur.relierAuTimer();
         montrerLeTimer();
     } else {
         timer.commander(id as CommandeTimer);

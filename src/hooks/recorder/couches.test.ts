@@ -28,7 +28,7 @@ const ENTRY_VALUES = [
   'discardFailedSession', 'dismissRecorderResult', 'getLastFix', 'getLiveFixes', 'getLiveHeadingFixes', 'getLiveHeartSegments', 'getLivePosition',
   'getLiveSegmentCount', 'getLiveSegments', 'getRecordedTest', 'getRecorderState', 'isGpsSettling', 'isManualResumePending', 'isRecordingActive', 'motionCaptureWarning',
   'noteFitnessTest', 'noteIntervalRun', 'openRecordingLocationSettings', 'pauseRecording', 'recoverInterruptedRecording', 'resumeRecording',
-  'retakeRecordingBelt', 'retryLeftCapture', 'retryRecordingBelt', 'retryRecordingGps', 'savePendingSession', 'startRecording', 'stopRecording',
+  'retakeRecordingBelt', 'retryLeftCapture', 'retryRecordingBelt', 'retryRecordingGps', 'savePendingSession', 'setRecordingPaused', 'startRecording', 'stopRecording',
   'stopRecordingBeltSearch', 'subscribeToFixes', 'subscribeToRecorder', 'togglePauseRecording', 'useLivePosition', 'useRecorderSelector',
   'useRecorderStatus', 'useRecordingClock',
 ];

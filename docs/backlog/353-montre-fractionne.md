@@ -38,3 +38,6 @@ Vitesses (355) :
 
 - Plan : `docs/backlog/353-plan.md`. Maquette commune aux trois lots créée le 26/12, réponses attendues avant tout code.
 - Tranché par Claude, à faire au code : quand personne n'enregistre, l'écran ouvert par le haut droit ne s'intitule pas « Pause » (il propose aussi « enregistrer ici ») ; montre sans session et téléphone en pause, le signe dit « tél. en pause ».
+- 353 et 354 codés le 26/12, relus (trois défauts corrigés, dont un départ d'enregistrement perdu au téléphone), 81 essais de la montre passés sur deux modèles, cinq modèles compilés. Rien recopié sur la vraie montre. Reste l'essai 284.
+- Écarts à la maquette : l'écran « Général » ne porte que le petit logo, pas le signe ; sur les grands écrans, « enreg. en pause ». Sans aucun timer lancé, une pause faite au téléphone n'atteint pas la montre.
+- À documenter une fois validé : `docs/montre/LIAISON.md`, clés `s` ([0 pause ou 1 reprise, ms depuis le départ], vide sans aucune) et `p` (0 aucun, 1 en cours, 2 en pause) de « tm » et de « ok », jamais de commande n° 4 dans `c` ; `montre/LISEZMOI.md`, `EcranPause.mc`, tableau des boutons, menu, 81 essais ; INVENTAIRE, les deux `watchTimer.ts` et `setRecordingPaused`.

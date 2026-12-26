@@ -13,6 +13,8 @@ import {
  * redit ou arrivé dans le désordre ne change rien. Deux timers de même départ sont le même.
  *
  * Un message : dictionnaire de textes, d'entiers de 32 bits et de listes ; un instant y est [secondes, millisecondes].
+ * Une clé inconnue y est ignorée, un numéro de commande inconnu fait rejeter le message : du neuf passe par une clé
+ * neuve (`s` et `p`, la pause de l'enregistrement, élément 353), jamais par une commande de plus.
  */
 
 /** Commandes, par leur numéro dans les messages. */
@@ -55,6 +57,39 @@ const encodeInstant = (ms: number): number[] => [Math.floor(ms / 1000), Math.flo
 const decodeInstant = (value: unknown): number | null =>
   Array.isArray(value) && isInt(value[0], 1, 0x7fffffff) && isInt(value[1], 0, 999) ? value[0] * 1000 + value[1] : null;
 
+/**
+ * La dernière pause ou reprise de l'enregistrement demandée à la main, d'un côté ou de l'autre, pendant ce timer : la
+ * plus récente fait foi (`isNewerPause`), les précédentes ne servent plus à rien. Le timer n'y est pour rien : ses
+ * pauses à lui sont dans ses commandes. Jamais une pause automatique.
+ */
+export interface RecordingPause {
+  paused: boolean;
+  atMs: number;
+}
+
+/** L'enregistrement d'un appareil : aucun, en cours (pause automatique comprise), en pause demandée à la main. */
+export type RecordingPhase = 'none' | 'on' | 'paused';
+const PHASES: readonly RecordingPhase[] = ['none', 'on', 'paused'];
+
+/** Ce que chaque message dit de l'enregistrement : la dernière pause ou reprise (clé `s`), et l'état d'un appareil (clé `p`). */
+export interface PauseSharing {
+  pause: RecordingPause | null;
+  phase: RecordingPhase;
+}
+
+/** [0 pause ou 1 reprise, millisecondes depuis le départ du timer], vide sans aucune. */
+const encodePause = (pause: RecordingPause | null, startedAtMs: number): number[] =>
+  pause === null ? [] : [pause.paused ? 0 : 1, Math.max(0, pause.atMs - startedAtMs)];
+
+/** `null` : clés absentes (version d'avant ce partage) ou abîmées, le reste du message valant toujours. */
+const decodeSharing = ({ s, p }: Message, startedAtMs: number): PauseSharing | null => {
+  if (!Array.isArray(s) || !isInt(p, 0, PHASES.length - 1)) return null;
+  if (s.length === 0) return { pause: null, phase: PHASES[p] };
+  const [kind, offsetMs] = s as unknown[];
+  return s.length === 2 && isInt(kind, 0, 1) && isInt(offsetMs, 0, 0x7fffffff)
+    ? { pause: { paused: kind === 0, atMs: startedAtMs + offsetMs }, phase: PHASES[p] } : null;
+};
+
 /** Carte d'une activité pour la montre ; `null` si elle n'y a pas sa place (muscu, tests, nuit). */
 export const watchActivityCard = (activity: Activity): WatchActivityCard | null => {
   const code = FIT_CODES[activity.base];
@@ -75,25 +110,30 @@ export const watchSettingsMessage = (activities: readonly Activity[], presets: r
 };
 
 /** Le timer pour la montre ; `recording` : l'activité enregistrée ici, `null` sinon ; `openPhone` : Tracker est à ouvrir pour enregistrer. */
-export const watchTimerMessage = (run: IntervalRun, recording: Activity | null, openPhone: boolean): Message => {
+export const watchTimerMessage = (run: IntervalRun, recording: Activity | null, openPhone: boolean, { pause, phase }: PauseSharing): Message => {
   const card = recording && run.kind !== 'timer' ? watchActivityCard(recording) : null;
   return {
     t: 'tm', i: encodeInstant(run.startedAtMs), n: workoutLabel(run.workout).slice(0, MAX_NAME), w: encodeBlocks(run.workout),
     c: run.commands.flatMap(({ kind, atMs }) => [COMMANDS.indexOf(kind), Math.max(0, Math.round(atMs - run.startedAtMs))]),
     r: card ? 1 : 0, ...(card ? { a: card } : {}), e: openPhone ? 1 : 0,
+    s: encodePause(pause, run.startedAtMs), p: PHASES.indexOf(phase),
   };
 };
 
-/** Accusé d'un timer refusé parce que clos : la montre n'a plus à le redire. */
-export const watchAckMessage = (run: IntervalRun): Message => ({ t: 'ok', i: encodeInstant(run.startedAtMs), n: run.commands.length });
+/** Accusé d'un timer de la montre qui n'apprend rien, ou refusé parce que clos : elle n'a plus à le redire. */
+export const watchAckMessage = (run: IntervalRun, pause: RecordingPause | null): Message =>
+  ({ t: 'ok', i: encodeInstant(run.startedAtMs), n: run.commands.length, s: encodePause(pause, run.startedAtMs) });
 
 export type WatchMessage =
   /** La montre s'ouvre ; `asks` : elle veut les réglages et le timer. */
   | { type: 'hello'; asks: boolean }
-  /** La montre connaît ce timer, avec tant de commandes. */
-  | { type: 'ack'; startedAtMs: number; commands: number }
-  /** Le timer de la montre ; `recording` : elle enregistre ; `activityId` : son activité, `null` si inconnue. */
-  | { type: 'timer'; run: IntervalRun; recording: boolean; activityId: string | null };
+  /** La montre connaît ce timer, avec tant de commandes ; `sharing.phase` : ce qu'elle sait de l'enregistrement d'ici. */
+  | { type: 'ack'; startedAtMs: number; commands: number; sharing: PauseSharing | null }
+  /**
+   * Le timer de la montre ; `recording` : elle enregistre ; `activityId` : son activité, `null` si inconnue ;
+   * `sharing` : la pause de l'enregistrement et l'état du sien, `null` d'une montre qui ne les partage pas.
+   */
+  | { type: 'timer'; run: IntervalRun; recording: boolean; activityId: string | null; sharing: PauseSharing | null };
 
 /** Un message de la montre ; `null` s'il n'a pas la forme attendue. */
 export const readWatchMessage = (value: unknown): WatchMessage | null => {
@@ -102,7 +142,8 @@ export const readWatchMessage = (value: unknown): WatchMessage | null => {
   if (m.t === 'h') return { type: 'hello', asks: m.q === 1 };
   const startedAtMs = decodeInstant(m.i);
   if (startedAtMs === null) return null;
-  if (m.t === 'ok') return isInt(m.n, 0, MAX_COMMANDS) ? { type: 'ack', startedAtMs, commands: m.n } : null;
+  const sharing = decodeSharing(m, startedAtMs);
+  if (m.t === 'ok') return isInt(m.n, 0, MAX_COMMANDS) ? { type: 'ack', startedAtMs, commands: m.n, sharing } : null;
   const workout = decodeBlocks(m.w);
   if (m.t !== 'tm' || workout === null || !Array.isArray(m.c) || m.c.length % 2 !== 0 || m.c.length > 2 * MAX_COMMANDS) return null;
   const commands: IntervalRun['commands'] = [];
@@ -113,9 +154,17 @@ export const readWatchMessage = (value: unknown): WatchMessage | null => {
   }
   return {
     type: 'timer', run: { workout, startedAtMs, commands }, recording: m.r === 1,
-    activityId: typeof m.a === 'string' && m.a !== '' ? m.a : null,
+    activityId: typeof m.a === 'string' && m.a !== '' ? m.a : null, sharing,
   };
 };
+
+/** La plus récente des deux est `a` ; à date égale, la reprise l'emporte, des deux côtés. */
+export const isNewerPause = (a: RecordingPause | null, than: RecordingPause | null): boolean =>
+  a !== null && (than === null || a.atMs > than.atMs || (a.atMs === than.atMs && !a.paused && than.paused));
+
+/** Une pause ou une reprise faite ici, après toute autre connue : l'horloge de la montre peut avancer sur celle d'ici. */
+export const notePause = (paused: boolean, last: RecordingPause | null, run: IntervalRun, nowMs: number): RecordingPause =>
+  ({ paused, atMs: Math.max(Math.round(nowMs), run.startedAtMs, last === null ? 0 : last.atMs + 1) });
 
 /** Le même timer avec les commandes des deux côtés, chacune à sa place dans le temps ; `mine` lui-même si rien n'est neuf. */
 export const mergeRuns = (mine: IntervalRun, theirs: IntervalRun): IntervalRun => {

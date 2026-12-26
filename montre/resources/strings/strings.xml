@@ -99,8 +99,25 @@
         <string id="AucunTimer">Pas de timer</string>
         <string id="TimerFini">Séance terminée</string>
         <string id="TimerArrete">Timer arrêté</string>
-        <string id="SessionEnPause">session en pause</string>
         <string id="OuvrirTelephone">ouvrez Tracker au tél.</string>
+        <string id="TelephoneEnregistreEncore">le tél. enregistre encore</string>
+        <!-- Est-ce que j'enregistre ? Le signe sous le titre, pendant un timer (EcranPause.mc). -->
+        <string id="SigneEnregistre">enregistre</string>
+        <string id="SignePause">enregistrement en pause</string>
+        <string id="SignePauseCourt">enreg. en pause</string>
+        <string id="SigneNon">n'enregistre pas</string>
+        <string id="SigneTel">enregistre au tél. seul</string>
+        <string id="SigneTelPause">tél. en pause</string>
+        <!-- L'écran de choix de la pause (EcranPause.mc) : chaque mot à côté de son bouton ; « enregistrer » et « ici » sur
+             deux lignes. « retour » est celui de « Sport ». -->
+        <string id="ChoixTimer">timer</string>
+        <string id="ChoixTout">tout</string>
+        <string id="ChoixEnregistrer">enregistrer</string>
+        <string id="ChoixIci">ici</string>
+        <string id="ChoixMenu">menu</string>
+        <!-- Lignes du menu de l'application pendant un timer. -->
+        <string id="ToutEnPause">Tout mettre en pause</string>
+        <string id="PasserArreter">passer, arrêter</string>
         <string id="Serie">série</string>
         <string id="Ensuite">puis</string>
         <string id="DernierePhase">dernière phase</string>
@@ -115,7 +132,6 @@
         <string id="TitreSeance">Séance</string>
         <string id="LibelleSeance">séance</string>
         <string id="TimerPause">Pause</string>
-        <string id="TimerReprendre">Reprendre</string>
         <string id="TimerPasser">Passer</string>
         <string id="TimerArreter">Arrêter le timer</string>
         <string id="SansTimer">Sans timer</string>

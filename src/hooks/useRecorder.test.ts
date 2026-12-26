@@ -491,6 +491,28 @@ describe('arrêt pendant une pause ou une reprise (B1)', () => {
     expect(source.active).toBe(false);
   });
 
+  it('pause demandée par la montre pendant le démarrage : faite à sa fin ; pendant l’arrêt, sans effet (élément 353)', async () => {
+    const source = fakeSource();
+    const start = recorder.startRecording(activity, source);
+    const pause = recorder.setRecordingPaused(() => true);
+    await Promise.all([start, pause]);
+    expect(recorder.getRecorderState()).toMatchObject({ status: 'paused', pausedReason: 'manual' });
+    expect(source.pauses.map((p) => p.paused)).toStrictEqual([true]);
+    // L'ordre se lit à son tour : une reprise demandée entre-temps le remplace, `null` ne change rien.
+    let wanted: boolean | null = true;
+    const resume = recorder.resumeRecording();
+    const late = recorder.setRecordingPaused(() => wanted);
+    wanted = null;
+    await Promise.all([resume, late]);
+    expect(recorder.getRecorderState().status).toBe('recording');
+    source.emit(0);
+    source.emit(1);
+    const stop = recorder.stopRecording();
+    await Promise.all([stop, recorder.setRecordingPaused(() => true)]);
+    expect(recorder.getRecorderState().status).toBe('idle');
+    expect(recorder.getRecorderState().saved).not.toBeNull();
+  });
+
   it("une pause demandée pendant l'arrêt est ignorée", async () => {
     const source = fakeSource();
     await recorder.startRecording(activity, source);

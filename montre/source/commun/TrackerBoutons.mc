@@ -40,7 +40,7 @@ function montrerPhase() as Void {
     var ouverture = enregistreur.ouverture;
     if (ouverture.phase == :pret && !ouverture.enArriere && familleDeCode(enregistreur.activite) == FAMILLE_ENTRAINEMENT
         && enregistreur.timer.seances.size() > 0 && !enregistreur.timer.actif()) {
-        ouvrirMenuTimer(enregistreur, true);
+        ouvrirMenuTimer(enregistreur, true, false);
     }
 }
 
@@ -71,8 +71,18 @@ class TrackerBoutons extends BoutonsSansToucher {
         if (touche == WatchUi.KEY_ESC) {
             return boutonRetour();
         }
-        // Boutons de gauche : en session, l'écran précédent ou suivant ; rien sur « Prêt ».
+        // Boutons de gauche : sur l'écran de choix, ce qui y est écrit ; en session, l'écran précédent ou suivant ; rien sur
+        // « Prêt ».
         if (touche == WatchUi.KEY_UP || touche == WatchUi.KEY_DOWN) {
+            if (_vue.choixMontre()) {
+                if (touche == WatchUi.KEY_UP) {
+                    choisirToutOuIci();
+                } else {
+                    _vue.fermerChoix();
+                    ouvrirMenuDuChoix(_enregistreur, _vue.palette());
+                }
+                return true;
+            }
             if (_enregistreur.etat == AVANT_DEPART) {
                 return true;
             }
@@ -85,15 +95,47 @@ class TrackerBoutons extends BoutonsSansToucher {
         }
         // Appui long du milieu à gauche : le menu de l'application, avant le départ, en session et en pause.
         if (touche == WatchUi.KEY_MENU) {
+            _vue.fermerChoix();
             ouvrirMenu(_enregistreur, _vue.palette(), :direction);
             return true;
         }
         return false;
     }
 
-    // Démarrer, mettre en pause ou reprendre.
+    // Démarrer, mettre en pause ou reprendre ; pendant un timer, l'écran de choix d'abord (actionHautDroit). Aussi appelé
+    // par la démonstration.
     function boutonHaut() as Void {
-        _enregistreur.demarrerOuPause();
+        var timer = _enregistreur.timer;
+        var action = actionHautDroit(timer.actif(), _enregistreur.quelqueChoseEnPause(), _vue.choixMontre());
+        if (action == :choisir) {
+            _vue.ouvrirChoix();
+            return;
+        }
+        if (action == :pauseTimer) {
+            timer.commander(CMD_PAUSE);
+            _vue.fermerChoix();
+            _vue.montrer(:timer);
+        } else if (action == :reprendre) {
+            _enregistreur.toutReprendre();
+        } else {
+            _enregistreur.demarrerOuPause();
+        }
+        direSiBesoin();
+    }
+
+    // Milieu gauche de l'écran de choix : tout en pause, ou enregistrer ici quand personne n'enregistre ; puis « Timer ».
+    function choisirToutOuIci() as Void {
+        if (choixMilieuGauche(_enregistreur.enregistreVraiment(), _enregistreur.timer.telephone) == :tout) {
+            _enregistreur.toutMettreEnPause();
+        } else {
+            _enregistreur.enregistrerIci();
+        }
+        _vue.fermerChoix();
+        _vue.montrer(:timer);
+        direSiBesoin();
+    }
+
+    hidden function direSiBesoin() as Void {
         if (_enregistreur.timer.aDire) {
             direLeTimerAuTelephone();
         }
@@ -104,10 +146,20 @@ class TrackerBoutons extends BoutonsSansToucher {
     // l'application, le même que celui de l'appui long ; en session en cours, la saisie de la direction de l'activité,
     // la même que celle de la ligne « Vent » ou « Vagues » du menu, dont « OK » et « annuler » ramènent à l'écran de
     // session d'où elle est partie.
+    //
+    // Pendant un timer : l'écran de choix se referme, rien n'a changé ; quelque chose en pause, le menu de l'application.
     function boutonRetour() as Boolean {
+        if (_vue.choixMontre()) {
+            _vue.fermerChoix();
+            return true;
+        }
+        if (_enregistreur.timer.actif() && _enregistreur.quelqueChoseEnPause()) {
+            ouvrirMenu(_enregistreur, _vue.palette(), :direction);
+            return true;
+        }
         // Un timer seul, sans session : son menu ; le retour à « Sport » revient une fois le timer arrêté.
         if (_enregistreur.etat == AVANT_DEPART && _enregistreur.timer.actif()) {
-            ouvrirMenuTimer(_enregistreur, false);
+            ouvrirMenuTimer(_enregistreur, false, true);
             return true;
         }
         if (_enregistreur.ouverture.revenirAuSport(_enregistreur)) {
@@ -121,7 +173,7 @@ class TrackerBoutons extends BoutonsSansToucher {
         } else if (action == :direction) {
             ouvrirSaisieVent(_enregistreur, _vue.palette());
         } else if (_enregistreur.timer.actif() || _enregistreur.timer.seances.size() > 0) {
-            ouvrirMenuTimer(_enregistreur, false);
+            ouvrirMenuTimer(_enregistreur, false, true);
         }
         return true;
     }
@@ -169,13 +221,28 @@ function lignesDuMenu(etat as EtatSession, saisitDirection as Boolean, direction
 // rien ; puis « Quitter » avant le départ, ou « Enregistrer » et « Supprimer » (sous-libellé « puis quitter ») en session
 // et en pause. La session continue dessous tant que rien n'est choisi. focus : la ligne choisie à l'ouverture,
 // :direction pour les vrais boutons (jamais une ligne qui finit) ; une ligne absente du menu le laisse sur la première,
-// « Retour » sans direction.
+// « Retour » sans direction. Un timer lancé s'y commande aussi (lignesDuMenuTimer).
 function ouvrirMenu(enregistreur as Enregistreur, palette as Palette, focus as Symbol) as Void {
+    montrerMenu(enregistreur, palette, focus, false);
+}
+
+// Le même, ouvert par le bas gauche de l'écran de choix de la pause.
+function ouvrirMenuDuChoix(enregistreur as Enregistreur, palette as Palette) as Void {
+    montrerMenu(enregistreur, palette, :direction, true);
+}
+
+function montrerMenu(enregistreur as Enregistreur, palette as Palette, focus as Symbol, depuisChoix as Boolean) as Void {
     enregistreur.effacerMessage();
     var activite = enregistreur.activiteCourante();
     var direction = enregistreur.directionSaisie();
     var lignes = lignesDuMenu(enregistreur.etat, activite.saisitDirection(), direction != null);
-    var rang = lignes.indexOf(focus);
+    var timer = enregistreur.timer.courant();
+    if (timer != null && timer.actif()) {
+        var reste = enregistreur.quelqueChoseEnPause() && (timer.etat == TIMER_COURT || enregistreur.enregistreVraiment() || enregistreur.timer.telephone == ENR_COURS);
+        lignes = lignesDuMenuTimer(lignes, enregistreur.etat, depuisChoix, reste);
+    }
+    // « Tout mettre en pause », en tête, est ce qu'on vient chercher.
+    var rang = lignes.indexOf(:tout) == 0 ? 0 : lignes.indexOf(focus);
     var menu = new WatchUi.Menu2({:title => Rez.Strings.TitreMenu, :focus => rang < 0 ? 0 : rang});
     for (var i = 0; i < lignes.size(); i++) {
         var id = lignes[i];
@@ -186,13 +253,15 @@ function ouvrirMenu(enregistreur as Enregistreur, palette as Palette, focus as S
             menu.addItem(new WatchUi.MenuItem(activite.texte(TEXTE_EFFACER), null, id, null));
         } else if (id == :quitter || id == :retour) {
             menu.addItem(new WatchUi.MenuItem(id == :quitter ? Rez.Strings.MenuQuitter : Rez.Strings.MenuRetour, null, id, null));
+        } else if (id == :tout) {
+            menu.addItem(new WatchUi.MenuItem(Rez.Strings.ToutEnPause, null, id, null));
+        } else if (id == :timer) {
+            menu.addItem(new WatchUi.MenuItem(Rez.Strings.TitreTimer, Rez.Strings.PasserArreter, id, null));
+        } else if (id == :passer || id == :arreterTimer) {
+            menu.addItem(new WatchUi.MenuItem(id == :passer ? Rez.Strings.TimerPasser : Rez.Strings.TimerArreter, null, id, null));
         } else {
             menu.addItem(new WatchUi.MenuItem(id == :enregistrer ? Rez.Strings.Enregistrer : Rez.Strings.Supprimer, Rez.Strings.PuisQuitter, id, null));
         }
-    }
-    // Un timer lancé se commande aussi d'ici : en pause, en voile et en surf, le bas droit sert à autre chose.
-    if (enregistreur.timer.actif()) {
-        menu.addItem(new WatchUi.MenuItem(Rez.Strings.TitreTimer, null, :timer, null));
     }
     WatchUi.pushView(menu, new MenuBoutons(enregistreur, palette), WatchUi.SLIDE_UP);
 }
@@ -235,7 +304,12 @@ function choisirDansMenu(enregistreur as Enregistreur, id as Symbol) as Void {
         var question = new WatchUi.Confirmation(WatchUi.loadResource(Rez.Strings.ConfirmerSuppression) as String);
         WatchUi.pushView(question, new SuppressionBoutons(enregistreur), WatchUi.SLIDE_UP);
     } else if (id == :timer) {
-        ouvrirMenuTimer(enregistreur, false);
+        ouvrirMenuTimer(enregistreur, false, false);
+    } else if (id == :tout) {
+        enregistreur.toutMettreEnPause();
+        montrerLeTimer();
+    } else if (id == :passer || id == :arreterTimer) {
+        choisirDansMenuTimer(enregistreur, id == :passer ? CMD_PASSER : CMD_ARRETER, false);
     } else if (id == :quitter) {
         enregistreur.quitter();
     }

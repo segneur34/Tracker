@@ -8,17 +8,44 @@ vi.mock('../platform/watchApp', () => ({
   sendToWatchApp: (m: Record<string, unknown>) => { watch.sent.push(m); },
   proposeWatchAppOpening: () => { watch.opened++; },
 }));
-const recorder = vi.hoisted(() => ({ state: { status: 'idle', activity: null as unknown }, listeners: [] as (() => void)[] }));
-vi.mock('./useRecorder', () => ({
-  getRecorderState: () => recorder.state,
-  subscribeToRecorder: (l: () => void) => { recorder.listeners.push(l); return () => undefined; },
-  noteIntervalRun: () => undefined,
-  startRecording: async (activity: { id: string }) => {
-    watch.starts.push(activity.id);
-    recorder.state = { status: 'recording', activity };
-    recorder.listeners.forEach((l) => l());
-  },
+interface Simulated { status: string; pausedReason: 'manual' | 'auto' | null; activity: unknown }
+const recorder = vi.hoisted(() => ({
+  state: { status: 'idle', pausedReason: null, activity: null } as Simulated, listeners: [] as (() => void)[],
+  /** Commande en route : ce que la montre demande attend sa fin, comme `afterCurrent`. */
+  busy: null as Promise<void> | null, orders: [] as (boolean | null)[],
 }));
+const setRecorder = (patch: Partial<Simulated>): void => {
+  recorder.state = { ...recorder.state, ...patch };
+  recorder.listeners.forEach((l) => l());
+};
+/** La vraie file des commandes : un départ demandé pendant une autre commande y est ignoré, comme dans l'application. */
+vi.mock('./useRecorder', async () => {
+  const { afterCurrent, exclusive } = await vi.importActual<typeof import('./recorder/queue')>('./recorder/queue');
+  return {
+    getRecorderState: () => recorder.state,
+    subscribeToRecorder: (l: () => void) => { recorder.listeners.push(l); return () => undefined; },
+    noteIntervalRun: () => undefined,
+    startRecording: exclusive(async (activity: { id: string }) => {
+      watch.starts.push(activity.id);
+      // Comme le vrai : rien ne se dit encore avant la fin des préparatifs.
+      if (recorder.busy) await recorder.busy;
+      setRecorder({ status: 'recording', activity });
+    }),
+    setRecordingPaused: afterCurrent(async (wanted: () => boolean | null) => {
+      while (recorder.busy) await recorder.busy;
+      const paused = wanted();
+      recorder.orders.push(paused);
+      if (paused === true && recorder.state.status === 'recording') setRecorder({ status: 'paused', pausedReason: 'manual' });
+      if (paused === false && recorder.state.pausedReason === 'manual') setRecorder({ status: 'recording', pausedReason: null });
+    }),
+  };
+});
+/** Réglages de l'activité : sans cadence ni ceinture, le départ ne passe par aucune attente. */
+const extras = vi.hoisted(() => ({ cadence: null as boolean | null }));
+vi.mock('../settings/storedSettings', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../settings/storedSettings')>();
+  return { ...original, effectiveCadence: (activity: Parameters<typeof original.effectiveCadence>[0]) => extras.cadence ?? original.effectiveCadence(activity) };
+});
 
 const T0 = 1_800_000_000_000;
 const page = { visibilityState: 'visible', listeners: [] as (() => void)[], addEventListener: (_: string, l: () => void) => { page.listeners.push(l); } };
@@ -29,9 +56,9 @@ beforeEach(async () => {
   vi.resetModules();
   vi.useFakeTimers({ now: T0 + 1000 });
   Object.assign(watch, { sent: [], starts: [], opened: 0 });
-  recorder.state = { status: 'idle', activity: null };
-  recorder.listeners = [];
+  Object.assign(recorder, { state: { status: 'idle', pausedReason: null, activity: null }, listeners: [], busy: null, orders: [] });
   Object.assign(page, { visibilityState: 'visible', listeners: [] });
+  extras.cadence = null;
   vi.stubGlobal('document', page);
   const memory = new Map<string, string>();
   vi.stubGlobal('localStorage', { getItem: (k: string) => memory.get(k) ?? null, setItem: (k: string, v: string) => { memory.set(k, v); }, removeItem: (k: string) => { memory.delete(k); } });
@@ -129,7 +156,7 @@ describe('timer lancé d’un côté, suivi de l’autre', () => {
     interval.stopAndCloseIntervals();
     vi.resetModules();
     Object.assign(watch, { sent: [], starts: [] });
-    recorder.state = { status: 'idle', activity: null };
+    recorder.state = { status: 'idle', pausedReason: null, activity: null };
     interval = await import('./useIntervalTimer');
     (await import('./watchTimer')).startWatchTimer();
     await vi.advanceTimersByTimeAsync(0);
@@ -148,5 +175,212 @@ describe('timer lancé d’un côté, suivi de l’autre', () => {
     await vi.advanceTimersByTimeAsync(10);
     expect(current()).not.toBeNull();
     expect(watch.starts).toHaveLength(0);
+  });
+});
+
+describe('pause de l’enregistrement, partagée avec la montre (élément 353)', () => {
+  const settle = () => vi.advanceTimersByTimeAsync(10);
+  /** Timer et enregistrement partis des deux côtés, la montre à jour. */
+  const together = async () => {
+    watch.receive(timer({ s: [], p: 1 }));
+    await settle();
+    watch.receive({ t: 'ok', i: [1_800_000_000, 0], n: 0, s: [], p: 1 });
+    expect(recorder.state.status).toBe('recording');
+    watch.sent.length = 0;
+  };
+
+  it('tout en pause au poignet : timer et enregistrement s’arrêtent ici ; un appui reprend les deux', async () => {
+    await together();
+    watch.receive(timer({ c: [0, 5000], s: [0, 5000], p: 2 }));
+    await settle();
+    expect(recorder.state).toMatchObject({ status: 'paused', pausedReason: 'manual' });
+    expect(current()?.commands).toHaveLength(1);
+    // Sa propre pause lui revient telle quelle, avec l'état d'ici.
+    expect(watch.sent.at(-1)).toMatchObject({ t: 'tm', s: [0, 5000], p: 2, r: 1 });
+    watch.receive(timer({ c: [0, 5000, 1, 9000], s: [1, 9000], p: 1 }));
+    await settle();
+    expect(recorder.state.status).toBe('recording');
+    expect(watch.sent.at(-1)).toMatchObject({ s: [1, 9000], p: 1 });
+  });
+
+  it('pause du timer seul au poignet : l’enregistrement continue', async () => {
+    await together();
+    watch.receive(timer({ c: [0, 5000], s: [], p: 1 }));
+    await settle();
+    expect(recorder.state.status).toBe('recording');
+    expect(recorder.orders).toHaveLength(0);
+  });
+
+  it('pause faite ici : dite à la montre, sans toucher au timer, redite jusqu’à ce qu’elle la connaisse', async () => {
+    await together();
+    const atMs = Date.now() - T0;
+    setRecorder({ status: 'paused', pausedReason: 'manual' });
+    expect(watch.sent).toHaveLength(1);
+    expect(watch.sent[0]).toMatchObject({ s: [0, atMs], p: 2, c: [] });
+    // Un accusé parti avant elle ne la fait pas oublier.
+    watch.receive({ t: 'ok', i: [1_800_000_000, 0], n: 0, s: [], p: 1 });
+    await vi.advanceTimersByTimeAsync(4100);
+    expect(watch.sent).toHaveLength(2);
+    watch.receive({ t: 'ok', i: [1_800_000_000, 0], n: 0, s: [0, atMs], p: 2 });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(watch.sent).toHaveLength(2);
+    expect(recorder.orders).toHaveLength(0);
+  });
+
+  it('la pause automatique n’est jamais envoyée', async () => {
+    await together();
+    setRecorder({ status: 'paused', pausedReason: 'auto' });
+    setRecorder({ status: 'recording', pausedReason: null });
+    await settle();
+    expect(watch.sent).toHaveLength(0);
+  });
+
+  it('montre et téléphone se redisent la même chose : l’échange s’arrête', async () => {
+    await together();
+    const paused = timer({ c: [], s: [0, 5000], p: 2 });
+    let exchanges = 0;
+    for (let seen = watch.sent.length; exchanges < 10; exchanges++) {
+      watch.receive(paused);
+      await settle();
+      const replies = watch.sent.slice(seen);
+      seen = watch.sent.length;
+      if (!replies.some((m) => m.t === 'tm')) break;
+    }
+    expect(exchanges).toBe(1);
+    expect(watch.sent.at(-1)).toMatchObject({ t: 'ok', s: [0, 5000] });
+    expect(recorder.orders).toStrictEqual([true]);
+  });
+
+  it('une pause arrivée en retard, plus ancienne que la reprise faite ici, ne change rien', async () => {
+    await together();
+    setRecorder({ status: 'paused', pausedReason: 'manual' });
+    setRecorder({ status: 'recording', pausedReason: null });
+    watch.receive(timer({ s: [0, 500], p: 2 }));
+    await settle();
+    expect(recorder.state.status).toBe('recording');
+    expect(recorder.orders).toHaveLength(0);
+    expect(watch.sent.at(-1)).toMatchObject({ t: 'tm', s: [1, expect.any(Number)], p: 1 });
+  });
+
+  it('pause reçue pendant le démarrage : appliquée à sa fin, jamais perdue', async () => {
+    let ready!: () => void;
+    recorder.busy = new Promise<void>((resolve) => { ready = resolve; });
+    watch.receive(timer({ s: [], p: 1 }));
+    await settle();
+    expect(watch.starts).toHaveLength(1);
+    watch.receive(timer({ s: [0, 1500], p: 2 }));
+    await settle();
+    expect(recorder.state.status).toBe('idle');
+    recorder.busy = null;
+    ready();
+    await settle();
+    expect(recorder.state).toMatchObject({ status: 'paused', pausedReason: 'manual' });
+    // La pause d'ici vient de la montre : elle ne lui revient pas comme une neuve.
+    expect(watch.sent.at(-1)).toMatchObject({ s: [0, 1500], p: 2 });
+  });
+
+  it('reprise d’ici encore en route quand la montre met en pause : la pause, plus récente, l’emporte', async () => {
+    await together();
+    setRecorder({ status: 'paused', pausedReason: 'manual' });
+    let ready!: () => void;
+    recorder.busy = new Promise<void>((resolve) => { ready = resolve; });
+    await vi.advanceTimersByTimeAsync(1000);
+    watch.receive(timer({ s: [0, 50_000], p: 2 }));
+    await settle();
+    setRecorder({ status: 'recording', pausedReason: null });
+    recorder.busy = null;
+    ready();
+    await settle();
+    expect(recorder.state.status).toBe('paused');
+    expect(watch.sent.at(-1)).toMatchObject({ s: [0, 50_000], p: 2 });
+  });
+
+  it('pause puis reprise de la montre pendant une commande : une seule issue, la reprise', async () => {
+    await together();
+    let ready!: () => void;
+    recorder.busy = new Promise<void>((resolve) => { ready = resolve; });
+    watch.receive(timer({ s: [0, 5000], p: 2 }));
+    watch.receive(timer({ s: [1, 6000], p: 1 }));
+    await settle();
+    recorder.busy = null;
+    ready();
+    await settle();
+    expect(recorder.state.status).toBe('recording');
+    expect(recorder.orders).toStrictEqual([false, false]);
+    expect(watch.sent.at(-1)).toMatchObject({ s: [1, 6000], p: 1 });
+  });
+
+  it('timer lancé au poignet, session de la montre en pause : l’enregistrement d’ici attend la reprise', async () => {
+    watch.receive(timer({ s: [], p: 2 }));
+    await settle();
+    expect(watch.starts).toHaveLength(0);
+    expect(watch.sent.at(-1)).toMatchObject({ e: 0, p: 0 });
+    watch.receive(timer({ s: [1, 4000], p: 1 }));
+    await settle();
+    expect(watch.starts).toStrictEqual(['run-intervals']);
+    expect(watch.sent.at(-1)).toMatchObject({ p: 1 });
+  });
+
+  it('sans cadence ni ceinture, la reprise de la montre ne prend pas la place du départ qu’elle demande', async () => {
+    extras.cadence = false;
+    watch.receive(timer({ c: [0, 2000], s: [0, 2000], p: 2 }));
+    await settle();
+    expect(watch.starts).toHaveLength(0);
+    watch.receive(timer({ c: [0, 2000, 1, 4000], s: [1, 4000], p: 1 }));
+    await settle();
+    expect(watch.starts).toStrictEqual(['run-intervals']);
+    expect(recorder.state.status).toBe('recording');
+  });
+
+  it('premier message d’un timer portant déjà une reprise : l’enregistrement part', async () => {
+    extras.cadence = false;
+    watch.receive(timer({ c: [0, 200, 1, 400], s: [1, 400], p: 1 }));
+    await settle();
+    expect(watch.starts).toStrictEqual(['run-intervals']);
+    expect(recorder.state.status).toBe('recording');
+  });
+
+  it('timer arrêté, puis enregistrement arrêté ici : la montre apprend que le téléphone n’enregistre plus', async () => {
+    await together();
+    interval.stopAndCloseIntervals();
+    expect(watch.sent.at(-1)).toMatchObject({ c: [3, expect.any(Number)], p: 1 });
+    setRecorder({ status: 'idle', activity: null });
+    expect(watch.sent.at(-1)).toMatchObject({ t: 'tm', p: 0, r: 0 });
+  });
+
+  it('timer fini, session en cours : la pause se partage encore ; la session suivante, elle, n’est plus liée', async () => {
+    await together();
+    await vi.advanceTimersByTimeAsync(140_000);
+    watch.receive(timer({ s: [0, 141_000], p: 2 }));
+    await settle();
+    expect(recorder.state.status).toBe('paused');
+    setRecorder({ status: 'idle', pausedReason: null, activity: null });
+    setRecorder({ status: 'recording', activity: { id: 'wingfoil' } });
+    await settle();
+    watch.sent.length = 0;
+    recorder.orders.length = 0;
+    watch.receive(timer({ s: [0, 150_000], p: 2 }));
+    await settle();
+    expect(recorder.state.status).toBe('recording');
+    expect(recorder.orders).toStrictEqual([null]);
+    watch.sent.length = 0;
+    setRecorder({ status: 'paused', pausedReason: 'manual' });
+    expect(watch.sent).toHaveLength(0);
+  });
+
+  it('montre d’avant ce partage : la pause d’ici ne la fait pas redire sans fin, celle du timer marche comme avant', async () => {
+    watch.receive(timer());
+    await settle();
+    setRecorder({ status: 'paused', pausedReason: 'manual' });
+    watch.receive({ t: 'ok', i: [1_800_000_000, 0], n: 0 });
+    watch.sent.length = 0;
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(watch.sent).toHaveLength(0);
+    watch.receive(timer({ c: [0, 5000] }));
+    await settle();
+    watch.receive(timer({ c: [0, 5000] }));
+    await settle();
+    expect(watch.sent.map((m) => m.t)).toStrictEqual(['tm', 'ok']);
+    expect(recorder.state.status).toBe('paused');
   });
 });

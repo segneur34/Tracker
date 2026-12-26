@@ -137,9 +137,10 @@ class TrackerApp extends Application.AppBase {
         return _vue;
     }
 
-    // La liaison avec le téléphone ; null sur une montre qui n'en a pas.
+    // La liaison avec le téléphone ; null sur une montre qui n'en a pas, et pendant la démonstration, dont les appuis
+    // figeraient le simulateur en envoyant un message.
     function liaison() as Liaison or Null {
-        return _liaison;
+        return _mesuresDeLaMontre ? _liaison : null;
     }
 
     // L'écran « Timer », d'où que l'on soit : le timer vient d'être lancé, ici ou au téléphone. Une session en cours, il

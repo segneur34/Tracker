@@ -14,6 +14,12 @@ import Toybox.WatchUi;
 // s'il faut y ouvrir Tracker pour enregistrer). Un message est une photo de l'état, jamais un ordre : le perdre ou le
 // recevoir deux fois ne change rien.
 //
+// La pause de l'enregistrement (élément 353) tient dans deux clés de « tm » et de « ok », absentes d'une version d'avant,
+// qui les ignore : s, la dernière pause ou reprise faite à la main d'un côté ou de l'autre, [0 pause ou 1 reprise,
+// millisecondes depuis le départ du timer], vide sans aucune ; p, l'enregistrement de celui qui envoie (0 aucun, 1 en
+// cours, 2 en pause), et dans « ok » celui du téléphone tel que la montre le connaît. On ne suit qu'une pause plus récente
+// que celle connue. Jamais une commande n° 4 dans c : l'autre version refuserait tout le message.
+//
 // La fréquence cardiaque part par ici car la montre coupe sa propre diffusion dès qu'une application Connect IQ s'ouvre,
 // et qu'aucune ne peut s'annoncer comme une ceinture : { "t" => "fc", "b" => battements par minute, "s" => date de la
 // mesure, en secondes depuis 1970 }. Le fichier de la montre la garde de toute façon.
@@ -68,6 +74,11 @@ class Liaison extends Communications.ConnectionListener {
         }
         var depuis = _direDepuisS;
         return _ouvrirTelephone || (depuis != null && _enregistreur.timer.aDire && Time.now().value() - depuis > TELEPHONE_MUET_S);
+    }
+
+    // Vrai si le téléphone enregistre toujours, l'enregistrement mis en pause ici depuis un moment, à portée ou non.
+    function telephoneEnregistreEncore() as Boolean {
+        return _enregistreur.timer.telephoneEnregistreEncore(TELEPHONE_MUET_S * 1000);
     }
 
     // Un message au plus, le plus pressé d'abord : l'accusé, le timer, le bonjour, puis la fréquence cardiaque. À chaque
@@ -134,7 +145,9 @@ class Liaison extends Communications.ConnectionListener {
             "w" => c.blocs,
             "c" => c.commandes,
             "r" => _enregistreur.etat != AVANT_DEPART && !_enregistreur.fermeture ? 1 : 0,
-            "a" => id != null ? id : ""
+            "a" => id != null ? id : "",
+            "s" => c.pauseEnr,
+            "p" => _enregistreur.fermeture ? ENR_AUCUN : _enregistreur.enregistrement()
         };
     }
 
@@ -171,7 +184,9 @@ class Liaison extends Communications.ConnectionListener {
             var c = _enregistreur.timer.course;
             var connu = lireInstant(contenu["i"] as Object or Null);
             var nombre = contenu["n"];
-            if (c != null && connu != null && c.departMs == connu && nombre instanceof Lang.Number && nombre >= c.commandes.size() / 2) {
+            var pause = lirePause(contenu["s"] as Object or Null);
+            if (c != null && connu != null && c.departMs == connu && nombre instanceof Lang.Number && nombre >= c.commandes.size() / 2
+                && (pause == null || !pausePlusRecente(c.pauseEnr, pause))) {
                 _enregistreur.timer.aDire = false;
             }
         } else if ("tm".equals(type)) {
@@ -224,18 +239,31 @@ class Liaison extends Communications.ConnectionListener {
             envoyer(null);
             return;
         }
-        var neuf = timer.recevoir(depart, nom instanceof Lang.String ? nom : "", blocs, commandes);
+        var pause = lirePause(contenu["s"] as Object or Null);
+        var avant = timer.courant();
+        var etatAvant = avant != null ? avant.etat : null;
+        var neuf = timer.recevoir(depart, nom instanceof Lang.String ? nom : "", blocs, commandes, pause);
         var c = timer.courant();
+        var enregistre = estNombre(contenu["r"] as Object or Null, 1);
+        // Un téléphone d'avant le partage des pauses ne dit que s'il enregistre.
+        var telephone = contenu["p"] as Object or Null;
+        telephone = entierEntre(telephone, ENR_AUCUN, ENR_PAUSE) ? telephone as Number : (enregistre ? ENR_COURS : ENR_AUCUN);
         if (c == null || c.departMs != depart) {
             // Un timer plus ancien que celui d'ici, ou déjà fini : le téléphone n'a pas à le redire.
-            _accuse = { "t" => "ok", "i" => contenu["i"], "n" => commandes.size() / 2 };
+            _accuse = { "t" => "ok", "i" => contenu["i"], "n" => commandes.size() / 2, "s" => pause != null ? pause : [], "p" => telephone };
             envoyer(null);
             return;
         }
         _ouvrirTelephone = estNombre(contenu["e"] as Object or Null, 1) && c.actif();
-        _accuse = { "t" => "ok", "i" => contenu["i"], "n" => c.commandes.size() / 2 };
-        // Le téléphone enregistre : la session démarre ici aussi, une fois par timer.
-        if (estNombre(contenu["r"] as Object or Null, 1) && c.actif() && _sessionDe != depart) {
+        timer.telephone = telephone;
+        _enregistreur.relierAuTimer();
+        // Une pause ou une reprise venue du téléphone se sent au poignet : celle de l'enregistrement, ou celle du timer.
+        if (!(pause != null && c.recevoirPause(pause) && _enregistreur.suivrePause()) && !neuf && c.actif() && c.etat != etatAvant) {
+            _enregistreur.vibrer();
+        }
+        _accuse = { "t" => "ok", "i" => contenu["i"], "n" => c.commandes.size() / 2, "s" => c.pauseEnr, "p" => telephone };
+        // Le téléphone enregistre : la session démarre ici aussi, une fois par timer ; en pause, elle attend sa reprise.
+        if (enregistre && telephone != ENR_PAUSE && c.actif() && _sessionDe != depart) {
             _sessionDe = depart;
             if (_enregistreur.etat == AVANT_DEPART) {
                 _enregistreur.demarrerAvecLeTelephone(lireFiche(contenu["a"] as Object or Null));
