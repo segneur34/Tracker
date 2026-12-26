@@ -11,7 +11,10 @@
 //  4. course et vélo : chiffres du général, meilleurs segments, profil d'altitude compact ; surf : chiffres réduits ;
 //  5. à 390×844 : voile sans débordement, « Régler » ouvre la carte en plein écran avec la boussole, « Terminé » la ferme ;
 //  6. une tuile de « général » ouvre puis referme son onglet (lot 234) : voile, surf, course, vélo, et à 390 px brouillon ouvert.
+//  7. phrase de fin de sortie (lot 344) : aucune tant que la course est seule ; cinq courses plus anciennes importées,
+//     « 7,2 km, votre record » sous le titre, absente de la fenêtre de partage et de la première course rouverte.
 import { BLOCKED_URLS, connect } from './lib/cdp.mjs';
+import { coursesPassees } from './lib/traces.mjs';
 
 const [port, shotDir] = process.argv.slice(2);
 if (!port) {
@@ -407,6 +410,32 @@ check('tuile : 390 px, le panneau manœuvres est là', cadreT !== null);
 check('tuile : 390 px, haut du panneau sous la barre « Non enregistré »', cadreT !== null && cadreT.save !== null && cadreT.top >= cadreT.save.b - 1, JSON.stringify(cadreT));
 check('tuile : 390 px, haut du panneau au-dessus de la barre du bas', cadreT !== null && cadreT.tabbar !== null && cadreT.top < cadreT.tabbar.t, JSON.stringify(cadreT));
 await shoot('general-tuile-390');
+
+// --- 7. Phrase de fin de sortie (lot 344) : cinq courses plus anciennes, plus courtes et plus rapides ---
+const phrase = () => evaluate(`document.querySelector('.an-carte-panels [data-phrase]')?.textContent.trim() ?? null`);
+await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 1000, deviceScaleFactor: 1, mobile: false });
+await go(paths.course, 8000);
+check('phrase : rien tant que la course est seule', (await phrase()) === null, await phrase());
+await go('/course', 3000);
+const passees = coursesPassees();
+for (const c of passees) {
+  await importGpx(c.gpx, c.nom);
+  await waitFor(async () => (await records()).some((r) => Math.abs((r.summary?.startMs ?? 0) - c.debutMs) < 2000), { timeout: 6000, label: c.nom });
+}
+await settle({ max: 2000 });
+await go(paths.course, 8000);
+const dite = await waitFor(phrase, { timeout: 5000, label: 'phrase' });
+check('phrase : la plus longue des six courses', /^7,[12] km, votre record$/.test(dite ?? ''), dite);
+check('phrase : entre le titre et les chiffres de « général », une seule fois',
+  await evaluate(`document.querySelectorAll('[data-phrase]').length === 1 && document.querySelector('[data-phrase]').nextElementSibling?.querySelector('.an-sheet__stat-label, .an-sheet__stat') !== null`));
+await shoot('general-phrase');
+await evaluate(`document.querySelector('.an-sheet__head .ui-more__button')?.click(); 'ok'`);
+await evaluate(`[...document.querySelectorAll('.an-sheet__head .ui-more__panel button')].find((x) => x.textContent.trim() === "Partager l'image")?.click(); 'ok'`);
+const partage = await waitFor(`document.querySelector('.share-dialog')?.innerText ?? null`, { timeout: 5000, label: 'fenêtre de partage' });
+check('phrase : absente des chiffres de l\'image de partage', partage !== null && !/votre record/.test(partage), partage?.slice(0, 200));
+const premiere = (await records()).find((r) => Math.abs((r.summary?.startMs ?? 0) - passees[0].debutMs) < 2000);
+await go(`/course/analyse?session=${encodeURIComponent(premiere?.gpx ?? '')}`, 8000);
+check('phrase : rien sur la première course rouverte, celles d\'après ne comptent pas', (await panel('Général')) !== '(absent)' && (await phrase()) === null, await phrase());
 
 console.log('\n--- console (erreurs, avertissements) ---');
 logs.forEach((l) => console.log(l));

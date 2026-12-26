@@ -40,6 +40,7 @@ import GeneralStats, { type TileLink } from '../components/GeneralStats';
 import ElevationProfileMini, { type ElevationProfileRow } from '../components/ElevationProfileMini';
 import { speedShareLegend, type ShareStat } from '../core/shareImage';
 import SessionWeightField from '../components/SessionWeightField';
+import SessionHighlightLine from '../components/SessionHighlightLine';
 import { SessionMarksList } from '../components/SessionMarks';
 import { markReferenceLines } from '../components/markReferenceLines';
 import SpeedGradientLegend from '../components/SpeedGradientLegend';
@@ -1137,6 +1138,7 @@ function LandModule({ family }: { family: LandFamily }) {
             {open.general && (
               <ResizablePanel id={panelId('general')} style={ANALYSIS_PANEL_STYLE}>
                 <PanelHeading label="Général" extra={<SessionDate track={gpx.track} />} open={open.general} onToggle={toggleOf('general')} />
+                <SessionHighlightLine file={shownFile} />
                 <GeneralStats stats={overviewStats} linkOf={generalLinkOf} notes={watched && watchTileNotes(watched.comparison, watched.wristM, shownUnits)} />
                 {profileShown && generalProfile('')}
                 {!stats.hasElevation && (

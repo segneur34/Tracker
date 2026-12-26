@@ -144,6 +144,8 @@ export const SCRIPTS = [
   { nom: 'session-save', args: ['{port}', '{gpx}'], pages: ['voile'] },
   { nom: 'session-save-resume', args: ['{port}'], pages: ['voile'],
     manuel: 'à lancer après session-save.mjs, sur le même profil Chrome' },
+  // Coucher du soleil sur Enregistrer et dans Planifier (lot 344) : heure de la page posée par le script, donc sans effet de l'heure du passage.
+  { nom: 'soleil', args: ['{port}', '{captures?}'], pages: ['enregistrer', 'planification'] },
   { nom: 'statistiques', args: ['{port}', '{captures?}'], pages: ['statistiques', 'voile'] },
   { nom: 'surf', args: ['{port}', '{captures?}'], pages: ['surf', 'accueil', 'reglages', 'bibliotheque'] },
   { nom: 'surface', args: ['{port}', '{travail}', '{captures?}'], pages: ['planification', 'course'], reseau: true },

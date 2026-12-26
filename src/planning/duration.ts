@@ -5,7 +5,8 @@ import type { RouteTotals } from './route';
 /**
  * Temps de parcours estimé d'un itinéraire, en course et à vélo, à partir
  * d'une vitesse sur le plat : celle du niveau choisi dans Réglages, ou une
- * vitesse saisie (« Personnalisé »).
+ * vitesse saisie (« Personnalisé »), ou, à pied, celle des dernières sorties
+ * (« D'après mes sorties », lot 344), que l'appelant fournit.
  *
  * Course : règle du km-effort, répandue en trail. Chaque mètre de D+ compte
  * comme `climbFactor` mètres de plat (10 : 100 m de D+ font 1 km de plus) ;
@@ -21,10 +22,10 @@ import type { RouteTotals } from './route';
  *   plafonnée selon le type de vélo (freinage, virages).
  */
 
-export type PaceLevel = 'debutant' | 'moyen' | 'bon' | 'expert' | 'perso';
-export type PresetPaceLevel = Exclude<PaceLevel, 'perso'>;
+export type PaceLevel = 'debutant' | 'moyen' | 'bon' | 'expert' | 'sorties' | 'perso';
+export type PresetPaceLevel = Exclude<PaceLevel, 'perso' | 'sorties'>;
 
-export const PACE_LEVELS: PaceLevel[] = ['debutant', 'moyen', 'bon', 'expert', 'perso'];
+export const PACE_LEVELS: PaceLevel[] = ['debutant', 'moyen', 'bon', 'expert', 'sorties', 'perso'];
 export const PRESET_PACE_LEVELS: PresetPaceLevel[] = ['debutant', 'moyen', 'bon', 'expert'];
 
 export const PACE_LEVEL_LABEL: Record<PaceLevel, string> = {
@@ -32,6 +33,7 @@ export const PACE_LEVEL_LABEL: Record<PaceLevel, string> = {
   moyen: 'Moyen',
   bon: 'Bon',
   expert: 'Expert',
+  sorties: "D'après mes sorties",
   perso: 'Personnalisé',
 };
 
@@ -40,6 +42,10 @@ export const DEFAULT_PACE_LEVEL: PresetPaceLevel = 'moyen';
 
 export const isPaceLevel = (value: unknown): value is PaceLevel =>
   typeof value === 'string' && (PACE_LEVELS as string[]).includes(value);
+
+/** Niveau à la vitesse fixée d'avance, ni apprise ni saisie. */
+export const isPresetPaceLevel = (value: unknown): value is PresetPaceLevel =>
+  typeof value === 'string' && (PRESET_PACE_LEVELS as string[]).includes(value);
 
 /** Familles qui ont un temps estimé. */
 export type PlanningFamily = 'course' | 'velo';

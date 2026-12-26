@@ -4,14 +4,14 @@ import { analysisTabs, isTabShown, toggleTabChoice } from '../core/analysisTabs'
 import { getSportProfile, hasActiveThreshold, TERRAIN_STEP_CHOICES_M } from '../core/sportProfiles';
 import { isValidGradeRange } from '../land/grade';
 import { knotsToMs } from '../core/units';
-import { DEFAULT_PACE_LEVEL } from '../planning/duration';
+import { DEFAULT_PACE_LEVEL, LEVEL_FLAT_SPEED_MS } from '../planning/duration';
 import { WAY_TYPES } from '../planning/brouterProfile';
 import { BIKE_TYPES } from '../cycling/energy';
 import {
   PER_ACTIVITY_KEYS, PRESETS_VERSION, TREATMENT_UNITS, defaultAutoPauseOf, defaultBikeKg, defaultBikeType, defaultGradeRange, defaultHeartRateOf,
   defaultHrOffsetOf, defaultLiveFieldsFor, defaultMarkGuideOf, defaultNotificationFieldsFor, defaultPaceOf, defaultSpeedRangeOf, defaultSpeedUnitOf,
   defaultEnergyModelOf, defaultTerrainStepOf, defaultThresholdOf, isActivityOverridden, isValidAutoPause, nextBoundPair, nextSpeedRange, rangeFollowsPace, resetOverrides, resetStoredPresets, resolveJumps, resolveRecordingProfile, resolveThresholdOverride, resolveTurns, defaultTurnsOf, resolvePumping,
-  SETTING_FIELDS, defaultTabsOf, effectiveHrZoneLines, settingsView, tabsAfterJumpsChange, thresholdFollowsPace, withSetting, type StoredSettings,
+  SETTING_FIELDS, defaultTabsOf, durationSettingsOf, effectiveHrZoneLines, resolveActivityPace, settingsView, tabsAfterJumpsChange, thresholdFollowsPace, withSetting, type StoredSettings,
 } from './activitySettings';
 
 describe('pré-réglages du bateau (21/10)', () => {
@@ -429,6 +429,48 @@ describe('isActivityOverridden', () => {
     const stored = { gearGroups: { [wing.id]: groups } } as StoredSettings;
     expect(resetOverrides(stored, wing.id).gearGroups?.[wing.id]).toEqual(groups);
     expect(isActivityOverridden(settingsView(stored, wing))).toBe(false);
+  });
+});
+
+describe('niveau « D’après mes sorties » (lot 344)', () => {
+  const run: Activity = { id: 'running', name: 'Course', base: 'running', color: '#000' };
+  const walk = DEFAULT_ACTIVITIES.find((a) => a.name === 'Marche')!;
+  const bike = DEFAULT_ACTIVITIES.find((a) => a.base === 'cycling')!;
+  const boat: Activity = { id: 'bateau', name: 'Bateau', base: 'bateau', color: '#000' };
+  const chosen = (activity: Activity): StoredSettings => ({ paceLevels: { [activity.id]: 'sorties' } });
+  const learnedMs = 9.8 / 3.6;
+
+  it('prend la vitesse apprise, dans le niveau et dans le temps estimé', () => {
+    expect(resolveActivityPace(chosen(run), run, learnedMs)).toEqual({ level: 'sorties', flatSpeedMs: learnedMs });
+    expect(durationSettingsOf(chosen(run), run, null, learnedMs)).toEqual({ family: 'course', flatSpeedMs: learnedMs, climbFactor: 10 });
+  });
+
+  it('sans vitesse apprise : le niveau d’office, moyen à la course, 5 km/h à la marche', () => {
+    expect(resolveActivityPace(chosen(run), run, null)).toEqual({ level: 'moyen', flatSpeedMs: LEVEL_FLAT_SPEED_MS.course.moyen });
+    const waiting = resolveActivityPace(chosen(walk), walk)!;
+    expect(waiting.level).toBe('perso');
+    expect(waiting.flatSpeedMs * 3.6).toBeCloseTo(5, 9);
+  });
+
+  it('à vélo, jamais : le niveau d’office, puissance de montée comprise ; rien en voile', () => {
+    expect(resolveActivityPace(chosen(bike), bike, learnedMs)).toEqual(resolveActivityPace({}, bike));
+    expect(durationSettingsOf(chosen(bike), bike, 75, learnedMs)).toEqual(durationSettingsOf({}, bike, 75));
+    expect(resolveActivityPace(chosen(boat), boat, learnedMs)).toBeNull();
+  });
+
+  it('un autre niveau, ou aucun, ignore la vitesse apprise : le niveau d’office ne change pas', () => {
+    expect(resolveActivityPace({}, run, learnedMs)).toEqual({ level: 'moyen', flatSpeedMs: LEVEL_FLAT_SPEED_MS.course.moyen });
+    expect(resolveActivityPace({ paceLevels: { running: 'bon' } }, run, learnedMs)!.level).toBe('bon');
+  });
+
+  it('se range, se relit après rechargement, et « Par défaut » l’efface', () => {
+    const stored = withSetting({ activities: DEFAULT_ACTIVITIES }, 'running', 'paceLevel', 'sorties');
+    const reloaded = JSON.parse(JSON.stringify(stored)) as StoredSettings;
+    expect(settingsView(reloaded, run).paceLevel).toBe('sorties');
+    expect(isActivityOverridden(settingsView(reloaded, run))).toBe(true);
+    // Relu sans assez de sorties : gardé, sans erreur, et le temps vient du niveau d'office.
+    expect(resolveActivityPace(reloaded, run, null)!.level).toBe('moyen');
+    expect(settingsView(resetOverrides(reloaded, 'running'), run).paceLevel).toBe('moyen');
   });
 });
 

@@ -14,9 +14,11 @@
 //     toucher sur la carte agrandie ne pose aucun point ; double toucher qui zoome ; le retour d'Android
 //     (`window.trackerBack`) ferme le plein écran, retire le violet et garde le zoom ; pas de débordement ;
 //  4. téléphone tourné (834×375) : « +carte », graphes à droite de la carte, retour ; pas de débordement.
+//  5. temps estimé d'après mes sorties (lot 344) : dans Réglages, option grisée sans sortie (« 0 sortie sur 5 »), proposée
+//     avec cinq courses importées, choisie ; le temps du même itinéraire suit cette vitesse.
 // Verdicts par `check` ; fin par « Tout passe. » ou le nombre d'échecs, code 0 ou 1.
 import { connect } from './lib/cdp.mjs';
-import { enveloppeGpx } from './lib/traces.mjs';
+import { coursesPassees, enveloppeGpx } from './lib/traces.mjs';
 
 const [port, shotDir] = process.argv.slice(2);
 if (!port) {
@@ -24,7 +26,7 @@ if (!port) {
   process.exit(1);
 }
 
-const { send, evaluate, go: goRaw, settle, waitFor, wait, blockNetwork, importGpx, shoot, check, finish } = await connect({ port, width: 1400, height: 1000, shotDir });
+const { send, evaluate, go: goRaw, settle, waitFor, wait, blockNetwork, importGpx, records, shoot, check, finish } = await connect({ port, width: 1400, height: 1000, shotDir });
 const go = async (path, max) => {
   await goRaw(path, max);
   await waitFor(`Boolean(document.querySelector('.shell-main'))`, { timeout: 5000, every: 50, label: 'premier rendu' });
@@ -262,4 +264,53 @@ check('834×375 : le retour ferme le plein écran', (await evaluate(`document.qu
 
 await send('Emulation.setTouchEmulationEnabled', { enabled: false });
 await send('Emulation.clearDeviceMetricsOverride');
+
+// --- 5. Temps estimé d'après mes sorties (lot 344) ---
+/** Temps estimé montré par « général », en minutes. */
+const minutes = async () => {
+  const text = await waitFor(`[...document.querySelectorAll('.plan-stat strong')].find((s) => s.textContent.startsWith('≈'))?.textContent ?? null`,{ timeout: 8000, label: 'temps estimé' });
+  const m = /≈ (?:(\d+) h )?(\d+)/.exec(text ?? '');
+  return m ? Number(m[1] ?? 0) * 60 + Number(m[2]) : null;
+};
+const MENU = `[...document.querySelectorAll('.settings-activity__body select')].find((s) => [...s.options].some((o) => o.value === 'debutant'))`;
+/** Réglages, carte Course ouverte sur sa partie « Planification » : l'option « D'après mes sorties ». */
+const optionSorties = async () => {
+  await go('/parametres', 3000);
+  await evaluate(`(async () => {
+    const pause = () => new Promise((r) => setTimeout(r, 300));
+    if (!document.querySelector('.settings-activities')) [...document.querySelectorAll('strong[role=button]')].find((x) => x.textContent.trim() === 'Activités')?.click();
+    await pause();
+    document.querySelectorAll('.settings-activities__family-toggle[aria-expanded="false"]').forEach((b) => b.click());
+    await pause();
+    const carte = [...document.querySelectorAll('.settings-activity__toggle')].find((x) => x.querySelector('.settings-activity__name')?.textContent.trim() === 'Course');
+    if (carte?.getAttribute('aria-expanded') === 'false') carte.click();
+    await pause();
+    [...document.querySelectorAll('.settings-part__toggle')].find((b) => b.textContent.trim() === 'Planification' && b.getAttribute('aria-expanded') === 'false')?.click();
+    await pause();
+    return 'ok';
+  })()`);
+  return evaluate(`(() => { const o = [...(${MENU}?.options ?? [])].find((x) => x.value === 'sorties'); return o ? { texte: o.textContent, grisee: o.disabled } : null; })()`);
+};
+await go('/itineraires', 4000);
+const avant = await minutes();
+const vide = await optionSorties();
+check('Réglages, sans sortie : « D\'après mes sorties » grisée, avec sa raison', vide?.grisee === true && vide.texte === "D'après mes sorties · 0 sortie sur 5", JSON.stringify(vide));
+await go('/course', 3000);
+for (const c of coursesPassees()) {
+  await importGpx(c.gpx, c.nom);
+  await waitFor(async () => (await records()).some((r) => Math.abs((r.summary?.startMs ?? 0) - c.debutMs) < 2000), { timeout: 6000, label: c.nom });
+}
+await settle({ max: 2000 });
+const pleine = await optionSorties();
+console.log('option :', pleine?.texte);
+// 2 400 m et 48 m de D+ à 3,3 m/s : 14,3 km/h en km-effort, un peu moins une fois le dénivelé lissé.
+const kmh = Number((/· (\d+(?:,\d+)?) km\/h/.exec(pleine?.texte ?? '')?.[1] ?? '0').replace(',', '.'));
+check('Réglages, cinq sorties : proposée, à leur vitesse', pleine?.grisee === false && kmh >= 13.5 && kmh <= 14.5, JSON.stringify(pleine));
+await evaluate(`(() => { const s = ${MENU}; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, 'sorties'); s.dispatchEvent(new Event('change', { bubbles: true })); return s.value; })()`);
+await wait(500);
+check('Réglages : le choix est rangé', await evaluate(`JSON.parse(localStorage.getItem('tracker.sportSettings') ?? '{}').paceLevels?.running === 'sorties'`));
+await go('/itineraires', 4000);
+const apres = await minutes();
+console.log(`temps estimé : ${avant} min au niveau moyen, ${apres} min d'après les sorties`);
+check('Planifier : le même itinéraire à cette vitesse au lieu de 10 km/h', avant !== null && apres !== null && Math.abs(apres - (avant * 10) / kmh) <= 1.5, `${avant} puis ${apres}`);
 await finish();

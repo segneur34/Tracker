@@ -5,6 +5,7 @@ import { FAMILY_ACCENT, activityFamily, type Activity } from '../core/activities
 import { ELEVATION_PRESETS, usesMarkCourse } from '../core/sportProfiles';
 import { formatDistance, formatDuration } from '../core/units';
 import { useGoOnRoute } from '../hooks/useGoOnRoute';
+import { useLearnedPace } from '../hooks/useLearnedPace';
 import type { SavedRoute } from '../hooks/useRouteLibrary';
 import { useRunnerProfile } from '../hooks/useRunnerProfile';
 import { effectiveDistanceUnit, effectiveDurationSettings } from '../hooks/useSportSettings';
@@ -57,10 +58,11 @@ const RouteRow = memo(function RouteRow({ saved, activities, onOpen, current = f
   const activity = routeActivity(saved, activities);
   const distance = useMemo(() => routeDistanceM(saved.record), [saved.record]);
   const gain = useMemo(() => routeGainM(saved.record, ELEVATION_PRESETS.route.minGainM), [saved.record]);
+  const learnedMs = useLearnedPace(activity).speedMs;
   const duration = useMemo(() => {
-    const settings = activity ? effectiveDurationSettings(activity, riderKg) : null;
+    const settings = activity ? effectiveDurationSettings(activity, riderKg, learnedMs) : null;
     return activity && settings ? routeDurationS(saved.record, ELEVATION_PRESETS.route.minGainM, settings) : null;
-  }, [saved.record, activity, riderKg]);
+  }, [saved.record, activity, riderKg, learnedMs]);
   const { go, canGo } = useGoOnRoute();
 
   const name = routeDisplayName(saved.record);

@@ -1,5 +1,6 @@
 // Mesure (lot 272a) : temps des vignettes à l'ouverture, sur le vrai téléphone, démarrage à froid.
-// Usage : node outils/banc/mesure-vignettes-tel.mjs [--famille course] [--relances 3] [--port 9555]
+// Usage : node outils/banc/mesure-vignettes-tel.mjs [--famille course | --chemin /itineraires/liste] [--relances 3] [--port 9555]
+// `--chemin` : une autre page à vignettes ouverte depuis la page Sport (Itinéraires, activités récentes), par son lien.
 // Prérequis : une APK de DÉBOGAGE de Tracker installée (sa WebView est alors inspectable), le téléphone branché
 // (`adb devices` : 45LZ6LRSHIDIEUX8, ou `SERIE=<numéro>`), l'écran allumé et déverrouillé. Jamais lancé par un passage du
 // banc (`passe.mjs`) : il lui faut le téléphone.
@@ -24,6 +25,7 @@ const option = (nom, defaut) => {
   return at >= 0 ? args[at + 1] : defaut;
 };
 const FAMILLE = option('--famille', 'course');
+const CHEMIN = option('--chemin', `/${FAMILLE}`);
 const RELANCES = Number(option('--relances', '3'));
 const PORT = Number(option('--port', '9555'));
 if (!/^[a-z]+$/.test(FAMILLE) || !Number.isInteger(RELANCES) || RELANCES < 1 || !Number.isInteger(PORT)) {
@@ -85,7 +87,7 @@ const brancher = async (delaiMs) => {
 };
 
 /** Touche « Sport » puis la famille, depuis le Profil ; rend l'heure de la page au premier toucher, `null` si un lien manque. */
-const VERS_LISTE = (famille) => `(async () => {
+const VERS_LISTE = (chemin) => `(async () => {
   const until = async (find, tours) => {
     for (let i = 0; i < tours; i++) {
       const found = find();
@@ -98,7 +100,7 @@ const VERS_LISTE = (famille) => `(async () => {
   if (!home) return null;
   const at = performance.now();
   home.click();
-  const family = await until(() => document.querySelector('.home-families a[href="/${famille}"]'), 1500);
+  const family = await until(() => document.querySelector('main a[href="${chemin}"], .home-families a[href="${chemin}"], a.home-action[href="${chemin}"]'), 1500);
   if (!family) return null;
   family.click();
   return at;
@@ -107,7 +109,7 @@ const VERS_LISTE = (famille) => `(async () => {
 /**
  * Attend que chaque vignette visible porte une image (la trace seule compte) et que le dernier repère « image visible »
  * ne bouge plus depuis 3 s ; rend l'heure de la page de la première (`trace`), le nombre de vignettes visibles et
- * `null` au-delà de 90 s.
+ * `null` au-delà de 30 s.
  */
 const ATTENDRE_VIGNETTES = `new Promise((resolve) => {
   const t0 = performance.now();
@@ -120,12 +122,12 @@ const ATTENDRE_VIGNETTES = `new Promise((resolve) => {
       const r = f.getBoundingClientRect();
       return r.width > 0 && r.bottom > 0 && r.top < innerHeight;
     });
-    const dessinees = frames.length > 0 && frames.every((f) => f.querySelector('img.lib-row__preview-image'));
+    const dessinees = frames.length > 0 && frames.every((f) => f.querySelector('img.lib-row__preview-image, svg'));
     if (trace === null && dessinees) trace = now;
     const marque = performance.getEntriesByName('tracker:vignette-image-visible:dernier').map((e) => e.startTime)[0] ?? null;
     if (marque !== derniere) { derniere = marque; depuis = now; }
     if (trace !== null && derniere !== null && now - depuis > 3000) resolve({ trace, visibles: frames.length });
-    else if (now - t0 > 90000) resolve({ trace, visibles: frames.length, delai: true });
+    else if (now - t0 > 30000) resolve({ trace, visibles: frames.length, delai: true });
     else setTimeout(tick, 50);
   };
   tick();
@@ -160,9 +162,9 @@ try {
       process.exit(3);
     }
     const page = await ouvrir(adresse);
-    const toucher = await page.evaluer(VERS_LISTE(FAMILLE));
+    const toucher = await page.evaluer(VERS_LISTE(CHEMIN));
     if (toucher === null) {
-      console.error(`Lien « Sport » ou famille « ${FAMILLE} » introuvable dans la page (Profil non affiché ?).`);
+      console.error(`Lien « Sport » ou page « ${CHEMIN} » introuvable dans la page (Profil non affiché ?).`);
       page.fermer();
       process.exit(4);
     }
@@ -172,13 +174,13 @@ try {
     adb('forward', '--remove', `tcp:${PORT}`);
     relances.push({ reperes, toucher, vignettes, total: total === undefined ? null : Number(total) });
     console.log(`relance ${k + 1} : démarrage Android ${total ?? '?'} ms ; toucher à ${secondes(toucher)} ; vignettes visibles ${vignettes.visibles}`
-      + `, toutes avec une image (trace comprise) ${vignettes.trace === null ? 'jamais' : `${secondes(vignettes.trace - toucher)} après le toucher`}${vignettes.delai ? ' (délai de 90 s atteint)' : ''}`);
+      + `, toutes avec une image (trace comprise) ${vignettes.trace === null ? 'jamais' : `${secondes(vignettes.trace - toucher)} après le toucher`}${vignettes.delai ? ' (délai de 30 s atteint)' : ''}`);
   }
 } finally {
   adb('forward', '--remove', `tcp:${PORT}`);
 }
 
-console.log(`--- repères, démarrage à froid, famille ${FAMILLE} (secondes depuis le début de la page) ---`);
+console.log(`--- repères, démarrage à froid, page ${CHEMIN} (secondes depuis le début de la page) ---`);
 console.log(`${'repère'.padEnd(32)}:`, relances.map((_, k) => `relance ${k + 1}`).join(', '), '; médiane');
 for (const nom of ORDRE) {
   const valeurs = relances.map((r) => r.reperes[nom]);

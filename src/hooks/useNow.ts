@@ -10,15 +10,18 @@ const AFTER_MIDNIGHT_MS = 1000;
  * reste montée tant que l'application vit en arrière-plan) et à chaque minuit
  * local. Sans cela, après une nuit en arrière-plan, la semaine passée resterait
  * « cette semaine ».
+ *
+ * `everyMs` : relu aussi à cette période, pour ce qui dépend de l'heure (coucher
+ * du soleil, lot 344) ; à réserver à un petit composant, redessiné à chaque fois.
  */
-export function useNow(): number {
+export function useNow(everyMs = Infinity): number {
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
     let timer: number | undefined;
     const arm = () => {
       window.clearTimeout(timer);
       const now = Date.now();
-      timer = window.setTimeout(refresh, addDays(startOfDay(now), 1) - now + AFTER_MIDNIGHT_MS);
+      timer = window.setTimeout(refresh, Math.min(everyMs, addDays(startOfDay(now), 1) - now + AFTER_MIDNIGHT_MS));
     };
     const refresh = () => {
       setNowMs(Date.now());
@@ -33,6 +36,6 @@ export function useNow(): number {
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, []);
+  }, [everyMs]);
   return nowMs;
 }

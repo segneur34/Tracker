@@ -27,7 +27,7 @@ import { DEFAULT_CYCLING_GRADE_RANGE } from '../cycling/cyclingConfig';
 import type { GearGroup } from '../library/notes';
 import {
   DEFAULT_PACE_LEVEL, KM_EFFORT_CLIMB_FACTOR, LEVEL_CLIMB_POWER_WKG, LEVEL_FLAT_SPEED_MS, climbPowerWkgForFlatSpeed, isPaceLevel,
-  isValidFlatSpeed, type DurationSettings, type PaceLevel, type PlanningFamily, type PresetPaceLevel,
+  isPresetPaceLevel, isValidFlatSpeed, type DurationSettings, type PaceLevel, type PlanningFamily, type PresetPaceLevel,
 } from '../planning/duration';
 import type { WayType } from '../planning/brouterProfile';
 import { presetWayTypes, sanitizeWayTypes } from '../planning/wayTypes';
@@ -642,25 +642,38 @@ export const resolvePace = (
   customSpeedMs: unknown
 ): { level: PaceLevel; flatSpeedMs: number } => {
   if (level === 'perso' && isValidFlatSpeed(family, customSpeedMs)) return { level, flatSpeedMs: customSpeedMs };
-  const preset: PresetPaceLevel = isPaceLevel(level) && level !== 'perso' ? level : DEFAULT_PACE_LEVEL;
+  const preset: PresetPaceLevel = isPresetPaceLevel(level) ? level : DEFAULT_PACE_LEVEL;
   return { level: preset, flatSpeedMs: LEVEL_FLAT_SPEED_MS[family][preset] };
 };
 
-/** Niveau effectif d'une activité de course ou de vélo, `null` en voile. */
-export const resolveActivityPace = (stored: StoredSettings, activity: Activity): { level: PaceLevel; flatSpeedMs: number } | null => {
+/**
+ * Niveau effectif d'une activité de course ou de vélo, `null` en voile. `learnedMs` : vitesse sur le plat apprise des
+ * sorties de l'activité (`library/learnedPace.ts`, lot 344), `null` sans assez de sorties ; le niveau « D'après mes
+ * sorties » revient alors à celui d'office de l'activité, de même à vélo, où rien ne s'apprend.
+ */
+export const resolveActivityPace = (
+  stored: StoredSettings, activity: Activity, learnedMs: number | null = null
+): { level: PaceLevel; flatSpeedMs: number } | null => {
   const family = planningFamily(activity);
   if (!family) return null;
   const fallback = defaultPaceOf(activity);
+  if (stored.paceLevels?.[activity.id] === 'sorties') {
+    return family === 'course' && learnedMs !== null
+      ? { level: 'sorties', flatSpeedMs: learnedMs }
+      : resolvePace(family, fallback.level, fallback.customFlatSpeedMs);
+  }
   return resolvePace(family, stored.paceLevels?.[activity.id] ?? fallback.level, stored.customFlatSpeeds?.[activity.id] ?? fallback.customFlatSpeedMs);
 };
 
 /**
  * Réglage du temps estimé d'un itinéraire pour une activité, `null` en
  * voile (`planning/duration.ts`). `riderKg` : poids du pratiquant, `null`
- * s'il n'est pas renseigné (cycliste de référence).
+ * s'il n'est pas renseigné (cycliste de référence) ; `learnedMs` : voir `resolveActivityPace`.
  */
-export const durationSettingsOf = (stored: StoredSettings, activity: Activity, riderKg: number | null): DurationSettings | null => {
-  const pace = resolveActivityPace(stored, activity);
+export const durationSettingsOf = (
+  stored: StoredSettings, activity: Activity, riderKg: number | null, learnedMs: number | null = null
+): DurationSettings | null => {
+  const pace = resolveActivityPace(stored, activity, learnedMs);
   if (!pace) return null;
   if (planningFamily(activity) === 'course') {
     return { family: 'course', flatSpeedMs: pace.flatSpeedMs, climbFactor: KM_EFFORT_CLIMB_FACTOR };
@@ -668,7 +681,7 @@ export const durationSettingsOf = (stored: StoredSettings, activity: Activity, r
   const bikeType = resolveBikeType(stored, activity);
   const bikeKg = resolveBikeKg(stored, activity, bikeType);
   const rider = riderKg ?? REFERENCE_RIDER_KG;
-  const climbWkg = pace.level === 'perso' ? climbPowerWkgForFlatSpeed(pace.flatSpeedMs) : LEVEL_CLIMB_POWER_WKG[pace.level];
+  const climbWkg = isPresetPaceLevel(pace.level) ? LEVEL_CLIMB_POWER_WKG[pace.level] : climbPowerWkgForFlatSpeed(pace.flatSpeedMs);
   return {
     family: 'velo',
     flatSpeedMs: pace.flatSpeedMs,

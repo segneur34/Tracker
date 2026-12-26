@@ -390,10 +390,13 @@ export const effectiveBikeSetup = (activity: Activity): { bikeType: BikeType; bi
 /** Types de voie cochés d'office en planification ; aucun en voile. Utilisable hors composant. */
 export const effectiveWayTypes = (activity: Activity): WayType[] => resolveWayTypes(readStoredSettings(), activity).wayTypes;
 
-/** Niveau effectif d'une activité de course ou de vélo, `null` en voile. Utilisable hors composant. */
-export const effectivePace = (activity: Activity): { level: PaceLevel; flatSpeedMs: number } | null =>
-  resolveActivityPace(readStoredSettings(), activity);
+/**
+ * Niveau effectif d'une activité de course ou de vélo, `null` en voile. Utilisable hors composant. `learnedMs` :
+ * vitesse apprise de ses sorties (`useLearnedPace`), exigée pour que tous les écrans donnent le même temps.
+ */
+export const effectivePace = (activity: Activity, learnedMs: number | null): { level: PaceLevel; flatSpeedMs: number } | null =>
+  resolveActivityPace(readStoredSettings(), activity, learnedMs);
 
 /** Réglage du temps estimé d'un itinéraire pour une activité (`durationSettingsOf`), `null` en voile. */
-export const effectiveDurationSettings = (activity: Activity, riderKg: number | null): DurationSettings | null =>
-  durationSettingsOf(readStoredSettings(), activity, riderKg);
+export const effectiveDurationSettings = (activity: Activity, riderKg: number | null, learnedMs: number | null): DurationSettings | null =>
+  durationSettingsOf(readStoredSettings(), activity, riderKg, learnedMs);

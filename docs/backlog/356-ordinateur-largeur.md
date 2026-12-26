@@ -19,3 +19,12 @@
 
 - Maquette avant tout code.
 - La racine entoure les cadres du Profil et sa longueur est réglée sur une page de 390 px (DECISIONS §9) : à revoir pour deux colonnes, sur ordinateur seulement.
+
+## Maquette (26/12) et réponses
+
+Maquette : https://claude.ai/artifact/VGFvisqCzGbifZno1fdUcr (privée). Conseils : Profil A (deux par deux), page Sport B (grandes tuiles), listes A (lignes deux par deux). **En attente de la réponse de l'utilisateur** : aucun code avant.
+- Reçu le 26/12 : « pour la version pc, il faut que ça s'adapte à la taille de l'écran du pc qui le lance ». Donc pas d'arrêt à 1 600 px (question 5 de la maquette) : toute la largeur, et le nombre de colonnes suit la place (listes : deux, puis trois, puis plus ; tuiles de Sport de même ; Profil : deux, puis trois sur un écran très large), au lieu de cartes étirées. La hauteur compte aussi : image du haut plus basse sur un écran bas.
+- À prouver au banc : 1100, 1366 × 768, 1440 × 900, 1920 × 1080, 2560 × 1440, 3440 × 1440, et la fenêtre redimensionnée en direct ; agrandissement de Windows (125 %, 150 %).
+- Ordinateur seulement : `(min-width: 1100px) and (pointer: fine)`, à nommer dans `SCREEN_BREAKPOINTS` (`mediaQueries.test.ts`). `WIDE_QUERY` prend aussi les tablettes : ne pas s'en servir. À vérifier : un PC à écran tactile dont le pointeur principal n'est pas la souris.
+- 357 (listes) après le 272b seulement ; les images gardées dépendent de la taille du cadre, qui ne doit pas varier à chaque pixel de largeur.
+- Racine : `rootRoute` (`core/rootPath.ts`) suppose des cadres empilés ; fusionner les cadres d'une même rangée, une colonne inchangée (tests, bancs `racine`, `racine-periodes`).

@@ -60,6 +60,7 @@ import GeneralStats, { type TileLink } from '../components/GeneralStats';
 import WindCompass from '../components/WindCompass';
 import WindAdjustOverlay from '../components/WindAdjustOverlay';
 import { speedShareLegend, type ShareStat } from '../core/shareImage';
+import SessionHighlightLine from '../components/SessionHighlightLine';
 import { SessionMarksList } from '../components/SessionMarks';
 import { markReferenceLines } from '../components/markReferenceLines';
 import SpeedGradientLegend from '../components/SpeedGradientLegend';
@@ -635,6 +636,7 @@ function SailingModule() {
             {open.general && (
               <ResizablePanel id="sailing.general" style={PANEL_BLOCK_STYLE}>
                 <PanelHeading label="Général" extra={<SessionDate track={trackData} />} open={open.general} onToggle={toggleOf('general')} />
+                <SessionHighlightLine file={loadedFromMemory ? sessionFile : null} />
                 <GeneralStats stats={overviewStats} pairs={GENERAL_PAIRS} linkOf={generalLinkOf}
                   notes={watched && watchTileNotes(watched.comparison, watched.wristM, shownUnits)} />
                 {/* Mini-boussole du vent ; « Régler » ouvre la grande sur la carte (22/10). */}

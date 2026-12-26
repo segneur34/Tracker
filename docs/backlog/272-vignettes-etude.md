@@ -44,3 +44,36 @@ But : chiffrer où part le temps des vignettes à l'ouverture, au banc et au té
 2. Banc `outils/banc/vignettes-relance.mjs` : option du nombre de sessions (par exemple `--sessions 300`, pour un `vignettes.json` proche de 3 Mo), et un passage Profil → Sport → liste d'un sport en plus de l'ouverture directe ; le script relève les repères du 1 et les écrit dans son relevé (durées, pas d'empreintes nouvelles). Mettre `outils/banc/SCRIPTS.md` à jour.
 3. Un script de mesure au téléphone, `outils/banc/mesure-vignettes-tel.mjs` : sur une APK de débogage déjà installée (WebView inspectable), par adb (`adb forward tcp:<port> localabstract:webview_devtools_remote_<pid>`) et le protocole DevTools (`outils/banc/lib/cdp.mjs`), relance à froid de l'application (`am force-stop` puis `am start`), lecture des repères après l'ouverture de la liste d'un sport, trois relances, tableau des durées. Il ne touche jamais aux données du téléphone, ne fait aucune capture d'écran et ne lit aucun nom de session. Chemins du poste : `ANDROID_HOME = %LOCALAPPDATA%\Android\Sdk`, adb dans `platform-tools`, appareil `45LZ6LRSHIDIEUX8`, paquet `io.github.segneur.tracker`. Ne pas le lancer : l'orchestrateur construit l'APK de débogage et le joue.
 Vérification : tests purs de la pièce des repères ; `node outils/verif.mjs --rapide` ; banc et APK par l'orchestrateur.
+
+## Mesure au téléphone (26/12, APK de débogage 1.1.23, 101 sorties, 28 itinéraires, WebView 159)
+
+Démarrage à froid, temps depuis le toucher « Sport » jusqu'à la dernière image visible (sur son fond), médianes :
+
+| Page | Avant le 272b |
+|---|---|
+| Course, images gardées | 0,97 s |
+| Voile, images gardées | 1,01 s |
+| Activités récentes, images gardées | 1,54 s |
+| Course, images manquantes (1 relance) | tracé 5,3 s, image 9,9 s |
+| Voile, une image manquante (1 relance) | tracé 14,3 s |
+| Itinéraires (jamais d'image gardée) | tracé 6,2 s, image 10,5 s |
+
+- **La vraie cause** : `canvas.toBlob('image/png')` rend sa réponse 4,03 s après l'appel sur ce téléphone, même au repos (Chromium l'attend d'un moment calme, puis force au bout de 4 s) ; deux appels par vignette (tracé, puis tracé sur son fond), d'où deux silences de 4,2 s sans aucun appel du pont ni tâche longue. Même dessin par `OffscreenCanvas.convertToBlob` : 0,25 s, même taille de PNG à l'octet près ; `toDataURL` 0,06 s ; WebP 0,05 s ; `toBlob` JPEG 5,3 s (à éviter aussi).
+- La liste n'est pas en cause : publiée à 0,9 s. **272c inutile.** `vignettes.json` : 0,5 Mo, 0,07 à 0,17 s. Liste des 3 282 tuiles : 0,3 s, une fois.
+- Images gardées : 38 pour 101 sorties, 6,5 Mo, soit 170 Ko chacune : le plafond de 10 Mo (§8) en tient une soixantaine.
+- Lecture de six images : 0,11 s par le pont en base64, 0,03 s par leur adresse (`Capacitor.convertFileSrc`).
+
+## Lot 272b (brief, 26/12)
+
+Modèle | Réflexion : Opus | high. Relecture due.
+
+But : des vignettes là tout de suite à l'ouverture, sorties et itinéraires, sans changer leur aspect.
+1. **La conversion d'abord** : une seule fonction « canevas vers PNG », par `OffscreenCanvas.convertToBlob` quand il existe, `toBlob` sinon ; employée par `components/drawTrackPreview.ts` et par `components/drawShareImage.ts` (même attente de 4 s à chaque partage). PNG gardé, image inchangée au pixel. Le tracé d'attente n'est converti que s'il sert : si le fond arrive aussitôt, ne pas payer deux conversions quand une suffit, sans retarder le tracé quand le fond tarde.
+2. **Piste A** : l'image gardée se lit sans attendre `vignettes.json` (emprise et bornes dans l'index des images, donc version d'index augmentée, une seule fois) ; index lu pendant l'ouverture du dossier ; image montrée par son adresse de fichier au téléphone (fournie par `platform/previewImages.ts`, règle 12 ; ne pas libérer une adresse qui n'est pas un objet), Cache API inchangé au navigateur ; une image effacée ou abîmée retombe sur le dessin ; ménage (`tidy`, `prune`) après les premières images.
+3. **Piste E** : image finie des itinéraires gardée de la même façon (`RoutePreviewMap`, `kept`), sous une clé qui ne se confond jamais avec une session ; le ménage des sessions ne doit pas effacer celles des itinéraires, et un itinéraire supprimé ou réécrit perd la sienne.
+4. Vignettes à l'écran avant celles de la marge, si c'est simple.
+5. Plafond : reste à 10 Mo tant que l'utilisateur n'a pas répondu (constante seule à changer).
+Inchangé (§8) : aspect, dégradé, demi-pixel, rien dans la fiche ni le dossier mémoire, économe sans image gardée, remise à zéro qui efface tout.
+Tests : index d'ancienne version oublié sans erreur ; image absente du disque ; session renommée ou supprimée ; itinéraire réécrit ; repli sans `OffscreenCanvas` ; ordre d'écriture après un arrêt brutal.
+Banc : `vignettes-relance` (avant/après, `--sessions 100`), `vignettes`, `itineraires`, `partage`, empreintes d'images identiques.
+Preuve finale : `mesure-vignettes-tel.mjs` sur une APK de débogage, mêmes pages (`--famille course`, `--famille voile`, `--chemin /recentes`, `--chemin /itineraires/liste`).

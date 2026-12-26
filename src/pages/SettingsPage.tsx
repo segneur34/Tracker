@@ -17,6 +17,7 @@ import {
 } from '../core/units';
 import { askThen } from '../hooks/confirmDialog';
 import { useFavoriteBackdrop } from '../hooks/useFavoriteBackdrop';
+import { useLearnedPace } from '../hooks/useLearnedPace';
 import { useOpenSections } from '../hooks/useOpenSections';
 import { useTutorials } from '../hooks/useTutorials';
 import ActivitySelect from '../components/ActivitySelect';
@@ -29,6 +30,7 @@ import { THEME_CHOICES } from '../theme/theme';
 import { RUNNER_NAME_MAX, runnerHeartRateZones, runnerHrSource, type RunnerNumberField, type RunnerProfile } from '../library/athleteProfile';
 import { useRouteLibrary } from '../hooks/useRouteLibrary';
 import { useRunnerProfile } from '../hooks/useRunnerProfile';
+import { LEARNED_PACE_RULES, type LearnedPace } from '../library/learnedPace';
 import { ROOT_GOAL } from '../library/rootGrowth';
 import { zoneLabel } from '../components/heartRateColors';
 import { hrSourceLabel } from '../components/heartRateOrigin';
@@ -39,7 +41,7 @@ import { playPattern, setBeepPitch, type ClockTone } from '../platform/beeper';
 import { BEEP_SOUNDS, beepSoundHz } from '../recording/beepSound';
 import { DEFAULT_GEAR_LABELS, MAX_GEAR_LABEL_LENGTH, sanitizeGearLabels } from '../settings/gear';
 import {
-  HR_OFFSET_RANGE, TREATMENT_UNITS, defaultAutoPauseOf, defaultBikeKg, defaultEnergyModelOf, defaultLiveFieldsFor, defaultMarkGuideOf, defaultNotificationFieldsFor, defaultTabsOf, isActivityOverridden, isValidAutoPause, nextBoundPair, nextSpeedRange, defaultSpeedRangeOf, defaultFoil, defaultGradeRange, defaultHrOffsetOf, defaultTerrainStepOf, planningFamily, rangeFollowsPace, tabsAfterJumpsChange, thresholdFollowsPace, type SportSettingsView,
+  HR_OFFSET_RANGE, TREATMENT_UNITS, defaultAutoPauseOf, defaultBikeKg, defaultEnergyModelOf, defaultLiveFieldsFor, defaultMarkGuideOf, defaultNotificationFieldsFor, defaultTabsOf, isActivityOverridden, isValidAutoPause, nextBoundPair, nextSpeedRange, defaultSpeedRangeOf, defaultFoil, defaultGradeRange, defaultHrOffsetOf, defaultTerrainStepOf, planningFamily, rangeFollowsPace, resolveActivityPace, tabsAfterJumpsChange, thresholdFollowsPace, type SportSettingsView,
 } from '../settings/activitySettings';
 import { useAllSportSettings, useVisibility } from '../hooks/useSportSettings';
 import { sameJson } from '../hooks/createStore';
@@ -461,7 +463,7 @@ const ActivityCard = memo(function ActivityCard({
     ...(s.cadence ? ['cadence'] : []),
     ...(treatment === 'velo' ? [BIKE_TYPES[s.bikeType].noun] : []),
     ...(paceFamily ? [`voies : ${s.wayTypes.map((w) => WAY_TYPE_LABEL[w].toLowerCase()).join(' + ')}`] : []),
-    ...(paceFamily ? [`niveau ${PACE_LEVEL_LABEL[s.paceLevel].toLowerCase()}`] : []),
+    ...(paceFamily ? [s.paceLevel === 'sorties' ? "temps d'après mes sorties" : `niveau ${PACE_LEVEL_LABEL[s.paceLevel].toLowerCase()}`] : []),
   ].join(' · ');
   return (
     <div className={`settings-activity${shownHidden ? ' settings-activity--hidden' : ''}`}>
@@ -1185,10 +1187,19 @@ const paceDetail = (family: PlanningFamily, speedMs: number, distanceUnit: Dista
     ? `${kmhLabel(speedMs)}, ${formatPace(speedMs, distanceUnit)} ${speedUnitSymbol('minkm', distanceUnit)}`
     : `${kmhLabel(speedMs)}, ${commaDecimal(parseFloat((climbWkg ?? climbPowerWkgForFlatSpeed(speedMs)).toFixed(1)))} W/kg en montée`;
 
+/** « 9,8 km/h, 6:07 min/km » de l'option « D'après mes sorties », ou pourquoi elle manque : « 3 sorties sur 5 ». */
+const learnedDetail = (learned: LearnedPace, distanceUnit: DistanceUnit): string => {
+  if (learned.speedMs !== null) return paceDetail('course', learned.speedMs, distanceUnit);
+  const needed = LEARNED_PACE_RULES.minSessions;
+  if (learned.count < needed) return `${plural(learned.count, 'sortie')} sur ${needed}`;
+  const [lo, hi] = CUSTOM_FLAT_SPEED_BOUNDS_MS.course;
+  return `vitesse hors de ${commaDecimal(parseFloat(msToKmh(lo).toFixed(1)))} à ${kmhLabel(hi)}`;
+};
+
 /**
  * Niveau du temps estimé des itinéraires d'une activité, dans sa carte : un
- * des niveaux, chacun avec sa vitesse, ou « Personnalisé » et une vitesse
- * saisie en km/h.
+ * des niveaux, chacun avec sa vitesse, à pied celle des dernières sorties
+ * (`useLearnedPace`), ou « Personnalisé » et une vitesse saisie en km/h.
  */
 function PaceSettings({ family, view, onLevel, onCustomSpeed }: {
   family: PlanningFamily;
@@ -1198,20 +1209,36 @@ function PaceSettings({ family, view, onLevel, onCustomSpeed }: {
 }) {
   const [lo, hi] = CUSTOM_FLAT_SPEED_BOUNDS_MS[family];
   const custom = view.customFlatSpeedMs;
+  const { activity } = view;
+  const learned = useLearnedPace(activity);
+  const levels = family === 'course' ? PACE_LEVELS : PACE_LEVELS.filter((level) => level !== 'sorties');
+  /** « D'après mes sorties » choisi, mais plus assez de sorties : le niveau qui sert en attendant. */
+  const waiting = view.paceLevel === 'sorties' && learned.speedMs === null
+    ? resolveActivityPace({ paceLevels: { [activity.id]: 'sorties' } }, activity)
+    : null;
+  const optionText = (level: PaceLevel): string => {
+    if (level === 'perso') return PACE_LEVEL_LABEL.perso;
+    const detail = level === 'sorties'
+      ? learnedDetail(learned, view.distanceUnit)
+      : paceDetail(family, LEVEL_FLAT_SPEED_MS[family][level], view.distanceUnit, family === 'velo' ? LEVEL_CLIMB_POWER_WKG[level] : undefined);
+    return `${PACE_LEVEL_LABEL[level]} · ${detail}`;
+  };
   return (
     <>
-      <SettingRow label="Niveau (temps estimé)" helpKey={`${view.activity.id}:niveau`} help={family === 'course'
-        ? 'Vitesse sur le plat du temps estimé ; chaque 100 m de D+ compte comme 1 km de plus.'
+      <SettingRow label="Niveau (temps estimé)" helpKey={`${activity.id}:niveau`} help={family === 'course'
+        ? `Vitesse sur le plat du temps estimé ; chaque 100 m de D+ compte comme 1 km de plus. « ${PACE_LEVEL_LABEL.sorties} » prend la vitesse médiane de vos ${LEARNED_PACE_RULES.maxSessions} dernières sorties d'au moins ${LEARNED_PACE_RULES.minDistanceM / 1000} km ; il en faut ${LEARNED_PACE_RULES.minSessions}.`
         : 'Vitesse sur le plat du temps estimé, et puissance tenue en montée, par kilo de votre poids ; en descente, roue libre.'}>
         <select value={view.paceLevel} onChange={(e) => isPaceLevel(e.target.value) && onLevel(e.target.value)} className="ui-field ui-field--s">
-          {PACE_LEVELS.map((level) => (
-            <option key={level} value={level}>
-              {level === 'perso'
-                ? PACE_LEVEL_LABEL.perso
-                : `${PACE_LEVEL_LABEL[level]} · ${paceDetail(family, LEVEL_FLAT_SPEED_MS[family][level], view.distanceUnit, family === 'velo' ? LEVEL_CLIMB_POWER_WKG[level] : undefined)}`}
-            </option>
+          {levels.map((level) => (
+            <option key={level} value={level} disabled={level === 'sorties' && learned.speedMs === null}>{optionText(level)}</option>
           ))}
         </select>
+        {waiting && (
+          <span className="settings-sports__mark">
+            {learnedDetail(learned, view.distanceUnit)} : en attendant, {waiting.level === 'perso' ? '' : `niveau ${PACE_LEVEL_LABEL[waiting.level].toLowerCase()}, `}
+            {paceDetail(family, waiting.flatSpeedMs, view.distanceUnit)}
+          </span>
+        )}
       </SettingRow>
       {view.paceLevel === 'perso' && (
         <SettingRow label="Vitesse sur le plat" helpKey={`${view.activity.id}:vitesse-plat`} help="Votre vitesse sur le plat, pour le temps estimé.">

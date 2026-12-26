@@ -285,6 +285,11 @@
   line-height: 1.5;
 }
 
+/* Coucher du soleil (lot 344) : la ligne garde sa hauteur même vide, la page ne bouge pas quand l'heure paraît ou s'en va. */
+.rec-footnote--sunset {
+  min-height: 1.5em;
+}
+
 .rec-grid-fit {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));

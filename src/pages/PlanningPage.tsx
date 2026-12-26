@@ -25,6 +25,7 @@ import PanelTitle from '../components/PanelTitle';
 import ResizablePanel from '../components/ResizablePanel';
 import RouteList from '../components/RouteList';
 import RouteImageShare from '../components/RouteImageShare';
+import { DepartureSunset } from '../components/SunsetLine';
 import { RouteMenu, RouteRowActions } from '../components/RouteMenu';
 import { downloadFailed, downloadRouteGpx, ROUTE_DOWNLOADED, shareRouteGpx } from '../components/routeShare';
 import { profileAltitudeText, profileDistanceText, useRouteCharts, useRouteProfileChart } from '../components/routeProfileChart';
@@ -62,6 +63,7 @@ import {
 } from '../core/units';
 import { useLeaveWarning, type LeaveChoice } from '../hooks/leaveGuard';
 import { useGoOnRoute } from '../hooks/useGoOnRoute';
+import { useLearnedPace } from '../hooks/useLearnedPace';
 import { useMapBase } from '../hooks/useMapBase';
 import { useOpenSections } from '../hooks/useOpenSections';
 import { usePlannedRoute, type InitialPlannedRoute } from '../hooks/usePlannedRoute';
@@ -430,8 +432,9 @@ function PlanningPage() {
   const satellite = useMapBase(mapFamily)[0] === 'satellite';
   const riderKg = useRunnerProfile().profile.weightKg;
   /** Réglage du temps estimé : niveau de l'activité dans Réglages ; `null` en voile. */
-  const durationSettings = useMemo(() => (activity ? effectiveDurationSettings(activity, riderKg) : null), [activity, riderKg]);
-  const pace = useMemo(() => (activity ? effectivePace(activity) : null), [activity]);
+  const learnedMs = useLearnedPace(activity).speedMs;
+  const durationSettings = useMemo(() => (activity ? effectiveDurationSettings(activity, riderKg, learnedMs) : null), [activity, riderKg, learnedMs]);
+  const pace = useMemo(() => (activity ? effectivePace(activity, learnedMs) : null), [activity, learnedMs]);
 
   const vehicle = routeVehicle(activity ? activityTreatment(activity) : 'course');
   /** Retour d'une boucle : au plus tant de fois l'aller (Réglages) ; `null` en voile. */
@@ -1522,7 +1525,7 @@ function PlanningPage() {
                 {hasElevation && gradeRange && `${zoomHint(narrow, 'la courbe')}${narrow ? ' « +carte » la montre sur la carte en plein écran.' : ''} `}
                 {durationSettings && pace && (
                   <>
-                    Temps estimé au niveau {PACE_LEVEL_LABEL[pace.level].toLowerCase()}, {formatLandSpeed(pace.flatSpeedMs, speedUnit, distanceUnit)} sur le plat
+                    Temps estimé {pace.level === 'sorties' ? "d'après vos dernières sorties" : `au niveau ${PACE_LEVEL_LABEL[pace.level].toLowerCase()}`}, {formatLandSpeed(pace.flatSpeedMs, speedUnit, distanceUnit)} sur le plat
                     {durationSettings.family === 'course' ? `, chaque 100 m de D+ comptant ${effortDistance}` : ''} : à régler dans <Link to="/parametres">Réglages</Link>.
                   </>
                 )}
@@ -1539,6 +1542,10 @@ function PlanningPage() {
                   </div>
                 )}
               </div>
+
+              {durationS !== null && route.waypoints.length > 0 && (
+                <DepartureSunset start={route.waypoints[0]} durationS={durationS} loop={isLooped(route)} />
+              )}
 
               {importedElevationText && <p className="plan-note">{importedElevationText}</p>}
 

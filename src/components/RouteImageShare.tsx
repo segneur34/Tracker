@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { activityFamily, type Activity } from '../core/activities';
 import { ELEVATION_PRESETS, usesMarkCourse } from '../core/sportProfiles';
 import type { SavedRoute } from '../hooks/routeFiles';
+import { useLearnedPace } from '../hooks/useLearnedPace';
 import { useRunnerProfile } from '../hooks/useRunnerProfile';
 import { effectiveDistanceUnit, effectiveDurationSettings } from '../hooks/useSportSettings';
 import { routeDisplayName } from '../library/routeName';
@@ -32,12 +33,13 @@ interface RouteImageShareProps {
  */
 function RouteImageShare({ saved, activities, onClose }: RouteImageShareProps) {
   const riderKg = useRunnerProfile().profile.weightKg;
+  const activity = routeActivity(saved, activities);
+  const learnedMs = useLearnedPace(activity).speedMs;
   const prepared = useMemo(() => {
-    const activity = routeActivity(saved, activities);
     const family = activity ? activityFamily(activity) : 'course';
     const markCourse = usesMarkCourse(family);
     const unit = activity ? effectiveDistanceUnit(activity) : 'km';
-    const settings = activity && !markCourse ? effectiveDurationSettings(activity, riderKg) : null;
+    const settings = activity && !markCourse ? effectiveDurationSettings(activity, riderKg, learnedMs) : null;
     const minGainM = ELEVATION_PRESETS.route.minGainM;
     const route = recordToRoute(saved.record);
     const course = routeShareContent(route, unit, markCourse);
@@ -57,7 +59,7 @@ function RouteImageShare({ saved, activities, onClose }: RouteImageShareProps) {
       surfaceBand,
       description: routeImageDescription(title, subtitle, course, stats),
     };
-  }, [saved, activities, riderKg]);
+  }, [saved, activity, riderKg, learnedMs]);
 
   return <ShareDialog {...prepared} what="l'itinéraire" segments={NO_SEGMENTS} fixedStats onClose={onClose} />;
 }

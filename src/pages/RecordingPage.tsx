@@ -30,6 +30,7 @@ import {
 } from '../core/sportProfiles';
 import { formatClock, formatDistance, formatShortDistance, formatSpeed, formatMeters, formatDecimal } from '../core/units';
 import LiveMap from '../components/LiveMap';
+import { RecordingSunset } from '../components/SunsetLine';
 import { clearFollowedTrace, reverseFollowedTrace, useFollowedTrace } from '../hooks/useFollowedTrace';
 import { askThen, confirmDesk } from '../hooks/confirmDialog';
 import { armFitnessTest, useFitnessTest } from '../hooks/useFitnessTest';
@@ -1576,6 +1577,9 @@ function RecordingScreen() {
           Pendant l'enregistrement, ne pas balayer l'application hors des applications récentes.
         </p>
       )}
+
+      {/* Tout en bas, hors des blocs qui se rangent, sa hauteur toujours gardée : parue ou retirée, elle ne déplace rien. */}
+      {!arranging && (busy ? !liveHeartOnly : !pending && !heartOnly && !restingChosen) && <RecordingSunset />}
     </div>
   );
 }
