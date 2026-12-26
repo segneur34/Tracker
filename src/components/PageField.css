@@ -56,8 +56,23 @@
 /* Voile de lisibilité sur les blocs sans fond propre : en-tête de l'analyse, barre d'onglets, barre de la
    bibliothèque (réalisées et planifiées, tris), onglets d'activité. Débord de 6 px par une ombre pleine : la mise en
    page ne bouge pas. Cartes et panneaux restent opaques. */
-:root:not([data-eco]) .has-field :is(.an-sheet__head, .an-tabs, .lib-toolbar, .lib-page > .ui-tabs) {
+:root:not([data-eco]) .has-field :is(.an-sheet__head, .an-tabs, .lib-toolbar, .lib-bar > .ui-tabs) {
   background: var(--field-veil);
   border-radius: var(--radius-m);
   box-shadow: 0 0 0 6px var(--field-veil);
+}
+
+/* Ordinateur : la barre de la bibliothèque tient sur une rangée (`SessionLibrary.css`), un seul voile dessous. */
+@media (min-width: 1100px) and (pointer: fine) {
+  :root:not([data-eco]) .has-field .lib-bar {
+    background: var(--field-veil);
+    border-radius: var(--radius-m);
+    box-shadow: 0 0 0 6px var(--field-veil);
+  }
+
+  :root:not([data-eco]) .has-field .lib-bar > .ui-tabs {
+    background: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
 }

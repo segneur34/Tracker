@@ -1,0 +1,48 @@
+/* Itinéraires planifiés (`RoutesPage.tsx`) ; ses lignes : `components/ListRow.css`. */
+
+/* Tri, boutons et onglets d'activité ensemble : sans boîte à eux, sauf sur ordinateur. */
+.routes-bar {
+  display: contents;
+}
+
+/* Ordinateur (lot 357) : toute la largeur, et une seule rangée : tri, activités, boutons au bout ; un message dessous. */
+@media (min-width: 1100px) and (pointer: fine) {
+  .ui-page.routes-page {
+    max-width: none;
+  }
+
+  .routes-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .routes-bar > .ui-flex-between {
+    display: contents;
+  }
+
+  .routes-bar > .ui-tabs {
+    order: 1;
+    flex: 1 1 0;
+    margin: 0;
+    padding-bottom: 0;
+    border-bottom: none;
+  }
+
+  .routes-bar .ui-tab {
+    padding: 0 var(--space-3);
+    white-space: nowrap;
+  }
+
+  .routes-bar .ui-ml-auto {
+    order: 2;
+  }
+
+  .routes-bar > .ui-alert {
+    order: 3;
+    flex-basis: 100%;
+  }
+}

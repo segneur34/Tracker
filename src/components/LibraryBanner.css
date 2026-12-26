@@ -64,3 +64,27 @@
     height: clamp(96px, 30vh, 140px);
   }
 }
+
+/* Ordinateur (lot 357) : la page prend toute la largeur, la photo devient une bande basse, à la hauteur de celle du Profil
+   (`WelcomeBanner.css`) ; les boutons du coin ne prennent plus de rangée. */
+@media (min-width: 1100px) and (pointer: fine) {
+  .ui-page.lib-page {
+    max-width: none;
+    min-height: calc(100dvh - var(--topbar-h));
+  }
+
+  .lib-banner {
+    box-sizing: border-box;
+    aspect-ratio: auto;
+    min-height: 0;
+    height: clamp(120px, 16.5vh, 220px);
+    background-position: var(--banner-focus, center);
+    padding-left: var(--space-5);
+  }
+
+  .lib-banner__more {
+    position: absolute;
+    top: var(--space-2);
+    right: var(--space-3);
+  }
+}

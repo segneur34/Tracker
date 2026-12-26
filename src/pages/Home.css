@@ -134,6 +134,164 @@
   }
 }
 
+/* Cartes et boutons ensemble : sans boîte à eux, sauf sur ordinateur ; au-dessus du fond dessiné, comme les autres enfants
+   de la page (`ui.css`). */
+.home-tiles,
+.home-family__picture {
+  display: contents;
+}
+
+/* Sans quoi `source` serait un élément de la rangée, avec son écart. */
+.home-family__picture > source {
+  display: none;
+}
+
+.home-tiles > * {
+  position: relative;
+}
+
+/* Ordinateur (lot 357, maquette B du 26/12) : toute la largeur, la dernière activité et la leçon côte à côte (l'une sans
+   l'autre prend la rangée), puis les sports en tuiles, puis les itinéraires. */
+@media (min-width: 1100px) and (pointer: fine) {
+  .ui-page.home {
+    --latest-title-line: 1.25;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    max-width: none;
+    min-height: calc(100dvh - var(--topbar-h));
+  }
+
+  /* Le fond dessiné, en absolu, part du bord de la page, pas de la grille. */
+  .home > :not(.page-backdrop, .page-field) {
+    grid-column: 1 / -1;
+  }
+
+  .home > .recent-activities:has(+ .tutorial-card),
+  .home > .recent-activities + .tutorial-card {
+    grid-column: auto;
+  }
+
+  /* Les deux cartes de même hauteur, la leçon alignée sous le titre « Dernière activité ». */
+  .home .recent-activities__title {
+    line-height: var(--latest-title-line);
+  }
+
+  .home > .recent-activities + .tutorial-card {
+    margin-top: calc(var(--text-l) * var(--latest-title-line) + var(--space-2));
+  }
+
+  .home .lib-list,
+  .home .lib-row {
+    flex: 1;
+  }
+
+  .home .tutorial-card__actions {
+    margin-top: auto;
+  }
+
+  /* Tuiles : le nombre par rangée se compte (`:has`), pour ne laisser aucune rangée dépareillée. Quatre par rangée ; trois
+     s'il y en a deux, cinq ou six ; deux si « Activités récentes » est seule. La case qui reste prend les deux boutons
+     d'itinéraires, sinon ils passent dessous. À quatre, la photo est derrière le nom ; à trois ou deux, à sa droite. */
+  .home-tiles {
+    --tile-cols: 4;
+    --tile-h: clamp(150px, 23vh, 320px);
+    --tile-align: flex-end;
+    --tile-padding: var(--space-4);
+    --tile-photo-width: 100%;
+    --tile-mask: linear-gradient(to top, transparent 12%, rgb(0 0 0 / 0.45) 45%, #000 80%);
+    display: grid;
+    grid-template-columns: repeat(var(--tile-cols), minmax(0, 1fr));
+    gap: var(--space-4);
+  }
+
+  .home-tiles:where(:has(.home-family:is(:nth-child(1), :nth-child(2), :nth-child(5), :nth-child(6)):last-child)) {
+    --tile-cols: 3;
+    --tile-align: center;
+    --tile-padding: var(--space-4) 20% var(--space-4) var(--space-5);
+    --tile-photo-width: 46%;
+    --tile-mask: linear-gradient(to right, transparent, #000 40%);
+  }
+
+  .home-tiles:where(:has(.home-family:only-child)) {
+    --tile-cols: 2;
+  }
+
+  .home-families {
+    display: contents;
+  }
+
+  .home-family {
+    container-type: inline-size;
+    isolation: isolate;
+    align-items: var(--tile-align);
+    box-sizing: border-box;
+    height: var(--tile-h);
+    padding: var(--tile-padding);
+  }
+
+  /* Le nom suit la largeur de sa tuile : « Entraînement » entier sur la plus étroite. */
+  .home-family__name {
+    font-size: clamp(var(--text-l), 7.6cqi, var(--text-xl));
+  }
+
+  /* Sous le nom, qu'elle peut toucher. */
+  .home-family__photo {
+    z-index: -1;
+    width: var(--tile-photo-width);
+    -webkit-mask-image: var(--tile-mask);
+    mask-image: var(--tile-mask);
+  }
+
+  /* Recadrée sur le sujet quand il n'est pas au milieu de la photo (la voile : une planche, à droite). */
+  .home-family[href='/voile'] .home-family__photo {
+    object-position: 86% center;
+  }
+
+  .home-actions {
+    align-items: stretch;
+  }
+
+  .home-action {
+    flex: 1;
+    width: auto;
+  }
+
+  /* Rangées pleines : les deux boutons dessous, au milieu. */
+  .home-tiles:where(:has(.home-family:is(:nth-child(4), :nth-child(6), :nth-child(8)):last-child)) .home-actions {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    justify-content: center;
+  }
+
+  .home-tiles:where(:has(.home-family:is(:nth-child(4), :nth-child(6), :nth-child(8)):last-child)) .home-action {
+    flex: 0 0 272px;
+  }
+}
+
+/* Écran très large : toutes les tuiles sur une rangée, les deux boutons au bout. */
+@media (min-width: 2200px) and (pointer: fine) {
+  .home-tiles.home-tiles {
+    --tile-h: clamp(220px, 32vh, 460px);
+    --tile-align: flex-end;
+    --tile-padding: var(--space-4);
+    --tile-photo-width: 100%;
+    --tile-mask: linear-gradient(to top, transparent 12%, rgb(0 0 0 / 0.45) 45%, #000 80%);
+    grid-template-columns: none;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+  }
+
+  .home-tiles.home-tiles .home-actions {
+    grid-column: auto;
+    flex-direction: column;
+  }
+
+  .home-tiles.home-tiles .home-action {
+    flex: 1;
+  }
+}
+
 /* Économe : pas de photo sur les cartes de famille. */
 :root[data-eco] .home-family {
   padding-right: var(--space-4);

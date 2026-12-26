@@ -55,9 +55,9 @@ import './SessionLibrary.css';
  */
 
 /** Tournure de chaque famille dans « Aucune session … » et photo de son bandeau (refonte du 22/10) ; nom et couleur : `FAMILY_LABEL`, `FAMILY_ACCENT`. */
-const FAMILY: Record<SportFamily, { title: string; accent: string; of: string; banner: string }> = {
+const FAMILY: Record<SportFamily, { title: string; accent: string; of: string; banner: string; focus?: string }> = {
   voile: { title: FAMILY_LABEL.voile, accent: FAMILY_ACCENT.voile, of: 'de voile', banner: bannerVoile },
-  course: { title: FAMILY_LABEL.course, accent: FAMILY_ACCENT.course, of: 'à pied', banner: bannerCourse },
+  course: { title: FAMILY_LABEL.course, accent: FAMILY_ACCENT.course, of: 'à pied', banner: bannerCourse, focus: 'center 32%' },
   velo: { title: FAMILY_LABEL.velo, accent: FAMILY_ACCENT.velo, of: 'de vélo', banner: bannerVelo },
   fractionne: { title: FAMILY_LABEL.fractionne, accent: FAMILY_ACCENT.fractionne, of: "d'entraînement", banner: bannerFractionne },
   surf: { title: FAMILY_LABEL.surf, accent: FAMILY_ACCENT.surf, of: 'de surf', banner: bannerSurf },
@@ -91,7 +91,7 @@ function SessionLibrary({ family }: { family: SportFamily }) {
   const complete = library.status === 'ready' && library.scanning === null;
   usePreviewCleanup('sessions', library.folderLabel,
     useMemo(() => (complete ? library.sessions.map((s) => s.file) : null), [complete, library.sessions]));
-  const { title, accent, banner } = FAMILY[family];
+  const { title, accent, banner, focus } = FAMILY[family];
   const { activities, families, isShown } = useVisibility();
   /** Famille cachée, ouverte par son adresse : tout y est montré. */
   const familyHidden = !families.includes(family);
@@ -198,7 +198,7 @@ function SessionLibrary({ family }: { family: SportFamily }) {
       style={{ '--lib-accent': accent, '--help-accent': accent, '--frame-line': accent, '--frame-width': 'var(--frame-width-sport)', ...(family === 'fractionne' ? { '--btn-accent': accent } : {}) } as React.CSSProperties}>
       <PageBackdrop variant={family} />
       {/* Bandeau photo de la famille : son icône, son nom, ses activités et le nombre de sessions ; « Corbeille » et « … » en haut à droite. */}
-      <LibraryBanner photo={banner} icon={<FamilyIcon size={44} />} title={title} actions={<>
+      <LibraryBanner photo={banner} focus={focus} icon={<FamilyIcon size={44} />} title={title} actions={<>
           {/* Corbeille (lot 268) : mène à sa section de Réglages, ouverte ; le retour ramène ici, filtre compris. */}
           {hasTrash && (
             <Link to={settingsTrashPath(family, filter === 'all' ? null : filter)} className="lib-banner__trash"
@@ -243,6 +243,8 @@ function SessionLibrary({ family }: { family: SportFamily }) {
         </p>
       )}
 
+      {/* Une seule rangée sur ordinateur (lot 357) ; ailleurs, `lib-bar` n'a pas de boîte et les deux se suivent. */}
+      <div className="lib-bar">
       {(plans || !planned) && (
         <div className="lib-toolbar" style={{ '--tab-accent': accent } as React.CSSProperties}>
           <div className="lib-toolbar__row">
@@ -274,6 +276,7 @@ function SessionLibrary({ family }: { family: SportFamily }) {
         <ActivityFilterTabs total={planned ? familyRoutes.length : familySessions.length} counts={counts} accent={accent}
           selected={activeFilter === 'all' ? null : activeFilter} onSelect={(id) => setFilter(id ?? 'all')} />
       )}
+      </div>
 
       {hiddenCount > 0 && (
         <p className="ui-hint ui-hint--m">

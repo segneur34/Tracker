@@ -22,6 +22,7 @@ import { isNativeApp } from '../platform/runtime';
 import { routeDisplayName } from '../library/routeName';
 import { useDeletesToTrash } from '../hooks/useTrash';
 import { jsonStore } from '../platform/storage';
+import './RoutesPage.css';
 
 /**
  * Tous les itinéraires planifiés (point 68), ouverts depuis la carte de
@@ -105,7 +106,7 @@ function RoutesPage() {
   const tabCount = counts.length + (withoutActivity > 0 ? 1 : 0);
 
   return (
-    <div className="ui-page" style={{ '--tab-accent': 'var(--neutral-accent)' } as React.CSSProperties}>
+    <div className="ui-page routes-page" style={{ '--tab-accent': 'var(--neutral-accent)' } as React.CSSProperties}>
       <PageHeader
         title="Itinéraires planifiés"
         back={{ to: HOME_PATH, label: 'Sport' }}
@@ -114,6 +115,8 @@ function RoutesPage() {
       <MemoryStatus compact />
       {error && <div className="ui-alert ui-alert--danger">{error}</div>}
 
+      {/* Une seule rangée sur ordinateur (lot 357) ; ailleurs, `routes-bar` n'a pas de boîte. */}
+      <div className="routes-bar">
       <div className="ui-flex-between ui-wrap">
         {routes.length > 0 && (
           <label className="ui-row-s2 ui-center ui-text-m">
@@ -144,6 +147,7 @@ function RoutesPage() {
         <ActivityFilterTabs total={routes.length} counts={counts} selected={filter} onSelect={setFilter}
           withoutCount={withoutActivity} withoutId={WITHOUT_ACTIVITY} />
       )}
+      </div>
 
       {/* Itinéraires en lignes de session (lot 282), sans carte autour ; la carte ne porte que la liste vide. */}
       {shown.length > 0 ? (

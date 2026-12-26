@@ -15,6 +15,16 @@
   z-index: 0;
 }
 
+/* Ordinateur (lot 357) : taille fixe, celle d'une bibliothèque d'avant. L'image gardée dépend de la taille du cadre : ni la
+   largeur de la fenêtre, ni la hauteur de la ligne n'en font refaire une. */
+@media (min-width: 1100px) and (pointer: fine) {
+  .lib-row__preview {
+    flex: 0 0 280px;
+    align-self: flex-start;
+    height: 110px;
+  }
+}
+
 /* Économe : la vignette, sans plan, sur le fond des cartes de la page. */
 :root[data-eco] .lib-row__preview {
   background: var(--surface);

@@ -6,6 +6,11 @@ import vignetteFractionne from '../assets/accueil/vignette-fractionne.webp';
 import vignetteSurf from '../assets/accueil/vignette-surf.webp';
 import vignetteVelo from '../assets/accueil/vignette-velo.webp';
 import vignetteVoile from '../assets/accueil/vignette-voile.webp';
+import bannerCourse from '../assets/bandeaux/course.webp';
+import bannerFractionne from '../assets/bandeaux/fractionne.webp';
+import bannerSurf from '../assets/bandeaux/surf.webp';
+import bannerVelo from '../assets/bandeaux/velo.webp';
+import bannerVoile from '../assets/bandeaux/voile.webp';
 import MemoryStatus from '../components/MemoryStatus';
 import PageBackdrop from '../components/PageBackdrop';
 import { OpeningPrompts } from '../components/ProfilePrompt';
@@ -19,6 +24,7 @@ import { useRecentActivities } from '../hooks/useRecentActivities';
 import { RECENT_ACTIVITIES_TITLE, recentActivitiesCount } from '../library/recentActivities';
 import { useRouteLibrary } from '../hooks/useRouteLibrary';
 import { useFavoriteBackdrop } from '../hooks/useFavoriteBackdrop';
+import { SCREEN_BREAKPOINTS } from '../hooks/useNarrowScreen';
 import { useLibraryFields } from '../hooks/useSessionLibrary';
 import { useVisibility } from '../hooks/useSportSettings';
 import { shownRoutes } from '../planning/routeShown';
@@ -50,6 +56,15 @@ const FAMILY_PHOTO: Record<SportFamily, string> = {
   velo: vignetteVelo,
   surf: vignetteSurf,
   fractionne: vignetteFractionne,
+};
+
+/** Photos des tuiles de l'ordinateur, plus grandes : celles des bandeaux des bibliothèques. */
+const FAMILY_WIDE_PHOTO: Record<SportFamily, string> = {
+  voile: bannerVoile,
+  course: bannerCourse,
+  velo: bannerVelo,
+  surf: bannerSurf,
+  fractionne: bannerFractionne,
 };
 
 function Home() {
@@ -85,6 +100,8 @@ function Home() {
       {/* Puis la leçon du jour des tutoriels, jamais par-dessus l'une d'elles (elle attend alors le lancement suivant). */}
       <TutorialOfDay gate={tutorialGate} />
 
+      {/* Une grille de tuiles sur ordinateur (lot 357) ; ailleurs, `home-tiles` n'a pas de boîte. */}
+      <div className="home-tiles">
       <nav className="home-families" aria-label="Sports">
         {/* Les activités récentes en tête, sur une couleur hors famille (lot 285b) : leur nombre en sous-titre, la
             dernière étant déjà au-dessus. */}
@@ -107,7 +124,11 @@ function Home() {
                 <span className="home-family__name">{FAMILY_LABEL[family]}</span>
                 {names && <span className="home-family__activities">{names}</span>}
               </span>
-              <img className="home-family__photo" src={FAMILY_PHOTO[family]} alt="" />
+              {/* La vignette fait 225 px de large ; les grandes tuiles de l'ordinateur prennent la photo de la bibliothèque. */}
+              <picture className="home-family__picture">
+                <source media={SCREEN_BREAKPOINTS.desktop} srcSet={FAMILY_WIDE_PHOTO[family]} />
+                <img className="home-family__photo" src={FAMILY_PHOTO[family]} alt="" />
+              </picture>
             </Link>
           );
         })}
@@ -120,6 +141,7 @@ function Home() {
         <Link to="/itineraires/liste" className="home-action">
           <IconFlag size={18} /> <span>Itinéraires planifiés{routesLoaded ? ` (${routes.length})` : ''}</span>
         </Link>
+      </div>
       </div>
     </div>
   );

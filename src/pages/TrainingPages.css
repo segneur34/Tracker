@@ -12,6 +12,13 @@
   gap: var(--space-3);
 }
 
+/* Ordinateur (lot 357) : les tuiles se partagent toute la largeur. */
+@media (min-width: 1100px) and (pointer: fine) {
+  .train-hub {
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  }
+}
+
 .train-tile {
   display: flex;
   align-items: center;
