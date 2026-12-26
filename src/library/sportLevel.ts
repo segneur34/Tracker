@@ -9,7 +9,8 @@
  * - Régularité : jours actifs par tranche de 7 jours, sur 12 semaines.
  * - Forme pour l'âge : rang parmi les gens de son âge et de son sexe, d'après
  *   les sources données (`FormeSource` : course et vélo par `statsLevel.ts`,
- *   FC de repos par `restingHrForme`).
+ *   FC de repos par `restingHrForme`) ; de la course et du vélo, la meilleure
+ *   des deux VO2max seule compte (`countedForme`, décision du 24/12).
  *
  * Une part impossible à calculer est retirée et les autres remises à
  * l'échelle ; une part à zéro parce que rien n'a été fait reste à zéro. Sans
@@ -27,7 +28,7 @@
  */
 
 import { plural } from '../core/basics';
-import { DAY_MS, addDays, shortDate, startOfDay } from '../core/calendar';
+import { addDays, daysBetween, shortDate, startOfDay } from '../core/calendar';
 import { histogramZoneTimes, type HeartRateHistogram } from '../core/heartRate';
 import type { SportType } from '../core/types';
 import { formatDecimal } from '../core/units';
@@ -287,6 +288,20 @@ export interface FormeSource {
   origin?: string;
 }
 
+/**
+ * Sources comptées dans la forme : entre la course et le vélo, la seule meilleure VO2max (`scale.value`, pas le rang ;
+ * à égalité, la course), un trajet tranquille ne dit rien du maximum ; les autres telles quelles. Une VO2max sans
+ * barre ne se compare pas : elle compte.
+ */
+export const countedForme = (sources: readonly FormeSource[]): readonly FormeSource[] => {
+  const measured = (kind: FormeSource['kind']) => sources.find((f) => f.kind === kind && f.scale !== undefined);
+  const run = measured('course');
+  const ride = measured('velo');
+  if (!run || !ride) return sources;
+  const dropped = ride.scale!.value > run.scale!.value ? run : ride;
+  return sources.filter((f) => f !== dropped);
+};
+
 /** Tranche d'âge en clair : « de 20 à 39 ans », « de 80 ans et plus ». */
 const ageBandText = (fromAge: number, toAge: number): string =>
   toAge === Infinity ? `de ${fromAge} ans et plus` : fromAge === toAge ? `de ${plural(fromAge, 'an')}` : `de ${fromAge} à ${toAge} ans`;
@@ -412,9 +427,6 @@ export const sessionEffort = (session: LevelSession, rules: LevelRules = LEVEL_R
   add(restS, sportClass);
   return effort;
 };
-
-/** Jours du calendrier entre deux minuits locaux (changement d'heure compris). */
-const daysBetween = (fromDayMs: number, toDayMs: number): number => Math.round((toDayMs - fromDayMs) / DAY_MS);
 
 /**
  * Jours d'une fenêtre finissant aujourd'hui (aujourd'hui compris) : `maxDays`,
@@ -573,7 +585,8 @@ const activeDaysText = (days: number, decimals: (n: number) => string = String):
 
 /** La note d'après ses entrées : parts, poids remis à l'échelle sur les parts présentes, plafond sans forme, arrondi. */
 export const levelFromInputs = (inputs: LevelInputs, rules: LevelRules = LEVEL_RULES): SportLevel => {
-  const { forme, uncounted } = inputs;
+  const { uncounted } = inputs;
+  const forme = countedForme(inputs.forme);
 
   // Efforts.
   let efforts: Omit<LevelPart, 'weight'>;
@@ -606,7 +619,7 @@ export const levelFromInputs = (inputs: LevelInputs, rules: LevelRules = LEVEL_R
     regularite = { id: 'regularite', points: (filled / slices) * FULL_POINTS, proof, missingHint: null };
   }
 
-  // Forme pour l'âge : moyenne des sources présentes.
+  // Forme pour l'âge : moyenne des sources comptées.
   const formePart: Omit<LevelPart, 'weight'> = forme.length === 0
     ? { id: 'forme', points: null, proof: null, missingHint: FORME_HINT }
     : {
@@ -724,7 +737,8 @@ const withActiveDays = (inputs: LevelInputs, r: LevelRegularityInput, extraDays:
  *   qui n'a pas son compte, tenus sur la fenêtre de la régularité.
  * - Forme : chaque source qui a sa barre (`scale`), VO2max plus haute de
  *   `vo2Gain`, FC de repos plus basse de `restHrDropBpm`, rang relu dans les
- *   repères de sa tranche. Sans forme, une première mesure simulée au rang
+ *   repères de sa tranche ; la VO2max non comptée (`countedForme`) n'en donne
+ *   une que si ce gain la fait passer devant l'autre. Sans forme, une première mesure simulée au rang
  *   `firstFormePercentile` (la médiane) : piste si elle fait monter la note,
  *   sinon seulement ce qu'elle lève (le plafond, les paliers qui la demandent).
  * - Palier suivant : les points qui manquent, et le plus petit ajout d'efforts
@@ -785,7 +799,9 @@ export const levelPistes = (inputs: LevelInputs, rules: LevelRules = LEVEL_RULES
     const rank = rankOnScale(scale.refs, scale.value + step);
     if (!rank) continue;
     const points = scale.lowerIsBetter ? FULL_POINTS - rank.percentile : rank.percentile;
-    const changed = { ...inputs, forme: forme.map((f, j) => (j === k ? { ...f, points } : f)) };
+    // La mesure changée avec son rang : c'est elle que la note compare entre course et vélo.
+    const moved: FormeSource = { ...source, points, scale: { ...scale, value: scale.value + step, ...rank, betterThan: points } };
+    const changed = { ...inputs, forme: forme.map((f, j) => (j === k ? moved : f)) };
     const from = formatDecimal(scale.value, 0);
     const to = formatDecimal(scale.value + step, 0);
     offer({ kind: source.kind === 'coeur' ? 'fc-repos' : 'vo2', part: 'forme', source: source.kind, holdWeeks: null }, changed, (gain) => (source.kind === 'coeur'
@@ -797,7 +813,7 @@ export const levelPistes = (inputs: LevelInputs, rules: LevelRules = LEVEL_RULES
         gainChunk(gain),
       ]));
   }
-  const formeAtMax = forme.length > 0 && forme.every((f) => f.scale !== undefined && scaleAtBest(f.scale));
+  const formeAtMax = forme.length > 0 && countedForme(forme).every((f) => f.scale !== undefined && scaleAtBest(f.scale));
 
   // Sans forme : une première mesure, simulée à la médiane de sa tranche.
   if (forme.length === 0) {

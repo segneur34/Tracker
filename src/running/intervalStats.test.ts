@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { buildCumulativeTrack } from '../core/sessionStats';
 import type { TrackPoint } from '../core/types';
-import { analyzeIntervals, holdRatioOf, intervalPhaseStats, launchOf, repSpeedProfile, type IntervalPhaseSpan } from './intervalStats';
+import { analyzeIntervals, holdRatioOf, intervalPhaseStats, keptReps, launchOf, repSpeedProfile, type IntervalPhaseSpan } from './intervalStats';
+import { barSpread, trendVerdict } from './intervalSeries';
+import { targetTally } from './intervalTargets';
 import { mPerDegLon } from '../test/geo.fixture';
 import { eastwardTrack } from '../test/track.fixture';
 
@@ -93,7 +95,7 @@ describe('intervalPhaseStats', () => {
   });
 });
 
-const PARAMS = { profileStepS: 1, launchFraction: 0.9 };
+const PARAMS = { profileStepS: 1, launchFraction: 0.9, minRepShare: 0.8 };
 
 /** Accélération de 1 m/s² jusqu'à 6 m/s : vitesse moyenne de chaque seconde. */
 const launchSpeed = (s: number) => Math.min(s + 0.5, 6);
@@ -143,6 +145,12 @@ describe('launchOf et holdRatioOf', () => {
     expect(holdRatioOf(profile, launch!.launchS, 1)).toBeCloseTo(0.95, 9);
   });
 
+  it('maintien : le pas au milieu exact ne compte que dans la première moitié', () => {
+    // Cinq pas, le troisième au milieu : 6, 6, 6 puis 3, 3.
+    expect(holdRatioOf([6, 6, 6, 3, 3], 0, 1)).toBeCloseTo(0.5, 9);
+    expect(holdRatioOf([6, 6, 3, 3, 3], 0, 1)).toBeCloseTo(3 / 5, 9);
+  });
+
   it('donne les mêmes profil, mise en vitesse et maintien à 1 Hz et à 5 Hz', () => {
     const at1 = buildTrack(launchSpeed, 80, 1);
     const at5: TrackPoint[] = [];
@@ -175,7 +183,7 @@ describe('analyzeIntervals', () => {
 
   it('associe à chaque répétition le repos qui la suit, et en fait la synthèse', () => {
     const track = buildTrack(speedAt, 300);
-    const { reps, summary } = analyzeIntervals(track, buildCumulativeTrack(track), sessionPhases, PARAMS);
+    const { reps, summary } = analyzeIntervals(track, buildCumulativeTrack(track), sessionPhases, PARAMS, 30);
     expect(reps.map((r) => [r.rep, r.work.speedMs!.toFixed(2), r.rest?.durationS ?? null])).toEqual([
       [1, '5.00', 30], [2, '4.90', 30], [3, '4.80', 30], [4, '4.70', null],
     ]);
@@ -197,7 +205,7 @@ describe('analyzeIntervals', () => {
 
   it('une trace qui commence après le travail 1 ne fait ni répétition lente ni fausse tendance', () => {
     const track = buildTrack(() => 4, 300).filter((p) => p.timeMs >= START + 5000);
-    const { reps, summary } = analyzeIntervals(track, buildCumulativeTrack(track), sessionPhases, PARAMS);
+    const { reps, summary } = analyzeIntervals(track, buildCumulativeTrack(track), sessionPhases, PARAMS, 30);
     expect(reps[0].work.speedMs).toBeCloseTo(4, 9);
     expect(summary.meanSpeedMs).toBeCloseTo(4, 9);
     expect(summary.regularity).toBeCloseTo(0, 9);
@@ -206,8 +214,88 @@ describe('analyzeIntervals', () => {
 
   it('ne trace pas de tendance sous trois répétitions', () => {
     const track = buildTrack(speedAt, 300);
-    const { summary } = analyzeIntervals(track, buildCumulativeTrack(track), sessionPhases.slice(0, 3), PARAMS);
+    const { summary } = analyzeIntervals(track, buildCumulativeTrack(track), sessionPhases.slice(0, 3), PARAMS, 30);
     expect(summary.count).toBe(2);
     expect(summary.trend).toBeNull();
+  });
+
+  it('profil moyen : rien là où moins de la moitié des répétitions couvrent le pas', () => {
+    const track = buildTrack(() => 4, 400);
+    // Trois répétitions de 30, 20 et 10 s, sans durée prévue (détectées) : 3, puis 2, puis 1 couvrent le pas.
+    const spans: IntervalPhaseSpan[] = [30, 20, 10].map((s, i) => ({ kind: 'travail', rep: i + 1, startMs: START + i * 60_000, endMs: START + (i * 60 + s) * 1000 }));
+    const { meanProfile } = analyzeIntervals(track, buildCumulativeTrack(track), spans, PARAMS, null).summary;
+    expect(meanProfile).toHaveLength(30);
+    expect(meanProfile[5]).toBeCloseTo(4, 9);
+    expect(meanProfile[15]).toBeCloseTo(4, 9);
+    expect(meanProfile.slice(20).every((v) => v === null)).toBe(true);
+    // La moitié tout juste suffit : deux répétitions, dont une seule va au bout.
+    const two = analyzeIntervals(track, buildCumulativeTrack(track), spans.slice(0, 2), PARAMS, null).summary.meanProfile;
+    expect(two[25]).toBeCloseTo(4, 9);
+  });
+});
+
+describe('répétitions écourtées (lot 342)', () => {
+  /** Séance : chaque répétition dure `workS` secondes à `speedMs`, 40 s de repos à 1 m/s entre elles. */
+  const sessionOf = (reps: { workS: number; speedMs: number }[], hz: 1 | 5) => {
+    const speeds: number[] = [];
+    const spans: IntervalPhaseSpan[] = [];
+    let s = 0;
+    reps.forEach(({ workS, speedMs }, i) => {
+      spans.push({ kind: 'travail', rep: i + 1, startMs: s * 1000, endMs: (s + workS) * 1000 });
+      spans.push({ kind: 'repos', rep: i + 1, startMs: (s + workS) * 1000, endMs: (s + workS + 40) * 1000 });
+      for (let k = 0; k < workS * hz; k++) speeds.push(speedMs);
+      for (let k = 0; k < 40 * hz; k++) speeds.push(1);
+      s += workS + 40;
+    });
+    // La vitesse du point est celle du pas qui y mène.
+    const track = eastwardTrack([reps[0].speedMs, ...speeds], 1 / hz);
+    const t0 = track[0].timeMs;
+    return { track, spans: spans.map((p) => ({ ...p, startMs: t0 + p.startMs, endMs: t0 + p.endMs })) };
+  };
+  const analyze = (reps: { workS: number; speedMs: number }[], hz: 1 | 5, plannedWorkS: number | null) => {
+    const { track, spans } = sessionOf(reps, hz);
+    return analyzeIntervals(track, buildCumulativeTrack(track), spans, PARAMS, plannedWorkS);
+  };
+  /** Dix entières qui accélèrent, puis trois abandonnées à peine lancées, presque à l'arrêt. */
+  const whole = Array.from({ length: 10 }, (_, k) => ({ workS: 60, speedMs: 4 + 0.1 * k }));
+  /** Trois abandons de moins d'une seconde à 5 Hz, d'une seconde (un pas) à 1 Hz. */
+  const quitAt = (hz: 1 | 5) => [0.4, 0.6, 0.8].map((workS) => ({ workS: hz === 5 ? workS : 1, speedMs: 0.8 }));
+
+  it.each([1, 5] as const)('au compteur, à %i Hz : la synthèse ne se fait que sur les entières, le compte garde les commencées', (hz) => {
+    const alone = analyze(whole, hz, 60);
+    const mixed = analyze([...whole, ...quitAt(hz)], hz, 60);
+    expect(mixed.reps.map((r) => r.cutShort)).toEqual([...whole.map(() => false), true, true, true]);
+    expect(trendVerdict(mixed.summary.trend, 0.02)?.verdict).toBe('a accéléré');
+    expect(mixed.summary).toEqual({ ...alone.summary, count: 13 });
+    // L'échelle des barres ne s'étire pas pour elles.
+    const spreadOf = ({ reps, summary }: typeof alone) => barSpread([{ speedsMs: keptReps(reps).map((r) => r.work.speedMs), refMs: summary.meanSpeedMs }]);
+    expect(spreadOf(mixed)).toBeCloseTo(spreadOf(alone), 9);
+    // Visée tenue : sur les dix entières.
+    expect(targetTally(keptReps(mixed.reps).map((r) => r.work.speedMs), 4.5, 0.02)).toEqual({ held: 5, of: 10 });
+  });
+
+  it('sans compteur, mêmes durées : rien n’est écarté', () => {
+    const { reps, summary } = analyze([...whole, { workS: 1, speedMs: 0.8 }, { workS: 1, speedMs: 0.8 }], 1, null);
+    expect(reps.some((r) => r.cutShort)).toBe(false);
+    expect(summary.worst?.speedMs).toBeLessThan(1);
+    expect(trendVerdict(summary.trend, 0.02)?.verdict).toBe('a faibli');
+  });
+
+  it('série sans aucune répétition entière : ses chiffres restent, rien n’est écarté', () => {
+    // Une seule répétition, arrêtée à 21 % de sa durée.
+    const { reps, summary } = analyze([{ workS: 13, speedMs: 4 }], 1, 62);
+    expect(reps[0].cutShort).toBe(false);
+    expect(summary.meanSpeedMs).toBeCloseTo(4, 6);
+    // L'entière est hors de la trace : les écourtées qui s'y mesurent comptent.
+    const { track, spans } = sessionOf([{ workS: 60, speedMs: 4 }, { workS: 20, speedMs: 4 }], 1);
+    const late = track.filter((p) => p.timeMs >= spans[2].startMs);
+    expect(analyzeIntervals(late, buildCumulativeTrack(late), spans, PARAMS, 60).summary.meanSpeedMs).toBeCloseTo(4, 6);
+  });
+
+  it('à 80 % tout juste elle compte, en dessous non ; allongée par une pause (1,41 fois), elle compte ; part surchargeable', () => {
+    const reps = [{ workS: 60, speedMs: 4 }, { workS: 48, speedMs: 4.2 }, { workS: 47, speedMs: 4.4 }, { workS: 85, speedMs: 3.8 }];
+    expect(analyze(reps, 1, 60).reps.map((r) => r.cutShort)).toEqual([false, false, true, false]);
+    const { track, spans } = sessionOf(reps, 1);
+    expect(analyzeIntervals(track, buildCumulativeTrack(track), spans, { ...PARAMS, minRepShare: 0.5 }, 60).reps.some((r) => r.cutShort)).toBe(false);
   });
 });

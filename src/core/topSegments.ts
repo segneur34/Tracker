@@ -9,6 +9,8 @@ export interface TopSegmentOptions {
   count?: number;
   /** Décimales du libellé. */
   decimals?: number;
+  /** Part de la durée d'un segment que des trous de la trace peuvent couvrir (`SportProfile.topMaxGapShare`) ; 0 par défaut : le moindre trou l'écarte. */
+  maxGapShare?: number;
 }
 
 /** Interpolation linéaire d'une série au passage d'un seuil sur une autre série. */
@@ -41,9 +43,11 @@ const interpolateAt = (
  * pas le point le plus proche de la dixième seconde, on calcule la distance à
  * la dixième seconde exactement.
  *
- * Une fenêtre qui contient un trou de la trace (pas qui porte `gapDistanceM`)
- * est écartée : sur un pas plus long que la cible, sa vitesse n'est que celle
- * du point de reprise, une seule mesure (27/10).
+ * Une fenêtre où les trous de la trace (pas qui portent `gapDistanceM`) durent
+ * plus de `maxGapShare` de son temps est écartée : sur un pas plus long que la
+ * cible, sa vitesse n'est que celle du point de reprise, une seule mesure
+ * (27/10) ; sur un 10 km, un silence de 12 s ne change rien (lot 342). Un trou
+ * à cheval sur le bout de la fenêtre compte entier.
  */
 export const computeTopSegments = (
   track: TrackPoint[],
@@ -51,15 +55,15 @@ export const computeTopSegments = (
   target: TopTarget,
   toDisplaySpeed: (speedMs: number) => number,
   options: TopSegmentOptions = {}
-): TopSegment[] => computeTopSegmentsWith(track, cum, target, toDisplaySpeed, options, holeCounts(track));
+): TopSegment[] => computeTopSegmentsWith(track, cum, target, toDisplaySpeed, options, holeSeconds(track, cum));
 
 /**
  * Vitesse max d'une trace ou d'un passage, en m/s : la meilleure moyenne sur
  * `durationS` (`SportProfile.maxSpeedWindowS`, 2 s), une seule définition pour
  * la voile, le surf, le résumé de la bibliothèque et le direct (Q34, lot 81).
  * `from` et `to` bornent le passage, en index de points (la fenêtre reste
- * entre eux) ; `null` si aucune fenêtre ne tient, trous de trace écartés comme
- * dans `computeTopSegments`.
+ * entre eux) ; `null` si aucune fenêtre ne tient, le moindre trou de la trace
+ * écartant la sienne (`computeTopSegments` sans part admise).
  */
 export const bestWindowSpeedMs = (
   track: TrackPoint[],
@@ -136,7 +140,10 @@ export const scanBestWindow = (
   return { best, frozen: { next: frozenNext, j: frozenJ, best: frozenBest } };
 };
 
-/** Prolonge sur place les comptes de trous de `holeCounts` : ceux des `from` premiers points (au moins un) sont gardés. */
+/**
+ * Nombre de trous parmi les pas qui mènent aux points 1 à k (`scanBestWindow`), prolongé sur place : ceux des `from`
+ * premiers points (au moins un) sont gardés.
+ */
 export const extendHoleCounts = (track: readonly TrackPoint[], holes: number[], from = holes.length): number[] => {
   holes.length = Math.max(1, from);
   holes[0] = 0;
@@ -145,15 +152,15 @@ export const extendHoleCounts = (track: readonly TrackPoint[], holes: number[], 
 };
 
 /**
- * Nombre de trous parmi les pas qui mènent aux points 1 à k : la fenêtre
- * [i, j] en contient un si `gapCount[j] > gapCount[i]`.
+ * Durée cumulée des trous, en secondes, parmi les pas qui mènent aux points 1 à k : la fenêtre [i, j] en porte
+ * `gapS[j] - gapS[i]`, 0 sans trou.
  */
-const holeCounts = (track: TrackPoint[]): Int32Array => {
-  const gapCount = new Int32Array(track.length);
+const holeSeconds = (track: TrackPoint[], { cumTime }: CumulativeTrack): Float64Array => {
+  const gapS = new Float64Array(track.length);
   for (let k = 1; k < track.length; k++) {
-    gapCount[k] = gapCount[k - 1] + (track[k].gapDistanceM !== undefined ? 1 : 0);
+    gapS[k] = gapS[k - 1] + (track[k].gapDistanceM !== undefined ? cumTime[k] - cumTime[k - 1] : 0);
   }
-  return gapCount;
+  return gapS;
 };
 
 const computeTopSegmentsWith = (
@@ -162,9 +169,10 @@ const computeTopSegmentsWith = (
   target: TopTarget,
   toDisplaySpeed: (speedMs: number) => number,
   options: TopSegmentOptions,
-  gapCount: Int32Array
+  gapS: Float64Array
 ): TopSegment[] => {
   const count = options.count ?? DEFAULT_TOP_COUNT;
+  const maxGapShare = options.maxGapShare ?? 0;
   const decimals = options.decimals ?? 2;
 
   const { cumDist, cumTime } = cum;
@@ -185,7 +193,9 @@ const computeTopSegmentsWith = (
     if (j <= i) j = i + 1;
     while (j < track.length && reference[j] < threshold) j++;
     if (j >= track.length) break;
-    if (gapCount[j] > gapCount[i]) continue;
+    // Sans trou, 0 : aucune part à comparer. Un trou, et aucune part admise : écartée sans rien calculer de plus.
+    const holeS = gapS[j] - gapS[i];
+    if (holeS > 0 && maxGapShare === 0) continue;
 
     let distance: number;
     let duration: number;
@@ -200,6 +210,7 @@ const computeTopSegmentsWith = (
       duration = target.value;
     }
 
+    if (holeS > maxGapShare * duration) continue;
     if (duration > 0 && distance > 0) {
       // Classées dans l'unité d'affichage, comme avant : deux vitesses distinctes en m/s peuvent y devenir égales.
       starts[size] = i;
@@ -271,9 +282,9 @@ export const computeAllTopSegments = (
   options: TopSegmentOptions = {}
 ): Record<string, TopSegment[]> => {
   const result: Record<string, TopSegment[]> = {};
-  const gapCount = holeCounts(track);
+  const gapS = holeSeconds(track, cum);
   for (const target of targets) {
-    result[target.key] = computeTopSegmentsWith(track, cum, target, toDisplaySpeed, options, gapCount);
+    result[target.key] = computeTopSegmentsWith(track, cum, target, toDisplaySpeed, options, gapS);
   }
   return result;
 };

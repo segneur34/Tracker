@@ -382,7 +382,7 @@ await click('.stats-chips[aria-label="Donnée"] .ui-tab', '% de manœuvres réus
 await wait(600);
 const shapes = await evaluate(`[...document.querySelectorAll('.recharts-scatter-symbol path')].map((p) => p.getAttribute('d')?.slice(0, 1)).length`);
 const note = await evaluate(`document.querySelector('.stats-picked')?.textContent ?? ''`);
-check('réussite : deux points (virements, empannages), wing et kite à rouvrir', (await points()) === 2 && !note.includes('triangles') && note.includes('2 sessions à rouvrir'),
+check('réussite : deux points (virements, empannages), wing et kite sans vent connu', (await points()) === 2 && !note.includes('triangles') && note.includes('2 sessions sans vent connu'),
   `${await points()} ; ${shapes} ; ${note}`);
 const legend = await evaluate(`[...document.querySelectorAll('.stats-legend__item')].map((i) => (i.querySelector('circle') ? '●' : i.querySelector('path') ? '▲' : '?') + ' ' + i.textContent.trim()).join(' · ')`);
 check('légende : ● empannage (jibe) · ▲ virement (tack)', legend === '● empannage (jibe) · ▲ virement (tack)', legend);
@@ -461,10 +461,10 @@ check('5 km : 20 min 30 à 10 s près, 66 %, niveau local', run5 && Math.abs(sec
 const run10 = l10?.match(/^Meilleur 10 km : (\d+) min (\d\d) \(\d\d\/\d\d\) · (\d+) % de la référence de votre âge : niveau local$/);
 check('10 km : 41 min 00 à 10 s près, 67 %, niveau local', run10 && Math.abs(seconds(run10[1], run10[2]) - 2460) <= 10 && Number(run10[3]) === 67, l10);
 // Lot 263 : la VO2max du Profil ; course au plat sans ceinture, donc le 10 km ramené au plat (le même), et la FC max manquante dite.
-const vo2 = lvo2?.match(/^VO2max estimée : (\d+) ml\/kg\/min · d'après 10 km en \d+ min \d\d ramené au plat le [^;]+ ; .+ · au-dessus de (\d+) % des Européens de 40 à 49 ans$/);
-// Lot 258f : rang dans la table européenne (Edvardsen + Rapp : 46,8 au 75e, 54,9 au 95e ; VO2max 50,3), 84 au lieu de 78 avec
-// Edvardsen seule (258e), 65 avec HUNT (258c) et 90 avec FRIEND.
-check('VO2max : 50, d\'après le 10 km ramené au plat, au-dessus de 84 % des Européens de 40 à 49 ans', vo2 && Number(vo2[1]) === 50 && Math.abs(Number(vo2[2]) - 84) <= 1, lvo2);
+const vo2 = lvo2?.match(/^VO2max estimée : (\d+) ml\/kg\/min · d'après 10 km en \d+ min \d\d ramené au plat le [^;]+ ; .+ · parmi les (\d+) % les plus hauts des Européens de 40 à 49 ans$/);
+// Lot 342 : au coût de la course de l'ACSM, VO2max 57,2 (50,3 et rang 84 avec Daniels), au-delà du 95e centile de la
+// table européenne (54,9, lot 258f).
+check('VO2max : 57, d\'après le 10 km ramené au plat, parmi les 5 % les plus hauts des Européens de 40 à 49 ans', vo2 && Number(vo2[1]) === 57 && Number(vo2[2]) === 5, lvo2);
 await shoot('stats-niveau');
 await evaluate(`document.querySelectorAll('.stats-level__text')[1]?.closest('button')?.click()`);
 await settle({ max: 2500 });

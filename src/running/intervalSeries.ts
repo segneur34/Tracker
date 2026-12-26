@@ -87,12 +87,18 @@ export const restHeartRates = (
  * Baisse moyenne de la série et durée moyenne des repos lus ; `null` si aucune
  * n'est mesurée. Le repos de la dernière répétition ne compte que s'il a duré
  * autant que le plus court des autres : coupé par l'arrêt, il baisserait la moyenne.
+ * `reps` : les répétitions de la série, une par repos ; celles écourtées ne comptent pas.
  */
-export const meanRestDrop = (rests: readonly RestHeartRate[]): { dropBpm: number; restS: number } | null => {
+export const meanRestDrop = (
+  rests: readonly RestHeartRate[],
+  reps: readonly Pick<IntervalRep, 'cutShort'>[]
+): { dropBpm: number; restS: number } | null => {
   const measured = (list: readonly RestHeartRate[]) => list.filter((r): r is RestHeartRate & { dropBpm: number } => r.dropBpm !== null);
-  const others = measured(rests.slice(0, -1));
+  const whole = (from: number, to: number) => rests.slice(from, to).filter((_, i) => !reps[from + i].cutShort);
+  const last = Math.max(0, rests.length - 1);
+  const others = measured(whole(0, last));
   const shortest = Math.min(...others.map((r) => r.restS));
-  const kept = [...others, ...measured(rests.slice(-1)).filter((r) => others.length === 0 || r.restS >= shortest)];
+  const kept = [...others, ...measured(whole(last, rests.length)).filter((r) => others.length === 0 || r.restS >= shortest)];
   const dropBpm = meanOf(kept.map((r) => r.dropBpm));
   const restS = meanOf(kept.map((r) => r.restS));
   return dropBpm === null || restS === null ? null : { dropBpm: Math.round(dropBpm), restS };
@@ -116,11 +122,17 @@ const BAR_MARGIN = 1.04;
 /** Pas possibles des repères horizontaux, en part de la référence. */
 const BAR_STEPS = [0.05, 0.1, 0.2, 0.5];
 
-/** Demi-échelle des barres, en part de la référence, la même pour toutes les séries d'une session. */
+/**
+ * Demi-échelle des barres, en part de la référence, la même pour toutes les séries d'une session. Seules les vitesses
+ * des répétitions gardées (`keptReps`) s'y donnent : une répétition abandonnée écraserait les barres de toutes les séries.
+ */
 export const barSpread = (series: readonly { speedsMs: readonly (number | null)[]; refMs: number | null }[]): number =>
   BAR_MARGIN * Math.max(BAR_MIN_SPREAD, ...series.flatMap(({ speedsMs, refMs }) => (
     refMs !== null && refMs > 0 ? speedsMs.map((v) => (v === null ? 0 : Math.abs(v / refMs - 1))) : []
   )));
+
+/** Écart qu'une barre dessine, en part de la référence : borné à la demi-échelle, qu'une répétition écourtée peut dépasser. */
+export const barGap = (speedMs: number, refMs: number, spread: number): number => Math.max(-spread, Math.min(spread, speedMs / refMs - 1));
 
 /** Repère horizontal des barres, de part et d'autre de la référence : le plus large qui tient dans l'échelle. */
 export const barStep = (spread: number): number => [...BAR_STEPS].reverse().find((s) => s <= spread) ?? BAR_STEPS[0];

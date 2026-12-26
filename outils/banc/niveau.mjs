@@ -3,9 +3,10 @@
 // Sur un profil neuf, sans réseau, environ 3 min. Deux sportifs synthétiques de l'étude (`docs/backlog/230-etude.md`, §6),
 // chacun dans un contexte de navigation neuf, importés par la page Course, l'heure de la page fixée à un jeudi midi :
 //  - le coureur de 28 ans : 3 courses de 45 min à 15 km/h par semaine depuis 12 semaines, au plat et sans ceinture ;
-//    sa forme vient de son meilleur 10 km ramené au plat (le même au plat, 40 min 02, VO2max 52, rang 63 parmi la
-//    table Edvardsen (Oslo) depuis le lot 258e, identique à 28 ans dans la table européenne du lot 258f, 39 avec HUNT (lot 258c), 73 avec FRIEND ; lot 263 : sans FC max ni FC de
-//    repos, la preuve le dit) : note 78, « Très sportif » (73, « Sportif » avec HUNT ; 80, « Très sportif » avec FRIEND) ; puis le même sans année de naissance : l'invite vers Réglages › Pratiquant ;
+//    sa forme vient de son meilleur 10 km ramené au plat (le même au plat, 40 min 02 ; depuis le lot 342, au coût de la
+//    course de l'ACSM : VO2max 58,5, rang 82 dans la table européenne ; 51,9 et rang 63 avec Daniels ; lot 263 : sans
+//    FC max ni FC de repos, la preuve le dit) : note 81, « Très sportif » (78 avec Daniels) ; puis le même sans année
+//    de naissance : l'invite vers Réglages › Pratiquant ;
 //  - la marcheuse de 62 ans : 1 h de marche à 4,8 km/h chaque jour depuis 6 semaines, 3 par semaine avant, sans
 //    forme mesurée : note 74 au plafond, « Sportif ».
 // Pour chacun, à 390×844, 844×390 et 1400×1000 : le chiffre et le palier de la ligne repliée, sa hauteur, la longueur de
@@ -255,18 +256,18 @@ const scenario = async (label, files, profile, expected) => {
 };
 
 const runner = await scenario('coureur de 28 ans', runnerFiles(12), { birthYear: 1998, sex: 'm', weightKg: 70 },
-  { id: 'coureur', note: '78', palier: 'Très sportif', parts: 3,
-    // Lot 263 : au plat, le 10 km ramené au plat est le 10 km tel quel (VO2max 52) ; sans FC au profil, la preuve le dit.
-    // Lot 258e : rang Edvardsen (48,6 au 50e, 55,1 au 75e ; VO2max 51,9), 63 au lieu de 39 avec HUNT : la note passe de
-    // 73 à 78, « Très sportif » ; le palier suivant est « Athlète » (12 points).
-    // Lot 258f : à 28 ans la table européenne est Edvardsen seule (Rapp compte moins de 100 personnes de 20 à 29 ans) :
-    // mêmes chiffres, seule la population change de nom (« Européens »).
-    proof: /VO2max estimée 52 d'après 10 km en 40 min 02 ramené au plat le .+ ; FC max et FC de repos à renseigner dans Réglages › Pratiquant pour la lire d'après la FC, mieux que 63 % des Européens de 20 à 29 ans/,
-    next: /^Encore 12 points pour « Athlète » : \+270 min d'effort par semaine pendant 6 semaines\.$/,
+  { id: 'coureur', note: '81', palier: 'Très sportif', parts: 3,
+    // Lot 263 : au plat, le 10 km ramené au plat est le 10 km tel quel ; sans FC au profil, la preuve le dit.
+    // Lot 342 : au coût de la course de l'ACSM, VO2max 58,5 (51,9 avec Daniels), rang 82 au lieu de 63 (55,1 au 75e) :
+    // la note passe de 78 à 81 ; le palier suivant est « Athlète » (9 points). 58,5 tombe sur un arrondi : la seconde
+    // exacte du 10 km décide de 58 ou 59, les deux sont admis.
+    // Lot 258f : à 28 ans la table européenne est Edvardsen seule (Rapp compte moins de 100 personnes de 20 à 29 ans).
+    proof: /VO2max estimée 5[89] d'après 10 km en 40 min 02 ramené au plat le .+ ; FC max et FC de repos à renseigner dans Réglages › Pratiquant pour la lire d'après la FC, mieux que 82 % des Européens de 20 à 29 ans/,
+    next: /^Encore 9 points pour « Athlète » : \+180 min d'effort par semaine pendant 6 semaines\.$/,
     details: [
-      { graphes: 1, barresSemaine: 6, pistes: [/^\+30 min d'effort par semaine, pendant 6 semaines : \+2 points$/] },
+      { graphes: 1, barresSemaine: 6, pistes: [/^\+30 min d'effort par semaine, pendant 6 semaines : \+3 points$/] },
       { graphes: 1, barresSemaine: 12, pistes: [], avis: /^Au maximum$/ },
-      { graphes: 1, populations: 1, place: /^Mieux que 63 % des Européens de 20 à 29 ans$/, pistes: [/^VO2max à pied \+2 \(de 52 à 54\) : \+1 point$/] },
+      { graphes: 1, populations: 1, place: /^Mieux que 82 % des Européens de 20 à 29 ans$/, pistes: [/^VO2max à pied \+2 \(de (58 à 60|59 à 61)\) : \+1 point$/] },
     ] });
 // Le même sans année de naissance : l'invite, à la même hauteur repliée.
 await runner.b.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });

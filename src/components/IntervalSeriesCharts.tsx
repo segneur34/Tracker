@@ -7,7 +7,8 @@ import { useChartZoom } from '../hooks/useChartZoom';
 import { useElementSize } from '../hooks/useElementSize';
 import { formatIntervalClock } from '../recording/intervalTimer';
 import type { IntervalProfileRow, IntervalSeriesCharts as SeriesCurves } from '../running/intervalCharts';
-import { barStep } from '../running/intervalSeries';
+import { barGap, barStep } from '../running/intervalSeries';
+import type { IntervalRep } from '../running/intervalStats';
 import { hoveredRow, inChartView, type ChartHoverEvent } from './chartHover';
 import { RowReadout, type Readout } from './ChartReadout';
 import { CHART_MARK_COLOR, SPEED_COLOR } from './chartStyle';
@@ -61,13 +62,16 @@ function RepNumbers({ view, x, y, selected }: { view: IntervalSeriesView; x: (in
   ));
 }
 
-/** Barres d'écart d'une série : couleurs, hauteurs et tendance, dans la géométrie donnée. */
-function Bars({ view, x, pitch, y }: { view: IntervalSeriesView; x: (index: number) => number; pitch: number; y: (speedMs: number) => number }) {
+/**
+ * Barres d'écart d'une série : couleurs et hauteurs, dans la géométrie donnée ; `y` place un écart à la référence.
+ * Celle d'une répétition écourtée, qui ne règle pas l'échelle (`barSpread`), s'arrête au bord (`barGap`).
+ */
+function Bars({ view, x, pitch, spread, y }: { view: IntervalSeriesView; x: (index: number) => number; pitch: number; spread: number; y: (gap: number) => number }) {
   const refMs = seriesReference(view);
   if (refMs === null) return null;
   const width = barWidth(pitch);
   return view.reps.map(({ rep, work }, i) => work.speedMs !== null && (
-    <path key={rep} d={barPath(x(i) - width / 2, width, y(refMs), y(work.speedMs))} fill={repColor(i, view.reps.length)} />
+    <path key={rep} d={barPath(x(i) - width / 2, width, y(0), y(barGap(work.speedMs, refMs, spread)))} fill={repColor(i, view.reps.length)} />
   ));
 }
 
@@ -85,29 +89,31 @@ export function SpeedBars({ view, spread, units, selected, onPick }: {
   const { summary, reps } = view;
   const top = 16;
   const bottom = 34;
-  const y = (speedMs: number) => top + ((GRAPH_HEIGHT_PX - top - bottom) * (1 - (speedMs / refMs - 1) / spread)) / 2;
+  const y = (gap: number) => top + ((GRAPH_HEIGHT_PX - top - bottom) * (1 - gap / spread)) / 2;
   const step = barStep(spread);
   const valueOf = (speedMs: number) => speedValue(speedMs, units);
-  const first = reps.findIndex((r) => r.work.speedMs !== null);
-  const last = reps.reduce((k, r, i) => (r.work.speedMs !== null ? i : k), first);
+  // La tendance va de la première à la dernière répétition qui la font : ni écourtée, ni hors de la trace.
+  const inTrend = (r: IntervalRep) => !r.cutShort && r.work.speedMs !== null;
+  const first = reps.findIndex(inTrend);
+  const last = reps.reduce((k, r, i) => (inTrend(r) ? i : k), first);
   return (
     <RepGraph view={view} height={GRAPH_HEIGHT_PX} selected={selected} onPick={onPick} label={`Écart de chaque répétition à la ${view.targetMs === null ? 'moyenne' : 'visée'}`}
       describe={(i) => formatLandSpeed(reps[i].work.speedMs, units.speed, units.distance)}>
       {({ width, pitch, x }) => (
         <>
-          {[step, -step].map((p) => <GridLine key={p} y={y(refMs * (1 + p))} width={width} text={valueOf(refMs * (1 + p))} />)}
-          <GridLine y={y(refMs)} width={width} text={valueOf(refMs)} />
-          <Bars view={view} x={x} pitch={pitch} y={y} />
-          <line x1={GUTTER_PX} x2={width} y1={y(refMs)} y2={y(refMs)} stroke={CHART_MARK_COLOR} strokeWidth={1.5} />
+          {[step, -step].map((p) => <GridLine key={p} y={y(p)} width={width} text={valueOf(refMs * (1 + p))} />)}
+          <GridLine y={y(0)} width={width} text={valueOf(refMs)} />
+          <Bars view={view} x={x} pitch={pitch} spread={spread} y={y} />
+          <line x1={GUTTER_PX} x2={width} y1={y(0)} y2={y(0)} stroke={CHART_MARK_COLOR} strokeWidth={1.5} />
           {summary.trend && (
-            <line x1={x(first)} x2={x(last)} y1={y(summary.trend.firstMs)} y2={y(summary.trend.lastMs)} stroke={CHART_MARK_COLOR} strokeWidth={1.5} strokeDasharray="6 4" />
+            <line x1={x(first)} x2={x(last)} y1={y(summary.trend.firstMs / refMs - 1)} y2={y(summary.trend.lastMs / refMs - 1)} stroke={CHART_MARK_COLOR} strokeWidth={1.5} strokeDasharray="6 4" />
           )}
           {/* Après les barres et la tendance : le fond d'un chiffre plus large que sa colonne les couvre. */}
           {reps.map(({ rep, work }, i) => {
             const extreme = rep === summary.best?.rep || rep === summary.worst?.rep;
             if (work.speedMs === null || !(rep === selected || (extreme && (selected === null || pitch >= LABEL_MIN_PITCH_PX)))) return null;
             const above = work.speedMs >= refMs;
-            return <text key={rep} className="is-strong is-value" x={x(i)} y={y(work.speedMs) + (above ? -5 : 13)} textAnchor="middle">{valueOf(work.speedMs)}</text>;
+            return <text key={rep} className="is-strong is-value" x={x(i)} y={y(barGap(work.speedMs, refMs, spread)) + (above ? -5 : 13)} textAnchor="middle">{valueOf(work.speedMs)}</text>;
           })}
           <RepNumbers view={view} x={x} y={GRAPH_HEIGHT_PX - 4} selected={selected} />
         </>
@@ -124,14 +130,14 @@ export function MiniBars({ view, spread }: { view: IntervalSeriesView; spread: n
   if (refMs === null) return null;
   const pitch = width / Math.max(1, view.reps.length);
   const x = (i: number) => pitch * (i + 0.5);
-  const y = (speedMs: number) => 2 + ((MINI_HEIGHT_PX - 18) * (1 - (speedMs / refMs - 1) / spread)) / 2;
+  const y = (gap: number) => 2 + ((MINI_HEIGHT_PX - 18) * (1 - gap / spread)) / 2;
   return (
     <div ref={frame} className="an-ivl-graph an-ivl-graph--mini">
       <svg height={MINI_HEIGHT_PX} width="100%" aria-hidden="true">
         {width > 0 && (
           <>
-            <Bars view={view} x={x} pitch={pitch} y={y} />
-            <line x1={0} x2={width} y1={y(refMs)} y2={y(refMs)} stroke={CHART_MARK_COLOR} strokeWidth={1.5} />
+            <Bars view={view} x={x} pitch={pitch} spread={spread} y={y} />
+            <line x1={0} x2={width} y1={y(0)} y2={y(0)} stroke={CHART_MARK_COLOR} strokeWidth={1.5} />
             <RepNumbers view={view} x={x} y={MINI_HEIGHT_PX - 3} selected={null} />
           </>
         )}

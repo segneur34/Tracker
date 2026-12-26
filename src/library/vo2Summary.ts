@@ -1,5 +1,5 @@
 import { roundTo } from '../core/basics';
-import { MET_ML_KG_MIN, MINETTI_MAX_GRADE, danielsCostMlKgMin, flatEquivalentCum } from '../core/aerobicCost';
+import { MET_ML_KG_MIN, MINETTI_MAX_GRADE, acsmRunCostMlKgMin, danielsCostMlKgMin, danielsSpeedMs, flatEquivalentCum } from '../core/aerobicCost';
 import { validBpm } from '../core/heartRate';
 import { firstIndexAtOrAfter, firstIndexAfter } from '../core/search';
 import type { IntervalSeries } from '../core/domainTypes';
@@ -16,7 +16,8 @@ import type { SummaryAerobic, SummaryBests } from './record';
  * - Voie B, FC et vitesse : la trace est coupée en fenêtres de `windowS` ; une fenêtre compte quand la vitesse
  *   « équivalent plat » (pente comprise, Minetti) est restée stable depuis `steadyBeforeS` avant elle (la FC a eu le
  *   temps de rejoindre l'effort), sans trou ni pause, et que la ceinture la couvre. Son coût (Daniels, à la vitesse
- *   équivalent plat) est rangé dans la tranche de `binBpm` de sa FC moyenne : `[fcBpm, coûtMlKgMin, secondes]`.
+ *   équivalent plat) est rangé dans la tranche de `binBpm` de sa FC moyenne : `[fcBpm, coûtMlKgMin, secondes]`. La
+ *   lecture (`aerobicEstimate`) en retrouve la vitesse et lui donne le coût de l'ACSM : les fiches gardent leur format.
  * - Voie A, pente comprise : les meilleurs 5 km et 10 km et les meilleures 6, 12 et 20 min sur le cumul de la
  *   distance « équivalent plat » (chaque mètre compté au coût de sa pente sur celui du plat), par les tops.
  * - Fractionné à pied (réponse de l'utilisateur du 01/12, Q79) : la voie A n'y garde que les 6, 12 et 20 min,
@@ -60,9 +61,9 @@ export interface Vo2Rules {
   hrDays: number;
   /** Lecture, voie A : sorties de ce nombre de derniers jours. */
   flatDays: number;
-  /** Lecture, voie A : vitesse équivalent plat la plus basse d'un meilleur effort retenu, en m/s ; en dessous (vitesse de
-   *  passage de la marche à la course, environ 2 m/s), c'est de la marche, et la formule de Daniels, faite pour la course
-   *  menée à fond, ne s'y applique pas. */
+  /** Lecture, voies A et B : vitesse équivalent plat la plus basse d'un meilleur effort ou d'une tranche de FC retenus, en
+   *  m/s ; en dessous (vitesse de passage de la marche à la course, environ 2 m/s), c'est de la marche, et les coûts de la
+   *  course (Daniels, ACSM) ne s'y appliquent pas. */
   minRunSpeedMs: number;
   /** Lecture, voie B : la médiane des meilleures sorties, en nombre. */
   bestSessions: number;
@@ -77,7 +78,7 @@ export interface Vo2Rules {
 export type FlatDistanceField = 'd5kmFlatS' | 'd10kmFlatS';
 export type FlatDurationField = 't6minFlatM' | 't12minFlatM' | 't20minFlatM';
 
-/** Repères de la VO2max (lot 263), calés sur les tests synthétiques et l'étude (coureur vallonné entre 33 et 38). */
+/** Repères de la VO2max (lot 263), calés sur les tests synthétiques et l'étude (coureur vallonné : 47 au coût de l'ACSM). */
 export const VO2_RULES: Vo2Rules = Object.freeze({
   windowS: 60,
   steadyBeforeS: 120,
@@ -235,19 +236,20 @@ export const aerobicBins = (
 
 /**
  * Meilleurs efforts équivalent plat de la voie A : temps des 5 et 10 km, mètres des 6, 12 et 20 min, par les tops
- * sur le cumul équivalent plat (trous de trace écartés comme pour les autres meilleurs efforts). Un champ manque
- * quand la session est trop courte pour lui. `withDistances` faux (fractionné à pied, Q79) : les durées seules.
+ * sur le cumul équivalent plat ; `maxGapShare` : part de trous admise dans un effort, comme pour les autres meilleurs
+ * efforts (`SportProfile.topMaxGapShare`). Un champ manque quand la session est trop courte pour lui. `withDistances` faux (fractionné à pied, Q79) : les durées seules.
  */
 export const flatBests = (
   track: TrackPoint[],
   cum: CumulativeTrack,
   flatCum: number[],
+  maxGapShare = 0,
   rules: Vo2Rules = VO2_RULES,
   withDistances = true
 ): Pick<SummaryBests, FlatDistanceField | FlatDurationField> => {
   const flat: CumulativeTrack = { cumDist: flatCum, cumTime: cum.cumTime };
   const best = (target: TopTarget): number | null => {
-    const [top] = computeTopSegments(track, flat, target, (v) => v, { count: 1, decimals: 6 });
+    const [top] = computeTopSegments(track, flat, target, (v) => v, { count: 1, decimals: 6, maxGapShare });
     return top?.speed ? top.speed : null;
   };
   const out: Pick<SummaryBests, FlatDistanceField | FlatDurationField> = {};
@@ -271,7 +273,9 @@ export interface AerobicEstimate {
 /**
  * Lecture de la voie B pour une sortie : chaque tranche à au moins `minReserveShare` de la réserve cardiaque (FC au
  * milieu de la tranche, jamais au-dessus de la FC max) donne VO2max = repos + (coût − repos) ÷ part de la réserve
- * (Swain) ; la moyenne pondérée par le temps. `null` sans assez de temps compté, ou sans réserve (FC max ≤ repos).
+ * (Swain) ; la moyenne pondérée par le temps. Le coût est celui de l'ACSM à la vitesse de la tranche, retrouvée du coût
+ * de Daniels rangé dans la fiche ; une tranche à une allure de marche (`minRunSpeedMs`) ne compte pas. `null` sans
+ * assez de temps compté, ou sans réserve (FC max ≤ repos).
  */
 export const aerobicEstimate = (
   aerobic: SummaryAerobic,
@@ -283,11 +287,13 @@ export const aerobicEstimate = (
   if (!(reserve > 0)) return null;
   let counted = 0;
   let sum = 0;
-  for (const [bpm, cost, seconds] of aerobic.bins) {
+  for (const [bpm, storedCost, seconds] of aerobic.bins) {
     const share = (bpm + rules.binBpm / 2 - hrRest) / reserve;
     if (share < rules.minReserveShare || share > 1 || !(seconds > 0)) continue;
+    const speedMs = danielsSpeedMs(storedCost);
+    if (speedMs < rules.minRunSpeedMs) continue;
     counted += seconds;
-    sum += seconds * (rules.restVo2MlKgMin + (cost - rules.restVo2MlKgMin) / share);
+    sum += seconds * (rules.restVo2MlKgMin + (acsmRunCostMlKgMin(speedMs) - rules.restVo2MlKgMin) / share);
   }
   return counted >= rules.minSessionS ? { vo2: sum / counted, countedS: counted } : null;
 };

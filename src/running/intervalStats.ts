@@ -67,6 +67,8 @@ export interface IntervalAnalysisParams {
   profileStepS: number;
   /** Fin de la mise en vitesse : la répétition atteint cette part de sa vitesse. */
   launchFraction: number;
+  /** Part de la durée prévue sous laquelle une répétition du compteur est écourtée, hors de la synthèse. */
+  minRepShare: number;
 }
 
 /**
@@ -152,10 +154,16 @@ export interface IntervalRep {
   accelMs2: number | null;
   /** Vitesse de la seconde moitié sur celle de la première, après la mise en vitesse. */
   holdRatio: number | null;
+  /** Écourtée (abandonnée, « Passer ») : montrée comme les autres, hors de la synthèse de la série (`keptReps`). */
+  cutShort: boolean;
 }
 
+/** Répétitions dont une série tire ses chiffres et l'échelle de ses barres : toutes, sauf les écourtées. */
+export const keptReps = <T extends Pick<IntervalRep, 'cutShort'>>(reps: readonly T[]): T[] => reps.filter((r) => !r.cutShort);
+
+/** Synthèse d'une série, sur ses répétitions gardées (`keptReps`) ; seul `count` compte aussi les écourtées. */
 export interface IntervalSummary {
-  /** Répétitions commencées. */
+  /** Répétitions commencées, écourtées comprises. */
   count: number;
   /** Vitesse moyenne des répétitions : leur distance sur leur durée couverte par la trace, en m/s. */
   meanSpeedMs: number | null;
@@ -180,35 +188,44 @@ const average = (values: (number | null)[]): number | null => {
   return meanOf(values.filter((v): v is number => v !== null && isFinite(v)));
 };
 
-/** Séance mesurée sur la trace : chaque répétition avec le repos qui la suit, et la synthèse. */
+/**
+ * Séance mesurée sur la trace : chaque répétition avec le repos qui la suit, et la synthèse. `plannedWorkS` : durée
+ * prévue d'une répétition au compteur, en secondes ; celles qui n'en font pas `minRepShare` sont écourtées, sauf si
+ * la série n'en a aucune entière que la trace mesure (elle garde alors ses chiffres). `null` pour une série
+ * détectée : rien n'y est prévu, de vraies répétitions tomberaient.
+ */
 export const analyzeIntervals = (
   track: TrackPoint[],
   cum: CumulativeTrack,
   phases: IntervalPhaseSpan[],
-  params: IntervalAnalysisParams
+  params: IntervalAnalysisParams,
+  plannedWorkS: number | null
 ): { reps: IntervalRep[]; summary: IntervalSummary } => {
   const stats = intervalPhaseStats(track, cum, phases);
-  const reps: IntervalRep[] = stats
-    .filter((p) => p.kind === 'travail')
-    .map((work) => {
-      const rest = stats.find((p) => p.kind === 'repos' && p.rep === work.rep) ?? null;
-      const profile = repSpeedProfile(track, cum, work.startMs, work.endMs, params.profileStepS);
-      const launch = work.speedMs !== null ? launchOf(profile, work.speedMs, params) : null;
-      return {
-        rep: work.rep,
-        work,
-        rest,
-        profile,
-        launchS: launch?.launchS ?? null,
-        accelMs2: launch?.accelMs2 ?? null,
-        holdRatio: launch ? holdRatioOf(profile, launch.launchS, params.profileStepS) : null,
-      };
-    });
+  const works = stats.filter((p) => p.kind === 'travail');
+  const minWorkS = plannedWorkS === null ? 0 : params.minRepShare * plannedWorkS;
+  const hasWhole = works.some((w) => w.durationS >= minWorkS && w.speedMs !== null);
+  const reps = works.map((work): IntervalRep => {
+    const rest = stats.find((p) => p.kind === 'repos' && p.rep === work.rep) ?? null;
+    const profile = repSpeedProfile(track, cum, work.startMs, work.endMs, params.profileStepS);
+    const launch = work.speedMs !== null ? launchOf(profile, work.speedMs, params) : null;
+    return {
+      rep: work.rep,
+      work,
+      rest,
+      profile,
+      launchS: launch?.launchS ?? null,
+      accelMs2: launch?.accelMs2 ?? null,
+      holdRatio: launch ? holdRatioOf(profile, launch.launchS, params.profileStepS) : null,
+      cutShort: hasWhole && work.durationS < minWorkS,
+    };
+  });
   return { reps, summary: summarizeIntervals(reps) };
 };
 
-/** Synthèse d'une séance (`IntervalSummary`). */
-export const summarizeIntervals = (reps: IntervalRep[]): IntervalSummary => {
+/** Synthèse d'une séance (`IntervalSummary`), sur les répétitions gardées. */
+export const summarizeIntervals = (started: IntervalRep[]): IntervalSummary => {
+  const reps = keptReps(started);
   const measured = reps.filter((r) => r.work.speedMs !== null && r.work.distanceM !== null);
   const totalS = measured.reduce((sum, r) => sum + r.work.coveredS, 0);
   const totalM = measured.reduce((sum, r) => sum + (r.work.distanceM ?? 0), 0);
@@ -243,7 +260,7 @@ export const summarizeIntervals = (reps: IntervalRep[]): IntervalSummary => {
   }
 
   return {
-    count: reps.length,
+    count: started.length,
     meanSpeedMs,
     best,
     worst,

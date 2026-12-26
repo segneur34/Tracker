@@ -141,6 +141,14 @@ describe('summarizeSession', () => {
     expect(summary.maxSpeedMs).toBeCloseTo(4, 1);
   });
 
+  it('un trou de 12 s dans 10,5 km n\'efface plus les meilleurs 5 et 10 km, tels quels et ramenés au plat (lot 342)', () => {
+    const holed = buildTrack([[3500, 3]]).filter((_, i) => i <= 1750 || i >= 1762);
+    const { bests, best1kmS } = summarizeSession(holed, 'running')!;
+    expect(best1kmS).toBeCloseTo(1000 / 3, 0);
+    for (const field of ['d5kmS', 'd5kmFlatS'] as const) expect(bests![field]).toBeCloseTo(5000 / 3, -1);
+    for (const field of ['d10kmS', 'd10kmFlatS'] as const) expect(bests![field]).toBeCloseTo(10_000 / 3, -1);
+  });
+
   it('part de la trace d\'analyse, celle que la vignette colore', () => {
     // Pic de 1 s à 60 m/s : au-delà de la vitesse plausible d'une course, il est écrêté.
     const raw = buildTrack([[300, 3], [1, 60], [300, 3]]);

@@ -7,8 +7,8 @@
 import { plural } from '../core/basics';
 import { formatDecimal } from '../core/units';
 import {
-  LEVEL_RULES, plainChunk, strongChunk,
-  type FormeScale, type LevelEffortInput, type LevelRegularityInput, type LevelRules, type LevelText,
+  LEVEL_RULES, countedForme, plainChunk, strongChunk,
+  type FormeScale, type FormeSource, type LevelEffortInput, type LevelRegularityInput, type LevelRules, type LevelText,
 } from './sportLevel';
 
 /** Repères montrés sous la barre « % de la population », en « mieux que x % » : 5, 25, la médiane, 75, 95. */
@@ -92,6 +92,18 @@ export const fullWeeksText = (r: LevelRegularityInput, rules: LevelRules = LEVEL
   const target = plural(rules.activeDaysTarget, 'jour');
   if (n === 0) return [plainChunk(' ; '), strongChunk(`aucune semaine sur ${slices}`), plainChunk(` n'atteint ${target}.`)];
   return [plainChunk(' ; '), strongChunk(`${plural(n, 'semaine')} sur ${slices}`), plainChunk(` ${n > 1 ? 'atteignent' : 'atteint'} ${target}.`)];
+};
+
+const COUNT_WORD = ['', 'une', 'deux', 'trois'];
+
+/**
+ * Preuve de la forme : « La moyenne de tes deux mesures. La barre dit… » ; seules les mesures comptées
+ * (`countedForme`) sont dites, la moins bonne des deux VO2max n'entrant pas dans la moyenne.
+ */
+export const formeProofText = (sources: readonly FormeSource[]): string => {
+  const count = countedForme(sources).length;
+  return `${count === 1 ? 'Ta mesure' : `La moyenne de tes ${COUNT_WORD[count] ?? count} mesures`}. `
+    + 'La barre dit quelle part des gens de ton âge et de ton sexe tu dépasses.';
 };
 
 /**

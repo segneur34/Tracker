@@ -3,7 +3,7 @@ import type { SportType } from '../core/types';
 import { statSession, surfStatSession } from '../test/record.fixture';
 import { RESTING_HR_NHANES, type RestingHrTable } from './restingHrNorms';
 import {
-  LEVEL_RULES, levelFromInputs, levelInputs, levelPistes, levelPlainText, levelSessionOf, rankOnScale, restingHrForme, sessionEffort,
+  LEVEL_RULES, countedForme, formeScale, levelFromInputs, levelInputs, levelPistes, levelPlainText, levelSessionOf, rankOnScale, restingHrForme, sessionEffort,
   sportIntensityClass, sportLevel, windowDays,
   type FormeSource, type LevelInputs, type LevelSession,
 } from './sportLevel';
@@ -523,6 +523,61 @@ describe('pistes pour progresser (lot 258b)', () => {
     expect(shifted.value).toBe(61);
     expect(rankOnScale(shifted.refs, shifted.value)?.percentile).toBeCloseTo(shifted.percentile, 9);
     expect(shifted.percentile).toBeCloseTo(50, 9);
+  });
+
+  describe('course et vélo : la meilleure des deux VO2max, pas leur moyenne (lot 342)', () => {
+    const refs = [32.8, 42.1, 48.6, 55.1, 64.4].map((value, k) => ({ percentile: [5, 25, 50, 75, 95][k], value }));
+    /** Une source de VO2max sur la table des hommes de 20 à 29 ans, son rang et sa barre. */
+    const vo2 = (kind: 'course' | 'velo', value: number): FormeSource => {
+      const rank = rankOnScale(refs, value)!;
+      return {
+        kind, points: rank.percentile, atMs: dayAt(5), file: `${kind}.json`, text: [{ text: `VO2max ${kind}` }],
+        scale: formeScale({
+          value, unit: 'ml/kg/min', percentile: rank.percentile, position: rank.position, refs, sex: 'h', fromAge: 20, toAge: 29,
+          people: 'Européens', lowerIsBetter: false, table: 'essai', reference: 'essai',
+        }),
+      };
+    };
+    const heart = forme('coeur', 98);
+    const formeOf = (sources: FormeSource[]) => part(levelFromInputs({ ...inputsOf(150, weeks([12, 0])), forme: sources }), 'forme');
+    const run = vo2('course', 51);
+
+    it('un trajet à vélo tranquille ne baisse jamais la note, une bonne sortie la monte', () => {
+      const alone = formeOf([run, heart]).points!;
+      expect(formeOf([run, vo2('velo', 34), heart]).points).toBeCloseTo(alone, 9);
+      expect(formeOf([run, vo2('velo', 50.9), heart]).points).toBeCloseTo(alone, 9);
+      const good = vo2('velo', 56);
+      expect(formeOf([run, good, heart]).points).toBeCloseTo((good.points + 98) / 2, 9);
+      expect(formeOf([run, good, heart]).points!).toBeGreaterThan(alone);
+      // Seule, chaque source compte ; le cœur ne passe jamais par la comparaison.
+      expect(formeOf([vo2('velo', 34)]).points).toBeCloseTo(vo2('velo', 34).points, 9);
+      expect(countedForme([run, vo2('velo', 34), heart]).map((f) => f.kind)).toEqual(['course', 'coeur']);
+      expect(countedForme([run, good, heart]).map((f) => f.kind)).toEqual(['velo', 'coeur']);
+      // À égalité, la course.
+      expect(countedForme([vo2('velo', 51), run]).map((f) => f.kind)).toEqual(['course']);
+    });
+
+    it('comparées par la VO2max, pas par le rang : une session d’une autre décennie ne renverse pas le choix', () => {
+      const olderBand = { ...vo2('velo', 49), points: 80 };
+      expect(countedForme([run, olderBand]).map((f) => f.kind)).toEqual(['course']);
+    });
+
+    it('la preuve ne nomme que les sources comptées', () => {
+      expect(levelPlainText(formeOf([run, vo2('velo', 34), heart]).proof!)).toBe('VO2max course · coeur 98');
+    });
+
+    it('pistes : la VO2max non retenue n’en donne que si elle passe devant ; « au maximum » se lit sur les retenues', () => {
+      const pistesOf = (sources: FormeSource[]) => levelPistes({ ...inputsOf(150, weeks([12, 0])), forme: sources }).parts.forme;
+      const far = pistesOf([run, vo2('velo', 34)]);
+      expect(far.pistes.map((p) => p.source)).toEqual(['course']);
+      // À 50,5, +2 donne 52,5 : devant les 51 de la course, une piste de 1,5 et non de 2.
+      const near = pistesOf([run, vo2('velo', 50.5)]);
+      expect(near.pistes.map((p) => p.source)).toEqual(['course', 'velo']);
+      expect(near.pistes[1].gain).toBeLessThanOrEqual(near.pistes[0].gain);
+      const top = pistesOf([vo2('course', 66), vo2('velo', 34)]);
+      expect(top.atMax).toBe(true);
+      expect(top.pistes).toEqual([]);
+    });
   });
 
   it('palier suivant : les points qui manquent et le plus petit ajout qui l\'atteint ; un palier qui demande la forme le dit', () => {

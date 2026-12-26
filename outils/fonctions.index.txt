@@ -529,7 +529,9 @@ withHidden | src/core/activities.ts | Activité cachée ou ré-affichée ; une a
 activityIcon | src/core/activityIcons.ts | Icône d'une activité : celle choisie, sinon la devinée.
 guessActivityIcon | src/core/activityIcons.ts | Icône devinée du nom, de l'identifiant d'une activité de départ, sinon du calcul.
 isActivityIconId | src/core/activityIcons.ts
+acsmRunCostMlKgMin | src/core/aerobicCost.ts | Coût en oxygène de la course sur le plat à `speedMs` (m/s), en ml/kg/min (ACSM).
 danielsCostMlKgMin | src/core/aerobicCost.ts | Coût en oxygène de la course sur le plat à `speedMs` (m/s), en ml/kg/min (Daniels et Gilbert).
+danielsSpeedMs | src/core/aerobicCost.ts | Vitesse (m/s) dont `danielsCostMlKgMin` donne le coût `costMlKgMin` : l'inverse exact, 0 au coût de…
 flatEquivalentCum | src/core/aerobicCost.ts | Cumul de la distance « équivalent plat », en mètres : chaque pas compté au coût de sa pente sur cel…
 flatEquivalentFactor | src/core/aerobicCost.ts | Facteur « équivalent plat » d'une pente : le coût par mètre à cette pente sur celui du plat (×1,66…
 minettiCost | src/core/aerobicCost.ts | Courbe de Minetti (2002), en J/kg/m, bornée à ±`maxGrade`.
@@ -596,6 +598,7 @@ toFixedNumber | src/core/basics.ts | Arrondi à `decimals` décimales par `toFix
 upperMedianOfSorted | src/core/basics.ts | Médiane haute d'une suite rangée par ordre croissant : la valeur du milieu,
 addDays | src/core/calendar.ts | Ajoute des jours de calendrier (juste aux changements d'heure).
 addMonths | src/core/calendar.ts | Ajoute des mois de calendrier à un premier du mois.
+daysBetween | src/core/calendar.ts | Jours du calendrier entre deux minuits locaux (changement d'heure compris).
 formatLocalDate | src/core/calendar.ts | Date locale `AAAA-MM-JJ`.
 isoWeek | src/core/calendar.ts | Année et numéro de semaine ISO du jour de `ms`.
 isoWeekday | src/core/calendar.ts | Rang du jour dans la semaine ISO : 0 le lundi, 6 le dimanche.
@@ -744,7 +747,7 @@ autocorrelation | src/core/periodicity.ts | Autocorrélation normalisée de `x` 
 firstStrongPeak | src/core/periodicity.ts | Première crête des décalages [fromLag, toLag) assez haute au regard de la
 isPeak | src/core/periodicity.ts | Crête locale de l'autocorrélation.
 refinedPeak | src/core/periodicity.ts | Crête `k` affinée par une parabole sur ses deux voisines, décalée d'une demi-case au plus (fraction…
-positionSpeedReachS | src/core/positionSpeed.ts | Jusqu'à combien de secondes après un point sa vitesse peut dépendre de la trace (majorant).
+positionSpeedReachS | src/core/positionSpeed.ts | Jusqu'à combien de secondes après un point sa vitesse peut dépendre de la trace (majorant) : le sau…
 positionSpeedsFrom | src/core/positionSpeed.ts | Vitesse retenue de chaque point, en m/s, à partir de `from` : les valeurs
 kinematicsProfileOf | src/core/prepareTrack.ts | Champs des filtres de la cinématique, seuls lus d'un profil : un objet simple, qui traverse un mess…
 prepareRawTrack | src/core/prepareTrack.ts | Cinématique de points déjà lus : unité de la vitesse de l'appareil, allure
@@ -884,7 +887,7 @@ indicesInTimeOrder | src/core/timeOrder.ts | Rangs à garder, croissants, pour q
 bestWindowSpeedMs | src/core/topSegments.ts | Vitesse max d'une trace ou d'un passage, en m/s : la meilleure moyenne sur
 computeAllTopSegments | src/core/topSegments.ts | Applique `computeTopSegments` à une liste de cibles et indexe le résultat par clé.
 computeTopSegments | src/core/topSegments.ts | Recherche les meilleurs segments d'une trace, sur une cible de temps ou de
-extendHoleCounts | src/core/topSegments.ts | Prolonge sur place les comptes de trous de `holeCounts` : ceux des `from` premiers points (au moins…
+extendHoleCounts | src/core/topSegments.ts | Nombre de trous parmi les pas qui mènent aux points 1 à k (`scanBestWindow`), prolongé sur place :…
 pickTopWindows | src/core/topSegments.ts | Indices des `count` meilleures fenêtres `[starts[k], ends[k]]` (`k < size`)
 scanBestWindow | src/core/topSegments.ts | `bestWindowSpeedMs` d'une trace entière, en balayage repris : les cumuls
 coloredSegments | src/core/trackColor.ts | Traits d'une suite de points déjà munis de leur vitesse de couleur
@@ -1584,6 +1587,7 @@ barMarks | src/library/levelDetail.ts | Repères d'une barre : ceux de la table 
 effortBars | src/library/levelDetail.ts | Barres du graphe des efforts, de la plus ancienne à la plus récente.
 effortRefLines | src/library/levelDetail.ts | Lignes du graphe des efforts : les repères intermédiaires (ni 0, ni la part pleine), à l'échelle de…
 effortRefsText | src/library/levelDetail.ts | Barème des efforts en clair : « 150 min par semaine donnent 50 points, 300 en donnent 75, 600 le ma…
+formeProofText | src/library/levelDetail.ts | Preuve de la forme : « La moyenne de tes deux mesures. La barre dit… » ; seules les mesures comptées
 fullWeeks | src/library/levelDetail.ts | Semaines de la régularité qui ont leur compte de jours actifs.
 fullWeeksText | src/library/levelDetail.ts | Suite de la preuve de la régularité : « ; 6 semaines sur 12 atteignent 3 jours. »
 intensityText | src/library/levelDetail.ts | « Une minute vigoureuse compte double, une tranquille moitié. »
@@ -1791,6 +1795,7 @@ shareLabels | src/library/shareStats.ts | Titre de l'image de partage (nom saisi
 summaryMovingSpeedMs | src/library/shareStats.ts | Moyenne en mouvement d'un résumé, en m/s, la même dans les listes, l'image
 summaryShareStats | src/library/shareStats.ts | Chiffres de l'image de partage tirés du résumé d'une fiche, là où l'analyse
 windShareValue | src/library/shareStats.ts | « 230° · moyen », « 230° », « Moyen » : le vent dit en clair, « — » sans rien.
+countedForme | src/library/sportLevel.ts | Sources comptées dans la forme : entre la course et le vélo, la seule meilleure VO2max (`scale.valu…
 formeScale | src/library/sportLevel.ts | La barre d'une source, d'après son rang déjà calculé par sa table : `betterThan` et le nom de la tr…
 levelFromInputs | src/library/sportLevel.ts | La note d'après ses entrées : parts, poids remis à l'échelle sur les parts présentes, plafond sans…
 levelInputs | src/library/sportLevel.ts | Entrées de la note d'après les sessions. `ageYears` : âge du pratiquant
@@ -2749,7 +2754,8 @@ intervalChartData | src/running/intervalCharts.ts | Courbes de chaque série, da
 launchedProfile | src/running/intervalCharts.ts | Profil d'une répétition une fois lancée (comme le maintien), lissé sur
 detectIntervals | src/running/intervalDetection.ts
 otsuThreshold | src/running/intervalDetection.ts | Seuil d'Otsu de valeurs pondérées : celui qui maximise l'écart entre les
-barSpread | src/running/intervalSeries.ts | Demi-échelle des barres, en part de la référence, la même pour toutes les séries d'une session.
+barGap | src/running/intervalSeries.ts | Écart qu'une barre dessine, en part de la référence : borné à la demi-échelle, qu'une répétition éc…
+barSpread | src/running/intervalSeries.ts | Demi-échelle des barres, en part de la référence, la même pour toutes les séries d'une session. Seu…
 barStep | src/running/intervalSeries.ts | Repère horizontal des barres, de part et d'autre de la référence : le plus large qui tient dans l'é…
 heartDropText | src/running/intervalSeries.ts | Baisse du cœur en clair : « −20 bpm », « +3 bpm » s'il a monté, « 0 bpm ».
 meanRestDrop | src/running/intervalSeries.ts | Baisse moyenne de la série et durée moyenne des repos lus ; `null` si aucune
@@ -2757,12 +2763,13 @@ restHeartRates | src/running/intervalSeries.ts | Baisse du cœur de chaque rép�
 signedBpm | src/running/intervalSeries.ts | Écart de FC signé : « +7 bpm ».
 speedGap | src/running/intervalSeries.ts | Écart de vitesse dans l'unité affichée, sans signe (« 0,7 », « 0:12 » en
 trendVerdict | src/running/intervalSeries.ts | Écart de vitesse du début à la fin de la série, sur sa droite de tendance,
-analyzeIntervals | src/running/intervalStats.ts | Séance mesurée sur la trace : chaque répétition avec le repos qui la suit, et la synthèse.
+analyzeIntervals | src/running/intervalStats.ts | Séance mesurée sur la trace : chaque répétition avec le repos qui la suit, et la synthèse. `planned…
 holdRatioOf | src/running/intervalStats.ts | Maintien : vitesse de la seconde moitié de la répétition rapportée à celle
 intervalPhaseStats | src/running/intervalStats.ts | Chaque phase mesurée sur la trace, dans l'ordre donné. Une phase commencée
+keptReps | src/running/intervalStats.ts | Répétitions dont une série tire ses chiffres et l'échelle de ses barres : toutes, sauf les écourtée…
 launchOf | src/running/intervalStats.ts | Mise en vitesse : temps, depuis le début de la répétition, où le profil
 repSpeedProfile | src/running/intervalStats.ts | Vitesse d'une répétition pas à pas (`stepS`), en m/s, tirée de la distance
-summarizeIntervals | src/running/intervalStats.ts | Synthèse d'une séance (`IntervalSummary`).
+summarizeIntervals | src/running/intervalStats.ts | Synthèse d'une séance (`IntervalSummary`), sur les répétitions gardées.
 readIntervalTargets | src/running/intervalTargets.ts | Visées relues de la fiche ; une entrée mal formée est écartée, `null` s'il n'en reste aucune.
 sameIntervalTargets | src/running/intervalTargets.ts | Mêmes visées, par leurs valeurs ; aucune et `null` se valent, comme une fiche d'avant elles.
 seriesSpan | src/running/intervalTargets.ts | Étendue d'une suite de phases, `null` si elle est vide.

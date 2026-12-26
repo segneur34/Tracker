@@ -10,11 +10,15 @@ import { firstIndexAtOrAfter } from './search';
  * La vitesse retenue d'un point est la corde centrée de `chordS` secondes
  * entre les positions de sa trace, interpolées dans le temps, sans celles qui
  * ont sauté (`detourSpikes`) et sans franchir pause ni trou ; après un pas plus
- * long que `chordS`, la corde de ce pas. Deux gardes se servent encore de la
+ * long que `chordS`, la corde de ce pas. Trois gardes se servent encore de la
  * vitesse écrite :
  * - saut de position : un déplacement sur `jumpSpanS` que la vitesse écrite
  *   juste avant et dans les secondes qui suivent (elle est en retard) ne
  *   confirme pas ; tout point dont la corde y touche garde la vitesse écrite ;
+ * - dérive (lot 342) : de même sur `driftSpanS`, pour une position qui glisse
+ *   plusieurs secondes trop lentement pour un saut (course du 19/12 : 15 s, et
+ *   la vitesse max de la sortie). À moins d'une demi-durée d'une pause, d'un
+ *   trou ou d'un bout de la trace, rien n'est jugé ;
  * - arrêt : vitesse 0 si la position reste sur place `stopHalfS` secondes de
  *   chaque côté, ou si la vitesse écrite est à 0 et que la position ne fait
  *   que dériver.
@@ -37,6 +41,12 @@ export interface PositionSpeedOptions {
   jumpBeforeS: number;
   /** … à `jumpAfterS` après, le retard de la vitesse écrite. */
   jumpAfterS: number;
+  /** Durée sur laquelle se juge une dérive de la position, en secondes ; les vitesses écrites qui la confirment, de `jumpBeforeS` avant à `jumpAfterS` après. */
+  driftSpanS: number;
+  /** Une dérive : au moins cette vitesse, en m/s (infinie : jamais)… */
+  driftMinMs: number;
+  /** … et plus de `driftRatio` fois la plus haute vitesse écrite autour, sans dimension. */
+  driftRatio: number;
   /** Durée de chaque côté du point où se juge un arrêt, en secondes (au moins un pas, règle 10). */
   stopHalfS: number;
   /** Plancher d'arrêt, en m/s : sur place, c'est rester à moins de `stillMs × stopHalfS` mètres du point. */
@@ -45,9 +55,15 @@ export interface PositionSpeedOptions {
   resumeMs: number;
 }
 
-/** Jusqu'à combien de secondes après un point sa vitesse peut dépendre de la trace (majorant). */
-export const positionSpeedReachS = (options: PositionSpeedOptions, maxGapS: number): number =>
-  Math.max(options.jumpAfterS, options.stopHalfS + maxGapS) + options.chordS + options.jumpSpanS;
+/**
+ * Jusqu'à combien de secondes après un point sa vitesse peut dépendre de la trace (majorant) : le saut et l'arrêt, ou la
+ * dérive, dont la durée jugée peut finir une demi-durée et une demi-corde après le point, puis se lit une demi-durée et
+ * la confirmation plus loin (ou deux pas, le premier point au-delà ayant pu sauter).
+ */
+export const positionSpeedReachS = (options: PositionSpeedOptions, maxGapS: number): number => Math.max(
+  Math.max(options.jumpAfterS, options.stopHalfS + maxGapS) + options.chordS + options.jumpSpanS,
+  options.driftSpanS + options.chordS / 2 + Math.max(options.jumpAfterS, 2 * maxGapS),
+);
 
 /** La trace où se lisent les positions. */
 export interface PositionTrack {
@@ -71,6 +87,7 @@ export const positionSpeedsFrom = (track: PositionTrack, options: PositionSpeedO
   const n = points.length;
   const chordHalfMs = options.chordS * 500;
   const jumpHalfMs = options.jumpSpanS * 500;
+  const driftHalfMs = options.driftSpanS * 500;
   const stopHalfMs = options.stopHalfS * 1000;
   const stillM = options.stillMs * options.stopHalfS;
 
@@ -120,6 +137,8 @@ export const positionSpeedsFrom = (track: PositionTrack, options: PositionSpeedO
     endLon = points[last].lon;
     endMs = timesMs[last];
   };
+  /** Durée de la dernière corde lue par `chordSpeed`, en ms : plus courte que demandé au bord d'une coupure. */
+  let chordMs = 0;
   /** Vitesse de la corde centrée de deux fois `halfMs`, en m/s ; `NaN` si le point est seul entre deux coupures. */
   const chordSpeed = (i: number, halfMs: number): number => {
     findEnd(i, -1, halfMs);
@@ -127,6 +146,7 @@ export const positionSpeedsFrom = (track: PositionTrack, options: PositionSpeedO
     const startLon = endLon;
     const startMs = endMs;
     findEnd(i, 1, halfMs);
+    chordMs = endMs - startMs;
     return endMs > startMs ? haversineDistance(startLat, startLon, endLat, endLon) / ((endMs - startMs) / 1000) : NaN;
   };
   /** Vitesse des positions au point, jugée sur la corde de deux fois `halfMs`, ou sur celle du pas s'il est plus long que `chordS`. */
@@ -135,14 +155,26 @@ export const positionSpeedsFrom = (track: PositionTrack, options: PositionSpeedO
     return stepMs > 2 * chordHalfMs ? netM(i - 1, i) / (stepMs / 1000) : chordSpeed(i, halfMs);
   };
 
-  /** Le déplacement au point est plus rapide que ce que la vitesse écrite autour de lui permet. */
-  const isJump = (i: number): boolean => {
-    const confirmMs = (speedAt(i, jumpHalfMs) - options.jumpMarginMs) / options.jumpRatio;
+  /**
+   * Un déplacement jugé `halfMs` de chaque côté du point n'est confirmé par aucune vitesse écrite d'au moins
+   * `confirmMs`, de `jumpBeforeS` avant lui à `jumpAfterS` après, le retard de la vitesse écrite.
+   */
+  const unconfirmed = (i: number, confirmMs: number, halfMs: number): boolean => {
     // Presque toujours, la vitesse écrite au point confirme déjà.
     if (!(confirmMs > writtenMs[i])) return false;
-    for (let j = i; joined(j, -1) && timesMs[i] - timesMs[j - 1] <= options.jumpBeforeS * 1000;) if (writtenMs[--j] >= confirmMs) return false;
-    for (let j = i; joined(j, 1) && timesMs[j + 1] - timesMs[i] <= options.jumpAfterS * 1000;) if (writtenMs[++j] >= confirmMs) return false;
+    const beforeMs = halfMs + options.jumpBeforeS * 1000;
+    const afterMs = halfMs + options.jumpAfterS * 1000;
+    for (let j = i; joined(j, -1) && timesMs[i] - timesMs[j - 1] <= beforeMs;) if (writtenMs[--j] >= confirmMs) return false;
+    for (let j = i; joined(j, 1) && timesMs[j + 1] - timesMs[i] <= afterMs;) if (writtenMs[++j] >= confirmMs) return false;
     return true;
+  };
+  /** Le déplacement au point est plus rapide que ce que la vitesse écrite autour de lui permet. */
+  const isJump = (i: number): boolean => unconfirmed(i, (speedAt(i, jumpHalfMs) - options.jumpMarginMs) / options.jumpRatio, 0);
+  /** De même sur `driftSpanS` : la position glisse. Une durée que la trace ne couvre pas en entier n'est pas jugée. */
+  const isDrift = (i: number): boolean => {
+    if (options.driftMinMs === Infinity) return false;
+    const netMs = chordSpeed(i, driftHalfMs);
+    return chordMs >= 2 * driftHalfMs && netMs >= options.driftMinMs && unconfirmed(i, netMs / options.driftRatio, driftHalfMs);
   };
 
   /** Arrêt : sur place des deux côtés (d'un seul au bord d'une coupure), ou vitesse écrite à 0 et position qui dérive à peine. */
@@ -163,12 +195,14 @@ export const positionSpeedsFrom = (track: PositionTrack, options: PositionSpeedO
     const speed = speedAt(i, chordHalfMs);
     retained.push(Number.isNaN(speed) ? writtenMs[i] : speed);
   }
-  // Un saut juste avant `from` touche encore les cordes qui le suivent.
-  const touchMs = chordHalfMs + jumpHalfMs;
+  // Un saut ou une dérive juste avant `from` touche encore les cordes qui le suivent.
+  const farthestMs = chordHalfMs + Math.max(jumpHalfMs, driftHalfMs);
   let first = from;
-  while (first < n && joined(first, -1) && timesMs[from] - timesMs[first - 1] <= touchMs) first--;
+  while (first < n && joined(first, -1) && timesMs[from] - timesMs[first - 1] <= farthestMs) first--;
   for (let i = first; i < n; i++) {
-    if (!isJump(i)) continue;
+    // La dérive d'abord : elle touche plus loin que le saut, qu'elle couvre.
+    const touchMs = isDrift(i) ? chordHalfMs + driftHalfMs : isJump(i) ? chordHalfMs + jumpHalfMs : -1;
+    if (touchMs < 0) continue;
     for (let j = i; ; j--) {
       if (j >= from) retained[j] = writtenMs[j];
       if (!joined(j, -1) || timesMs[i] - timesMs[j - 1] > touchMs) break;

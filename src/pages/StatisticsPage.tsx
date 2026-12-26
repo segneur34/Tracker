@@ -115,6 +115,8 @@ const VIEW_DEFAULTS: StatsView = { famille: null, activite: null, periode: 'tout
 const panelId = (name: string) => `${STORAGE_ID}.${name}`;
 /** Ce que disent les blocs de la page quand la période n'a aucune session. */
 const NO_SESSION_TEXT = 'Aucune session sur la période.';
+/** Sessions de voile dont les manœuvres ne comptent pas, le vent n'y étant ni trouvé ni saisi. */
+const noWindText = (count: number): string => `${plural(count, 'session')} sans vent connu : réglez leur vent dans l'analyse pour compter leurs manœuvres.`;
 const chartPanelStyle = { ...CARD_STYLE, ...HALF_PANEL_STYLE, display: 'flex', flexDirection: 'column', overflow: 'hidden' } as const;
 const noteStyle = { color: 'var(--muted)', fontSize: 'var(--text-xs)', marginTop: '8px' } as const;
 
@@ -570,8 +572,7 @@ function StatisticsPage() {
                 <PanelHeading label="Général" open={open.general} onToggle={() => toggle('general')}
                     helpKey={family === 'voile' && totals.maneuverSessions < totals.sessions ? 'stats:general' : undefined} />
                 <HelpText helpKey="stats:general" note>
-                  Manœuvres comptées sur les {plural(totals.maneuverSessions, 'session')} déjà ouverte{totals.maneuverSessions > 1 ? 's' : ''} dans l'analyse
-                  ({totals.sessions - totals.maneuverSessions} jamais ouverte{totals.sessions - totals.maneuverSessions > 1 ? 's' : ''}).
+                  {noWindText(totals.sessions - totals.maneuverSessions)}
                 </HelpText>
                 {empty ? (
                   <p className="ui-hint">{NO_SESSION_TEXT}</p>
@@ -727,7 +728,7 @@ function StatisticsPage() {
                         </button>
                       ) : voileWithoutResults > 0 && (
                         <span style={noteStyle}>
-                          {plural(voileWithoutResults, 'session')} sans vent connu : réglez leur vent dans l'analyse pour compter leurs manœuvres.
+                          {noWindText(voileWithoutResults)}
                         </span>
                       )}
                     </div>
@@ -747,7 +748,7 @@ function StatisticsPage() {
                 ) : (
                   <>
                     <div className="an-sheet__stats an-sheet__stats--always">
-                      <StatTile label="Sessions par semaine" value={formatDecimal(regular.perWeek)} title="En moyenne sur les semaines de la période" />
+                      <StatTile label="Sessions par semaine" value={formatDecimal(regular.perWeek)} title="En moyenne sur les jours écoulés de la période, ramenés à 7 jours" />
                       <StatTile label="Semaines actives" value={`${regular.activeWeeks} / ${regular.weeks}`} />
                       <StatTile label="Plus longue série" value={plural(regular.longestStreak, 'semaine')} title="Semaines actives consécutives sur la période" />
                       <StatTile label="Série en cours" value={plural(regular.currentStreak, 'semaine')} title="Jusqu'à cette semaine, ou à la précédente si celle-ci est vide" />
@@ -787,7 +788,7 @@ function StatisticsPage() {
                   {cardio.avgBpm !== null && <StatTile label="FC moyenne" value={`${Math.round(cardio.avgBpm)} bpm`} title="Pondérée par le temps mesuré de chaque session" />}
                   {cardio.maxBpm !== null && <StatTile label="FC max" value={`${cardio.maxBpm} bpm`} />}
                   {cardio.load !== null && <StatTile label={<>Charge (TRIMP) <HelpToggle helpKey="stats:charge" label="Qu'est-ce que la charge ?" /></>} value={Math.round(cardio.load)} />}
-                  {cardio.load !== null && regular.weeks > 0 && <StatTile label="Charge par semaine" value={Math.round(cardio.load / regular.weeks)} />}
+                  {cardio.load !== null && regular.elapsedWeeks > 0 && <StatTile label="Charge par semaine" value={Math.round(cardio.load / regular.elapsedWeeks)} />}
                 </div>
                 {trimpBase && cardio.load !== null && <CardioLoadHelpSlot basis={trimpBase} />}
 

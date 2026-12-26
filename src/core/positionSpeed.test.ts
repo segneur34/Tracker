@@ -15,6 +15,8 @@ import { pointAt, sampled, type Sample } from '../test/sampled.fixture';
 const running = SPORT_PROFILES.running;
 const optionsOf = (profile: SportProfile) => kinematicsOptionsOf(profile, { scaleToSession: false, referenceMs: 0 });
 const runningOptions = optionsOf(running);
+/** Les mêmes réglages, sans la garde de la dérive. */
+const withoutDriftGuard = { ...runningOptions, positionSpeed: { ...runningOptions.positionSpeed!, driftMinMs: Infinity } };
 const trackOf = (raw: RawTrackPoint[], profile: SportProfile = running) => computeKinematics(raw, optionsOf(profile));
 const cumOf = (raw: RawTrackPoint[], profile?: SportProfile): number[] => buildCumulativeTrack(trackOf(raw, profile)).cumDist;
 const distanceM = (raw: RawTrackPoint[], profile?: SportProfile): number => cumOf(raw, profile).at(-1)!;
@@ -119,6 +121,43 @@ describe.each([1, 5])('vitesse des positions, à %d Hz', (hz) => {
     expect(Math.max(...trackOf(jumping).map((p) => p.speedMs))).toBeLessThan(3.1);
   });
 
+  it('dérive de 12 s à 6 m/s, la vitesse écrite restant à 2,6 : elle ne fait plus la vitesse max', () => {
+    const drift = sampled(300, hz, (t) => ({ eastM: 2.6 * t + 3.4 * Math.max(0, Math.min(12, t - 100)), speedMs: 2.6 }));
+    const maxMs = (options: typeof runningOptions) => Math.max(...computeKinematics(drift, options).map((p) => p.speedMs));
+    // Sans la seconde garde, celle du saut n'y voit rien : 6 m/s, sous deux fois la vitesse écrite plus 2 m/s.
+    expect(maxMs(withoutDriftGuard)).toBeGreaterThan(5.9);
+    expect(maxMs(runningOptions)).toBeLessThan(2.61);
+    // Loin de la dérive, rien ne bouge.
+    const [guarded, plain] = [runningOptions, withoutDriftGuard].map((o) => computeKinematics(drift, o));
+    secondsOf(drift).forEach((t, i) => { if (t < 90 || t > 122) expect(guarded[i].speedMs).toBe(plain[i].speedMs); });
+  });
+
+  it('vrais départs et vrais sprints, la vitesse écrite en retard : intacts, au bit près', () => {
+    const outings = [
+      phoneOuting(300, (t) => (t >= 100 && t < 112 ? 6.5 : 2.6)),
+      phoneOuting(300, (t) => (t >= 100 && t < 106 ? 7.5 : 2.6)),
+      // Parti de l'arrêt, et une série de 10/10.
+      phoneOuting(300, (t) => (t < 100 ? 0 : t < 110 ? 6 : 2.6)),
+      phoneOuting(300, (t) => (t % 20 < 10 ? 5.5 : 0.5)),
+    ];
+    // Une vitesse écrite qui ne confirme qu'en fin de retard (`lateEffort`) suffit.
+    for (const raw of [...outings.map((outing) => sampled(300, hz, outing)), lateEffort(hz)]) {
+      expect(sameData(computeKinematics(raw, runningOptions), computeKinematics(raw, withoutDriftGuard))).toBe(true);
+    }
+  });
+
+  it('dérive lente (sous 3 m/s) ou coupée par une pause : pas jugée', () => {
+    const slow = sampled(300, hz, (t) => ({ eastM: t + 1.8 * Math.max(0, Math.min(12, t - 100)), speedMs: 1 }));
+    expect(sameData(computeKinematics(slow, runningOptions), computeKinematics(slow, withoutDriftGuard))).toBe(true);
+    // Huit secondes à 6 m/s, une pause au milieu : à moins de 5 s d'elle, aucune fenêtre de 10 s ne tient, et de chaque
+    // côté quatre secondes ne suffisent pas. Sans la pause, c'est une dérive.
+    const whole = sampled(300, hz, (t) => ({ eastM: 2.6 * t + 3.4 * Math.max(0, Math.min(8, t - 100)), speedMs: 2.6 }));
+    const cut = whole.map((p, i) => (i === 104 * hz ? { ...p, segmentStart: true as const } : p));
+    const same = (raw: RawTrackPoint[]) => sameData(computeKinematics(raw, runningOptions), computeKinematics(raw, withoutDriftGuard));
+    expect(same(whole)).toBe(false);
+    expect(same(cut)).toBe(true);
+  });
+
   it('un seul point déplacé de 40 m ne laisse rien', () => {
     const raw = sampled(200, hz, (t) => ({ eastM: 3 * t, northM: t === 100 ? 40 : 0, speedMs: 3 }));
     expect(Math.abs(distanceM(raw) - 600)).toBeLessThan(0.5);
@@ -197,7 +236,8 @@ describe('vitesse des positions, autres cas', () => {
   });
 
   it('un point toutes les 5 s : la corde du pas, donc la longueur du chemin', () => {
-    const raw = sampled(300, 0.2, (t) => ({ eastM: t < 150 ? 3 * t : 450, northM: t < 150 ? 0 : 2 * (t - 150), speedMs: 1 }));
+    // Vitesse écrite trop basse, assez haute pour confirmer les positions (sous 1,8 m/s, 3 m/s serait une dérive).
+    const raw = sampled(300, 0.2, (t) => ({ eastM: t < 150 ? 3 * t : 450, northM: t < 150 ? 0 : 2 * (t - 150), speedMs: 1.8 }));
     const track = trackOf(raw);
     expect(track[10].speedMs).toBeCloseTo(3, 6);
     expect(distanceM(raw)).toBeCloseTo(750, 3);
@@ -281,6 +321,10 @@ const randomOuting = (seed: number, rhythm: Rhythm, count: number): RawTrackPoin
   return points;
 };
 
+/** Dix secondes à 6 m/s, à 30 s, que la vitesse écrite ne confirme qu'à 44 s ; 1,2 m/s ailleurs, 1 écrit. */
+const lateEffort = (hz: number) =>
+  sampled(70, hz, (t) => ({ eastM: 1.2 * t + 4.8 * Math.max(0, Math.min(10, t - 30)), speedMs: t >= 44 && t < 47 ? 8 : 1 }));
+
 describe('reprise du direct avec la vitesse des positions', () => {
   const settings: SegmentSettings = { mask: thresholdMaskOptions(running, 3), maxDurationS: 2, heartRate: running.heartRate, sailing: false };
 
@@ -327,7 +371,7 @@ describe('reprise du direct avec la vitesse des positions', () => {
     });
   }
 
-  it('la vitesse d\'un point ne dépend de rien au-delà de `positionSpeedReachS` après lui', () => {
+  describe('la vitesse d\'un point ne dépend de rien au-delà de `positionSpeedReachS` après lui', () => {
     const options = positionSpeedOptionsOf(running)!;
     const reachMs = positionSpeedReachS(options, running.maxGapS) * 1000;
     const speedsOf = (raw: RawTrackPoint[]) => {
@@ -338,20 +382,22 @@ describe('reprise du direct avec la vitesse des positions', () => {
     };
     // Le cas le plus long : un sprint de 2 s que la vitesse écrite ne confirme que 11 s après.
     const lateSprint = (hz: number) => sampled(60, hz, (t) => ({ eastM: t < 30 ? t : t < 32 ? 30 + 8 * (t - 30) : 14 + t, speedMs: t >= 41 && t < 42 ? 8 : 1 }));
-    for (const rhythm of ['sprint', '1 Hz', '5 Hz', 'irrégulier', 'pas de 5 s'] as const) {
-      for (let seed = 1; seed <= 10; seed++) {
-        const raw = rhythm === 'sprint' ? lateSprint(seed) : randomOuting(seed * 104729, rhythm, 400);
-        const whole = speedsOf(raw);
-        // Le sprint coupé à chaque point, les tirages un peu partout.
-        for (let n = 3; n <= raw.length; n += rhythm === 'sprint' ? 1 : 11) {
-          const cut = speedsOf(raw.slice(0, n));
-          // Le dernier point peut encore devenir un saut de position : l'avant-dernier est le premier sûr.
-          const settledMs = new Date(raw[n - 2].time).getTime() - reachMs;
-          for (let i = 0; i < n && new Date(raw[i].time).getTime() < settledMs; i++) {
-            if (cut[i] !== whole[i]) expect({ rhythm, seed, n, i, speed: cut[i] }).toEqual({ rhythm, seed, n, i, speed: whole[i] });
+    for (const rhythm of ['sprint', 'effort', '1 Hz', '5 Hz', 'irrégulier', 'pas de 5 s'] as const) {
+      it(rhythm, () => {
+        for (let seed = 1; seed <= 10; seed++) {
+          const raw = rhythm === 'sprint' ? lateSprint(seed) : rhythm === 'effort' ? lateEffort(seed) : randomOuting(seed * 104729, rhythm, 400);
+          const whole = speedsOf(raw);
+          // Le sprint et l'effort coupés à chaque point, les tirages un peu partout.
+          for (let n = 3; n <= raw.length; n += rhythm === 'sprint' || rhythm === 'effort' ? 1 : 11) {
+            const cut = speedsOf(raw.slice(0, n));
+            // Le dernier point peut encore devenir un saut de position : l'avant-dernier est le premier sûr.
+            const settledMs = new Date(raw[n - 2].time).getTime() - reachMs;
+            for (let i = 0; i < n && new Date(raw[i].time).getTime() < settledMs; i++) {
+              if (cut[i] !== whole[i]) expect({ rhythm, seed, n, i, speed: cut[i] }).toEqual({ rhythm, seed, n, i, speed: whole[i] });
+            }
           }
         }
-      }
+      });
     }
   });
 
@@ -365,7 +411,8 @@ describe('reprise du direct avec la vitesse des positions', () => {
       run = resumeKinematics(growing, runningOptions, run);
       if (run && growing.length > 120) worst = Math.max(worst, growing.length - run.frozenUpTo);
     }
-    expect(worst).toBeLessThan(40);
+    // La garde de la dérive (lot 342) porte la fin refaite d'une trentaine à une quarantaine de points.
+    expect(worst).toBeLessThan(50);
     expect(sameData(run!.track, computeKinematics(raw, runningOptions))).toBe(true);
   });
 

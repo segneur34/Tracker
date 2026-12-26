@@ -217,6 +217,35 @@ describe('analyzeSurf, sans foil', () => {
   });
 });
 
+describe('analyzeSurf, arrêts courts', () => {
+  for (const cadenceS of [1, 0.2]) {
+    it(`à ${1 / cadenceS} Hz, un arrêt plus court que \`minWaitS\` reste de la rame, un plus long est une attente`, () => {
+      const waitsOf = (stopS: number) => {
+        const track = buildSurfSession([{ s: 60, speed: 1 }, { s: stopS, speed: 0 }, { s: 60, speed: 1 }], cadenceS);
+        return { track, ...analyze(track) };
+      };
+      const short = waitsOf(surf.minWaitS - 4);
+      expect(short.track.some((p) => p.smoothedSpeedMs < params.stillMs)).toBe(true);
+      expect(short.analysis.phases).not.toContain('attente');
+      expect(short.summary.attenteS).toBe(0);
+      const long = waitsOf(surf.minWaitS + 6);
+      expect(long.summary.attenteS).toBeGreaterThanOrEqual(surf.minWaitS);
+    });
+
+    it(`à ${1 / cadenceS} Hz, la rame de départ commence après l'arrêt court qui la précède`, () => {
+      // 60 s de rame, 5 s d'arrêt (sous minWaitS : de la rame), 6 s de rame, puis la vague.
+      const { analysis } = analyze(buildSurfSession([
+        { s: 60, speed: 1 }, { s: 5, speed: 0 }, { s: 6, speed: 1.6, heading: 180 }, { s: 12, speed: 5, heading: 180 }, { s: 40, speed: 1 },
+      ], cadenceS));
+      expect(analysis.waves).toHaveLength(1);
+      expect(analysis.phases).not.toContain('attente');
+      // Sans l'arrêt, la recherche irait jusqu'à takeoffSearchS (15 s).
+      expect(analysis.waves[0].takeoffS).toBeGreaterThan(3);
+      expect(analysis.waves[0].takeoffS).toBeLessThanOrEqual(8);
+    });
+  }
+});
+
 describe('analyzeSurf, part de la glisse mesurée par le GPS', () => {
   /** La matinée, dont la vitesse de la deuxième vague n'est mesurée que sur ses `share` premiers, le reste repris des positions. */
   const withMeasured = (share: number, cadenceS: number, doppler = true) => {

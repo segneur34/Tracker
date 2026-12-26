@@ -6,10 +6,10 @@ import { formatDecimal } from '../core/units';
 import { useElementSize } from '../hooks/useElementSize';
 import type { SportLevelView } from '../hooks/useSportLevel';
 import {
-  barMarks, effortBars, effortRefLines, effortRefsText, fullWeeksText, intensityText, regularityRefText, standingPhrase, weightText,
+  barMarks, effortBars, effortRefLines, effortRefsText, formeProofText, fullWeeksText, intensityText, regularityRefText, standingPhrase, weightText,
 } from '../library/levelDetail';
 import {
-  LEVEL_PART_LABEL, LEVEL_RULES,
+  LEVEL_PART_LABEL, LEVEL_RULES, countedForme,
   type FormeSource, type LevelChunk, type LevelEffortInput, type LevelPartId, type LevelRegularityInput,
 } from '../library/sportLevel';
 import './SportLevelDetail.css';
@@ -199,10 +199,9 @@ function RegularityChart({ regularite }: { regularite: LevelRegularityInput }) {
 }
 
 const SOURCE_NAME: Record<FormeSource['kind'], string> = { course: 'VO2max à pied', velo: 'VO2max au vélo', coeur: 'FC de repos' };
-const COUNT_WORD = ['', 'une', 'deux', 'trois'];
 
-/** Une source de la forme : sa mesure, sa place, sa barre, d'où elle vient et la table. */
-function FormeSection({ source }: { source: FormeSource }) {
+/** Une source de la forme : sa mesure, sa place, sa barre, d'où elle vient et la table ; `counted` faux, elle le dit. */
+function FormeSection({ source, counted }: { source: FormeSource; counted: boolean }) {
   const { scale } = source;
   return (
     <section className="level-detail__section">
@@ -215,6 +214,7 @@ function FormeSection({ source }: { source: FormeSource }) {
           <p className="level-detail__phrase">
             <LevelTextView text={standingPhrase(scale)} />
             {scale.lowerIsBetter && <span className="level-detail__aside"> (plus basse vaut mieux)</span>}
+            {!counted && <span className="level-detail__aside"> (pas comptée, la meilleure des deux compte)</span>}
           </p>
           <PopulationBar source={{ ...source, scale }} />
           <p className="level-detail__ref">{source.origin ? `${source.origin}. ` : ''}Référence : {scale.reference}.</p>
@@ -233,14 +233,14 @@ export default function SportLevelDetail({ level, partId, onClose }: { level: Sp
   const { inputs } = level;
   const pistes = level.pistes.parts[partId];
   const sources = inputs.forme;
+  const counted = countedForme(sources);
 
   let proof;
   if (!present || !part.proof) proof = part.missingHint;
   else if (partId === 'efforts') proof = <><LevelTextView text={part.proof} />. {intensityText()}</>;
   else if (partId === 'regularite' && inputs.regularite) proof = <><LevelTextView text={part.proof} /><LevelTextView text={fullWeeksText(inputs.regularite)} /></>;
   else if (partId === 'forme') {
-    proof = `${sources.length === 1 ? 'Ta mesure' : `La moyenne de tes ${COUNT_WORD[sources.length] ?? sources.length} mesures`}. `
-      + 'La barre dit quelle part des gens de ton âge et de ton sexe tu dépasses.';
+    proof = formeProofText(sources);
   } else proof = <LevelTextView text={part.proof} />;
 
   return (
@@ -268,7 +268,7 @@ export default function SportLevelDetail({ level, partId, onClose }: { level: Sp
           <p className="level-detail__ref">{regularityRefText(inputs.regularite.activeBySlice.length)}</p>
         </section>
       )}
-      {partId === 'forme' && sources.map((source) => <FormeSection key={`${source.kind}-${source.atMs}`} source={source} />)}
+      {partId === 'forme' && sources.map((source) => <FormeSection key={`${source.kind}-${source.atMs}`} source={source} counted={counted.includes(source)} />)}
 
       {pistes.pistes.length > 0 ? (
         <section className="level-detail__section">

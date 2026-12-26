@@ -320,9 +320,10 @@ const BEST_POWER_KEY = 't20min';
 
 /** Meilleure moyenne d'une cible de tops, dans l'unité de `cum` (m/s sur la distance, W sur le travail) ; `null` si aucune fenêtre ne tient. */
 const bestOfTarget = (sport: SportType, key: string, track: TrackPoint[], cum: CumulativeTrack): { value: number; rate: number } | null => {
-  const target = getSportProfile(sport).topTargets.find((t) => t.key === key);
+  const { topTargets, topMaxGapShare } = getSportProfile(sport);
+  const target = topTargets.find((t) => t.key === key);
   if (!target) return null;
-  const [top] = computeTopSegments(track, cum, target, (v) => v, { count: 1, decimals: 6 });
+  const [top] = computeTopSegments(track, cum, target, (v) => v, { count: 1, decimals: 6, maxGapShare: topMaxGapShare });
   return top?.speed ? { value: target.value, rate: top.speed } : null;
 };
 
@@ -359,7 +360,7 @@ const summaryBests = (
     // Pente de l'altitude retenue, comme l'analyse ; sans assez d'altitude, tout compte au plat.
     const flatCum = flatEquivalentCum(cum, gradesOf());
     const whole = reading === 'sortie';
-    Object.assign(bests, flatBests(analysisTrack, cum, flatCum, VO2_RULES, whole));
+    Object.assign(bests, flatBests(analysisTrack, cum, flatCum, profile.topMaxGapShare, VO2_RULES, whole));
     aerobic = aerobicBins(track, cum, flatCum, VO2_RULES, whole ? undefined : repSpansS(intervals, track[0].timeMs));
   }
   if (treatment === 'velo' && power && power.riderKg !== null) {
@@ -396,9 +397,10 @@ const summaryTops = (
 ): Pick<SessionSummary, 'best1kmS' | 'best5minMs'> => {
   const treatment = sport ? sportTreatment(sport) : null;
   const key = treatment === 'course' ? 'd1km' : treatment === 'velo' ? 't5min' : null;
-  const target = key && sport ? getSportProfile(sport).topTargets.find((t) => t.key === key) : undefined;
-  if (!key || !target) return {};
-  const speed = computeAllTopSegments(track, cum, [target], (ms) => ms, { count: 1, decimals: 3 })[key]?.[0]?.speed ?? null;
+  const profile = sport ? getSportProfile(sport) : null;
+  const target = key && profile ? profile.topTargets.find((t) => t.key === key) : undefined;
+  if (!key || !profile || !target) return {};
+  const speed = computeAllTopSegments(track, cum, [target], (ms) => ms, { count: 1, decimals: 3, maxGapShare: profile.topMaxGapShare })[key]?.[0]?.speed ?? null;
   if (speed === null || !(speed > 0)) return {};
   return key === 'd1km' ? { best1kmS: target.value / speed } : { best5minMs: speed };
 };

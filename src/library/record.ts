@@ -243,8 +243,14 @@ export const RECORD_VERSION = 1;
  * tests et la VO2max comme la ceinture. Rien d'autre ne bouge.
  * 35 (25 décembre 2026, lot 358) : une série de coups de moins de 5 s est une relance, plus du pumping (`minSeriesS`) :
  * la part du vol pompée d'avant tombe jusqu'à la prochaine ouverture de l'analyse. Rien d'autre ne bouge.
+ * 36 (26 décembre 2026, lot 342) : une seule hausse pour deux corrections.
+ * - À pied, une position qui dérive une dizaine de secondes plus vite que la vitesse écrite ne le permet ne compte plus
+ *   (`positionSpeedsFrom`, seconde garde) : vitesse max, distance et meilleurs temps des rares sorties qui en portaient.
+ * - Un silence du GPS de plus de 10 s n'efface plus un meilleur effort long, tant que les trous n'en couvrent pas plus de
+ *   5 % (`topMaxGapShare`) : meilleur kilomètre, 5 et 10 km, 6, 12 et 20 min, meilleures 5 min et 20 min à vélo.
+ * Voile et surf ne bougent pas.
  */
-export const SUMMARY_CALC_VERSION = 35;
+export const SUMMARY_CALC_VERSION = 36;
 
 export type SessionSource = 'enregistrement' | 'import';
 

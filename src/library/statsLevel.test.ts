@@ -5,6 +5,7 @@ import { VO2MAX_EDVARDSEN_2013, VO2MAX_FRIEND_2022, type Vo2maxTable } from '../
 import { hillyRun } from '../test/track.fixture';
 import { summarizeSession } from './summary';
 import { bestOf, cyclingLevel, formeForAge, levelProfileOf, runningLevel, vo2TestsOf, vo2maxEstimate } from './statsLevel';
+import { danielsSpeedMs } from '../core/aerobicCost';
 import { shortDate } from '../core/calendar';
 
 const at = (y: number, m: number, d: number) => new Date(y, m - 1, d, 12).getTime();
@@ -63,17 +64,19 @@ describe('formeForAge : sources « course » et « vélo » de la note de niveau
   const NOW = new Date(2026, 10, 26, 12).getTime();
   const daysAgo = (d: number) => new Date(2026, 10, 26 - d, 8).getTime();
 
-  it('coureur de 28 ans, 5 km en 20 min ramené au plat : VO2max 49,8, rang 55 parmi les Européens de 20 à 29 ans (Edvardsen seule : Rapp compte moins de 100 personnes à cet âge)', () => {
+  it('coureur de 28 ans, 5 km en 20 min ramené au plat : VO2max 56,1 (coût de l’ACSM), rang 77 parmi les Européens de 20 à 29 ans (Edvardsen seule : Rapp compte moins de 100 personnes à cet âge)', () => {
     const man28 = levelProfileOf({ sex: 'm', birthYear: 1998, weightKg: 70 })!;
     const run = statSession(daysAgo(40), { bests: { d5kmS: 1300, d5kmFlatS: 1200 } });
     const [source, ...rest] = formeForAge([run], man28, NOW);
     expect(rest).toEqual([]);
     expect(source).toMatchObject({ kind: 'course', atMs: run.startMs, file: run.file });
-    // Edvardsen, hommes de 20 à 29 ans : 48,6 au 50e, 55,1 au 75e ; 49,81 en est au 54,6e.
-    expect(source.points).toBeCloseTo(50 + ((source.scale!.value - 48.6) / (55.1 - 48.6)) * 25, 6);
-    expect(source.points).toBeCloseTo(54.64, 1);
-    expect(source.text.filter((c) => c.strong).map((c) => c.text)).toEqual(['VO2max estimée 50', 'mieux que 55 %']);
-    expect(levelPlainText(source.text)).toMatch(/^VO2max estimée 50 d'après 5 km en 20 min 00 ramené au plat le .+ ; FC max et FC de repos à renseigner dans Réglages › Pratiquant pour la lire d'après la FC, mieux que 55 % des Européens de 20 à 29 ans$/);
+    // 250 m/min : coût de l'ACSM, 53,5, tenu à 95,3 % sur 20 min.
+    expect(source.scale!.value).toBeCloseTo(56.14, 2);
+    // Edvardsen, hommes de 20 à 29 ans : 55,1 au 75e, 64,4 au 95e ; 56,14 en est au 77,2e.
+    expect(source.points).toBeCloseTo(75 + ((source.scale!.value - 55.1) / (64.4 - 55.1)) * 20, 6);
+    expect(source.points).toBeCloseTo(77.24, 1);
+    expect(source.text.filter((c) => c.strong).map((c) => c.text)).toEqual(['VO2max estimée 56', 'mieux que 77 %']);
+    expect(levelPlainText(source.text)).toMatch(/^VO2max estimée 56 d'après 5 km en 20 min 00 ramené au plat le .+ ; FC max et FC de repos à renseigner dans Réglages › Pratiquant pour la lire d'après la FC, mieux que 77 % des Européens de 20 à 29 ans$/);
     // Une femme : « Européennes », et FRIEND dit « Américains ».
     const woman28 = levelProfileOf({ sex: 'f', birthYear: 1998, weightKg: 60 })!;
     expect(levelPlainText(formeForAge([run], woman28, NOW)[0].text)).toMatch(/ des Européennes de 20 à 29 ans$/);
@@ -94,11 +97,13 @@ describe('formeForAge : sources « course » et « vélo » de la note de niveau
     expect(source.origin).toMatch(/^Sortie vélo du .+, 3,0 W\/kg au seuil/);
   });
 
-  it('FRIEND reste une table possible : le même coureur y est au 65e rang', () => {
+  it('FRIEND reste une table possible : le même coureur y est au 82e rang', () => {
     const man28 = levelProfileOf({ sex: 'm', birthYear: 1998, weightKg: 70 })!;
     const run = statSession(daysAgo(40), { bests: { d5kmFlatS: 1200 } });
     const [source] = formeForAge([run], man28, NOW, LEVEL_RULES, undefined, undefined, [], VO2MAX_FRIEND_2022);
-    expect(source.points).toBeCloseTo(65, 0);
+    // 52,6 au 75e, 62,1 au 95e.
+    expect(source.points).toBeCloseTo(75 + ((source.scale!.value - 52.6) / (62.1 - 52.6)) * 20, 6);
+    expect(source.points).toBeCloseTo(82.5, 0);
     expect(source.scale).toMatchObject({ table: 'FRIEND 2022' });
   });
 
@@ -165,9 +170,10 @@ describe('vo2maxEstimate : test, puis FC et vitesse, puis effort ramené au plat
   /** Le coureur de l'étude : homme de 31 ans, 96 kg, FC max 189, FC de repos 45. */
   const runner = levelProfileOf({ sex: 'm', birthYear: 1995, weightKg: 96, hrMax: 189, hrRest: 45 })!;
   const noHr = { ...runner, hrMax: null, hrRest: null };
-  /** Cases d'une sortie : 20 min à FC 150 (74,7 % de la réserve) au coût donné. */
+  /** Cases d'une sortie : 20 min à FC 150 (74,7 % de la réserve) au coût rangé donné (Daniels). */
   const steady = (cost: number) => ({ bins: [[150, cost, 1200]] as [number, number, number][] });
-  const vo2At = (cost: number) => 3.5 + (cost - 3.5) / ((152.5 - 45) / 144);
+  /** VO2max lue d'un coût rangé : la vitesse qu'il dit, au coût de l'ACSM (0,2 par m/min). */
+  const vo2At = (cost: number) => 3.5 + (0.2 * 60 * danielsSpeedMs(cost)) / ((152.5 - 45) / 144);
 
   it('un test des 120 derniers jours prime ; plus vieux, il ne compte plus', () => {
     const run = statSession(daysAgo(3), { aerobic: steady(27), bests: { d5kmFlatS: 1500 } });
@@ -217,13 +223,13 @@ describe('vo2maxEstimate : test, puis FC et vitesse, puis effort ramené au plat
     const flat = vo2maxEstimate([run], noHr, NOW)!;
     expect(flat.source).toBe('plat');
     expect(flat.note).toMatch(/^FC max et FC de repos à renseigner/);
-    // 1 300 m en 6 min (≈ 37,2, le fractionné de l’étude) vaut mieux que 5 km en 28 min 04 (≈ 33,4) : le plus haut des deux.
+    // 1 300 m en 6 min (≈ 43,8, le fractionné de l’étude) vaut mieux que 5 km en 28 min 04 (≈ 41,9) : le plus haut des deux.
     expect(flat.text).toMatch(/^d'après 1,30 km en 6 min ramenés au plat le /);
-    expect(flat.vo2).toBeGreaterThan(36);
+    expect(flat.vo2).toBeCloseTo(43.8, 1);
     const tooShort = statSession(daysAgo(3), { aerobic: { bins: [[150, 27, 240]] }, bests: { d5kmFlatS: 1684 } });
     const fallback = vo2maxEstimate([tooShort], runner, NOW)!;
     expect(fallback.source).toBe('plat');
-    expect(fallback.vo2).toBeCloseTo(33.4, 0);
+    expect(fallback.vo2).toBeCloseTo(41.9, 1);
     expect(fallback.note).toMatch(/^pas assez de minutes d'allure régulière avec la FC/);
     expect(vo2maxEstimate([statSession(daysAgo(3))], runner, NOW)).toBeNull();
   });
@@ -239,8 +245,9 @@ describe('vo2maxEstimate : test, puis FC et vitesse, puis effort ramené au plat
     expect(formeForAge([walk], runner, NOW, LEVEL_RULES, (s) => s.activityId !== 'marche')).toEqual([]);
   });
 
-  it('le coureur de l’étude, trois sorties vallonnées à FC 140 à 160 : VO2max entre 33 et 38', () => {
-    // FC de chaque tronçon posée d'après une VO2max vraie de 35,5 (réserve cardiaque, Swain).
+  it('le coureur de l’étude, trois sorties vallonnées à FC 140 à 160 : VO2max entre 45 et 49', () => {
+    // FC de chaque tronçon posée d'après une VO2max de 35,5 à l'échelle de Daniels (réserve cardiaque, Swain) ; à celle de
+    // l'ACSM, prise depuis le lot 342 et proche du test guidé, les mêmes sorties donnent 47.
     const outings: [number, number, number, number][][] = [
       [[600, 2.6, 0, 148], [600, 1.95, 0.06, 152], [600, 3.4, -0.05, 147], [600, 1.5, 0.1, 141], [600, 2.75, 0, 157]],
       [[900, 2.5, 0.02, 150], [600, 1.7, 0.08, 146], [900, 2.8, -0.02, 143], [600, 2.2, 0.04, 155]],
@@ -253,8 +260,8 @@ describe('vo2maxEstimate : test, puis FC et vitesse, puis effort ramené au plat
     });
     const estimate = vo2maxEstimate(sessions, runner, NOW)!;
     expect(estimate.source).toBe('fc');
-    expect(estimate.vo2).toBeGreaterThanOrEqual(33);
-    expect(estimate.vo2).toBeLessThanOrEqual(38);
+    expect(estimate.vo2).toBeGreaterThanOrEqual(45);
+    expect(estimate.vo2).toBeLessThanOrEqual(49);
     // Sans FC au profil : l'effort ramené au plat.
     const flat = vo2maxEstimate(sessions, noHr, NOW)!;
     expect(flat.source).toBe('plat');

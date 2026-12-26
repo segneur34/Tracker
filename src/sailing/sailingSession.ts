@@ -138,7 +138,7 @@ export const prepareSailingTrack = (track: TrackPoint[], input: SailingTrackInpu
     track,
     cumulative,
     sport,
-    tops: computeSailingTops(track, cumulative),
+    tops: computeSailingTops(track, cumulative, wind.profile),
     ratioMask: sailingRatioMask(track, wind.profile),
     suggestedSpeedRangeMs: suggestSpeedRangeMs(sport, wind.referenceSpeedKn, track, cumulative),
   };

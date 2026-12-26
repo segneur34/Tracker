@@ -18,6 +18,9 @@ export const addDays = (dayMs: number, n: number): number => {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n).getTime();
 };
 
+/** Jours du calendrier entre deux minuits locaux (changement d'heure compris). */
+export const daysBetween = (fromDayMs: number, toDayMs: number): number => Math.round((toDayMs - fromDayMs) / DAY_MS);
+
 /** Rang du jour dans la semaine ISO : 0 le lundi, 6 le dimanche. */
 export const isoWeekday = (ms: number): number => (new Date(ms).getDay() + 6) % 7;
 

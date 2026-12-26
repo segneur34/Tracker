@@ -237,10 +237,13 @@ export interface WatchSeries {
 }
 
 /**
- * Corde centrée de `positionSpeedsFrom`, sans ses deux gardes : un saut de position doit se voir ici, et une
- * marge infinie, un plancher d'arrêt négatif ne reconnaissent ni saut ni arrêt.
+ * Corde centrée de `positionSpeedsFrom`, sans ses trois gardes : un saut ou une dérive de la position doivent se voir
+ * ici, et une marge infinie, une dérive infinie, un plancher d'arrêt négatif ne reconnaissent ni saut, ni dérive, ni arrêt.
  */
-const RAW_CHORD = { jumpSpanS: 1, jumpRatio: 1, jumpMarginMs: Infinity, jumpBeforeS: 0, jumpAfterS: 0, stopHalfS: 1, stillMs: -1, resumeMs: 0 };
+const RAW_CHORD = {
+  jumpSpanS: 1, jumpRatio: 1, jumpMarginMs: Infinity, jumpBeforeS: 0, jumpAfterS: 0, driftSpanS: 0, driftMinMs: Infinity, driftRatio: 1,
+  stopHalfS: 1, stillMs: -1, resumeMs: 0,
+};
 
 /** Séries d'une trace, lissées comme il faut pour la comparaison. */
 export const watchSeriesOf = (track: readonly TrackPoint[], profile: SportProfile): WatchSeries => {
@@ -492,7 +495,7 @@ export const watchOverview = (
   const durationMs = computeTotalTimeMs(track);
   const activeDistanceM = computeActiveDistanceM(track, mask);
   const maskTimeMs = computeActiveTimeMs(track, mask);
-  const tops = computeAllTopSegments(track, cumulative, profile.topTargets, (speedMs) => speedMs, { count: 1 });
+  const tops = computeAllTopSegments(track, cumulative, profile.topTargets, (speedMs) => speedMs, { count: 1, maxGapShare: profile.topMaxGapShare });
   return {
     distanceM,
     durationMs,

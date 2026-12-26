@@ -523,6 +523,11 @@ export interface IntervalProfile {
   profileStepS: number;
   /** Fin de la mise en vitesse : la répétition atteint cette part de sa vitesse. */
   launchFraction: number;
+  /**
+   * Part de la durée prévue au compteur sous laquelle une répétition est écourtée (abandon, « Passer ») : montrée, mais
+   * hors de la synthèse de sa série et de l'échelle des barres. Sans compteur, rien n'est prévu, rien n'est écarté.
+   */
+  minRepShare: number;
   /** Écart de vitesse du début à la fin d'une série sous lequel elle est dite régulière, en part. */
   trendTolerance: number;
   /** Part de la vitesse visée admise en dessous d'elle pour une répétition qui l'a tenue. */
@@ -541,13 +546,17 @@ export interface IntervalProfile {
 const INTERVAL_ANALYSIS: IntervalProfile = {
   profileStepS: 1,
   launchFraction: 0.9,
+  // Six séances au compteur (24/12) : 10 répétitions sur 195 sous 97 % de leur durée, toutes à 56 % ou moins.
+  minRepShare: 0.8,
   trendTolerance: 0.02,
   targetTolerance: 0.02,
   // De 0,9 à 108 km/h, soit de 66:40 à 0:33 au kilomètre : à pied comme à vélo.
   targetRangeMs: { min: 0.25, max: 30 },
   detection: {
     stepS: 1, smoothingS: 3, exitFraction: 0.05, minWorkS: 3, minWorkFraction: 0.4, minDipS: 5, launchSearchS: 8, launchRiseFraction: null,
-    minContrast: 1.25, upperContrast: 1.4, blockMinGapS: 60, blockGapFactor: 3, blockWorkFactor: 1.6,
+    // 1,4 (lot 342) : un 20/20 enchaîné sur un 30/25 est à 1,5 fois, deux séances ; 1,6 : le seuil ne monte plus entre
+    // deux allures d'effort. Mesuré sur les six séances au compteur, 22/12 : 20/20 puis 30/25 retrouvés, plus 34 × 20/20.
+    minContrast: 1.25, upperContrast: 1.6, blockMinGapS: 60, blockGapFactor: 3, blockWorkFactor: 1.4,
   },
 };
 
@@ -870,6 +879,11 @@ export interface SportProfile {
    * voile et à vélo, générique à pied et en surf (`core/analysisTabs.ts`).
    */
   topTargets: readonly TopTarget[];
+  /**
+   * Part de la durée d'un segment des tops que les trous de la trace peuvent couvrir (`maxGapS`), entre 0 et 1 : au-delà,
+   * il est écarté. Un trou de plus de 10 s pèse toujours plus de 5 % d'un segment de moins de 200 s.
+   */
+  topMaxGapShare: number;
   /** Réglage de l'enregistrement GPS. */
   recording: RecordingProfile;
   /**
@@ -991,6 +1005,7 @@ const WATCH_COMPARE: WatchCompareProfile = {
 const COMMON_DEFAULTS = {
   watchCompare: WATCH_COMPARE,
   maxGapS: MAX_GAP_S,
+  topMaxGapShare: 0.05,
   maxSpeedWindowS: 2,
   maxDetourRatio: DEFAULT_MAX_DETOUR_RATIO,
   // Faux départ cherché dans les 15 premières secondes (celui de la montre du 07/12 en durait 15), contre la médiane
@@ -1082,7 +1097,10 @@ const RUNNING_PROFILE: SportProfile = {
   medianWindowSeconds: 5,
   // Réglé sur dix sorties faites avec le téléphone et la montre (étude du lot 327) : 11 s couvrent le retard de la
   // vitesse écrite du téléphone, et 2 fois elle plus 2 m/s laisse passer tout départ réel.
-  positionSpeed: { chordS: 4, jumpSpanS: 1, jumpRatio: 2, jumpMarginMs: 2, jumpBeforeS: 2, jumpAfterS: 11, stopHalfS: 5 },
+  // Dérive (lot 342) : au-delà de 1,7 fois la vitesse écrite sur 10 s, 21 s de la course du 19/12, 2 s au plus ailleurs.
+  positionSpeed: {
+    chordS: 4, jumpSpanS: 1, jumpRatio: 2, jumpMarginMs: 2, jumpBeforeS: 2, jumpAfterS: 11, driftSpanS: 10, driftMinMs: 3, driftRatio: 1.7, stopHalfS: 5,
+  },
   watchCompare: { ...WATCH_COMPARE, speed: { ...WATCH_COMPARE.speed, minMs: kmhToMs(3) } },
   // 12 m/s font 43 km/h, au-delà du sprint humain.
   maxPlausibleSpeedMs: 12,

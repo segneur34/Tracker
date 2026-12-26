@@ -487,9 +487,9 @@ function LandModule({ family }: { family: LandFamily }) {
   const topUnit = editSpeedUnit(speedUnit);
   const tops = useMemo(
     () => (profile.topTargets.length > 0 && gpx.track.length > 1 && open.tops
-      ? computeAllTopSegments(gpx.track, cumulative, profile.topTargets, (ms) => toDisplaySpeed(ms, topUnit), { decimals: 1 })
+      ? computeAllTopSegments(gpx.track, cumulative, profile.topTargets, (ms) => toDisplaySpeed(ms, topUnit), { decimals: 1, maxGapShare: profile.topMaxGapShare })
       : null),
-    [profile.topTargets, gpx.track, cumulative, open.tops, topUnit]
+    [profile.topTargets, profile.topMaxGapShare, gpx.track, cumulative, open.tops, topUnit]
   );
   /** Tranches d'un kilomètre, ou d'un mille, sous les tops ; à pied et à vélo, pas en Entraînement (05/11). */
   const splits = useMemo(
@@ -512,9 +512,9 @@ function LandModule({ family }: { family: LandFamily }) {
   );
   const overviewTops = useMemo(
     () => (overviewTargets.length > 0 && gpx.track.length > 1
-      ? computeAllTopSegments(gpx.track, cumulative, overviewTargets, (ms) => ms, { decimals: 3 })
+      ? computeAllTopSegments(gpx.track, cumulative, overviewTargets, (ms) => ms, { decimals: 3, maxGapShare: profile.topMaxGapShare })
       : null),
-    [overviewTargets, gpx.track, cumulative]
+    [overviewTargets, profile.topMaxGapShare, gpx.track, cumulative]
   );
 
   /**
@@ -551,7 +551,7 @@ function LandModule({ family }: { family: LandFamily }) {
   const measuredSeries = useMemo(
     () => (open.fractionne && profile.intervals && gpx.track.length > 1
       ? intervalSeries.map((s) => {
-        const analyzed = analyzeIntervals(gpx.track, cumulative, s.laps, profile.intervals!);
+        const analyzed = analyzeIntervals(gpx.track, cumulative, s.laps, profile.intervals!, s.detected ? null : s.workout.workS);
         // FC de chaque effort, si la session en a (ceinture, montre).
         const heartRates = heart.present
           ? analyzed.reps.map((r) => timeSpanHeartRate(gpx.track, heart.smoothed, r.work.startMs, r.work.endMs, profile.heartRate.gapS, profile.heartRate.recoveryS))
@@ -1152,6 +1152,7 @@ function LandModule({ family }: { family: LandFamily }) {
                 series={intervalViews}
                 stepS={profile.intervals.profileStepS}
                 launchFraction={profile.intervals.launchFraction}
+                minRepShare={profile.intervals.minRepShare}
                 trendTolerance={profile.intervals.trendTolerance}
                 targetTolerance={profile.intervals.targetTolerance}
                 targetRangeMs={profile.intervals.targetRangeMs}

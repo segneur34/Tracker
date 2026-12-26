@@ -90,6 +90,20 @@ describe('kilometerSplits', () => {
     expect(sumOf(splits.map((s) => s.gainM!))).toBeCloseTo(accumulateElevation(elevation, 3).gainM, 6);
   });
 
+  it('reste trop court oublié, en descente : ses D- vont au dernier kilomètre, à 1 Hz et à 5 Hz', () => {
+    // 2 004 m : du plat, puis 1,5 m de descente par mètre sur les 4 derniers, après la borne des 2 km.
+    for (const hz of [1, 5]) {
+      const track = steady(4, 501, hz, { altitudeAt: (m) => 100 - 1.5 * Math.max(0, m - 2000) });
+      const elevation = track.map((p) => p.ele!);
+      const splits = kilometerSplits(track, { splitM: 1000, elevation, minGainM: 3 });
+      const total = accumulateElevation(elevation, 3).lossM;
+      expect(splits).toHaveLength(2);
+      expect(total).toBeCloseTo(6, 6);
+      expect(splits[1].lossM).toBeCloseTo(total, 6);
+      expect(sumOf(splits.map((s) => s.lossM!))).toBeCloseTo(total, 6);
+    }
+  });
+
   it('FC pondérée par le temps, et temps en mouvement selon le masque', () => {
     const track = steady(4, 250, 1).map((p, i) => ({ ...p, hr: i <= 125 ? 140 : 160 }));
     const active = track.map((_, i) => i <= 200);

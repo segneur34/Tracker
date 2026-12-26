@@ -316,6 +316,7 @@ const sameLowSpeed = (a: LowSpeedOptions | undefined, b: LowSpeedOptions | undef
 const samePositionSpeed = (a: PositionSpeedOptions | undefined, b: PositionSpeedOptions | undefined): boolean =>
   a === b || (a !== undefined && b !== undefined && a.chordS === b.chordS && a.jumpSpanS === b.jumpSpanS && a.jumpRatio === b.jumpRatio
     && a.jumpMarginMs === b.jumpMarginMs && a.jumpBeforeS === b.jumpBeforeS && a.jumpAfterS === b.jumpAfterS
+    && a.driftSpanS === b.driftSpanS && a.driftMinMs === b.driftMinMs && a.driftRatio === b.driftRatio
     && a.stopHalfS === b.stopHalfS && a.stillMs === b.stillMs && a.resumeMs === b.resumeMs);
 
 export interface KinematicsOptions {

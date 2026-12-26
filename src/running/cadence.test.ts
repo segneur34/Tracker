@@ -3,7 +3,7 @@ import { SYNTH_WALL_MS, noiseSource, synthImu } from '../core/imuSynthetic.fixtu
 import { SPORT_PROFILES, GRADE_ANALYSIS } from '../core/sportProfiles';
 import type { TrackPoint } from '../core/types';
 import {
-  analyzeCadence, cadenceAt, cadenceBandPaths, cadenceFactor, cadenceSeries, gpxStrideCadence, joinCadence, measuredCadenceSegments, sessionCadence, stepCadenceSpm, stepPeriodDetail, timeSpanCadence,
+  analyzeCadence, cadenceAt, cadenceBandPaths, cadenceFactor, cadenceSeries, cadenceWindows, gpxStrideCadence, joinCadence, measuredCadenceSegments, sessionCadence, stepCadenceSpm, stepPeriodDetail, timeSpanCadence,
   type CadenceDetection,
 } from './cadence';
 
@@ -88,6 +88,17 @@ describe('cadenceSeries : pas par minute sur la capture', () => {
     expect(s.spm.slice(34, 42).every((x) => x === null)).toBe(true);
     expect(medianBetween(s.spm, 5, 25)).toBeCloseTo(172, 0);
     expect(medianBetween(s.spm, 50, 75)).toBeCloseTo(172, 0);
+  });
+
+  it('un long trou n\'est pas comblé : aucune mesure tant que la fenêtre n\'a pas assez de signal vrai, à 50 et à 100 Hz', () => {
+    for (const rateHz of [50, 100]) {
+      const scan = cadenceWindows(synthImu({ durationS: 60, az: impacts(172, 18), gaps: [[30, 33]], rateHz }), P)!;
+      // Trou de 3 s dans des fenêtres de 6 s : la moitié du signal y manque. Comblé, il donnerait une cadence.
+      expect(scan.windows.slice(30, 34).map((w) => w.reason)).toEqual(['trou', 'trou', 'trou', 'trou']);
+      expect(scan.windows.slice(30, 34).every((w) => w.spm === null)).toBe(true);
+      expect(scan.windows[25].spm).toBeCloseTo(172, 0);
+      expect(scan.windows[38].spm).toBeCloseTo(172, 0);
+    }
   });
 
   it.each([1, 5])('capture reprise après une coupure de 10 min (lot 232), positions à %i Hz : chaque côté à sa cadence, rien dans le trou', (hz) => {

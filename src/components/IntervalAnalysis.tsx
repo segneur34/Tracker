@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { formatDecimal, isInverseUnit } from '../core/units';
 import { intervalChartData } from '../running/intervalCharts';
 import { barSpread } from '../running/intervalSeries';
+import { keptReps } from '../running/intervalStats';
 import { HelpText } from './Help';
 import './IntervalAnalysis.css';
 import IntervalSeriesCard from './IntervalSeriesCard';
@@ -25,6 +26,8 @@ interface IntervalAnalysisProps {
   stepS: number;
   /** Fin de la mise en vitesse, en part de la vitesse de la répétition. */
   launchFraction: number;
+  /** Part de la durée prévue sous laquelle une répétition du compteur ne compte pas dans les chiffres de sa série. */
+  minRepShare: number;
   /** Écart du début à la fin sous lequel une série est dite régulière, en part. */
   trendTolerance: number;
   /** Part de la vitesse visée admise en dessous d'elle. */
@@ -61,7 +64,7 @@ const SPARSE_SAMPLING_S = 2;
 const SERIES_PANEL_STYLE = { flex: '1 1 100%', minWidth: 'min(100%, 420px)', boxSizing: 'border-box', fontSize: 'var(--text-s)' } as const;
 
 function IntervalAnalysis({
-  series, stepS, launchFraction, trendTolerance, targetTolerance, targetRangeMs, samplingS, units, panelId, open, onToggle, selectedLap, onSelectLap, onTarget,
+  series, stepS, launchFraction, minRepShare, trendTolerance, targetTolerance, targetRangeMs, samplingS, units, panelId, open, onToggle, selectedLap, onSelectLap, onTarget,
   emptyText, sessionKey,
 }: IntervalAnalysisProps) {
   /**
@@ -91,7 +94,7 @@ function IntervalAnalysis({
   /** Courbes de chaque série, refaites seulement quand les séries ou l'unité changent. */
   const curves = useMemo(() => intervalChartData(series, stepS, speed, distance), [series, stepS, speed, distance]);
   const spread = useMemo(
-    () => barSpread(series.map((s) => ({ speedsMs: s.reps.map((r) => r.work.speedMs), refMs: seriesReference(s) }))),
+    () => barSpread(series.map((s) => ({ speedsMs: keptReps(s.reps).map((r) => r.work.speedMs), refMs: seriesReference(s) }))),
     [series]
   );
 
@@ -118,6 +121,7 @@ function IntervalAnalysis({
         {detected
           ? "Répétitions retrouvées dans la vitesse : efforts au-dessus du seuil d'effort, réglable dans l'onglet réglages, chacun parti du creux de vitesse qui le précède. "
           : "Répétitions du compteur, datées par l'horloge du téléphone ; une pause du compteur compte dans la durée de sa phase. "}
+        {!detected && `Une répétition arrêtée avant ${percent(minRepShare)} % de sa durée prévue reste dans les graphes et le tableau, mais ne compte pas dans les chiffres de sa série. `}
         Barres : une par répétition, vers le haut plus vite que la moyenne de la série (ou que la vitesse visée, si vous l'indiquez), vers le
         bas plus lent, à la même échelle pour toutes les séries. Le ± de la moyenne dit la régularité : l'écart habituel des répétitions
         autour d'elle. Début → fin : écart de vitesse le long de la tendance, « régulier » sous {percent(trendTolerance)} %. Visée tenue :

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { smoothHeartRate, type HeartRatePoint } from '../core/heartRate';
 import { kmhToMs } from '../core/units';
-import { barSpread, barStep, heartDropText, meanRestDrop, restHeartRates, signedBpm, speedGap, trendVerdict, type RestHeartRate } from './intervalSeries';
+import { barGap, barSpread, barStep, heartDropText, meanRestDrop, restHeartRates, signedBpm, speedGap, trendVerdict, type RestHeartRate } from './intervalSeries';
 import type { IntervalPhaseStats, IntervalRep } from './intervalStats';
 
 const START = Date.parse('2026-12-20T09:00:00Z');
@@ -79,12 +79,15 @@ describe('baisse du cœur lue à la fin du repos', () => {
   const rest = (dropBpm: number | null, restS: number): RestHeartRate => ({ endBpm: 160, restBpm: dropBpm === null ? null : 160 - dropBpm, dropBpm, restS });
 
   it('moyenne de la série, sans le dernier repos s’il a été coupé', () => {
-    expect(meanRestDrop([rest(20, 30), rest(23, 30), rest(null, 0)])).toEqual({ dropBpm: 22, restS: 30 });
-    expect(meanRestDrop([rest(20, 30), rest(20, 30), rest(2, 5)])).toEqual({ dropBpm: 20, restS: 30 });
-    expect(meanRestDrop([rest(20, 30), rest(20, 30), rest(26, 30)])).toEqual({ dropBpm: 22, restS: 30 });
-    expect(meanRestDrop([rest(12, 25)])).toEqual({ dropBpm: 12, restS: 25 });
-    expect(meanRestDrop([rest(null, 0)])).toBeNull();
-    expect(meanRestDrop([])).toBeNull();
+    const drop = (rests: RestHeartRate[], cut: number[] = []) => meanRestDrop(rests, rests.map((_, i) => ({ cutShort: cut.includes(i) })));
+    expect(drop([rest(20, 30), rest(23, 30), rest(null, 0)])).toEqual({ dropBpm: 22, restS: 30 });
+    expect(drop([rest(20, 30), rest(20, 30), rest(2, 5)])).toEqual({ dropBpm: 20, restS: 30 });
+    expect(drop([rest(20, 30), rest(20, 30), rest(26, 30)])).toEqual({ dropBpm: 22, restS: 30 });
+    expect(drop([rest(12, 25)])).toEqual({ dropBpm: 12, restS: 25 });
+    expect(drop([rest(null, 0)])).toBeNull();
+    expect(drop([])).toBeNull();
+    // Répétitions abandonnées, au milieu ou à la fin : leur repos ne compte pas.
+    expect(drop([rest(30, 30), rest(2, 30), rest(30, 30), rest(1, 30)], [1, 3])).toEqual({ dropBpm: 30, restS: 30 });
   });
 
   it('écrite avec son signe', () => {
@@ -99,6 +102,13 @@ describe('barres d’écart', () => {
     expect(barSpread([{ speedsMs: [5, 5.1, null], refMs: 5 }])).toBeCloseTo(0.052, 9);
     expect(barSpread([{ speedsMs: [5], refMs: 5 }, { speedsMs: [3, 4], refMs: 4 }])).toBeCloseTo(0.26, 9);
     expect(barSpread([{ speedsMs: [5], refMs: null }])).toBeCloseTo(0.052, 9);
+  });
+
+  it('hauteur d’une barre : l’écart à la référence, borné à l’échelle (répétition écourtée)', () => {
+    expect(barGap(5.25, 5, 0.26)).toBeCloseTo(0.05, 9);
+    expect(barGap(4, 5, 0.26)).toBeCloseTo(-0.2, 9);
+    expect(barGap(0.8, 5, 0.26)).toBe(-0.26);
+    expect(barGap(12, 5, 0.26)).toBe(0.26);
   });
 
   it('repère : le plus large qui tient', () => {

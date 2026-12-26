@@ -50,8 +50,8 @@ export const sailingRatioMask = (track: TrackPoint[], profile: SportProfile): bo
   hasActiveThreshold(profile) ? thresholdActivityMask(track, profile, 0) : undefined;
 
 /** Tops de vitesse de la voile, en nœuds, sur les sept cibles du calcul. */
-export const computeSailingTops = (track: TrackPoint[], cumulative: CumulativeTrack): SessionStats['tops'] => {
-  const tops = computeAllTopSegments(track, cumulative, SAILING_TOP_TARGETS, msToKnots);
+export const computeSailingTops = (track: TrackPoint[], cumulative: CumulativeTrack, profile: Pick<SportProfile, 'topMaxGapShare'>): SessionStats['tops'] => {
+  const tops = computeAllTopSegments(track, cumulative, SAILING_TOP_TARGETS, msToKnots, { maxGapShare: profile.topMaxGapShare });
   return Object.fromEntries(SAILING_TOP_TARGETS.map(({ key }) => [key, tops[key]])) as SessionStats['tops'];
 };
 
@@ -88,7 +88,7 @@ export const buildSailingSessionStats = (
 
   // Bateau, sans ratio : son temps en mouvement, arrêts complets ôtés, pour la ligne de « général » (lot 208).
   const inMotionTimeS = ratioMask ? base.inMotionTimeS : computeActiveTimeMs(track, inMotionMask(track, profile)) / 1000;
-  return { ...base, inMotionTimeS, tops: options.tops ?? computeSailingTops(track, cumulative) };
+  return { ...base, inMotionTimeS, tops: options.tops ?? computeSailingTops(track, cumulative, profile) };
 };
 
 /**

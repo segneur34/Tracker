@@ -267,9 +267,9 @@ function SurfModule() {
   /** Meilleurs segments, calculés à l'ouverture de leur onglet. */
   const tops = useMemo(
     () => (open.tops && track.length > 1
-      ? computeAllTopSegments(track, cumulative, profile.topTargets, (ms) => toDisplaySpeed(ms, speedUnit), { decimals: 1 })
+      ? computeAllTopSegments(track, cumulative, profile.topTargets, (ms) => toDisplaySpeed(ms, speedUnit), { decimals: 1, maxGapShare: profile.topMaxGapShare })
       : null),
-    [open.tops, track, cumulative, profile.topTargets, speedUnit]
+    [open.tops, track, cumulative, profile.topTargets, profile.topMaxGapShare, speedUnit]
   );
   const topShown = highlight.shownIn('tops');
   const totalDistanceM = cumulative.cumDist[cumulative.cumDist.length - 1] ?? 0;

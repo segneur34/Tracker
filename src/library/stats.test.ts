@@ -200,7 +200,9 @@ describe('regularity', () => {
     // La semaine 39 n'est pas finie : la suite de la 38 tient toujours.
     expect(r.currentStreak).toBe(1);
     expect(r.weeksSinceLast).toBe(1);
-    expect(r.perWeek).toBeCloseTo(6 / 10);
+    // Du mardi 21 juillet au vendredi 25 septembre compris : 67 jours, pas dix semaines pleines.
+    expect(r.elapsedWeeks).toBeCloseTo(67 / 7, 9);
+    expect(r.perWeek).toBeCloseTo(6 / (67 / 7), 9);
     expect(r.barUnit).toBe('semaine');
     expect(r.bars).toHaveLength(10);
     expect(r.bars[0].label).toBe('S30');
@@ -211,7 +213,9 @@ describe('regularity', () => {
     const sessions = [at(2025, 1, 6), at(2026, 7, 21), at(2026, 9, 15)].map((t) => session(t));
     const r = regularity(sessions, statsPeriodBounds('sixmois', now), now, ['course']);
     expect(r.weeks).toBe(26);
-    expect(r.perWeek).toBeCloseTo(2 / 26);
+    // Vingt-cinq semaines finies, et cinq jours de la vingt-sixième.
+    expect(r.elapsedWeeks).toBeCloseTo(25 + 5 / 7, 9);
+    expect(r.perWeek).toBeCloseTo(2 / (25 + 5 / 7), 9);
     expect(r.bars).toHaveLength(26);
   });
 
@@ -220,7 +224,43 @@ describe('regularity', () => {
     const sessions = [at(2026, 8, 3), at(2026, 9, 21)].map((t) => session(t));
     const r = regularity(sessions, statsPeriodBounds('annee', now), now, ['course']);
     expect(r.weeks).toBe(8);
-    expect(r.perWeek).toBeCloseTo(2 / 8);
+    expect(r.perWeek).toBeCloseTo(2 / (7 + 5 / 7), 9);
+  });
+
+  it('même moyenne quel que soit le jour où l’on regarde : 26 sorties en 30 jours, un lundi comme un jeudi', () => {
+    // Le 30 novembre 2026 est un lundi, le 3 décembre un jeudi ; une vieille session, avant la période.
+    for (const today of [at(2026, 11, 30, 18), at(2026, 12, 3, 18)]) {
+      const day = new Date(today).getDate();
+      const month = new Date(today).getMonth() + 1;
+      const sessions = [session(at(2026, 6, 1)), ...Array.from({ length: 26 }, (_, k) => session(at(2026, month, day - k, 9)))];
+      const r = regularity(sessions, statsPeriodBounds('trente', today), today, ['course']);
+      expect(r.elapsedWeeks).toBeCloseTo(30 / 7, 9);
+      expect(r.perWeek).toBeCloseTo(6.07, 2);
+      // Les barres et les semaines actives restent en semaines du calendrier.
+      expect(r.weeks).toBe(r.bars.length);
+    }
+  });
+
+  it('activité commencée hier : sept jours au moins, pas une moyenne gonflée', () => {
+    const r = regularity([session(at(2026, 9, 24)), session(at(2026, 9, 25, 8))], statsPeriodBounds('trente', now), now, ['course']);
+    expect(r.elapsedWeeks).toBe(1);
+    expect(r.perWeek).toBe(2);
+  });
+
+  it('jours comptés par le calendrier au passage à l’heure d’hiver, de 25 h', () => {
+    // Heure d'hiver le 25 octobre 2026 : du 12 octobre au 8 novembre compris, 28 jours, à toute heure du jour.
+    const sessions = [session(at(2026, 10, 12, 23)), session(at(2026, 11, 8, 0))];
+    for (const h of [0, 1, 12, 23]) {
+      const today = at(2026, 11, 8, h);
+      expect(regularity(sessions, statsPeriodBounds('tout', today), today, []).elapsedWeeks).toBe(4);
+    }
+  });
+
+  it('période finie : jusqu’à son dernier jour, pas jusqu’à aujourd’hui', () => {
+    const sessions = [session(at(2026, 1, 5)), session(at(2026, 3, 2)), session(at(2026, 3, 9))];
+    const r = regularity(sessions, { fromMs: at(2026, 3, 1, 0), toMs: at(2026, 3, 15, 0) }, now, []);
+    expect(r.elapsedWeeks).toBe(2);
+    expect(r.perWeek).toBe(1);
   });
 
   it('suit une suite à cheval sur deux années', () => {
@@ -254,7 +294,7 @@ describe('regularity', () => {
 
   it('sans session : aucune semaine et rien depuis la dernière', () => {
     const r = regularity([], statsPeriodBounds('tout', now), now, []);
-    expect(r).toMatchObject({ weeks: 0, activeWeeks: 0, perWeek: 0, longestStreak: 0, currentStreak: 0, weeksSinceLast: null, bars: [] });
+    expect(r).toMatchObject({ weeks: 0, elapsedWeeks: 0, activeWeeks: 0, perWeek: 0, longestStreak: 0, currentStreak: 0, weeksSinceLast: null, bars: [] });
   });
 });
 

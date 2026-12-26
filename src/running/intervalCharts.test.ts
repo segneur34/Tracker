@@ -74,6 +74,7 @@ const rep = (n: number, durationS: number, stepS: number, opts: { speedMs?: numb
     launchS: opts.launchS === undefined ? 3.2 : opts.launchS,
     accelMs2: null,
     holdRatio: null,
+    cutShort: false,
   };
 };
 

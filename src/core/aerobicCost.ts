@@ -8,8 +8,11 @@ import type { CumulativeTrack } from './types';
  *
  * - Pente : courbe de Minetti et al. (2002), J Appl Physiol 93:1039-1046, mesurée sur tapis de −45 % à +45 %, en
  *   J/kg/m ; sa forme seule sert à ramener une vitesse en pente à la vitesse qui coûte autant sur le plat.
- * - Vitesse : coût en oxygène de Daniels et Gilbert (Oxygen Power, 1979), −4,60 + 0,182258·v + 0,000104·v² en
- *   ml/kg/min, v en m/min ; VO2 brute, repos compris.
+ * - Vitesse, deux coûts, en ml/kg/min, v en m/min, VO2 brute, repos compris :
+ *   - Daniels et Gilbert (Oxygen Power, 1979), −4,60 + 0,182258·v + 0,000104·v² : le VDOT des tables, et l'unité
+ *     dans laquelle les fiches rangent la voie B (`SummaryAerobic`), son inverse en rend la vitesse ;
+ *   - ACSM (Guidelines for Exercise Testing and Prescription), 0,2·v + 3,5 : l'échelle de la VO2max affichée
+ *     (décision du 24/12), celle du test guidé et des tables de population.
  */
 
 /** 1 MET, en ml d'O2 par kg et par minute : le repos de référence de la dépense (`running/energy.ts`) et de la VO2 (`library/vo2Summary.ts`). */
@@ -48,6 +51,20 @@ export const danielsCostMlKgMin = (speedMs: number): number => {
   const { cost: c } = DANIELS_GILBERT;
   return c.c0 + c.c1 * v + c.c2 * v * v;
 };
+
+/** Vitesse (m/s) dont `danielsCostMlKgMin` donne le coût `costMlKgMin` : l'inverse exact, 0 au coût de l'arrêt et en dessous. */
+export const danielsSpeedMs = (costMlKgMin: number): number => {
+  const { cost: c } = DANIELS_GILBERT;
+  const above = costMlKgMin - c.c0;
+  if (!(above > 0)) return 0;
+  return (Math.sqrt(c.c1 * c.c1 + 4 * c.c2 * above) - c.c1) / (2 * c.c2) / SECONDS_PER_MINUTE;
+};
+
+/** Coût en oxygène de la course sur le plat, équation de l'ACSM : par m/min, au-dessus du repos. */
+export const ACSM_RUN_PER_M_MIN = 0.2;
+
+/** Coût en oxygène de la course sur le plat à `speedMs` (m/s), en ml/kg/min (ACSM). */
+export const acsmRunCostMlKgMin = (speedMs: number): number => ACSM_RUN_PER_M_MIN * speedMs * SECONDS_PER_MINUTE + MET_ML_KG_MIN;
 
 /** Pente d'un pas : la moyenne de celles de ses deux points, celle qui existe, sinon `NaN` (compté au plat). */
 export const stepGrade = (grades: readonly number[], i: number): number => {

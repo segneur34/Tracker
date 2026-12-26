@@ -181,11 +181,23 @@ describe('lecture de la voie B (Swain, réserve cardiaque)', () => {
   it('VO2max = repos + (coût − repos) ÷ part de la réserve, au milieu de la tranche, pondérée par le temps', () => {
     // FC max 189, repos 45 : la tranche 150 (milieu 152,5) est à 74,7 % de la réserve.
     const share = (152.5 - 45) / 144;
-    const estimate = aerobicEstimate({ bins: [[150, 27, 600]] }, 189, 45)!;
-    expect(estimate.vo2).toBeCloseTo(3.5 + (27 - 3.5) / share, 6);
+    // Case rangée au coût de Daniels pour 2,8 m/s, lue au coût de l'ACSM pour cette vitesse : 0,2 × 168 + 3,5.
+    const cost = danielsCostMlKgMin(2.8);
+    const estimate = aerobicEstimate({ bins: [[150, cost, 600]] }, 189, 45)!;
+    expect(estimate.vo2).toBeCloseTo(3.5 + (0.2 * 168) / share, 6);
     expect(estimate.countedS).toBe(600);
     // Une tranche sous 60 % de la réserve (110 : 46,2 %) ne compte pas, ni au-dessus de la FC max.
-    expect(aerobicEstimate({ bins: [[110, 15, 3000], [150, 27, 600], [195, 40, 600]] }, 189, 45)!.vo2).toBeCloseTo(estimate.vo2, 6);
+    expect(aerobicEstimate({ bins: [[110, 25, 3000], [150, cost, 600], [195, 40, 600]] }, 189, 45)!.vo2).toBeCloseTo(estimate.vo2, 6);
+  });
+
+  it('une tranche à une allure de marche (sous 2 m/s) ne compte pas, même à FC haute', () => {
+    const walk = danielsCostMlKgMin(1.8);
+    const run = danielsCostMlKgMin(2.8);
+    const alone = aerobicEstimate({ bins: [[150, run, 600]] }, 189, 45)!;
+    expect(aerobicEstimate({ bins: [[140, walk, 900], [150, run, 600]] }, 189, 45)).toEqual(alone);
+    expect(aerobicEstimate({ bins: [[140, walk, 900]] }, 189, 45)).toBeNull();
+    // Seuil des règles, surchargeable.
+    expect(aerobicEstimate({ bins: [[140, walk, 900]] }, 189, 45, { ...VO2_RULES, minRunSpeedMs: 1.5 })).not.toBeNull();
   });
 
   it('rien sous 5 min comptées, ni sans réserve', () => {

@@ -310,6 +310,47 @@ describe('computeTopSegments, trou de la trace', () => {
     const track = computeKinematics(raw, { medianWindowSeconds: wing.medianWindowSeconds, maxGapS: wing.maxGapS });
     const tops = computeTopSegments(track, buildCumulativeTrack(track), { key: 't10s', label: '10 s', value: 10, kind: 'time' }, (ms) => ms);
     expect(parseFloat(tops[0].val)).toBeCloseTo(10, 1);
+    // De même avec la part de trous du profil : 20 s pèsent bien plus de 5 % d'une fenêtre de 10 s.
+    const [shared] = computeTopSegments(track, buildCumulativeTrack(track), { key: 't10s', label: '10 s', value: 10, kind: 'time' }, (ms) => ms, { maxGapShare: wing.topMaxGapShare });
+    expect(shared.val).toBe(tops[0].val);
+  });
+
+  describe.each([1, 5])('part de trous admise (lot 342), à %i Hz', (hz) => {
+    const run = SPORT_PROFILES.running;
+    const target = (km: number): TopTarget => ({ key: `d${km}`, label: '', value: km * 1000, kind: 'distance' });
+    /** 10,5 km à 3 m/s, sans point pendant `holeS` secondes à chaque instant de `atS` (tunnel). */
+    const outing = (holeS: number, atS: number[]) => {
+      const raw = eastwardTrack(new Array(3500 * hz + 1).fill(3), 1 / hz).map(({ lat, lon, time }): RawTrackPoint => ({ lat, lon, time, speedMs: 3 }))
+        .filter((_, i) => !atS.some((a) => i / hz > a && i / hz < a + holeS));
+      const track = computeKinematics(raw, { medianWindowSeconds: run.medianWindowSeconds, maxGapS: run.maxGapS });
+      return { track, cum: buildCumulativeTrack(track) };
+    };
+    const best = ({ track, cum }: ReturnType<typeof outing>, km: number, maxGapShare?: number) =>
+      computeTopSegments(track, cum, target(km), (ms) => ms, { count: 1, maxGapShare })[0].speed;
+
+    it.each([['sans trou', 0, []], ['un trou de 9 s', 9, [1750]], ['un trou de 12 s', 12, [1750]], ['trois trous de 12 s', 12, [900, 1750, 2600]]] as [string, number, number[]][])(
+      '%s : les 5 et 10 km sont là',
+      (_, holeS, atS) => {
+        const session = outing(holeS, atS);
+        for (const km of [5, 10]) expect(best(session, km, run.topMaxGapShare)).toBeCloseTo(3, 1);
+      }
+    );
+
+    it('des trous à plus de 5 % de la fenêtre : écartée ; sans part donnée, le moindre trou écarte', () => {
+      // 10 km en 3 333 s : 5 % font 167 s ; 14 trous de 12 s, 168 s.
+      const many = Array.from({ length: 14 }, (_, k) => 200 + 220 * k);
+      expect(best(outing(12, many), 10, run.topMaxGapShare)).toBeNull();
+      expect(best(outing(12, many.slice(1)), 10, run.topMaxGapShare)).toBeCloseTo(3, 1);
+      expect(best(outing(12, [1750]), 10)).toBeNull();
+    });
+
+    it('meilleures 10 s sur un trou : toujours écartées, comme toute fenêtre de moins de 200 s', () => {
+      const session = outing(12, [1750]);
+      const tenS: TopTarget = { key: 't10s', label: '', value: 10, kind: 'time' };
+      const at = (options: { maxGapShare?: number }) => computeTopSegments(session.track, session.cum, tenS, (ms) => ms, { count: 5, ...options });
+      expect(at({ maxGapShare: run.topMaxGapShare })).toEqual(at({}));
+      expect(run.topMaxGapShare * 200).toBeLessThanOrEqual(run.maxGapS);
+    });
   });
 });
 

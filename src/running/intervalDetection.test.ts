@@ -236,6 +236,36 @@ describe('detectIntervals', () => {
     ]);
   });
 
+  it.each([1, 5])('range en deux séances un 20/20 enchaîné sur un 30/25, à %d Hz (22/12)', (hz) => {
+    /** 7 min de footing, 8 × 20/20 puis aussitôt 8 × 30/25, 5 min de footing. */
+    const speedAt = (s: number): number => {
+      let t = s - 420;
+      if (t < 0) return 2.6;
+      if (t < 8 * 40) return t % 40 < 20 ? 5 : 1;
+      t -= 8 * 40;
+      return t < 8 * 55 ? (t % 55 < 30 ? 4.8 : 1) : 2.6;
+    };
+    const found = detect(buildTrack(speedAt, 420 + 8 * 40 + 8 * 55 + 300, 1 / hz));
+    expect(found.series.map((s) => s.workout)).toEqual([
+      { reps: 8, workS: 20, restS: 20 },
+      { reps: 8, workS: 30, restS: 25 },
+    ]);
+  });
+
+  it('deux allures d’effort à 1,5 fois l’une de l’autre : le seuil reste sous la plus lente', () => {
+    // 6 × 30/30 à 5,6 m/s, puis 6 × 60/30 à 3,7 m/s, repos à 1 m/s.
+    const speedAt = (s: number): number => {
+      if (s < 6 * 60) return s % 60 < 30 ? 5.6 : 1;
+      const t = s - 6 * 60;
+      return t < 6 * 90 && t % 90 < 60 ? 3.7 : 1;
+    };
+    const found = detect(buildTrack(speedAt, 6 * 60 + 6 * 90 + 60));
+    expect(found.series.map((s) => s.workout)).toEqual([
+      { reps: 6, workS: 30, restS: 30 },
+      { reps: 6, workS: 60, restS: 30 },
+    ]);
+  });
+
   it("garde en une séance des efforts réguliers, même avec un effort deux fois plus long", () => {
     // La quatrième répétition dure 100 s au lieu de 60, son repos 20 : seule, elle ne coupe pas la séance.
     const longFourth = (s: number) => {

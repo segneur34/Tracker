@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  barMarks, effortBars, effortRefLines, effortRefsText, fullWeeks, fullWeeksText, intensityText, regularityRefText, standingPhrase, weightText,
+  barMarks, effortBars, effortRefLines, effortRefsText, formeProofText, fullWeeks, fullWeeksText, intensityText, regularityRefText, standingPhrase, weightText,
 } from './levelDetail';
-import { LEVEL_RULES, formeScale, levelPlainText, restingHrForme, type FormeScale } from './sportLevel';
+import { LEVEL_RULES, formeScale, levelPlainText, restingHrForme, type FormeScale, type FormeSource } from './sportLevel';
 import { VO2MAX_EDVARDSEN_2013 } from '../running/vo2maxNorms';
 
 const NOW = new Date(2026, 10, 26, 12).getTime();
@@ -60,6 +60,17 @@ describe('détail d\'une part de la note (lot 258c)', () => {
     expect(levelPlainText(standingPhrase(best.scale!))).toBe('Parmi les 1 % les meilleurs des Américains de 20 à 39 ans');
     const worst = restingHrForme([{ atMs: dayAt(1), bpm: 120 }], 'h', 1996, NOW)!;
     expect(levelPlainText(standingPhrase(worst.scale!))).toBe('Parmi les 1 % les moins bons des Américains de 20 à 39 ans');
+  });
+
+  it('forme : la phrase ne compte que les mesures retenues, la moins bonne des deux VO2max mise à part (lot 342)', () => {
+    const source = (kind: FormeSource['kind'], value: number): FormeSource =>
+      ({ kind, points: 50, atMs: dayAt(3), file: null, text: [], scale: vo2Scale(value, 50) });
+    const heart = restingHrForme([{ atMs: dayAt(1), bpm: 60 }], 'h', 1996, NOW)!;
+    const end = 'La barre dit quelle part des gens de ton âge et de ton sexe tu dépasses.';
+    expect(formeProofText([source('course', 50)])).toBe(`Ta mesure. ${end}`);
+    expect(formeProofText([source('course', 50), heart])).toBe(`La moyenne de tes deux mesures. ${end}`);
+    expect(formeProofText([source('course', 50), source('velo', 40), heart])).toBe(`La moyenne de tes deux mesures. ${end}`);
+    expect(formeProofText([source('course', 50), source('velo', 40)])).toBe(`Ta mesure. ${end}`);
   });
 
   it('efforts : intensités, lignes du graphe et barème en clair, tirés des règles', () => {

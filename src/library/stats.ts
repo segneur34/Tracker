@@ -10,7 +10,7 @@ import type { Activity } from '../core/activities';
 import { ZONE_COUNT, histogramZoneTimes } from '../core/heartRate';
 import { repsDone } from '../land/heartRateSession';
 import { hasPositions, isLandTreatment, sportFamily, sportTreatment, type SportFamily, type Treatment } from '../core/sportProfiles';
-import { DAY_MS, addDays, addMonths, isoWeek, monthYearLong, monthYearShort, shortDate, stacksByActivity, startOfDay, startOfIsoWeek, startOfMonth } from '../core/calendar';
+import { DAY_MS, addDays, addMonths, daysBetween, isoWeek, monthYearLong, monthYearShort, shortDate, stacksByActivity, startOfDay, startOfIsoWeek, startOfMonth } from '../core/calendar';
 import { CHART_PERIODS, chartPeriodBounds, type ChartRange } from './activityChart';
 import { effectiveGear, gearNameKey } from './gearMatch';
 import type { GearChoice, GearGroup } from './notes';
@@ -611,8 +611,14 @@ export interface RegularityBar {
 export interface Regularity {
   /** Semaines de la période, depuis celle de la plus vieille session si elle est plus récente que son début. */
   weeks: number;
+  /**
+   * Semaines écoulées de la période, à diviser un total par semaine : ses jours du calendrier (du plus tardif de son
+   * début et du jour de la plus vieille session, à aujourd'hui compris ou à sa fin), 7 au moins, divisés par 7. Une
+   * semaine à peine entamée n'y compte que ses jours, au contraire de `weeks`. 0 sans période ni session.
+   */
+  elapsedWeeks: number;
   activeWeeks: number;
-  /** Sessions par semaine, en moyenne sur la période. */
+  /** Sessions par semaine écoulée (`elapsedWeeks`), en moyenne sur la période. */
   perWeek: number;
   /** Plus longue suite de semaines actives consécutives de la période. */
   longestStreak: number;
@@ -666,6 +672,9 @@ export const regularity = (
     const lastWeek = bounds.toMs === null ? thisWeek : Math.min(thisWeek, startOfIsoWeek(bounds.toMs - 1));
     for (let w = startOfIsoWeek(firstMs); w <= lastWeek; w = addDays(w, 7)) weekStarts.push(w);
   }
+  // Jours écoulés, aujourd'hui compris, pour les moyennes par semaine : par le calendrier, jamais en millisecondes.
+  const lastDay = Math.min(startOfDay(nowMs), bounds.toMs === null ? Infinity : startOfDay(bounds.toMs - 1));
+  const elapsedWeeks = firstMs === null ? 0 : Math.max(7, daysBetween(startOfDay(firstMs), lastDay) + 1) / 7;
   const activeSet = new Set(inside.map((s) => startOfIsoWeek(s.startMs)));
   let longestStreak = 0;
   let run = 0;
@@ -706,8 +715,9 @@ export const regularity = (
 
   return {
     weeks: weekStarts.length,
+    elapsedWeeks,
     activeWeeks,
-    perWeek: weekStarts.length > 0 ? inside.length / weekStarts.length : 0,
+    perWeek: elapsedWeeks > 0 ? inside.length / elapsedWeeks : 0,
     longestStreak,
     currentStreak,
     weeksSinceLast,

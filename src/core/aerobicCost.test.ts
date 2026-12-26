@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DANIELS_GILBERT, MINETTI_MAX_GRADE, danielsCostMlKgMin, flatEquivalentFactor, minettiCost, vo2FromEffort } from './aerobicCost';
+import { DANIELS_GILBERT, MINETTI_MAX_GRADE, acsmRunCostMlKgMin, danielsCostMlKgMin, danielsSpeedMs, flatEquivalentFactor, minettiCost, vo2FromEffort } from './aerobicCost';
 import { DEFAULT_ENERGY_PARAMS, minettiCost as energyMinetti } from '../running/energy';
 import { DANIELS_GILBERT as VDOT_DANIELS, vdotFromRace } from '../running/vdot';
 
@@ -27,6 +27,29 @@ describe('coût aérobie partagé (lot 263)', () => {
     expect(VDOT_DANIELS).toBe(DANIELS_GILBERT);
     // VDOT 50 pour 19 min 57 s au 5 km (tables de Daniels).
     expect(vdotFromRace(5000, 1197)).toBeCloseTo(50, 0);
+  });
+
+  it('ACSM : 0,2 × v + 3,5, v en m/min', () => {
+    expect(acsmRunCostMlKgMin(10 / 3.6)).toBeCloseTo(0.2 * (10_000 / 60) + 3.5, 9);
+    expect(acsmRunCostMlKgMin(0)).toBe(3.5);
+  });
+
+  it('inverse du coût de Daniels : aller-retour exact, vitesse nulle sous le coût de l’arrêt', () => {
+    for (const speedMs of [0.5, 1.5, 2, 2.65, 3.5, 5, 6.5]) {
+      expect(danielsSpeedMs(danielsCostMlKgMin(speedMs))).toBeCloseTo(speedMs, 9);
+    }
+    expect(danielsSpeedMs(DANIELS_GILBERT.cost.c0)).toBe(0);
+    expect(danielsSpeedMs(-10)).toBe(0);
+  });
+
+  it('6 min à 13,2 km/h : le test (46,2) et la voie des meilleurs efforts (44,4) à 2 points près, avec le coût de l’ACSM', () => {
+    const distanceM = 13_200 / 10;
+    const test = vo2FromEffort(distanceM, 360, { kind: 'leger', perKmh: 3.5 })!;
+    expect(test).toBeCloseTo(46.2, 6);
+    expect(vdotFromRace(distanceM, 360, acsmRunCostMlKgMin)).toBeCloseTo(44.4, 1);
+    expect(test - vdotFromRace(distanceM, 360, acsmRunCostMlKgMin)!).toBeLessThan(2);
+    // Le VDOT des tables, sans coût donné, ne bouge pas.
+    expect(vdotFromRace(distanceM, 360)!).toBeLessThan(39);
   });
 });
 

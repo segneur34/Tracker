@@ -6,6 +6,7 @@ import {
 import { formatIntervalClock, workoutLabel } from '../recording/intervalTimer';
 import type { IntervalSeriesCharts as SeriesCurves } from '../running/intervalCharts';
 import { heartDropText, meanRestDrop, signedBpm, speedGap, trendVerdict } from '../running/intervalSeries';
+import { keptReps } from '../running/intervalStats';
 import { targetFromText, targetTally } from '../running/intervalTargets';
 import { IconBack, IconChart, IconChevronRight, IconMap } from './icons';
 import IntervalRepsTable, { RepDot } from './IntervalRepsTable';
@@ -133,8 +134,8 @@ export default function IntervalSeriesCard({
   const pick = (rep: number) => choose(rep === selected ? null : rep);
 
   const change = trendVerdict(summary.trend, trendTolerance);
-  const drop = withHr ? meanRestDrop(view.rests ?? []) : null;
-  const tally = targetMs === null ? null : targetTally(reps.map((r) => r.work.speedMs), targetMs, targetTolerance);
+  const drop = withHr ? meanRestDrop(view.rests ?? [], reps) : null;
+  const tally = targetMs === null ? null : targetTally(keptReps(reps).map((r) => r.work.speedMs), targetMs, targetTolerance);
   const name = `Série ${index + 1} · ${view.detected ? '≈ ' : ''}${workoutLabel(workout)}`;
 
   const legend = () => {
@@ -238,7 +239,8 @@ export default function IntervalSeriesCard({
     const otherMs = against < 0 ? summary.meanSpeedMs : reps[against].work.speedMs;
     const heartRates = view.heartRates ?? [];
     const otherBpm = against < 0
-      ? meanOf(heartRates.flatMap((h) => (h ? [h.avgBpm] : [])))
+      // La moyenne du cœur se fait sur les mêmes répétitions que celle de la vitesse.
+      ? meanOf(heartRates.flatMap((h, i) => (h && !reps[i].cutShort ? [h.avgBpm] : [])))
       : heartRates[against]?.avgBpm ?? null;
     const gap = speedGap(speedMs, otherMs, units.speed, units.distance);
     // En allure, plus vite se lit en moins de minutes : le mot le dit, plutôt qu'un signe à retourner.

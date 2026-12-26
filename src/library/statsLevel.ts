@@ -8,6 +8,7 @@
  * (`formeForAge`), que `sportLevel.ts`, neutre, ne sait pas calculer.
  */
 
+import { acsmRunCostMlKgMin } from '../core/aerobicCost';
 import { addDays, shortDate, startOfDay } from '../core/calendar';
 import { formatDecimal, formatMeters, formatShortDuration } from '../core/units';
 import { powerLevel, thresholdWkg } from '../cycling/powerLevels';
@@ -146,8 +147,10 @@ const medianOf = (sorted: readonly number[]): number => {
  * 2. la FC et la vitesse (voie B) des `rules.hrDays` derniers jours : chaque sortie lue par `aerobicEstimate` (FC
  *    max et FC de repos du profil, sans lesquelles la voie ne sert pas), la médiane des `rules.bestSessions`
  *    meilleures ;
- * 3. le meilleur effort ramené au plat (voie A) des `rules.flatDays` derniers jours : la plus haute VO2max de
- *    Daniels sur les 5 et 10 km et les 6, 12 et 20 min équivalent plat ; `note` dit pourquoi B n'a pas servi.
+ * 3. le meilleur effort ramené au plat (voie A) des `rules.flatDays` derniers jours : la plus haute VO2max sur les 5
+ *    et 10 km et les 6, 12 et 20 min équivalent plat ; `note` dit pourquoi B n'a pas servi.
+ * Les voies B et A prennent le coût de la course de l'ACSM (décision du 24/12), l'échelle du test guidé ; la voie A
+ * garde la part de la VO2max tenue sur la durée de Daniels (`vdotFromRace`).
  * `null` sans rien de tout cela. `table` : la table de population qui situe la VO2max (table européenne par défaut depuis le lot 258f, Edvardsen 2013 + Rapp 2018 ; avant, Edvardsen 2013 depuis
  * le lot 258e, Q82).
  */
@@ -207,11 +210,11 @@ export const vo2maxEstimate = (
     };
     for (const [field, distanceM] of Object.entries(rules.flatDistancesM) as [FlatDistanceField, number][]) {
       const timeS = bests[field];
-      if (timeS !== undefined && distanceM / timeS >= rules.minRunSpeedMs) consider(vdotFromRace(distanceM, timeS), () => `${FLAT_LABEL[field]} en ${formatShortDuration(timeS)} ramené au plat le ${shortDate(s.startMs)}`);
+      if (timeS !== undefined && distanceM / timeS >= rules.minRunSpeedMs) consider(vdotFromRace(distanceM, timeS, acsmRunCostMlKgMin), () => `${FLAT_LABEL[field]} en ${formatShortDuration(timeS)} ramené au plat le ${shortDate(s.startMs)}`);
     }
     for (const [field, timeS] of Object.entries(rules.flatDurationsS) as [FlatDurationField, number][]) {
       const distanceM = bests[field];
-      if (distanceM !== undefined && distanceM / timeS >= rules.minRunSpeedMs) consider(vdotFromRace(distanceM, timeS), () => `${formatDecimal(distanceM / 1000, 2)} km en ${FLAT_LABEL[field]} ramenés au plat le ${shortDate(s.startMs)}`);
+      if (distanceM !== undefined && distanceM / timeS >= rules.minRunSpeedMs) consider(vdotFromRace(distanceM, timeS, acsmRunCostMlKgMin), () => `${formatDecimal(distanceM / 1000, 2)} km en ${FLAT_LABEL[field]} ramenés au plat le ${shortDate(s.startMs)}`);
     }
   }
   const found = best as { session: StatSession; vo2: number; text: string } | null;
