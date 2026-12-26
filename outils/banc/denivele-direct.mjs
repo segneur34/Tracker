@@ -13,8 +13,8 @@
 //  4. à la fin du rejeu : survol sans décrocher la carte ; zoom au double-clic, « Tout voir », repère absent hors de la
 //     plage ; carte réduite ; 390×844 et 844×390 tactile, sans débordement ni chevauchement, « Réduire la carte » visible,
 //     zoom aux doigts (double toucher, deux doigts) et repère laissé par un doigt ; téléphone debout (lot 222), carte à
-//     sa hauteur ordinaire (45 % de l'écran) graphe ouvert comme fermé, graphe dessous, page qui défile, sous-titre
-//     gardé, tuiles sans case vide à l'ouverture et à la fermeture du graphe ; 360×640 : de même, le graphe se rejoint
+//     sa hauteur ordinaire (45 % de l'écran) graphe ouvert comme fermé, graphe dessous, page qui défile, pas de
+//     sous-titre en route (lot 360), tuiles sans case vide à l'ouverture et à la fermeture du graphe ; 360×640 : de même, le graphe se rejoint
 //     en défilant ;
 //  5. rejeu, graphe fermé : chiffres identiques en fin de rejeu ;
 //  6. processeur ralenti six fois : temps de tâches, graphe ouvert au plus 1,15 × fermé ; tâches longues sur la sortie
@@ -466,7 +466,7 @@ process.stderr.write(`390×844, page en haut : carte de ${Math.round(s.map.t)} �
 check('390×844 : graphe ouvert, carte à sa hauteur ordinaire (45 % de la hauteur)', Math.abs(s.map.h - (s.height * 0.45 + 2)) <= 1, `${s.map.h}`);
 check('390×844 : graphe sous la carte', s.card.t >= s.map.b, JSON.stringify([s.map, s.card]));
 check('390×844 : la page défile', s.pageHeight > s.height, `${s.pageHeight} contre ${s.height}`);
-check('390×844 : sous-titre gardé pendant l\'enregistrement', s.subtitle);
+check('390×844 : pas de sous-titre pendant l\'enregistrement (lot 360)', !s.subtitle);
 check('390×844 : zoom et choix du fond dans la carte', bar.layersBottom <= s.map.b, `${bar.layersBottom} contre ${s.map.b}`);
 check('390×844 : les chiffres passent sous le graphe', s.enCours !== null && s.enCours.t >= s.card.b, JSON.stringify([s.card, s.enCours]));
 check('390×844 : nom de la trace sur sa ligne, ses boutons dessous', await evaluate(`(() => {

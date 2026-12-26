@@ -15,6 +15,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { connect } from './lib/cdp.mjs';
 import { ONGLETS } from './lib/onglets.mjs';
+import { DEPLIER_SEANCE_A_LANCER } from './lib/seances.mjs';
 
 const [port, workDir] = process.argv.slice(2);
 if (!port || !workDir) {
@@ -230,7 +231,8 @@ const runPath = join(workDir, 'notification-fractionne.gpx');
 nowTrace(runPath, 60, 'run-intervals');
 console.log('Démarrer (fractionné, ×1) :', await startReplay('Entraînement', runPath, 1));
 await wait(2500);
-console.log('séance :', await setSelect('Répétitions', 2), await setSelect('Travail, minutes', 0), await setSelect('Travail, secondes', 10),
+await evaluate(DEPLIER_SEANCE_A_LANCER);
+console.log('séance :',await setSelect('Répétitions', 2), await setSelect('Travail, minutes', 0), await setSelect('Travail, secondes', 10),
   await setSelect('Repos, minutes', 0), await setSelect('Repos, secondes', 5));
 mark = sent.length;
 console.log('Lancer :', await clickText('Lancer le compteur'));

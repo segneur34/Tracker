@@ -66,6 +66,8 @@ export const SCRIPTS = [
   { nom: 'depense', args: ['{port}', '{captures?}'], pages: ['course', 'reglages'] },
   { nom: 'donnees', args: ['{port}', '{travail}', '{captures?}'], pages: ['bibliotheque', 'velo', 'accueil', 'profil'], dev: true },
   { nom: 'entrainement', args: ['{port}', '{captures?}'], pages: ['fractionne', 'enregistrer', 'reglages', 'accueil'] },
+  // Séance à lancer repliée, blocs de la page rangés à la main (lots 359 et 360) ; importe `/src/...` pour joindre la ceinture d'exemple.
+  { nom: 'enregistrer-blocs', args: ['{port}', '{captures?}'], pages: ['enregistrer'], solo: true, dev: true },
   // Import de fichiers du disque (`DOM.setFileInputFiles`) par le champ des GPX puis par le champ « dossier » ; pensé pour le programme Windows (`passe.mjs --exe`).
   { nom: 'exe-import', args: ['{port}', '{travail}'], pages: ['bibliotheque'] },
   // Tuiles de la carte rangées dans le Cache API puis relues sans réseau, fausses tuiles ; pensé pour le programme Windows (`passe.mjs --exe`).

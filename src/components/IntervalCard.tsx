@@ -4,7 +4,7 @@ import { askThen } from '../hooks/confirmDialog';
 import Button from './ui/Button';
 import Card from './ui/Card';
 import HoldButton from './ui/HoldButton';
-import { IconPause, IconPlay } from './icons';
+import { IconChevronDown, IconPause, IconPlay } from './icons';
 import {
   forgetClosedIntervals, pauseIntervals, resumeIntervals, skipIntervalPhase, startIntervals, stopAndCloseIntervals, stopIntervals,
   useIntervalTimer,
@@ -15,7 +15,8 @@ import {
 } from '../hooks/useStopwatch';
 import { removeShownPreset, saveIntervalPreset, useIntervalSettings } from '../hooks/useSportSettings';
 import {
-  INTERVAL_LEAD_IN_S, MAX_INTERVAL_PRESETS, nextPhase, phaseName, sameWorkout, workoutBlocks, workoutDurationS, workoutFromBlocks, workoutLabel,
+  INTERVAL_LEAD_IN_S, MAX_INTERVAL_PRESETS, nextPhase, phaseName, sameWorkout, workoutBlocks, workoutDetail, workoutDurationS, workoutFromBlocks,
+  workoutLabel, workoutReps,
   type IntervalBlock, type IntervalPreset, type WorkoutKind,
 } from '../recording/intervalTimer';
 import { formatStopwatch, type StopwatchState } from '../recording/stopwatch';
@@ -27,7 +28,7 @@ import './IntervalCard.css';
 
 /**
  * Compteur du fractionné, sur la page Enregistrer (§10, point 89) : la
- * séance, bloc par bloc (`WorkoutBlocksEditor`), les séances gardées
+ * séance, repliée, ses blocs sous une flèche (`WorkoutBlocksEditor`), les séances gardées
  * (gérées aussi sur la page Séances), « Lancer le compteur », puis la phase
  * en cours en grand et ses commandes. Il vit à côté
  * de l'enregistrement sans en dépendre : lancé avant, pendant ou sans lui,
@@ -45,19 +46,32 @@ import './IntervalCard.css';
 const askLaunch = (what: CounterKind, recording: boolean, launch: () => void): void =>
   askThen(counterLaunchQuestion(what, recording), launch);
 
-/** Choix de la séance, séances gardées du genre, lancement. */
-function WorkoutEditor({ kind, recording, muscu }: { kind: WorkoutKind; recording: boolean; muscu: boolean }) {
+/**
+ * Choix de la séance, séances gardées du genre, lancement. La séance est repliée (lot 359) : son nom, ses répétitions, sa
+ * durée ; la flèche ouvre ses blocs, « Garder cette séance » et la note. Elle reste ouverte tant qu'elle n'est pas
+ * valable, et s'ouvre d'elle-même après « Modifier » (`startOpen`).
+ */
+function WorkoutEditor({ kind, recording, muscu, startOpen, onLaunch }: {
+  kind: WorkoutKind; recording: boolean; muscu: boolean; startOpen: boolean; onLaunch: () => void;
+}) {
   const { presets, last } = useIntervalSettings(kind);
   const [blocks, setBlocks] = useState<IntervalBlock[]>(() => workoutBlocks(last));
   const [naming, setNaming] = useState<string | null>(null);
+  const [unfolded, setUnfolded] = useState(startOpen);
   const workout = workoutFromBlocks(blocks);
+  const open = unfolded || workout === null;
+  const kept = workout && presets.find((p) => sameWorkout(p.workout, workout));
   const save = () => {
     if (naming === null || !workout) return;
     saveIntervalPreset(kind, naming, workout);
     setNaming(null);
   };
   const launch = () => {
-    if (workout) askLaunch('compteur', recording, () => startIntervals(workout, kind));
+    if (!workout) return;
+    askLaunch('compteur', recording, () => {
+      onLaunch();
+      startIntervals(workout, kind);
+    });
   };
   const askRemove = (preset: IntervalPreset) => {
     askThen(`Retirer la séance « ${preset.name} » ?`, () => removeShownPreset(kind, preset), { danger: true });
@@ -79,8 +93,16 @@ function WorkoutEditor({ kind, recording, muscu }: { kind: WorkoutKind; recordin
           ))}
         </div>
       )}
-      <WorkoutBlocksEditor blocks={blocks} onChange={setBlocks} />
-      {naming !== null ? (
+      <button type="button" className="ivl-fold" aria-expanded={open} disabled={workout === null} onClick={() => setUnfolded(!open)}>
+        <span className="ivl-fold__text">
+          <span className="ivl-fold__name">{kept && kept.name !== workoutLabel(kept.workout) ? kept.name : 'Séance à lancer'}</span>
+          <span className="ivl-fold__reps">{workout ? workoutReps(workout) : 'À compléter'}</span>
+          {workout && <span className="ivl-fold__detail">{workoutDetail(workout)}</span>}
+        </span>
+        <span className="ivl-fold__arrow"><IconChevronDown size={22} /></span>
+      </button>
+      {open && <div className="ivl-unfolded"><WorkoutBlocksEditor blocks={blocks} onChange={setBlocks} /></div>}
+      {open && naming !== null ? (
         <div className="ivl-actions">
           <input value={naming} maxLength={40} autoFocus placeholder={workout ? workoutLabel(workout) : ''} aria-label="Nom de la séance"
             className="ui-field ivl-name" onChange={(e) => setNaming(e.target.value)}
@@ -94,10 +116,10 @@ function WorkoutEditor({ kind, recording, muscu }: { kind: WorkoutKind; recordin
             <IconPlay size={20} />
             Lancer le compteur
           </Button>
-          <Button onClick={() => setNaming('')} disabled={!workout || presets.length >= MAX_INTERVAL_PRESETS}>Garder cette séance</Button>
+          {open && <Button onClick={() => setNaming('')} disabled={!workout || presets.length >= MAX_INTERVAL_PRESETS}>Garder cette séance</Button>}
         </div>
       )}
-      <p className="ivl-note">
+      {open && <p className="ivl-note">
         {kind === 'timer' && muscu
           ? 'La séance faite pendant la muscu est rangée avec elle : ses phases se posent sur la courbe de FC.'
           : kind === 'timer'
@@ -106,7 +128,7 @@ function WorkoutEditor({ kind, recording, muscu }: { kind: WorkoutKind; recordin
             ? "Les répétitions faites pendant l'enregistrement sont rangées avec la session."
             : 'Le compteur tourne seul ou avec un enregistrement, lancé avant ou après lui.'}
         {' '}<Link to={WORKOUT_LISTS[kind].listPath}>Gérer les séances</Link>
-      </p>
+      </p>}
     </>
   );
 }
@@ -115,8 +137,6 @@ function WorkoutEditor({ kind, recording, muscu }: { kind: WorkoutKind; recordin
 const COUNTER_STOP_HOLD_MS = 1000;
 const counterStopHoldMs = () => COUNTER_STOP_HOLD_MS;
 
-/** « Modifier » au Timer : la séance en cours s'arrête, après confirmation. */
-const askEdit = () => askThen('Arrêter la séance pour la modifier ?', stopAndCloseIntervals);
 
 /**
  * Vue « Compteur » : la séance à lancer, ou celle en cours. `recording` : un enregistrement tourne.
@@ -128,8 +148,17 @@ function CounterView({ kind, recording, muscu, timer, stopRecording }: {
   kind: WorkoutKind; recording: boolean; muscu: boolean; timer: IntervalTimerView; stopRecording?: ReactNode;
 }) {
   const { run, state, error } = timer;
+  /** « Modifier » vient d'être confirmé : la séance rendue s'ouvre sur ses blocs, jusqu'au prochain départ. */
+  const [editing, setEditing] = useState(false);
+  /** « Modifier » au Timer : la séance en cours s'arrête, après confirmation. */
+  const askEdit = () => askThen('Arrêter la séance pour la modifier ?', () => {
+    setEditing(true);
+    stopAndCloseIntervals();
+  });
 
-  if (!run || !state) return <WorkoutEditor kind={kind} recording={recording} muscu={muscu} />;
+  if (!run || !state) {
+    return <WorkoutEditor kind={kind} recording={recording} muscu={muscu} startOpen={editing} onLaunch={() => setEditing(false)} />;
+  }
 
   if (state.status === 'finished' || state.status === 'stopped') {
     return (
@@ -139,7 +168,7 @@ function CounterView({ kind, recording, muscu, timer, stopRecording }: {
           <span>{workoutLabel(run.workout)}</span>
         </div>
         <div className="ivl-actions">
-          <Button onClick={stopAndCloseIntervals}>Clore le timer</Button>
+          <Button compact onClick={stopAndCloseIntervals}>Clore le timer</Button>
           {recording && stopRecording}
         </div>
       </>
@@ -156,13 +185,13 @@ function CounterView({ kind, recording, muscu, timer, stopRecording }: {
         summary={workoutBlocks(run.workout).length > 1 ? workoutLabel(run.workout) : null} />
       <div className="ivl-actions ivl-actions--live">
         {paused ? (
-          <Button variant="primary" onClick={resumeIntervals}><IconPlay size={18} />Reprendre</Button>
+          <Button variant="primary" compact onClick={resumeIntervals}><IconPlay size={18} />Reprendre</Button>
         ) : (
-          <Button onClick={pauseIntervals}><IconPause size={18} />Pause</Button>
+          <Button compact onClick={pauseIntervals}><IconPause size={18} />Pause</Button>
         )}
-        <Button onClick={skipIntervalPhase}>Passer</Button>
-        <HoldButton onHold={stopIntervals} getHoldMs={counterStopHoldMs} label="Arrêter" sub="le timer" dialTitle="Arrêter le timer" />
-        {kind === 'timer' && <Button variant="ghost" onClick={askEdit}>Modifier</Button>}
+        <Button compact onClick={skipIntervalPhase}>Passer</Button>
+        <HoldButton compact onHold={stopIntervals} getHoldMs={counterStopHoldMs} label="Arrêter" sub="le timer" dialTitle="Arrêter le timer" />
+        {kind === 'timer' && <Button variant="ghost" compact onClick={askEdit}>Modifier</Button>}
       </div>
       {error && <div className="ui-alert ui-alert--danger">{error}</div>}
     </>
@@ -196,13 +225,13 @@ function StopwatchView({ state, recording }: { state: StopwatchState | null; rec
       <div className="ivl-actions">
         {paused ? (
           <>
-            <Button variant="primary" onClick={resumeStopwatch}><IconPlay size={18} />Reprendre</Button>
-            <Button variant="danger" onClick={resetStopwatch}>Remise à zéro</Button>
+            <Button variant="primary" compact onClick={resumeStopwatch}><IconPlay size={18} />Reprendre</Button>
+            <Button variant="danger" compact onClick={resetStopwatch}>Remise à zéro</Button>
           </>
         ) : (
           <>
-            <Button variant="primary" onClick={lapStopwatch}>Tour</Button>
-            <Button onClick={pauseStopwatch}><IconPause size={18} />Arrêt</Button>
+            <Button variant="primary" compact onClick={lapStopwatch}>Tour</Button>
+            <Button compact onClick={pauseStopwatch}><IconPause size={18} />Arrêt</Button>
           </>
         )}
       </div>

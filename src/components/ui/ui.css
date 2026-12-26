@@ -336,6 +336,19 @@
   text-transform: none;
 }
 
+/* Lu par un lecteur d'écran sans se voir ; un bouton ainsi caché paraît quand le clavier y arrive. */
+.ui-spoken:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .ui-btn:disabled {
   cursor: default;
   opacity: 0.45;
@@ -366,6 +379,55 @@
   min-height: 30px;
   padding: 0 var(--space-3);
   font-size: var(--text-s);
+}
+
+/* Boutons qui mettent en pause, arrêtent ou accompagnent l'effort (lot 360) : environ 10 % de moins à l'œil, posé sur
+   la taille ordinaire ou sur la grande. Le doigt garde `--touch-target` : le bouton ordinaire déborde de 2 px dessus et
+   dessous, sans atteindre son voisin (rangées espacées de 8 px au moins). */
+.ui-btn--compact {
+  position: relative;
+  min-height: 40px;
+  padding: 0 18px;
+  font-size: var(--text-xs);
+}
+
+.ui-btn--compact::after {
+  content: '';
+  position: absolute;
+  inset: calc((100% - var(--touch-target)) / 2) 0;
+}
+
+.ui-btn--compact > svg {
+  width: 16px;
+  height: 16px;
+}
+
+.ui-btn--compact > .ui-record-dot {
+  width: 13px;
+  height: 13px;
+}
+
+.ui-btn--compact .ui-btn__stack {
+  font-size: calc(var(--text-m) * 0.9);
+}
+
+.ui-btn--compact .ui-btn__stack > small {
+  font-size: calc(var(--text-xs) * 0.9);
+}
+
+.ui-btn--compact.ui-btn--l {
+  min-height: 50px;
+  padding: 0 clamp(var(--space-3), 3.6vw, 18px);
+  font-size: calc(var(--text-m) * 0.9);
+}
+
+.ui-btn--compact.ui-btn--l::after {
+  content: none;
+}
+
+.ui-btn--compact.ui-btn--l > svg {
+  width: 18px;
+  height: 18px;
 }
 
 .ui-btn--block {

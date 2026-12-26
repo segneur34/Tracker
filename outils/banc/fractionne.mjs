@@ -21,7 +21,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { connect } from './lib/cdp.mjs';
 import { ONGLETS } from './lib/onglets.mjs';
-import { choisirRepetition, DEPLIER_SEANCES, vueSeries } from './lib/seances.mjs';
+import { choisirRepetition, DEPLIER_SEANCE_A_LANCER, DEPLIER_SEANCES, vueSeries } from './lib/seances.mjs';
 
 const [port, workDir, shotDir] = process.argv.slice(2);
 if (!port || !workDir) {
@@ -115,6 +115,7 @@ await go('/enregistrer');
 console.log('famille Entraînement :', await clickText('Entraînement'));
 await wait(400);
 console.log('activités :', await evaluate(`[...document.querySelectorAll('[aria-label=Activité] button')].map((o) => o.textContent).join(', ')`));
+await evaluate(DEPLIER_SEANCE_A_LANCER);
 console.log('compteur :', await evaluate(`(document.querySelector('.ivl .ivl-switch__pick[aria-pressed=true]')?.textContent ?? '(absent)') + ' / ' + (document.querySelector('.ivl-summary')?.textContent ?? '')`));
 
 // 2. Séance 2 × 0:05 / 0:05, gardée.

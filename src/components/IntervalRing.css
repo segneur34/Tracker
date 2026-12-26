@@ -18,7 +18,7 @@
 
 .ivl-ring__dial {
   position: relative;
-  width: min(240px, 100%);
+  width: min(216px, 100%);
   aspect-ratio: 1;
 }
 
@@ -53,7 +53,7 @@
 }
 
 .ivl-ring__name {
-  max-width: 160px;
+  max-width: 144px;
   color: var(--ivl-color);
   font-size: var(--text-l);
   font-weight: 700;
@@ -64,12 +64,12 @@
 }
 
 .ivl-ring .ivl-ring__clock {
-  font-size: calc(var(--text-display) * 1.6);
+  font-size: calc(var(--text-display) * 1.45);
 }
 
 /* « 12:34 » et plus : tient dans l'anneau. */
 .ivl-ring .ivl-ring__clock--long {
-  font-size: calc(var(--text-display) * 1.2);
+  font-size: calc(var(--text-display) * 1.08);
 }
 
 .ivl-ring__left {

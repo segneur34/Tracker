@@ -20,7 +20,7 @@ import { TONE_MS, type ToneKind } from '../core/beepDurations';
 import type {
   IntervalBlock, IntervalFreeBlock, IntervalFreeLabel, IntervalLap, IntervalSeries, IntervalSeriesBlock, IntervalWorkout,
 } from '../core/domainTypes';
-import { formatMinSecHours } from '../core/units';
+import { formatMinSecHours, formatShortDuration } from '../core/units';
 
 export type { IntervalBlock, IntervalFreeBlock, IntervalFreeLabel, IntervalLap, IntervalSeries, IntervalSeriesBlock, IntervalWorkout };
 
@@ -121,6 +121,10 @@ export const workoutFromBlocks = (blocks: readonly IntervalBlock[]): IntervalWor
 export const workoutBlocks = (workout: IntervalWorkout): IntervalBlock[] =>
   workout.blocks ?? [{ kind: 'series', reps: workout.reps, workS: workout.workS, restS: workout.restS }];
 
+/** Blocs de séries d'une séance, dans l'ordre. */
+const seriesOf = (workout: IntervalWorkout): IntervalSeriesBlock[] =>
+  workoutBlocks(workout).filter((b): b is IntervalSeriesBlock => b.kind === 'series');
+
 /**
  * Séance lue du stockage ou d'une saisie ; `null` si elle n'en est pas une.
  * Des blocs abîmés (ou d'une version future) laissent le premier bloc de séries.
@@ -168,6 +172,29 @@ export const blockDurationS = (block: IntervalBlock): number =>
 /** Durée totale d'une séance, en secondes. */
 export const workoutDurationS = (workout: IntervalWorkout): number =>
   workoutBlocks(workout).reduce((sum, block) => sum + blockDurationS(block), 0);
+
+/** Durée en toutes lettres, sans secondes nulles : « 30 s », « 1 min », « 6 min 30 ». */
+const plainDuration = (seconds: number): string => formatShortDuration(seconds).replace(/ min 00$/, ' min');
+
+/** Séries d'une séance, sans leurs repos, à la suite : « 5 × 30 s », « 5 × 30 s + 4 × 1 min ». */
+export const workoutReps = (workout: IntervalWorkout): string =>
+  seriesOf(workout).map((s) => `${s.reps} × ${plainDuration(s.workS)}`).join(' + ');
+
+/**
+ * Le reste d'une séance en une ligne, sous ses répétitions : le repos s'il est le même partout, les blocs libres nommés
+ * une fois chacun, la durée totale (« repos 1 min · avec échauffement et retour au calme · 26 min 30 en tout »).
+ */
+export const workoutDetail = (workout: IntervalWorkout): string => {
+  const rests = new Set(seriesOf(workout).map((s) => s.restS));
+  const [rest] = rests;
+  const free = [...new Set(workoutBlocks(workout).flatMap((b) => (b.kind === 'libre' ? [b.label.toLowerCase()] : [])))];
+  const named = free.length > 1 ? `${free.slice(0, -1).join(', ')} et ${free[free.length - 1]}` : free[0];
+  return [
+    rests.size === 1 && rest > 0 ? `repos ${plainDuration(rest)}` : null,
+    named ? `avec ${named}` : null,
+    `${plainDuration(workoutDurationS(workout))} en tout`,
+  ].filter((part) => part !== null).join(' · ');
+};
 
 // --- Séances gardées ---
 

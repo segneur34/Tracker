@@ -4,6 +4,18 @@
 //         `await evaluate(vueSeries('Tableau'));` ensuite ; rend le nombre de séries passées à cette vue.
 //         `await evaluate(choisirRepetition(1));` choisit la répétition de ce numéro dans la première série (vues à barres).
 
+/**
+ * Page Enregistrer : ouvre la séance à lancer, repliée depuis le lot 359, pour lire ou régler ses blocs. « sans repli »
+ * sur une version d'avant, où elle est toujours ouverte.
+ */
+export const DEPLIER_SEANCE_A_LANCER = `(async () => {
+  const b = document.querySelector('.ivl-fold');
+  if (!b) return 'sans repli';
+  if (b.getAttribute('aria-expanded') !== 'true') b.click();
+  await new Promise((r) => setTimeout(r, 100));
+  return b.getAttribute('aria-expanded') === 'true' ? 'ouverte' : 'fermée';
+})()`;
+
 /** Déplie les cartes de série une à une, jusqu'à la dernière. */
 export const DEPLIER_SEANCES = `(async () => {
   let n = 0;

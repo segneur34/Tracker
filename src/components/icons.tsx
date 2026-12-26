@@ -146,6 +146,13 @@ export const IconArrowDown = ({ size = 20, ...props }: IconProps) => (
   </svg>
 );
 
+/** Deux traits : la poignée d'une ligne qu'on déplace. */
+export const IconHandle = ({ size = 24, ...props }: IconProps) => (
+  <svg {...strokeProps(size)} {...props}>
+    <path d="M5 9h14M5 15h14" />
+  </svg>
+);
+
 /** Trois barres montantes sur leur axe : les statistiques. */
 export const IconChart = ({ size = 24, ...props }: IconProps) => (
   <svg {...strokeProps(size)} {...props}>

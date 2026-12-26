@@ -13,6 +13,7 @@
 //     « Écouter » joue court, court, long ; un son choisi, même celui par défaut, est écrit tel quel ;
 //  5. à 390 × 844 : la page de la famille et la page Fractionné sans débordement.
 import { connect } from './lib/cdp.mjs';
+import { DEPLIER_SEANCE_A_LANCER } from './lib/seances.mjs';
 
 const [port, shotDir] = process.argv.slice(2);
 if (!port) {
@@ -178,6 +179,7 @@ const rowItems = (label) => evaluate(`[...document.querySelectorAll('.ui-segment
 check('rangée des types (Fractionné, Tests, Muscu depuis le lot 11), puis à pied et vélo', (await rowItems('Type')) === 'Fractionné, Tests, Muscu' && (await rowItems('Activité')) === 'à pied, vélo', `${await rowItems('Type')} | ${await rowItems('Activité')}`);
 console.log('vélo :', await clickText('vélo', '.ui-segmented[aria-label="Activité"] [role=radio]'));
 await wait(300);
+await evaluate(DEPLIER_SEANCE_A_LANCER);
 check('vélo choisi, la séance reste', (await segmented('Activité')) === 'vélo' && (await text('.ivl .ivl-summary')).startsWith('3 × 3:00'), await segmented('Activité'));
 const counterSummary = await text('.ivl .ivl-summary');
 check('la séance dans la carte du compteur', counterSummary.startsWith('3 × 3:00 / 1:00 + 5 × 1:00 / 1:00 + Retour au calme 10:00'), counterSummary);
@@ -204,6 +206,7 @@ console.log('retour :', await evaluate(`(history.back(), 'ok')`));
 await settle({ max: 1000 });
 const backPath = await evaluate('location.pathname');
 const doneShown = await evaluate(`!!document.querySelector('.ivl-done')`);
+await evaluate(DEPLIER_SEANCE_A_LANCER);
 const editorSummary = await text('.ivl .ivl-summary');
 check("retour : l'éditeur, pas « Séance arrêtée »", backPath === '/enregistrer' && !doneShown && editorSummary.startsWith('3 × 3:00'), `${backPath} | ${editorSummary}`);
 

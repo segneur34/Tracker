@@ -1,6 +1,7 @@
 import { roundBearingDeg } from '../core/angles';
 import { errorMessage } from '../core/basics';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from 'react';
+import { STORAGE_KEYS } from '../core/storageKeys';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { SETTINGS_SENSORS_PATH } from '../core/parentPage';
 import ActivitySelect from '../components/ActivitySelect';
@@ -13,6 +14,7 @@ import FitnessTestCard from '../components/FitnessTestCard';
 import FollowedElevation from '../components/FollowedElevation';
 import FollowTracePicker from '../components/FollowTracePicker';
 import IntervalCard from '../components/IntervalCard';
+import PageArranger from '../components/PageArranger';
 import PageHeader from '../components/ui/PageHeader';
 import SegmentedControl from '../components/ui/SegmentedControl';
 import { ChoiceOption, ChoiceSheet } from '../components/ui/ChoiceSheet';
@@ -41,7 +43,9 @@ import { useBeltWarmup } from '../hooks/useBeltWarmup';
 import { useSatellites } from '../hooks/useSatellites';
 import { usePermissions } from '../hooks/usePermissions';
 import { setBeepsMuted, skipMark, useMarkGuide } from '../hooks/useMarkGuide';
+import { useAreaHold } from '../hooks/useAreaHold';
 import { usePerActivityChoice } from '../hooks/usePerActivityChoice';
+import { useStoredRecord } from '../hooks/useStoredRecord';
 import { useOpenSections } from '../hooks/useOpenSections';
 import { useNarrowScreen, usePhoneLandscape } from '../hooks/useNarrowScreen';
 import { readHeartRateZoneBounds, readHeartRateZones } from '../hooks/useRunnerProfile';
@@ -73,6 +77,7 @@ import {
 import { LIVE_LEG_DEFAULTS, type LiveLeg } from '../recording/liveLegs';
 import { courseMarks, markName, type LatLon, type MarkGuideView } from '../recording/markGuide';
 import { LIVE_STATS_DEFAULTS, type LiveStats, type LiveStatsOptions } from '../recording/liveStats';
+import { DEFAULT_PAGE_ORDER, PAGE_BLOCKS, movePageBlock, readPageOrder, type PageBlock } from '../recording/pageOrder';
 import { readPickedFile } from '../platform/files';
 import { createReplaySource, deviceLocationSource, type LocationFix } from '../platform/location';
 import { buzz } from '../platform/beeper';
@@ -256,8 +261,8 @@ const MarkGuideCard = ({ view, activity }: { view: MarkGuideView; activity: Acti
           <span className="num rec-mark-aim">{aim}</span>
         </div>
         <div className="rec-mark-actions">
-          <Button onClick={skipMark} disabled={view.finished}>Passer</Button>
-          <Button variant={view.muted ? 'secondary' : 'ghost'} aria-pressed={!view.muted} onClick={() => setBeepsMuted(!view.muted)}
+          <Button compact onClick={skipMark} disabled={view.finished}>Passer</Button>
+          <Button compact variant={view.muted ? 'secondary' : 'ghost'} aria-pressed={!view.muted} onClick={() => setBeepsMuted(!view.muted)}
             title={view.muted ? 'Remettre les bips et les vibrations' : 'Couper les bips et les vibrations'}>
             {view.muted ? 'Bips coupés' : 'Bips'}
           </Button>
@@ -381,6 +386,28 @@ const liveSummaryItems = (
   }));
 };
 
+/** Nom de chaque bloc dans le mode « ranger » (lot 360), et ce qu'il contient. */
+const BLOCK_TEXT: Record<PageBlock, { name: string; detail: string }> = {
+  commandes: { name: 'Pause et Arrêter', detail: "les commandes de l'enregistrement" },
+  note: { name: 'Note', detail: "et le cadenas de l'écran" },
+  etat: { name: 'GPS et activité', detail: "la ligne d'état" },
+  trace: { name: 'Trace suivie', detail: 'son nom et ses boutons' },
+  compteur: { name: 'Compteur', detail: 'anneau, répétitions, ses boutons' },
+  balise: { name: 'Balise visée', detail: 'sa distance et son cap' },
+  carte: { name: 'Carte', detail: 'le trajet en direct' },
+  denivele: { name: 'Dénivelé', detail: 'celui de la trace suivie' },
+  chiffres: { name: 'Grands chiffres', detail: 'ceux de la carte réduite' },
+  coeur: { name: 'Cœur', detail: 'les battements, seuls' },
+  encours: { name: 'En cours', detail: 'durée, vitesse, distance' },
+  gps: { name: 'GPS détaillé', detail: 'points, précision, satellites' },
+};
+/** Un test guidé prend la place du compteur ; sans trace suivie, son bloc n'est que le bouton qui en choisit une. */
+const TEST_BLOCK_TEXT = { name: 'Test', detail: 'la phase, la cible, ses boutons' };
+const PICK_BLOCK_TEXT = { name: 'Suivre une trace', detail: 'le bouton pour en choisir une' };
+
+/** Au repos et téléphone tourné : l'ordre de départ, les alertes après la trace suivie. */
+const IDLE_SLOTS: readonly (PageBlock | 'alertes')[] = PAGE_BLOCKS.flatMap((id) => (id === 'trace' ? [id, 'alertes' as const] : [id]));
+
 /** Carte de l'enregistrement en cours, réduite ou non, et dénivelé de la trace suivie, ouvert ou non ; mémorisé sur l'appareil. */
 const RECORDING_SECTION_DEFAULTS = { carte: true, denivele: false, chiffres: true, compteur: true };
 
@@ -394,7 +421,7 @@ function StopButton({ status, inCounter = false }: { status: RecorderState['stat
   const stop = useCallback(() => void stopRecording(), []);
   return (
     <HoldButton onHold={stop} getHoldMs={effectiveStopHoldMs} disabled={status === 'starting' || status === 'stopping'}
-      size={inCounter ? undefined : 'l'} style={inCounter ? undefined : { flex: 1 }} lead={<span className="ui-record-dot ui-record-dot--stop" />}
+      size={inCounter ? undefined : 'l'} compact style={inCounter ? undefined : { flex: 1 }} lead={<span className="ui-record-dot ui-record-dot--stop" />}
       dialTitle={inCounter ? "Arrêter l'enregistrement" : 'Arrêter'}
       label={status === 'stopping' ? 'Enregistrement du fichier…' : inCounter ? "Arrêter l'enregistrement" : 'Arrêter'} />
   );
@@ -419,7 +446,7 @@ function NoteButton({ className }: { className?: string }) {
     if (added) void buzz(NOTE_BUZZ_MS).catch(() => undefined);
   };
   return (
-    <Button variant="secondary" size="l" block className={className ? `ui-btn--hold ${className}` : 'ui-btn--hold'} onClick={note} aria-live="polite">
+    <Button variant="secondary" size="l" compact block className={className ? `ui-btn--hold ${className}` : 'ui-btn--hold'} onClick={note} aria-live="polite">
       <IconFlag size={20} />
       {feedback ?? 'Note'}
     </Button>
@@ -434,7 +461,7 @@ function NoteButton({ className }: { className?: string }) {
 function OrientationLockButton() {
   const locked = useSyncExternalStore(subscribeOrientationLock, isOrientationLocked);
   return (
-    <Button variant={locked ? 'primary' : 'secondary'} size="l" aria-pressed={locked} onClick={() => lockOrientation(!locked)}
+    <Button variant={locked ? 'primary' : 'secondary'} size="l" compact aria-pressed={locked} onClick={() => lockOrientation(!locked)}
       aria-label={locked ? "Libérer l'orientation de l'écran" : "Figer l'écran dans son orientation"}
       title={locked ? 'Orientation figée : toucher pour la libérer' : "Figer l'écran dans son orientation"}>
       <IconLock size={20} open={!locked} />
@@ -556,13 +583,11 @@ function MarkGuideSlot({ activity }: { activity: Activity }) {
 }
 
 /**
- * Boutons de secours de la ceinture pendant l'enregistrement (`beltRetryOffer`, lot 232) : « Réessayer » une ceinture
- * cherchée, perdue ou injoignable, « Arrêter de chercher » (sans confirmation : « Reprendre la ceinture » la rend), et
- * « Reprendre la ceinture » après l'abandon. `underAlert` : la rangée posée sous l'alerte rouge, montrée seulement
- * quand l'alerte parle de la ceinture ; celle de la carte « En cours » se tait alors (un seul jeu de boutons). Aucun ne
- * touche à la trace ni à la notification.
+ * Secours de la ceinture à proposer pendant l'enregistrement (`beltRetryOffer`, lot 232), `null` sans rien à proposer.
+ * `underAlert` : ils vont sous l'alerte rouge, quand elle parle de la ceinture ; sinon dans le bloc du cœur. Un seul jeu
+ * de boutons, comme pour le GPS.
  */
-function BeltRescue({ underAlert }: { underAlert: boolean }) {
+const useBeltRescue = () => {
   const status = useRecorderSelector((s) => s.status);
   const heartRate = useRecorderSelector((s) => s.heartRate);
   const beltLost = useRecorderSelector((s) => s.beltLost);
@@ -571,10 +596,22 @@ function BeltRescue({ underAlert }: { underAlert: boolean }) {
   const withPositions = useRecorderSelector((s) => s.sport === null || hasPositions(s.sport));
   const input = { active: status === 'recording' || status === 'paused', withPositions, heartRate, beltLost, beltAside };
   const offer = beltRetryOffer(input);
-  // Un seul jeu de boutons, comme pour le GPS : sous l'alerte rouge quand elle parle de la ceinture, sinon sous la tuile.
-  const alertShown = useRecorderSelector((s) => recorderAlertText(s.alerts) !== null) && beltRetryUnderAlert(input);
-  if (underAlert !== alertShown) return null;
-  if (!offer.retry && !offer.stop && !offer.retake) return null;
+  const underAlert = useRecorderSelector((s) => recorderAlertText(s.alerts) !== null) && beltRetryUnderAlert(input);
+  return offer.retry || offer.stop || offer.retake ? { offer, retrying, underAlert } : null;
+};
+
+/** Secours de la ceinture sous l'alerte rouge, quand c'est elle qui la dit perdue. */
+function BeltAlertRescue() {
+  const rescue = useBeltRescue();
+  return rescue?.underAlert ? <BeltRescue rescue={rescue} /> : null;
+}
+
+/**
+ * Boutons de secours de la ceinture : « Réessayer » une ceinture cherchée, perdue ou injoignable, « Arrêter de chercher »
+ * (sans confirmation : « Reprendre la ceinture » la rend), et « Reprendre la ceinture » après l'abandon. Aucun ne touche
+ * à la trace ni à la notification.
+ */
+function BeltRescue({ rescue: { offer, retrying, underAlert } }: { rescue: NonNullable<ReturnType<typeof useBeltRescue>> }) {
   return (
     <div className="rec-rescue">
       {!underAlert && offer.stop && <span className="ui-muted">Sans elle, l'enregistrement continue, sans cardio.</span>}
@@ -643,77 +680,98 @@ function GpsRescue({ underAlert }: { underAlert: boolean }) {
 }
 
 /**
- * Chiffres de l'enregistrement en cours : les grands chiffres de la carte
- * réduite (ou du téléphone tourné), puis la carte « En cours ». Seuls à suivre
- * l'horloge, le direct, la ceinture et le guidage : le reste de la page n'est
- * pas redessiné à chaque position.
+ * Ce que suivent les chiffres du direct, grands ou petits : l'horloge, le
+ * calcul, la ceinture et le guidage. Lu par ces seuls blocs : le reste de la
+ * page n'est pas redessiné à chaque position. `clockShown` : le chiffre
+ * « Heure » est affiché, l'horloge bat chaque seconde.
  */
-function RecordingFigures({ summaryShown, clockShown, liveActivity, followed, courseMarksOf, followedLengthM, foldable, folded, onToggleFold }: FollowedProps & {
-  summaryShown: boolean;
-  /** Muscu (lot 228) : les tuiles de chiffres se replient ; `folded` : elles le sont, les alertes restent. */
-  foldable: boolean;
-  folded: boolean;
-  onToggleFold: () => void;
-  /** Chiffre « Heure » affiché : l'horloge bat chaque seconde. */
-  clockShown: boolean;
-  liveActivity: Activity | null;
-  followedLengthM: number;
-}) {
+const useLiveFigures = (activity: Activity | null, { followed, courseMarksOf }: FollowedProps, clockShown: boolean) => {
   const heartRate = useRecorderSelector((s) => s.heartRate);
-  const zoneAlert = useZoneAlert();
-  // Horloge : la durée tourne en pause automatique ; l'heure, si la carte réduite l'affiche, bat chaque seconde.
-  const { nowMs, durationMs } = useRecordingClock(clockShown);
+  const clock = useRecordingClock(clockShown);
   // Calculé hors de la page, repris par la notification de l'enregistrement.
   const live = useLiveRecording();
   const markGuide = useMarkGuide();
   // Libellés sur les options du calcul du direct, celles de l'activité.
-  const options = useMemo(() => (liveActivity ? liveStatsOptionsFor(liveActivity) : LIVE_STATS_DEFAULTS), [liveActivity]);
-  const progress = followed && !courseMarksOf ? live.progress : null;
-  return (
-    <>
-      {summaryShown && liveActivity && (
-        <LiveSummary items={liveSummaryItems(liveActivity, {
-          stats: live.stats,
-          durationMs,
-          nowMs,
-          remainingM: courseMarksOf ? (markGuide.active ? markGuide.remainingM : null) : progress?.remainingM ?? null,
-          headingDeg: travelHeading(getLiveFixes()).headingDeg ?? null,
-          markDistanceM: markGuide.active ? markGuide.distanceM : null,
-          markBearingDeg: markGuide.active ? markGuide.bearingDeg : null,
-          heartRateBpm: heartRate?.bpm ?? null,
-          heartRateZoneBounds: readHeartRateZoneBounds(liveActivity),
-        }, options)} />
-      )}
+  const options = useMemo(() => (activity ? liveStatsOptionsFor(activity) : LIVE_STATS_DEFAULTS), [activity]);
+  return { heartRate, ...clock, live, markGuide, options, progress: followed && !courseMarksOf ? live.progress : null };
+};
 
-      <Card heading="En cours">
-        {/* Replié, la tuile BPM ne reste que si la ceinture ne mesure pas (FC perdue : une alerte). */}
-        {heartRate && (!folded || heartRate.state !== 'connected' || heartRate.bpm === null) && (
-          <BpmTile belt={heartRate} target={zoneAlert.active ? zoneAlert.target : 0} />
-        )}
-        {/* Ceinture cherchée, perdue, injoignable ou laissée (lots 198 et 232) : réessayer, y renoncer, la reprendre. */}
-        <BeltRescue underAlert={false} />
-        {zoneAlert.active && zoneAlert.band && liveActivity && <LiveHeartBand activity={liveActivity} band={zoneAlert.band} />}
-        {!folded && (
-          <div style={STAT_GRID}>
-            <Stat label="Durée" value={formatClock(durationMs)} />
-            {liveActivity && followed && (courseMarksOf && markGuide.active
-              ? courseStatItems(liveActivity, markGuide)
-              : followStatItems(liveActivity, progress, followedLengthM)
-            ).map((item) => <Stat key={item.label} {...item} />)}
-            {liveActivity && liveStatItems(liveActivity, live.stats, heartRate?.bpm ?? null, options, heartRate !== null)
-              .map((item) => <Stat key={item.label} {...item} />)}
-          </div>
-        )}
-        {foldable && <Button size="s" variant="secondary" onClick={onToggleFold}>{folded ? 'Afficher les chiffres' : 'Réduire les chiffres'}</Button>}
-        {liveActivity && sportFamily(liveActivity.base) === 'voile' && (
-          <div className="rec-grid-fit">
-            <LegCard title="Bord en cours" leg={live.stats.legs.current}
-              empty={live.stats.movingTimeMs > 0 ? 'en manœuvre' : 'pas encore'} activity={liveActivity} />
-            <LegCard title="Bord précédent" leg={live.stats.legs.previous} empty="pas encore" activity={liveActivity} />
-          </div>
-        )}
-      </Card>
-    </>
+/** Grands chiffres de la carte réduite, ou du téléphone tourné. */
+function RecordingSummary({ clockShown, liveActivity, followed, courseMarksOf }: FollowedProps & {
+  clockShown: boolean;
+  liveActivity: Activity;
+}) {
+  const { heartRate, nowMs, durationMs, live, markGuide, options, progress } = useLiveFigures(liveActivity, { followed, courseMarksOf }, clockShown);
+  return (
+    <LiveSummary items={liveSummaryItems(liveActivity, {
+      stats: live.stats,
+      durationMs,
+      nowMs,
+      remainingM: courseMarksOf ? (markGuide.active ? markGuide.remainingM : null) : progress?.remainingM ?? null,
+      headingDeg: travelHeading(getLiveFixes()).headingDeg ?? null,
+      markDistanceM: markGuide.active ? markGuide.distanceM : null,
+      markBearingDeg: markGuide.active ? markGuide.bearingDeg : null,
+      heartRateBpm: heartRate?.bpm ?? null,
+      heartRateZoneBounds: readHeartRateZoneBounds(liveActivity),
+    }, options)} />
+  );
+}
+
+/**
+ * Le cœur, dans son propre bloc (lot 360) pour se ranger près du compteur : les battements, puis les secours de la
+ * ceinture et les bornes de la course à bornes. Rien sans ceinture ni secours à proposer.
+ */
+function HeartBlock({ activity, folded }: { activity: Activity | null; folded: boolean }) {
+  const heartRate = useRecorderSelector((s) => s.heartRate);
+  const zoneAlert = useZoneAlert();
+  const rescue = useBeltRescue();
+  // Replié, les battements ne restent que si la ceinture ne mesure pas (FC perdue : une alerte).
+  const bpmShown = heartRate !== null && (!folded || heartRate.state !== 'connected' || heartRate.bpm === null);
+  const rescueShown = rescue !== null && !rescue.underAlert;
+  const band = zoneAlert.active && activity ? zoneAlert.band : null;
+  if (!bpmShown && !rescueShown && !band) return null;
+  return (
+    <section className="rec-heart" aria-label="Cœur">
+      {bpmShown && <BpmTile belt={heartRate} target={zoneAlert.active ? zoneAlert.target : 0} />}
+      {/* Ceinture cherchée, perdue, injoignable ou laissée (lots 198 et 232) : réessayer, y renoncer, la reprendre. */}
+      {rescueShown && <BeltRescue rescue={rescue} />}
+      {band && activity && <LiveHeartBand activity={activity} band={band} />}
+    </section>
+  );
+}
+
+/** Carte « En cours » : la durée, la trace suivie et les chiffres de l'activité, en tuiles ; les bords en voile. */
+function RecordingFigures({ liveActivity, followed, courseMarksOf, followedLengthM, foldable, folded, onToggleFold }: FollowedProps & {
+  /** Muscu (lot 228) : les tuiles de chiffres se replient ; `folded` : elles le sont, les alertes restent. */
+  foldable: boolean;
+  folded: boolean;
+  onToggleFold: () => void;
+  liveActivity: Activity | null;
+  followedLengthM: number;
+}) {
+  const { heartRate, durationMs, live, markGuide, options, progress } = useLiveFigures(liveActivity, { followed, courseMarksOf }, false);
+  return (
+    <Card heading="En cours">
+      {!folded && (
+        <div style={STAT_GRID}>
+          <Stat label="Durée" value={formatClock(durationMs)} />
+          {liveActivity && followed && (courseMarksOf && markGuide.active
+            ? courseStatItems(liveActivity, markGuide)
+            : followStatItems(liveActivity, progress, followedLengthM)
+          ).map((item) => <Stat key={item.label} {...item} />)}
+          {liveActivity && liveStatItems(liveActivity, live.stats, heartRate?.bpm ?? null, options, heartRate !== null)
+            .map((item) => <Stat key={item.label} {...item} />)}
+        </div>
+      )}
+      {foldable && <Button size="s" variant="secondary" onClick={onToggleFold}>{folded ? 'Afficher les chiffres' : 'Réduire les chiffres'}</Button>}
+      {liveActivity && sportFamily(liveActivity.base) === 'voile' && (
+        <div className="rec-grid-fit">
+          <LegCard title="Bord en cours" leg={live.stats.legs.current}
+            empty={live.stats.movingTimeMs > 0 ? 'en manœuvre' : 'pas encore'} activity={liveActivity} />
+          <LegCard title="Bord précédent" leg={live.stats.legs.previous} empty="pas encore" activity={liveActivity} />
+        </div>
+      )}
+    </Card>
   );
 }
 
@@ -949,6 +1007,8 @@ function RecordingScreen() {
   const landscape = usePhoneLandscape();
   const summaryShown = (mapReduced || (busy && landscape)) && liveActivity !== null && !liveHeartOnly;
   const clockShown = summaryShown && effectiveLiveFields(liveActivity).includes('clock');
+  // Muscu (lot 228) : « Réduire les chiffres » replie aussi la tuile du cœur.
+  const figuresFolded = liveHeartOnly && !shown.chiffres;
   // Compteur : pour le fractionné choisi (au repos) ou enregistré, pas pour un test, et tant qu'une séance ou le chrono est lancé.
   const counterOpen = useIntervalTimerOpen();
   const stopwatchOpen = useStopwatchOpen();
@@ -1076,10 +1136,209 @@ function RecordingScreen() {
   // Écran quitté sans changer de page (« ?minuterie ») : sa question part avec lui.
   useEffect(() => () => confirmDesk.dismiss(), []);
 
+  // Blocs rangés par l'utilisateur (lot 360) : pendant un enregistrement, téléphone droit ou ordinateur. Tourné ou au
+  // repos, la disposition ne change pas, alertes comprises.
+  const { value: pageOrder, update: updatePageOrder } = useStoredRecord(STORAGE_KEYS.sections, 'recording-order', DEFAULT_PAGE_ORDER, readPageOrder);
+  const alertsOnTop = busy && !landscape;
+  const blockList = useRef<HTMLDivElement>(null);
+  const arrangeButton = useRef<HTMLButtonElement>(null);
+  /** Blocs à l'écran quand le mode « ranger » s'est ouvert, `null` hors de lui. */
+  const [arranged, setArranged] = useState<readonly PageBlock[] | null>(null);
+  if (arranged !== null && !alertsOnTop) setArranged(null);
+  const arranging = arranged !== null && alertsOnTop;
+  /** Seuls les blocs qui montrent quelque chose se rangent ; les autres gardent leur place. */
+  const startArranging = () => setArranged([...(blockList.current?.children ?? [])]
+    .filter((node) => node.childElementCount > 0)
+    .map((node) => (node as HTMLElement).dataset.bloc as PageBlock));
+  const holdBlocks = useAreaHold(startArranging, alertsOnTop && !arranging);
+  const stopArranging = () => {
+    setArranged(null);
+    window.scrollTo(0, 0);
+    // Rendu au clavier là où il était ; ce bouton ne se voit pas au doigt.
+    requestAnimationFrame(() => arrangeButton.current?.focus({ preventScroll: true }));
+  };
+  const arrangedRows = arranging
+    ? pageOrder.blocs.filter((id) => arranged.includes(id)).map((id) => ({
+      id,
+      ...(id === 'compteur' && !showCounter ? TEST_BLOCK_TEXT : id === 'trace' && !followed ? PICK_BLOCK_TEXT : BLOCK_TEXT[id]),
+    }))
+    : [];
+
+  /**
+   * Message de pause. Téléphone droit, il suit la ligne d'état et non les alertes du haut : paru ou retiré au-dessus
+   * des boutons, il les ferait glisser sous le doigt (second appui sur « Reprendre » tombé sur « Note »).
+   */
+  const pauseMessage = (
+    <>
+      {manualPause && (
+        <div className="ui-alert ui-alert--warning">
+          {liveHeartOnly
+            ? liveWithBelt ? 'En pause : les mesures de la ceinture ne sont pas gardées.' : 'En pause : la durée ne compte pas.'
+            : `En pause : rien n'est compté ; le GPS reste allumé pour la carte${measuringMotion ? ', la mesure des capteurs est suspendue' : ''}.`}
+        </div>
+      )}
+      {autoPause && (
+        <div className="ui-alert ui-alert--warning">En pause automatique : aucun mouvement détecté. Reprend dès que vous bougez.</div>
+      )}
+    </>
+  );
+
+  /** Alertes et leurs boutons de secours : sous le titre pendant l'enregistrement, toujours au même endroit. */
+  const alerts = (
+    <>
+      {!alertsOnTop && pauseMessage}
+
+      {error && <div className="ui-alert ui-alert--danger">{error}</div>}
+      {/* Sous l'alerte qui dit la panne (lot 232) : GPS perdu ou localisation coupée, ceinture perdue ou injoignable. */}
+      {error && busy && !liveHeartOnly && sourceChoice === 'device' && <GpsRescue underAlert />}
+      {error && busy && <BeltAlertRescue />}
+      {batteryAlertShown && (
+        // Prévient sans jamais empêcher le départ : l'état se relit au retour de l'écran d'Android.
+        <div className="ui-alert ui-alert--danger ui-row-10 ui-center ui-wrap">
+          <span className="ui-grow">Batterie restreinte : Android peut couper l'enregistrement, application fermée.</span>
+          <Button size="s" onClick={() => void requestPermission('battery').catch(() => undefined)}>Autoriser</Button>
+        </div>
+      )}
+    </>
+  );
+
+  const blocks: Record<PageBlock, ReactNode> = {
+    commandes: busy && (
+      <div className="ui-row-10">
+        {status === 'recording' && (
+          <Button variant="secondary" size="l" compact className="ui-btn--hold ui-grow" onClick={() => void pauseRecording()}>
+            <IconPause size={20} />
+            Pause
+          </Button>
+        )}
+        {manualPause && (
+          <Button variant="record" size="l" compact className="ui-btn--hold ui-grow" onClick={() => void resumeRecording()}>
+            <IconPlay size={20} />
+            Reprendre
+          </Button>
+        )}
+        <StopButton status={status} />
+      </div>
+    ),
+    note: recordingNow && (canLockOrientation() ? (
+      <div className="ui-row-10">
+        <NoteButton className="ui-grow" />
+        <OrientationLockButton />
+      </div>
+    ) : <NoteButton />),
+    etat: busy && (
+      <>
+        {/* Source du GPS et activité : au-dessus de la carte, pour rester visibles carte ouverte. */}
+        <div className="rec-status">
+          {sourceLabel && <span className="rec-status__source">{sourceLabel}</span>}
+          {liveActivity && silentLive && (
+            // Session silencieuse (FC de nuit, lot 213) : l'activité ne se change pas en route, une muscu ferait
+            // revenir les sons ; son nom reste affiché.
+            <span className="rec-status__activity">
+              <span className="ui-eyebrow">Activité</span>
+              <span>{liveActivity.name}</span>
+            </span>
+          )}
+          {liveActivity && !silentLive && (
+            // Changer d'activité en route, d'une famille à l'autre comprise : la session sera rangée sous la nouvelle.
+            <label className="rec-status__activity">
+              <span className="ui-eyebrow">Activité</span>
+              <ActivitySelect
+                activities={activities.filter((a) => hasPositions(a.base) === !liveHeartOnly)}
+                value={liveActivity.id}
+                extra={liveActivity}
+                className="ui-field"
+                disabled={status !== 'recording' && status !== 'paused'}
+                onChange={changeLiveActivity} />
+            </label>
+          )}
+        </div>
+        {/* GPS sans position depuis le départ : « Réessayer », sous la ligne d'état (lot 232) ; pas pour un rejeu. */}
+        {!liveHeartOnly && sourceChoice === 'device' && <GpsRescue underAlert={false} />}
+        {measuringMotion && status !== 'paused' && (
+          <div className="ui-alert">{motionWhat} : les capteurs du téléphone mesurent.</div>
+        )}
+        {alertsOnTop && pauseMessage}
+      </>
+    ),
+    trace: (
+      <>
+        {busy && pickOffered && !picking && (
+          // En route, sans trace suivie : en choisir une (lot 222), retirée par erreur par exemple.
+          <div className="ui-row-10">
+            <Button size="s" variant="ghost" onClick={() => setPicking(true)}>
+              <IconRoute size={18} />
+              Suivre une trace
+            </Button>
+          </div>
+        )}
+
+        {picking && pickOffered && (
+          <FollowTracePicker onClose={() => setPicking(false)} onPicked={busy ? undefined : proposeActivityOf} />
+        )}
+
+        {followed && !liveHeartOnly && (
+          <div className={`ui-alert ui-row-10 ui-center ui-wrap rec-follow${phoneUpright ? ' rec-follow--stacked' : ''}`}>
+            <IconRoute size={18} />
+            <span className="ui-grow">
+              Trace suivie : <strong>{followed.name}</strong>{followed.source === 'session' ? ' (session)' : ''}
+              {liveActivity && <> · {formatDistance(followedLengthM, effectiveDistanceUnit(liveActivity), 1)}</>}
+            </span>
+            {elevationOffered && (
+              <Button size="s" variant={shown.denivele ? 'secondary' : 'ghost'} aria-pressed={shown.denivele} onClick={() => toggleShown('denivele')}>Dénivelé</Button>
+            )}
+            {/* Dans l'autre sens, avant comme pendant l'enregistrement (lot 222) ; pas sur un parcours de balises. */}
+            {!courseMarksOf && <Button size="s" variant="ghost" onClick={reverseFollowedTrace}>Inverser</Button>}
+            <Button size="s" variant="ghost" onClick={clearFollowedTrace}>Retirer</Button>
+          </div>
+        )}
+      </>
+    ),
+    compteur: (
+      <>
+        {showCounter && <IntervalCard kind={counterTimer ? 'timer' : 'fractionne'} recording={busy} muscu={counterTimer}
+          stopRecording={<StopButton status={status} inCounter />}
+          fold={busy && liveHeartOnly ? { folded: !shown.compteur, onToggle: () => toggleShown('compteur') } : undefined} />}
+        {showTest && <FitnessTestCard testId={guidedTestId} activity={liveActivity} />}
+      </>
+    ),
+    balise: liveActivity && <MarkGuideSlot activity={liveActivity} />,
+    carte: (
+      <>
+        {(busy || (followed && !pending)) && !mapReduced && !liveHeartOnly && (
+          <RecordingMap busy={busy} followed={followed} courseMarksOf={courseMarksOf} liveActivity={liveActivity} family={family}
+            onReduce={() => toggleShown('carte')} hoverPoints={elevationShown && followed ? followedProfile(followed).rows : undefined} />
+        )}
+        {/* Carte réduite : elle n'est plus dessinée, les vitesses prennent sa place ; tourné, elles sont à côté d'elle. */}
+        {mapReduced && !liveHeartOnly && <Button variant="secondary" block onClick={() => toggleShown('carte')}>Afficher la carte</Button>}
+      </>
+    ),
+    denivele: elevationShown && followed && liveActivity && <FollowedElevation trace={followed} activity={liveActivity} busy={busy} />,
+    chiffres: summaryShown && <RecordingSummary clockShown={clockShown} liveActivity={liveActivity} followed={followed} courseMarksOf={courseMarksOf} />,
+    coeur: busy && <HeartBlock activity={liveActivity} folded={figuresFolded} />,
+    encours: busy && (
+      <RecordingFigures liveActivity={liveActivity} followed={followed} courseMarksOf={courseMarksOf} followedLengthM={followedLengthM}
+        foldable={liveHeartOnly} folded={figuresFolded} onToggleFold={() => toggleShown('chiffres')} />
+    ),
+    gps: <RecordingGpsCard busy={busy} liveHeartOnly={liveHeartOnly} deviceGps={native && sourceChoice === 'device'} />,
+  };
+
   return (
     // FC de nuit en cours (lot 213) : la page en sombre et sobre, sur les variables du thème sombre (`ui-dark-scope`).
     <div className={`ui-page rec-page${silentLive ? ' rec-page--nuit ui-dark-scope' : ''}`}>
-      <PageHeader title={busy ? 'Enregistrement…' : 'Enregistrer'} subtitle="Une position par seconde, gardée brute : l'analyse se fait ensuite." />
+      {arranging ? (
+        <PageArranger rows={arrangedRows} note={`L'enregistrement${counterRunning ? ' et le compteur continuent' : ' continue'}. Glissez les poignées.`}
+          onMove={(id, to) => updatePageOrder((order) => movePageBlock(order, arrangedRows.map((r) => r.id), id, to))} onDone={stopArranging}>
+          {alerts}
+        </PageArranger>
+      ) : (
+        <>
+          <PageHeader title={busy ? 'Enregistrement…' : 'Enregistrer'}
+            subtitle={busy ? undefined : "Une position par seconde, gardée brute : l'analyse se fait ensuite."} />
+          {alertsOnTop && <Button ref={arrangeButton} size="s" className="ui-spoken" onClick={startArranging}>Ranger la page</Button>}
+          {alertsOnTop && alerts}
+        </>
+      )}
 
       {!busy && !pending && <Card className="rec-options">
         <div className="rec-test-form">
@@ -1266,23 +1525,7 @@ function RecordingScreen() {
         </Card>
       )}
 
-      {busy ? (
-        <div className="ui-row-10">
-          {status === 'recording' && (
-            <Button variant="secondary" size="l" className="ui-btn--hold ui-grow" onClick={() => void pauseRecording()}>
-              <IconPause size={20} />
-              Pause
-            </Button>
-          )}
-          {manualPause && (
-            <Button variant="record" size="l" className="ui-btn--hold ui-grow" onClick={() => void resumeRecording()}>
-              <IconPlay size={20} />
-              Reprendre
-            </Button>
-          )}
-          <StopButton status={status} />
-        </div>
-      ) : !pending && restingChosen ? (
+      {!busy && (!pending && restingChosen ? (
         // FC repos : pas d'enregistrement, le test se fait sur sa page.
         <Card>
           <p className="rec-lead">
@@ -1307,124 +1550,15 @@ function RecordingScreen() {
             </Button>
           )}
         </div>
-      )}
+      ))}
 
-      {(status === 'recording' || status === 'paused') && (canLockOrientation() ? (
-        <div className="ui-row-10">
-          <NoteButton className="ui-grow" />
-          <OrientationLockButton />
-        </div>
-      ) : <NoteButton />)}
-
-      {busy && (
-        // Source du GPS et activité : au-dessus de la carte, pour rester visibles carte ouverte.
-        <div className="rec-status">
-          {sourceLabel && <span className="rec-status__source">{sourceLabel}</span>}
-          {liveActivity && silentLive && (
-            // Session silencieuse (FC de nuit, lot 213) : l'activité ne se change pas en route, une muscu ferait
-            // revenir les sons ; son nom reste affiché.
-            <span className="rec-status__activity">
-              <span className="ui-eyebrow">Activité</span>
-              <span>{liveActivity.name}</span>
-            </span>
-          )}
-          {liveActivity && !silentLive && (
-            // Changer d'activité en route, d'une famille à l'autre comprise : la session sera rangée sous la nouvelle.
-            <label className="rec-status__activity">
-              <span className="ui-eyebrow">Activité</span>
-              <ActivitySelect
-                activities={activities.filter((a) => hasPositions(a.base) === !liveHeartOnly)}
-                value={liveActivity.id}
-                extra={liveActivity}
-                className="ui-field"
-                disabled={status !== 'recording' && status !== 'paused'}
-                onChange={changeLiveActivity} />
-            </label>
-          )}
-        </div>
-      )}
-      {/* GPS sans position depuis le départ : « Réessayer », sous la ligne d'état (lot 232) ; pas pour un rejeu. */}
-      {busy && !liveHeartOnly && sourceChoice === 'device' && <GpsRescue underAlert={false} />}
-
-      {busy && pickOffered && !picking && (
-        // En route, sans trace suivie : en choisir une (lot 222), retirée par erreur par exemple.
-        <div className="ui-row-10">
-          <Button size="s" variant="ghost" onClick={() => setPicking(true)}>
-            <IconRoute size={18} />
-            Suivre une trace
-          </Button>
-        </div>
-      )}
-
-      {picking && pickOffered && (
-        <FollowTracePicker onClose={() => setPicking(false)} onPicked={busy ? undefined : proposeActivityOf} />
-      )}
-
-      {followed && !liveHeartOnly && (
-        <div className={`ui-alert ui-row-10 ui-center ui-wrap rec-follow${phoneUpright ? ' rec-follow--stacked' : ''}`}>
-          <IconRoute size={18} />
-          <span className="ui-grow">
-            Trace suivie : <strong>{followed.name}</strong>{followed.source === 'session' ? ' (session)' : ''}
-            {liveActivity && <> · {formatDistance(followedLengthM, effectiveDistanceUnit(liveActivity), 1)}</>}
-          </span>
-          {elevationOffered && (
-            <Button size="s" variant={shown.denivele ? 'secondary' : 'ghost'} aria-pressed={shown.denivele} onClick={() => toggleShown('denivele')}>Dénivelé</Button>
-          )}
-          {/* Dans l'autre sens, avant comme pendant l'enregistrement (lot 222) ; pas sur un parcours de balises. */}
-          {!courseMarksOf && <Button size="s" variant="ghost" onClick={reverseFollowedTrace}>Inverser</Button>}
-          <Button size="s" variant="ghost" onClick={clearFollowedTrace}>Retirer</Button>
-        </div>
-      )}
-
-      {manualPause && (
-        <div className="ui-alert ui-alert--warning">
-          {liveHeartOnly
-            ? liveWithBelt ? 'En pause : les mesures de la ceinture ne sont pas gardées.' : 'En pause : la durée ne compte pas.'
-            : `En pause : rien n'est compté ; le GPS reste allumé pour la carte${measuringMotion ? ', la mesure des capteurs est suspendue' : ''}.`}
-        </div>
-      )}
-      {busy && measuringMotion && status !== 'paused' && (
-        <div className="ui-alert">{motionWhat} : les capteurs du téléphone mesurent.</div>
-      )}
-      {autoPause && (
-        <div className="ui-alert ui-alert--warning">En pause automatique : aucun mouvement détecté. Reprend dès que vous bougez.</div>
-      )}
-
-      {error && <div className="ui-alert ui-alert--danger">{error}</div>}
-      {/* Sous l'alerte qui dit la panne (lot 232) : GPS perdu ou localisation coupée, ceinture perdue ou injoignable. */}
-      {error && busy && !liveHeartOnly && sourceChoice === 'device' && <GpsRescue underAlert />}
-      {error && busy && <BeltRescue underAlert />}
-      {batteryAlertShown && (
-        // Prévient sans jamais empêcher le départ : l'état se relit au retour de l'écran d'Android.
-        <div className="ui-alert ui-alert--danger ui-row-10 ui-center ui-wrap">
-          <span className="ui-grow">Batterie restreinte : Android peut couper l'enregistrement, application fermée.</span>
-          <Button size="s" onClick={() => void requestPermission('battery').catch(() => undefined)}>Autoriser</Button>
-        </div>
-      )}
-
-      {showCounter && <IntervalCard kind={counterTimer ? 'timer' : 'fractionne'} recording={busy} muscu={counterTimer}
-        stopRecording={<StopButton status={status} inCounter />}
-        fold={busy && liveHeartOnly ? { folded: !shown.compteur, onToggle: () => toggleShown('compteur') } : undefined} />}
-
-      {showTest && <FitnessTestCard testId={guidedTestId} activity={liveActivity} />}
-
-      {liveActivity && <MarkGuideSlot activity={liveActivity} />}
-
-      {(busy || (followed && !pending)) && !mapReduced && !liveHeartOnly && (
-        <RecordingMap busy={busy} followed={followed} courseMarksOf={courseMarksOf} liveActivity={liveActivity} family={family}
-          onReduce={() => toggleShown('carte')} hoverPoints={elevationShown && followed ? followedProfile(followed).rows : undefined} />
-      )}
-
-      {/* Carte réduite : elle n'est plus dessinée, les vitesses prennent sa place ; tourné, elles sont à côté d'elle. */}
-      {mapReduced && !liveHeartOnly && <Button variant="secondary" block onClick={() => toggleShown('carte')}>Afficher la carte</Button>}
-      {elevationShown && followed && liveActivity && <FollowedElevation trace={followed} activity={liveActivity} busy={busy} />}
-      {busy && (
-        <RecordingFigures summaryShown={summaryShown} clockShown={clockShown} liveActivity={liveActivity} followed={followed}
-          courseMarksOf={courseMarksOf} followedLengthM={followedLengthM}
-          foldable={liveHeartOnly} folded={liveHeartOnly && !shown.chiffres} onToggleFold={() => toggleShown('chiffres')} />
-      )}
-
-      <RecordingGpsCard busy={busy} liveHeartOnly={liveHeartOnly} deviceGps={native && sourceChoice === 'device'} />
+      {/* Un bloc garde sa place dans l'arbre, quel que soit l'ordre et pendant qu'on range : ni la carte, ni le compteur,
+          ni un appui en cours ne sont remontés. */}
+      <div ref={blockList} className={arranging ? 'rec-blocks rec-blocks--away' : 'rec-blocks'} onPointerDown={holdBlocks}>
+        {(alertsOnTop ? pageOrder.blocs : IDLE_SLOTS).map((id) => (
+          <div key={id} className="rec-block" data-bloc={id}>{id === 'alertes' ? alerts : blocks[id]}</div>
+        ))}
+      </div>
 
       {pending && <PendingSessionCard pending={pending} analyzing={analyzing} rangeFailed={rangeFailed} />}
 

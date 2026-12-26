@@ -122,12 +122,12 @@ function TestLive({ view, activity }: { view: FitnessTestView; activity: Activit
       </div>
       {phase === 'rampe' && (
         <div className="ivl-actions">
-          <Button variant="secondary" size="l" className="ivl-launch" onClick={askFinish}>Finir la rampe</Button>
+          <Button variant="secondary" size="l" compact className="ivl-launch" onClick={askFinish}>Finir la rampe</Button>
         </div>
       )}
       {phase === 'echauffement' && effortTest && (
         <div className="ivl-actions">
-          <Button variant="secondary" size="l" className="ivl-launch" onClick={askStart}>Partir maintenant</Button>
+          <Button variant="secondary" size="l" compact className="ivl-launch" onClick={askStart}>Partir maintenant</Button>
         </div>
       )}
       {phase === 'fini' && (

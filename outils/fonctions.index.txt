@@ -374,6 +374,7 @@ IconFace | src/components/icons.tsx | Visage stylisé : rond, deux yeux, une bou
 IconFile | src/components/icons.tsx
 IconFlag | src/components/icons.tsx | Fanion : le bouton « Note » de l'enregistrement, et les repères qu'il pose.
 IconGravel | src/components/icons.tsx | Gravel : vélo et sacoche de selle.
+IconHandle | src/components/icons.tsx | Deux traits : la poignée d'une ligne qu'on déplace.
 IconHeartbeat | src/components/icons.tsx | Courte courbe de battements de cœur (plat, pic, creux, plat) : la case « Sport » de la barre du bas.
 IconHelp | src/components/icons.tsx
 IconHistory | src/components/icons.tsx | Horloge cerclée d'une flèche qui remonte le temps : les activités récentes de la page Sport.
@@ -1324,6 +1325,7 @@ useAnalysisHeart | src/hooks/useAnalysisHeart.ts | FC d'une analyse, la même da
 useHeartRateZoneHighlight | src/hooks/useAnalysisHeart.ts | Zone cardiaque montrée sur la carte depuis l'onglet « cardio » : son numéro
 useAnalysisSession | src/hooks/useAnalysisSession.ts | Session d'un module d'analyse, la même pour les quatre : la session de la
 useAnalysisTabs | src/hooks/useAnalysisTabs.ts | Onglets d'un module d'analyse, les mêmes pour les quatre : sections ouvertes
+useAreaHold | src/hooks/useAreaHold.ts | Appui long sur une zone, hors de ses boutons et de la carte : `onHold` part après une demi-seconde…
 useBeltLive | src/hooks/useBeltLive.ts | État de la connexion à la ceinture et dernière FC, suivis en direct, quel
 useBeltWarmup | src/hooks/useBeltWarmup.ts | Ceinture connectée dès que sa case est cochée, avant le départ : on voit
 createHoverStore | src/hooks/useChartHover.ts | Magasin d'une valeur survolée : celui du point de trace, commun à toute
@@ -2576,10 +2578,12 @@ timerStateAt | src/recording/intervalTimer.ts | État de la séance à l'instant
 upcomingSchedule | src/recording/intervalTimer.ts | Programme des sons et des changements de phase, depuis `nowMs` jusqu'à la
 withoutPreset | src/recording/intervalTimer.ts | Liste sans la séance `id`.
 workoutBlocks | src/recording/intervalTimer.ts | Blocs d'une séance : les siens, ou son seul bloc de séries.
+workoutDetail | src/recording/intervalTimer.ts | Le reste d'une séance en une ligne, sous ses répétitions : le repos s'il est le même partout, les b…
 workoutDurationS | src/recording/intervalTimer.ts | Durée totale d'une séance, en secondes.
 workoutFromBlocks | src/recording/intervalTimer.ts | Séance faite de ces blocs ; `null` si l'un n'est pas valable, s'ils sont
 workoutLabel | src/recording/intervalTimer.ts | Nom d'une séance : celui de chaque bloc, dans l'ordre, liés par « + ».
 workoutPhases | src/recording/intervalTimer.ts | Phases d'une séance, dans l'ordre : départ, puis chaque bloc, un bloc de
+workoutReps | src/recording/intervalTimer.ts | Séries d'une séance, sans leurs repos, à la suite : « 5 × 30 s », « 5 × 30 s + 4 × 1 min ».
 journalActivity | src/recording/journal.ts | Activité d'un journal relu : celle de la liste si elle existe encore, sinon
 journalActivityLine | src/recording/journal.ts | Changement d'activité pendant l'enregistrement : la session prend cette
 journalBeltLine | src/recording/journal.ts
@@ -2650,6 +2654,9 @@ parseNativeLog | src/recording/nativeLog.ts | Relit le journal du service. `null
 speedAccuracyOf | src/recording/nativeLog.ts | Précision de la vitesse des points gardés (`segments`, ceux du GPX), lue du journal entier du servi…
 withCaughtUpLines | src/recording/nativeLog.ts | Texte du journal de la page complété des lignes rattrapées, tel qu'il sera relu. Un saut de ligne d…
 exampleNightHr | src/recording/nightHrTest.ts | FC d'exemple d'une nuit, déterministe (le banc la rejoue à l'identique) :
+dropRank | src/recording/pageOrder.ts | Rang où tombe la ligne `from`, déplacée de `dy` pixels : elle prend la place d'une voisine quand so…
+movePageBlock | src/recording/pageOrder.ts | Ordre où `block` prend le rang `to` parmi les blocs `visible` (dans leur ordre à l'écran). Lui seul…
+readPageOrder | src/recording/pageOrder.ts | Ordre relu du stockage, toujours complet : un bloc inconnu ou en double est ignoré, un bloc manquan…
 batteryRestricted | src/recording/permissionsPrompt.ts | Batterie restreinte : l'optimisation d'Android peut couper l'enregistrement ; faux tant que l'état…
 isXiaomiDevice | src/recording/permissionsPrompt.ts | Vrai pour un téléphone de Xiaomi (Xiaomi, Redmi, POCO), lu au fabricant ou à la marque, casse ignor…
 missingPermissions | src/recording/permissionsPrompt.ts | Autorisations requises qui manquent (ni accordées, ni sans objet).

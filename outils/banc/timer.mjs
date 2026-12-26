@@ -22,6 +22,7 @@
 //     d'elle-même : « général » sans FC, fiche à durée non nulle ;
 //  5. à 390 × 844 : la page Timer, Enregistrer en mode Timer et le compteur en marche sans débordement.
 import { connect } from './lib/cdp.mjs';
+import { DEPLIER_SEANCE_A_LANCER } from './lib/seances.mjs';
 
 const [port, shotDir] = process.argv.slice(2);
 if (!port) {
@@ -210,6 +211,7 @@ console.log('modifier :', await clickText('Modifier', '.ivl button'));
 await wait(400);
 check('modifier : séance arrêtée et oubliée', (await evaluate(`JSON.parse(localStorage.getItem('tracker.intervalRun') ?? 'null') === null`)) === true
   && !(await evaluate(`!!document.querySelector('.ivl-done')`)), await evaluate(`localStorage.getItem('tracker.intervalRun')`));
+// Repliée ailleurs (lot 359), la séance rendue par « Modifier » s'ouvre d'elle-même.
 const editorSummary = await text('.ivl .ivl-summary');
 check("modifier : l'éditeur sur la séance", editorSummary.startsWith('8 × 0:40 / 0:20 + 5 × 1:00 / 1:00'), editorSummary);
 check('séance gardée proposée', (await evaluate(`[...document.querySelectorAll('.ivl-preset__pick')].map((b) => b.firstChild.textContent).join(', ')`)) === 'Gainage');
@@ -229,6 +231,7 @@ console.log('retour :', await evaluate(`(history.back(), 'ok')`));
 await wait(1000);
 const backPath = await where();
 const doneShown = await evaluate(`!!document.querySelector('.ivl-done')`);
+await evaluate(DEPLIER_SEANCE_A_LANCER);
 const editorBack = await text('.ivl .ivl-summary');
 check("retour : l'éditeur, pas « Séance arrêtée »", backPath === '/enregistrer?minuterie=1' && !doneShown && editorBack.startsWith('8 × 0:40 / 0:20'), `${backPath} | ${editorBack}`);
 check('position jamais demandée', (await geoCalls()) === geoBefore, `${(await geoCalls()) - geoBefore} demande(s)`);
@@ -256,6 +259,7 @@ await go('/fractionne/timer');
 console.log('Enregistrer :', await itemButton('Gainage', 'Enregistrer'));
 await wait(1500);
 check('Enregistrer sur Muscu', (await where()) === '/enregistrer?activite=muscu' && (await raw('.ui-page h1')) === 'Enregistrer', await where());
+await evaluate(DEPLIER_SEANCE_A_LANCER);
 const muscuSummary = await text('.ivl .ivl-summary');
 check('la séance dans la carte du compteur, sans être lancée', muscuSummary.startsWith('8 × 0:40 / 0:20 + 5 × 1:00 / 1:00')
   && (await evaluate(`JSON.parse(localStorage.getItem('tracker.intervalRun') ?? 'null') === null`)) === true, muscuSummary);

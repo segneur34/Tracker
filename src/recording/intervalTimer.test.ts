@@ -3,7 +3,7 @@ import {
   handsOverToRecording, INTERVAL_TONE_MS, MAX_INTERVAL_PRESETS, addPreset, intervalStepAt, isRunClosed, lapsWithin, newPresetId, nextPhase, nextPhaseName, phaseName, phaseRepsText, readIntervalRun, readIntervalSeries, replacePreset,
   readStoredIntervalRun, runCommand, runLaps, runToResume, sameWorkout, sanitizePresets, sanitizeWorkout, seriesBlocks, seriesWithin, startRun, storedIntervalRun,
   timerStateAt, upcomingSchedule,
-  withoutPreset, workoutBlocks, workoutDurationS, workoutFromBlocks, workoutLabel, workoutPhases,
+  withoutPreset, workoutBlocks, workoutDetail, workoutDurationS, workoutFromBlocks, workoutLabel, workoutPhases, workoutReps,
   type IntervalBlock, type IntervalRun, type IntervalTone, type IntervalWorkout,
 } from './intervalTimer';
 
@@ -29,6 +29,26 @@ describe('séance', () => {
   it('nomme une séance', () => {
     expect(workoutLabel({ reps: 10, workS: 60, restS: 30 })).toBe('10 × 1:00 / 0:30');
     expect(workoutLabel({ reps: 5, workS: 3600, restS: 0 })).toBe('5 × 1:00:00');
+  });
+
+  it('résume une séance repliée : ses répétitions, puis le reste', () => {
+    expect(workoutReps({ reps: 5, workS: 30, restS: 60 })).toBe('5 × 30 s');
+    expect(workoutDetail({ reps: 5, workS: 30, restS: 60 })).toBe('repos 1 min · 6 min 30 en tout');
+    expect(workoutDetail({ reps: 1, workS: 45, restS: 0 })).toBe('45 s en tout');
+    expect(workoutReps({ reps: 2, workS: 90, restS: 0 })).toBe('2 × 1 min 30');
+    expect(workoutReps({ reps: 2, workS: 3600, restS: 0 })).toBe('2 × 1 h 00');
+    const mixed = workoutFromBlocks([
+      { kind: 'libre', label: 'Échauffement', durationS: 600 },
+      { kind: 'series', reps: 5, workS: 30, restS: 60 },
+      { kind: 'libre', label: 'Récupération', durationS: 180 },
+      { kind: 'series', reps: 4, workS: 60, restS: 30 },
+      { kind: 'libre', label: 'Récupération', durationS: 60 },
+      { kind: 'libre', label: 'Retour au calme', durationS: 540 },
+    ])!;
+    expect(workoutReps(mixed)).toBe('5 × 30 s + 4 × 1 min');
+    expect(workoutDetail(mixed)).toBe('avec échauffement, récupération et retour au calme · 35 min en tout');
+    const warm = workoutFromBlocks([{ kind: 'libre', label: 'Échauffement', durationS: 600 }, { kind: 'series', reps: 3, workS: 60, restS: 60 }])!;
+    expect(workoutDetail(warm)).toBe('repos 1 min · avec échauffement · 15 min en tout');
   });
 
   it('écarte une séance hors bornes ou en secondes non entières', () => {

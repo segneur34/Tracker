@@ -6,6 +6,11 @@
     display: none;
   }
 
+  /* Les blocs s'effacent : leur contenu se pose directement dans la page, dans l'ordre de départ. */
+  .rec-page .rec-block {
+    display: contents;
+  }
+
   .ui-page.rec-page:has(.rec-map) {
     /* Les chiffres demandent moins de place que des panneaux : la carte garde de quoi loger zoom et « Réduire la carte ». */
     --rec-map-w: clamp(calc(var(--land-w) * 0.45), calc(var(--land-w) - var(--land-side-min)), calc(var(--land-w) * 0.5));
@@ -59,7 +64,8 @@
     align-items: start;
   }
 
-  .rec-page:not(:has(.rec-map)) > * {
+  .rec-page:not(:has(.rec-map)) > *,
+  .rec-page:not(:has(.rec-map)) .rec-block > * {
     grid-column: 1 / -1;
   }
 
@@ -129,17 +135,74 @@
   margin-left: auto;
 }
 
-/* Tuile « BPM » de la carte « En cours » : allongée, sur une ligne, au-dessus de Durée et Vitesse, dans le style des
-   tuiles. */
+/* Blocs de la page (lot 360), dans l'ordre rangé par l'utilisateur ; un bloc sans contenu ne laisse pas de vide. La
+   liste elle-même ne compte pas : ses blocs s'espacent comme le reste de la page. */
+.rec-blocks {
+  display: contents;
+}
+
+.rec-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.rec-block:empty {
+  display: none;
+}
+
+/* Mode « ranger » : les blocs restent montés à leur largeur (la carte ne se recadre pas), hors de vue et du doigt. */
+.rec-page:has(> .rec-blocks--away) {
+  position: relative;
+}
+
+.rec-blocks--away {
+  position: absolute;
+  top: 0;
+  left: var(--space-5);
+  right: var(--space-5);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+/* Appui long sur un bloc : pas de texte sélectionné sous le doigt. */
+@media (pointer: coarse) {
+  .rec-block {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  .rec-block :is(input, textarea) {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+}
+
+/* Bloc du cœur (lot 360) : les battements sur une ligne, en grand ; dessous, les secours de la ceinture et les bornes. */
+.rec-heart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+}
+
+.rec-heart > .rec-band,
+.rec-heart > .rec-rescue {
+  margin-bottom: 0;
+}
+
 .rec-bpm {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  margin-bottom: var(--space-2);
-  padding: 14px 16px;
-  border-radius: var(--radius-m);
-  background: var(--bg);
 }
 
 .rec-bpm__label {
@@ -159,7 +222,7 @@
   text-align: right;
 }
 
-/* Course à bornes en cours, sous la tuile BPM (05/11) : la bande et « Modifier » ; boutons de sa fenêtre.
+/* Course à bornes en cours, sous les battements (05/11) : la bande et « Modifier » ; boutons de sa fenêtre.
    Même ligne pour les boutons de secours (lot 232) : ceinture (« Réessayer », « Arrêter de chercher », « Reprendre la
    ceinture ») sous la tuile BPM, GPS (« Réessayer », « Activer la localisation ») sous la ligne d'état ; sous l'alerte
    rouge à leur place quand elle dit la panne, jamais aux deux endroits. */
