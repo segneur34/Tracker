@@ -147,6 +147,16 @@ const attendre = async (b, motif, quoi, timeout = 8000) => {
   await b.waitFor(`${motif}.test(document.body.innerText)`, { timeout, label: quoi });
   return texte(b);
 };
+/**
+ * Sans dossier retenu, la fenêtre du premier lancement (lot 367) s'ouvre par-dessus la page, à chaque chargement :
+ * « Plus tard » la ferme, et la carte de la mémoire, que ce script éprouve, est dessous. Elle a son propre script
+ * (`exe-premier-lancement.mjs`).
+ */
+const fermerAccueil = async (b) => {
+  await b.waitFor(`Boolean(document.querySelector('.first-run .first-run__later'))`, { timeout: 8000, label: 'fenêtre du premier lancement' });
+  await b.clickText('Plus tard', '.first-run button');
+  await b.waitFor(`!document.querySelector('.first-run')`, { timeout: 3000, label: 'fenêtre refermée' });
+};
 /** Les boutons s'écrivent en capitales à l'écran (`text-transform`), que `innerText` rend : la casse ne compte pas. */
 const contient = (t, s) => t.toLowerCase().includes(s.toLowerCase());
 const ligne = (t, motif) => t.split('\n').find((l) => motif.test(l)) ?? '(absente)';
@@ -171,6 +181,7 @@ try {
   let sessionsLancement1 = '';
   await avecProgramme(A.profil, { TRACKER_DOCUMENTS: A.documents, TRACKER_BANC_SANSFIL_ACTIF: '1' }, async (b, p) => {
     await b.go('/', 5000);
+    await fermerAccueil(b);
     const t = await attendre(b, /Dossier proposé/, 'carte');
     check('la carte dit « Aucun dossier mémoire choisi. »', t.includes('Aucun dossier mémoire choisi.'), ligne(t, /mémoire/i));
     check('la carte propose « Dossier proposé : <Documents>\\Tracker »', t.includes(`Dossier proposé : ${propose}`), ligne(t, /proposé/));
@@ -264,6 +275,7 @@ try {
   check('préparation : un GPX sans fiche dans sessions/', fiches(C.telephone).length === 0 && gpxs(C.telephone).length === 1);
   await avecProgramme(C.profil, { TRACKER_DOCUMENTS: C.documents, TRACKER_BANC_DOSSIER: C.telephone }, async (b, p) => {
     await b.go('/', 5000);
+    await fermerAccueil(b);
     await attendre(b, /Dossier proposé/, 'carte');
     check('clic « Choisir un autre dossier »', (await b.clickText('Choisir un autre dossier')) === 'ok');
     await b.waitFor(() => fiches(C.telephone).length >= 1, { timeout: 10000, label: 'fiche créée' });
@@ -324,6 +336,7 @@ try {
   mkdirSync(documentsE, { recursive: true });
   await avecProgramme(E.profil, { TRACKER_DOCUMENTS: documentsE, OneDrive: documentsE }, async (b) => {
     await b.go('/', 5000);
+    await fermerAccueil(b);
     const t = await attendre(b, /Dossier proposé/, 'carte');
     const attendu = join(E.parent, 'Tracker');
     check('le dossier proposé est hors de OneDrive (à côté de Documents)', t.includes(`Dossier proposé : ${attendu}`), ligne(t, /proposé/));
@@ -338,6 +351,7 @@ try {
   const avantF = empreinte(propose);
   await avecProgramme(F.profil, { TRACKER_DOCUMENTS: F.documents, TRACKER_BANC_DOSSIER: join(propose, 'sessions') }, async (b) => {
     await b.go('/', 5000);
+    await fermerAccueil(b);
     await attendre(b, /Dossier proposé/, 'carte');
     check('clic « Choisir un autre dossier »', (await b.clickText('Choisir un autre dossier')) === 'ok');
     const t = await attendre(b, /est un dossier de la mémoire Tracker/, 'refus');
@@ -428,6 +442,7 @@ try {
   await avecProgramme(G.profil, { TRACKER_DOCUMENTS: G.documents }, async (b) => {
     b.onMessage((m) => { if (m.method === 'Page.javascriptDialogOpening') fenetresG.push(m.params.message); });
     await b.go('/', 5000);
+    await fermerAccueil(b);
     await attendre(b, /Dossier proposé/, 'carte');
     check('clic « Utiliser ce dossier »', (await b.clickText('Utiliser ce dossier')) === 'ok');
     await b.waitFor(() => existsSync(join(memG, FICHIER_MARQUEUR)), { timeout: 8000, label: 'marqueur' });
@@ -622,6 +637,7 @@ try {
   const memH = join(H.choisi, 'Tracker');
   await avecProgramme(H.profil, { TRACKER_DOCUMENTS: H.documents, TRACKER_BANC_DOSSIER: H.choisi }, async (b) => {
     await b.go('/', 5000);
+    await fermerAccueil(b);
     await attendre(b, /Dossier proposé/, 'carte');
     check('h. clic « Choisir un autre dossier »', (await b.clickText('Choisir un autre dossier')) === 'ok');
     await b.waitFor(() => existsSync(join(memH, FICHIER_MARQUEUR)), { timeout: 8000, label: 'marqueur dans Tracker' });
@@ -649,6 +665,7 @@ try {
   try {
     await avecProgramme(I.profil, { TRACKER_DOCUMENTS: I.documents, TRACKER_BANC_DOSSIER: I.choisi }, async (b) => {
       await b.go('/', 5000);
+      await fermerAccueil(b);
       await attendre(b, /Dossier proposé/, 'carte');
       check('i. clic « Choisir un autre dossier »', (await b.clickText('Choisir un autre dossier')) === 'ok');
       const t = await attendre(b, /Dossier conseillé/, 'refus');

@@ -1,0 +1,253 @@
+/* Fenêtre du premier lancement du programme Windows (`FirstRunWindow.tsx`, lot 367) : un `Dialog` plus large, aux
+   couleurs de la voile (le bouton principal des fenêtres). Le programme descend à 360 × 480 : la fenêtre défile. */
+
+.first-run {
+  /* Marge intérieure comprise : à 480 px de haut, le titre et les boutons ne sortent pas de l'écran. */
+  box-sizing: border-box;
+  width: min(660px, 100%);
+  padding: var(--space-5) var(--space-6);
+}
+
+.first-run .ui-dialog__head {
+  font-size: var(--text-xl);
+  line-height: 1.25;
+}
+
+.first-run .ui-dialog__head strong {
+  font-weight: 600;
+}
+
+.first-run__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  line-height: 1.5;
+}
+
+.first-run__body p {
+  margin: 0;
+}
+
+.first-run__quiet {
+  color: var(--muted);
+  font-size: var(--text-s);
+}
+
+/* Les trois étapes : un trait au-dessus de chacune, vert une fois faite, à la couleur du bouton pour celle en cours. */
+.first-run__steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: var(--text-s);
+}
+
+.first-run__steps li {
+  padding-top: var(--space-1);
+  border-top: 4px solid var(--surface-sunken);
+  overflow-wrap: anywhere;
+}
+
+.first-run__steps .first-run__step--now {
+  border-color: var(--voile);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.first-run__steps .first-run__step--done {
+  border-color: var(--success);
+  color: var(--ink-2);
+}
+
+/* Un chemin, sélectionnable, coupé n'importe où plutôt que de déborder. */
+.first-run__path {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-sunken);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.first-run__alert,
+.first-run__note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-s);
+  overflow-wrap: anywhere;
+}
+
+.first-run__alert {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+
+.first-run__note {
+  background: var(--voile-soft);
+}
+
+/* « Plus tard » à gauche, les autres boutons à droite. */
+.first-run__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.first-run .first-run__later {
+  margin-right: auto;
+  padding: 0 var(--space-3);
+  color: var(--muted);
+}
+
+/* Texte à gauche, téléphone dessiné à droite. */
+.first-run__two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.first-run__fields {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.first-run__code {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.3em;
+  font-size: clamp(var(--text-display), 8vw, 56px);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: 1.1;
+}
+
+.first-run__phone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  width: 132px;
+  height: 236px;
+  padding: var(--space-2);
+  border: 6px solid var(--ink-2);
+  border-radius: 22px;
+  background: var(--bg);
+  font-size: var(--text-s);
+  line-height: 1.3;
+  text-align: center;
+}
+
+.first-run__phone-logo {
+  font-family: var(--font-logo);
+  font-size: var(--text-l);
+}
+
+.first-run__phone-input {
+  padding: var(--space-1) var(--space-2);
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.first-run__bar {
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: var(--radius-s);
+  overflow: hidden;
+  background: var(--surface-sunken);
+  color: var(--voile);
+  accent-color: var(--voile);
+  appearance: none;
+}
+
+.first-run__bar::-webkit-progress-bar {
+  background: var(--surface-sunken);
+}
+
+.first-run__bar::-webkit-progress-value {
+  background: var(--voile);
+}
+
+.first-run__app summary {
+  min-height: 32px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.first-run__app-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding-top: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+/* « Tout est prêt » : un nombre par tuile. */
+.first-run__got {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--space-3);
+}
+
+.first-run__got > div {
+  padding: var(--space-3);
+  border-radius: var(--radius-m);
+  background: var(--surface-sunken);
+  color: var(--ink-2);
+  font-size: var(--text-s);
+}
+
+.first-run__got strong {
+  display: block;
+  color: var(--ink);
+  font-size: var(--text-title);
+  line-height: 1.1;
+}
+
+/* Fenêtre du programme étroite ou basse : le dessin du téléphone laisse la place au texte. */
+@media (max-width: 559.98px), (max-height: 599.98px) {
+  .first-run__two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .first-run__phone {
+    display: none;
+  }
+}
+
+@media (max-width: 559.98px) {
+  .first-run {
+    padding: var(--space-4);
+  }
+
+  /* « Synchronisation ✓ » tient sur une ligne à 360 px. */
+  .first-run__steps {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 0.9fr) minmax(0, 1.3fr);
+    font-size: var(--text-xs);
+  }
+
+  .first-run__actions .ui-btn {
+    flex: 1 1 100%;
+  }
+
+  .first-run .first-run__later {
+    order: 9;
+    margin: 0;
+  }
+}

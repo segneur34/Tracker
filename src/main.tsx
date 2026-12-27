@@ -12,6 +12,7 @@ import { isIntervalTimerActive, startIntervalTimer } from './hooks/useIntervalTi
 import { startWatchTimer } from './hooks/watchTimer';
 import { startLiveRecording } from './hooks/useLiveRecording';
 import { startMarkGuide } from './hooks/useMarkGuide';
+import { startFirstRunGuide } from './hooks/firstRunGuide';
 import { startFitnessTestGuide } from './hooks/useFitnessTest';
 import { startZoneAlertGuide } from './hooks/useZoneAlert';
 import { startRecordingNotification } from './hooks/recordingNotification';
@@ -89,6 +90,8 @@ void initStorage()
       forgetFormerAnalysisTabs();
       return false;
     });
+    // Page rechargée par le dossier que la fenêtre du premier lancement vient d'adopter : elle reprend à la suite (lot 367).
+    startFirstRunGuide();
     ReactDOM.createRoot(document.getElementById('root')!).render(
       <React.StrictMode>
         <ErrorBoundary>

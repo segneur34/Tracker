@@ -31,7 +31,11 @@ const splitLast = (path: string): { parent: string; name: string } => {
   return { parent: parent.endsWith(':') ? `${parent}\\` : parent, name: path.slice(cut + 1) };
 };
 
-const reasonText = ({ reason, folder, system, use }: FolderRefusal): string => {
+/** Le dossier qui porte ce chemin (`C:\Program Files` pour `C:\Program Files\Tracker`, `D:\` pour `D:\Tracker`). */
+export const parentFolder = (path: string): string => splitLast(path).parent;
+
+/** Le refus en clair, sans ce qu'il reste à faire. */
+export const folderRefusalReason = ({ reason, folder, system, use }: FolderRefusal): string => {
   /** Un chemin de Windows s'écrit tel quel ; ailleurs, on n'a que des noms : ils sont mis entre guillemets. */
   const shown = (path: string) => (system === undefined ? path : `« ${path} »`);
   const cannot = `Tracker ne peut rien enregistrer dans ${system === undefined ? '' : 'le dossier '}${shown(folder)} : `;
@@ -68,5 +72,5 @@ export const folderRefusalText = (refusal: FolderRefusal): string => {
   const next = advised !== null ? `Dossier conseillé : ${advised}.`
     : kept === null ? 'Choisissez un autre dossier.'
       : use === 'copies' ? `Les copies restent dans ${kept}.` : `Rien n'a changé : vos sessions restent dans ${kept}.`;
-  return `${reasonText(refusal)} ${next}`;
+  return `${folderRefusalReason(refusal)} ${next}`;
 };

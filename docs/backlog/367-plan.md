@@ -121,3 +121,9 @@ Relevés à 360 × 480 et en sombre dans a. Environ une minute visée, à mesure
 - §9 : le bandeau des réglages reste, c'est la règle actuelle (`docs/DECISIONS.md` §8) ; rien n'est pris d'office.
 - Tout le lot se code après le commit du 368/369, étapes A et B ensemble.
 - Les écarts du §4 et les textes du §5 sont acceptés : la phrase « Rien ne sera supprimé » n'apparaît que là où elle est vraie.
+
+## Reprise (27/12)
+
+- Lots 365/366 (295bafdb) et 369/368 (fdf7a1b0) commités, vérifiés, relus. Le 367 est en cours dans l'arbre, non commité : repartir de `git status` et `git diff`, ne pas le refaire.
+- Reste ensuite : `npm run verif`, relecture, banc (`exe-premier-lancement`, mémoire, synchroniser avec et sans `--sansfil`, application), commit « à valider ».
+- Accord donné par l'utilisateur le 27/12 : une fois tout bon, construire APK et programme Windows 1.1.27, les mettre dans le dossier livraison, installer sur ce PC et sur le téléphone. Ni envoi GitHub, ni montre.

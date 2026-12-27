@@ -133,17 +133,20 @@ export const watchPlugSyncPlan = (needsProbe: boolean, phoneLink: PhoneLinkNow |
 };
 
 /**
- * Vrai si le dossier `synchro/` de la mémoire de l'ordinateur (`entries`, sa liste) tient la base d'au moins un
- * téléphone (`<identifiant>.json`, `syncBasePath`) : cet ordinateur a déjà synchronisé un téléphone, par le Wi-Fi ou
- * le câble. Le témoin d'une synchronisation en cours (`en-cours.json`) et les sous-dossiers ne comptent pas.
+ * Les téléphones dont le dossier `synchro/` de la mémoire de l'ordinateur (`entries`, sa liste) tient la base
+ * (`<identifiant>.json`, `syncBasePath`) : leurs identifiants. Le témoin d'une synchronisation en cours
+ * (`en-cours.json`) et les sous-dossiers ne comptent pas.
  */
-export const syncListingKnowsPhone = (entries: readonly { name: string; kind: string }[]): boolean =>
-  entries.some((e) => {
-    if (e.kind !== 'file' || !/\.json$/i.test(e.name)) return false;
+export const syncListingPhones = (entries: readonly { name: string; kind: string }[]): string[] =>
+  entries.flatMap((e) => {
+    if (e.kind !== 'file' || !/\.json$/i.test(e.name)) return [];
     const id = e.name.slice(0, -'.json'.length);
     // « en-cours » a la forme d'un identifiant : le témoin est écarté par son nom.
-    return id.toLowerCase() !== 'en-cours' && isSyncId(id);
+    return id.toLowerCase() !== 'en-cours' && isSyncId(id) ? [id] : [];
   });
+
+/** Vrai si `synchro/` tient la base d'au moins un téléphone : cet ordinateur en a déjà synchronisé un, par le Wi-Fi ou le câble. */
+export const syncListingKnowsPhone = (entries: readonly { name: string; kind: string }[]): boolean => syncListingPhones(entries).length > 0;
 
 /** Phrase discrète d'un téléphone connu mais injoignable après l'import de la montre (pas un ennui : tout est rangé). */
 export const WATCH_PHONE_LATER_TEXT = 'Le téléphone sera mis à jour à la prochaine synchronisation.';

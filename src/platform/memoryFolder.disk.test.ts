@@ -5,7 +5,7 @@ import { desktopBridge, type DesktopMemoryBridge } from './desktopBridge';
 import { WINDOWS_DENIED_TEXT } from './errorText';
 import {
   FolderRefusedError, canChooseFolder, chooseMemoryFolder, desktopMemoryPlace, fileErrorCode, forgetChosenFolder,
-  openMemoryFolder, reconnectMemoryFolder, type MemoryFolder,
+  inspectDesktopFolder, openMemoryFolder, reconnectMemoryFolder, type MemoryFolder,
 } from './memoryFolder';
 import { appShell, isDesktopApp } from './runtime';
 
@@ -243,6 +243,7 @@ describe('mémoire du programme Windows', () => {
     const refusal = await chooseMemoryFolder().catch((err: unknown) => err);
     expect(refusal).toMatchObject({
       advised: null,
+      refusal: { reason: 'systeme', folder: join(programmes, 'Tracker') },
       message: `Tracker ne peut rien enregistrer dans ${join(programmes, 'Tracker')} : Windows réserve ce dossier aux programmes. `
         + `Rien n'a changé : vos sessions restent dans ${join(documents, 'Tracker')}.`,
     });
@@ -253,6 +254,37 @@ describe('mémoire du programme Windows', () => {
   it('renoncement dans la fenêtre : rien ne change', async () => {
     launch();
     expect(await chooseMemoryFolder('documents')).toBeNull();
+    expect(await nextLaunchLabel()).toBeNull();
+  });
+
+  it('lire avant d’adopter : rien d’écrit ni de retenu, puis « candidate » adopte ce dossier (lot 367)', async () => {
+    launch();
+    await openMemoryFolder();
+    const proposed = join(documents, 'Tracker');
+    expect(await inspectDesktopFolder('proposed')).toEqual({ path: proposed, inside: false, memory: proposed, sessions: [] });
+    const cle = join(tmp, 'Clé');
+    await fs.mkdir(join(cle, 'Tracker', 'sessions'), { recursive: true });
+    await fs.writeFile(join(cle, 'Tracker', 'sessions', 'a.gpx'), 'trace');
+    choix = cle;
+    const found = await inspectDesktopFolder('documents');
+    expect(found).toMatchObject({ path: cle, inside: true, memory: join(cle, 'Tracker'), sessions: [{ name: 'a.gpx', size: 5 }] });
+    expect(await fs.readdir(documents)).toEqual([]);
+    expect(await fs.readdir(profil)).toEqual([]);
+    expect(desktopMemoryPlace()).toMatchObject({ state: 'none' });
+    // Renoncer à en choisir un autre garde celui qu'on vient de lire.
+    choix = null;
+    expect(await inspectDesktopFolder('documents')).toBeNull();
+    expect(await chooseMemoryFolder('candidate')).toMatchObject({ folder: { label: join(cle, 'Tracker') }, placed: 'inside' });
+    expect(await nextLaunchLabel()).toBe(join(cle, 'Tracker'));
+  });
+
+  it('lire un sous-dossier d’une mémoire : refusé, et rien ne s’adopte ensuite', async () => {
+    launch();
+    const memory = join(maison, 'Sauvegarde');
+    await fs.mkdir(join(memory, 'sessions'), { recursive: true });
+    choix = join(memory, 'sessions');
+    await expect(inspectDesktopFolder('documents')).rejects.toMatchObject({ refusal: null, advised: null });
+    await expect(chooseMemoryFolder('candidate')).rejects.toThrow('Aucun dossier désigné');
     expect(await nextLaunchLabel()).toBeNull();
   });
 

@@ -2,7 +2,7 @@ import { dayMonthYearTime } from '../core/calendar';
 import { formatDecimal, formatSessionDate, pad2 } from '../core/units';
 import { conflictLabels } from './recordMerge';
 import type { SyncSideName } from './syncBase';
-import type { SyncOutcome } from './syncOutcome';
+import type { SyncOutcome, SyncSessionCount } from './syncOutcome';
 import type { SyncItem, SyncLeftReason, SyncOp } from './syncPlan';
 import type { RouteSyncItem, RouteSyncOp } from './syncRoutes';
 import type { WirelessDepartureReason } from '../platform/wirelessPhone';
@@ -137,6 +137,8 @@ export interface SyncWait {
   departure: WirelessDepartureReason | null;
   /** Raison technique d'une liaison perdue, montrée repliée. */
   detail: string | null;
+  /** Sessions déjà traitées quand la liaison est tombée, absent si on ne le sait pas ; dit par la fenêtre du premier lancement. */
+  sessions?: SyncSessionCount;
 }
 
 /** Ce que la fenêtre montre pendant qu'elle attend. */

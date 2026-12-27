@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { emptySyncBase, serializeSyncBase } from '../../library/syncBase';
 import { emptySyncOutcome, type SyncOutcome } from '../../library/syncOutcome';
 import { describePhoneSync } from '../../library/syncReport';
 import type { SyncItem } from '../../library/syncPlan';
@@ -58,6 +59,8 @@ let notes: string[];
 /** Doublons de la montre retirés à chaque recherche (lot 306), un nombre par appel ; 0 ensuite. */
 let withdrawals: number[];
 let watchChecks: number;
+/** Le plan et le compte des sessions de chaque passe, dans l'ordre ; aucun ensuite. */
+let counts: { items: SyncItem[]; sessions: { done: number; total: number } }[];
 /** Fiches que la montre complète après une passe, et les comptes demandés. */
 let gifts: boolean[];
 
@@ -128,8 +131,9 @@ const load = async () => {
     synchronizePhone: async (_folder: unknown, options: SyncLockOptions) => {
       calls.push(options);
       await options.phoneRecording?.();
-      options.onPlanned?.({} as never, firstMeeting ? 'noBase' : null);
-      options.onProgress?.(3, 5);
+      const counted = counts.shift();
+      options.onPlanned?.((counted ? { items: counted.items } : {}) as never, firstMeeting ? 'noBase' : null);
+      options.onProgress?.(3, 5, counted?.sessions);
       if (failNext) {
         const err = failNext;
         failNext = null;
@@ -150,6 +154,7 @@ beforeEach(() => {
   notes = [];
   withdrawals = [];
   gifts = [];
+  counts = [];
   watchChecks = 0;
   wireless = { available: false, state: wirelessOn(), phones: [], grant: 'accordee' };
   arrivals = new Set();
@@ -630,6 +635,48 @@ describe('attentes', () => {
     const step = sync.phoneSyncStep();
     expect(step).toMatchObject({ step: 'over', result: { outcome: { linkLost: null } } });
     expect(step.step === 'over' && step.result.kind === 'synced' && step.result.outcome.done.map((i) => i.startMs)).toEqual([2, 1]);
+  });
+
+  it('compte des sorties : dit pendant l’attente, puis la reprise y ajoute celles déjà faites que son plan n’a plus (lot 367)', async () => {
+    vi.useFakeTimers();
+    const other = (startMs: number): SyncItem => ({ ...sent, startMs });
+    outcomes = [synced({ done: [sent, other(3), held], linkLost: 'coupée' }), synced({ done: [other(4)] })];
+    counts = [
+      { items: [sent, other(3), other(4), other(5), held], sessions: { done: 2, total: 4 } },
+      // La session 3 a changé depuis : elle est de nouveau au plan, et n'est comptée qu'une fois.
+      { items: [other(3), other(4), other(5)], sessions: { done: 1, total: 3 } },
+    ];
+    stateQueue = [READY, { etat: 'absent' }];
+    const sync = await load();
+    const done = sync.synchronizeWithPhone();
+    await flush();
+    expect(sync.phoneSyncStep()).toMatchObject({ step: 'waiting', wait: { reason: 'lost', sessions: { done: 2, total: 4 } } });
+    await vi.advanceTimersByTimeAsync(sync.WAIT_POLL_MS);
+    await done;
+    calls[1].onProgress?.(1, 9, { done: 1, total: 3 });
+    expect(sync.phoneSyncStep()).toMatchObject({ step: 'syncing', done: 1, total: 9, sessions: { done: 2, total: 4 } });
+  });
+
+  it('ce que la mémoire sait d’un échange : jamais de téléphone, ou la fin de la dernière synchronisation entière', async () => {
+    const sync = await load();
+    const { lib } = await import('./memory');
+    expect(await sync.phoneHistory()).toBeNull();
+    const files: Record<string, string> = {};
+    lib.folder = {
+      list: async () => Object.keys(files).map((name) => ({ name, kind: 'file', size: 1, mtimeMs: 0 })),
+      readText: async (path: string) => files[path.replace('synchro/', '')] ?? null,
+    } as never;
+    expect(await sync.phoneHistory()).toEqual({ met: false, syncedAtMs: null });
+    files['en-cours.json'] = '{}';
+    expect(await sync.phoneHistory()).toEqual({ met: false, syncedAtMs: null });
+    const base = (id: string, at: number | null) => serializeSyncBase({ ...emptySyncBase('ordinateur-1', id, null), syncedAtMs: at });
+    files['telephone-1.json'] = base('telephone-1', null);
+    expect(await sync.phoneHistory()).toEqual({ met: true, syncedAtMs: null });
+    files['telephone-2.json'] = base('telephone-2', 4000);
+    expect(await sync.phoneHistory()).toEqual({ met: true, syncedAtMs: 4000 });
+    lib.folder = { list: async () => { throw new Error('EIO'); } } as never;
+    expect(await sync.phoneHistory()).toEqual({ met: true, syncedAtMs: null });
+    lib.folder = null;
   });
 
   it('liaison perdue après une écriture sur le téléphone : la passe de reprise sait qu’il faut poser le marqueur', async () => {

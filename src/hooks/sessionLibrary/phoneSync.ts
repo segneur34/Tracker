@@ -1,14 +1,16 @@
 import { useSyncExternalStore } from 'react';
 import { errorMessage } from '../../core/basics';
-import { SYNC_DIR } from '../../library/syncBase';
-import { syncListingKnowsPhone, type PhoneLinkNow } from '../../library/syncChoice';
-import type { SyncOutcome } from '../../library/syncOutcome';
+import { SYNC_DIR, parseSyncBase, syncBasePath } from '../../library/syncBase';
+import { syncListingKnowsPhone, syncListingPhones, type PhoneLinkNow } from '../../library/syncChoice';
+import type { SyncOutcome, SyncSessionCount } from '../../library/syncOutcome';
+import type { SyncPlan } from '../../library/syncPlan';
 import {
   describeSyncQuestion, mergeSyncPasses, syncHasChangedItems, type PhoneCableHold, type PhoneLinkChannel,
   type PhoneNotReady, type PhoneSyncResult, type SyncQuestion, type SyncWait, type SyncWaitReason,
 } from '../../library/syncReport';
 import { authorizationOutcomeText, firewallNotice } from '../../library/wirelessPhone';
 import { noteJournal } from '../../platform/desktopBridge';
+import { fileErrorCode } from '../../platform/memoryFolder';
 import {
   keepReplacedFile, openSafetyCopy, phoneCanWrite, phoneChannel, phoneMemoryFolder, phoneState, type PhoneState,
 } from '../../platform/phoneCable';
@@ -81,8 +83,11 @@ export type PhoneSyncStep =
   /** L'ordinateur finit de créer les fiches de ses sessions (`done` sur `total`) avant l'échange. */
   | { step: 'computerBusy'; phone: string; channel: PhoneLinkChannel; done: number; total: number }
   | { step: 'comparing'; phone: string; channel: PhoneLinkChannel }
-  /** `done` fichiers de sessions traités sur `total` ; `first` : première synchronisation, rien n'est supprimé. */
-  | { step: 'syncing'; phone: string; channel: PhoneLinkChannel; done: number; total: number; first: boolean }
+  /**
+   * `done` fichiers de sessions traités sur `total` ; `first` : première synchronisation, rien n'est supprimé ;
+   * `sessions` : le même avancement en sessions, passes d'avant une coupure comprises, absent avant le premier compte.
+   */
+  | { step: 'syncing'; phone: string; channel: PhoneLinkChannel; done: number; total: number; first: boolean; sessions?: SyncSessionCount }
   /** Une question attend sa réponse ; `result` : ce qui a déjà été fait. */
   | { step: 'question'; question: SyncQuestion; result: SyncedResult }
   /**
@@ -206,6 +211,32 @@ export const phoneKnownNow = async (): Promise<boolean> => {
   return syncListingKnowsPhone(entries);
 };
 
+/** Ce que la mémoire de l'ordinateur sait d'un échange avec un téléphone, pour la fenêtre du premier lancement (lot 367). */
+export interface PhoneHistory {
+  /** Vrai si `synchro/` tient déjà la base d'un téléphone (ou ne se lit pas) : une suppression peut alors se transmettre. */
+  met: boolean;
+  /** Fin de la dernière synchronisation entière, d'après ces bases ; `null` si aucune. */
+  syncedAtMs: number | null;
+}
+
+/** Lit `synchro/` de la mémoire ouverte ; `null` sans mémoire. Ne lève pas. */
+export const phoneHistory = async (): Promise<PhoneHistory | null> => {
+  const folder = lib.folder;
+  if (!folder) return null;
+  let phones: string[];
+  try {
+    phones = syncListingPhones(await folder.list(SYNC_DIR));
+  } catch (err) {
+    return { met: fileErrorCode(err) !== 'NOT_FOUND', syncedAtMs: null };
+  }
+  const ends = await Promise.all(phones.map(async (id) => {
+    const read = parseSyncBase(await folder.readText(syncBasePath(id)).catch(() => null));
+    return read.state === 'ok' ? read.base.syncedAtMs : null;
+  }));
+  const known = ends.filter((at) => at !== null);
+  return { met: phones.length > 0, syncedAtMs: known.length > 0 ? Math.max(...known) : null };
+};
+
 const notReady = (state: Exclude<PhoneState, { etat: 'pret' }>): PhoneNotReady => {
   if (cableToolOptional(state)) return { kind: 'phone', state: 'absent' };
   switch (state.etat) {
@@ -236,12 +267,19 @@ const awaitComputerScan = async (phone: string, channel: PhoneLinkChannel): Prom
   }
 };
 
+/** Le compte des sessions d'une passe, plus celles faites avant elle (`earlier`) que son plan n'a plus à faire. */
+const withEarlierSessions = (now: SyncSessionCount, earlier: SyncOutcome | undefined, plan: SyncPlan | null): SyncSessionCount => {
+  const again = new Set(plan?.items?.filter((item) => item.ops.length > 0).map((item) => item.startMs));
+  const before = (earlier?.done ?? []).filter((item) => item.ops.length > 0 && !again.has(item.startMs)).length;
+  return { done: before + now.done, total: before + now.total };
+};
+
 /**
  * Une passe : état du téléphone, puis la synchronisation. `resume` : l'étape « Comparaison » n'est pas montrée.
- * `phoneChangedBefore` : une passe d'avant a écrit sur le téléphone ; celle-ci repose le marqueur `synchro`, que la
- * passe d'avant, coupée par la liaison, n'a peut-être pas pu écrire (une écriture de trop est sans effet).
+ * `earlier` : ce qu'ont fait les passes d'avant. L'une a écrit sur le téléphone : celle-ci repose le marqueur `synchro`,
+ * que la passe d'avant, coupée par la liaison, n'a peut-être pas pu écrire (une écriture de trop est sans effet).
  */
-const synchronize = async (options: RunOptions, resume: boolean, phoneChangedBefore: boolean): Promise<PhoneSyncResult> => {
+const synchronize = async (options: RunOptions, resume: boolean, earlier: SyncOutcome | undefined): Promise<PhoneSyncResult> => {
   let channel: PhoneLinkChannel | undefined;
   try {
     const state = await phoneState();
@@ -256,6 +294,7 @@ const synchronize = async (options: RunOptions, resume: boolean, phoneChangedBef
     if (!resume) progress.set({ step: 'comparing', phone, channel: link });
     await awaitComputerScan(phone, link);
     let first = false;
+    let planned: SyncPlan | null = null;
     const lock: SyncLockOptions = {
       recording: options.recording,
       phoneRecording: () => folder.recording(),
@@ -269,13 +308,17 @@ const synchronize = async (options: RunOptions, resume: boolean, phoneChangedBef
       heldToKeep: options.heldToKeep,
       heldRoutesToKeep: options.heldRoutesToKeep,
       phoneRoutes: true,
-      phoneChangedBefore,
+      phoneChangedBefore: earlier?.phoneChanged === true,
       keepReplaced: keepReplacedFile,
-      onPlanned: (_plan, reason) => {
+      onPlanned: (plan, reason) => {
         first = reason !== null;
+        planned = plan;
         progress.set({ step: 'syncing', phone, channel: link, done: 0, total: 0, first });
       },
-      onProgress: (done, total) => progress.set({ step: 'syncing', phone, channel: link, done, total, first }),
+      onProgress: (done, total, sessions) => progress.set({
+        step: 'syncing', phone, channel: link, done, total, first,
+        ...(sessions ? { sessions: withEarlierSessions(sessions, earlier, planned) } : {}),
+      }),
     };
     noteJournal(`Synchroniser : échange avec le téléphone (${link === 'sansFil' ? 'Wi-Fi' : 'câble'})`);
     return { kind: 'synced', phone, channel: link, outcome: await synchronizePhone(folder, lock) };
@@ -296,6 +339,8 @@ interface WaitCause {
   count: number | null;
   folder: string | null;
   detail: string | null;
+  /** Où en étaient les sessions, si on le sait. */
+  sessions?: SyncSessionCount;
 }
 
 /**
@@ -377,6 +422,7 @@ const waitUntilReady = (cause: WaitCause, options: RunOptions, phoneHint: string
     let wait: SyncWait = {
       reason: cause.reason, phone: phoneHint, wireless: wirelessAvailable(), lastSeenMs: null, firewall: null, wirelessOff: false,
       cable: cause.cable, count: cause.count, folder: cause.folder, midway: cause.midway, departure: null, detail: cause.detail,
+      ...(cause.sessions ? { sessions: cause.sessions } : {}),
     };
     const stops: (() => void)[] = [];
     const finish = (go: boolean): void => {
@@ -458,6 +504,8 @@ const launch = (options: RunOptions, how: LaunchHow = {}): Promise<void> => {
     /** Doublons de la montre cherchés (lot 306) : une fois par synchronisation. */
     let watchChecked = false;
     let lostResumes = 0;
+    /** Le dernier compte des sessions, gardé quand la reprise suivante est coupée avant d'avoir compté. */
+    let reachedSessions: SyncSessionCount | undefined;
     let phoneHint = how.resume?.phone ?? null;
     /** Ce qui est fait jusqu'ici, avec le téléphone : le compte rendu d'un arrêt en route. */
     let lastSynced: SyncedResult | null = how.answering?.result ?? null;
@@ -475,7 +523,10 @@ const launch = (options: RunOptions, how: LaunchHow = {}): Promise<void> => {
     };
     for (;;) {
       const giftsBefore = watchGiftCount();
-      const pass = await synchronize(options, resume, previous?.phoneChanged === true);
+      const pass = await synchronize(options, resume, previous);
+      // Où en étaient les sessions, pour l'attente qui suit une liaison perdue (l'étape « en cours » la porte encore ici).
+      const reached = progress.get();
+      const sessions = reached.step === 'syncing' ? reached.sessions : undefined;
       if (how.answering && passFailed(pass)) {
         // La réponse n'a rien réglé : la suivante repart des choix d'avant elle.
         current = how.answering.before;
@@ -496,7 +547,8 @@ const launch = (options: RunOptions, how: LaunchHow = {}): Promise<void> => {
       if (cause) {
         if (pass.kind === 'synced') previous = lastSynced?.outcome ?? pass.outcome;
         if (cause.reason === 'lost' && ++lostResumes > MAX_LOST_RESUMES && stopWith(cause.detail, 'linkLost')) return;
-        if (!(await waitUntilReady(cause, options, phoneHint))) {
+        if (sessions) reachedSessions = sessions;
+        if (!(await waitUntilReady({ ...cause, sessions: reachedSessions }, options, phoneHint))) {
           if (!stopWith(cause.detail, cause.reason === 'lost' ? 'linkLost' : 'error')) progress.set({ step: 'idle' });
           return;
         }

@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { FAMILY_ACCENT, FAMILY_LABEL } from '../core/activities';
 import { HOME_PATH, PROFILE_PATH, isSportSubpage, parentPage } from '../core/parentPage';
@@ -24,6 +24,9 @@ import WatchActivityQuestion from './WatchActivityQuestion';
 import IncomingFileNotice from './IncomingFileNotice';
 import ComputerSyncNotice from './ComputerSyncNotice';
 import { PhoneSyncTopButton, PhoneSyncWindow } from './PhoneSyncButton';
+
+/** Fenêtre du premier lancement (lot 367), programme Windows seulement : chargée à part, le téléphone ne la lit jamais. */
+const FirstRunWindow = lazy(() => import('./firstRun/FirstRunWindow'));
 
 /**
  * Cadre de toutes les pages : navigation et bandeau d'enregistrement.
@@ -299,6 +302,7 @@ function AppShell() {
       <ImportQuestion />
       <WatchActivityQuestion />
       {syncInTopbar && <PhoneSyncWindow />}
+      {desktop && <Suspense fallback={null}><FirstRunWindow /></Suspense>}
     </div>
   );
 }

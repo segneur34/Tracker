@@ -8,7 +8,7 @@ import {
   withoutSyncMemory,
   type SyncBase, type SyncFiles, type SyncSideName, type SyncStamp,
 } from '../../library/syncBase';
-import { emptySyncOutcome, type SyncOutcome, type SyncUnknownActivity } from '../../library/syncOutcome';
+import { emptySyncOutcome, type SyncOutcome, type SyncSessionCount, type SyncUnknownActivity } from '../../library/syncOutcome';
 import {
   planSync, restrictSyncPlan, syncDeletionSide, syncListing, syncPair, syncRecordsToRead, syncSide, syncTrashedFrom,
   type SyncAncestors, type SyncFirstReason, type SyncHeldChoice, type SyncItem, type SyncListing, type SyncOp, type SyncPlan,
@@ -171,9 +171,10 @@ export interface SyncOptions {
   shownName?: (record: SessionRecord | null, gpx: string) => string;
   /**
    * Fichiers de sessions traités sur leur total (« 12 fichiers sur 50 ») : chaque fichier copié, réécrit, mis à la
-   * corbeille ou retiré compte une fois ; une session laissée en route compte comme faite.
+   * corbeille ou retiré compte une fois ; une session laissée en route compte comme faite. `sessions` : le même
+   * avancement compté en sessions, sans celles que le plan ne fait que relever.
    */
-  onProgress?: (done: number, total: number) => void;
+  onProgress?: (done: number, total: number, sessions?: SyncSessionCount) => void;
   /**
    * Garde l'ancienne version d'un fichier (`syncReplaced.ts`) juste avant que la première synchronisation d'un téléphone
    * ne le remplace, d'un côté ou de l'autre ; rend le dossier de la copie. Si elle lève, le fichier est remplacé quand
@@ -947,17 +948,23 @@ export const executeSync = async (memory: MemoryFolder, remote: SyncRemote, opti
     const sessionFiles = plan.items.reduce((sum, item) => sum + filesOfItem(item), 0);
     const total = sessionFiles + (routePlan ? routePlanFiles(routePlan) : 0);
     let before = 0;
-    options.onProgress?.(0, total);
+    const sessionTotal = plan.items.filter((item) => item.ops.length > 0).length;
+    let sessionsBefore = 0;
+    /** Avancement : `files` fichiers, `sessions` sessions finies. */
+    const tell = (files: number, sessions: number): void => options.onProgress?.(files, total, { done: sessions, total: sessionTotal });
+    tell(0, 0);
     for (const item of plan.items) {
       receivedActivities = [];
       phoneRelisted = false;
       let reached = before;
       before += filesOfItem(item);
+      const sessionRank = sessionsBefore;
+      if (item.ops.length > 0) sessionsBefore += 1;
       try {
-        for (const op of item.ops) {
+        for (const [index, op] of item.ops.entries()) {
           await execute(op, item);
           reached += filesOfOp(op);
-          options.onProgress?.(reached, total);
+          tell(reached, index === item.ops.length - 1 ? sessionsBefore : sessionRank);
         }
         if (item.base.kind === 'forget') {
           base = withoutSyncLine(base, item.startMs);
@@ -983,12 +990,12 @@ export const executeSync = async (memory: MemoryFolder, remote: SyncRemote, opti
         if (err instanceof SyncLinkError) throw err;
         if (err instanceof StaleError) outcome.skipped.push(item);
         else outcome.failed.push({ item, detail: errorMessage(err, String(err)) });
-        if (before > reached) options.onProgress?.(before, total);
+        if (before > reached) tell(before, sessionsBefore);
       }
     }
     if (routeInput && routePlan) {
       let reachedRoutes = sessionFiles;
-      options.onProgress?.(reachedRoutes, total);
+      tell(reachedRoutes, sessionTotal);
       await executeRoutePlan(routePlan, routeInput, {
         folders,
         phone,
@@ -1004,11 +1011,11 @@ export const executeSync = async (memory: MemoryFolder, remote: SyncRemote, opti
         },
         onFiles: (files) => {
           reachedRoutes += files;
-          options.onProgress?.(reachedRoutes, total);
+          tell(reachedRoutes, sessionTotal);
         },
       }, outcome.routes);
     }
-    options.onProgress?.(total, total);
+    tell(total, sessionTotal);
     const devices = deviceIdsOf();
     await syncExtraFiles(folders, scope, await readExtrasPlan(folders, devices), outcome,
       (to, text) => (to === 'phone'

@@ -57,9 +57,9 @@ export { takeWatchSession, watchTakeRequest } from './sessionLibrary/watchTake';
 export { watchOfferNow } from './sessionLibrary/watchTraces';
 export {
   answerPhoneSyncQuestion, authorizePhoneSyncFirewall, cancelPhoneSyncWait, dismissPhoneSync, leavePhoneSyncQuestion,
-  openSafetyCopyFolder, phoneSyncStep, reopenPhoneSyncQuestion, synchronizeWithPhone, usePhoneSync,
+  openSafetyCopyFolder, phoneHistory, phoneSyncStep, reopenPhoneSyncQuestion, synchronizeWithPhone, usePhoneSync,
 } from './sessionLibrary/phoneSync';
-export type { PhoneSyncAnswer, PhoneSyncStep } from './sessionLibrary/phoneSync';
+export type { PhoneHistory, PhoneSyncAnswer, PhoneSyncStep } from './sessionLibrary/phoneSync';
 export { runningExchange } from './sessionLibrary/sync';
 export { startWatchAutoSync, syncConnected, useWatchRereading } from './sessionLibrary/syncConnected';
 export {
@@ -67,9 +67,10 @@ export {
   updateSessionRecord,
 } from './sessionLibrary/sessionRecords';
 export {
-  canChooseMemoryFolder, checkSyncMarker, chooseFolder, currentMemoryFolder, flushBeforeExit, openLibrary, reconnectFolder, refreshLibrary,
-  startLibraryUi, switchToBrowserMemory,
+  canChooseMemoryFolder, checkSyncMarker, chooseFolder, currentMemoryFolder, flushBeforeExit, inspectFolder, openLibrary, reconnectFolder,
+  refreshLibrary, startLibraryUi, switchToBrowserMemory,
 } from './sessionLibrary/lifecycle';
+export type { FolderChoice, FolderInspection } from './sessionLibrary/lifecycle';
 export { stashRoute, trashStore } from './sessionLibrary/trash';
 export type { TrashState } from './sessionLibrary/trash';
 export { deleteFromTrash, emptyWholeTrash, restoreFromTrash } from './sessionLibrary/trashRestore';

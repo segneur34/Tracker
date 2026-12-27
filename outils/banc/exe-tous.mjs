@@ -55,7 +55,7 @@ export const SCRIPTS_EXE = [
     quand: ['bureau/telephone.ts', 'bureau/adb.ts', 'bureau/copieSecurite.ts', 'bureau/disque.ts', 'bureau/journal.ts',
       'bureau/sansFil.ts (le Wi-Fi d\'abord, sinon le câble)',
       'src/library/sync*.ts', 'src/hooks/sessionLibrary/{phoneSync,sync,syncReplaced,syncRouteFiles,syncConnected}.ts',
-      'src/components/PhoneSyncButton.tsx (« Synchroniser avec le téléphone »)', 'src/components/InterruptedCopies.tsx',
+      'src/components/{PhoneSyncButton,PhoneSyncViews}.tsx (« Synchroniser avec le téléphone »)', 'src/components/InterruptedCopies.tsx',
       'src/platform/phoneCable.ts',
       'corbeille : src/library/trash*.ts, src/hooks/sessionLibrary/trash*.ts', 'src/planning/routeRecord.ts'],
   },
@@ -87,7 +87,7 @@ export const SCRIPTS_EXE = [
   {
     nom: 'application', fichier: 'exe-application.mjs', port: 9690, duree: 40,
     quand: ['bureau/applicationTelephone.ts', 'bureau/telephone.ts (installation d\'essai, file des commandes)',
-      'src/components/PhoneAppCard.tsx', 'src/platform/phoneApp.ts', 'src/components/ConnectionSettings.tsx'],
+      'src/components/PhoneAppCard.tsx', 'src/hooks/usePhoneApp.ts', 'src/platform/phoneApp.ts', 'src/components/ConnectionSettings.tsx'],
   },
   {
     nom: 'montre', fichier: 'exe-montre.mjs', port: 9710, duree: 20,
@@ -95,6 +95,15 @@ export const SCRIPTS_EXE = [
       'src/library/{watchIntake,watchTake}.ts', 'src/hooks/sessionLibrary/{watchPlug,watchTake,importer}.ts', 'src/hooks/useWatchTake.ts', 'src/library/fitToGpx.ts',
       'src/library/naming.ts (sports des FIT)', 'src/components/ImportQuestion.tsx', 'src/components/IncomingFileNotice.tsx',
       'bouton « Synchroniser » à flèche (lot 304) : src/components/PhoneSyncButton.tsx, src/library/syncChoice.ts, src/hooks/sessionLibrary/syncConnected.ts'],
+  },
+  {
+    // Ses sept cas se jouent côte à côte : un port de débogage et un port du serveur sans fil chacun.
+    nom: 'premier-lancement', fichier: 'exe-premier-lancement.mjs', port: 9720, duree: 35,
+    fixes: [9721, 9722, 9723, 9724, 9725, 9726, 9727, 9921, 9922, 9923, 9924, 9925, 9926, 9927],
+    quand: ['src/components/firstRun/*', 'src/hooks/{firstRunGuide,useFirstRun,usePhoneApp,useWirelessPhones}.ts', 'src/library/firstRun.ts',
+      'src/components/PhoneSyncViews.tsx', 'src/components/ui/Dialog.tsx', 'src/platform/{memoryFolder,folderRefusal}.ts',
+      'src/hooks/sessionLibrary/{lifecycle,phoneSync,sync,deviceSettings}.ts', 'bureau/memoire.ts', 'bureau/essaiEcriture.ts',
+      'bureau/sansFil.ts', 'src/main.tsx'],
   },
 ];
 

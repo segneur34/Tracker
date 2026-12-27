@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { folderRefusalText, type FolderRefusalReason } from './folderRefusal';
+import { folderRefusalReason, folderRefusalText, parentFolder, type FolderRefusalReason } from './folderRefusal';
 
 describe('folderRefusalText (lots 365 et 366)', () => {
   const folder = 'C:\\Program Files\\Tracker';
@@ -26,6 +26,12 @@ describe('folderRefusalText (lots 365 et 366)', () => {
     expect(folderRefusalText({ reason: 'copies', folder, kept: 'D:\\Tracker' })).toBe(`${starts.copies} Rien n'a changé : vos sessions restent dans D:\\Tracker.`);
     expect(folderRefusalText({ reason: 'plein', folder, kept: 'D:\\Copies', use: 'copies' })).toBe(`${starts.plein} Les copies restent dans D:\\Copies.`);
     expect(folderRefusalText({ reason: 'programme', folder, use: 'copies' })).toContain('vos copies pourraient');
+  });
+
+  it('la raison seule, et le dossier qui porte celui refusé (lot 367)', () => {
+    expect(folderRefusalReason({ reason: 'plein', folder, advised: 'D:\\Tracker', kept: 'E:\\Tracker' })).toBe(starts.plein);
+    expect(parentFolder(folder)).toBe('C:\\Program Files');
+    expect(parentFolder('D:\\Tracker')).toBe('D:\\');
   });
 
   it('la racine d’un disque garde sa barre', () => {

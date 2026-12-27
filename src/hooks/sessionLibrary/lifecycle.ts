@@ -7,9 +7,11 @@ import { imuFileName } from '../../library/record';
 import { markerTextWithDevice } from '../../library/syncBase';
 import { createSyncMarkerWatch, pollWhileVisible } from '../../library/syncWatch';
 import {
-  canChooseFolder, chooseMemoryFolder, fileErrorCode, FolderRefusedError, forgetChosenFolder, openMemoryFolder,
-  readOnlyFolder, reconnectMemoryFolder, type ChosenFolder, type DesktopChoiceStart, type FolderPlacement, type MemoryFolder,
+  canChooseFolder, chooseMemoryFolder, fileErrorCode, FolderRefusedError, forgetChosenFolder, inspectDesktopFolder,
+  openMemoryFolder, readOnlyFolder, reconnectMemoryFolder,
+  type ChosenFolder, type DesktopCandidate, type DesktopChoiceStart, type FolderPlacement, type MemoryFolder,
 } from '../../platform/memoryFolder';
+import type { FolderRefusal } from '../../platform/folderRefusal';
 import { isDesktopApp, isNativeApp } from '../../platform/runtime';
 import { jsonStore, settleStoredWrites, storageStartupFailure } from '../../platform/storage';
 import { errorMessage } from '../../core/basics';
@@ -277,8 +279,42 @@ export const canChooseMemoryFolder = canChooseFolder;
 export type FolderChoice =
   | { outcome: 'chosen'; label: string; placed: FolderPlacement }
   | { outcome: 'cancelled' }
-  | { outcome: 'refused'; text: string; advised: string | null }
+  | RefusedChoice
   | { outcome: 'failed'; text: string };
+
+/** Dossier refusé : la phrase entière, le dossier conseillé, et le refus lui-même s'il vient d'un essai d'écriture. */
+type RefusedChoice = { outcome: 'refused'; text: string; advised: string | null; refusal?: FolderRefusal };
+
+/** Ce qu'a donné la lecture d'un dossier avant de l'adopter (`inspectFolder`). */
+export type FolderInspection =
+  | { outcome: 'found'; folder: DesktopCandidate }
+  | { outcome: 'cancelled' }
+  | RefusedChoice
+  | { outcome: 'failed'; text: string };
+
+/** Publie pourquoi un dossier désigné n'a pas été pris (carte de la mémoire), et rend l'issue. */
+const folderNotTaken = (err: unknown): RefusedChoice | { outcome: 'failed'; text: string } => {
+  if (err instanceof FolderRefusedError) {
+    setState({ message: null, error: err.message, advisedFolder: err.advised });
+    return { outcome: 'refused', text: err.message, advised: err.advised, refusal: err.refusal ?? undefined };
+  }
+  const text = `Dossier inaccessible : ${errorMessage(err, 'erreur inconnue')}`;
+  setState({ error: text });
+  return { outcome: 'failed', text };
+};
+
+/**
+ * Lit le dossier proposé, ou celui choisi dans la fenêtre de Windows, sans l'adopter ni rien y écrire (programme
+ * Windows, premier lancement) ; `chooseFolder('candidate')` l'adopte. Un refus est aussi publié, comme par `chooseFolder`.
+ */
+export const inspectFolder = async (start: 'proposed' | 'documents'): Promise<FolderInspection> => {
+  try {
+    const folder = await inspectDesktopFolder(start);
+    return folder ? { outcome: 'found', folder } : { outcome: 'cancelled' };
+  } catch (err) {
+    return folderNotTaken(err);
+  }
+};
 
 /**
  * Dit où la mémoire a été mise quand ce n'est pas le dossier désigné lui-même (`Tracker` créé ou trouvé dedans), puis
@@ -307,13 +343,7 @@ export const chooseFolder = async (desktop: DesktopChoiceStart = 'window'): Prom
   try {
     choice = await chooseMemoryFolder(desktop);
   } catch (err) {
-    if (err instanceof FolderRefusedError) {
-      setState({ message: null, error: err.message, advisedFolder: err.advised });
-      return { outcome: 'refused', text: err.message, advised: err.advised };
-    }
-    const text = `Dossier inaccessible : ${errorMessage(err, 'erreur inconnue')}`;
-    setState({ error: text });
-    return { outcome: 'failed', text };
+    return folderNotTaken(err);
   }
   // Renoncement : le refus d'avant et son conseil restent à l'écran.
   if (!choice) return { outcome: 'cancelled' };

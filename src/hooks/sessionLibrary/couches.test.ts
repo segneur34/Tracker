@@ -28,7 +28,7 @@ const ENTRY_VALUES = [
   'adoptSettingsFile', 'answerActivityQuestion', 'answerImportQuestion', 'canChooseMemoryFolder', 'canImportSessions', 'checkSyncMarker', 'chooseFolder', 'currentMemoryFolder', 'deleteFromTrash', 'dismissIncomingNotice', 'dismissLibraryMessage',
   'emptyWholeTrash', 'restoreFromTrash', 'stashRoute', 'trashStore',
   'answerPhoneSyncQuestion', 'authorizePhoneSyncFirewall', 'cancelPhoneSyncWait', 'dismissPhoneSync', 'leavePhoneSyncQuestion',
-  'openSafetyCopyFolder', 'phoneSyncStep', 'reopenPhoneSyncQuestion',
+  'inspectFolder', 'openSafetyCopyFolder', 'phoneHistory', 'phoneSyncStep', 'reopenPhoneSyncQuestion',
   'runningExchange', 'synchronizeWithPhone','dismissSettingsOffer', 'findLibrarySession', 'flushBeforeExit', 'hasSessionMotion', 'importEntries', 'importFiles', 'importFromFolder',
   'importSettingsFile', 'keepOwnSettings', 'librarySession', 'loadFullSession', 'loadSessionGpx', 'openLibrary', 'queueOutdatedRefresh',
   'readLibraryState', 'readSessionExport', 'readSessionGpx', 'readSessionMotion', 'reconnectFolder', 'refreshLibrary',
@@ -40,7 +40,7 @@ const ENTRY_VALUES = [
   'useLibrarySession', 'usePhoneSync', 'useSessionName',
   'countErasable', 'eraseEverything', 'factoryReset',
 ];
-const ENTRY_TYPES = ['AddResult', 'AddStatus', 'LibraryState', 'LibraryStatus', 'PhoneSyncAnswer', 'PhoneSyncStep', 'ResetProgress', 'SettingsFileInfo', 'TrashState'];
+const ENTRY_TYPES = ['AddResult', 'AddStatus', 'FolderChoice', 'FolderInspection', 'LibraryState', 'LibraryStatus', 'PhoneHistory', 'PhoneSyncAnswer', 'PhoneSyncStep', 'ResetProgress', 'SettingsFileInfo', 'TrashState'];
 
 const isCode = (name: string): boolean => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) && !/\.fixture\.ts$/.test(name);
 

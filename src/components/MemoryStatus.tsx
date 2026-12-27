@@ -14,6 +14,7 @@ import { isDesktopApp, isNativeApp } from '../platform/runtime';
 import ImportButtons from './ImportButtons';
 import PanelTitle from './PanelTitle';
 import PhoneSyncButton from './PhoneSyncButton';
+import ResumeInstallButton from './firstRun/ResumeInstallButton';
 import SafetyCopyFolderSetting from './SafetyCopyFolderSetting';
 import RefreshLibraryButton from './RefreshLibraryButton';
 import ResetZone from './ResetZone';
@@ -23,6 +24,7 @@ import { useInSettings } from './helpContext';
 import Button from './ui/Button';
 import Card from './ui/Card';
 import { plural } from '../core/basics';
+import { IN_ONEDRIVE_TEXT } from '../library/firstRun';
 import { MAX_LISTED_FILE_BYTES } from '../library/reconcile';
 
 /**
@@ -47,7 +49,8 @@ import { MAX_LISTED_FILE_BYTES } from '../library/reconcile';
  * introuvable (« Réessayer »), dans OneDrive, refusé parce que rien ne s'y écrit (un dossier conseillé dans l'alerte, lot
  * 366) ; jamais la mémoire du navigateur. Dans Réglages, il y ajoute
  * « Synchroniser avec le téléphone » (`PhoneSyncButton`), qui met l'ordinateur et le téléphone branché par câble à
- * jour l'un de l'autre en un clic, dans sa fenêtre (une question seulement si une perte est possible), et le dossier
+ * jour l'un de l'autre en un clic, dans sa fenêtre (une question seulement si une perte est possible), « Reprendre
+ * l'installation » tant que celle du premier lancement n'est pas finie (`ResumeInstallButton`, lot 367), et le dossier
  * des copies de sécurité (`SafetyCopyFolderSetting`, lot 242-3). Partout dans Réglages, la case « Chercher le lieu
  * des sessions » (`PlaceSearchSetting`, lot 246). La corbeille a sa section à elle, juste après
  * (`TrashZone`, lot 268). Au bas de la carte détaillée, repliée, la remise à zéro (`ResetZone`, lot 252).
@@ -56,8 +59,6 @@ import { MAX_LISTED_FILE_BYTES } from '../library/reconcile';
 
 const mutedStyle = { margin: 0, color: 'var(--muted)', fontSize: 'var(--text-s)', lineHeight: 1.5 } as const;
 const rowStyle = { display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' } as const;
-
-const IN_ONEDRIVE_TEXT = "Ce dossier est dans OneDrive, qui peut gêner l'enregistrement des fichiers : un dossier hors de OneDrive est plus sûr.";
 
 function MemoryStatus({
   detailed = false, compact = false, collapse,
@@ -129,6 +130,7 @@ function MemoryStatus({
           <PhoneSyncButton />
         </div>
       )}
+      {detailed && desktop && <ResumeInstallButton />}
     </>
   );
 

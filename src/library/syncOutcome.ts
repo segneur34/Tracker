@@ -16,6 +16,12 @@ import type { RouteSyncItem, RouteSyncPlan } from './syncRoutes';
  */
 export type SyncStop = SyncRefusal | 'newerBase' | 'noTrash' | 'trashLocked' | 'memory' | 'busy' | 'phoneRecording';
 
+/** Sessions traitées sur celles que le plan fait changer d'un côté ou de l'autre (« Sortie 12 sur 312 ») : affichage seul. */
+export interface SyncSessionCount {
+  done: number;
+  total: number;
+}
+
 export interface SyncFailure {
   item: SyncItem;
   detail: string;

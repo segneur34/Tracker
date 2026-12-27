@@ -88,6 +88,8 @@ export const STORAGE_KEYS = {
   itineraireEnCours: 'tracker.itineraireEnCours',
   /** Sessions importées de la montre branchée au PC, par leur début (`hooks/sessionLibrary/watchPlug.ts`, lot 306). */
   montreImports: 'tracker.montreImports',
+  /** Installation du programme Windows commencée et pas finie (`hooks/firstRunGuide.ts`, lot 367). */
+  premierLancement: 'tracker.premierLancement',
 } as const;
 
 export type StorageKeyName = keyof typeof STORAGE_KEYS;

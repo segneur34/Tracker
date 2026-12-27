@@ -356,15 +356,18 @@ export const isMemorySubfolder = (pickedName: string, names: ReadonlySet<string>
 export class FolderRefusedError extends Error {
   /** Dossier où l'écriture marche, que `chooseMemoryFolder('advised')` fait adopter (programme Windows) ; `null` sans conseil. */
   readonly advised: string | null;
-  constructor(message: string, advised: string | null = null) {
+  /** Le refus d'un dossier où l'on ne peut pas écrire, que la fenêtre du premier lancement dit à sa façon ; `null` sinon. */
+  readonly refusal: FolderRefusal | null;
+  constructor(message: string, advised: string | null = null, refusal: FolderRefusal | null = null) {
     super(message);
     this.advised = advised;
+    this.refusal = refusal;
   }
 }
 
 /** Refus d'un dossier où Tracker ne peut pas écrire, avec sa phrase (`folderRefusal.ts`). */
 const cannotWrite = (refusal: FolderRefusal): FolderRefusedError =>
-  new FolderRefusedError(folderRefusalText(refusal), refusal.advised ?? null);
+  new FolderRefusedError(folderRefusalText(refusal), refusal.advised ?? null, refusal);
 
 /** Raison d'une écriture refusée par Android ou par le navigateur, d'après le code de l'erreur. */
 const refusalReasonOf = (err: unknown): FolderRefusalReason => {
@@ -748,10 +751,11 @@ export const desktopMemoryPlace = (): DesktopMemoryPlace | null => (isDesktopApp
 
 /**
  * Comment désigner le dossier dans le programme Windows : la fenêtre de Windows, ouverte sur le dossier retenu
- * (`window`) ou sur Documents (`documents`), le dossier proposé tel quel (`proposed`, « Utiliser ce dossier »), ou celui
- * que le dernier refus a conseillé (`advised`, même bouton).
+ * (`window`) ou sur Documents (`documents`), le dossier proposé tel quel (`proposed`, « Utiliser ce dossier »), celui
+ * que le dernier refus a conseillé (`advised`, même bouton), ou celui que `inspectDesktopFolder` vient de lire
+ * (`candidate`, même bouton encore, dans la fenêtre du premier lancement).
  */
-export type DesktopChoiceStart = 'window' | 'documents' | 'proposed' | 'advised';
+export type DesktopChoiceStart = 'window' | 'documents' | 'proposed' | 'advised' | 'candidate';
 
 /** Dernier nom d'un chemin de Windows ; le chemin entier pour la racine d'un disque. */
 const lastName = (path: string): string => path.split(/[\\/]/).filter((part) => part !== '').pop() ?? path;
@@ -784,30 +788,81 @@ const openDesktopMemory = async (): Promise<MemoryAccess> => {
   }
 };
 
+/** Dossier désigné dans le programme Windows, lu mais pas adopté : son chemin, et le sous-dossier qui tiendrait la mémoire. */
+interface DesignatedFolder {
+  path: string;
+  /** `''` pour le dossier désigné lui-même (`memoryBaseFor`). */
+  base: string;
+}
+
+/** Le dernier dossier désigné, que le programme garde comme candidat jusqu'à son adoption (`DesktopChoiceStart`, `candidate`). */
+let designated: DesignatedFolder | null = null;
+
 /**
- * Désigne le dossier mémoire du programme Windows. Le dossier proposé ou choisi est d'abord lu sans rien y écrire :
- * sous-dossier d'une mémoire refusé, `Tracker` retenu si un autre dossier a été désigné (`memoryBaseFor`) ; seulement
- * ensuite le programme le crée s'il manque, y essaie l'écriture, le retient, et il devient la mémoire. Un refus laisse
- * retenu le dossier d'avant. `null` si l'utilisateur renonce.
+ * Le dossier proposé, ou celui choisi dans la fenêtre de Windows, lu sans rien y écrire : sous-dossier d'une mémoire
+ * refusé, `Tracker` retenu si un autre dossier a été désigné (`memoryBaseFor`). `null` si l'utilisateur renonce : le
+ * dossier désigné avant le reste, comme le candidat du programme.
  */
-const chooseDesktopFolder = async (start: DesktopChoiceStart): Promise<ChosenFolder | null> => {
+const designateDesktopFolder = async (start: 'window' | 'documents' | 'proposed'): Promise<DesignatedFolder | null> => {
   let path: string;
   let names: Set<string>;
+  if (start === 'proposed') {
+    path = (await callDiskMemory((m) => m.proposer())).chemin;
+    names = new Set((await createDiskFolder('candidat', { label: path }).list('')).map((e) => e.name));
+  } else {
+    const choice = await callDiskMemory((m) => m.choisir({ titre: 'Dossier mémoire de Tracker', documents: start === 'documents' }));
+    if (!choice) return null;
+    path = choice.chemin;
+    names = new Set(choice.noms);
+  }
+  designated = null;
+  const pickedName = lastName(path);
+  if (isMemorySubfolder(pickedName, names)) throw subfolderRefusal(pickedName);
+  designated = { path, base: memoryBaseFor(pickedName, names) };
+  return designated;
+};
+
+/** Un dossier désigné et lu, pas encore adopté : ce que la fenêtre du premier lancement en dit (lot 367). */
+export interface DesktopCandidate {
+  /** Le dossier désigné. */
+  path: string;
+  /** Vrai si la mémoire serait son sous-dossier `Tracker`, là ou à créer. */
+  inside: boolean;
+  /** Le dossier de la mémoire : `path`, ou son `Tracker`. */
+  memory: string;
+  /** Contenu de son `sessions/`, vide s'il n'y en a pas ; aucun fichier n'est ouvert. */
+  sessions: FolderEntry[];
+}
+
+/**
+ * Lit le dossier proposé (`proposed`) ou celui choisi dans la fenêtre de Windows (`documents`) sans l'adopter ni rien y
+ * écrire ; `chooseMemoryFolder('candidate')` l'adopte ensuite. `null` si l'utilisateur renonce. Lève pour un
+ * sous-dossier d'une mémoire (`FolderRefusedError`), ou un dossier qui ne se lit pas. Programme Windows seulement.
+ */
+export const inspectDesktopFolder = async (start: 'proposed' | 'documents'): Promise<DesktopCandidate | null> => {
+  const found = await designateDesktopFolder(start);
+  if (!found) return null;
+  const { path, base } = found;
+  return {
+    path, inside: base !== '',
+    memory: base === '' ? path : `${path.replace(/[\\/]$/, '')}\\${base}`,
+    sessions: await createDiskFolder('candidat', { label: path, base }).list(SESSIONS_DIR),
+  };
+};
+
+/**
+ * Désigne le dossier mémoire du programme Windows. Le dossier proposé ou choisi est d'abord lu sans rien y écrire
+ * (`designateDesktopFolder`) ; seulement ensuite le programme le crée s'il manque, y essaie l'écriture, le retient, et
+ * il devient la mémoire. Un refus laisse retenu le dossier d'avant. `null` si l'utilisateur renonce.
+ */
+const chooseDesktopFolder = async (start: DesktopChoiceStart): Promise<ChosenFolder | null> => {
   let inside = false;
   // Le dossier conseillé n'est connu que du programme, qui l'a essayé : il n'y a rien à relire.
   if (start !== 'advised') {
-    if (start === 'proposed') {
-      path = (await callDiskMemory((m) => m.proposer())).chemin;
-      names = new Set((await createDiskFolder('candidat', { label: path }).list('')).map((e) => e.name));
-    } else {
-      const choice = await callDiskMemory((m) => m.choisir({ titre: 'Dossier mémoire de Tracker', documents: start === 'documents' }));
-      if (!choice) return null;
-      path = choice.chemin;
-      names = new Set(choice.noms);
-    }
-    const pickedName = lastName(path);
-    if (isMemorySubfolder(pickedName, names)) throw subfolderRefusal(pickedName);
-    inside = memoryBaseFor(pickedName, names) !== '';
+    const found = start === 'candidate' ? designated : await designateDesktopFolder(start);
+    if (!found && start === 'candidate') throw Object.assign(new Error('Aucun dossier désigné.'), { code: 'UNKNOWN' });
+    if (!found) return null;
+    inside = found.base !== '';
   }
   const adopted = await callDiskMemory((m) => m.adopter(start === 'advised' ? { conseil: true } : { descendre: inside }));
   if (adopted.issue === 'refuse') {

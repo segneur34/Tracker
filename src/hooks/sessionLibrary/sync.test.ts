@@ -477,6 +477,17 @@ describe('ce que la couche du bouton reçoit', () => {
     expect(seen).toEqual(['plan 2 noComputerId rien de copié', '0/5', '3/5', '5/5', '5/5']);
   });
 
+  it('l’avancement compte aussi les sessions : une par session à changer, jamais celles que le plan ne fait que relever', async () => {
+    const pair = pairOf();
+    putBoth(pair, 0);
+    putSyncSession(pair.computer, at(1), { imuBytes: 40 });
+    putSyncSession(pair.phone, at(2));
+    const seen: string[] = [];
+    const outcome = await run(pair, { onProgress: (_done, _total, sessions) => seen.push(`${sessions?.done}/${sessions?.total}`) });
+    expect(outcome.done).toHaveLength(3);
+    expect(seen).toEqual(['0/2', '1/2', '2/2', '2/2']);
+  });
+
   it('session de la corbeille encore sur le téléphone : la première passe la laisse et la question se pose ; « Retirer du téléphone » la retire', async () => {
     const pair = pairOf();
     for (let k = 0; k < 5; k++) putBoth(pair, k);

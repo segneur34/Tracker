@@ -57,6 +57,10 @@ export const SCREEN_BREAKPOINTS = {
   desktopLow: '(min-width: 1100px) and (max-height: 839.98px) and (pointer: fine)',
   /** Planification, grand écran (`PlanningPage.css`). */
   planningWide: '(min-width: 1200px)',
+  /** Premier lancement du programme Windows, fenêtre étroite ou basse : le dessin du téléphone s'efface (`firstRun.css`, lot 367). */
+  firstRunPlain: '(max-width: 559.98px), (max-height: 599.98px)',
+  /** Premier lancement du programme Windows, fenêtre étroite : marges et étapes resserrées, un bouton par ligne (`firstRun.css`, lot 367). */
+  firstRunNarrow: '(max-width: 559.98px)',
   /** Mouvement réduit demandé au système (case du bouton glissant, `ui.css` ; animation de la racine du Profil). */
   reducedMotion: '(prefers-reduced-motion: reduce)',
   /** Survol réservé aux pointeurs qui survolent : au toucher, un `:hover` reste collé au bouton (lot 143). */

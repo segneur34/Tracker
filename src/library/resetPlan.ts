@@ -76,6 +76,7 @@ export const KEY_CLASSES: Record<StorageKeyName, KeyClass> = {
   brouillons: 'donnee',
   itineraireEnCours: 'donnee',
   montreImports: 'donnee',
+  premierLancement: 'donnee',
 };
 
 const keysOf = (wanted: (c: KeyClass) => boolean): string[] =>

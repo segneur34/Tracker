@@ -26,6 +26,7 @@ import { OUTINGS_MAP_TITLE, outingsTotals, outingsTotalsText } from '../library/
 import { RECENT_ACTIVITIES_TITLE, recentActivitiesCount } from '../library/recentActivities';
 import { useRouteLibrary } from '../hooks/useRouteLibrary';
 import { useFavoriteBackdrop } from '../hooks/useFavoriteBackdrop';
+import { useFirstRun } from '../hooks/useFirstRun';
 import { SCREEN_BREAKPOINTS } from '../hooks/useNarrowScreen';
 import { useLibraryFields } from '../hooks/useSessionLibrary';
 import { useVisibility } from '../hooks/useSportSettings';
@@ -88,7 +89,9 @@ function Home() {
   const [permissionsShown, setPermissionsShown] = useState<boolean | null>(null);
   /** Le pop-up du profil s'ouvre-t-il ? `null` tant qu'il n'a pas tranché. */
   const [profileShown, setProfileShown] = useState<boolean | null>(null);
-  const tutorialGate = tutorialCardGate({ memoryNeedsAction, memoryReady: status === 'ready', permissionsShown, profileShown });
+  /** Fenêtre du premier lancement du programme Windows : la leçon du jour attend qu'elle soit fermée (lot 367). */
+  const firstRunOpen = useFirstRun().step !== null;
+  const tutorialGate = firstRunOpen ? 'wait' : tutorialCardGate({ memoryNeedsAction, memoryReady: status === 'ready', permissionsShown, profileShown });
 
   return (
     <div className="ui-page ui-page--backdrop home">

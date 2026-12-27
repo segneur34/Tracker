@@ -1,14 +1,6 @@
-import { useEffect, useState } from 'react';
-import { errorMessage } from '../core/basics';
-import { describePhoneAppInstall, installPhoneApp, phoneAppAvailable, phoneAppInfo, savePhoneApp, type PhoneAppInfo } from '../platform/phoneApp';
+import { usePhoneApp } from '../hooks/usePhoneApp';
 import Button from './ui/Button';
 import './PhoneAppCard.css';
-
-/** Ce qu'un geste a donné, à montrer sous les boutons. */
-interface Outcome {
-  ok: boolean;
-  text: string;
-}
 
 /**
  * L'application du téléphone que le programme Windows emporte (`platform/phoneApp.ts`, lot 249, d'après Gtracker), dans
@@ -17,41 +9,9 @@ interface Outcome {
  * (le programme du banc, ou une construction sans elle), la phrase qui le dit, sans bouton.
  */
 function PhoneAppCard() {
-  const [available] = useState(phoneAppAvailable);
-  const [info, setInfo] = useState<PhoneAppInfo | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
-
-  useEffect(() => {
-    if (!available) return;
-    let alive = true;
-    phoneAppInfo().then(
-      (read) => { if (alive) setInfo(read); },
-      (err: unknown) => { if (alive) setOutcome({ ok: false, text: errorMessage(err) }); },
-    );
-    return () => { alive = false; };
-  }, [available]);
+  const { available, info, busy, outcome, save, install } = usePhoneApp((path) => `APK enregistrée : ${path}`);
 
   if (!available) return null;
-
-  const run = async (action: () => Promise<Outcome | null>) => {
-    if (busy) return;
-    setBusy(true);
-    setOutcome(null);
-    try {
-      setOutcome(await action());
-    } catch (err) {
-      setOutcome({ ok: false, text: errorMessage(err) });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const save = () => run(async () => {
-    const path = await savePhoneApp("Enregistrer l'application du téléphone");
-    return path === null ? null : { ok: true, text: `APK enregistrée : ${path}` };
-  });
-  const install = () => run(async () => describePhoneAppInstall(await installPhoneApp()));
 
   return (
     <div className="ui-stack-3 phone-app" data-application={info === null ? 'lecture' : info.available ? 'oui' : 'non'}>
