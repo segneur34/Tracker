@@ -55,6 +55,8 @@ export const SCREEN_BREAKPOINTS = {
   desktopUltraWide: '(min-width: 2200px) and (pointer: fine)',
   /** Ordinateur à l'écran bas, un portable de 1366 × 768 : tête de page resserrée (lot 356). */
   desktopLow: '(min-width: 1100px) and (max-height: 839.98px) and (pointer: fine)',
+  /** Profil, grand écran : la tuile de la carte prend de la hauteur avec sa largeur (`OutingsMapTile.css`, lot 380). */
+  profileMapTall: '(min-width: 1500px)',
   /** Planification, grand écran (`PlanningPage.css`). */
   planningWide: '(min-width: 1200px)',
   /** Premier lancement du programme Windows, fenêtre étroite ou basse : le dessin du téléphone s'efface (`firstRun.css`, lot 367). */
