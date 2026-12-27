@@ -93,3 +93,7 @@ Du début à la fin d'une synchronisation, l'écran du téléphone reste allumé
 compris : l'ordinateur dit quand elle commence et quand elle finit (garde-fou de durée si la liaison tombe), et le
 téléphone affiche qu'une synchronisation est en cours. Limite : un téléphone verrouillé à la main, ou Tracker quitté,
 ne peut pas être rouvert par l'ordinateur ; la fenêtre du PC le dit alors.
+
+## 367 · Maquette
+
+Acceptée par l'utilisateur le 27/12 (« la maquette me va, tu peux coder la fenêtre guidée ») : `docs/backlog/367-maquette.html`, textes et enchaînement compris ; les nombres et le nom du téléphone y sont inventés, et les boutons « (maquette) » n'existent pas.
