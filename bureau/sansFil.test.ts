@@ -8,7 +8,6 @@ import tls from 'node:tls'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { enHex } from './appairage'
 import { fabriquerCertificat } from './certificat'
-import { copieSecurite } from './copieSecurite'
 import { estTemporaire } from './disque'
 import { CAS_MISE_DE_COTE, jouerMiseDeCote } from './essais/miseDeCote'
 import { appairer, faux, lectures, nettoyer, preparer, quand, secrets, serveur, telephone, tmp } from './essais/sansFil'
@@ -229,13 +228,6 @@ describe('serveur sans fil', () => {
     await canaux['telephone:lister'](undefined)
     const lu = (await lireFiche()) as Reponse<Uint8Array>
     expect(lu.ok && Buffer.from(lu.valeur).toString('utf8')).toBe('{}')
-    // La copie de sécurité passe par la même lecture.
-    const brut = (await dossier.listerTout()).find((x) => x.chemin === 'sessions/a.json')
-    if (!brut) throw new Error('a.json non listé')
-    await writeFile(fiche, '{"nom":"encore"}')
-    const local = path.join(tmp, 'brut')
-    await expect(dossier.lireBrut(brut, local)).rejects.toThrow(/a changé de taille/)
-    expect(existsSync(local)).toBe(false)
   })
 
   it('lit un fichier d’un nombre entier de blocs, et un fichier vide', async () => {
@@ -468,14 +460,6 @@ describe('le Wi-Fi d’abord, sinon le câble', () => {
     expect(existsSync(path.join(telephone, 'sessions', 'a.gpx'))).toBe(false)
     expect(existsSync(path.join(telephone, DEPOT_TELEPHONE, DEPOT, 'a.gpx'))).toBe(true)
     expect(existsSync(path.join(racineCable, 'sessions', 'c.gpx'))).toBe(false)
-    // La copie de sécurité suit le même canal : tout le dossier du téléphone relié, rien du câble.
-    const copies = path.join(tmp, 'copies')
-    const memoire = path.join(tmp, 'memoire')
-    await mkdir(memoire, { recursive: true })
-    const copie = await copieSecurite({ memoire, telephone: dossier, copies })
-    const copiees = (await readdir(copie, { recursive: true })).map((n) => String(n).replaceAll('\\', '/'))
-    expect(copiees).toEqual(expect.arrayContaining([expect.stringMatching(/sessions\/c\.gpx$/), expect.stringMatching(new RegExp(`${DEPOT_TELEPHONE}/${DEPOT}/a\\.gpx$`))]))
-    expect(copiees.some((n) => n.endsWith('cable.json'))).toBe(false)
 
     liaison.fermer()
     await quand(async () => (await dossier.etat()).canal === 'cable')
@@ -608,23 +592,37 @@ describe('écriture sans fil', () => {
     await jouerMiseDeCote(cas, dossier, telephone, path.join(tmp, 'envoi'), true)
   })
 
-  it('liste tout le dossier, provisoires et corbeille compris, et relit un fichier brut du dernier listage complet', async () => {
-    await mkdir(path.join(telephone, DEPOT_TELEPHONE, DEPOT, 'profond'), { recursive: true })
-    await writeFile(path.join(telephone, DEPOT_TELEPHONE, DEPOT, 'profond', 'z.gpx'), 'zz')
-    await writeFile(path.join(telephone, 'sessions', 'c.gpx.tracker-tmp'), 'complet')
-    const { dossier } = await relieEtListe()
-    const tout = await dossier.listerTout()
-    // Remis en ordre comme pour `lister` : le remplacement interrompu reprend son nom, la création interrompue part.
-    expect(tout.map((f) => [f.chemin, f.ordinaire])).toEqual([
-      [`${DEPOT_TELEPHONE}/${DEPOT}/profond/z.gpx`, true],
-      ['index.json', true],
-      ['sessions/a.gpx', true],
-      ['sessions/c.gpx', true],
-    ])
-    const local = path.join(tmp, 'brut')
-    await dossier.lireBrut(tout[0], local)
-    expect(await readFile(local, 'utf8')).toBe('zz')
-    await expect(dossier.lireBrut({ chemin: 'sessions/inconnu.gpx', taille: 1, dateMs: 0 }, local)).rejects.toThrow(/listage complet/)
+  it('une synchronisation annoncée arrive au téléphone relié, silences compris, et sa fin aussi (lot 369)', async () => {
+    const s = serveur({ delais: { intervallePing: 60_000 } })
+    await s.activer(true)
+    const { f } = await appairer(s)
+    await quand(async () => (await s.telephones()).some((t) => t.relie))
+    expect(f.synchro).not.toBe(true)
+    // Tout de suite, sans attendre le ping de fond (une minute ici).
+    s.annoncerSynchro(true)
+    await quand(() => f.synchro === true)
+    f.synchro = null
+    // Redite : déjà en cours, rien ne part.
+    s.annoncerSynchro(true)
+    s.annoncerSynchro(false)
+    await quand(() => f.synchro === false)
+  })
+
+  it('le ping de fond redit la synchronisation en cours, et un téléphone qui revient l’apprend tout de suite (lot 369)', async () => {
+    const s = serveur({ delais: { intervallePing: 30 } })
+    await s.activer(true)
+    const { f, liaison } = await appairer(s)
+    s.annoncerSynchro(true)
+    await quand(() => f.synchro === true)
+    f.synchro = null
+    await quand(() => f.synchro === true)
+    liaison.fermer()
+    await quand(async () => (await s.telephones()).every((t) => !t.relie))
+    // Revenu avec un ping de fond trop lent pour être celui qui le lui dit.
+    ;(s as unknown as { delais: { intervallePing: number } }).delais.intervallePing = 60_000
+    f.synchro = null
+    await appairer(s, f)
+    await quand(() => f.synchro === true)
   })
 
   it('une coupure en pleine écriture laisse l’original intact et aucun provisoire', async () => {

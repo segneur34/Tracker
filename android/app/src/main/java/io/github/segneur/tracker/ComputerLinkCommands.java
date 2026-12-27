@@ -16,14 +16,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * Réponses du téléphone aux commandes du PC une fois relié (`ping`, `lister`, `lire`, `listerTout`, `ecrire`,
  * `valider`, `deplacer`, `listerCorbeille`), dans le dossier mémoire désigné, et l'écriture en cours de la liaison :
  * une instance par liaison, que seul le fil de la liaison touche. Le réseau, l'état rendu à la page et ses annonces
  * restent dans ComputerLinkPlugin, qui donne ici l'état « occupé » (`busy` : un service de premier plan tourne,
- * ForegroundWork) et ce qu'il fait d'une demande du PC (`exchanged`) et d'un fichier parti jusqu'à son dernier octet
- * (`fileSent`).
+ * ForegroundWork) et ce qu'il fait d'une demande du PC (`exchanged`), d'un fichier parti jusqu'à son dernier octet
+ * (`fileSent`) et d'une synchronisation annoncée par un `ping` (`syncing`).
  *
  * Rien n'est écrit ni déplacé pendant un enregistrement, le compteur du fractionné ou une séance à la ceinture seule
  * (`erreur` PERMISSION). Un fichier arrive bloc par bloc dans son provisoire (`.tracker-new`, ou `.tracker-tmp` s'il
@@ -49,17 +50,20 @@ final class ComputerLinkCommands {
     private final Runnable exchanged;
     /** Un fichier vient de partir jusqu'à son dernier octet. */
     private final Runnable fileSent;
+    /** Un `ping` vient de dire si une synchronisation est en cours sur le PC ; jamais appelé pour un PC qui ne le dit pas. */
+    private final Consumer<Boolean> syncing;
 
     /** Écriture en cours : l'ordre de ses blocs, son provisoire ouvert et qui l'écrit ; tous nuls sinon. */
     private WriteSession writing;
     private MemoryWriter.Provisional provisional;
     private MemoryWriter writer;
 
-    ComputerLinkCommands(ContentResolver resolver, BooleanSupplier busy, Runnable exchanged, Runnable fileSent) {
+    ComputerLinkCommands(ContentResolver resolver, BooleanSupplier busy, Runnable exchanged, Runnable fileSent, Consumer<Boolean> syncing) {
         this.resolver = resolver;
         this.busy = busy;
         this.exchanged = exchanged;
         this.fileSent = fileSent;
+        this.syncing = syncing;
     }
 
     /**
@@ -70,6 +74,7 @@ final class ComputerLinkCommands {
         if (!"ping".equals(m.type)) exchanged.run();
         switch (m.type) {
             case "ping":
+                if (m.syncing != null) syncing.accept(m.syncing);
                 return ComputerLinkProtocol.encodePong(m.id, busy.getAsBoolean());
             case "lister":
                 return listFiles(root, m.id);

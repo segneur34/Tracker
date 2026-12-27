@@ -464,144 +464,6 @@ describe('exécutant de la synchronisation', () => {
 });
 
 describe('ce que la couche du bouton reçoit', () => {
-  it('copie de sécurité : appelée à la première rencontre, avant toute écriture, et seulement là', async () => {
-    const pair = pairOf();
-    putSyncSession(pair.phone, at(1));
-    const calls: string[] = [];
-    const outcome = await run(pair, {
-      beforeWrites: async (first) => {
-        calls.push(`copie ${first} ${pair.computer.text(SYNC_RUNNING_PATH) === null && readMarkerId(pair.phone.text('tracker.json')) === null}`);
-        return 'C:\\Documents\\Tracker-copies\\2026-11-21 12-00-00';
-      },
-    });
-    expect(calls).toEqual(['copie noComputerId true']);
-    expect(outcome).toMatchObject({ complete: true, safetyCopy: 'C:\\Documents\\Tracker-copies\\2026-11-21 12-00-00' });
-    // Paire suivie : plus de copie.
-    expect((await run(pair, { beforeWrites: async () => (calls.push('encore'), null) })).safetyCopy).toBeNull();
-    expect(calls).toHaveLength(1);
-    // Téléphone qu'on ne peut pas écrire : l'ordinateur va recevoir, la copie est faite quand même, avant lui.
-    const lone = pairOf();
-    putSyncSession(lone.phone, at(1));
-    const half = await run(lone, {
-      phoneWritable: false,
-      beforeWrites: async () => {
-        calls.push(`sans écriture ${(await syncSessionFiles(lone.computer)).length}`);
-        return 'copie';
-      },
-    });
-    expect(calls).toEqual(['copie noComputerId true', 'sans écriture 0']);
-    expect(half.safetyCopy).toBe('copie');
-    expect(await syncSessionFiles(lone.computer)).toEqual([fileOf(1)]);
-    // Copie en échec : l'ordinateur ne reçoit rien non plus.
-    const refused = pairOf();
-    putSyncSession(refused.phone, at(1));
-    const stopped = await run(refused, { phoneWritable: false, beforeWrites: async () => { throw new Error('disque plein'); } });
-    expect(stopped.refusal).toBe('safetyCopy');
-    expect(await syncSessionFiles(refused.computer)).toEqual([]);
-  });
-
-  it('coupure après la copie de sécurité : la reprise ne la refait pas, et redit son dossier', async () => {
-    for (const n of [0, 1]) {
-      const pair = pairOf();
-      putSyncSession(pair.computer, at(0));
-      putSyncSession(pair.phone, at(1));
-      let copies = 0;
-      const beforeWrites = async (): Promise<string> => `C:\\copies\\${++copies}`;
-      pair.phone.cutAfter(n);
-      expect((await run(pair, { beforeWrites })).linkLost, `coupure après ${n}`).not.toBeNull();
-      pair.phone.cutAfter(null);
-      const resumed = await run(pair, { beforeWrites, safetyCopyExists: async () => true });
-      expect(resumed, `coupure après ${n}`).toMatchObject({ interrupted: true, complete: true, safetyCopy: 'C:\\copies\\1' });
-      expect(copies).toBe(1);
-    }
-  });
-
-  it('coupure après la copie de sécurité : une copie effacée depuis, ou dont on ne peut rien dire, est refaite', async () => {
-    for (const exists of [async () => false, undefined]) {
-      const pair = pairOf();
-      putSyncSession(pair.computer, at(0));
-      putSyncSession(pair.phone, at(1));
-      let copies = 0;
-      const asked: string[] = [];
-      const beforeWrites = async (): Promise<string> => `copies/${++copies}`;
-      pair.phone.cutAfter(1);
-      expect((await run(pair, { beforeWrites })).linkLost).not.toBeNull();
-      pair.phone.cutAfter(null);
-      const resumed = await run(pair, { beforeWrites, safetyCopyExists: exists && (async (path) => (asked.push(path), exists())) });
-      expect(resumed).toMatchObject({ interrupted: true, complete: true, safetyCopy: 'copies/2' });
-      expect(copies).toBe(2);
-      if (exists) expect(asked).toEqual(['copies/1']);
-    }
-  });
-
-  it('coupure en pleine copie, base déjà écrite : la reprise, paire suivie, redit le dossier de la copie sans la refaire', async () => {
-    let suivies = 0;
-    for (let n = 0; n < 40; n++) {
-      const pair = pairOf();
-      for (const k of [0, 1, 2]) putSyncSession(pair.computer, at(k));
-      for (const k of [3, 4, 5]) putSyncSession(pair.phone, at(k));
-      let copies = 0;
-      const beforeWrites = async (): Promise<string> => `C:\\copies\\${++copies}`;
-      pair.phone.cutAfter(n);
-      const cut = await run(pair, { beforeWrites });
-      pair.phone.cutAfter(null);
-      if (cut.linkLost === null) break;
-      const id = readMarkerId(pair.phone.text('tracker.json'));
-      if (id === null || pair.computer.text(syncBasePath(id)) === null) continue;
-      suivies++;
-      const resumed = await run(pair, { beforeWrites, safetyCopyExists: async () => true });
-      expect(resumed, `coupure après ${n}`).toMatchObject({ interrupted: true, complete: true, safetyCopy: 'C:\\copies\\1' });
-      expect(copies, `coupure après ${n}`).toBe(1);
-    }
-    expect(suivies).toBeGreaterThan(0);
-  });
-
-  it('coupure après la copie de sécurité : la copie n’est reprise que si elle est récente, sur une horloge avancée ou reculée aussi', async () => {
-    const cases: [string, number, number][] = [['une demi-heure plus tard', HOUR / 2, 1], ['deux heures plus tard', 2 * HOUR, 2], ['des mois plus tard', 90 * 24 * HOUR, 2], ['horloge reculée de deux heures', -2 * HOUR, 2]];
-    for (const [label, shift, expectedCopies] of cases) {
-      const pair = pairOf();
-      putSyncSession(pair.computer, at(0));
-      putSyncSession(pair.phone, at(1));
-      let copies = 0;
-      const beforeWrites = async (): Promise<string> => `copies/${++copies}`;
-      pair.phone.cutAfter(1);
-      expect((await run(pair, { beforeWrites })).linkLost, label).not.toBeNull();
-      pair.phone.cutAfter(null);
-      const resumed = await run(pair, { beforeWrites, now: () => NOW + shift, safetyCopyExists: async () => true });
-      expect(resumed, label).toMatchObject({ interrupted: true, complete: true, safetyCopy: `copies/${expectedCopies}` });
-      expect(copies, label).toBe(expectedCopies);
-    }
-  });
-
-  it('coupure après la copie de sécurité : un témoin sans l’instant de la copie (ancienne forme) la fait refaire', async () => {
-    const pair = pairOf();
-    putSyncSession(pair.computer, at(0));
-    putSyncSession(pair.phone, at(1));
-    let copies = 0;
-    const beforeWrites = async (): Promise<string> => `copies/${++copies}`;
-    pair.phone.cutAfter(1);
-    expect((await run(pair, { beforeWrites })).linkLost).not.toBeNull();
-    pair.phone.cutAfter(null);
-    const witness = JSON.parse(pair.computer.text(SYNC_RUNNING_PATH) as string) as Record<string, unknown>;
-    expect(witness.safetyCopyAtMs).toBe(NOW);
-    delete witness.safetyCopyAtMs;
-    pair.computer.put(SYNC_RUNNING_PATH, JSON.stringify(witness));
-    expect(await run(pair, { beforeWrites })).toMatchObject({ interrupted: true, complete: true, safetyCopy: 'copies/2' });
-    expect(copies).toBe(2);
-  });
-
-  it('copie de sécurité en échec : refus, rien n’est écrit d’aucun côté', async () => {
-    const pair = pairOf();
-    putSyncSession(pair.computer, at(0));
-    putSyncSession(pair.phone, at(1));
-    const outcome = await run(pair, { beforeWrites: async () => Promise.reject(new Error('disque plein')) });
-    expect(outcome).toMatchObject({ refusal: 'safetyCopy', error: 'disque plein', first: 'noComputerId', complete: false });
-    expect(pair.phone.steps()).toBe(0);
-    expect(pair.computer.text(SYNC_RUNNING_PATH)).toBeNull();
-    expect(readMarkerId(pair.computer.text('tracker.json'))).toBeNull();
-    expect(await syncSessionFiles(pair.computer)).toEqual([fileOf(0)]);
-  });
-
   it('le plan est annoncé avant la première copie ; l’avancement compte les fichiers jusqu’au total', async () => {
     const pair = pairOf();
     putSyncSession(pair.computer, at(0), { imuBytes: 40 });
@@ -1462,8 +1324,8 @@ describe('une copie plus ancienne du dossier du téléphone ne supprime rien', (
     // Le téléphone remis à neuf reçoit sa sauvegarde, puis enregistre une session de plus.
     restore(pair.phone, copy);
     putSyncSession(pair.phone, at(7));
-    const outcome = await run(pair, { confirmDeletions: true, beforeWrites: async () => 'copie' });
-    expect(outcome).toMatchObject({ first: 'olderCopy', complete: true, safetyCopy: 'copie' });
+    const outcome = await run(pair, { confirmDeletions: true });
+    expect(outcome).toMatchObject({ first: 'olderCopy', complete: true });
     expect(trashOf(pair)).toEqual([]);
     const all = [0, 1, 2, 5, 7].map(fileOf);
     expect(await syncSessionFiles(pair.computer)).toEqual(all);
@@ -1527,7 +1389,7 @@ describe('sûreté du téléphone (Tracker)', () => {
     deleteSyncSession(pair.phone, fileOf(2));
     const before = { computer: pictureAll(pair.computer), phone: pictureAll(pair.phone), phoneSteps: pair.phone.steps(), computerSteps: pair.computer.steps() };
     let copies = 0;
-    const preview = await run(pair, { dryRun: true, beforeWrites: async () => { copies += 1; return 'copie'; } });
+    const preview = await run(pair, { dryRun: true, keepReplaced: async () => { copies += 1; return 'copie'; } });
     expect(preview).toMatchObject({ preview: true, refusal: null, safetyCopy: null });
     expect(copies).toBe(0);
     expect({ computer: pictureAll(pair.computer), phone: pictureAll(pair.phone), phoneSteps: pair.phone.steps(), computerSteps: pair.computer.steps() }).toEqual(before);

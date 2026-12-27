@@ -1,17 +1,18 @@
 import { dayMonthYearTime } from '../core/calendar';
-import { formatSessionDate, pad2 } from '../core/units';
+import { formatDecimal, formatSessionDate, pad2 } from '../core/units';
 import { conflictLabels } from './recordMerge';
 import type { SyncSideName } from './syncBase';
 import type { SyncOutcome } from './syncOutcome';
 import type { SyncItem, SyncLeftReason, SyncOp } from './syncPlan';
 import type { RouteSyncItem, RouteSyncOp } from './syncRoutes';
+import type { WirelessDepartureReason } from '../platform/wirelessPhone';
 import type { FirewallNotice } from './wirelessPhone';
 
 /**
  * Ce que la fenêtre « Synchroniser » du programme Windows dit d'une synchronisation avec le téléphone, relié par le
  * Wi-Fi (lot 250-6) ou branché par câble (lot 242-2, d'après la fenêtre de Gtracker validée par l'utilisateur le
  * 22/11) : l'état d'un téléphone qui
- * n'est pas prêt et ce qu'il y a à faire, l'écran de départ d'une première synchronisation, l'avancement, le compte
+ * n'est pas prêt et ce qu'il y a à faire, l'avancement et ses conseils, le compte
  * rendu rangé par geste (reçu, envoyé, modifié, supprimé, restauré, gardé), les exceptions chacune avec sa suite, et
  * la seule question à poser avant d'aller plus loin (suppressions en nombre, sessions de la corbeille encore sur le
  * téléphone). Sessions et itinéraires sont comptés à part, jamais additionnés, et chaque nombre se déplie en noms. En
@@ -72,17 +73,15 @@ export interface SyncReport {
   detail: string | null;
   rows: SyncReportRow[];
   notes: SyncReportNote[];
-  /** Où est la copie de sécurité, à montrer à part pour qu'on puisse la recopier. */
+  /** Où sont les anciennes versions des fichiers remplacés (lot 368), à montrer à part pour qu'on puisse le recopier. */
   folder: string | null;
   action: SyncReportAction;
-  /** Vrai après une copie de sécurité ratée : la fenêtre propose « Choisir un autre dossier » (lot 242-3). */
-  chooseFolder: boolean;
   /** Phrase à montrer en tête, en gras et en rouge (`PHONE_SCREEN_ALERT`), `null` sinon. */
   alert: string | null;
 }
 
 const report = (title: string, paragraphs: string[], action: SyncReportAction, patch: Partial<SyncReport> = {}): SyncReport => ({
-  title, paragraphs, detail: null, rows: [], notes: [], folder: null, action, chooseFolder: false, alert: null, ...patch,
+  title, paragraphs, detail: null, rows: [], notes: [], folder: null, action, alert: null, ...patch,
 });
 
 /**
@@ -134,6 +133,8 @@ export interface SyncWait {
   folder: string | null;
   /** Liaison perdue : vrai si elle est tombée pendant l'échange (ce qui est fait est gardé). */
   midway: boolean;
+  /** Pourquoi le téléphone relié par le Wi-Fi est parti, `null` si on ne le sait pas (câble, ou toujours relié). */
+  departure: WirelessDepartureReason | null;
   /** Raison technique d'une liaison perdue, montrée repliée. */
   detail: string | null;
 }
@@ -179,6 +180,9 @@ export const lastSeenText = (phone: string, lastSeenMs: number | null, nowMs: nu
   return `${phone} · relié pour la dernière fois le ${dayMonthYearTime(lastSeenMs)}`;
 };
 
+/** Le téléphone a fermé la liaison lui-même : verrouillé à la main, ou passé à une autre application (lot 369). */
+const PHONE_LEFT_TEXT = "Le téléphone s'est verrouillé, ou Tracker n'est plus à l'écran. Ce qui est fait est gardé. Déverrouillez-le et affichez Tracker : la synchronisation reprend toute seule.";
+
 /** Phrases de la fenêtre qui attend ; `nowMs` : l'heure, pour « à 14 h 32 » ou « hier ». */
 export const describeWait = (wait: SyncWait, nowMs: number): SyncWaitText => {
   const subtitle = wait.phone !== null ? lastSeenText(wait.phone, wait.lastSeenMs, nowMs) : null;
@@ -211,6 +215,7 @@ export const describeWait = (wait: SyncWait, nowMs: number): SyncWaitText => {
       break;
   }
   if (wait.reason === 'lost') {
+    if (phoneSilent && wait.departure === 'closedByPhone') return { ...base, title, lead: PHONE_LEFT_TEXT, closing: null };
     const back = wait.wireless ? 'écran allumé, Tracker affiché (ou câble rebranché)' : 'câble rebranché, écran déverrouillé';
     const lead = wait.midway
       ? `Le téléphone n'est plus relié : la synchronisation s'est arrêtée en route. Ce qui est fait est gardé. Elle reprend toute seule dès qu'il revient : ${back}.`
@@ -246,30 +251,29 @@ export const describeNoPhone = (): { title: string; text: string } => ({
 export const computerScanText = (done: number, total: number): string =>
   `L'ordinateur finit de mettre à jour ses sessions : ${done} sur ${total}.`;
 
-/** Ce que dit l'écran de départ d'une première synchronisation, avant la copie de sécurité. */
-export interface FirstStartText {
-  title: string;
-  /** « Chaque appareil va recevoir ce qui lui manque… » */
-  lead: string;
-  /** Où va la copie de sécurité. */
-  copy: string;
-}
+/**
+ * Conseils montrés sous l'avancement, tant que l'échange dure : par le Wi-Fi, laisser le téléphone sur Tracker (lot
+ * 369) ; `first` : première synchronisation, rien n'est supprimé (lot 368, l'écran de départ n'existe plus).
+ */
+export const syncAdvice = (channel: PhoneLinkChannel, first: boolean): string[] => [
+  ...(first ? ["Première synchronisation : chaque appareil reçoit ce qui lui manque. Rien n'est supprimé."] : []),
+  ...(channel === 'sansFil' ? ["Laissez le téléphone sur Tracker, sans le verrouiller : son écran reste allumé jusqu'à la fin."] : []),
+];
 
-/** L'écran de départ de la première synchronisation avec `phone` : ce qui va se passer, puis la copie de sécurité. */
-export const describeFirstStart = (phone: string, folder: string | null = null): FirstStartText => ({
-  title: `Première synchronisation avec « ${phone} »`,
-  lead: 'Chaque appareil va recevoir ce qui lui manque. Rien ne sera supprimé.',
-  copy: folder === null
-    ? 'Avant de commencer, Tracker copie les deux mémoires par sécurité.'
-    : 'Avant de commencer, Tracker copie les deux mémoires par sécurité dans :',
-});
+/** Les copies de sécurité interrompues d'une version précédente, et ce qu'elles pèsent (« 1,2 Go », « 35 Mo »). */
+export const interruptedCopiesText = (count: number, bytes: number): string => {
+  const size = bytes >= 1e9 ? `${formatDecimal(bytes / 1e9)} Go` : bytes >= 1e6 ? `${Math.round(bytes / 1e6)} Mo` : "moins d'un Mo";
+  return byCount(count, `{n} copie interrompue occupe ${size}. Elle ne sert plus.`, `{n} copies interrompues occupent ${size}. Elles ne servent plus.`);
+};
+
+/** La question posée avant de les mettre à la corbeille de Windows : ce sont des copies, les originaux restent. */
+export const trashInterruptedQuestion = (count: number): string => byCount(count,
+  "Mettre cette copie interrompue à la corbeille de Windows ? Ce n'est qu'une copie : les fichiers d'origine ne sont pas touchés, ni sur cet ordinateur ni sur le téléphone.",
+  "Mettre ces {n} copies interrompues à la corbeille de Windows ? Ce ne sont que des copies : les fichiers d'origine ne sont pas touchés, ni sur cet ordinateur ni sur le téléphone.");
 
 /** Un dossier des copies refusé parce qu'il est dans la mémoire de l'ordinateur, ou la contient. */
 export const safetyFolderRefusedText = (): string =>
   'Les copies ne peuvent pas aller dans la mémoire de cet ordinateur : choisissez un autre dossier.';
-
-/** Le dossier des copies tel qu'il vient d'être choisi, après un échec de la copie. */
-export const safetyFolderChosenText = (folder: string): string => `Copies de sécurité : ${folder}`;
 
 /** Titre de la fenêtre pendant que la synchronisation avance. */
 export const SYNC_RUNNING_TITLE = 'Synchronisation en cours';
@@ -284,15 +288,6 @@ export const linkedPhoneText = (phone: string): string => `${phone} relié`;
 /** Phrase d'une étape d'avant l'échange. */
 export const syncStepText = (step: 'searching' | 'comparing'): string =>
   step === 'searching' ? 'Recherche du téléphone…' : 'Comparaison des deux appareils…';
-
-/**
- * Avancement de la copie de sécurité : « … : 30 fichiers sur 120. » ; sans nombres tant que le total n'est pas connu,
- * ou avec une coquille qui ne le dit pas.
- */
-export const safetyCopyProgressText = (done: number, total: number): string =>
-  total > 0
-    ? byCount(total, `Copie de sécurité des deux mémoires : ${done} fichier sur {n}.`, `Copie de sécurité des deux mémoires : ${done} fichiers sur {n}.`)
-    : 'Copie de sécurité des deux mémoires…';
 
 /** Avancement de l'échange : « … : 12 fichiers sur 50. », sans nombres tant que le total n'est pas connu. */
 export const syncProgressText = (done: number, total: number): string =>
@@ -344,10 +339,6 @@ const NO_PHONE_MEMORY_TEXT = "Tracker n'a pas encore de mémoire sur ce téléph
 const refusalReport = (outcome: SyncOutcome): SyncReport => {
   const title = 'Synchronisation impossible';
   switch (outcome.refusal) {
-    case 'computerNoMarker':
-    case 'noTrash':
-    case 'memory':
-      return report(title, ["La mémoire de cet ordinateur n'est pas disponible. Vérifiez son dossier dans Réglages › Mémoire."], 'close');
     case 'phoneNoMarker':
       return report(title, [NO_PHONE_MEMORY_TEXT], 'restart');
     case 'computerNewer':
@@ -360,10 +351,9 @@ const refusalReport = (outcome: SyncOutcome): SyncReport => {
       return report(title, [COMPUTER_BUSY_TEXT], 'restart');
     case 'phoneRecording':
       return report(title, ["Le téléphone enregistre une session : rien n'a été fait, ni sur le téléphone ni sur l'ordinateur. Arrêtez l'enregistrement, puis cliquez sur « Réessayer »."], 'retry');
+    // Mémoire de l'ordinateur indisponible : sans marqueur, sans corbeille, ou dossier perdu.
     default:
-      return report(title, ["La copie de sécurité n'a pas pu être faite : rien n'a été synchronisé."], 'restart', {
-        detail: outcome.error ? clean(outcome.error) : null, chooseFolder: true,
-      });
+      return report(title, ["La mémoire de cet ordinateur n'est pas disponible. Vérifiez son dossier dans Réglages › Mémoire."], 'close');
   }
 };
 
@@ -454,6 +444,9 @@ const gestureRows = (outcome: SyncOutcome): SyncReportRow[] => {
 const leftoversOf = (outcome: SyncOutcome): number => outcome.cut - outcome.withheldDeletions.length - outcome.routes.withheldDeletions.length
   - (outcome.phoneWritable ? 0 : outcome.withheldForPhone.length + outcome.routes.withheldForPhone.length);
 
+/** Fichiers nommés au plus quand leur ancienne version n'a pas pu être gardée ; les autres sont comptés. */
+const NOT_KEPT_NAMED = 5;
+
 /** Les exceptions de l'échange, chacune avec ce qui va se passer. */
 const exceptionNotes = (outcome: SyncOutcome): SyncReportNote[] => {
   const notes: SyncReportNote[] = [];
@@ -541,6 +534,13 @@ const exceptionNotes = (outcome: SyncOutcome): SyncReportNote[] => {
     say("Réglages, FC repos ou journaux n'ont pas tous pu être échangés cette fois : ils le seront à la prochaine.");
   }
 
+  // Première synchronisation (lot 368) : un remplacement dont l'ancienne version n'a pas pu être gardée se dit.
+  if (outcome.notKept.length > 0) {
+    const rest = outcome.notKept.length - NOT_KEPT_NAMED;
+    const names = `${outcome.notKept.slice(0, NOT_KEPT_NAMED).map(fileName).join(', ')}${rest > 0 ? ` et ${byCount(rest, '{n} autre', '{n} autres')}` : ''}`;
+    say(byCount(outcome.notKept.length, `{n} fichier remplacé sans que son ancienne version ait pu être gardée : ${names}.`, `{n} fichiers remplacés sans que leur ancienne version ait pu être gardée : ${names}.`));
+  }
+
   if (!outcome.phoneWritable) {
     say("Ce programme n'a rien pu écrire sur le téléphone : installez sa dernière version.");
   } else if (outcome.routes.waiting) {
@@ -605,7 +605,7 @@ export const describeSync = (outcome: SyncOutcome, unanswered: SyncQuestion | nu
   const restart = stopped || outcome.failed.length > 0 || outcome.routes.failed.length > 0;
   const nothing = rows.length === 0 && notes.length === 0;
   if (nothing) paragraphs.push('Rien à échanger : les deux appareils ont les mêmes sessions et les mêmes itinéraires.');
-  if (outcome.safetyCopy !== null) paragraphs.push('Copie de sécurité :');
+  if (outcome.safetyCopy !== null) paragraphs.push('Anciennes versions des fichiers remplacés :');
   const title = stopped ? 'Synchronisation arrêtée' : nothing ? 'Tout est à jour' : 'Synchronisation terminée';
   return report(title, paragraphs, restart ? 'restart' : unanswered !== null ? 'answer' : 'close', { rows, notes, folder: outcome.safetyCopy });
 };
@@ -646,8 +646,8 @@ export const describePhoneSync = (result: PhoneSyncResult, unanswered: SyncQuest
       });
     case 'synced': {
       const said = describeSync(result.outcome, unanswered, answerFailed);
-      // Par le Wi-Fi, seule une liaison coupée (copie de sécurité ratée faute de téléphone comprise, refus marqué de la
-      // liaison perdue) ou un délai dépassé du téléphone le désigne ; une panne de l'ordinateur ne dit rien de l'écran.
+      // Par le Wi-Fi, seule une liaison coupée ou un délai dépassé du téléphone le désigne ; une panne de l'ordinateur
+      // ne dit rien de l'écran.
       const silent = result.outcome.linkLost !== null || phoneTimedOut(result.outcome.error);
       return result.channel === 'sansFil' && silent ? { ...said, alert: PHONE_SCREEN_ALERT } : said;
     }
@@ -677,6 +677,7 @@ export const mergeSyncPasses = (earlier: SyncOutcome, later: SyncOutcome): SyncO
     interrupted: earlier.interrupted || later.interrupted,
     first: earlier.first ?? later.first,
     safetyCopy: earlier.safetyCopy ?? later.safetyCopy,
+    notKept: union(earlier.notKept, later.notKept),
     phoneChanged: earlier.phoneChanged || later.phoneChanged,
     done,
     keptFromPhone: union(earlier.keptFromPhone, later.keptFromPhone),

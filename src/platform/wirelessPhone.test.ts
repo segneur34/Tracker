@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  authorizeWireless, onWirelessArrival, onWirelessDeparture, openWirelessPairing, phoneDeparture, removeWirelessPhone, setWirelessActive,
+  announceSync, authorizeWireless, onWirelessArrival, onWirelessDeparture, openWirelessPairing, phoneDeparture, removeWirelessPhone, setWirelessActive,
   wirelessAvailable, wirelessPhones, wirelessState, type WirelessArrival, type WirelessDeparture,
 } from './wirelessPhone';
 import type { DesktopWirelessBridge } from './desktopBridge';
@@ -30,6 +30,8 @@ interface ShellServer {
   arreter(): Promise<void>;
 }
 interface ShellFake {
+  /** Ce que le dernier signe de vie de l'ordinateur disait de sa synchronisation. */
+  synchro: boolean | null;
   appairer(hote: string, port: number, code: string): Promise<unknown>;
 }
 interface ShellSansFil {
@@ -65,6 +67,7 @@ const plug = (): void => {
   const g = shell.gestionnairesSansFil(server);
   const sansFil: DesktopWirelessBridge = {
     autoriser: () => g['sansfil:autoriser'](undefined) as ReturnType<DesktopWirelessBridge['autoriser']>,
+    synchro: (argument) => g['sansfil:synchro'](argument) as ReturnType<DesktopWirelessBridge['synchro']>,
     surDepart: (rappel) => {
       departureListeners.add(rappel);
       return () => departureListeners.delete(rappel);
@@ -223,6 +226,23 @@ describe('sans-fil du programme Windows, vu de la page', () => {
     ]);
     expect(phoneDeparture({ id: 'a', nom: 'Pixel', ajouteLe: 0, vuLe: null, relie: false, partiLe: 20, raisonDepart: 'eteint' })).toEqual({ atMs: 20, reason: 'wirelessOff' });
     expect(phoneDeparture({ id: 'a', nom: 'Pixel', ajouteLe: 0, vuLe: null, relie: true, partiLe: 20, raisonDepart: 'eteint' })).toBeNull();
+  });
+
+  it('synchronisation annoncée : le téléphone relié l\'apprend, début et fin ; hors du programme Windows ou en panne, rien ne se lève (lot 369)', async () => {
+    expect(() => announceSync(true)).not.toThrow();
+    plug();
+    const state = await setWirelessActive(true);
+    const pairing = await openWirelessPairing();
+    const phone = new fake.FauxTelephone({ dossier: join(tmp, 'telephone'), delaiMs: 5_000 });
+    await phone.appairer(pairing.adresse, state.port ?? pairing.port, pairing.code);
+    await waitFor(async () => (await wirelessPhones())[0]?.relie === true);
+    announceSync(true);
+    await waitFor(() => phone.synchro === true);
+    announceSync(false);
+    await waitFor(() => phone.synchro === false);
+    // Une coquille plus ancienne, sans le canal : tu.
+    vi.stubGlobal('window', { trackerBureau: { version: '0.0.0', memoire, sansFil: { synchro: undefined } } });
+    expect(() => announceSync(true)).not.toThrow();
   });
 
   it('un avis d\'arrivée qui n\'a pas la forme attendue est ignoré', () => {

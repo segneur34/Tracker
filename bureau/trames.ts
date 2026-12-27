@@ -67,11 +67,17 @@
 //   lire       { id, chemin, debut, longueur }          octets [debut, debut + longueur) d'un fichier listé par
 //                                                       `lister` (`cheminAdmis`) ou par `listerTout`
 //                                                       (`cheminBrutAdmis`) ; 1 ≤ longueur ≤ 1 048 576. Réponse : `bloc`
-//   ping       { id }                                   la liaison vit-elle encore. Réponse : `pong`
+//   ping       { id, synchro? }                         la liaison vit-elle encore. Réponse : `pong`. `synchro`
+//                                                       (booléen facultatif, lot 369) : une synchronisation est en
+//                                                       cours, silences du PC compris ; le téléphone garde alors son
+//                                                       écran allumé. Un téléphone plus ancien l'ignore, un PC plus
+//                                                       ancien ne l'envoie pas : jamais de commande nouvelle pour
+//                                                       cela, un type inconnu ferme la liaison
 // Commandes de la capacité « ecriture », seulement vers un téléphone qui l'a annoncée :
 //   listerTout { id }                                   tout le dossier mémoire, à toute profondeur, sous les noms
 //                                                       réels (provisoires et corbeille compris), en lecture seule,
-//                                                       pour la copie de sécurité. Réponse : `listeTout`
+//                                                       pour la copie entière des anciens programmes Windows (avant
+//                                                       le lot 368) ; ce programme ne l'envoie plus. Réponse : `listeTout`
 //   ecrire     { id, chemin, debut, taille } + corps    un bloc du fichier `chemin` (`cheminEcrivable` : fichier posé
 //                                                       dans `sessions/`, `itineraires/` ou `reglages/`, ou
 //                                                       `tracker.json`, `fc-repos.json`), de `taille` octets en tout,
@@ -378,8 +384,9 @@ export type MessageRefus = { type: 'refus'; raison: RaisonRefus }
 
 export type CommandeLister = { type: 'lister'; id: number }
 export type CommandeLire = { type: 'lire'; id: number; chemin: string; debut: number; longueur: number }
-export type CommandePing = { type: 'ping'; id: number }
-/** Tout le dossier mémoire, à toute profondeur, sous les noms réels : lecture seule, pour la copie de sécurité. */
+/** `synchro` : une synchronisation est en cours sur le PC, ou non ; absent d'un PC plus ancien. */
+export type CommandePing = { type: 'ping'; id: number; synchro?: boolean }
+/** Tout le dossier mémoire, à toute profondeur, sous les noms réels : lecture seule, envoyé par les anciens programmes. */
 export type CommandeListerTout = { type: 'listerTout'; id: number }
 /** Un bloc d'un fichier à écrire, de `taille` octets en tout ; `octets` est le corps de la trame. */
 export type CommandeEcrire = { type: 'ecrire'; id: number; chemin: string; debut: number; taille: number; octets: Uint8Array }
@@ -510,7 +517,7 @@ function fichierBrut(v: unknown): FichierTelephone | null {
 
 /**
  * Un élément de `listeTout`, `null` s'il est mal formé : chemin texte de 1 à `LONGUEUR_MAX_BRUT` caractères (tel
- * quel : la copie de sécurité refuse elle-même un nom qu'elle ne sait pas recopier), taille entière positive ou
+ * quel : c'était à la copie de refuser un nom qu'elle ne savait pas recopier), taille entière positive ou
  * nulle, date entière positive ou nulle, `ordinaire` booléen.
  */
 function elementBrut(v: unknown): FichierBrut | null {
@@ -569,8 +576,13 @@ export function lireMessage(trame: Trame): Message {
       if (!(RAISONS_REFUS as readonly unknown[]).includes(raison)) throw invalide(type, 'raison')
       return { type, raison: raison as RaisonRefus }
     }
+    case 'ping': {
+      const id = l.id()
+      const synchro = enTete.synchro
+      if (synchro !== undefined && typeof synchro !== 'boolean') throw invalide(type, 'synchro')
+      return synchro === undefined ? { type, id } : { type, id, synchro }
+    }
     case 'lister':
-    case 'ping':
     case 'listerTout':
     case 'listerCorbeille':
       return { type, id: l.id() }

@@ -10,8 +10,7 @@
 //   les textes fixes du listage, `dumpsys activity services <paquet>`, `stat -c` d'un fichier ou de dossiers,
 //   `mv -f nom.tracker-new nom` sous la racine, `mv` d'un fichier de `sessions/` ou d'`itineraires/` vers un dépôt de
 //   la corbeille de la racine (`corbeille/<dossier>/`, qui tient déjà `depose.json`), le listage des sous-dossiers de
-//   cette corbeille, le listage entier de la racine pour la copie de sécurité (`listageTout`, lecture seule, lu par
-//   `pull` fichier par fichier), et `rm -f` d'un seul `nom.tracker-new` sous la racine, le provisoire d'un envoi raté,
+//   cette corbeille, et `rm -f` d'un seul `nom.tracker-new` sous la racine, le provisoire d'un envoi raté,
 //   jamais un fichier de l'utilisateur. Rien n'est écrit hors de la racine ;
 // - `install -r` de l'APK de l'application (lot 249), chemin passé en argument (adb l'envoie lui-même, sans shell), en
 //   mise à jour qui garde les données, sans `-d` : le téléphone refuse une version plus ancienne que la sienne.
@@ -47,7 +46,7 @@ import { connect } from 'node:net'
 import path from 'node:path'
 import { ErreurDisque, SUFFIXE_NEUF, SUFFIXE_REMPLACEMENT, segmentAdmis } from './disque'
 import type { Journaliser } from './journal'
-import type { DossierDistant, EtatTelephone, FichierBrut, FichierTelephone, FichierVu, RaisonRefus, ResultatInstallation } from './telephone'
+import type { DossierDistant, EtatTelephone, FichierTelephone, FichierVu, RaisonRefus, ResultatInstallation } from './telephone'
 import {
   DEPOT_TELEPHONE,
   FICHIER_DEPOT,
@@ -181,7 +180,7 @@ export function citerShell(texte: string): string {
  * - `effacerProvisoire` : `rm -f` d'un seul `nom.tracker-new`, `nom` écrivable sous la racine.
  */
 export type CommandeShell =
-  | { sorte: 'listage' | 'racine' | 'repli' | 'services' | 'listageTout' | 'listageCorbeille' | 'repliCorbeille' }
+  | { sorte: 'listage' | 'racine' | 'repli' | 'services' | 'listageCorbeille' | 'repliCorbeille' }
   | { sorte: 'stat'; chemin: string }
   | { sorte: 'statDossiers'; chemins: readonly string[] }
   | { sorte: 'renommer'; de: string; vers: string }
@@ -237,8 +236,6 @@ export function texteShell(commande: CommandeShell, lieux: LieuxDistants): strin
       return commandesListage(racine)[commande.sorte]
     case 'services':
       return COMMANDE_SERVICES
-    case 'listageTout':
-      return `find ${racine} ! -type d -exec stat -c '%f %s %Y %n' {} +`
     case 'stat': {
       const dansRacine = sous(commande.chemin, racine)
       if (dansRacine === null || !relatifRacineAdmis(dansRacine)) throw refus(commande.chemin)
@@ -724,8 +721,6 @@ export function dossierAdb(options: OptionsAdb): DossierDistant {
   let reels = new Map<string, string>()
   /** Série de l'appareil du dernier listage réussi : la seule que visent lecture, écriture et retrait ; `null` sans listage valable. */
   let listeSerie: string | null = null
-  /** Chemins réels et tailles du dernier `listerTout` : les seuls que `lireBrut` lit. */
-  let tous = new Map<string, number>()
   /** Instant de la dernière lecture de l'activité qui a trouvé l'application libre ; `null` : à relire. */
   let libreLe: number | null = null
 
@@ -975,35 +970,6 @@ export function dossierAdb(options: OptionsAdb): DossierDistant {
       const reel = reels.get(fichier.chemin)
       if (o === null || s === null || reel === undefined) throw pasListe()
       await tirer(o, s, reel, fichier, fichierLocal)
-    },
-
-    async listerTout() {
-      const { o, s } = liaison()
-      tous = new Map()
-      const sortie = await shell(o, s, { sorte: 'listageTout' })
-      const texte = `${sortie.stderr}\n${sortie.stdout}`
-      if (sortie.code !== 0 || sortie.delaiDepasse) {
-        if (sortie.stdout.trim() === '' && dossierManquant(texte)) throw racineAbsente(nomRacine)
-        throw listageIncomplet(texte)
-      }
-      const prefixe = `${racine}/`
-      const trouves: FichierBrut[] = []
-      for (const brute of sortie.stdout.split('\n')) {
-        const ligne = brute.endsWith('\r') ? brute.slice(0, -1) : brute
-        if (ligne.trim() === '') continue
-        const m = /^([0-9a-fA-F]+) (\d+) (\d+) (.+)$/.exec(ligne)
-        // Une ligne illisible (nom coupé par un retour à la ligne) rend le listage incomplet : rien n'est écarté en silence.
-        if (!m || !m[4].startsWith(prefixe)) throw listageIncomplet(`ligne illisible : ${ligne.slice(0, 200)}`)
-        trouves.push({ chemin: m[4].slice(prefixe.length), taille: Number(m[2]), dateMs: Number(m[3]) * 1000, ordinaire: estFichierOrdinaire(parseInt(m[1], 16)) })
-      }
-      tous = new Map(trouves.map((f) => [f.chemin, f.taille]))
-      return trouves.sort((a, b) => (a.chemin < b.chemin ? -1 : a.chemin > b.chemin ? 1 : 0))
-    },
-
-    async lireBrut(fichier, fichierLocal) {
-      const { o, s } = liaison()
-      if (tous.get(fichier.chemin) !== fichier.taille) throw new ErreurDisque('UNKNOWN', `Fichier absent du dernier listage complet : « ${fichier.chemin.slice(0, 200)} ».`)
-      await tirer(o, s, fichier.chemin, fichier, fichierLocal)
     },
 
     async enregistrement() {

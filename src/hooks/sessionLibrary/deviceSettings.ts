@@ -233,18 +233,39 @@ const writeOwnSettings = async (f: MemoryFolder, savedAt: number, takenFrom?: st
   publishSettingsFiles();
 };
 
-const flushSettings = async (): Promise<void> => {
+const writeSettingsNow = async (): Promise<boolean> => {
   if (settingsTimer !== null) clearTimeout(settingsTimer);
   settingsTimer = null;
   const f = lib.folder;
   const savedAt = readLocalSavedAt();
-  if (!f || savedAt === null) return;
+  if (!f || savedAt === null) return true;
   try {
     await readSettingsEntries(f);
     await writeOwnSettings(f, savedAt);
+    return true;
   } catch (err) {
     setState({ error: `Réglages non recopiés dans le dossier : ${errorMessage(err, 'erreur inconnue')}` });
+    return false;
   }
+};
+
+/** La dernière écriture lancée du fichier de l'appareil, peut-être encore en vol ; rend faux si elle a échoué. */
+let settingsWrite: Promise<boolean> = Promise.resolve(true);
+
+const flushSettings = async (): Promise<void> => {
+  settingsWrite = writeSettingsNow();
+  await settingsWrite;
+};
+
+/**
+ * Finit d'écrire les réglages en vigueur dans le fichier de l'appareil, avant que la synchronisation n'en garde l'ancienne
+ * version (`syncReplaced.ts`) : l'écriture en vol s'attend, celle qui attendait son délai part, celle qui a échoué est
+ * retentée. Lève si le fichier reste en retard.
+ */
+export const settleOwnSettings = async (): Promise<void> => {
+  const written = await settingsWrite;
+  if (settingsTimer !== null || !written) await flushSettings();
+  if (!(await settingsWrite)) throw new Error('Réglages non recopiés dans le dossier.');
 };
 
 /**

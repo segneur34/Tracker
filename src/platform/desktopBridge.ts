@@ -162,14 +162,6 @@ export interface DesktopPhoneBridge {
    * si le fichier a changé depuis le listage, ou pendant un enregistrement.
    */
   mettreDeCote(argument: { chemin: string; vers: string }): Promise<BridgeAnswer<null>>;
-  /**
-   * Copie de sécurité des deux dossiers (la mémoire retenue de l'ordinateur et ce que liste le téléphone) dans un
-   * dossier neuf du dossier des copies (`<Documents>Tracker-copies` sans choix), avant la première synchronisation
-   * d'un téléphone ; rend son chemin.
-   */
-  copieSecurite(): Promise<BridgeAnswer<string>>;
-  /** Vrai si ce chemin est une copie de sécurité encore là, sous le dossier des copies, et non vide. */
-  copieExiste(argument: { chemin: string }): Promise<BridgeAnswer<boolean>>;
   /** Le dossier des copies de sécurité, chemin absolu (lot 242-3). */
   dossierCopies(): Promise<BridgeAnswer<string>>;
   /**
@@ -180,6 +172,15 @@ export interface DesktopPhoneBridge {
   choisirDossierCopies(argument?: { titre?: string; conseil?: boolean }): Promise<BridgeAnswer<DesktopCopiesChoice>>;
   /** Ouvre dans l'explorateur le dossier des copies ou l'une de ses copies ; tout autre chemin est refusé. */
   ouvrirCopie(argument: { chemin: string }): Promise<BridgeAnswer<null>>;
+  /**
+   * Garde l'ancienne version `octets` du fichier `chemin`, sur le point d'être remplacé dans la mémoire de `cote`, dans
+   * le dossier des copies (lot 368) ; rend le dossier de cette copie, le même pendant tout un lancement.
+   */
+  garderRemplace(argument: { cote: 'ordinateur' | 'telephone'; chemin: string; octets: Uint8Array }): Promise<BridgeAnswer<string>>;
+  /** Les copies interrompues laissées par les versions d'avant le lot 368 : combien, et leur poids en octets. */
+  copiesInterrompues(): Promise<BridgeAnswer<{ nombre: number; octets: number }>>;
+  /** Les met à la corbeille de Windows, reconnues par la coquille seule ; rend combien. */
+  jeterCopiesInterrompues(): Promise<BridgeAnswer<number>>;
 }
 
 /** Issue du choix du dossier des copies, telle que la coquille la rend (`ChoixCopies` de `bureau/copieSecurite.ts`). */
@@ -273,6 +274,8 @@ export interface DesktopWirelessBridge {
   retirer(argument: { id: string }): Promise<BridgeAnswer<boolean>>;
   /** Demande à Windows d'autoriser Tracker sur le réseau. */
   autoriser(): Promise<BridgeAnswer<DesktopWirelessAuthorization>>;
+  /** Dit aux téléphones reliés qu'une synchronisation commence ou finit : ils gardent leur écran allumé jusque-là. */
+  synchro(argument: { actif: boolean }): Promise<BridgeAnswer<null>>;
   /** Le rappel reçoit l'avis de chaque arrivée ; rend la fonction qui se désabonne. */
   surArrivee(rappel: (avis: unknown) => void): () => void;
   /** Le rappel reçoit l'avis de chaque départ ; rend la fonction qui se désabonne. */

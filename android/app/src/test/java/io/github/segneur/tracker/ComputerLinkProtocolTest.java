@@ -663,6 +663,10 @@ public class ComputerLinkProtocolTest {
         assertEquals(1048576, lire.start);
         assertEquals(1048576, lire.length);
         assertEquals(1, ComputerLinkProtocol.readMessage(decodeAll(vectorFrame("ping"), ComputerLinkProtocol.WELCOME_LIMITS).get(0)).id);
+        // Un PC d'avant le lot 369 ne dit rien d'une synchronisation ; un plus récent la dit commencée ou finie.
+        assertNull(ComputerLinkProtocol.readMessage(decodeAll(vectorFrame("ping"), ComputerLinkProtocol.WELCOME_LIMITS).get(0)).syncing);
+        assertEquals(Boolean.TRUE, ComputerLinkProtocol.readMessage(decodeAll(vectorFrame("ping, synchronisation en cours"), ComputerLinkProtocol.WELCOME_LIMITS).get(0)).syncing);
+        assertEquals(Boolean.FALSE, ComputerLinkProtocol.readMessage(decodeAll(vectorFrame("ping, synchronisation finie"), ComputerLinkProtocol.WELCOME_LIMITS).get(0)).syncing);
         assertEquals("code", ComputerLinkProtocol.readMessage(decodeAll(vectorFrame("refus"), ComputerLinkProtocol.WELCOME_LIMITS).get(0)).reason);
         // Un entier écrit 1.0 est un entier pour JSON.parse comme ici.
         assertEquals(3, ComputerLinkProtocol.readMessage(frameOf("{\"type\":\"lister\",\"id\":3.0}", new byte[0])).id);
@@ -695,6 +699,9 @@ public class ComputerLinkProtocolTest {
         assertEquals(inv, readReason("{\"type\":\"ping\",\"id\":1.5}", new byte[0]));
         assertEquals(inv, readReason("{\"type\":\"ping\",\"id\":2147483648}", new byte[0]));
         assertNull(readReason("{\"type\":\"ping\",\"id\":2147483647}", new byte[0]));
+        assertEquals(inv, readReason("{\"type\":\"ping\",\"id\":1,\"synchro\":1}", new byte[0]));
+        assertEquals(inv, readReason("{\"type\":\"ping\",\"id\":1,\"synchro\":\"true\"}", new byte[0]));
+        assertEquals(inv, readReason("{\"type\":\"ping\",\"id\":1,\"synchro\":null}", new byte[0]));
         assertEquals(inv, readReason("{\"type\":\"lire\",\"id\":1,\"chemin\":\"a.gpx\",\"debut\":0,\"longueur\":0}", new byte[0]));
         assertEquals(inv, readReason("{\"type\":\"lire\",\"id\":1,\"chemin\":\"a.gpx\",\"debut\":0,\"longueur\":1048577}", new byte[0]));
         assertEquals(inv, readReason("{\"type\":\"lire\",\"id\":1,\"chemin\":\"a.gpx\",\"debut\":9007199254740992,\"longueur\":1}", new byte[0]));

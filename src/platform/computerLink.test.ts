@@ -44,7 +44,7 @@ vi.mock('./runtime', () => ({ isNativeApp: () => runtime.native }));
 /** L'état tel que le greffon le rend à la page. */
 const RAW = {
   state: 'linked', error: null, paired: true, computerName: 'PC-SALON', address: '192.168.1.20:48247',
-  lastSentMs: 1_700_000_000_000, sentFiles: 3, onLocalNetwork: true, lastExchangeMs: 1_700_000_005_000,
+  lastSentMs: 1_700_000_000_000, sentFiles: 3, onLocalNetwork: true, lastExchangeMs: 1_700_000_005_000, syncSeenMs: 1_700_000_006_000,
 };
 
 beforeEach(() => {
@@ -69,8 +69,15 @@ describe('readComputerLinkStatus : l\'état du greffon remis dans sa forme', () 
   it('relit chaque champ', () => {
     expect(readComputerLinkStatus(RAW)).toEqual<ComputerLinkStatus>({
       state: 'linked', error: null, paired: true, computerName: 'PC-SALON', address: '192.168.1.20:48247',
-      lastSentMs: 1_700_000_000_000, sentFiles: 3, onLocalNetwork: true, lastExchangeMs: 1_700_000_005_000,
+      lastSentMs: 1_700_000_000_000, sentFiles: 3, onLocalNetwork: true, lastExchangeMs: 1_700_000_005_000, syncSeenMs: 1_700_000_006_000,
     });
+  });
+
+  it('la synchronisation annoncée par l\'ordinateur est facultative : un greffon plus ancien ne la donne pas (lot 369)', () => {
+    const { syncSeenMs: _absent, ...older } = RAW;
+    expect(readComputerLinkStatus(older)).toMatchObject({ state: 'linked', syncSeenMs: null });
+    expect(readComputerLinkStatus({ ...RAW, syncSeenMs: true }).syncSeenMs).toBeNull();
+    expect(readComputerLinkStatus({ ...RAW, syncSeenMs: null }).syncSeenMs).toBeNull();
   });
 
   it('la dernière demande de l\'ordinateur est facultative : un greffon plus ancien ne la donne pas', () => {
@@ -88,7 +95,7 @@ describe('readComputerLinkStatus : l\'état du greffon remis dans sa forme', () 
   it('les champs absents ou mal typés prennent leur valeur vide', () => {
     expect(readComputerLinkStatus(null)).toEqual<ComputerLinkStatus>({
       state: 'unpaired', error: null, paired: false, computerName: null, address: null, lastSentMs: null, sentFiles: 0, onLocalNetwork: false,
-      lastExchangeMs: null,
+      lastExchangeMs: null, syncSeenMs: null,
     });
     expect(readComputerLinkStatus({ ...RAW, computerName: '', address: 4, lastSentMs: 'hier', sentFiles: -2 })).toMatchObject({
       computerName: null, address: null, lastSentMs: null, sentFiles: 0,

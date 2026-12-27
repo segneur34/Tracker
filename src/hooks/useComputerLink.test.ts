@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComputerLinkPort, ComputerLinkStatus } from '../platform/computerLink';
 import type { ScreenOnReason } from '../platform/screen';
 import { EXCHANGE_FOLLOW_POLL_MS } from '../library/syncWatch';
-import { RELINK_INTERVAL_MS, autoConnect, followComputerExchanges, holdScreenDuringExchange, keepLinking } from './useComputerLink';
+import { RELINK_INTERVAL_MS, autoConnect, computerSyncNow, followComputerExchanges, holdScreenDuringExchange, keepLinking } from './useComputerLink';
 
 const fake = vi.hoisted(() => ({
   port: null as unknown as ComputerLinkPort,
@@ -28,7 +28,7 @@ vi.mock('./useSessionLibrary', () => ({ useLibraryFields: () => ({ status: 'open
 
 const STATUS: ComputerLinkStatus = {
   state: 'idle', error: null, paired: true, computerName: 'PC-SALON', address: '192.168.1.20:48247',
-  lastSentMs: null, sentFiles: 0, onLocalNetwork: true, lastExchangeMs: null,
+  lastSentMs: null, sentFiles: 0, onLocalNetwork: true, lastExchangeMs: null, syncSeenMs: null,
 };
 
 const makePort = (status: ComputerLinkStatus) => {
@@ -244,6 +244,73 @@ describe('holdScreenDuringExchange : l\'écran allumé pendant un échange', () 
     const stop = holdScreenDuringExchange(port);
     emit({ ...STATUS, state: 'linked', lastExchangeMs: null });
     expect(screenForLink()).toBe(false);
+    stop();
+  });
+
+  /** Signes de vie de l'ordinateur, un toutes les 15 s pendant `ms`, chacun disant la synchronisation en cours, sans aucune demande. */
+  const announce = async (emit: (next: ComputerLinkStatus) => void, ms: number, lastExchangeMs: number | null) => {
+    for (let passed = 0; passed < ms; passed += 15_000) {
+      emit({ ...STATUS, state: 'linked', lastExchangeMs, syncSeenMs: Date.now() });
+      await vi.advanceTimersByTimeAsync(15_000);
+    }
+  };
+
+  it('synchronisation annoncée : 5 minutes de silence tenues, puis l\'écran rendu dès que la fin est annoncée (lot 369)', async () => {
+    const { port, emit } = makePort(STATUS);
+    const stop = holdScreenDuringExchange(port);
+    await vi.advanceTimersByTimeAsync(0);
+    const before = fake.screen.length;
+    await announce(emit, 300_000, T0);
+    expect(fake.screen.slice(before).every(([on]) => on)).toBe(true);
+    expect(computerSyncNow()).toBe('running');
+    emit({ ...STATUS, state: 'linked', lastExchangeMs: T0, syncSeenMs: null });
+    expect(screenForLink()).toBe(false);
+    expect(computerSyncNow()).toBeNull();
+    stop();
+  });
+
+  it('même silence sans annonce (ordinateur plus ancien) : l\'écran est rendu au bout de 30 s, comme avant, sans bandeau', async () => {
+    const { port, emit } = makePort(STATUS);
+    const stop = holdScreenDuringExchange(port);
+    emit({ ...STATUS, state: 'linked', lastExchangeMs: T0 });
+    expect(computerSyncNow()).toBeNull();
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(screenForLink()).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(screenForLink()).toBe(false);
+    stop();
+  });
+
+  it('liaison tombée pendant une synchronisation annoncée : l\'écran reste allumé 60 s, le temps de se relier, et le bandeau le dit', async () => {
+    const { port, emit } = makePort(STATUS);
+    const stop = holdScreenDuringExchange(port);
+    await announce(emit, 60_000, T0);
+    const seen = Date.now() - 15_000;
+    emit({ ...STATUS, state: 'idle', error: 'network', lastExchangeMs: T0, syncSeenMs: seen });
+    expect(screenForLink()).toBe(true);
+    expect(computerSyncNow()).toBe('cut');
+    await vi.advanceTimersByTimeAsync(44_999);
+    expect(screenForLink()).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(screenForLink()).toBe(false);
+    expect(computerSyncNow()).toBeNull();
+    // Rien ne le rallume sans un signe de vie neuf.
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(screenForLink()).toBe(false);
+    stop();
+  });
+
+  it('l\'écran ne reste jamais allumé tout seul : 10 minutes au plus sans vraie demande, même annoncé sans fin', async () => {
+    const { port, emit } = makePort(STATUS);
+    const stop = holdScreenDuringExchange(port);
+    await announce(emit, 585_000, T0);
+    expect(screenForLink()).toBe(true);
+    await announce(emit, 3_600_000, T0);
+    expect(screenForLink()).toBe(false);
+    expect(computerSyncNow()).toBeNull();
+    // Une vraie demande le rallume : la synchronisation avance de nouveau.
+    emit({ ...STATUS, state: 'linked', lastExchangeMs: Date.now(), syncSeenMs: Date.now() });
+    expect(screenForLink()).toBe(true);
     stop();
   });
 

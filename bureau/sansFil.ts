@@ -15,12 +15,13 @@
 //   liaison. Le dernier téléphone arrivé est celui que lit `dossierSansFil()` ; son arrivée et son départ, avec la
 //   raison (`classerDepart`), sont annoncés (`surArrivee`, `surDepart`), et l'heure du départ est gardée pour la liste ;
 // - un téléphone qui annonce la capacité « ecriture » (`CAPACITE_ECRITURE`) est listé en entier (racine, `sessions/`,
-//   `itineraires/`, `reglages/`, `journaux/`) et reçoit aussi `listerTout` (la copie de sécurité), `ecrire` par blocs
-//   de 1 Mio puis `valider`, `deplacer` (vers la corbeille du téléphone) et `listerCorbeille` ; un téléphone qui ne
+//   `itineraires/`, `reglages/`, `journaux/`) et reçoit aussi `ecrire` par blocs de 1 Mio puis `valider`, `deplacer` (vers la corbeille du téléphone) et `listerCorbeille` ; un téléphone qui ne
 //   l'annonce pas n'en reçoit jamais, n'est lu qu'à la racine et dans `sessions/`, et son état prêt dit
 //   `ecriture: false` et `itineraires: false`. Un téléphone qui tient un service de premier plan (enregistrement,
 //   ceinture, compteur : champ `enregistre` de `pong`) refuse d'être modifié : l'état prêt dit alors
-//   `ecriture: false` et `enregistrement: true`. Aucune commande n'efface un fichier du téléphone.
+//   `ecriture: false` et `enregistrement: true`. Aucune commande n'efface un fichier du téléphone ;
+// - pendant une synchronisation de la page, silences compris, chaque `ping` le dit (`synchro`, `annoncerSynchro`, lot
+//   369) : le téléphone garde alors son écran allumé, sans quoi sa veille fermerait la liaison.
 //
 // Secrets, dans le dossier `sansfil` du profil (`%APPDATA%\Tracker`), jamais dans le dossier mémoire :
 //   reglages.json     { "version": 1, "actif": true, "identifiantPc": "<16 octets en hexadécimal>" }
@@ -69,7 +70,7 @@ import { ESSAIS_PORT, releveRate } from './pareFeu'
 import type { Gestionnaire } from './pont'
 import { enReponse } from './pont'
 import { decoderQuestion, encoderReponse, adressesPrivees, identifiantDeSonde, memeReseau, nomPcPourSonde, PORT_SONDE, questionDAutreVersion } from './sonde'
-import type { DossierDistant, EtatTelephone, FichierBrut, FichierTelephone } from './telephone'
+import type { DossierDistant, EtatTelephone, FichierTelephone } from './telephone'
 import {
   DOSSIER_SESSIONS,
   cheminEcrivable,
@@ -90,7 +91,6 @@ import type {
   CommandeLire,
   CommandeLister,
   CommandeListerCorbeille,
-  CommandeListerTout,
   CommandePing,
   CommandeValider,
   Limites,
@@ -257,7 +257,6 @@ export type CommandeSansId =
   | Omit<CommandePing, 'id'>
   | Omit<CommandeEcrire, 'id'>
   | Omit<CommandeValider, 'id'>
-  | Omit<CommandeListerTout, 'id'>
   | Omit<CommandeDeplacer, 'id'>
   | Omit<CommandeListerCorbeille, 'id'>
 
@@ -806,6 +805,8 @@ export class ServeurSansFil {
   private readonly relies = new Map<string, Relie>()
   /** Dernier départ de chaque téléphone parti depuis le lancement, oublié à son retour ou à son retrait. */
   private readonly departs = new Map<string, { heure: number; raison: RaisonDepart }>()
+  /** Vrai pendant une synchronisation de la page, silences compris : dit au téléphone dans chaque `ping` (lot 369). */
+  private synchro = false
 
   constructor(options: OptionsSansFil) {
     this.stockage = options.stockage
@@ -930,6 +931,26 @@ export class ServeurSansFil {
     })
   }
 
+  /**
+   * Une synchronisation commence ou finit sur la page (lot 369) : chaque téléphone relié l'apprend tout de suite par un
+   * `ping`, puis à chaque `ping` de fond, pour garder son écran allumé pendant les silences du PC. Une commande déjà en
+   * cours n'est pas doublée (le `ping` attendrait derrière elle) : le `ping` de fond suivant le dit.
+   */
+  annoncerSynchro(actif: boolean): void {
+    if (this.synchro === actif) return
+    this.synchro = actif
+    for (const r of this.relies.values()) this.direSynchro(r)
+  }
+
+  private direSynchro(r: Relie): void {
+    if (!r.commandes.occupe) void this.ping(r).catch(() => undefined)
+  }
+
+  /** Le `ping` de la liaison, qui dit chaque fois si une synchronisation est en cours. */
+  private async ping(r: Relie): Promise<Extract<ReponseTelephone, { type: 'pong' }>> {
+    return reponseAttendue(await r.commandes.envoyer({ type: 'ping', synchro: this.synchro }, this.delais.ping), 'pong')
+  }
+
   /** Port UDP où la découverte écoute, `null` si elle n'écoute pas. */
   portDecouverte(): number | null {
     return this.sonde ? this.sonde.address().port : null
@@ -939,16 +960,13 @@ export class ServeurSansFil {
    * Le dossier mémoire du dernier téléphone relié ; absent tant qu'aucun téléphone n'est relié. L'état prêt dit si ce
    * téléphone écrit en ce moment (`ecriture`) et s'il liste les itinéraires ; pour un téléphone qui sait écrire, un
    * `ping` relu à chaque demande dit s'il tient un service de premier plan (`enregistrement`, et alors
-   * `ecriture: false`). Lire, écrire, déplacer et lister la corbeille ne vont qu'au téléphone du dernier listage, lire
-   * un fichier brut qu'à celui du dernier listage complet ; tout ce qui n'est pas une lecture est refusé sans rien lui
-   * envoyer s'il n'a pas annoncé la capacité « ecriture ». Un déplacement n'est envoyé que vers un dépôt de la corbeille
+   * `ecriture: false`). Lire, écrire, déplacer et lister la corbeille ne vont qu'au téléphone du dernier listage ; tout
+   * ce qui n'est pas une lecture est refusé sans rien lui envoyer s'il n'a pas annoncé la capacité « ecriture ». Un déplacement n'est envoyé que vers un dépôt de la corbeille
    * dont ce même dossier a écrit `depose.json` sur cette liaison : le téléphone, lui, ne l'exige pas.
    */
   dossierSansFil(): DossierDistant {
     /** Le téléphone du dernier listage : les lectures et écritures ne vont qu'à lui. */
     let liste: Relie | null = null
-    /** Le téléphone du dernier listage complet, et la taille de chaque chemin qu'il a rendu. */
-    let tout: { relie: Relie; tailles: Map<string, number> } | null = null
     /** Dépôts de la corbeille dont `depose.json` a été écrit, par liaison. */
     const depots = new WeakMap<Relie, Set<string>>()
     const courant = (): Relie | null => {
@@ -958,8 +976,7 @@ export class ServeurSansFil {
     }
     const etatDe = async (r: Relie): Promise<EtatTelephone> => {
       if (!ecrivain(r)) return { etat: 'pret', nom: r.nom, canal: 'sansFil', ecriture: false, itineraires: false }
-      const pong = reponseAttendue(await r.commandes.envoyer({ type: 'ping' }, this.delais.ping), 'pong')
-      const enregistrement = pong.enregistre === true
+      const enregistrement = (await this.ping(r)).enregistre === true
       return { etat: 'pret', nom: r.nom, canal: 'sansFil', ecriture: !enregistrement, itineraires: true, enregistrement }
     }
     const telephoneListe = (): Relie => {
@@ -998,8 +1015,7 @@ export class ServeurSansFil {
         await lireParBlocs(telephoneListe().commandes, fichier, fichierLocal, this.delais.commande)
       },
       enregistrement: async () => {
-        const r = exigerEcrivain(telephoneListe())
-        return reponseAttendue(await r.commandes.envoyer({ type: 'ping' }, this.delais.ping), 'pong').enregistre === true
+        return (await this.ping(exigerEcrivain(telephoneListe()))).enregistre === true
       },
       ecrire: async (chemin, fichierLocal, taille) => {
         if (!cheminEcrivable(chemin)) throw cheminRefuse(chemin)
@@ -1023,22 +1039,6 @@ export class ServeurSansFil {
       listerCorbeille: async () => {
         const r = exigerEcrivain(telephoneListe())
         return reponseAttendue(await r.commandes.envoyer({ type: 'listerCorbeille' }, this.delais.commande), 'listeCorbeille').dossiers
-      },
-      listerTout: async (): Promise<FichierBrut[]> => {
-        tout = null
-        const r = courant()
-        if (!r) throw pasPret('absent')
-        exigerEcrivain(r)
-        const fichiers = reponseAttendue(await r.commandes.envoyer({ type: 'listerTout' }, this.delais.commande), 'listeTout').fichiers
-        tout = { relie: r, tailles: new Map(fichiers.map((f) => [f.chemin, f.taille])) }
-        return fichiers
-      },
-      lireBrut: async (fichier, fichierLocal) => {
-        if (!tout || tout.tailles.get(fichier.chemin) !== fichier.taille) {
-          throw new ErreurDisque('UNKNOWN', `Fichier absent du dernier listage complet : « ${fichier.chemin.slice(0, 200)} ».`)
-        }
-        if (tout.relie.liaison.fermee) throw new ErreurDisque('UNKNOWN', "Le téléphone n'est plus relié depuis le listage.")
-        await lireParBlocs(tout.relie.commandes, fichier, fichierLocal, this.delais.commande)
       },
     }
   }
@@ -1622,10 +1622,11 @@ export class ServeurSansFil {
     // une commande longue expirerait avant elle et couperait la liaison pour « silence » ; le délai de la commande en
     // cours suffit à voir un téléphone muet.
     const ping = setInterval(() => {
-      if (relie.commandes.occupe) return
-      void relie.commandes.envoyer({ type: 'ping' }, this.delais.ping).catch(() => undefined)
+      this.direSynchro(relie)
     }, this.delais.intervallePing)
     ping.unref()
+    // Un téléphone qui revient en pleine synchronisation l'apprend tout de suite, sans attendre le ping de fond.
+    if (this.synchro) this.direSynchro(relie)
     liaison.surFermeture((texte) => {
       clearInterval(ping)
       if (this.relies.get(telephone.id) === relie) this.relies.delete(telephone.id)
@@ -1701,8 +1702,7 @@ function fermerServeur(serveur: tls.Server): Promise<void> {
 /**
  * Un seul dossier distant pour la page : le téléphone relié par le Wi-Fi s'il y en a un, sinon celui du câble. Le
  * canal est choisi au listage, et les lectures, écritures, déplacements et listages de la corbeille qui suivent passent
- * par le même ; le listage complet (copie de sécurité) choisit le sien de la même façon, et ses lectures brutes le
- * suivent. L'état prêt dit son canal et s'il écrit ; ce que dit `ecriture` dans l'état du canal fait foi (le sans-fil le
+ * par le même. L'état prêt dit son canal et s'il écrit ; ce que dit `ecriture` dans l'état du canal fait foi (le sans-fil le
  * dit selon le téléphone, qui peut enregistrer ou ne pas savoir écrire), le câble écrit toujours. Un canal qui n'écrit
  * pas, d'après son état relu au listage, refuse l'écriture et le déplacement, sans jamais les passer à l'autre canal ;
  * pendant un enregistrement, par la phrase que la page reconnaît (`enregistrementEnCours`).
@@ -1711,8 +1711,6 @@ export function dossierSansFilPuisCable(sansFil: DossierDistant, cable: DossierD
   let choisi: DossierDistant = cable
   /** Ce que l'état du canal choisi disait au listage : il écrit, il enregistre, il ne sait pas écrire, ou rien n'est listé. */
   let ecritureChoisie: 'oui' | 'enregistrement' | 'canal' | 'nonListe' = 'nonListe'
-  /** Le canal du dernier listage complet. */
-  let choisiTout: DossierDistant = cable
   const refusCanal = () => new ErreurDisque('UNKNOWN', 'Ce canal ne sait pas écrire sur le téléphone.')
   const refus = () => (ecritureChoisie === 'enregistrement' ? enregistrementEnCours() : ecritureChoisie === 'canal' ? refusCanal() : pasListe())
   const exigerEcriture = () => {
@@ -1755,20 +1753,13 @@ export function dossierSansFilPuisCable(sansFil: DossierDistant, cable: DossierD
     listerCorbeille() {
       return choisi.listerCorbeille()
     },
-    async listerTout() {
-      choisiTout = (await sansFil.etat()).etat === 'pret' ? sansFil : cable
-      return choisiTout.listerTout()
-    },
-    lireBrut(fichier, fichierLocal) {
-      return choisiTout.lireBrut(fichier, fichierLocal)
-    },
   }
 }
 
 // ---------- les canaux de la page ----------
 
 /** Canaux servis ; le pont de la page (`preload.ts`) porte les mêmes noms. */
-export const CANAUX_SANS_FIL = ['etat', 'activer', 'ouvrirAppairage', 'telephones', 'retirer', 'autoriser'] as const
+export const CANAUX_SANS_FIL = ['etat', 'activer', 'ouvrirAppairage', 'telephones', 'retirer', 'autoriser', 'synchro'] as const
 
 /** Canal de l'avis envoyé à la page quand un téléphone se présente (`AvisArrivee`). */
 export const AVIS_ARRIVEE = 'sansfil:arrive'
@@ -1788,7 +1779,8 @@ function champ(argument: unknown, nom: string): unknown {
  * - `sansfil:telephones` rend les `TelephoneListe` ;
  * - `sansfil:retirer({ id })` rend vrai si le téléphone était appairé ;
  * - `sansfil:autoriser` demande l'autorisation au pare-feu de Windows et rend `{ issue, detail?, etat }` (`issue` :
- *   `accordee`, `refusee` ou `echec`, `detail` disant pourquoi en français) ; refusé si le sans-fil est éteint.
+ *   `accordee`, `refusee` ou `echec`, `detail` disant pourquoi en français) ; refusé si le sans-fil est éteint ;
+ * - `sansfil:synchro({ actif })` dit aux téléphones reliés qu'une synchronisation commence ou finit (`annoncerSynchro`).
  */
 export function gestionnairesSansFil(serveur: ServeurSansFil): Record<string, Gestionnaire> {
   return {
@@ -1808,6 +1800,13 @@ export function gestionnairesSansFil(serveur: ServeurSansFil): Record<string, Ge
         return serveur.retirer(id)
       }),
     'sansfil:autoriser': () => enReponse(() => serveur.autoriserPareFeu()),
+    'sansfil:synchro': (argument) =>
+      enReponse(async (): Promise<null> => {
+        const actif = champ(argument, 'actif')
+        if (typeof actif !== 'boolean') throw new ErreurDisque('UNKNOWN', 'Message mal formé : « actif » doit être vrai ou faux.')
+        serveur.annoncerSynchro(actif)
+        return null
+      }),
   }
 }
 

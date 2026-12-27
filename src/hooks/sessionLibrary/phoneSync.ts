@@ -4,17 +4,16 @@ import { SYNC_DIR } from '../../library/syncBase';
 import { syncListingKnowsPhone, type PhoneLinkNow } from '../../library/syncChoice';
 import type { SyncOutcome } from '../../library/syncOutcome';
 import {
-  describeSyncQuestion, mergeSyncPasses, safetyFolderRefusedText, syncHasChangedItems, type PhoneCableHold, type PhoneLinkChannel,
+  describeSyncQuestion, mergeSyncPasses, syncHasChangedItems, type PhoneCableHold, type PhoneLinkChannel,
   type PhoneNotReady, type PhoneSyncResult, type SyncQuestion, type SyncWait, type SyncWaitReason,
 } from '../../library/syncReport';
 import { authorizationOutcomeText, firewallNotice } from '../../library/wirelessPhone';
 import { noteJournal } from '../../platform/desktopBridge';
 import {
-  chooseSafetyCopyFolder, openSafetyCopy, phoneCanWrite, phoneChannel, phoneMemoryFolder, phoneSafetyCopy, phoneSafetyCopyExists, phoneState,
-  safetyCopyFolder, type PhoneState,
+  keepReplacedFile, openSafetyCopy, phoneCanWrite, phoneChannel, phoneMemoryFolder, phoneState, type PhoneState,
 } from '../../platform/phoneCable';
 import {
-  authorizeWireless, onWirelessArrival, onWirelessDeparture, phoneDeparture, wirelessAvailable, wirelessPhones, wirelessState,
+  announceSync, authorizeWireless, onWirelessArrival, onWirelessDeparture, phoneDeparture, wirelessAvailable, wirelessPhones, wirelessState,
   type WirelessPhone,
 } from '../../platform/wirelessPhone';
 import { createStore } from '../createStore';
@@ -36,19 +35,19 @@ import { watchGiftCount, watchGiftsSince, withdrawWatchDuplicates } from './watc
  *   `WAIT_POLL_MS` (le câble, l'ordinateur) ; un départ relit l'écran. Ce qui est fait est gardé. « Annuler » arrête
  *   l'attente (`cancelPhoneSyncWait`). Une liaison perdue reprend seule `MAX_LOST_RESUMES` fois au plus. Le pare-feu
  *   de Windows qui bloque se dit pendant l'attente, avec « Autoriser Tracker » (`authorizePhoneSyncFirewall`). Aucun
- *   téléphone relié par le Wi-Fi, ni branché : l'étape `noPhone`. Une copie de sécurité ratée parce que le téléphone
- *   est parti (écran éteint pendant l'écran de départ) attend son retour, comme une liaison perdue.
+ *   téléphone relié par le Wi-Fi, ni branché : l'étape `noPhone`.
+ * - Tant qu'elle est en route (attente et question comprises), le téléphone relié par le Wi-Fi en est averti
+ *   (`announceSync`, lot 369) : il garde son écran allumé, silences de l'ordinateur compris. Un téléphone qui a fermé la
+ *   liaison lui-même se dit pendant l'attente (`SyncWait.departure`).
  * - L'ordinateur qui crée encore des fiches est attendu, avancement montré (`computerBusy`) ; un passage qui ne fait
  *   que refaire des résumés cède à la synchronisation (`holdSummaryPasses`, dans l'exécutant).
  * - Gardé de Tracker : rien ne se fait si le téléphone enregistre (refus de l'exécutant, avant toute écriture), une
- *   session à brouillon n'est jamais mise à la corbeille, chaque retrait est relu octet pour octet, et la copie de
- *   sécurité est entière. Un téléphone que le PC ne sait pas écrire (`ecriture` faux) ne synchronise pas (`cannotWrite`).
- * - À la première synchronisation d'un téléphone, un écran de départ (`firstStart`) dit ce qui va se passer ;
- *   « Commencer » (`startFirstSync`) lance la copie des deux dossiers par la coquille (`phoneSafetyCopy`) ; fermer
- *   l'écran (`declineFirstSync`) arrête tout, rien n'étant fait. Si la copie échoue, rien n'est fait. L'écran montre le
- *   dossier des copies et « Choisir un autre dossier » (`chooseFirstSyncFolder`, lot 242-3), comme le compte rendu
- *   d'une copie ratée (`pickSafetyFolder`) ; le compte rendu d'une première synchronisation ouvre la copie
- *   (`openSafetyCopyFolder`).
+ *   session à brouillon n'est jamais mise à la corbeille, et chaque retrait est relu octet pour octet. Un téléphone que
+ *   le PC ne sait pas écrire (`ecriture` faux) ne synchronise pas (`cannotWrite`).
+ * - La première synchronisation d'un téléphone part comme les autres, sans clic de plus : rien n'y est supprimé, et
+ *   l'ancienne version de chaque fichier qu'elle remplace est gardée dans le dossier des copies de sécurité
+ *   (`keepReplacedFile`, lot 368), que son compte rendu ouvre (`openSafetyCopyFolder`). Sur un ordinateur neuf, rien
+ *   n'est remplacé, donc rien n'est copié.
  * - Une question (suppressions en nombre, sessions de la corbeille encore sur le téléphone) arrête sur l'étape
  *   `question`. Ses deux réponses la règlent pour de bon (`answerPhoneSyncQuestion`) : la synchronisation repart sans
  *   repasser par la recherche du téléphone, et son compte rendu reprend ce que la première passe avait fait. Fermer la
@@ -82,17 +81,6 @@ export type PhoneSyncStep =
   /** L'ordinateur finit de créer les fiches de ses sessions (`done` sur `total`) avant l'échange. */
   | { step: 'computerBusy'; phone: string; channel: PhoneLinkChannel; done: number; total: number }
   | { step: 'comparing'; phone: string; channel: PhoneLinkChannel }
-  /**
-   * Écran de départ d'une première synchronisation, avant la copie de sécurité : `folder`, le dossier des copies
-   * (`null` si le programme ne le dit pas) ; `choosing`, la fenêtre de choix d'un dossier est ouverte ; `problem`, la
-   * phrase d'un dossier refusé ou d'une panne du choix ; `advised`, le dossier conseillé à la place d'un dossier refusé.
-   */
-  | {
-    step: 'firstStart'; phone: string; channel: PhoneLinkChannel; folder: string | null; choosing: boolean; problem: string | null;
-    advised?: string | null;
-  }
-  /** Copie de sécurité des deux dossiers, avant une première synchronisation. */
-  | { step: 'safetyCopy'; phone: string; channel: PhoneLinkChannel }
   /** `done` fichiers de sessions traités sur `total` ; `first` : première synchronisation, rien n'est supprimé. */
   | { step: 'syncing'; phone: string; channel: PhoneLinkChannel; done: number; total: number; first: boolean }
   /** Une question attend sa réponse ; `result` : ce qui a déjà été fait. */
@@ -111,6 +99,18 @@ export type PhoneSyncStep =
 export type PhoneSyncAnswer = 'keepAll' | 'deleteBoth' | 'keepHeld' | 'removeHeld';
 
 const progress = createStore<PhoneSyncStep>({ step: 'idle' });
+
+/** Étapes où rien n'est en route : le téléphone n'a pas à garder son écran allumé. */
+const RESTING_STEPS: ReadonlySet<PhoneSyncStep['step']> = new Set(['idle', 'noPhone', 'over']);
+
+/** Le téléphone est averti quand la synchronisation commence et quand elle finit, jamais à chaque étape. */
+let announced = false;
+progress.subscribe(() => {
+  const active = !RESTING_STEPS.has(progress.get().step);
+  if (active === announced) return;
+  announced = active;
+  announceSync(active);
+});
 
 /** Étape de la synchronisation, lue hors d'un composant. */
 export const phoneSyncStep = progress.get;
@@ -159,28 +159,6 @@ let waiting: { cancel: () => void; poke: () => void } | null = null;
 
 /** Pose l'issue d'une demande d'autorisation dans l'attente en cours. */
 let authorizeHook: ((message: string | null) => void) | null = null;
-
-/** L'écran de départ affiché : « Commencer » (`true`) ou sa fermeture (`false`). */
-let firstStart: { decide: (go: boolean) => void } | null = null;
-
-/** Levée quand l'écran de départ est fermé sans « Commencer » : la synchronisation s'arrête avant toute écriture. */
-class FirstStartDeclined extends Error {}
-
-/** L'écran de départ d'une première synchronisation ; lève `FirstStartDeclined` si l'écran est fermé. */
-const awaitFirstStart = async (phone: string, channel: PhoneLinkChannel): Promise<void> => {
-  const folder = await safetyCopyFolder().catch(() => null);
-  noteJournal('Synchroniser : écran de départ de la première synchronisation');
-  const go = await new Promise<boolean>((resolve) => {
-    firstStart = {
-      decide: (answer) => {
-        firstStart = null;
-        resolve(answer);
-      },
-    };
-    progress.set({ step: 'firstStart', phone, channel, folder, choosing: false, problem: null });
-  });
-  if (!go) throw new FirstStartDeclined();
-};
 
 /**
  * Vrai si l'outil du câble manque alors que le téléphone peut venir par le Wi-Fi : le câble n'est pas une chose à faire,
@@ -262,15 +240,9 @@ const awaitComputerScan = async (phone: string, channel: PhoneLinkChannel): Prom
  * Une passe : état du téléphone, puis la synchronisation. `resume` : l'étape « Comparaison » n'est pas montrée.
  * `phoneChangedBefore` : une passe d'avant a écrit sur le téléphone ; celle-ci repose le marqueur `synchro`, que la
  * passe d'avant, coupée par la liaison, n'a peut-être pas pu écrire (une écriture de trop est sans effet).
- * Rend `null` si l'écran de départ a été fermé sans « Commencer » : rien n'a été fait.
  */
-const synchronize = async (options: RunOptions, resume: boolean, phoneChangedBefore: boolean): Promise<PhoneSyncResult | null> => {
+const synchronize = async (options: RunOptions, resume: boolean, phoneChangedBefore: boolean): Promise<PhoneSyncResult> => {
   let channel: PhoneLinkChannel | undefined;
-  /**
-   * L'écran de départ et la copie de sécurité : `declined`, écran fermé sans « Commencer » ; `phoneLost`, la raison
-   * d'une copie ratée parce que le téléphone n'est plus là (et non le dossier), `null` sinon.
-   */
-  const start: { declined: boolean; phoneLost: string | null } = { declined: false, phoneLost: null };
   try {
     const state = await phoneState();
     if (state.etat !== 'pret') return notReady(state);
@@ -298,25 +270,7 @@ const synchronize = async (options: RunOptions, resume: boolean, phoneChangedBef
       heldRoutesToKeep: options.heldRoutesToKeep,
       phoneRoutes: true,
       phoneChangedBefore,
-      beforeWrites: async () => {
-        try {
-          await awaitFirstStart(phone, link);
-        } catch (err) {
-          start.declined = err instanceof FirstStartDeclined;
-          throw err;
-        }
-        progress.set({ step: 'safetyCopy', phone, channel: link });
-        noteJournal('Synchroniser : copie de sécurité');
-        try {
-          return await phoneSafetyCopy();
-        } catch (err) {
-          // Parti pendant l'écran de départ ou pendant la copie : c'est la liaison qui manque, pas le dossier.
-          const now = await phoneState().catch(() => null);
-          if (now?.etat !== 'pret') start.phoneLost = errorMessage(err, 'erreur inconnue');
-          throw err;
-        }
-      },
-      safetyCopyExists: phoneSafetyCopyExists,
+      keepReplaced: keepReplacedFile,
       onPlanned: (_plan, reason) => {
         first = reason !== null;
         progress.set({ step: 'syncing', phone, channel: link, done: 0, total: 0, first });
@@ -324,11 +278,7 @@ const synchronize = async (options: RunOptions, resume: boolean, phoneChangedBef
       onProgress: (done, total) => progress.set({ step: 'syncing', phone, channel: link, done, total, first }),
     };
     noteJournal(`Synchroniser : échange avec le téléphone (${link === 'sansFil' ? 'Wi-Fi' : 'câble'})`);
-    const synced = await synchronizePhone(folder, lock);
-    if (start.declined) return null;
-    // Une copie ratée faute de téléphone porte la marque de la liaison perdue : la fenêtre attend son retour.
-    const outcome = synced.refusal === 'safetyCopy' && start.phoneLost !== null ? { ...synced, linkLost: start.phoneLost } : synced;
-    return { kind: 'synced', phone, channel: link, outcome };
+    return { kind: 'synced', phone, channel: link, outcome: await synchronizePhone(folder, lock) };
   } catch (err) {
     return { kind: 'error', detail: errorMessage(err, 'erreur inconnue'), ...(channel ? { channel } : {}) };
   }
@@ -362,10 +312,7 @@ const waitCauseOf = (pass: PhoneSyncResult, started: boolean, phoneGone: boolean
     };
   }
   if (pass.kind !== 'synced') return null;
-  // Une copie de sécurité ratée faute de téléphone (passe refusée) n'a rien commencé : la liaison est perdue, pas en route.
-  if (pass.outcome.linkLost !== null) {
-    return phoneGone ? { ...none, reason: 'lost', midway: pass.outcome.refusal === null, detail: pass.outcome.linkLost } : null;
-  }
+  if (pass.outcome.linkLost !== null) return phoneGone ? { ...none, reason: 'lost', midway: true, detail: pass.outcome.linkLost } : null;
   if (pass.outcome.refusal === 'busy') return { ...none, reason: 'busy', midway: started };
   return null;
 };
@@ -393,6 +340,8 @@ interface WirelessView {
   phones: WirelessPhone[] | null;
   phone: string | null;
   lastSeenMs: number | null;
+  /** Pourquoi ce téléphone est parti, `null` s'il est relié ou si aucun départ n'est connu. */
+  departure: SyncWait['departure'];
   firewall: SyncWait['firewall'];
   off: boolean;
 }
@@ -400,7 +349,7 @@ interface WirelessView {
 const lastSeenOf = (phone: WirelessPhone): number | null => phoneDeparture(phone)?.atMs ?? phone.vuLe ?? null;
 
 const readWireless = async (): Promise<WirelessView> => {
-  const none: WirelessView = { phones: null, phone: null, lastSeenMs: null, firewall: null, off: false };
+  const none: WirelessView = { phones: null, phone: null, lastSeenMs: null, departure: null, firewall: null, off: false };
   if (!wirelessAvailable()) return none;
   try {
     const state = await wirelessState();
@@ -408,7 +357,7 @@ const readWireless = async (): Promise<WirelessView> => {
     const latest = [...phones].sort((a, b) => (lastSeenOf(b) ?? b.ajouteLe) - (lastSeenOf(a) ?? a.ajouteLe))[0];
     return {
       phones, phone: latest?.nom ?? null, lastSeenMs: latest ? lastSeenOf(latest) : null,
-      firewall: firewallNotice(state), off: !state.actif && phones.length > 0,
+      departure: latest ? phoneDeparture(latest)?.reason ?? null : null, firewall: firewallNotice(state), off: !state.actif && phones.length > 0,
     };
   } catch {
     return none;
@@ -427,7 +376,7 @@ const waitUntilReady = (cause: WaitCause, options: RunOptions, phoneHint: string
     let firewallMessage: string | null = null;
     let wait: SyncWait = {
       reason: cause.reason, phone: phoneHint, wireless: wirelessAvailable(), lastSeenMs: null, firewall: null, wirelessOff: false,
-      cable: cause.cable, count: cause.count, folder: cause.folder, midway: cause.midway, detail: cause.detail,
+      cable: cause.cable, count: cause.count, folder: cause.folder, midway: cause.midway, departure: null, detail: cause.detail,
     };
     const stops: (() => void)[] = [];
     const finish = (go: boolean): void => {
@@ -463,7 +412,7 @@ const waitUntilReady = (cause: WaitCause, options: RunOptions, phoneHint: string
           return;
         }
         wait = {
-          ...wait, ...hold, firewall: wireless.firewall, wirelessOff: wireless.off,
+          ...wait, ...hold, firewall: wireless.firewall, wirelessOff: wireless.off, departure: wireless.departure,
           phone: wireless.phone ?? wait.phone, lastSeenMs: wireless.lastSeenMs ?? wait.lastSeenMs,
         };
         show();
@@ -514,7 +463,7 @@ const launch = (options: RunOptions, how: LaunchHow = {}): Promise<void> => {
     let lastSynced: SyncedResult | null = how.answering?.result ?? null;
     /** Arrêt en route (attente annulée, panne, reprises épuisées) : le compte rendu de ce qui est fait, avec la note de l'arrêt. */
     const stopWith = (detail: string | null, kind: 'linkLost' | 'error'): boolean => {
-      // Une passe refusée (copie de sécurité ratée, ordinateur occupé…) n'a rien fait : rien à rapporter.
+      // Une passe refusée (ordinateur occupé…) n'a rien fait : rien à rapporter.
       if (!lastSynced || !previous || previous.refusal !== null) return false;
       const note = detail ?? '';
       const outcome: SyncOutcome = kind === 'linkLost'
@@ -527,11 +476,6 @@ const launch = (options: RunOptions, how: LaunchHow = {}): Promise<void> => {
     for (;;) {
       const giftsBefore = watchGiftCount();
       const pass = await synchronize(options, resume, previous?.phoneChanged === true);
-      if (pass === null) {
-        progress.set({ step: 'idle' });
-        noteJournal('Synchroniser : écran de départ fermé, rien de fait');
-        return;
-      }
       if (how.answering && passFailed(pass)) {
         // La réponse n'a rien réglé : la suivante repart des choix d'avant elle.
         current = how.answering.before;
@@ -551,15 +495,7 @@ const launch = (options: RunOptions, how: LaunchHow = {}): Promise<void> => {
       const cause = waitCauseOf(pass, previous !== undefined && previous.refusal === null, gone);
       if (cause) {
         if (pass.kind === 'synced') previous = lastSynced?.outcome ?? pass.outcome;
-        if (cause.reason === 'lost' && ++lostResumes > MAX_LOST_RESUMES) {
-          if (stopWith(cause.detail, 'linkLost')) return;
-          // Reprises épuisées sans rien de fait (copie de sécurité ratée à chaque fois) : le refus se dit, avec « Recommencer ».
-          if (pass.kind === 'synced') {
-            progress.set({ step: 'over', result: pass });
-            noteJournal('Synchroniser : reprises épuisées, rien de fait');
-            return;
-          }
-        }
+        if (cause.reason === 'lost' && ++lostResumes > MAX_LOST_RESUMES && stopWith(cause.detail, 'linkLost')) return;
         if (!(await waitUntilReady(cause, options, phoneHint))) {
           if (!stopWith(cause.detail, cause.reason === 'lost' ? 'linkLost' : 'error')) progress.set({ step: 'idle' });
           return;
@@ -690,51 +626,9 @@ export const reopenPhoneSyncQuestion = (): void => {
   }
 };
 
-/** « Commencer » de l'écran de départ : la copie de sécurité part, puis la synchronisation. Sans effet hors de cet écran. */
-export const startFirstSync = (): void => {
-  const step = progress.get();
-  if (step.step === 'firstStart' && !step.choosing) firstStart?.decide(true);
-};
-
-/** L'écran de départ est fermé sans « Commencer » : la synchronisation s'arrête, rien n'est fait. Sans effet ailleurs. */
-export const declineFirstSync = (): void => {
-  firstStart?.decide(false);
-};
-
 /**
- * Ouvre la fenêtre de choix du dossier des copies de sécurité, que le programme retient : rend le dossier des copies
- * après le choix (`null` sur une panne), la phrase d'un dossier refusé (dans la mémoire, ou où rien ne s'écrit) ou de la
- * panne, et le dossier conseillé à sa place. `useAdvised` : retient ce dernier, sans fenêtre (« Utiliser ce dossier »).
- */
-export const pickSafetyFolder = async (useAdvised = false): Promise<{ folder: string | null; problem: string | null; advised: string | null }> => {
-  try {
-    const choice = await chooseSafetyCopyFolder('Dossier des copies de sécurité', useAdvised);
-    const refused = choice.outcome === 'insideMemory' || choice.outcome === 'refused';
-    noteJournal(`Synchroniser : dossier des copies ${choice.outcome === 'chosen' ? 'choisi' : refused ? 'refusé' : 'gardé'}`);
-    return { folder: choice.folder, problem: refused ? choice.reason ?? safetyFolderRefusedText() : null, advised: choice.advised ?? null };
-  } catch (err) {
-    return { folder: null, problem: errorMessage(err, 'erreur inconnue'), advised: null };
-  }
-};
-
-/**
- * « Choisir un autre dossier » de l'écran de départ, ou « Utiliser ce dossier » (`useAdvised`) : l'écran montre ensuite
- * le dossier retenu. Sans effet ailleurs.
- */
-export const chooseFirstSyncFolder = async (useAdvised = false): Promise<void> => {
-  const step = progress.get();
-  if (step.step !== 'firstStart' || step.choosing) return;
-  progress.set({ ...step, choosing: true, problem: null, advised: null });
-  const picked = await pickSafetyFolder(useAdvised);
-  const now = progress.get();
-  if (now.step === 'firstStart') {
-    progress.set({ ...now, folder: picked.folder ?? now.folder, problem: picked.problem, advised: picked.advised, choosing: false });
-  }
-};
-
-/**
- * « Ouvrir le dossier » du compte rendu : ouvre la copie de sécurité (`path`, le chemin rendu par la copie) dans
- * l'explorateur ; rend la phrase d'un échec, `null` si elle s'est ouverte.
+ * « Ouvrir le dossier » du compte rendu : ouvre les anciennes versions gardées (`path`, le dossier rendu par la garde)
+ * dans l'explorateur ; rend la phrase d'un échec, `null` s'il s'est ouvert.
  */
 export const openSafetyCopyFolder = async (path: string): Promise<string | null> => {
   try {

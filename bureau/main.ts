@@ -21,8 +21,10 @@
 //   TRACKER_BANC_QUITTER   réponse du mode d'essai à la question de fermeture : « oui » (défaut) ou « non »
 //   TRACKER_BANC_MONTRER   fenêtre du mode d'essai montrée sans prendre la main : « 1 », ou « transparente »
 //   TRACKER_MEMOIRE, TRACKER_DOCUMENTS, TRACKER_BANC_DOSSIER : en mode d'essai seulement, voir `memoire.ts`
+//   TRACKER_BANC_COPIES, TRACKER_BANC_CORBEILLE : en mode d'essai seulement, voir `copieSecurite.ts` ; le mode d'essai
+//                          ne touche jamais la vraie corbeille de Windows
 //   TRACKER_BANC_TELEPHONE, TRACKER_BANC_TELEPHONE_ETAT, TRACKER_BANC_TELEPHONE_COUPURE,
-//   TRACKER_BANC_TELEPHONE_ENREGISTREMENT, TRACKER_BANC_RACINE_TELEPHONE :
+//   TRACKER_BANC_TELEPHONE_ENREGISTREMENT, TRACKER_BANC_TELEPHONE_LENTEUR_MS, TRACKER_BANC_RACINE_TELEPHONE :
 //                          en mode d'essai seulement, voir `telephone.ts` ; sans dossier local ni racine d'essai, le
 //                          mode d'essai ne lance jamais le vrai adb
 //   TRACKER_BANC_SANSFIL_ACTIF, _PORT, _SONDE, _FENETRE_MS, _PROFIL, _PAREFEU, _AUTORISATION : en mode d'essai
@@ -78,7 +80,7 @@ import { STATUT_REFUS, entetesSortants, estUnRefus } from './sortant'
 import type { DossierDistant } from './telephone'
 import type { Journal, Journaliser } from './journal'
 import { creerJournal, journaliseur, lireNote, suivreEtats } from './journal'
-import { DOSSIER_COPIES, choixCopiesDepuisEnvironnement, gestionnairesCopies, reglageCopies } from './copieSecurite'
+import { DOSSIER_COPIES, DOSSIER_COPIES_SECOURS, choixCopiesDepuisEnvironnement, corbeilleDepuisEnvironnement, gardeDesRemplaces, gestionnairesCopies, reglageCopies } from './copieSecurite'
 import { ErreurDisque } from './disque'
 import { DOSSIER_LECTURES, dossierLocal, enSerie, gestionnairesTelephone, telephoneDepuisEnvironnement, viderLectures } from './telephone'
 import type { PaquetDeLaCoquille } from './modeEssai'
@@ -703,6 +705,7 @@ function brancherPont(): void {
     programme,
   })
   const sansFil = creerSansFil(profil)
+  leSansFil = sansFil
   const essaiApplication = essaiApplicationDepuisEnvironnement(ENV, journal)
   const { telephone, installer } = creerTelephone(profil, sansFil, essaiApplication)
   const montre = creerLaMontre(profil)
@@ -721,11 +724,14 @@ function brancherPont(): void {
     (evenement) => expediteurAdmis(evenement, fenetrePrincipale?.webContents ?? null),
     {
       ...gestionnairesMemoire(memoire),
-      ...gestionnairesTelephone(telephone, lectures, { memoire: memoireRetenue, copies: copies.dossier, serie }),
+      ...gestionnairesTelephone(telephone, lectures, { memoire: memoireRetenue, serie }),
       ...gestionnairesCopies({
         reglage: copies,
         choisirDossier: choixCopiesDepuisEnvironnement(ENV, choisirParFenetre, journal),
         ouvrirDossier,
+        garder: gardeDesRemplaces({ memoire: memoireRetenue, copies: copies.dossier, secours: path.join(profil, DOSSIER_COPIES_SECOURS) }),
+        memoire: memoireRetenue,
+        jeter: corbeilleDepuisEnvironnement(ENV, (chemin) => shell.trashItem(chemin)),
       }),
       ...gestionnairesApplication({
         version: VERSION,
@@ -753,8 +759,23 @@ function brancherPont(): void {
 let fenetrePrincipale: BrowserWindow | null = null
 /** La montre de la coquille, posée par `brancherPont` avant l'ouverture de la fenêtre, qui la prévient des branchements. */
 let laMontre: ReturnType<typeof creerMontre> | null = null
+/** Le serveur sans fil, posé de même : la fin de la page y met fin à l'annonce d'une synchronisation. */
+let leSansFil: ServeurSansFil | null = null
 /** Message que Windows envoie à toutes les fenêtres de premier niveau à chaque arrivée ou départ d'appareil. */
 const WM_DEVICECHANGE = 0x0219
+
+/**
+ * Une page rechargée ou tombée emporte sa synchronisation sans pouvoir le dire : le téléphone cesse aussitôt de garder
+ * son écran allumé pour elle (lot 369). La page neuve l'annonce de nouveau si elle reprend.
+ */
+function finirAnnonceAvecLaPage(fenetre: BrowserWindow): void {
+  const finir = () => leSansFil?.annoncerSynchro(false)
+  fenetre.webContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) finir()
+  })
+  fenetre.webContents.on('render-process-gone', finir)
+  fenetre.on('closed', finir)
+}
 
 function ouvrirFenetre(): void {
   const retenue = lireFenetre()
@@ -801,6 +822,7 @@ function ouvrirFenetre(): void {
       fenetre.showInactive()
     })
   }
+  finirAnnonceAvecLaPage(fenetre)
   relancerApresChute(fenetre)
   fenetre.on('close', () => journal('fermeture demandée'))
   fenetre.on('closed', () => {

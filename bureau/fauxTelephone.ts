@@ -226,6 +226,8 @@ export class FauxTelephone {
   blocsEcrits = 0
   /** Commandes reçues depuis sa création. */
   commandesRecues = 0
+  /** Ce que le dernier `ping` a dit d'une synchronisation en cours ; `null` s'il n'en disait rien, ou sans `ping`. */
+  synchro: boolean | null = null
   private readonly dossier: string
   private readonly nom: string
   private readonly coupureApresBlocs: number | null
@@ -345,7 +347,10 @@ export class FauxTelephone {
     }
     const fausse = this.falsifier?.(c)
     if (fausse) return liaison.envoyer(fausse)
-    if (c.type === 'ping') return liaison.envoyer({ type: 'pong', id: c.id, enregistre: this.enregistre })
+    if (c.type === 'ping') {
+      this.synchro = c.synchro ?? null
+      return liaison.envoyer({ type: 'pong', id: c.id, enregistre: this.enregistre })
+    }
     try {
       switch (c.type) {
         case 'lister':

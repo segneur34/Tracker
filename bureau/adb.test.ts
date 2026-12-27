@@ -1414,29 +1414,4 @@ describe('listages complets ou rien', () => {
     await partiel.t.lister()
     await expect(partiel.t.listerCorbeille()).rejects.toThrow('incomplet')
   })
-
-  it('listage entier pour la copie de sécurité : toute profondeur, provisoires et liens dits, ligne illisible refusée ; lecture du seul listé', async () => {
-    const tout = `find ${R} ! -type d -exec stat -c '%f %s %Y %n' {} +`
-    const sortie = [
-      `81b0 3 1763495000 ${R}/corbeille/x/y/z.json`, `81b0 5 1763495000 ${R}/sessions/a.gpx.tracker-new`, `a1ff 9 1763495000 ${R}/lien`,
-    ].join('\n')
-    const f = faux({ ...ADB_OK, [`shell:${tout}`]: { stdout: sortie } }, NOTRE_SERVEUR)
-    await expect(f.t.listerTout()).rejects.toThrow('pas été listé')
-    await f.t.lister()
-    expect(await f.t.listerTout()).toEqual([
-      { chemin: 'corbeille/x/y/z.json', taille: 3, dateMs: 1763495000000, ordinaire: true },
-      { chemin: 'lien', taille: 9, dateMs: 1763495000000, ordinaire: false },
-      { chemin: 'sessions/a.gpx.tracker-new', taille: 5, dateMs: 1763495000000, ordinaire: true },
-    ])
-    await f.t.lireBrut({ chemin: 'corbeille/x/y/z.json', taille: 3, dateMs: 0 }, LOCAL)
-    expect(f.appels.at(-1)!.args).toEqual(['-s', 'SERIE1', 'pull', '-a', `${R}/corbeille/x/y/z.json`, LOCAL])
-    await expect(f.t.lireBrut({ chemin: '../secret', taille: 3, dateMs: 0 }, LOCAL)).rejects.toThrow('absent du dernier listage')
-    await expect(f.t.lireBrut({ chemin: 'corbeille/x/y/z.json', taille: 4, dateMs: 0 }, LOCAL)).rejects.toThrow('absent du dernier listage')
-    const coupe = faux({ ...ADB_OK, [`shell:${tout}`]: { stdout: `81b0 3 1763495000 ${R}/a\nb.json\n` } }, NOTRE_SERVEUR)
-    await coupe.t.lister()
-    await expect(coupe.t.listerTout()).rejects.toThrow('ligne illisible')
-    const partiel = faux({ ...ADB_OK, [`shell:${tout}`]: { code: 1, stdout: sortie, stderr: 'find: Permission denied' } }, NOTRE_SERVEUR)
-    await partiel.t.lister()
-    await expect(partiel.t.listerTout()).rejects.toThrow('incomplet')
-  })
 })

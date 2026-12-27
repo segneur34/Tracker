@@ -1,5 +1,5 @@
 // Banc de test : la fermeture du programme Windows avec un brouillon en attente (« Quitter sans enregistrer ? »).
-// Usage : node exe-fermeture.mjs <Tracker.exe> [<port de débogage>]
+// Usage : node exe-fermeture.mjs <Tracker.exe> [<port de débogage>] [<dossier de la coquille>]
 // Hors registre (`scripts.mjs`) : le script lance lui-même le programme, une instance par essai, en mode d'essai de la
 // coquille (`TRACKER_BANC=1`, profil temporaire jamais celui du vrai programme), et ne passe pas par `passe.mjs`.
 // La fermeture est la demande de Windows à la fenêtre (`taskkill /PID` sans `/F`, comme la croix). Trois essais :
@@ -23,7 +23,7 @@ import { join } from 'node:path';
 import { connect } from './lib/cdp.mjs';
 import { traceDroite } from './lib/traces.mjs';
 
-const [exe, portArg] = process.argv.slice(2);
+const [exe, portArg, appArg] = process.argv.slice(2); // appArg : coquille compilée mais pas emballée (voir memoire-disque.mjs)
 if (!exe) {
   console.error('Usage : node exe-fermeture.mjs <Tracker.exe> [<port>]');
   process.exit(1);
@@ -54,7 +54,7 @@ async function lancerProgramme(quitter, montrer, reprise = null) {
   const env = { ...process.env, TRACKER_BANC: '1', TRACKER_PROFIL: profil, TRACKER_MEMOIRE: memoire, TRACKER_BANC_QUITTER: quitter };
   if (montrer) env.TRACKER_BANC_MONTRER = 'transparente';
   for (const cle of Object.keys(env)) if (cle.toUpperCase() === 'ELECTRON_RUN_AS_NODE') delete env[cle];
-  const child = spawn(exe, [`--remote-debugging-port=${PORT}`, '--lang=fr-FR', '--force-device-scale-factor=1', '--hide-scrollbars'], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  const child = spawn(exe, [...(appArg ? [appArg] : []), `--remote-debugging-port=${PORT}`, '--lang=fr-FR', '--force-device-scale-factor=1', '--hide-scrollbars'], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   const journal = [];
   const lire = (d) => { for (const l of String(d).split(/\r?\n/)) if (l.trim()) journal.push(l.trim()); };
   child.stdout.on('data', lire);

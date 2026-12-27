@@ -12,7 +12,7 @@ const CODE = '042917';
 
 const STATUS: ComputerLinkStatus = {
   state: 'pairing', error: null, paired: false, computerName: null, address: null, lastSentMs: null, sentFiles: 0,
-  onLocalNetwork: true, lastExchangeMs: null,
+  onLocalNetwork: true, lastExchangeMs: null, syncSeenMs: null,
 };
 
 /** Aléa fixé, mais neuf à chaque appel : 32 octets égaux à un compteur (toujours sous l'ordre de P-256). */

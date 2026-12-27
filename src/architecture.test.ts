@@ -406,11 +406,13 @@ describe('règle 12 : les API de l’appareil seulement dans platform/', () => {
     expect(uses(/bridgePart\('telephone'/)).toEqual(['platform/phoneCable.ts']);
     expect(uses(/\.telephone\b/)).toEqual([]);
     // Le téléphone : la page lui demande son état, son listage, un fichier lu, s'il enregistre, une écriture, la
-    // corbeille du jour et une mise de côté, le dossier des copies de sécurité (lot 242-3) ; jamais un effacement (élément 217, sous-lot 3c).
+    // corbeille du jour et une mise de côté ; jamais un effacement (élément 217, sous-lot 3c). L'ordinateur : le dossier
+    // des copies de sécurité (lot 242-3), l'ancienne version d'un fichier remplacé, et les copies interrompues, que la
+    // coquille reconnaît seule et met à la corbeille de Windows (lot 368).
     const cable = withoutComments(fs.readFileSync(new URL('platform/phoneCable.ts', SRC), 'utf8'));
     expect([...new Set([...cable.matchAll(/\bphone\.([A-Za-z]+)\(/g)].map((m) => m[1]))].sort()).toEqual([
-      'choisirDossierCopies', 'copieExiste', 'copieSecurite', 'dossierCopies', 'ecrireOctets', 'enregistrement', 'lireOctets',
-      'listerCorbeille', 'mettreDeCote', 'ouvrirCopie',
+      'choisirDossierCopies', 'copiesInterrompues', 'dossierCopies', 'ecrireOctets', 'enregistrement', 'garderRemplace',
+      'jeterCopiesInterrompues', 'lireOctets', 'listerCorbeille', 'mettreDeCote', 'ouvrirCopie',
     ]);
     expect(cable).toMatch(/requirePhone\(\)\.lister\(\)/);
     expect(cable).toMatch(/requirePhone\(\)\.etat\(\)/);

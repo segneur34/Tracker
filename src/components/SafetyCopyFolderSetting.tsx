@@ -3,15 +3,17 @@ import { errorMessage } from '../core/basics';
 import { safetyFolderRefusedText } from '../library/syncReport';
 import { chooseSafetyCopyFolder, phoneCableAvailable, safetyCopyFolder } from '../platform/phoneCable';
 import { HelpText, HelpToggle } from './Help';
+import InterruptedCopies from './InterruptedCopies';
 import Button from './ui/Button';
 import './SafetyCopyFolderSetting.css';
 
 /**
  * Dossier des copies de sécurité, dans Réglages › Mémoire, programme Windows seulement (et coquille qui le laisse
- * choisir ; lot 242-3, d'après Gtracker) : le dossier où Tracker copie les deux mémoires avant la première
- * synchronisation d'un téléphone, et « Choisir un autre dossier », qui ouvre la fenêtre de choix de Windows ; le
- * programme retient le dossier choisi et refuse un dossier de la mémoire, ou un dossier où rien ne s'écrit (lot 366), ce
- * que la ligne sous le bouton dit, avec un dossier conseillé si le dossier actuel ne convient pas non plus.
+ * choisir ; lot 242-3, d'après Gtracker) : le dossier où Tracker garde l'ancienne version des fichiers que remplace la
+ * première synchronisation d'un téléphone (lot 368), et « Choisir un autre dossier », qui ouvre la fenêtre de choix de
+ * Windows ; le programme retient le dossier choisi et refuse un dossier de la mémoire, ou un dossier où rien ne s'écrit
+ * (lot 366), ce que la ligne sous le bouton dit, avec un dossier conseillé si le dossier actuel ne convient pas non
+ * plus. Dessous, les copies interrompues d'une version précédente (`InterruptedCopies`).
  */
 function SafetyCopyFolderSetting() {
   const [available] = useState(phoneCableAvailable);
@@ -57,8 +59,8 @@ function SafetyCopyFolderSetting() {
         Copies de sécurité<HelpToggle helpKey="memoire:copies" label="Copies de sécurité" />
       </strong>
       <HelpText helpKey="memoire:copies">
-        Avant la première synchronisation avec un téléphone, Tracker copie les deux mémoires par sécurité dans ce dossier.
-        Rien n'y est jamais effacé.
+        Avant la première synchronisation d'un téléphone, Tracker garde ici l'ancienne version des fichiers qu'il remplace.
+        Sur un ordinateur neuf, il n'y a rien à garder.
       </HelpText>
       {folder !== null && <p className="ui-hint ui-hint--m ui-m-0 safety-folder__path">{folder}</p>}
       <div className="ui-row-s2 ui-wrap">
@@ -70,6 +72,7 @@ function SafetyCopyFolderSetting() {
           <Button size="s" variant="primary" disabled={busy} onClick={() => void choose(true)}>Utiliser ce dossier</Button>
         </div>
       )}
+      <InterruptedCopies key={folder} />
     </div>
   );
 }

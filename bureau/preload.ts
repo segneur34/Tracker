@@ -45,12 +45,14 @@ const memoire = Object.freeze({
  * Le dossier `Documents/Tracker` du téléphone branché (noms gardés égaux à ceux de `telephone.ts` par un test) :
  * `etat()`, `lister()`, `lireOctets({ chemin })` d'un fichier du dernier listage seulement, `enregistrement()`,
  * `ecrireOctets({ chemin, octets })` dans la liste fermée de la coquille, `listerCorbeille({ dossier: 'corbeille' })`
- * (les dépôts de la corbeille de sa mémoire, seule valeur admise), `mettreDeCote({ chemin, vers })` dans un dépôt de
- * cette corbeille, et `copieSecurite()` des deux dossiers avant la première synchronisation. Rien n'y efface un fichier.
+ * (les dépôts de la corbeille de sa mémoire, seule valeur admise), et `mettreDeCote({ chemin, vers })` dans un dépôt de
+ * cette corbeille. Rien n'y efface un fichier.
  * Puis le dossier des copies (noms gardés égaux à ceux de `copieSecurite.ts`) : `dossierCopies()`,
  * `choisirDossierCopies({ titre })`, qui ouvre la fenêtre de choix de Windows et rend `{ issue, dossier }` (avec
- * `{ conseil: true }`, sans fenêtre, le dossier conseillé par le dernier refus, dont la page ne donne pas le chemin), et
- * `ouvrirCopie({ chemin })`, borné aux dossiers des copies.
+ * `{ conseil: true }`, sans fenêtre, le dossier conseillé par le dernier refus, dont la page ne donne pas le chemin),
+ * `ouvrirCopie({ chemin })`, borné aux dossiers des copies, `garderRemplace({ cote, chemin, octets })`, qui y garde
+ * l'ancienne version d'un fichier avant son remplacement, `copiesInterrompues()`, leur nombre et leur poids, et
+ * `jeterCopiesInterrompues()`, qui les met à la corbeille de Windows sans que la page en désigne aucune.
  */
 const telephone = Object.freeze({
   etat: sans('telephone:etat'),
@@ -60,17 +62,19 @@ const telephone = Object.freeze({
   ecrireOctets: avec('telephone:ecrireOctets'),
   listerCorbeille: avec('telephone:listerCorbeille'),
   mettreDeCote: avec('telephone:mettreDeCote'),
-  copieSecurite: sans('telephone:copieSecurite'),
-  copieExiste: avec('telephone:copieExiste'),
   dossierCopies: sans('telephone:dossierCopies'),
   choisirDossierCopies: avec('telephone:choisirDossierCopies'),
   ouvrirCopie: avec('telephone:ouvrirCopie'),
+  garderRemplace: avec('telephone:garderRemplace'),
+  copiesInterrompues: sans('telephone:copiesInterrompues'),
+  jeterCopiesInterrompues: sans('telephone:jeterCopiesInterrompues'),
 })
 
 /**
  * Le sans-fil du PC (noms gardés égaux à ceux de `sansFil.ts` par un test) : `etat()`, `activer({ actif })`,
  * `ouvrirAppairage()`, `telephones()`, `retirer({ id })`, `autoriser()`, qui demande à Windows d'autoriser Tracker
- * sur le réseau et rend `{ issue, detail?, etat }`, `surArrivee(rappel)`, appelé avec `{ id, nom, nouveau }` quand
+ * sur le réseau et rend `{ issue, detail?, etat }`, `synchro({ actif })`, qui dit aux téléphones reliés qu'une
+ * synchronisation commence ou finit (ils gardent leur écran allumé), `surArrivee(rappel)`, appelé avec `{ id, nom, nouveau }` quand
  * un téléphone se présente, et `surDepart(rappel)`, appelé avec `{ id, nom, raison, heure }` quand un téléphone relié
  * s'en va ; chacun rend la fonction de désabonnement. Le téléphone relié se lit ensuite par l'objet `telephone`.
  */
@@ -81,6 +85,7 @@ const sansFil = Object.freeze({
   telephones: sans('sansfil:telephones'),
   retirer: avec('sansfil:retirer'),
   autoriser: sans('sansfil:autoriser'),
+  synchro: avec('sansfil:synchro'),
   surArrivee: (rappel: (avis: unknown) => void) => {
     // L'événement d'Electron ne passe pas à la page : seulement l'avis.
     const ecouteur = (_evenement: unknown, avis: unknown) => rappel(avis)

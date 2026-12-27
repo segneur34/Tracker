@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { ComputerLinkError, ComputerLinkStatus } from '../platform/computerLink';
 import {
-  CODE_LENGTH, EXCHANGE_SCREEN_ON_MS, addressFieldShown, addressWellFormed, cleanCode, codeComplete, describeLink, elapsedText, exchangeScreenOnUntil,
-  linkErrorText, linkSettled, refusalText, shouldAutoConnect, shownLinkStatus,
+  CODE_LENGTH, EXCHANGE_SCREEN_ON_MS, SYNC_SCREEN_ON_MS, SYNC_SILENCE_MAX_MS, addressFieldShown, addressWellFormed, cleanCode, codeComplete,
+  computerSyncText, describeLink, elapsedText, exchangeScreenOnUntil, linkErrorText, linkSettled, nextSyncHold, refusalText, screenOnUntil,
+  shouldAutoConnect, shownLinkStatus, syncHeldUntil,
 } from './computerLink';
 
 const NOW = Date.UTC(2026, 10, 20, 12, 0, 0);
@@ -10,7 +11,47 @@ const MIN = 60_000;
 
 const status = (patch: Partial<ComputerLinkStatus> = {}): ComputerLinkStatus => ({
   state: 'idle', error: null, paired: true, computerName: 'PC-SALON', address: '192.168.1.20:48247',
-  lastSentMs: null, sentFiles: 0, onLocalNetwork: true, lastExchangeMs: null, ...patch,
+  lastSentMs: null, sentFiles: 0, onLocalNetwork: true, lastExchangeMs: null, syncSeenMs: null, ...patch,
+});
+
+describe('synchronisation annoncée par l\'ordinateur : jusqu\'à quand l\'écran reste allumé (lot 369)', () => {
+  const linked = (lastExchangeMs: number | null, syncSeenMs: number | null) => status({ state: 'linked', lastExchangeMs, syncSeenMs });
+
+  it('sans annonce : la règle des 30 s seule', () => {
+    expect(nextSyncHold(null, linked(NOW, null))).toBeNull();
+    expect(screenOnUntil(linked(NOW, null), null, NOW)).toBe(NOW + EXCHANGE_SCREEN_ON_MS);
+    expect(screenOnUntil(status(), null, NOW)).toBeNull();
+  });
+
+  it('60 s après chaque signe de vie, liaison tombée comprise ; finie, plus rien', () => {
+    const hold = nextSyncHold(null, linked(NOW, NOW));
+    expect(hold).toEqual({ sinceMs: NOW, seenMs: NOW });
+    expect(screenOnUntil(linked(NOW, NOW), hold, NOW)).toBe(NOW + SYNC_SCREEN_ON_MS);
+    expect(screenOnUntil(status({ lastExchangeMs: NOW, syncSeenMs: NOW }), hold, NOW)).toBe(NOW + SYNC_SCREEN_ON_MS);
+    const next = nextSyncHold(hold, linked(NOW, NOW + 15_000));
+    expect(next).toEqual({ sinceMs: NOW, seenMs: NOW + 15_000 });
+    expect(nextSyncHold(next, linked(NOW, null))).toBeNull();
+  });
+
+  it('plafond : 10 minutes après la dernière vraie demande, ou après le début si rien n\'a encore été demandé', () => {
+    const at = NOW + SYNC_SILENCE_MAX_MS - 10_000;
+    const hold = { sinceMs: NOW, seenMs: at };
+    expect(syncHeldUntil(linked(null, at), hold, at)).toBe(NOW + SYNC_SILENCE_MAX_MS);
+    expect(syncHeldUntil(linked(NOW + 5 * MIN, at), hold, at)).toBe(at + SYNC_SCREEN_ON_MS);
+    // Demande datée du futur (horloge du téléphone reculée depuis) : elle ne repousse pas le plafond.
+    expect(syncHeldUntil(linked(NOW + 600 * MIN, at), hold, at)).toBe(NOW + SYNC_SILENCE_MAX_MS);
+  });
+
+  it('un long blanc entre deux signes de vie, ou une horloge reculée, commence une autre synchronisation', () => {
+    const hold = { sinceMs: NOW, seenMs: NOW + MIN };
+    expect(nextSyncHold(hold, linked(null, NOW + 3 * MIN))).toEqual({ sinceMs: NOW + 3 * MIN, seenMs: NOW + 3 * MIN });
+    expect(nextSyncHold(hold, linked(null, NOW - MIN))).toEqual({ sinceMs: NOW - MIN, seenMs: NOW - MIN });
+  });
+
+  it('le bandeau dit de laisser Tracker à l\'écran, ou que la liaison se refait', () => {
+    expect(computerSyncText('running')).toBe("Synchronisation avec l'ordinateur en cours. Laissez Tracker à l'écran.");
+    expect(computerSyncText('cut')).toBe("Liaison avec l'ordinateur coupée. Elle reprend toute seule.");
+  });
 });
 
 describe('saisie du code et de l\'adresse', () => {

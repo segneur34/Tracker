@@ -19,6 +19,7 @@ vi.mock('./deviceSettings', () => ({
     if (doubles.flushFails) throw new Error('écriture impossible');
   },
   deviceId: () => 'appareil-ordinateur',
+  settleOwnSettings: async () => undefined,
 }));
 vi.mock('./importer', () => ({
   canImportSessions: (s: { status: string; memoryReadOnly: boolean }) => s.status === 'ready' && !s.memoryReadOnly,

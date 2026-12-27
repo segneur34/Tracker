@@ -28,7 +28,7 @@ import type { MemoryFolder } from '../../platform/memoryFolder';
 import { isPhoneRecordingError } from '../../platform/phoneCable';
 import { sessionDraftStore } from '../sessionDraftStore';
 import { readStoredActivities } from '../../settings/storedSettings';
-import { deviceId, flushWrites } from './deviceSettings';
+import { deviceId, flushWrites, settleOwnSettings } from './deviceSettings';
 import { holdSummaryPasses } from './summaryQueue';
 import { canImportSessions } from './importer';
 import { rereadLibrary } from './lifecycle';
@@ -36,6 +36,7 @@ import { lib } from './memory';
 import { settleRecordWrites } from './recordWrites';
 import { libraryState, setState } from './store';
 import { trackedFiles } from './syncFiles';
+import { replacedKeeper, type KeepReplaced } from './syncReplaced';
 import {
   depositOnPhone, executeRoutePlan, keepRoutes, readRouteSyncInput, routeDeletionKeysOf, routeOpWritesPhone, routePlanFiles, routeRemovalsOf, trashedRouteIds,
   type RouteKeepAnswer, type SyncRemote, type SyncRouteDeletionKey,
@@ -71,6 +72,8 @@ import { holdTrashDuring, recordShownName, reloadTrash, trashFolderOf } from './
  * - Puis les fichiers de réglages, les tests de FC repos et les journaux suivent leur propre plan
  *   (`library/syncExtras.ts`) : réglages recopiés (jamais adoptés), FC repos fondue, journaux copiés vers
  *   l'ordinateur seulement ; rien n'est supprimé.
+ * - À la première synchronisation d'un téléphone, l'ancienne version de chaque fichier remplacé, d'un côté ou de
+ *   l'autre, est gardée juste avant (`keepReplaced`, `syncReplaced.ts`).
  * - Le téléphone qui enregistre une session n'est pas touché : refus avant toute écriture (`phoneRecording`), et arrêt
  *   de tout si un enregistrement commence en route (la coquille refuse alors chaque écriture).
  * - À la fin, si un fichier du téléphone a été écrit ou mis de côté, l'instant de la synchronisation est posé dans son
@@ -97,7 +100,7 @@ export interface SyncOptions {
    */
   phoneRecording?: () => Promise<boolean>;
   /**
-   * Vrai : seulement lire et planifier, sans rien écrire d'aucun côté (ni témoin, ni marqueur, ni copie de sécurité) :
+   * Vrai : seulement lire et planifier, sans rien écrire d'aucun côté (ni témoin, ni marqueur) :
    * de quoi montrer la confirmation chiffrée avant de synchroniser. L'issue porte `preview` vrai, le plan entier
    * permis (`plan`, suppressions comprises), celui des itinéraires et celui des fichiers d'à côté (`extrasPlan`).
    */
@@ -172,16 +175,16 @@ export interface SyncOptions {
    */
   onProgress?: (done: number, total: number) => void;
   /**
-   * Appelée à la première rencontre d'un téléphone qu'on peut écrire, avant la moindre écriture (témoin, marqueurs) :
-   * la copie de sécurité des deux dossiers. Rend où la copie est rangée. Si elle lève, rien n'est fait : refus
-   * `safetyCopy`, sa raison dans `error`.
+   * Garde l'ancienne version d'un fichier (`syncReplaced.ts`) juste avant que la première synchronisation d'un téléphone
+   * ne le remplace, d'un côté ou de l'autre ; rend le dossier de la copie. Si elle lève, le fichier est remplacé quand
+   * même et le compte rendu le nomme (`notKept`). Absente : rien n'est gardé (tests).
    */
-  beforeWrites?: (first: SyncFirstReason) => Promise<string | null>;
+  keepReplaced?: KeepReplaced;
   /**
-   * Vrai si le dossier d'une copie de sécurité (chemin rendu par `beforeWrites`) est encore là et non vide : seule une
-   * telle copie est reprise par une synchronisation coupée. Absent : jamais, la copie est refaite.
+   * Finit d'écrire les réglages de l'ordinateur dans son fichier, avant d'en garder l'ancienne version ; lève s'ils ne
+   * s'écrivent pas. Absente : ce fichier est tenu pour à jour.
    */
-  safetyCopyExists?: (path: string) => Promise<boolean>;
+  settleOwnSettings?: () => Promise<void>;
   /**
    * Appelée une fois le plan fait et réduit à ce qui est permis, avant la première opération : de quoi dire « Première
    * synchronisation… » avant toute copie.
@@ -220,36 +223,6 @@ const filesOfOp = (op: SyncOp): number => {
 /** Opérations d'une session qui écrivent ou retirent quelque chose sur le téléphone. */
 const phoneOpsOf = (item: SyncItem | undefined): number =>
   item?.ops.filter((op) => op.kind === 'removeFromPhone' || ('to' in op && op.to === 'phone') || ('on' in op && op.on === 'phone')).length ?? 0;
-
-/**
- * Âge au plus d'une copie de sécurité que la reprise d'une première rencontre coupée réutilise : au-delà, les dossiers
- * ont pu changer depuis (une reprise des mois plus tard), la copie qu'elle garderait ne couvrirait plus l'état
- * d'avant les écritures, et une copie neuve est faite.
- */
-const SAFETY_COPY_MAX_AGE_MS = 3_600_000;
-
-/**
- * Dossier de la copie de sécurité que garde le témoin d'une synchronisation coupée, avec l'instant où elle a été
- * faite, s'il couvre ce téléphone et n'est pas périmé (`SAFETY_COPY_MAX_AGE_MS`). Un instant dans le futur (horloge
- * reculée) ou absent du témoin (témoin d'une version qui ne l'écrivait pas) la fait tenir pour périmée : une copie
- * neuve est faite.
- */
-const witnessSafetyCopy = async (
-  text: string | null, phone: string, nowMs: number, exists: (path: string) => Promise<boolean>,
-): Promise<{ path: string; atMs: number } | null> => {
-  try {
-    const witness: unknown = text === null ? null : JSON.parse(text);
-    if (typeof witness !== 'object' || witness === null) return null;
-    const { safetyCopy, phone: covered, safetyCopyAtMs: atMs } = witness as { safetyCopy?: unknown; phone?: unknown; safetyCopyAtMs?: unknown };
-    if (typeof safetyCopy !== 'string' || covered !== phone || typeof atMs !== 'number' || !Number.isFinite(atMs)) return null;
-    const age = nowMs - atMs;
-    if (age < 0 || age > SAFETY_COPY_MAX_AGE_MS) return null;
-    // La copie a pu être effacée ou déplacée depuis : elle n'est reprise que si elle est encore là, non vide.
-    return (await exists(safetyCopy).catch(() => false)) ? { path: safetyCopy, atMs } : null;
-  } catch {
-    return null;
-  }
-};
 
 /** Une suppression : la session (`startMs`) et le côté d'où elle part (`computer` : mise à la corbeille). */
 export interface SyncDeletionKey {
@@ -352,6 +325,8 @@ const readExtrasPlan = async (
 /** Exécute le plan des fichiers d'à côté (`readExtrasPlan`), voir plus haut. */
 const syncExtraFiles = async (
   folders: Record<SyncSideName, MemoryFolder>, scope: Record<SyncSideName, boolean>, plan: SyncExtrasPlan, outcome: SyncOutcome,
+  /** Appelée avant d'écrire un fichier de réglages de ce côté (`ReplacedKeeper.beforeSettings`, `beforeOwnSettings`). */
+  beforeSettings: (to: SyncSideName, text: string) => Promise<void>,
 ): Promise<void> => {
   outcome.extras.left.push(...plan.left);
   for (const copy of plan.copies) {
@@ -380,6 +355,7 @@ const syncExtraFiles = async (
     }
     const folder = folders[op.to];
     try {
+      if (op.kind === 'settings') await beforeSettings(op.to, op.text);
       // Relu juste avant d'écrire : le câble ne voit un fichier que par son dernier listage.
       await folder.list(parentDir(op.path));
       if ((await folder.readText(op.path)) !== op.replaces) {
@@ -400,13 +376,23 @@ const syncExtraFiles = async (
  * `remote` (le téléphone). N'agit sur aucun état de l'application : `synchronizePhone` y ajoute le verrou et la
  * relecture. Ne lève pas : tout ce qui s'est passé est dans le résultat.
  */
-export const executeSync = async (computer: MemoryFolder, remote: SyncRemote, options: SyncOptions = {}): Promise<SyncOutcome> => {
+export const executeSync = async (memory: MemoryFolder, remote: SyncRemote, options: SyncOptions = {}): Promise<SyncOutcome> => {
   const now = options.now ?? Date.now;
   const shownName = options.shownName ?? defaultShownName;
-  const phone = linkedFolder(remote);
+  const outcome = emptyOutcome(null);
+  const keeper = replacedKeeper(options.keepReplaced, {
+    kept: (folder) => {
+      outcome.safetyCopy ??= folder;
+    },
+    failed: (path) => {
+      if (!outcome.notKept.includes(path)) outcome.notKept.push(path);
+    },
+  });
+  const computer = keeper.guarded('computer', memory);
+  // La garde est SOUS la perte de liaison : son échec n'en est pas une, une lecture ratée du téléphone si.
+  const phone = linkedFolder(keeper.guarded('phone', remote));
   const folders: Record<SyncSideName, MemoryFolder> = { computer, phone };
   const scope = { computer: true, phone: options.phoneWritable ?? remote.readOnly !== true, deletions: options.withoutDeletions !== true };
-  const outcome = emptyOutcome(null);
   outcome.phoneWritable = scope.phone;
   /**
    * Vrai dès qu'un fichier de sessions ou d'itinéraires du téléphone a été écrit ou mis de côté, par cette passe ou par
@@ -446,47 +432,16 @@ export const executeSync = async (computer: MemoryFolder, remote: SyncRemote, op
     outcome.first = pair.first;
     const running = await computer.readText(SYNC_RUNNING_PATH);
     outcome.interrupted = running !== null;
-    // La copie de sécurité d'une première rencontre coupée en route n'est pas refaite : le témoin la garde, avec le
-    // téléphone qu'elle couvre (son identifiant, ou son marqueur tant qu'il n'en a pas).
-    const phoneKey = (): string => ids.phone ?? `marqueur:${markers.phone ?? ''}`;
-    /** Instant où la copie de sécurité a été faite, gardé d'une reprise à l'autre pour la périmer. */
-    let safetyCopyAtMs = now();
-    const writeWitness = (startedAtMs: number): Promise<void> => computer.writeText(SYNC_RUNNING_PATH,
-      `${stringifyJson({ startedAtMs, ...(outcome.safetyCopy ? { safetyCopy: outcome.safetyCopy, safetyCopyAtMs, phone: phoneKey() } : {}) })}\n`);
     const dryRun = options.dryRun === true;
+    // Première rencontre, même reprise après une coupure (sa base n'a encore jamais été finie) : l'ancienne version de
+    // chaque fichier remplacé est gardée.
+    keeper.activate(!dryRun && (pair.first !== null || pair.base?.syncedAtMs === null));
     // Le témoin est resté : la synchronisation d'avant s'est arrêtée net (programme fermé, poste éteint), peut-être après
     // avoir écrit sur le téléphone sans le lui dire. Le marqueur posé par celle-ci lui fait relire sa mémoire (lot 341).
     if (outcome.interrupted && scope.phone && !dryRun) phoneChanged = true;
-    const safetyCopyExists = options.safetyCopyExists ?? (async () => false);
     const deviceIdsOf = (): Record<SyncSideName, string | null> => ({ computer: options.computerDeviceId ?? null, phone: readMarkerDevice(markers.phone) });
-    if (dryRun) {
-      // Rien à faire ici : la copie de sécurité, le témoin et les marqueurs attendent la vraie synchronisation.
-    } else if (pair.first !== null && options.beforeWrites) {
-      // Première rencontre : les deux dossiers sont copiés avant toute écriture, même vers un téléphone en lecture seule
-      // (l'ordinateur, lui, va recevoir).
-      const earlier = await witnessSafetyCopy(running, phoneKey(), now(), safetyCopyExists);
-      try {
-        if (earlier) {
-          outcome.safetyCopy = earlier.path;
-          safetyCopyAtMs = earlier.atMs;
-        } else {
-          outcome.safetyCopy = await options.beforeWrites(pair.first);
-          safetyCopyAtMs = now();
-        }
-      } catch (err) {
-        return { ...emptyOutcome('safetyCopy'), first: pair.first, interrupted: false, error: errorMessage(err, String(err)) };
-      }
-    } else if (running !== null) {
-      // Première rencontre coupée après que la base a commencé à s'écrire : la paire est déjà suivie, mais la copie
-      // faite au départ couvre encore cette synchronisation ; son dossier se redit, et le témoin le garde.
-      const earlier = await witnessSafetyCopy(running, phoneKey(), now(), safetyCopyExists);
-      if (earlier) {
-        outcome.safetyCopy = earlier.path;
-        safetyCopyAtMs = earlier.atMs;
-      }
-    }
-    const startedAtMs = now();
-    if (!dryRun) await writeWitness(startedAtMs);
+    // Seule sa présence compte : un témoin d'une version précédente (il portait la copie de sécurité) se lit de même.
+    if (!dryRun) await computer.writeText(SYNC_RUNNING_PATH, `${stringifyJson({ startedAtMs: now() })}\n`);
     /** Marqueur du téléphone tel qu'il est maintenant sur le téléphone. */
     let phoneMarker = markers.phone;
     for (const side of SYNC_SIDES) {
@@ -497,7 +452,6 @@ export const executeSync = async (computer: MemoryFolder, remote: SyncRemote, op
       await folders[side].writeText(MARKER_FILE, text);
       ids[side] = id;
       if (side === 'phone') phoneMarker = text;
-      if (side === 'phone' && outcome.safetyCopy) await writeWitness(startedAtMs);
     }
     // Passage neuf dans le marqueur du téléphone, avant toute ligne de la base : une copie faite avant ce point porte
     // moins que la base, même si la synchronisation s'arrête en route (`syncPair`, `olderCopy`).
@@ -1055,7 +1009,11 @@ export const executeSync = async (computer: MemoryFolder, remote: SyncRemote, op
       }, outcome.routes);
     }
     options.onProgress?.(total, total);
-    await syncExtraFiles(folders, scope, await readExtrasPlan(folders, deviceIdsOf()), outcome);
+    const devices = deviceIdsOf();
+    await syncExtraFiles(folders, scope, await readExtrasPlan(folders, devices), outcome,
+      (to, text) => (to === 'phone'
+        ? keeper.beforeSettings(phone, text, devices.phone, devices.computer)
+        : keeper.beforeOwnSettings(computer, text, devices.computer, options.settleOwnSettings)));
     const extrasStopped = outcome.extras.left.some((l) => l.reason === 'changed' || l.reason === 'failed');
     const routesStopped = outcome.routes.skipped.length > 0 || outcome.routes.failed.length > 0;
     // Entière seulement si la restriction n'a rien retiré du plan : une opération écartée (retrait non permis, restes
@@ -1151,6 +1109,7 @@ export const synchronizePhone = async (phone: SyncRemote, options: SyncLockOptio
           shownName: (record, gpx) => (record ? recordShownName(record, gpx) : gpx),
           hasUnsavedDraft: (file) => sessionDraftStore.get(file) !== null,
           computerDeviceId: deviceId(),
+          settleOwnSettings,
           // Le téléphone n'est pas vérifié : son fichier de réglages ne se distingue pas sûrement des copies des autres.
           knownActivities: { computer: readStoredActivities().map((a) => a.id) },
           ...options,

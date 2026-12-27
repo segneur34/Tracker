@@ -108,7 +108,9 @@ describe('preload', () => {
 
   it('nomme les canaux du dossier des copies comme ses gestionnaires (lot 242-3)', () => {
     const reglage = reglageCopies({ profil: '.', defaut: '.' })
-    const servis = Object.keys(gestionnairesCopies({ reglage, choisirDossier: async () => null, ouvrirDossier: async () => undefined }))
+    const servis = Object.keys(gestionnairesCopies({
+      reglage, choisirDossier: async () => null, ouvrirDossier: async () => undefined, garder: async () => '', memoire: async () => null, jeter: async () => undefined,
+    }))
     expect(servis).toEqual(CANAUX_COPIES.map((nom) => `telephone:${nom}`))
   })
 
@@ -120,8 +122,8 @@ describe('preload', () => {
     const telephone = [...source.matchAll(/'telephone:([A-Za-z]+)'/g)].map((m) => m[1])
     expect(telephone).toEqual([...CANAUX_TELEPHONE, ...CANAUX_COPIES])
     expect(telephone).toEqual([
-      'etat', 'lister', 'lireOctets', 'enregistrement', 'ecrireOctets', 'listerCorbeille', 'mettreDeCote', 'copieSecurite', 'copieExiste',
-      'dossierCopies', 'choisirDossierCopies', 'ouvrirCopie',
+      'etat', 'lister', 'lireOctets', 'enregistrement', 'ecrireOctets', 'listerCorbeille', 'mettreDeCote',
+      'dossierCopies', 'choisirDossierCopies', 'ouvrirCopie', 'garderRemplace', 'copiesInterrompues', 'jeterCopiesInterrompues',
     ])
     // Le téléphone n'a aucun canal d'effacement : un retrait est une mise de côté dans sa corbeille.
     expect(telephone.filter((nom) => /effac|suppr|retir|rm/i.test(nom))).toEqual([])

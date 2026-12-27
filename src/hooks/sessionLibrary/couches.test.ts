@@ -20,16 +20,16 @@ const SRC = new URL('../../', import.meta.url);
 const LAYERS = [
   'store', 'importTurn', 'memory', 'summarySettings', 'recordWrites', 'cache', 'scan', 'summaryQueue', 'deviceSettings', 'placeQueue',
   'trash', 'addSession', 'pending', 'importer', 'incoming', 'watchHeart', 'watchTraces', 'watchCompare', 'watchPlug', 'sessionRecords', 'trashSettle', 'lifecycle', 'trashRestore',
-  'watchDuplicates', 'watchTake', 'syncFiles', 'syncRouteFiles', 'sync', 'phoneSync', 'syncConnected', 'reset',
+  'watchDuplicates', 'watchTake', 'syncFiles', 'syncReplaced', 'syncRouteFiles', 'sync', 'phoneSync', 'syncConnected', 'reset',
 ] as const;
 
 /** Valeurs exportées par le point d'entrée, les mêmes qu'avant le découpage (et cinq types). */
 const ENTRY_VALUES = [
   'adoptSettingsFile', 'answerActivityQuestion', 'answerImportQuestion', 'canChooseMemoryFolder', 'canImportSessions', 'checkSyncMarker', 'chooseFolder', 'currentMemoryFolder', 'deleteFromTrash', 'dismissIncomingNotice', 'dismissLibraryMessage',
   'emptyWholeTrash', 'restoreFromTrash', 'stashRoute', 'trashStore',
-  'answerPhoneSyncQuestion', 'authorizePhoneSyncFirewall', 'cancelPhoneSyncWait', 'chooseFirstSyncFolder', 'declineFirstSync', 'dismissPhoneSync', 'leavePhoneSyncQuestion',
-  'openSafetyCopyFolder', 'phoneSyncStep', 'pickSafetyFolder', 'reopenPhoneSyncQuestion',
-  'runningExchange', 'startFirstSync', 'synchronizeWithPhone','dismissSettingsOffer', 'findLibrarySession', 'flushBeforeExit', 'hasSessionMotion', 'importEntries', 'importFiles', 'importFromFolder',
+  'answerPhoneSyncQuestion', 'authorizePhoneSyncFirewall', 'cancelPhoneSyncWait', 'dismissPhoneSync', 'leavePhoneSyncQuestion',
+  'openSafetyCopyFolder', 'phoneSyncStep', 'reopenPhoneSyncQuestion',
+  'runningExchange', 'synchronizeWithPhone','dismissSettingsOffer', 'findLibrarySession', 'flushBeforeExit', 'hasSessionMotion', 'importEntries', 'importFiles', 'importFromFolder',
   'importSettingsFile', 'keepOwnSettings', 'librarySession', 'loadFullSession', 'loadSessionGpx', 'openLibrary', 'queueOutdatedRefresh',
   'readLibraryState', 'readSessionExport', 'readSessionGpx', 'readSessionMotion', 'reconnectFolder', 'refreshLibrary',
   'removeSession', 'renameDevice', 'reportStartupError', 'saveRecordedSession', 'settingsUpgraded', 'startIncomingFiles', 'startLibraryUi',

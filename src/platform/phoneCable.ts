@@ -70,19 +70,33 @@ export const isPhoneRecordingError = (err: unknown): boolean =>
   err instanceof Error && (err as Error & { phoneRecording?: unknown }).phoneRecording === true;
 
 /**
- * Copie de sécurité des deux dossiers, faite par la coquille avant la première synchronisation d'un téléphone ; rend
- * le chemin de la copie. Lève, avec la phrase à montrer, si elle n'a pas pu se faire : la synchronisation est alors
- * refusée.
+ * Garde l'ancienne version `bytes` du fichier `path`, sur le point d'être remplacé sur l'ordinateur (`computer`) ou sur
+ * le téléphone (`phone`), dans le dossier des copies de sécurité (lot 368) ; rend le dossier de la copie. Lève si rien
+ * n'a pu être gardé.
  */
-export const phoneSafetyCopy = async (): Promise<string> => {
+export const keepReplacedFile = async (side: 'computer' | 'phone', path: string, bytes: Uint8Array): Promise<string> => {
   const phone = requirePhone();
-  return phoneValue(phone.copieSecurite());
+  return phoneValue(phone.garderRemplace({ cote: side === 'phone' ? 'telephone' : 'ordinateur', chemin: cleanPath(path), octets: exactBytes(bytes) }));
 };
 
-/** Vrai si la copie de sécurité `path` (rendue par `phoneSafetyCopy`) est encore là et non vide ; faux dans le doute. */
-export const phoneSafetyCopyExists = async (path: string): Promise<boolean> => {
+/** Les copies de sécurité interrompues d'une version précédente : combien, et leur poids. */
+export interface InterruptedCopies {
+  count: number;
+  bytes: number;
+}
+
+/** Les copies interrompues du dossier des copies ; aucune hors du programme Windows. */
+export const interruptedSafetyCopies = async (): Promise<InterruptedCopies> => {
+  if (!phoneCableAvailable()) return { count: 0, bytes: 0 };
   const phone = requirePhone();
-  return phoneValue(phone.copieExiste({ chemin: path })).catch(() => false);
+  const found = await phoneValue(phone.copiesInterrompues());
+  return { count: found.nombre, bytes: found.octets };
+};
+
+/** Met les copies interrompues à la corbeille de Windows, d'où elles se récupèrent ; rend combien. Lève si l'une reste. */
+export const trashInterruptedCopies = async (): Promise<number> => {
+  const phone = requirePhone();
+  return phoneValue(phone.jeterCopiesInterrompues());
 };
 
 /**
@@ -130,7 +144,7 @@ export const chooseSafetyCopyFolder = async (title?: string, advised = false): P
 };
 
 /**
- * Ouvre dans l'explorateur de Windows une copie de sécurité (le chemin rendu par `phoneSafetyCopy`) ou le dossier des
+ * Ouvre dans l'explorateur de Windows une copie de sécurité (le chemin rendu par `keepReplacedFile`) ou le dossier des
  * copies. Lève hors du programme Windows, pour un chemin que le programme refuse ou un dossier qui ne s'ouvre pas,
  * avec la phrase à montrer.
  */

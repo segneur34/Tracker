@@ -56,8 +56,8 @@ export { answerWatchQuestion, startWatchPlug } from './sessionLibrary/watchPlug'
 export { takeWatchSession, watchTakeRequest } from './sessionLibrary/watchTake';
 export { watchOfferNow } from './sessionLibrary/watchTraces';
 export {
-  answerPhoneSyncQuestion, authorizePhoneSyncFirewall, cancelPhoneSyncWait, chooseFirstSyncFolder, declineFirstSync, dismissPhoneSync, leavePhoneSyncQuestion,
-  openSafetyCopyFolder, phoneSyncStep, pickSafetyFolder, reopenPhoneSyncQuestion, startFirstSync, synchronizeWithPhone, usePhoneSync,
+  answerPhoneSyncQuestion, authorizePhoneSyncFirewall, cancelPhoneSyncWait, dismissPhoneSync, leavePhoneSyncQuestion,
+  openSafetyCopyFolder, phoneSyncStep, reopenPhoneSyncQuestion, synchronizeWithPhone, usePhoneSync,
 } from './sessionLibrary/phoneSync';
 export type { PhoneSyncAnswer, PhoneSyncStep } from './sessionLibrary/phoneSync';
 export { runningExchange } from './sessionLibrary/sync';

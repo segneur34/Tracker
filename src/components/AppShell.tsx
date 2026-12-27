@@ -22,6 +22,7 @@ import HoldDial from './ui/HoldDial';
 import ImportQuestion from './ImportQuestion';
 import WatchActivityQuestion from './WatchActivityQuestion';
 import IncomingFileNotice from './IncomingFileNotice';
+import ComputerSyncNotice from './ComputerSyncNotice';
 import { PhoneSyncTopButton, PhoneSyncWindow } from './PhoneSyncButton';
 
 /**
@@ -259,6 +260,7 @@ function AppShell() {
           </Link>
         )}
         {pathname !== RECORD_PATH && <IntervalBanner />}
+        <ComputerSyncNotice />
         <IncomingFileNotice />
       </div>
 

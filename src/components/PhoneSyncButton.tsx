@@ -5,17 +5,15 @@ import { createStore } from '../hooks/createStore';
 import { useCloseOnOutsideOrEscape } from '../hooks/useDismiss';
 import { isRecordingActive } from '../hooks/useRecorder';
 import {
-  answerPhoneSyncQuestion, authorizePhoneSyncFirewall, cancelPhoneSyncWait, chooseFirstSyncFolder, declineFirstSync, leavePhoneSyncQuestion, openSafetyCopyFolder,
-  phoneSyncStep, pickSafetyFolder, reopenPhoneSyncQuestion, startFirstSync, startWatchAutoSync, syncConnected, synchronizeWithPhone, usePhoneSync,
-  useWatchRereading,
+  answerPhoneSyncQuestion, authorizePhoneSyncFirewall, cancelPhoneSyncWait, leavePhoneSyncQuestion, openSafetyCopyFolder, phoneSyncStep,
+  reopenPhoneSyncQuestion, startWatchAutoSync, syncConnected, synchronizeWithPhone, usePhoneSync, useWatchRereading,
   type PhoneSyncAnswer, type PhoneSyncStep,
 } from '../hooks/useSessionLibrary';
 import type { SyncChoice } from '../library/syncChoice';
 import { routeStore } from '../hooks/routeFiles';
 import {
-  SYNC_RUNNING_TITLE, SYNC_WINDOW_TITLE, computerScanText, describeFirstStart, describeNoPhone, describePhoneSync, describeQuestion,
-  describeWait, linkedPhoneText, safetyCopyProgressText, safetyFolderChosenText, syncProgressText, syncStepText, syncSubtitle, type SyncQuestion,
-  type SyncReport, type SyncReportRow, type SyncWait,
+  SYNC_RUNNING_TITLE, SYNC_WINDOW_TITLE, computerScanText, describeNoPhone, describePhoneSync, describeQuestion, describeWait, linkedPhoneText,
+  syncAdvice, syncProgressText, syncStepText, syncSubtitle, type SyncQuestion, type SyncReport, type SyncReportRow, type SyncWait,
 } from '../library/syncReport';
 import { AUTHORIZATION_NOTICE } from '../library/wirelessPhone';
 import { phoneCableAvailable } from '../platform/phoneCable';
@@ -24,6 +22,7 @@ import {
 } from '../platform/wirelessPhone';
 import { watchRereadAvailable } from '../platform/watchCable';
 import { IconChevronDown, IconChevronRight, IconRefresh } from './icons';
+import InterruptedCopies from './InterruptedCopies';
 import Button from './ui/Button';
 import Dialog from './ui/Dialog';
 import './PhoneSyncButton.css';
@@ -40,10 +39,10 @@ import './PhoneSyncButton.css';
  * rouvre la fenêtre où elle en est. Téléphone pas là ou pas prêt, liaison tombée, ordinateur occupé : la fenêtre
  * attend en disant quoi faire (pare-feu de Windows compris, avec « Autoriser Tracker »), repart seule, et « Annuler »
  * arrête l'attente ; un ordinateur qui ne connaît aucun téléphone mène à Réglages › Connexion, fenêtre du code
- * ouverte (`?bloc=relier`). Première synchronisation d'un téléphone :
- * un écran de départ, avec « Commencer » (le fermer arrête tout) et « Choisir un autre dossier » pour la copie de
- * sécurité (lot 242-3) ; le compte rendu dit où est la copie, avec « Ouvrir le dossier », et une copie ratée propose
- * aussi « Choisir un autre dossier ». À côté du bouton, « Redmi relié » tant que le sans-fil tient un téléphone ; rien
+ * ouverte (`?bloc=relier`). Pendant l'échange, des conseils : laisser le téléphone sur Tracker (Wi-Fi, lot 369), et ce
+ * qu'est une première synchronisation, qui part sans clic de plus. Si elle a remplacé des fichiers, son compte rendu dit
+ * où sont leurs anciennes versions, avec « Ouvrir le dossier » (lot 368). Après une synchronisation réussie, les copies
+ * interrompues d'une version précédente peuvent partir à la corbeille de Windows (`InterruptedCopies`). À côté du bouton, « Redmi relié » tant que le sans-fil tient un téléphone ; rien
  * ne se lance à son arrivée. Absent ailleurs (navigateur, téléphone).
  * Depuis le lot 257, « Synchroniser » ouvre aussi la fenêtre depuis la barre du haut (`PhoneSyncTopButton`), sur
  * n'importe quelle page : la fenêtre (`PhoneSyncWindow`) est posée une fois par le cadre, ouverte par l'un ou l'autre.
@@ -89,11 +88,8 @@ const windowOf = (step: PhoneSyncStep): { title: string; subtitle: string | null
     }
     case 'noPhone':
       return { title: describeNoPhone().title, subtitle: null, said: null };
-    case 'firstStart':
-      return { title: describeFirstStart(step.phone).title, subtitle: syncSubtitle(step.phone, step.channel), said: null };
     case 'computerBusy':
     case 'comparing':
-    case 'safetyCopy':
     case 'syncing':
       return { title: SYNC_RUNNING_TITLE, subtitle: syncSubtitle(step.phone, step.channel), said: null };
     case 'question':
@@ -119,8 +115,8 @@ const openPhoneSyncWindow = () => {
   if (now === 'idle' || now === 'over') run();
 };
 
-/** Étapes où la synchronisation tourne : recherche, attente du téléphone, comparaison, copie, échange. */
-const RUNNING_STEPS: ReadonlySet<PhoneSyncStep['step']> = new Set(['searching', 'waiting', 'computerBusy', 'comparing', 'safetyCopy', 'syncing']);
+/** Étapes où la synchronisation tourne : recherche, attente du téléphone, comparaison, échange. */
+const RUNNING_STEPS: ReadonlySet<PhoneSyncStep['step']> = new Set(['searching', 'waiting', 'computerBusy', 'comparing', 'syncing']);
 
 /** « Synchroniser avec le téléphone », dans Réglages › Mémoire, précédé de « Redmi relié » tant que le sans-fil tient un téléphone. */
 function PhoneSyncButton() {
@@ -231,17 +227,12 @@ export function PhoneSyncWindow() {
     cancel();
     navigate(SETTINGS_PAIRING_PATH);
   };
-  const declineStart = () => {
-    declineFirstSync();
-    close();
-  };
   const view = windowOf(step);
   // Fermer la question ne décide rien : la fenêtre passe au compte rendu de ce qui est fait, qui la rappelle. Fermer
-  // l'écran de départ arrête la synchronisation, rien n'étant fait. Fermer pendant une attente vaut « Annuler » ;
-  // pendant l'échange, la synchronisation continue.
+  // pendant une attente vaut « Annuler » ; pendant l'échange, la synchronisation continue.
   const onClose = step.step === 'question' ? leavePhoneSyncQuestion
-    : step.step === 'firstStart' ? declineStart
-      : step.step === 'waiting' || step.step === 'noPhone' ? cancel : close;
+    : step.step === 'waiting' || step.step === 'noPhone' ? cancel : close;
+  const succeeded = step.step === 'over' && step.result.kind === 'synced' && step.result.outcome.refusal === null && view.said?.action !== 'restart';
 
   return (
     <Dialog title={view.title} onClose={onClose} className="phone-sync__dialog">
@@ -249,9 +240,8 @@ export function PhoneSyncWindow() {
       {step.step === 'question' ? <QuestionView question={step.question} />
         : step.step === 'waiting' ? <WaitView wait={step.wait} atMs={step.atMs} firewallMessage={step.firewallMessage} onCancel={cancel} />
           : step.step === 'noPhone' ? <NoPhoneView onClose={cancel} onPair={pair} />
-            : step.step === 'firstStart' ? <FirstStartView step={step} />
-              : view.said !== null ? <ReportView said={view.said} onClose={close} />
-                : <ProgressView step={step} />}
+            : view.said !== null ? <ReportView said={view.said} succeeded={succeeded} onClose={close} />
+              : <ProgressView step={step} />}
     </Dialog>
   );
 }
@@ -263,13 +253,14 @@ function ProgressView({ step }: { step: PhoneSyncStep }) {
   const busy = step.step === 'computerBusy';
   const text = step.step === 'syncing' ? syncProgressText(step.done, step.total)
     : busy ? computerScanText(step.done, step.total)
-      : step.step === 'safetyCopy' ? safetyCopyProgressText(0, 0)
-        : syncStepText(step.step === 'comparing' ? 'comparing' : 'searching');
+      : syncStepText(step.step === 'comparing' ? 'comparing' : 'searching');
   const counted = (step.step === 'syncing' || busy) && step.total > 0;
+  const advice = step.step === 'syncing' || step.step === 'comparing' || busy ? syncAdvice(step.channel, step.step === 'syncing' && step.first) : [];
   return (
     <div className="phone-sync__body" aria-live="polite">
       <p className="num">{text}</p>
       <progress className="phone-sync__bar" value={counted ? step.done : undefined} max={counted ? step.total : undefined} aria-label={text} />
+      {advice.map((line) => <p key={line}>{line}</p>)}
       <p className="phone-sync__hint">
         {busy ? "L'échange avec le téléphone commence juste après." : 'Vous pouvez fermer cette boîte : la synchronisation continue.'}
       </p>
@@ -364,34 +355,9 @@ function Detail({ text }: { text: string }) {
   );
 }
 
-/** Écran de départ d'une première synchronisation : ce qui va se passer, où ira la copie de sécurité, puis « Commencer ». */
-function FirstStartView({ step }: { step: Extract<PhoneSyncStep, { step: 'firstStart' }> }) {
-  const text = describeFirstStart(step.phone, step.folder);
-  return (
-    <>
-      <div className="phone-sync__body">
-        <p>{text.lead}</p>
-        <p>{text.copy}</p>
-        {step.folder !== null && <code className="phone-sync__folder">{step.folder}</code>}
-        {step.problem !== null && <p className="ui-danger-text" role="status">{step.problem}</p>}
-      </div>
-      <div className="phone-sync__actions">
-        {step.advised && (
-          <Button variant="secondary" disabled={step.choosing} onClick={() => void chooseFirstSyncFolder(true)}>Utiliser ce dossier</Button>
-        )}
-        {phoneCableAvailable() && (
-          <Button variant="secondary" disabled={step.choosing} onClick={() => void chooseFirstSyncFolder()}>Choisir un autre dossier</Button>
-        )}
-        <Button variant="primary" disabled={step.choosing} onClick={startFirstSync}>Commencer</Button>
-      </div>
-    </>
-  );
-}
-
-function ReportView({ said, onClose }: { said: SyncReport; onClose: () => void }) {
+/** Le compte rendu ; `succeeded` : la synchronisation est allée au bout, les copies interrompues d'avant peuvent partir. */
+function ReportView({ said, succeeded, onClose }: { said: SyncReport; succeeded: boolean; onClose: () => void }) {
   const [openProblem, setOpenProblem] = useState<string | null>(null);
-  const [picked, setPicked] = useState<Awaited<ReturnType<typeof pickSafetyFolder>> | null>(null);
-  const [picking, setPicking] = useState(false);
   const extra = said.action === 'restart' ? { label: 'Recommencer', onClick: run }
     : said.action === 'retry' ? { label: 'Réessayer', onClick: run }
       : said.action === 'answer' ? { label: 'Répondre', onClick: reopenPhoneSyncQuestion }
@@ -399,12 +365,6 @@ function ReportView({ said, onClose }: { said: SyncReport; onClose: () => void }
   const openFolder = (folder: string) => {
     setOpenProblem(null);
     void openSafetyCopyFolder(folder).then(setOpenProblem);
-  };
-  const choose = async (useAdvised = false) => {
-    if (picking) return;
-    setPicking(true);
-    setPicked(await pickSafetyFolder(useAdvised));
-    setPicking(false);
   };
   return (
     <>
@@ -418,9 +378,6 @@ function ReportView({ said, onClose }: { said: SyncReport; onClose: () => void }
           </div>
         )}
         {openProblem !== null && <p className="ui-danger-text" role="status">{openProblem}</p>}
-        {picked !== null && (picked.problem !== null
-          ? <p className="ui-danger-text" role="status">{picked.problem}</p>
-          : picked.folder !== null && <p role="status">{safetyFolderChosenText(picked.folder)}</p>)}
         {said.detail && <Detail text={said.detail} />}
         {said.rows.length > 0 && <Rows rows={said.rows} />}
         {said.notes.map((note, i) => (
@@ -429,14 +386,9 @@ function ReportView({ said, onClose }: { said: SyncReport; onClose: () => void }
             {note.detail && <Detail text={note.detail} />}
           </div>
         ))}
+        {succeeded && <InterruptedCopies />}
       </div>
       <div className="phone-sync__actions">
-        {picked?.advised && (
-          <Button variant="secondary" disabled={picking} onClick={() => void choose(true)}>Utiliser ce dossier</Button>
-        )}
-        {said.chooseFolder && phoneCableAvailable() && (
-          <Button variant="secondary" disabled={picking} onClick={() => void choose()}>Choisir un autre dossier</Button>
-        )}
         {extra && <Button variant="primary" onClick={extra.onClick}>{extra.label}</Button>}
         <Button variant={extra ? 'secondary' : 'primary'} onClick={onClose}>Fermer</Button>
       </div>

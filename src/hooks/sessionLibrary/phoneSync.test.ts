@@ -3,7 +3,6 @@ import { emptySyncOutcome, type SyncOutcome } from '../../library/syncOutcome';
 import { describePhoneSync } from '../../library/syncReport';
 import type { SyncItem } from '../../library/syncPlan';
 import type { RouteSyncItem } from '../../library/syncRoutes';
-import type { SafetyCopyFolderChoice } from '../../platform/phoneCable';
 import type { WirelessPhone, WirelessState } from '../../platform/wirelessPhone';
 import type { SyncLockOptions } from './sync';
 
@@ -49,13 +48,10 @@ let stateQueue: State[];
 /** Panne levée par la prochaine synchronisation. */
 let failNext: Error | null;
 let firstMeeting: boolean;
-let copyFails: boolean;
-let copies: string[];
-/** Dossier des copies que dit la coquille, et la réponse de sa fenêtre de choix (lot 242-3). */
-let copyFolder: string;
-let folderAnswer: SafetyCopyFolderChoice | Error;
-/** Choix demandés : vrai pour le dossier conseillé (« Utiliser ce dossier »). */
-let advisedAsked: boolean[];
+/** Anciennes versions gardées (lot 368), « côté:chemin ». */
+let kept: string[];
+/** Ce qui est annoncé au téléphone (lot 369) : vrai au début d'une synchronisation, faux à sa fin. */
+let announcements: boolean[];
 let opened: string[];
 let recordingAsked: number;
 let notes: string[];
@@ -90,25 +86,17 @@ const load = async () => {
         return false;
       },
     }),
-    phoneSafetyCopyExists: async () => false,
-    safetyCopyFolder: async () => copyFolder,
-    chooseSafetyCopyFolder: async (_title: string, advised: boolean) => {
-      advisedAsked.push(advised);
-      if (folderAnswer instanceof Error) throw folderAnswer;
-      if (folderAnswer.outcome === 'chosen') copyFolder = folderAnswer.folder;
-      return folderAnswer;
-    },
     openSafetyCopy: async (path: string) => {
       opened.push(path);
     },
-    phoneSafetyCopy: async () => {
-      if (copyFails) throw new Error('disque plein');
-      copies.push('C:\\copies\\x');
+    keepReplacedFile: async (side: string, path: string) => {
+      kept.push(`${side}:${path}`);
       return 'C:\\copies\\x';
     },
   }));
   vi.doMock('../../platform/desktopBridge', () => ({ noteJournal: (text: string) => notes.push(text) }));
   vi.doMock('../../platform/wirelessPhone', () => ({
+    announceSync: (active: boolean) => announcements.push(active),
     wirelessAvailable: () => wireless.available,
     wirelessState: async () => wireless.state,
     wirelessPhones: async () => wireless.phones,
@@ -140,14 +128,6 @@ const load = async () => {
     synchronizePhone: async (_folder: unknown, options: SyncLockOptions) => {
       calls.push(options);
       await options.phoneRecording?.();
-      // Comme l'exécutant : la copie de sécurité seulement à une première rencontre.
-      if (firstMeeting && options.beforeWrites) {
-        try {
-          await options.beforeWrites('noBase');
-        } catch (err) {
-          return { ...emptySyncOutcome('safetyCopy'), first: 'noBase', error: err instanceof Error ? err.message : String(err) };
-        }
-      }
       options.onPlanned?.({} as never, firstMeeting ? 'noBase' : null);
       options.onProgress?.(3, 5);
       if (failNext) {
@@ -163,11 +143,8 @@ const load = async () => {
 
 beforeEach(() => {
   firstMeeting = false;
-  copyFails = false;
-  copies = [];
-  copyFolder = 'C:\\Users\\moi\\Documents\\Tracker-copies';
-  folderAnswer = { outcome: 'cancelled', folder: copyFolder };
-  advisedAsked = [];
+  kept = [];
+  announcements = [];
   opened = [];
   recordingAsked = 0;
   notes = [];
@@ -253,81 +230,15 @@ describe('bouton « Synchroniser avec le téléphone » : un clic', () => {
   });
 });
 
-describe('première synchronisation : écran de départ et copie de sécurité', () => {
-  const stepIs = async (sync: Awaited<ReturnType<typeof load>>, step: string) => {
-    await vi.waitFor(() => expect(sync.phoneSyncStep().step).toBe(step));
-  };
-
-  it('première rencontre : l’écran de départ, puis « Commencer » lance la copie et la synchronisation', async () => {
+describe('première synchronisation (lot 368)', () => {
+  it('elle part comme les autres, sans clic de plus, et garde l’ancienne version de ce qu’elle remplace', async () => {
     firstMeeting = true;
-    const sync = await load();
-    const done = sync.synchronizeWithPhone();
-    await stepIs(sync, 'firstStart');
-    expect(sync.phoneSyncStep()).toEqual({ step: 'firstStart', phone: 'Xiaomi', channel: 'cable', folder: copyFolder, choosing: false, problem: null });
-    expect(copies).toEqual([]);
-    sync.startFirstSync();
-    await done;
-    expect(copies).toEqual(['C:\\copies\\x']);
-    expect(sync.phoneSyncStep().step).toBe('over');
-  });
-
-  it('pas de première rencontre : aucun écran de départ', async () => {
     const sync = await load();
     await sync.synchronizeWithPhone();
-    expect(sync.phoneSyncStep().step).toBe('over');
-    expect(copies).toEqual([]);
-  });
-
-  it('l’écran de départ fermé sans « Commencer » : rien n’est copié ni synchronisé, la fenêtre revient au repos', async () => {
-    firstMeeting = true;
-    const sync = await load();
-    const done = sync.synchronizeWithPhone();
-    await stepIs(sync, 'firstStart');
-    sync.declineFirstSync();
-    await done;
-    expect(copies).toEqual([]);
-    expect(sync.phoneSyncStep()).toEqual({ step: 'idle' });
-  });
-
-  it('la copie qui échoue : le compte rendu le dit, avec « Recommencer »', async () => {
-    firstMeeting = true;
-    copyFails = true;
-    const sync = await load();
-    const done = sync.synchronizeWithPhone();
-    await stepIs(sync, 'firstStart');
-    sync.startFirstSync();
-    await done;
-    const step = sync.phoneSyncStep();
-    if (step.step !== 'over') throw new Error('compte rendu attendu');
-    expect(describePhoneSync(step.result)).toMatchObject({
-      paragraphs: ["La copie de sécurité n'a pas pu être faite : rien n'a été synchronisé."], detail: 'disque plein', action: 'restart',
-      chooseFolder: true,
-    });
-  });
-
-  it('« Choisir un autre dossier » sur l’écran de départ : le dossier retenu s’affiche ; un dossier de la mémoire est refusé, et c’est dit (lot 242-3)', async () => {
-    firstMeeting = true;
-    const sync = await load();
-    const done = sync.synchronizeWithPhone();
-    await stepIs(sync, 'firstStart');
-    folderAnswer = { outcome: 'insideMemory', folder: copyFolder };
-    await sync.chooseFirstSyncFolder();
-    expect(sync.phoneSyncStep()).toMatchObject({ step: 'firstStart', folder: copyFolder, choosing: false, problem: expect.stringContaining('mémoire') });
-    // Rien ne s'écrit dans le dossier choisi (lot 366) : la raison est dite, le dossier conseillé se retient d'un bouton.
-    folderAnswer = { outcome: 'refused', folder: copyFolder, reason: 'Windows en refuse l’accès.', advised: 'D:\\Sauvegardes' };
-    await sync.chooseFirstSyncFolder();
-    expect(sync.phoneSyncStep()).toMatchObject({ step: 'firstStart', folder: copyFolder, problem: 'Windows en refuse l’accès.', advised: 'D:\\Sauvegardes' });
-    folderAnswer = { outcome: 'chosen', folder: 'D:\\Sauvegardes' };
-    await sync.chooseFirstSyncFolder(true);
-    expect(advisedAsked).toEqual([false, false, true]);
-    expect(sync.phoneSyncStep()).toMatchObject({ step: 'firstStart', folder: 'D:\\Sauvegardes', choosing: false, problem: null, advised: null });
-    folderAnswer = new Error('fenêtre impossible');
-    await sync.chooseFirstSyncFolder();
-    expect(sync.phoneSyncStep()).toMatchObject({ step: 'firstStart', folder: 'D:\\Sauvegardes', problem: 'fenêtre impossible' });
-    sync.startFirstSync();
-    await done;
-    expect(sync.phoneSyncStep().step).toBe('over');
-    expect(notes.some((n) => n.includes('Sauvegardes'))).toBe(false);
+    expect(calls).toHaveLength(1);
+    expect(sync.phoneSyncStep()).toMatchObject({ step: 'over', result: { kind: 'synced' } });
+    expect(await calls[0].keepReplaced?.('phone', 'sessions/a.json', new Uint8Array([1]))).toBe('C:\\copies\\x');
+    expect(kept).toEqual(['phone:sessions/a.json']);
   });
 
   it('« Ouvrir le dossier » du compte rendu : la copie s’ouvre, ou la panne est dite', async () => {
@@ -647,55 +558,63 @@ describe('attentes', () => {
     expect(authorizations).toBe(2);
   });
 
-  it('première synchronisation : la copie ratée parce que le téléphone est parti attend son retour, au lieu de dire le dossier en faute', async () => {
+  it('téléphone verrouillé en route : l’attente dit pourquoi il est parti, et la reprise est seule, sans clic (lot 369)', async () => {
     vi.useFakeTimers();
     firstMeeting = true;
-    copyFails = true;
-    stateQueue = [READY, { etat: 'absent' }, { etat: 'absent' }];
+    wireless = { ...wireless, available: true, phones: [pixel] };
+    const linked: State = { etat: 'pret', nom: 'Pixel', ecriture: true, canal: 'sansFil' };
+    stateQueue = [linked];
+    state = { etat: 'absent' };
+    outcomes = [synced({ done: [sent], linkLost: 'liaison fermée' }), synced({ done: [held] })];
     const sync = await load();
     const done = sync.synchronizeWithPhone();
     await flush();
-    expect(sync.phoneSyncStep().step).toBe('firstStart');
-    sync.startFirstSync();
+    expect(sync.phoneSyncStep()).toMatchObject({ step: 'waiting', wait: { reason: 'lost', midway: true, phone: 'Pixel', departure: 'closedByPhone' } });
+    state = linked;
+    arrivals.forEach((wake) => wake());
     await flush();
-    expect(sync.phoneSyncStep()).toMatchObject({ step: 'waiting', wait: { reason: 'lost', detail: 'disque plein' } });
-    copyFails = false;
-    await vi.advanceTimersByTimeAsync(sync.WAIT_POLL_MS);
-    expect(sync.phoneSyncStep().step).toBe('firstStart');
-    sync.startFirstSync();
     await done;
-    expect(copies).toEqual(['C:\\copies\\x']);
     expect(calls).toHaveLength(2);
-    expect(sync.phoneSyncStep()).toMatchObject({ step: 'over', result: { kind: 'synced' } });
+    expect(sync.phoneSyncStep()).toMatchObject({ step: 'over', result: { kind: 'synced', outcome: { linkLost: null } } });
   });
 
-  it('copie de sécurité ratée à chaque retour du téléphone : quelques reprises au plus, puis le refus se dit, avec « Recommencer »', async () => {
+  it('le téléphone est averti pendant toute la synchronisation, attente et question comprises, et de sa fin (lot 369)', async () => {
     vi.useFakeTimers();
-    firstMeeting = true;
-    copyFails = true;
-    const gone: State = { etat: 'absent' };
+    outcomes = [synced({ linkLost: 'coupure' }), guarded()];
+    stateQueue = [READY, { etat: 'absent' }];
     const sync = await load();
+    expect(announcements).toEqual([]);
     const done = sync.synchronizeWithPhone();
-    // Le téléphone part à chaque « Commencer » (pendant la copie), et revient pendant l'attente.
-    for (let i = 0; i < 12; i++) {
-      await flush();
-      const now = sync.phoneSyncStep();
-      if (now.step === 'firstStart') {
-        state = gone;
-        sync.startFirstSync();
-      } else if (now.step === 'waiting') {
-        expect(now.wait).toMatchObject({ reason: 'lost', midway: false });
-        state = READY;
-        await vi.advanceTimersByTimeAsync(sync.WAIT_POLL_MS);
-      } else break;
-    }
+    await flush();
+    expect(sync.phoneSyncStep().step).toBe('waiting');
+    await vi.advanceTimersByTimeAsync(sync.WAIT_POLL_MS);
     await done;
-    expect(calls).toHaveLength(sync.MAX_LOST_RESUMES + 1);
-    const step = sync.phoneSyncStep();
-    if (step.step !== 'over') throw new Error('compte rendu attendu');
-    expect(describePhoneSync(step.result)).toMatchObject({
-      paragraphs: ["La copie de sécurité n'a pas pu être faite : rien n'a été synchronisé."], action: 'restart',
-    });
+    expect(sync.phoneSyncStep().step).toBe('question');
+    // Une seule annonce depuis le début : le programme la répète lui-même.
+    expect(announcements).toEqual([true]);
+    await sync.answerPhoneSyncQuestion('keepAll');
+    expect(sync.phoneSyncStep().step).toBe('over');
+    expect(announcements).toEqual([true, false]);
+    sync.dismissPhoneSync();
+    expect(announcements).toEqual([true, false]);
+  });
+
+  it('attente annulée, ou aucun téléphone connu : la fin est annoncée', async () => {
+    vi.useFakeTimers();
+    state = { etat: 'absent' };
+    const sync = await load();
+    const waited = sync.synchronizeWithPhone();
+    await flush();
+    await sync.cancelPhoneSyncWait();
+    await waited;
+    expect(announcements).toEqual([true, false]);
+    wireless.available = true;
+    const none = sync.synchronizeWithPhone();
+    await flush();
+    expect(sync.phoneSyncStep()).toEqual({ step: 'noPhone' });
+    expect(announcements).toEqual([true, false, true, false]);
+    await sync.cancelPhoneSyncWait();
+    await none;
   });
 
   it('liaison perdue pendant l’échange : ce qui est fait est gardé, la synchronisation reprend seule', async () => {

@@ -1,7 +1,8 @@
 // Banc de test : la liaison sans câble du programme Windows, face à un faux téléphone (`bureau/fauxTelephone.ts`).
 // Lot 250-6, porté de Gtracker (f72f238, `outils/banc/exe-sansfil.mjs`) et récrit sur la fenêtre « Synchroniser » de
 // Tracker (lot 242) et sur sa carte « Téléphone » (Réglages › Connexion).
-// Usage : node exe-sansfil.mjs <Tracker.exe> [<port de débogage>]
+// Usage : node exe-sansfil.mjs <Tracker.exe> [<port de débogage>] [<dossier de la coquille>]
+//   Le troisième argument sert à lancer une coquille compilée mais pas emballée, comme pour `exe-synchroniser.mjs`.
 // Hors registre (`scripts.mjs`) : le script lance lui-même le programme, en mode d'essai de la coquille
 // (`TRACKER_BANC=1`), sur des dossiers du dossier temporaire du système : jamais le vrai Documents, jamais le profil du
 // vrai programme, jamais un vrai téléphone. En mode d'essai le serveur du sans-fil n'écoute que sur 127.0.0.1, sur un
@@ -20,11 +21,10 @@
 //     profil) ; fenêtre de liaison (adresse, code de 6 chiffres, décompte qui baisse) ; trois codes faux : la fenêtre se
 //     ferme, la page dit d'où ils venaient, le bon code est refusé ; nouvelle fenêtre, un code faux puis le bon : « Téléphone
 //     <nom> relié. », « <nom> relié » à côté du bouton, rien n'est rangé à l'arrivée ; première synchronisation par le
-//     Wi-Fi (écran de départ, rien avant « Commencer », copie de sécurité entière des deux côtés, identifiant et
-//     `synchro` posés dans `tracker.json` du faux téléphone, une session de plus de 2 Mio en trois blocs, aucun
-//     provisoire) ; aucun secret dans la mémoire ni dans la page ; la liaison fermée par le téléphone (départ annoncé),
-//     il revient par son jeton, une seconde synchronisation sans écran de départ ; « Retirer » : liaison fermée, jeton
-//     refusé ;
+//     Wi-Fi (un clic ; ordinateur neuf, donc aucun fichier du téléphone remplacé, à l'octet, et aucune copie, lot 368 ;
+//     identifiant et `synchro` posés dans `tracker.json` du faux téléphone, une session de plus de 2 Mio en trois blocs,
+//     aucun provisoire) ; aucun secret dans la mémoire ni dans la page ; la liaison fermée par le téléphone (départ
+//     annoncé), il revient par son jeton, une seconde synchronisation ; « Retirer » : liaison fermée, jeton refusé ;
 //  2. fenêtre de liaison expirée (`TRACKER_BANC_SANSFIL_FENETRE_MS` court) : bon code refusé, rien de rangé ; la fenêtre
 //     neuve appaire, « Synchroniser » reçoit les deux sessions ;
 //  3. coupure en pleine lecture (le faux téléphone coupe au milieu du gros fichier) : la fenêtre attend (« Annuler »
@@ -38,7 +38,7 @@
 //  5. coupure en pleine écriture vers le téléphone (au troisième bloc écrit, puis à l'écriture d'un itinéraire qui
 //     existe déjà) : chaque fichier du téléphone reste entier, aucun provisoire, la fenêtre attend et repart seule ;
 //  6. téléphone qui enregistre : rien n'est écrit d'aucun côté, la phrase le dit, « Réessayer » ; l'enregistrement fini,
-//     « Réessayer » passe par l'écran de départ et synchronise ;
+//     « Réessayer » synchronise ;
 //  7. pare-feu de Windows (factice en mode d'essai, jamais PowerShell : le journal le dit ;
 //     `TRACKER_BANC_SANSFIL_PAREFEU=ouvert|bloque|irreparable`, `TRACKER_BANC_SANSFIL_AUTORISATION=accordee|refusee|echec`) :
 //     7a par défaut, rien (joué dans le programme de la préparation) ; 7b bloqué puis accordé ; 7c refusé ; 7d en échec ;
@@ -46,8 +46,8 @@
 //  8. (outil du câble imposé introuvable) aucun téléphone relié : « Aucun téléphone relié », « Relier mon téléphone »
 //     ouvre Réglages › Connexion et la fenêtre du code d'elle-même ; le téléphone s'appaire puis s'en va : départ annoncé
 //     en moins de 4 s ; « Synchroniser » attend (sous-titre « relié pour la dernière fois à … », les trois choses à faire,
-//     ni câble ni outil de Google) et ne renonce pas ; le téléphone revient : la fenêtre part seule jusqu'à l'écran de
-//     départ ; `journal.txt` du profil : arrivées, départs, étapes de la page, sans nom ni chemin.
+//     ni câble ni outil de Google) et ne renonce pas ; le téléphone revient : la première synchronisation part
+//     seule et va au bout ; `journal.txt` du profil : arrivées, départs, étapes de la page, sans nom ni chemin.
 // Ce qui n'est pas joué ici : l'application d'avant l'échange SPAKE2 (le faux téléphone de Tracker ne la joue pas : test
 // `bureau/sansFil.test.ts`), la page en anglais (Tracker n'a qu'une langue). Le moteur de synchronisation par le Wi-Fi est
 // aussi rejoué cas par cas par `exe-synchroniser.mjs --sansfil`.
@@ -61,9 +61,9 @@ import { fileURLToPath } from 'node:url';
 import { connect } from './lib/cdp.mjs';
 import { traceDroite } from './lib/traces.mjs';
 
-const [exe, portArg] = process.argv.slice(2);
+const [exe, portArg, appArg] = process.argv.slice(2);
 if (!exe) {
-  console.error('Usage : node exe-sansfil.mjs <Tracker.exe> [<port>]');
+  console.error('Usage : node exe-sansfil.mjs <Tracker.exe> [<port>] [<dossier de la coquille>]');
   process.exit(1);
 }
 const PORT = Number(portArg ?? 9660); // port propre (exe-tous.mjs, SCRIPTS_EXE) : jamais celui d'un autre script ni de Gtracker
@@ -116,7 +116,7 @@ async function lancer(profil, memoire, env = {}) {
   for (const cle of Object.keys(complet)) if (cle.toUpperCase() === 'ELECTRON_RUN_AS_NODE') delete complet[cle];
   // Les variables du sans-fil et du téléphone d'essai ne viennent jamais de l'environnement du poste.
   for (const cle of Object.keys(complet)) if (/^TRACKER_BANC_(SANSFIL|TELEPHONE|RACINE_TELEPHONE)/.test(cle) && !(cle in env)) delete complet[cle];
-  const child = spawn(exe, [`--remote-debugging-port=${PORT}`, '--lang=fr-FR', '--force-device-scale-factor=1', '--hide-scrollbars'], { env: complet, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  const child = spawn(exe, [...(appArg ? [appArg] : []), `--remote-debugging-port=${PORT}`, '--lang=fr-FR', '--force-device-scale-factor=1', '--hide-scrollbars'], { env: complet, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   lances.add(child.pid);
   const journal = [];
   const lire = (d) => { for (const l of String(d).split(/\r?\n/)) if (l.trim()) journal.push(l.trim()); };
@@ -368,8 +368,8 @@ const attendreLiaisonFinie = (b) => b.waitFor(`/relié en ce moment/.test(docume
 // ---------- la page : la fenêtre « Synchroniser » ----------
 const BOUTON = 'button.phone-sync';
 const FENETRE = '.phone-sync__dialog';
-/** Réponses qui marquent une étape où la fenêtre s'arrête : compte rendu, écran de départ, attente, question, aucun téléphone. */
-const ARRETS = ['Fermer', 'Commencer', 'Annuler', 'Tout garder', 'La garder', 'Les garder', 'Le garder'];
+/** Réponses qui marquent une étape où la fenêtre s'arrête : compte rendu, attente, question, aucun téléphone. */
+const ARRETS = ['Fermer', 'Annuler', 'Tout garder', 'La garder', 'Les garder', 'Le garder'];
 /** Ce que montre la fenêtre : titre, sous-titre, phrases, étapes, dossier, lignes (et leurs noms), encadrés, boutons. */
 const releve = (b) => b.evaluate(`(() => {
   const d = document.querySelector(${JSON.stringify(FENETRE)});
@@ -421,13 +421,11 @@ const repondre = async (b, texte, quoi) => {
   check(`${quoi} : clic sur « ${texte} »`, (await b.clickText(texte, `${FENETRE} .phone-sync__actions button`)) === 'ok');
   return attendre(b, quoi);
 };
-/** Une première synchronisation : l'écran de départ (`depart` le contrôle), puis « Commencer » ; rend l'écran et le compte rendu. */
-async function synchroniserPremiere(b, quoi, depart = () => undefined) {
-  const ecran = await synchroniser(b, quoi);
-  check(`${quoi} : l'écran de départ d'abord (« Commencer »)`, (ecran?.boutons ?? []).includes('Commencer'), JSON.stringify(ecran?.boutons));
-  depart(ecran);
-  const compte = await repondre(b, 'Commencer', `${quoi}, compte rendu`);
-  return { ecran, compte };
+/** Une première synchronisation : le même clic, sans écran de départ, et sans copie quand rien n'est remplacé (lot 368) ; rend le compte rendu. */
+async function synchroniserPremiere(b, quoi, profil) {
+  const compte = await synchroniser(b, quoi);
+  check(`${quoi} : un seul clic mène au compte rendu ; rien de remplacé, donc aucune copie ni dossier annoncé`, compte?.titre === 'Synchronisation terminée' && compte?.dossier === null && copiesDe(profil).length === 0, JSON.stringify([compte?.titre, compte?.dossier, copiesDe(profil)]));
+  return { compte };
 }
 const fermerFenetre = async (b) => {
   await b.clickText('Fermer', `${FENETRE} .phone-sync__actions button`);
@@ -435,8 +433,8 @@ const fermerFenetre = async (b) => {
 };
 const aLigne = (r, ligne) => (r?.lignes ?? []).includes(ligne);
 const rangDe = (r, label) => (r?.rangs ?? []).find((x) => x.label === label);
-/** La fenêtre qui attend après une liaison tombée en route. */
-const COUPEE = /^Le téléphone n'est plus relié : la synchronisation s'est arrêtée en route\. Ce qui est fait est gardé\. Elle reprend toute seule dès qu'il revient : écran allumé, Tracker affiché/;
+/** La fenêtre qui attend après une liaison que le téléphone a fermée en route : verrouillé, ou Tracker quitté (lot 369). */
+const COUPEE = /^Le téléphone s'est verrouillé, ou Tracker n'est plus à l'écran\. Ce qui est fait est gardé\. Déverrouillez-le et affichez Tracker : la synchronisation reprend toute seule\.$/;
 const attenteCoupee = (r) => r?.titre === 'En attente de votre téléphone' && (r?.phrases ?? []).some((l) => COUPEE.test(l)) && JSON.stringify(r?.boutons) === JSON.stringify(['Annuler']);
 /** Ce que la fenêtre ne dit plus par le Wi-Fi : le câble comme une chose à faire, l'outil de Google, le débogage USB. */
 const CABLE = /câble USB|[dD]ébogage USB|Platform-Tools|outil gratuit de Google|adbIntrouvable|branchez/;
@@ -597,28 +595,18 @@ try {
       check('1f. l\'arrivée ne range rien : sessions/ vide, ni synchro/, ni copie de sécurité, ni fenêtre, téléphone intact', sessionsDe(memoire).length === 0 && !existsSync(join(memoire, 'synchro')) && copiesDe(profil).length === 0 && (await releve(b)) === null && empreinte(tel) === avantTel, (arbre(memoire) ?? []).join(','));
 
       // -- première synchronisation par le Wi-Fi
-      const dossierCopies = join(profil, 'Documents-essai', 'Tracker-copies');
-      const marqueurAvant = readFileSync(join(tel, 'tracker.json'), 'utf8');
-      const { compte: f1 } = await synchroniserPremiere(b, '1f', (d) => {
-        check(`1f. l'écran de départ : « Première synchronisation avec « ${NOM_FAUX} » », sous-titre « ${NOM_FAUX} · par le Wi-Fi »`, d?.titre === `Première synchronisation avec « ${NOM_FAUX} »` && d?.sousTitre === `${NOM_FAUX} · par le Wi-Fi`, JSON.stringify([d?.titre, d?.sousTitre]));
-        check('1f. l\'écran de départ dit que chaque appareil reçoit ce qui lui manque, et montre le dossier de la copie de sécurité', (d?.phrases ?? []).includes('Chaque appareil va recevoir ce qui lui manque. Rien ne sera supprimé.') && (d?.phrases ?? []).includes('Avant de commencer, Tracker copie les deux mémoires par sécurité dans :') && (d?.dossier ?? '').toLowerCase() === dossierCopies.toLowerCase(), JSON.stringify([d?.phrases, d?.dossier]));
-        check('1f. rien n\'est fait avant « Commencer » : ni copie, ni identifiant sur le téléphone, ni session', copiesDe(profil).length === 0 && !('id' in (marqueurDe(tel) ?? {})) && sessionsDe(memoire).length === 0 && empreinte(tel) === avantTel);
-      });
+      /** Le téléphone avant, hors de son marqueur, à l'octet : rien ne doit y changer face à un ordinateur neuf (lot 368). */
+      const fichiersTel = (arbre(tel) ?? []).filter((c) => !c.endsWith('/') && horsMarqueur(c));
+      const octetsAvant = new Map(fichiersTel.map((c) => [c, readFileSync(join(tel, c))]));
+      const { compte: f1 } = await synchroniserPremiere(b, '1f', profil);
+      check('1f. ordinateur neuf : aucun fichier du téléphone n\'a été remplacé ni retiré, à l\'octet', fichiersTel.length > 0 && fichiersTel.every((c) => existsSync(join(tel, c)) && readFileSync(join(tel, c)).equals(octetsAvant.get(c))), fichiersTel.join(' | '));
       check('1f. titre « Synchronisation terminée », sous-titre « Téléphone d\'essai · par le Wi-Fi »', f1?.titre === 'Synchronisation terminée' && f1?.sousTitre === `${NOM_FAUX} · par le Wi-Fi`, JSON.stringify([f1?.titre, f1?.sousTitre]));
       check('1f. ligne « Reçu du téléphone : 3 sessions », avec leurs trois noms', aLigne(f1, 'Reçu du téléphone : 3 sessions') && rangDe(f1, 'Reçu du téléphone')?.noms.length === 3, JSON.stringify(f1?.rangs));
-      check('1f. « Première synchronisation : rien n\'a été supprimé. » et « Copie de sécurité : »', (f1?.phrases ?? []).includes("Première synchronisation : rien n'a été supprimé.") && (f1?.phrases ?? []).includes('Copie de sécurité :'), JSON.stringify(f1?.phrases));
-      check('1f. « Ouvrir le dossier » sous le dossier, et « Fermer » seul en bas', JSON.stringify(f1?.boutonsCorps) === JSON.stringify(['Ouvrir le dossier']) && JSON.stringify(f1?.boutons) === JSON.stringify(['Fermer']), JSON.stringify([f1?.boutonsCorps, f1?.boutons]));
+      check('1f. « Première synchronisation : rien n\'a été supprimé. », et rien d\'une copie', JSON.stringify(f1?.phrases) === JSON.stringify(["Première synchronisation : rien n'a été supprimé."]), JSON.stringify(f1?.phrases));
+      check('1f. aucun bouton dans le corps, et « Fermer » seul en bas', (f1?.boutonsCorps ?? []).length === 0 && JSON.stringify(f1?.boutons) === JSON.stringify(['Fermer']), JSON.stringify([f1?.boutonsCorps, f1?.boutons]));
       check('1f. rien ne parle du câble ni de l\'outil de Google', !CABLE.test(f1?.tout ?? ''), f1?.tout);
       await ecrituresFinies(b, [memoire, tel], 3000, '1f. après la synchronisation');
       verifierRangees('1f', memoire, tel, SESSIONS);
-      const copies = copiesDe(profil);
-      check('1f. une seule copie de sécurité sous Documents/Tracker-copies, avec ordinateur/ et telephone/', copies.length === 1 && existsSync(join(dossierCopies, copies[0], 'ordinateur')) && existsSync(join(dossierCopies, copies[0], 'telephone')), copies.join(','));
-      if (copies.length === 1) {
-        const copieTel = join(dossierCopies, copies[0], 'telephone');
-        check('1f. la copie du téléphone est entière : ses trois sessions, son marqueur d\'avant, son fichier de la racine', gpxsDe(copieTel).length === 3 && fichesDe(copieTel).length === 3 && readFileSync(join(copieTel, 'tracker.json'), 'utf8') === marqueurAvant && existsSync(join(copieTel, 'notes-perso.txt')), (arbre(copieTel) ?? []).join(' | '));
-        check('1f. la grosse session est dans la copie, octet pour octet', existsSync(join(copieTel, 'sessions', nomFichier(SESSIONS[2]))) && readFileSync(join(copieTel, 'sessions', nomFichier(SESSIONS[2]))).equals(octetsDe(tel, nomFichier(SESSIONS[2]))));
-        check('1f. la copie ne porte aucun temporaire', temporaires(join(dossierCopies, copies[0])).length === 0);
-      }
       const m1 = marqueurDe(tel);
       check('1f. identifiant et instant de la synchronisation posés dans tracker.json du faux téléphone, format et version gardés', typeof m1?.id === 'string' && m1.id !== '' && typeof m1?.synchro === 'number' && m1.format === 'tracker-memoire' && m1.version === 1, JSON.stringify(m1));
       check('1f. la base de la paire est sur l\'ordinateur, sans témoin d\'interruption', existsSync(join(memoire, 'synchro', `${m1?.id}.json`)) && !existsSync(join(memoire, 'synchro', 'en-cours.json')), (arbre(join(memoire, 'synchro')) ?? []).join(','));
@@ -656,8 +644,8 @@ try {
       check('1h. la liste redit « relié en ce moment », un seul téléphone (pas de doublon)', c.telephones.length === 1 && /relié en ce moment/.test(c.telephones[0]), JSON.stringify(c.telephones));
       poserSession(tel, QUATRIEME);
       const f2 = await synchroniser(b, '1i, par le jeton');
-      check('1i. sans écran de départ : « Synchronisation terminée », ligne « Reçu du téléphone : 1 session », un seul nom', f2?.titre === 'Synchronisation terminée' && aLigne(f2, 'Reçu du téléphone : 1 session') && rangDe(f2, 'Reçu du téléphone')?.noms.length === 1, JSON.stringify([f2?.titre, f2?.rangs]));
-      check('1i. ni « Première synchronisation », ni seconde copie de sécurité', !(f2?.phrases ?? []).some((l) => /Première synchronisation|Copie de sécurité/.test(l)) && copiesDe(profil).length === 1, JSON.stringify(f2?.phrases));
+      check('1i. « Synchronisation terminée », ligne « Reçu du téléphone : 1 session », un seul nom', f2?.titre === 'Synchronisation terminée' && aLigne(f2, 'Reçu du téléphone : 1 session') && rangDe(f2, 'Reçu du téléphone')?.noms.length === 1, JSON.stringify([f2?.titre, f2?.rangs]));
+      check('1i. ni « Première synchronisation », ni copie', !(f2?.phrases ?? []).some((l) => /Première synchronisation|Anciennes versions/.test(l)) && copiesDe(profil).length === 0, JSON.stringify(f2?.phrases));
       await ecrituresFinies(b, [memoire, tel], 3000, '1i. après la synchronisation');
       verifierRangees('1i', memoire, tel, [...SESSIONS, QUATRIEME]);
       await fermerFenetre(b);
@@ -714,7 +702,7 @@ try {
       const r2 = await tenter(() => new FauxTelephone({ dossier: tel, delaiMs: 15000 }).appairer(ad2.hote, ad2.port, c2.code));
       check('2d. dans la fenêtre neuve, le bon code appaire', Boolean(r2.liaison), JSON.stringify(r2));
       check(`2d. à l'arrivée la ligne dit « ${LIGNE_RELIE} », rien n'est rangé`, (await attendreRelie(b, 'arrivée')) === LIGNE_RELIE && sessionsDe(memoire).length === 0);
-      const { compte: f } = await synchroniserPremiere(b, '2d');
+      const { compte: f } = await synchroniserPremiere(b, '2d', profil);
       check('2d. « Synchroniser » : ligne « Reçu du téléphone : 2 sessions »', aLigne(f, 'Reçu du téléphone : 2 sessions'), JSON.stringify(f?.lignes));
       await ecrituresFinies(b, [memoire, tel], 3000, '2d. après la synchronisation');
       verifierRangees('2d', memoire, tel, SESSIONS.slice(0, 2));
@@ -733,8 +721,8 @@ try {
     await avecProgramme(profil, memoire, { TRACKER_BANC_SANSFIL_ACTIF: '1' }, '3', async (b, p) => {
       const premier = new FauxTelephone({ dossier: tel, delaiMs: 15000 });
       const { ad, liaison } = await relier(b, premier, '3a');
-      // La première synchronisation sans coupure : la paire existe, la suivante ne refait pas de copie de sécurité.
-      const { compte: f0 } = await synchroniserPremiere(b, '3a, première synchronisation');
+      // La première synchronisation sans coupure : la paire existe.
+      const { compte: f0 } = await synchroniserPremiere(b, '3a, première synchronisation', profil);
       check('3a. « Reçu du téléphone : 2 sessions »', aLigne(f0, 'Reçu du téléphone : 2 sessions'), JSON.stringify(f0?.lignes));
       await ecrituresFinies(b, [memoire, tel], 3000, '3a. après la synchronisation');
       await fermerFenetre(b);
@@ -749,7 +737,7 @@ try {
       check('3b. le téléphone qui coupe se présente par son jeton', Boolean(lien.liaison), JSON.stringify(lien));
       await attendreRelie(b, '3b, arrivée');
       let f = await synchroniser(b, '3b, coupure');
-      check('3b. la fenêtre attend : « Le téléphone n\'est plus relié : la synchronisation s\'est arrêtée en route. Ce qui est fait est gardé. Elle reprend toute seule dès qu\'il revient : écran allumé, Tracker affiché… », « Annuler » seul', attenteCoupee(f), JSON.stringify(f));
+      check('3b. la fenêtre attend : « Le téléphone s\'est verrouillé, ou Tracker n\'est plus à l\'écran. Ce qui est fait est gardé. … la synchronisation reprend toute seule. », « Annuler » seul',attenteCoupee(f), JSON.stringify(f));
       check('3b. la coupure est tombée en pleine lecture (deux blocs envoyés, le troisième jamais)', coupeur.blocsEnvoyes === 2, String(coupeur.blocsEnvoyes));
       const rangees = gpxsDe(memoire);
       check('3c. le gros fichier n\'est pas rangé (ni entier, ni à moitié)', !rangees.includes(nomFichier(SESSIONS[2])), rangees.join(','));
@@ -826,14 +814,14 @@ try {
     await avecProgramme(profil, memoire, { TRACKER_BANC_SANSFIL_ACTIF: '1' }, '4', async (b) => {
       const faux = new FauxTelephone({ dossier: tel, delaiMs: 15000 });
       const { liaison } = await relier(b, faux, '4a');
-      let { compte: f } = await synchroniserPremiere(b, '4b, première synchronisation');
+      let { compte: f } = await synchroniserPremiere(b, '4b, première synchronisation', profil);
       check('4b. « Reçu du téléphone : 2 sessions, 1 itinéraire » et « Envoyé au téléphone : 2 sessions, 1 itinéraire », avec leurs noms', aLigne(f, 'Reçu du téléphone : 2 sessions, 1 itinéraire') && rangDe(f, 'Reçu du téléphone')?.noms.includes('Itin telephone') && aLigne(f, 'Envoyé au téléphone : 2 sessions, 1 itinéraire') && rangDe(f, 'Envoyé au téléphone')?.noms.includes('Itin ordinateur'), JSON.stringify(f?.rangs));
       check('4b. aucune autre ligne, aucun encadré', (f?.lignes ?? []).length === 2 && (f?.notes ?? []).length === 0, JSON.stringify([f?.lignes, f?.notes]));
       await ecrituresFinies(b, [memoire, tel], 3000, '4b. après la synchronisation');
       memesSessions('4b', memoire, tel, TOUTES);
       memesItineraires('4b', memoire, tel, [...COMMUNS, 'Itin telephone', 'Itin ordinateur']);
       check('4b. la session de plus de 2 Mio est sur le téléphone, octet pour octet', existsSync(join(tel, 'sessions', nomFichier(SESSIONS[2]))) && octetsDe(tel, nomFichier(SESSIONS[2])).equals(octetsDe(memoire, nomFichier(SESSIONS[2]))));
-      check('4b. une copie de sécurité, identifiant posé sur le téléphone, rien à la corbeille', copiesDe(profil).length === 1 && typeof marqueurDe(tel)?.id === 'string' && corbeilleDe(memoire).entries.length === 0);
+      check('4b. identifiant posé sur le téléphone, rien à la corbeille',typeof marqueurDe(tel)?.id === 'string' && corbeilleDe(memoire).entries.length === 0);
       await fermerFenetre(b);
 
       // -- second clic : rien à faire
@@ -841,7 +829,7 @@ try {
       const avantTelS = empreinte(join(tel, 'sessions'));
       f = await synchroniser(b, '4c, second clic');
       check('4c. « Tout est à jour » et « Rien à échanger : les deux appareils ont les mêmes sessions et les mêmes itinéraires. »', f?.titre === 'Tout est à jour' && JSON.stringify(f?.phrases) === JSON.stringify(['Rien à échanger : les deux appareils ont les mêmes sessions et les mêmes itinéraires.']) && (f?.lignes ?? []).length === 0, JSON.stringify([f?.titre, f?.phrases, f?.lignes]));
-      check('4c. rien n\'a changé des deux côtés, pas de seconde copie', empreinte(join(memoire, 'sessions')) === avantPc && empreinte(join(tel, 'sessions')) === avantTelS && copiesDe(profil).length === 1);
+      check('4c. rien n\'a changé des deux côtés, aucune copie', empreinte(join(memoire, 'sessions')) === avantPc && empreinte(join(tel, 'sessions')) === avantTelS && copiesDe(profil).length === 0);
       await fermerFenetre(b);
 
       // -- itinéraires modifiés : un de chaque côté
@@ -916,7 +904,7 @@ try {
       check('4h. l\'itinéraire est déposé dans corbeille/ du faux téléphone (depose.json, fiche, GPX octet pour octet)', depotIti !== undefined && depotIti.fichiers.includes('Itin ordinateur.json') && readFileSync(join(tel, 'corbeille', depotIti.dir, 'Itin ordinateur.gpx')).equals(octetsTel), JSON.stringify(depotsDe(tel).map((d) => d.fichiers)));
       cb = corbeilleDe(memoire);
       check('4h. l\'ordinateur l\'avait retiré sans corbeille : la copie du téléphone y est rangée avant son retrait (GPX octet pour octet)', cb.entries.some((e) => e.kind === 'itineraire' && e.routeBase === 'Itin ordinateur' && existsSync(join(cb.dir, e.dir, 'Itin ordinateur.gpx')) && readFileSync(join(cb.dir, e.dir, 'Itin ordinateur.gpx')).equals(octetsTel)), JSON.stringify(cb.entries.map((e) => [e.kind, e.origin, e.routeBase ?? e.main])));
-      check('4h. toujours une seule copie de sécurité, aucun provisoire', copiesDe(profil).length === 1 && temporaires(tel).length === 0 && temporaires(memoire).length === 0);
+      check('4h. une paire déjà faite ne garde aucune copie, aucun provisoire', copiesDe(profil).length === 0 &&temporaires(tel).length === 0 && temporaires(memoire).length === 0);
       await fermerFenetre(b);
 
       // -- « Tout garder » : la session supprimée sur l'ordinateur revient et reste sur le téléphone
@@ -950,7 +938,7 @@ try {
     await avecProgramme(profil, memoire, { TRACKER_BANC_SANSFIL_ACTIF: '1' }, '5', async (b) => {
       const faux = new FauxTelephone({ dossier: tel, delaiMs: 15000 });
       const { ad, liaison } = await relier(b, faux, '5a');
-      let { compte: f } = await synchroniserPremiere(b, '5a, première synchronisation');
+      let { compte: f } = await synchroniserPremiere(b, '5a, première synchronisation', profil);
       check('5a. « Reçu du téléphone : 2 sessions » et « Envoyé au téléphone : 1 session »', aLigne(f, 'Reçu du téléphone : 2 sessions') && aLigne(f, 'Envoyé au téléphone : 1 session'), JSON.stringify(f?.lignes));
       await ecrituresFinies(b, [memoire, tel], 3000, '5a. après la synchronisation');
       memesSessions('5a', memoire, tel, [SESSIONS[0], SESSIONS[1], QUATRIEME]);
@@ -1029,7 +1017,7 @@ try {
       memesSessions('5d', memoire, tel, TOUTES);
       memesItineraires('5d', memoire, tel, ['Itin alpha', 'Itin bravo']);
       check('5d. la nouvelle version de l\'itinéraire est sur le téléphone (v2-ordinateur), la grosse session aussi, entière', lireJson(join(tel, 'itineraires', 'Itin alpha.json'))?.noteBanc === 'v2-ordinateur' && statSync(join(tel, 'sessions', nomFichier(SESSIONS[2]))).size > 2 * 1024 * 1024);
-      check('5d. rien à la corbeille, une seule copie de sécurité', corbeilleDe(memoire).entries.length === 0 && copiesDe(profil).length === 1, `${corbeilleDe(memoire).entries.length} / ${copiesDe(profil).join(',')}`);
+      check('5d. rien à la corbeille, aucune copie', corbeilleDe(memoire).entries.length === 0 && copiesDe(profil).length === 0, `${corbeilleDe(memoire).entries.length} / ${copiesDe(profil).join(',')}`);
       await fermerFenetre(b);
       retourFin.liaison?.fermer?.();
     });
@@ -1050,15 +1038,13 @@ try {
       const { liaison } = await relier(b, faux, '6a');
       let f = await synchroniser(b, '6a, le téléphone enregistre');
       check(`6a. « Synchronisation impossible » : « ${PHRASE_ENREGISTRE} »`, f?.titre === 'Synchronisation impossible' && (f?.phrases ?? []).includes(PHRASE_ENREGISTRE), JSON.stringify([f?.titre, f?.phrases]));
-      check('6a. boutons « Réessayer » et « Fermer », ni écran de départ ni copie de sécurité', JSON.stringify(f?.boutons) === JSON.stringify(['Réessayer', 'Fermer']) && copiesDe(profil).length === 0, JSON.stringify(f?.boutons));
+      check('6a. boutons « Réessayer » et « Fermer », aucune copie',JSON.stringify(f?.boutons) === JSON.stringify(['Réessayer', 'Fermer']) && copiesDe(profil).length === 0, JSON.stringify(f?.boutons));
       await ecrituresFinies(b, [memoire, tel], 2000, '6a. après le refus');
       check('6a. le téléphone n\'a pas été modifié (fichiers, tailles, dates), aucun bloc écrit, aucun provisoire', empreinte(tel) === avantTel && faux.blocsEcrits === 0 && temporaires(tel).length === 0, `${faux.blocsEcrits} bloc(s)`);
       check('6a. rien n\'est rangé sur l\'ordinateur', gpxsDe(memoire).length === 1 && itinerairesDe(memoire).join() === fichiersItineraires(['Itin ordinateur']).join() && !existsSync(join(memoire, 'synchro')), (arbre(memoire) ?? []).join(','));
-      // -- l'enregistrement fini : « Réessayer » passe par l'écran de départ et synchronise
+      // -- l'enregistrement fini : « Réessayer » synchronise
       faux.enregistre = false;
       f = await repondre(b, 'Réessayer', '6b. « Réessayer »');
-      check('6b. l\'écran de départ de la première synchronisation', (f?.boutons ?? []).includes('Commencer'), JSON.stringify([f?.titre, f?.boutons]));
-      f = await repondre(b, 'Commencer', '6b. compte rendu');
       check('6b. plus de phrase d\'enregistrement', !(f?.phrases ?? []).includes(PHRASE_ENREGISTRE) && !/enregistre/.test(f?.tout ?? ''), JSON.stringify(f?.phrases));
       check('6b. le téléphone a été écrit : « Envoyé au téléphone : 1 session, 1 itinéraire », et « Reçu du téléphone : 2 sessions, 1 itinéraire »', aLigne(f, 'Envoyé au téléphone : 1 session, 1 itinéraire') && aLigne(f, 'Reçu du téléphone : 2 sessions, 1 itinéraire'), JSON.stringify(f?.lignes));
       await ecrituresFinies(b, [memoire, tel], 3000, '6b. après la synchronisation');
@@ -1208,19 +1194,15 @@ try {
       const f2 = await releve(b);
       check('8d. plus d\'un relevé plus tard, la fenêtre attend toujours (même titre, même bouton)', f2?.titre === 'En attente de votre téléphone' && JSON.stringify(f2?.boutons) === JSON.stringify(['Annuler']), JSON.stringify([f2?.titre, f2?.boutons]));
 
-      // -- le téléphone revient : la synchronisation part seule, jusqu'à l'écran de départ
+      // -- le téléphone revient : la synchronisation part seule, et va au bout sans un clic (lot 368)
       await marquer(b);
       const retour = await tenter(() => new FauxTelephone({ dossier: tel, memoire: faux.memoire, delaiMs: 15000 }).connecter(ad.hote, ad.port));
       check('8e. le téléphone revient par son jeton', Boolean(retour.liaison), JSON.stringify(retour));
-      const depart = await attendre(b, '8e, départ seul');
-      check(`8e. sans rien cliquer, la fenêtre est passée à « Première synchronisation avec « ${NOM_FAUX} » »`, depart?.titre === `Première synchronisation avec « ${NOM_FAUX} »` && (depart?.boutons ?? []).includes('Commencer'), JSON.stringify([depart?.titre, depart?.boutons]));
+      f = await attendre(b, '8e, départ seul');
       check(`8e. la ligne redit « ${LIGNE_RELIE} »`, (await relie(b)) === LIGNE_RELIE);
-      f = await repondre(b, 'Commencer', '8e. compte rendu');
-      check('8e. « Reçu du téléphone : 1 session » et « Envoyé au téléphone : 1 session »', f?.titre === 'Synchronisation terminée' && aLigne(f, 'Reçu du téléphone : 1 session') && aLigne(f, 'Envoyé au téléphone : 1 session'), JSON.stringify([f?.titre, f?.lignes]));
+      check('8e. sans rien cliquer, la première synchronisation est faite : « Reçu du téléphone : 1 session » et « Envoyé au téléphone : 1 session »', f?.titre === 'Synchronisation terminée' && aLigne(f, 'Reçu du téléphone : 1 session') && aLigne(f, 'Envoyé au téléphone : 1 session'), JSON.stringify([f?.titre, f?.lignes]));
       await ecrituresFinies(b, [memoire, tel], 3000, '8e. après la synchronisation');
       memesSessions('8e', memoire, tel, [SESSIONS[0], QUATRIEME]);
-      check('8e. « Ouvrir le dossier » : la coquille en prend note (rien ne s\'ouvre en essai)', (await b.clickText('Ouvrir le dossier', `${FENETRE} .phone-sync__body button`)) === 'ok');
-      await b.waitFor(() => p.journal.some((l) => /ouverture d'un dossier des copies de sécurité/.test(l)), { timeout: 5000, label: 'ouverture du dossier des copies' });
       await fermerFenetre(b);
       retour.liaison?.fermer?.();
     });
@@ -1233,7 +1215,7 @@ try {
     check('8f. une ligne par événement, datée « AAAA-MM-JJ HH:MM:SS.mmm … »', lignes.length >= 10 && lignes.every((l) => /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} \S/.test(l)), `${lignes.length} lignes : ${lignes.filter((l) => !/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} \S/.test(l)).slice(0, 3).join(' | ')}`);
     const dans = (motif) => lignes.some((l) => motif.test(l));
     check('8f. l\'arrivée du téléphone appairé, son départ, puis son retour par jeton sont au journal', dans(/ téléphone arrivé, appairé$/) && dans(/ téléphone parti \((ferme|coupure|silence|retire|eteint)\)/) && dans(/ téléphone arrivé$/), lignes.filter((l) => /téléphone (arrivé|parti)/.test(l)).join(' | '));
-    check('8f. les étapes de la page y sont (attente, reprise, écran de départ, copie de sécurité, échange par le Wi-Fi, compte rendu)', dans(/ page : Synchroniser : attente \(téléphone absent\)$/) && dans(/ page : Synchroniser : fin de l'attente, reprise$/) && dans(/ page : Synchroniser : écran de départ de la première synchronisation$/) && dans(/ page : Synchroniser : copie de sécurité$/) && dans(/ page : Synchroniser : échange avec le téléphone \(Wi-Fi\)$/) && dans(/ page : Synchroniser : compte rendu$/), lignes.filter((l) => /page :/.test(l)).join(' | '));
+    check('8f. les étapes de la page y sont (attente, reprise, échange par le Wi-Fi, compte rendu)', dans(/ page : Synchroniser : attente \(téléphone absent\)$/) && dans(/ page : Synchroniser : fin de l'attente, reprise$/) && dans(/ page : Synchroniser : échange avec le téléphone \(Wi-Fi\)$/) && dans(/ page : Synchroniser : compte rendu$/), lignes.filter((l) => /page :/.test(l)).join(' | '));
     const perso = lignes.filter((l) => /[A-Za-z]:[\\/]|\\\\|trk-sf-|https?:|file:/i.test(l) || l.includes(NOM_FAUX) || l.toLowerCase().includes(RACINE.toLowerCase()));
     check('8f. aucun nom de téléphone, aucun chemin du disque, aucune adresse web dans le journal', perso.length === 0, perso.join(' | '));
     check('8f. la page n\'y note aucun nom de session (étapes seulement)', !lignes.some((l) => / page : .*(wingfoil|\.gpx|Itin )/i.test(l)), lignes.filter((l) => /page :/.test(l)).join(' | '));

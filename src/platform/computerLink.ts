@@ -37,6 +37,11 @@ export interface ComputerLinkStatus {
    * vie), `null` si aucune depuis l'ouverture de Tracker, ou greffon plus ancien qui ne la donne pas.
    */
   lastExchangeMs: number | null;
+  /**
+   * Heure du dernier signe de vie où l'ordinateur disait une synchronisation en cours, gardée quand la liaison tombe ;
+   * `null` si elle est finie, ou si l'ordinateur ou le greffon, plus anciens, ne le disent pas.
+   */
+  syncSeenMs: number | null;
 }
 
 /** Un appel refusé parce qu'il est mal formé, avant toute tentative. */
@@ -154,6 +159,7 @@ export const readComputerLinkStatus = (raw: unknown): ComputerLinkStatus => {
     sentFiles: typeof o.sentFiles === 'number' && Number.isFinite(o.sentFiles) ? Math.max(0, Math.floor(o.sentFiles)) : 0,
     onLocalNetwork: o.onLocalNetwork === true,
     lastExchangeMs: instant(o.lastExchangeMs),
+    syncSeenMs: instant(o.syncSeenMs),
   };
 };
 

@@ -82,6 +82,8 @@ function tramesValides(spake2: ReturnType<typeof casSpake2>) {
   const texte = (t: string) => Uint8Array.from(Buffer.from(t, 'utf8'))
   const messages: [string, Emetteur, Message][] = [
     ['ping', 'pc', { type: 'ping', id: 1 }],
+    ['ping, synchronisation en cours', 'pc', { type: 'ping', id: 23, synchro: true }],
+    ['ping, synchronisation finie', 'pc', { type: 'ping', id: 24, synchro: false }],
     ['lire, deuxième bloc', 'pc', { type: 'lire', id: 7, chemin: 'sessions/2026-11-20.gpx', debut: 1_048_576, longueur: 1_048_576 }],
     ['bloc de 5 octets', 'telephone', { type: 'bloc', id: 7, debut: 0, octets: texte('hello') }],
     ['liste, chemin accentué', 'telephone', { type: 'liste', id: 2, fichiers: [{ chemin: 'sessions/été.gpx', taille: 1234, dateMs: 1_790_000_000_000 }] }],
@@ -197,6 +199,7 @@ function messagesInvalides() {
     ['lire, antislash', 'pc', { type: 'lire', id: 1, chemin: 'sessions\\a.gpx', debut: 0, longueur: 10 }, vide, 'MESSAGE_INVALIDE'],
     ['lire, longueur nulle', 'pc', { type: 'lire', id: 1, chemin: 'sessions/a.gpx', debut: 0, longueur: 0 }, vide, 'MESSAGE_INVALIDE'],
     ['ping avec un corps', 'pc', { type: 'ping', id: 1 }, un, 'MESSAGE_INVALIDE'],
+    ['ping, synchro mal typée', 'pc', { type: 'ping', id: 1, synchro: 1 }, vide, 'MESSAGE_INVALIDE'],
     ['commande inconnue', 'pc', { type: 'renommer', id: 1, chemin: 'sessions/a.gpx' }, vide, 'MESSAGE_INCONNU'],
     ['listerTout sans id', 'pc', { type: 'listerTout' }, vide, 'MESSAGE_INVALIDE'],
     ['listerCorbeille avec un corps', 'pc', { type: 'listerCorbeille', id: 1 }, un, 'MESSAGE_INVALIDE'],

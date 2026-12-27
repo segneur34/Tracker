@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { emptySyncOutcome, type SyncOutcome } from './syncOutcome';
 import { SYNC_GUARD_LIMITS, type SyncCase, type SyncItem, type SyncOp, type SyncPlan } from './syncPlan';
 import {
-  PHONE_SCREEN_ALERT, computerScanText, describeFirstStart, describeNoPhone, describePhoneSync, describeQuestion, describeSync, describeSyncQuestion, describeWait,
-  lastSeenText, linkedPhoneText, mergeSyncPasses, safetyCopyProgressText, syncHasChangedItems, syncProgressText, syncSubtitle, type SyncQuestion,
-  type SyncReport, type SyncWait,
+  PHONE_SCREEN_ALERT, computerScanText, describeNoPhone, describePhoneSync, describeQuestion, describeSync, describeSyncQuestion, describeWait,
+  interruptedCopiesText, lastSeenText, linkedPhoneText, mergeSyncPasses, syncAdvice, syncHasChangedItems, syncProgressText, syncSubtitle,
+  trashInterruptedQuestion, type SyncQuestion, type SyncReport, type SyncWait,
 } from './syncReport';
 import type { RouteSyncItem, RouteSyncOp } from './syncRoutes';
 
@@ -59,7 +59,7 @@ describe('compte rendu : ce qui s’est échangé', () => {
   it('rien à faire : « Tout est à jour », un seul bouton', () => {
     expect(describeSync(outcomeOf([]))).toEqual({
       title: 'Tout est à jour', paragraphs: ['Rien à échanger : les deux appareils ont les mêmes sessions et les mêmes itinéraires.'],
-      detail: null, rows: [], notes: [], folder: null, action: 'close', chooseFolder: false, alert: null,
+      detail: null, rows: [], notes: [], folder: null, action: 'close', alert: null,
     });
   });
 
@@ -125,17 +125,40 @@ describe('compte rendu : ce qui s’est échangé', () => {
     expect(said.rows[0].names).toEqual([expect.stringMatching(/\d/), 'Palavas', 'Baie']);
   });
 
-  it('première synchronisation : rien n’a été supprimé, et où est la copie de sécurité ; l’écran de départ', () => {
-    const said = describeSync(outcomeOf([item('newOnPhone', [OPS.toComputer])], { first: 'noBase', safetyCopy: 'C:\\copies\\x' }));
-    expect(said.paragraphs).toEqual(["Première synchronisation : rien n'a été supprimé.", 'Copie de sécurité :']);
+  it('première synchronisation : rien n’a été supprimé, et où sont les anciennes versions des fichiers remplacés', () => {
+    const received = item('newOnPhone', [OPS.toComputer]);
+    const said = describeSync(outcomeOf([received], { first: 'noBase', safetyCopy: 'C:\\copies\\x' }));
+    expect(said.paragraphs).toEqual(["Première synchronisation : rien n'a été supprimé.", 'Anciennes versions des fichiers remplacés :']);
     expect(said.folder).toBe('C:\\copies\\x');
-    expect(describeFirstStart('Redmi')).toEqual({
-      title: 'Première synchronisation avec « Redmi »',
-      lead: 'Chaque appareil va recevoir ce qui lui manque. Rien ne sera supprimé.',
-      copy: 'Avant de commencer, Tracker copie les deux mémoires par sécurité.',
-    });
-    // Le dossier des copies connu (lot 242-3) : la phrase l'annonce, la fenêtre le montre dessous.
-    expect(describeFirstStart('Redmi', 'D:\\Sauvegardes').copy).toBe('Avant de commencer, Tracker copie les deux mémoires par sécurité dans :');
+    // Ordinateur neuf : rien n'est remplacé, donc rien n'est dit.
+    const fresh = describeSync(outcomeOf([received], { first: 'noBase' }));
+    expect(fresh.paragraphs).toEqual(["Première synchronisation : rien n'a été supprimé."]);
+    expect(fresh.folder).toBeNull();
+  });
+
+  it('un fichier remplacé sans que son ancienne version ait pu être gardée est nommé, cinq au plus (lot 368)', () => {
+    const note = (notKept: string[]) => notesOf(describeSync(outcomeOf([item('followed', [OPS.record])], { notKept })));
+    expect(note([])).toEqual([]);
+    expect(note(['sessions/a.json'])).toEqual(['1 fichier remplacé sans que son ancienne version ait pu être gardée : a.json.']);
+    expect(note(['sessions/a.json', 'reglages/PC.json'])).toEqual(['2 fichiers remplacés sans que leur ancienne version ait pu être gardée : a.json, PC.json.']);
+    expect(note(['a', 'b', 'c', 'd', 'e', 'f'].map((n) => `sessions/${n}.json`))[0]).toMatch(/^6 fichiers .* : a\.json, b\.json, c\.json, d\.json, e\.json et 1 autre\.$/);
+  });
+
+  it('conseils pendant l’échange : le téléphone à laisser sur Tracker par le Wi-Fi seulement, et la première fois', () => {
+    const phone = "Laissez le téléphone sur Tracker, sans le verrouiller : son écran reste allumé jusqu'à la fin.";
+    const first = "Première synchronisation : chaque appareil reçoit ce qui lui manque. Rien n'est supprimé.";
+    expect(syncAdvice('sansFil', true)).toEqual([first, phone]);
+    expect(syncAdvice('sansFil', false)).toEqual([phone]);
+    expect(syncAdvice('cable', true)).toEqual([first]);
+    expect(syncAdvice('cable', false)).toEqual([]);
+  });
+
+  it('copies interrompues : combien, leur poids, et la question qui dit que les originaux ne sont pas touchés', () => {
+    expect(interruptedCopiesText(1, 35_400_000)).toBe('1 copie interrompue occupe 35 Mo. Elle ne sert plus.');
+    expect(interruptedCopiesText(3, 1_240_000_000)).toBe('3 copies interrompues occupent 1,2 Go. Elles ne servent plus.');
+    expect(interruptedCopiesText(2, 1200)).toBe("2 copies interrompues occupent moins d'un Mo. Elles ne servent plus.");
+    expect(trashInterruptedQuestion(3)).toMatch(/^Mettre ces 3 copies interrompues à la corbeille de Windows \?.*fichiers d'origine ne sont pas touchés/);
+    expect(trashInterruptedQuestion(1)).toMatch(/^Mettre cette copie .*fichiers d'origine ne sont pas touchés/);
   });
 
   it('la synchronisation précédente arrêtée en route est dite terminée, sauf si la reprise s’arrête elle aussi', () => {
@@ -204,9 +227,11 @@ describe('synchronisation impossible et téléphone pas prêt', () => {
     expect(describeSync(emptySyncOutcome('phoneRecording'))).toMatchObject({
       paragraphs: [expect.stringMatching(/^Le téléphone enregistre une session : rien n'a été fait/)], action: 'retry',
     });
-    expect(describeSync({ ...emptySyncOutcome('safetyCopy'), error: 'disque plein.' })).toMatchObject({
-      paragraphs: ["La copie de sécurité n'a pas pu être faite : rien n'a été synchronisé."], detail: 'disque plein', action: 'restart',
-    });
+    for (const refusal of ['computerNoMarker', 'noTrash', 'memory'] as const) {
+      expect(describeSync(emptySyncOutcome(refusal))).toMatchObject({
+        paragraphs: ["La mémoire de cet ordinateur n'est pas disponible. Vérifiez son dossier dans Réglages › Mémoire."], action: 'close',
+      });
+    }
   });
 
   it('coquille trop ancienne, panne avant l’échange ; avancement et sous-titre', () => {
@@ -223,13 +248,11 @@ describe('synchronisation impossible et téléphone pas prêt', () => {
     expect(describePhoneSync({ kind: 'synced', phone: 'Redmi', channel: 'sansFil', outcome: cut }).alert).toBe(PHONE_SCREEN_ALERT);
     expect(describePhoneSync({ kind: 'synced', phone: 'Redmi', channel: 'cable', outcome: cut }).alert).toBeNull();
     expect(describePhoneSync({ kind: 'synced', phone: 'Redmi', channel: 'sansFil', outcome: emptySyncOutcome(null) }).alert).toBeNull();
-    expect(describePhoneSync({ kind: 'synced', phone: 'Redmi', channel: 'sansFil', outcome: { ...emptySyncOutcome('safetyCopy'), error: 'disque plein.' } }).alert).toBeNull();
     expect(syncSubtitle('Redmi', 'cable')).toBe('Redmi · par le câble');
     expect(syncSubtitle('Redmi', 'sansFil')).toBe('Redmi · par le Wi-Fi');
     expect(linkedPhoneText('Redmi')).toBe('Redmi relié');
     expect(syncProgressText(12, 50)).toBe('Échange des sessions et des itinéraires : 12 fichiers sur 50.');
     expect(syncProgressText(0, 0)).toBe('Échange des sessions et des itinéraires…');
-    expect(safetyCopyProgressText(0, 0)).toBe('Copie de sécurité des deux mémoires…');
     expect(computerScanText(12, 40)).toBe("L'ordinateur finit de mettre à jour ses sessions : 12 sur 40.");
     expect(describeNoPhone().title).toBe('Aucun téléphone relié');
   });
@@ -239,7 +262,21 @@ describe('la fenêtre qui attend', () => {
   const NOW = new Date(2026, 10, 28, 15, 0).getTime();
   const wait = (patch: Partial<SyncWait> = {}): SyncWait => ({
     reason: 'absent', phone: null, wireless: false, lastSeenMs: null, firewall: null, wirelessOff: false, cable: null, count: null, folder: null,
-    midway: false, detail: null, ...patch,
+    midway: false, departure: null, detail: null, ...patch,
+  });
+
+  it('le téléphone a fermé la liaison lui-même : verrouillé ou Tracker quitté, et la reprise est seule (lot 369)', () => {
+    const left = wait({ wireless: true, reason: 'lost', midway: true, departure: 'closedByPhone' });
+    expect(describeWait(left, NOW)).toMatchObject({
+      alert: PHONE_SCREEN_ALERT, closing: null, steps: [],
+      lead: "Le téléphone s'est verrouillé, ou Tracker n'est plus à l'écran. Ce qui est fait est gardé. Déverrouillez-le et affichez Tracker : la synchronisation reprend toute seule.",
+    });
+    // Autre raison de départ, câble branché qui attend, ou cause du côté de l'ordinateur : les phrases d'avant.
+    expect(describeWait({ ...left, departure: 'noAnswer' }, NOW).lead).toMatch(/^Le téléphone n'est plus relié/);
+    expect(describeWait({ ...left, cable: 'horsLigne' }, NOW).lead).toMatch(/^Le téléphone est branché mais ne répond pas/);
+    expect(describeWait({ ...left, wirelessOff: true }, NOW).lead).toMatch(/^Le téléphone n'est plus relié/);
+    // Pas encore là au départ de la synchronisation : les étapes à suivre, comme avant.
+    expect(describeWait({ ...left, reason: 'absent', midway: false }, NOW).steps).toHaveLength(3);
   });
 
   it('téléphone pas branché : quoi faire, et la synchronisation part seule', () => {
@@ -311,9 +348,10 @@ describe('deux passes, un compte rendu', () => {
   it('la reprise d’une session changée en route : ce que la première a fait reste, la seconde dit l’état final', () => {
     const sent = item('newOnComputer', [OPS.toPhone]);
     const changed = item('followed', [OPS.record]);
-    const first = outcomeOf([sent], { skipped: [changed], safetyCopy: 'C:\\copies\\x', first: 'noBase', phoneChanged: true });
+    const first = outcomeOf([sent], { skipped: [changed], safetyCopy: 'C:\\copies\\x', first: 'noBase', phoneChanged: true, notKept: ['sessions/a.json'] });
     expect(syncHasChangedItems(first)).toBe(true);
-    const merged = mergeSyncPasses(first, outcomeOf([changed]));
+    const merged = mergeSyncPasses(first, outcomeOf([changed], { notKept: ['sessions/a.json', 'sessions/b.json'] }));
+    expect(merged.notKept).toEqual(['sessions/a.json', 'sessions/b.json']);
     expect(merged.done.map((i) => i.startMs)).toEqual([sent.startMs, changed.startMs]);
     expect(merged).toMatchObject({ skipped: [], safetyCopy: 'C:\\copies\\x', first: 'noBase', phoneChanged: true });
     expect(syncHasChangedItems(merged)).toBe(false);

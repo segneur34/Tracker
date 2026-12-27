@@ -63,11 +63,7 @@ async function poser(relatif: string, contenu: string, base = racine): Promise<v
 }
 
 /** Un faux dossier distant qui ne sait que lire : toute écriture, tout retrait lève. */
-const SANS_ECRITURE: Pick<DossierDistant, 'enregistrement' | 'ecrire' | 'mettreDeCote' | 'listerCorbeille' | 'listerTout' | 'lireBrut'> = {
-  listerTout: async () => [],
-  lireBrut: async () => {
-    throw new Error('lecture inattendue')
-  },
+const SANS_ECRITURE: Pick<DossierDistant, 'enregistrement' | 'ecrire' | 'mettreDeCote' | 'listerCorbeille'> = {
   enregistrement: async () => false,
   ecrire: async () => {
     throw new Error('écriture inattendue')
@@ -195,7 +191,7 @@ describe('canaux du téléphone', () => {
 
   it('servent exactement les canaux voulus, aucun d’effacement', () => {
     expect(Object.keys(gestionnairesTelephone(dossierLocal(null), lectures))).toEqual(CANAUX_TELEPHONE.map((n) => `telephone:${n}`))
-    expect([...CANAUX_TELEPHONE]).toEqual(['etat', 'lister', 'lireOctets', 'enregistrement', 'ecrireOctets', 'listerCorbeille', 'mettreDeCote', 'copieSecurite', 'copieExiste'])
+    expect([...CANAUX_TELEPHONE]).toEqual(['etat', 'lister', 'lireOctets', 'enregistrement', 'ecrireOctets', 'listerCorbeille', 'mettreDeCote'])
   })
 
   it('lisent un fichier du dernier listage, effacent le temporaire et ne touchent pas au téléphone', async () => {

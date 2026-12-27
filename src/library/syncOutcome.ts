@@ -12,10 +12,9 @@ import type { RouteSyncItem, RouteSyncPlan } from './syncRoutes';
 /**
  * Pourquoi rien n'a été fait : refus des marqueurs, base d'une version plus récente, mémoire de l'ordinateur sans
  * corbeille (`noTrash`) ou dont la corbeille ne se lit pas (`trashLocked`), mémoire non prête (`memory`), import ou
- * synchronisation déjà en cours (`busy`), copie de sécurité impossible avant la première synchronisation d'un
- * téléphone (`safetyCopy`, sa raison dans `SyncOutcome.error`), téléphone qui enregistre une session (`phoneRecording`).
+ * synchronisation déjà en cours (`busy`), téléphone qui enregistre une session (`phoneRecording`).
  */
-export type SyncStop = SyncRefusal | 'newerBase' | 'noTrash' | 'trashLocked' | 'memory' | 'busy' | 'safetyCopy' | 'phoneRecording';
+export type SyncStop = SyncRefusal | 'newerBase' | 'noTrash' | 'trashLocked' | 'memory' | 'busy' | 'phoneRecording';
 
 export interface SyncFailure {
   item: SyncItem;
@@ -96,8 +95,10 @@ export interface SyncOutcome {
   interrupted: boolean;
   /** Première rencontre des deux dossiers, et pourquoi : rien n'a été supprimé. */
   first: SyncFirstReason | null;
-  /** Où la copie de sécurité faite avant la première synchronisation a été rangée ; `null` : pas de copie cette fois. */
+  /** Dossier où sont gardées les anciennes versions des fichiers que la première synchronisation a remplacés ; `null` : aucune. */
   safetyCopy: string | null;
+  /** Chemins des fichiers remplacés sans que leur ancienne version ait pu être gardée. */
+  notKept: string[];
   /** Le plan exécuté, restrictions comprises ; `null` si rien n'a été fait. */
   plan: SyncPlan | null;
   /**
@@ -150,7 +151,7 @@ export interface SyncOutcome {
   names: SyncNames;
   /** Texte de l'erreur du dossier distant qui a tout arrêté (liaison perdue) ; `null` sinon. */
   linkLost: string | null;
-  /** Texte d'une autre erreur qui a tout arrêté avant ou après les sessions, ou raison du refus `safetyCopy` ; `null` sinon. */
+  /** Texte d'une autre erreur qui a tout arrêté avant ou après les sessions ; `null` sinon. */
   error: string | null;
   /** Fichiers de réglages, tests de FC repos et journaux. */
   extras: SyncExtrasOutcome;
@@ -170,7 +171,7 @@ export interface SyncOutcome {
 
 /** Résultat d'une synchronisation qui n'a rien fait, pour la raison `refusal` (`null` : point de départ de l'exécutant). */
 export const emptySyncOutcome = (refusal: SyncStop | null): SyncOutcome => ({
-  preview: false, extrasPlan: null, refusal, interrupted: false, first: null, safetyCopy: null, plan: null, deletions: 'made', withheldDeletions: [], withheldForPhone: [],
+  preview: false, extrasPlan: null, refusal, interrupted: false, first: null, safetyCopy: null, notKept: [], plan: null, deletions: 'made', withheldDeletions: [], withheldForPhone: [],
   phoneWritable: false, phoneChanged: false, recordingStarted: false, done: [], skipped: [], cut: 0, drafted: [], failed: [], keptFromPhone: [],
   kept: { sessions: [], routes: [], fromTrash: { sessions: [], routes: [] } }, names: { sessions: {}, routes: {} },
   extras: { done: [], copied: [], left: [], withheld: [] }, unknownActivities: [],

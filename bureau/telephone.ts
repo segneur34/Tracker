@@ -41,6 +41,8 @@
 //   TRACKER_BANC_TELEPHONE_ENREGISTREMENT  « 1 » : le téléphone d'essai enregistre, rien n'y est écrit
 //   TRACKER_BANC_TELEPHONE_PANNE    « listage » : après la première écriture réussie, le listage suivant, une seule
 //                                   fois, est partiel (refusé comme celui du câble) : une synchronisation coupée en route
+//   TRACKER_BANC_TELEPHONE_LENTEUR_MS  attente avant chaque listage du téléphone d'essai, 60 000 au plus : une
+//                                   synchronisation qui dure, le temps de l'observer
 //   TRACKER_BANC_RACINE_TELEPHONE   racine déplacée vers `Documents/<valeur>`, valeur bornée à `Tracker-essai` ou
 //                                   `Tracker-essai-<minuscules et chiffres>` (`RACINE_ESSAI`) ; sans dossier local,
 //                                   c'est le vrai téléphone qui est lu et écrit, sur cette racine seulement, sa
@@ -49,7 +51,6 @@
 
 import { copyFile, lstat, mkdir, open, readFile, readdir, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { copieSecurite, copieValable } from './copieSecurite'
 import { ErreurDisque, SUFFIXE_NEUF, SUFFIXE_REMPLACEMENT, avecEssais, codeDe, segmentAdmis, segmentCopiable } from './disque'
 import { estOctets } from './memoire'
 import type { Gestionnaire } from './pont'
@@ -147,14 +148,6 @@ export interface DossierDistant {
   /** Noms des sous-dossiers de la corbeille de la mémoire (`corbeille/`) ; vide si elle n'existe pas. */
   listerCorbeille(): Promise<string[]>
   /**
-   * Tout ce que porte le dossier, à toute profondeur, sous les noms réels (provisoires compris), pour la copie de
-   * sécurité : lecture seule. `ordinaire` faux pour ce qui n'est pas un fichier ordinaire (lien…). Lève si le listage
-   * n'est pas complet.
-   */
-  listerTout(): Promise<FichierBrut[]>
-  /** Copie vers `fichierLocal` un fichier du dernier `listerTout` seulement, de la même taille. */
-  lireBrut(fichier: FichierTelephone, fichierLocal: string): Promise<void>
-  /**
    * Installe l'APK `apk` (chemin absolu sur le PC) sur le téléphone prêt, en mise à jour, jamais en retour à une
    * version plus ancienne (lot 249). Lève seulement sur une panne imprévue. Absent d'un canal qui ne sait pas installer
    * (le Wi-Fi) : l'application ne s'installe que par le câble.
@@ -162,7 +155,10 @@ export interface DossierDistant {
   installer?(apk: string): Promise<ResultatInstallation>
 }
 
-/** Un élément du dossier entier : chemin réel relatif à la racine, taille, date, et s'il est un fichier ordinaire. */
+/**
+ * Un élément du dossier entier : chemin réel relatif à la racine, taille, date, et s'il est un fichier ordinaire. Il ne
+ * sert plus qu'au protocole sans fil (`listeTout` de `trames.ts`), que le téléphone garde pour les anciens ordinateurs.
+ */
 export type FichierBrut = FichierTelephone & { ordinaire: boolean }
 
 /** Nom du dossier mémoire du téléphone, sous `Documents`. */
@@ -253,8 +249,8 @@ export const LONGUEUR_MAX_BRUT = 4096
  * Vrai pour un chemin réel du dossier mémoire, tel que le rend le listage complet de la liaison sans fil
  * (`listerTout`) : relatif, à toute profondeur, chaque segment copiable sur le disque de Windows (`segmentCopiable` :
  * ni vide, ni `.` ou `..`, ni antislash, deux-points ou caractère de contrôle ; provisoires compris). C'est ce qu'une
- * commande `lire` peut demander en plus des chemins listables (`cheminAdmis`) : la copie de sécurité relit ainsi
- * tout ce qu'elle liste.
+ * commande `lire` peut demander en plus des chemins listables (`cheminAdmis`) : la copie entière des anciens
+ * programmes relisait ainsi tout ce qu'elle listait.
  */
 export function cheminBrutAdmis(chemin: unknown): chemin is string {
   if (typeof chemin !== 'string' || chemin.length === 0 || chemin.length > LONGUEUR_MAX_BRUT) return false
@@ -446,6 +442,8 @@ export type OptionsDossierLocal = {
   enregistrement?: boolean
   /** Vrai : après la première écriture réussie, le listage suivant, une seule fois, est partiel. */
   panneListage?: boolean
+  /** Attente avant chaque listage, en millisecondes : une synchronisation d'essai qui dure, le temps de l'observer. */
+  lenteurMs?: number
   /** Ce que fait l'application du téléphone juste après un déplacement, avant sa relecture (une réécriture de session). */
   apresDeplacement?: () => Promise<void>
   /** Refus imposé à toute installation, au lieu de la copie de l'APK. */
@@ -547,49 +545,12 @@ export function dossierLocal(stockage: string | null, options: OptionsDossierLoc
     if (sorte !== null && sorte !== 'dossier') throw new ErreurDisque('PERMISSION', `« ${path.basename(dossier)} » n'est pas un dossier sur le téléphone.`)
   }
 
-  /** Chemins et tailles du dernier `listerTout`. */
-  let tous = new Map<string, number>()
-
-  /** Tout le dossier `dossier`, à toute profondeur, sous le préfixe `prefixe`, sans suivre un lien. */
-  async function toutDe(dossier: string, prefixe: string): Promise<FichierBrut[]> {
-    const trouves: FichierBrut[] = []
-    for (const entree of await readdir(dossier, { withFileTypes: true })) {
-      const chemin = prefixe + entree.name
-      const absoluEntree = path.join(dossier, entree.name)
-      const s = await lstat(absoluEntree)
-      if (s.isDirectory()) trouves.push(...(await toutDe(absoluEntree, `${chemin}/`)))
-      else trouves.push({ chemin, taille: s.size, dateMs: alaSeconde(s.mtimeMs), ordinaire: s.isFile() })
-    }
-    return trouves
-  }
-
   return {
     etat,
 
-    async listerTout() {
-      const { r } = await exigerPret()
-      tous = new Map()
-      let trouves: FichierBrut[]
-      try {
-        trouves = await toutDe(r, '')
-      } catch (e) {
-        if (codeDe(e) === 'NOT_FOUND') throw racineAbsente(nomRacine)
-        throw e
-      }
-      tous = new Map(trouves.map((f) => [f.chemin, f.taille]))
-      return trouves.sort((a, b) => (a.chemin < b.chemin ? -1 : a.chemin > b.chemin ? 1 : 0))
-    },
-
-    async lireBrut(fichier, fichierLocal) {
-      const { r } = await exigerPret()
-      if (tous.get(fichier.chemin) !== fichier.taille) throw new ErreurDisque('UNKNOWN', `Fichier absent du dernier listage complet : « ${fichier.chemin.slice(0, 200)} ».`)
-      if (coupe()) throw debrancheErreur()
-      await copyFile(absolu(r, fichier.chemin), fichierLocal)
-      operations++
-    },
-
     async lister() {
       const { r } = await exigerPret()
+      if (options.lenteurMs) await new Promise((fin) => setTimeout(fin, options.lenteurMs))
       reels = null
       if (panne === 'armee') {
         panne = 'passee'
@@ -735,7 +696,7 @@ export function dossierLocal(stockage: string | null, options: OptionsDossierLoc
 // ---------- les canaux de la page ----------
 
 /** Canaux servis ; le pont de la page (`preload.ts`) porte les mêmes noms. Aucun n'efface sur le téléphone. */
-export const CANAUX_TELEPHONE = ['etat', 'lister', 'lireOctets', 'enregistrement', 'ecrireOctets', 'listerCorbeille', 'mettreDeCote', 'copieSecurite', 'copieExiste'] as const
+export const CANAUX_TELEPHONE = ['etat', 'lister', 'lireOctets', 'enregistrement', 'ecrireOctets', 'listerCorbeille', 'mettreDeCote'] as const
 
 /** Nom du dossier temporaire des lectures et des écritures, dans le profil du programme. */
 export const DOSSIER_LECTURES = 'telephone-lecture'
@@ -781,8 +742,6 @@ function estSous(dedans: string, dossier: string): boolean {
 export type OptionsGestionnaires = {
   /** Dossier mémoire retenu, `null` s'il n'y en a pas : le dossier temporaire ne doit jamais s'y trouver. */
   memoire?: () => Promise<string | null>
-  /** Dossier des copies de sécurité (`<Documents>Tracker-copies`) ; absent, `telephone:copieSecurite` refuse. */
-  copies?: () => Promise<string>
   /**
    * File des commandes au téléphone, partagée avec les autres canaux qui lui parlent (l'installation de l'application,
    * lot 249) ; absente, une file propre à ces gestionnaires.
@@ -821,11 +780,7 @@ function champs(argument: unknown): Record<string, unknown> {
  * - `telephone:listerCorbeille({ dossier })` rend les noms des sous-dossiers de la corbeille du téléphone (`dossier` :
  *   `DEPOT_TELEPHONE`, seule valeur admise) ;
  * - `telephone:mettreDeCote({ chemin, vers })` déplace un fichier du dernier listage (`cheminRetirable`) dans un dépôt
- *   ouvert de la corbeille du téléphone, sous `vers` (`destinationCorbeilleAdmise`) ;
- * - `telephone:copieSecurite()` copie le dossier mémoire retenu et ce que liste le téléphone dans un dossier neuf des
- *   copies de sécurité (`copieSecurite.ts`), et rend son chemin absolu ; rien n'est écrit sur le téléphone ;
- * - `telephone:copieExiste({ chemin })` rend vrai si `chemin` est une copie de sécurité encore là, sous le dossier
- *   des copies, et non vide ; tout autre chemin rend faux.
+ *   ouvert de la corbeille du téléphone, sous `vers` (`destinationCorbeilleAdmise`).
  * Un chemin hors des listes fermées est refusé (`PERMISSION`) avant toute commande au téléphone.
  */
 export function gestionnairesTelephone(dossier: DossierDistant, dossierTemp: string, options: OptionsGestionnaires = {}): Record<string, Gestionnaire> {
@@ -967,27 +922,6 @@ export function gestionnairesTelephone(dossier: DossierDistant, dossierTemp: str
           return null
         }),
       ),
-
-    'telephone:copieSecurite': () =>
-      enReponse(() =>
-        serie(async (): Promise<string> => {
-          const memoire = options.memoire ? await options.memoire() : null
-          if (memoire === null) throw new ErreurDisque('UNKNOWN', 'Aucun dossier mémoire retenu : pas de copie de sécurité.')
-          if (!options.copies) throw new ErreurDisque('UNKNOWN', 'Ce programme ne sait pas où ranger les copies de sécurité.')
-          // La copie relit le téléphone : le dernier listage de la page change avec lui.
-          const dossierCopie = await copieSecurite({ memoire, telephone: dossier, copies: await options.copies() })
-          dernier = new Map((await dossier.lister()).map((f) => [f.chemin, f]))
-          liste = true
-          return dossierCopie
-        }),
-      ),
-
-    'telephone:copieExiste': (argument) =>
-      enReponse(async (): Promise<boolean> => {
-        const chemin = champs(argument).chemin
-        if (typeof chemin !== 'string' || !options.copies) return false
-        return copieValable(chemin, await options.copies())
-      }),
   }
 }
 
@@ -1008,7 +942,7 @@ function etatDuNom(nom: string, dossierAdb: string): EtatTelephone | null {
 /** Le téléphone à lire : le vrai, par le débogage USB, sur une racine ; ou le dossier local du mode d'essai. */
 export type ChoixTelephone =
   | { canal: 'adb'; nomRacine: string }
-  | { canal: 'local'; stockage: string | null; etatImpose: EtatTelephone | null; coupureApres: number | null; nomRacine: string; enregistrement: boolean; panneListage?: boolean; etatFichier?: string }
+  | { canal: 'local'; stockage: string | null; etatImpose: EtatTelephone | null; coupureApres: number | null; nomRacine: string; enregistrement: boolean; panneListage?: boolean; etatFichier?: string; lenteurMs?: number }
 
 /**
  * Le téléphone que la coquille lit et écrit, d'après l'environnement. Hors du mode d'essai (`TRACKER_BANC=1`), aucune
@@ -1047,8 +981,10 @@ export function telephoneDepuisEnvironnement(
   const enregistrement = env.TRACKER_BANC_TELEPHONE_ENREGISTREMENT?.trim() === '1'
   const panneListage = env.TRACKER_BANC_TELEPHONE_PANNE?.trim() === 'listage' ? true : undefined
   const etatFichier = env.TRACKER_BANC_TELEPHONE_ETAT_FICHIER?.trim() ? path.resolve(env.TRACKER_BANC_TELEPHONE_ETAT_FICHIER) : undefined
+  const lenteur = /^\d{1,5}$/.exec(env.TRACKER_BANC_TELEPHONE_LENTEUR_MS?.trim() ?? '')
+  const lenteurMs = lenteur ? Math.min(Number(lenteur[0]), 60_000) : 0
   journal(
     `téléphone d'essai : ${stockage ?? 'aucun'}${etatImpose ? `, état ${etatImpose.etat}` : ''}${coupureApres !== null ? `, coupure après ${coupureApres}` : ''}${enregistrement ? ', enregistrement en cours' : ''}${etatFichier ? `, état relu dans ${etatFichier}` : ''}, racine Documents/${nomRacine}`,
   )
-  return { canal: 'local', stockage, etatImpose, coupureApres, nomRacine, enregistrement, panneListage, ...(etatFichier ? { etatFichier } : {}) }
+  return { canal: 'local', stockage, etatImpose, coupureApres, nomRacine, enregistrement, panneListage, ...(etatFichier ? { etatFichier } : {}), ...(lenteurMs ? { lenteurMs } : {}) }
 }

@@ -94,6 +94,16 @@ export const removeWirelessPhone = (id: string): Promise<boolean> => bridgeValue
  */
 export const authorizeWireless = (): Promise<WirelessAuthorization> => bridgeValue(requireWireless().autoriser());
 
+/**
+ * Dit aux téléphones reliés par le Wi-Fi qu'une synchronisation commence ou finit, pour que leur écran reste allumé
+ * pendant les silences de l'ordinateur (lot 369). Sans effet hors du programme Windows ; un échec est tu, comme une
+ * coquille plus ancienne qui ne sait pas le dire : le téléphone garde alors l'écran selon les seules demandes qu'il reçoit.
+ */
+export const announceSync = (active: boolean): void => {
+  const bridge = wirelessBridge();
+  if (bridge && typeof bridge.synchro === 'function') void bridgeValue(bridge.synchro({ actif: active })).catch(() => undefined);
+};
+
 /** Avis lu avec méfiance : ce qui n'a pas la forme attendue est ignoré. */
 const arrivalOf = (notice: unknown): WirelessArrival | null => {
   if (typeof notice !== 'object' || notice === null) return null;

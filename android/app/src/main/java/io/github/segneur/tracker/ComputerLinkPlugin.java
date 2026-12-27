@@ -107,7 +107,8 @@ import org.json.JSONObject;
  * `pairSearch({ address? })`, `pairOffer({ generation, endpoint, partA })`, `pairConfirm({ generation, cA })`,
  * `pairFinish({ generation, keep, folder?, base?, error?, notFound? })`, qui rendent toutes l'état
  * (`statusObject`), les étapes avec leurs champs en plus (`stepResult`) ; et l'événement `status`, du même contenu
- * que l'état, à chaque changement et à chaque demande du PC (au plus une fois par seconde). `folder` est l'adresse
+ * que l'état, à chaque changement, à chaque demande du PC et à chaque signe de vie pendant une synchronisation (au plus
+ * une fois par seconde). `folder` est l'adresse
  * SAF du dossier désigné, `base` le sous-dossier où est la mémoire (« Tracker »), absent ou vide quand c'est le
  * dossier désigné lui-même. Octets en hexadécimal minuscule.
  */
@@ -220,6 +221,13 @@ public class ComputerLinkPlugin extends Plugin {
     private long lastExchangeMs;
     /** Heure de la dernière annonce d'une demande à la page. */
     private long exchangeNotifiedMs;
+    /**
+     * Heure du dernier `ping` qui disait une synchronisation en cours sur le PC ; 0 si le dernier disait le contraire, ou
+     * si le PC ne le dit pas. Gardée quand la liaison tombe : la page tient l'écran le temps de se relier.
+     */
+    private long syncSeenMs;
+    /** Heure de la dernière annonce de `syncSeenMs` à la page. */
+    private long syncNotifiedMs;
     /** Augmente à chaque fermeture voulue (arrière-plan, oubli, nouvel appairage) : une tentative plus ancienne s'arrête. */
     private int generation;
     /** Sockets de la tentative en cours, fermées par une fermeture voulue pour la débloquer. */
@@ -350,6 +358,7 @@ public class ComputerLinkPlugin extends Plugin {
             stopAll();
             prefs().edit().clear().commit();
             sentFiles = 0;
+            syncSeenMs = 0;
             state = STATE_UNPAIRED;
             error = null;
         }
@@ -1027,7 +1036,7 @@ public class ComputerLinkPlugin extends Plugin {
      * câble), et les annonces de ce greffon.
      */
     private ComputerLinkCommands newCommands() {
-        return new ComputerLinkCommands(getContext().getContentResolver(), ComputerLinkPlugin::busyOrResetting, this::exchanged, this::fileSent);
+        return new ComputerLinkCommands(getContext().getContentResolver(), ComputerLinkPlugin::busyOrResetting, this::exchanged, this::fileSent, this::syncing);
     }
 
     /** Plafond de la garde d'une remise à zéro (`holdForReset`). */
@@ -1061,6 +1070,23 @@ public class ComputerLinkPlugin extends Plugin {
             lastExchangeMs = now;
             announce = now - exchangeNotifiedMs >= EXCHANGE_NOTIFY_MS || now < exchangeNotifiedMs;
             if (announce) exchangeNotifiedMs = now;
+        }
+        if (announce) notifyStatus();
+    }
+
+    /**
+     * Le PC dit, dans un `ping`, si une synchronisation est en cours, silences compris (lot 369). La page l'apprend à
+     * chaque changement, puis au plus une fois par seconde tant qu'elle dure : c'est elle qui tient l'écran, avec ses
+     * plafonds (`src/library/computerLink.ts`).
+     */
+    private void syncing(boolean active) {
+        boolean announce;
+        synchronized (this) {
+            long now = System.currentTimeMillis();
+            boolean changed = active != (syncSeenMs > 0);
+            syncSeenMs = active ? now : 0;
+            announce = changed || (active && (now - syncNotifiedMs >= EXCHANGE_NOTIFY_MS || now < syncNotifiedMs));
+            if (announce) syncNotifiedMs = now;
         }
         if (announce) notifyStatus();
     }
@@ -1502,8 +1528,8 @@ public class ComputerLinkPlugin extends Plugin {
      * L'état pour la page : `state`, `error` (raison du dernier échec ou null), `paired`, `computerName`, `address`
      * (« a.b.c.d:port », dernière adresse connue), `lastSentMs` (dernier fichier envoyé jusqu'au bout, ou null),
      * `sentFiles` (fichiers envoyés pendant la liaison en cours), `onLocalNetwork` (un réseau local est là : Wi-Fi ou
-     * point d'accès du téléphone), `lastExchangeMs` (dernière demande du PC hors `ping`, ou null). Jamais le jeton
-     * ni l'empreinte.
+     * point d'accès du téléphone), `lastExchangeMs` (dernière demande du PC hors `ping`, ou null),
+     * `syncSeenMs` (dernier `ping` qui disait une synchronisation en cours, ou null). Jamais le jeton ni l'empreinte.
      */
     private JSObject statusObject() {
         SharedPreferences p = prefs();
@@ -1519,6 +1545,7 @@ public class ComputerLinkPlugin extends Plugin {
             ret.put("address", orNull(paired ? p.getString(KEY_ADDRESS, null) : null));
             ret.put("lastSentMs", paired && p.contains(KEY_LAST_SENT) ? (Object) p.getLong(KEY_LAST_SENT, 0) : JSONObject.NULL);
             ret.put("lastExchangeMs", lastExchangeMs > 0 ? (Object) lastExchangeMs : JSONObject.NULL);
+            ret.put("syncSeenMs", syncSeenMs > 0 ? (Object) syncSeenMs : JSONObject.NULL);
         }
         ret.put("onLocalNetwork", !localLinks().isEmpty());
         return ret;

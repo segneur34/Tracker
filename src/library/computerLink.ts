@@ -144,6 +144,65 @@ export const EXCHANGE_SCREEN_ON_MS = 30_000;
 export const exchangeScreenOnUntil = (status: ComputerLinkStatus): number | null =>
   (status.state === 'linked' && status.lastExchangeMs !== null ? status.lastExchangeMs + EXCHANGE_SCREEN_ON_MS : null);
 
+/**
+ * Durée pendant laquelle l'écran reste allumé après un signe de vie où l'ordinateur disait une synchronisation en cours
+ * (lot 369) : il en envoie un toutes les 15 s, même quand il ne demande rien (question posée, calcul, copie). Elle vaut
+ * aussi liaison tombée, le temps de se relier (une tentative toutes les 20 s).
+ */
+export const SYNC_SCREEN_ON_MS = 60_000;
+
+/**
+ * Silence au plus d'une synchronisation annoncée, sans aucune vraie demande : au-delà, l'écran se rend même si
+ * l'ordinateur la dit toujours en cours (question laissée sans réponse, programme bloqué).
+ */
+export const SYNC_SILENCE_MAX_MS = 600_000;
+
+/** Une synchronisation que l'ordinateur annonce : depuis quand, et son dernier signe de vie. */
+export interface SyncHold {
+  sinceMs: number;
+  seenMs: number;
+}
+
+/**
+ * La synchronisation annoncée, d'après l'état du moment : `null` si l'ordinateur la dit finie ou ne dit rien. Un signe
+ * de vie qui suit le précédent de plus de `SYNC_SCREEN_ON_MS`, ou qui le précède (horloge reculée), en commence une autre.
+ */
+export const nextSyncHold = (hold: SyncHold | null, status: ComputerLinkStatus): SyncHold | null => {
+  const seenMs = status.syncSeenMs;
+  if (seenMs === null) return null;
+  if (hold === null || seenMs < hold.seenMs || seenMs - hold.seenMs > SYNC_SCREEN_ON_MS) return { sinceMs: seenMs, seenMs };
+  return { sinceMs: hold.sinceMs, seenMs };
+};
+
+/**
+ * Heure jusqu'à laquelle une synchronisation annoncée vaut encore : `SYNC_SCREEN_ON_MS` après son dernier signe de vie,
+ * jamais plus de `SYNC_SILENCE_MAX_MS` après la dernière vraie demande (ou son début) ; `null` sans annonce. Une demande
+ * datée d'après `nowMs` (horloge du téléphone reculée depuis) ne compte pas.
+ */
+export const syncHeldUntil = (status: ComputerLinkStatus, hold: SyncHold | null, nowMs: number): number | null => {
+  if (hold === null) return null;
+  const asked = status.lastExchangeMs !== null && status.lastExchangeMs <= nowMs ? status.lastExchangeMs : 0;
+  return Math.min(hold.seenMs + SYNC_SCREEN_ON_MS, Math.max(asked, hold.sinceMs) + SYNC_SILENCE_MAX_MS);
+};
+
+/**
+ * Heure jusqu'à laquelle l'écran reste allumé pour l'ordinateur : la plus tardive entre la fin d'un échange
+ * (`exchangeScreenOnUntil`, seule règle avec un ordinateur plus ancien) et celle d'une synchronisation annoncée.
+ */
+export const screenOnUntil = (status: ComputerLinkStatus, hold: SyncHold | null, nowMs: number): number | null => {
+  const ends = [exchangeScreenOnUntil(status), syncHeldUntil(status, hold, nowMs)].filter((end) => end !== null);
+  return ends.length === 0 ? null : Math.max(...ends);
+};
+
+/** Ce que le téléphone dit d'une synchronisation annoncée : elle tourne, ou sa liaison est tombée et se refait. */
+export type ComputerSyncNow = 'running' | 'cut';
+
+/** Phrase du bandeau pendant une synchronisation annoncée par l'ordinateur. */
+export const computerSyncText = (now: ComputerSyncNow): string =>
+  (now === 'running'
+    ? "Synchronisation avec l'ordinateur en cours. Laissez Tracker à l'écran."
+    : "Liaison avec l'ordinateur coupée. Elle reprend toute seule.");
+
 /** Un état qui n'est pas une tentative en cours : celui que le bloc garde pendant une tentative automatique. */
 export const linkSettled = (status: ComputerLinkStatus): boolean => status.state !== 'searching' && status.state !== 'pairing';
 

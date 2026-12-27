@@ -54,8 +54,9 @@ export const SCRIPTS_EXE = [
     nom: 'synchroniser', fichier: 'exe-synchroniser.mjs', port: 9630, duree: 30,
     quand: ['bureau/telephone.ts', 'bureau/adb.ts', 'bureau/copieSecurite.ts', 'bureau/disque.ts', 'bureau/journal.ts',
       'bureau/sansFil.ts (le Wi-Fi d\'abord, sinon le câble)',
-      'src/library/sync*.ts', 'src/hooks/sessionLibrary/{phoneSync,sync,syncRouteFiles,syncConnected}.ts',
-      'src/components/PhoneSyncButton.tsx (« Synchroniser avec le téléphone »)', 'src/platform/phoneCable.ts',
+      'src/library/sync*.ts', 'src/hooks/sessionLibrary/{phoneSync,sync,syncReplaced,syncRouteFiles,syncConnected}.ts',
+      'src/components/PhoneSyncButton.tsx (« Synchroniser avec le téléphone »)', 'src/components/InterruptedCopies.tsx',
+      'src/platform/phoneCable.ts',
       'corbeille : src/library/trash*.ts, src/hooks/sessionLibrary/trash*.ts', 'src/planning/routeRecord.ts'],
   },
   {

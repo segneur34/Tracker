@@ -365,6 +365,8 @@ final class ComputerLinkProtocol {
         byte[] computerId;
         String computerName;
         String reason;
+        /** Dans `ping` : une synchronisation est en cours sur le PC, silences compris ; `null` si le PC, plus ancien, ne le dit pas. */
+        Boolean syncing;
 
         Incoming(String type) {
             this.type = type;
@@ -493,6 +495,13 @@ final class ComputerLinkProtocol {
                 Object to = h.get("vers");
                 if (!(to instanceof String) || !trashDestinationAllowed(m.path, (String) to)) throw invalid(type, "vers");
                 m.to = (String) to;
+                break;
+            }
+            case "ping": {
+                m.id = integer(h, "id", 0, ID_MAX);
+                Object syncing = h.get("synchro");
+                if (h.containsKey("synchro") && !(syncing instanceof Boolean)) throw invalid(type, "synchro");
+                m.syncing = (Boolean) syncing;
                 break;
             }
             default:

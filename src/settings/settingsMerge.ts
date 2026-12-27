@@ -172,6 +172,33 @@ const leafOf = ([kind, a, b]: string[]): { path: string[]; exact: boolean } => {
   }
 };
 
+/** Réglages d'un fichier et leurs dates, de quoi en lire les éléments. */
+export interface DatedSettings {
+  values: Values;
+  edits?: SettingsEdits;
+}
+
+/** Les éléments d'un fichier, retraits compris, chacun avec sa valeur et sa date ; les séances de départ, jamais écrites, n'en sont pas. */
+const datedElements = ({ values, edits = {} }: DatedSettings): Map<string, string> => {
+  const { byPath, unwritten } = readElements(values);
+  const dated = new Map<string, string>();
+  for (const [path, value] of byPath) {
+    if (!PRESET_KINDS.some((kind) => unwritten.has(kind) && path.startsWith(`${kind}/`))) dated.set(path, `${edits[path]?.at ?? 0} ${textOf(value)}`);
+  }
+  for (const [path, edit] of Object.entries(edits)) if (edit.removed && !byPath.has(path)) dated.set(path, `${edit.at} retiré`);
+  return dated;
+};
+
+/**
+ * Vrai si `mine` porte un élément (pièce, séance, champ du profil…, daté ou non) qu'aucun de `others` ne porte à
+ * l'identique, date comprise : la fusion avec eux peut le changer, et sa valeur ne serait plus nulle part. Faux pour un
+ * appareil où rien n'a été saisi, comme pour celui qui n'a encore que ce qu'il a reçu.
+ */
+export const hasOwnElements = (mine: DatedSettings, others: readonly DatedSettings[]): boolean => {
+  const received = others.map(datedElements);
+  return [...datedElements(mine)].some(([path, element]) => !received.some((o) => o.get(path) === element));
+};
+
 // --- Dates des changements faits ici ---
 
 /**

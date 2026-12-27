@@ -12,6 +12,7 @@ import io.github.segneur.tracker.ComputerLinkProtocol.FrameException;
 import io.github.segneur.tracker.ComputerLinkProtocol.Incoming;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -49,6 +50,8 @@ public class ComputerLinkCommandsTest {
     private final AtomicBoolean recording = new AtomicBoolean();
     private final AtomicInteger exchanges = new AtomicInteger();
     private final AtomicInteger sent = new AtomicInteger();
+    /** Ce que les `ping` ont dit d'une synchronisation en cours sur le PC. */
+    private final List<Boolean> syncs = new ArrayList<>();
     private ComputerLinkCommands commands;
     /** Le dossier mémoire désigné : la racine du faux fournisseur, sans sous-dossier. */
     private MemoryRoot root;
@@ -74,7 +77,7 @@ public class ComputerLinkCommandsTest {
     }
 
     private ComputerLinkCommands newCommands() {
-        return new ComputerLinkCommands(RuntimeEnvironment.getApplication().getContentResolver(), recording::get, exchanges::incrementAndGet, sent::incrementAndGet);
+        return new ComputerLinkCommands(RuntimeEnvironment.getApplication().getContentResolver(), recording::get, exchanges::incrementAndGet, sent::incrementAndGet, syncs::add);
     }
 
     private static MemoryRoot rootIn(String base) {
@@ -758,6 +761,20 @@ public class ComputerLinkCommandsTest {
         Frame pong = send(header("ping"), new byte[0]);
         assertEquals(Boolean.FALSE, pong.header.get("enregistre"));
         assertEquals(before + 5, exchanges.get());
+    }
+
+    @Test
+    public void lePingDitLaSynchronisationSansCompterCommeUnEchange() throws Exception {
+        // Un PC plus ancien ne dit rien : rien n'est annoncé.
+        send(header("ping"), new byte[0]);
+        assertTrue(syncs.isEmpty());
+        for (boolean active : new boolean[] { true, true, false }) {
+            Map<String, Object> h = header("ping");
+            h.put("synchro", active);
+            assertEquals("pong", send(h, new byte[0]).type());
+        }
+        assertEquals(Arrays.asList(true, true, false), syncs);
+        assertEquals(0, exchanges.get());
     }
 
     @Test

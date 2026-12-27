@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { errorMessage } from '../core/basics';
 import {
-  EXCHANGE_SCREEN_ON_MS, exchangeScreenOnUntil, linkSettled, refusalText, shouldAutoConnect, shownLinkStatus,
+  SYNC_SCREEN_ON_MS, linkSettled, nextSyncHold, refusalText, screenOnUntil, shouldAutoConnect, shownLinkStatus, syncHeldUntil,
+  type ComputerSyncNow, type SyncHold,
 } from '../library/computerLink';
 import {
   ComputerLinkRefused, computerLink, linkFolderOf, type ComputerLinkPort, type ComputerLinkStatus, type LinkFolder,
@@ -10,6 +11,7 @@ import { followExchanges } from '../library/syncWatch';
 import { deviceFolderLocation } from '../platform/memoryFolder';
 import { onAppResume } from '../platform/permissions';
 import { isForeground, keepScreenOn } from '../platform/screen';
+import { createStore } from './createStore';
 import { isRecordingActive, useRecorderStatus } from './useRecorder';
 import { isRestingHrTestRunning } from './useRestingHrTest';
 import { checkSyncMarker, useLibraryFields } from './useSessionLibrary';
@@ -18,8 +20,8 @@ import { checkSyncMarker, useLibraryFields } from './useSessionLibrary';
  * La liaison sans fil avec le programme Windows, côté téléphone (`platform/computerLink.ts`). Deux usages :
  * - `useComputerLinkLauncher`, monté une fois pour toute l'application, tente la liaison toute seule à l'ouverture, au
  *   retour au premier plan, quand le dossier mémoire devient accessible et à intervalle régulier tant que Tracker est
- *   affiché, sans rien afficher ; il garde l'écran allumé pendant un échange avec l'ordinateur, et relit le marqueur de
- *   la mémoire de près pendant et juste après, pour que la liste suive la synchronisation en quelques secondes ;
+ *   affiché, sans rien afficher ; il garde l'écran allumé pendant un échange avec l'ordinateur et une synchronisation
+ *   que celui-ci annonce (dite par le bandeau `ComputerSyncNotice`), et relit le marqueur de la mémoire de près pendant et juste après, pour que la liste suive la synchronisation en quelques secondes ;
  * - `useComputerLink`, pour le bloc « Ordinateur » de Réglages › Connexion, seul endroit où l'état se dit.
  * Rien n'est tenté pendant un enregistrement ni pendant un test de FC repos (`busyElsewhere`). Le greffon garde seul le jumelage, et ferme la liaison quand
  * l'application quitte l'écran.
@@ -94,29 +96,55 @@ export const keepLinking = (folder: string, base = ''): (() => void) => {
   };
 };
 
+/** La synchronisation que l'ordinateur annonce, pour le bandeau du téléphone ; `null` : aucune. */
+const syncNow = createStore<ComputerSyncNow | null>(null);
+
+const setSyncNow = (next: ComputerSyncNow | null): void => {
+  if (syncNow.get() !== next) syncNow.set(next);
+};
+
+/** Où en est la synchronisation que l'ordinateur annonce, lue hors d'un composant. */
+export const computerSyncNow = syncNow.get;
+
+/** Où en est la synchronisation que l'ordinateur annonce, suivie par le bandeau (`ComputerSyncNotice`). */
+export const useComputerSyncNow = (): ComputerSyncNow | null => useSyncExternalStore(syncNow.subscribe, syncNow.get);
+
 /**
- * Garde l'écran allumé pendant un échange avec l'ordinateur (`exchangeScreenOnUntil`) : la liaison se ferme quand
- * l'écran s'éteint, ce qui arrêterait une synchronisation en route. L'écran est demandé pour la raison
- * `computerLink` seulement : celui que tient l'enregistreur n'est jamais rendu ici. Rend l'arrêt, qui le rend.
+ * Garde l'écran allumé pendant un échange avec l'ordinateur, et du début à la fin d'une synchronisation qu'il annonce,
+ * silences compris (`screenOnUntil`) : la liaison se ferme quand l'écran s'éteint, ce qui arrêterait une
+ * synchronisation en route. Chaque événement donne au plus `SYNC_SCREEN_ON_MS` d'écran, et rien ne le prolonge sans un
+ * événement neuf : il ne peut pas rester allumé tout seul. L'écran est demandé pour la raison `computerLink`
+ * seulement : celui que tient l'enregistreur n'est jamais rendu ici. Tient aussi le bandeau de la synchronisation
+ * (`useComputerSyncNow`). Rend l'arrêt, qui le rend.
  */
 export const holdScreenDuringExchange = (link: ComputerLinkPort): (() => void) => {
   let live = true;
   let heard = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let hold: SyncHold | null = null;
+  const release = (): void => {
+    keepScreenOn(false, 'computerLink');
+    setSyncNow(null);
+  };
   const apply = (status: ComputerLinkStatus): void => {
     if (!live) return;
     if (timer !== null) clearTimeout(timer);
     timer = null;
-    const until = exchangeScreenOnUntil(status);
+    const nowMs = Date.now();
+    hold = nextSyncHold(hold, status);
+    const until = screenOnUntil(status, hold, nowMs);
     // Borné à la durée prévue : une horloge du téléphone remise en arrière ne garde pas l'écran plus longtemps.
-    const left = until === null ? 0 : Math.min(until - Date.now(), EXCHANGE_SCREEN_ON_MS);
-    keepScreenOn(left > 0, 'computerLink');
-    if (left > 0) {
-      timer = setTimeout(() => {
-        timer = null;
-        keepScreenOn(false, 'computerLink');
-      }, left);
+    const left = until === null ? 0 : Math.min(until - nowMs, SYNC_SCREEN_ON_MS);
+    if (left <= 0) {
+      release();
+      return;
     }
+    keepScreenOn(true, 'computerLink');
+    setSyncNow((syncHeldUntil(status, hold, nowMs) ?? 0) <= nowMs ? null : status.state === 'linked' ? 'running' : 'cut');
+    timer = setTimeout(() => {
+      timer = null;
+      release();
+    }, left);
   };
   const stopStatus = link.onStatus((status) => {
     heard = true;
@@ -130,7 +158,7 @@ export const holdScreenDuringExchange = (link: ComputerLinkPort): (() => void) =
     live = false;
     stopStatus();
     if (timer !== null) clearTimeout(timer);
-    keepScreenOn(false, 'computerLink');
+    release();
   };
 };
 

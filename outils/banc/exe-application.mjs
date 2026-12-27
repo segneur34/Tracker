@@ -1,6 +1,6 @@
 // Banc de test : l'application du téléphone que le programme Windows emporte (carte « Application du téléphone » de
 // Réglages › Connexion, lot 249, d'après le banc du même nom de Gtracker), face à un faux téléphone (un dossier local).
-// Usage : node outils/banc/exe-application.mjs <Tracker.exe> [<port de débogage>]
+// Usage : node outils/banc/exe-application.mjs <Tracker.exe> [<port de débogage>] [<dossier de la coquille>]
 // Hors registre (`scripts.mjs`), joué par `exe-tous.mjs` : le script lance lui-même le programme, en mode d'essai de la
 // coquille (`TRACKER_BANC=1`), sur des dossiers du dossier temporaire du système : jamais le vrai Documents, jamais le
 // profil du vrai programme, jamais un vrai téléphone (en mode d'essai le vrai adb n'est jamais lancé). Variables d'essai
@@ -37,7 +37,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { connect } from './lib/cdp.mjs';
 
-const [exe, portArg] = process.argv.slice(2);
+const [exe, portArg, appArg] = process.argv.slice(2); // appArg : coquille compilée mais pas emballée (voir memoire-disque.mjs)
 if (!exe) {
   console.error('Usage : node outils/banc/exe-application.mjs <Tracker.exe> [<port>]');
   process.exit(1);
@@ -90,7 +90,7 @@ async function lancer(profil, memoire, env = {}) {
   for (const cle of Object.keys(complet)) if (cle.toUpperCase() === 'ELECTRON_RUN_AS_NODE') delete complet[cle];
   // Les variables d'essai du téléphone, du sans-fil et de l'application ne viennent jamais de l'environnement du poste.
   for (const cle of Object.keys(complet)) if ((/^TRACKER_BANC_(SANSFIL|TELEPHONE|RACINE_TELEPHONE|APK|APPLICATION)/.test(cle) || cle === 'TRACKER_APK') && !(cle in env)) delete complet[cle];
-  const child = spawn(exe, [`--remote-debugging-port=${PORT}`, '--lang=fr-FR', '--force-device-scale-factor=1', '--hide-scrollbars'], { env: complet, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  const child = spawn(exe, [...(appArg ? [appArg] : []), `--remote-debugging-port=${PORT}`, '--lang=fr-FR', '--force-device-scale-factor=1', '--hide-scrollbars'], { env: complet, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   lances.add(child.pid);
   const journal = [];
   const lire = (d) => { for (const l of String(d).split(/\r?\n/)) if (l.trim()) journal.push(l.trim()); };

@@ -1,10 +1,9 @@
-// Copie de sécurité faite avant la première synchronisation d'un téléphone : le dossier mémoire de l'ordinateur et
-// le dossier `Documents/Tracker` du téléphone, ENTIERS (toute profondeur, provisoires compris), copiés côte à côte sous
-// `<dossier des copies>\<AAAA-MM-JJ HH-MM-SS>\` (`ordinateur\` et `telephone\`). Rien n'est effacé ni écrasé :
-// un dossier du même nom (deux copies dans la même seconde) en fait un autre, suivi de « (2) ». Une copie qui échoue
-// en route garde ce qu'elle a déjà copié, sous un nom qui le dit (« incomplète »), et l'erreur remonte : la
-// synchronisation n'a alors pas lieu. Le dossier des copies n'est jamais dans la mémoire, ni ne la contient. Sans
-// Electron.
+// Copie de sécurité de la première synchronisation d'un téléphone (lot 368) : l'ancienne version de chaque fichier que
+// la synchronisation remplace, d'un côté ou de l'autre, gardée juste avant sous
+// `<dossier des copies>\<AAAA-MM-JJ HH-MM-SS>\` (`ordinateur\` et `telephone\`), et rien d'autre : sur un ordinateur
+// neuf, il n'y a rien à garder. Rien n'est effacé ni écrasé. C'est la page qui sait ce qu'elle remplace
+// (`src/hooks/sessionLibrary/sync.ts`) et qui passe les octets ; elle ne passe jamais où les ranger. Le dossier des
+// copies n'est jamais dans la mémoire, ni ne la contient. Sans Electron.
 //
 // Le dossier des copies est `<Documents>\Tracker-copies` tant que l'utilisateur n'en a pas choisi un autre (lot 242-3,
 // d'après Gtracker) ; son choix est retenu dans le profil du programme (`copies.json`), jamais dans la mémoire, et il
@@ -13,17 +12,21 @@
 // dossier où l'écriture échoue, essayée au choix sans rien y laisser (`essaiEcriture.ts`, lot 366), est refusé de même,
 // avec un dossier conseillé que la page peut faire retenir sans en donner le chemin.
 
-import { cp, lstat, mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, open, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { ErreurDisque, codeDe, estSous, segmentCopiable } from './disque'
+import { ErreurDisque, avecEssais, estSous } from './disque'
 import type { Essayer, RaisonRefus } from './essaiEcriture'
 import { essayerEcriture, premierInscriptible, raisonDuChemin } from './essaiEcriture'
+import { estOctets } from './memoire'
 import type { Gestionnaire } from './pont'
 import { enReponse } from './pont'
-import type { DossierDistant } from './telephone'
+import { DEPOT_TELEPHONE, TAILLE_ECRITURE_MAX, cheminEcrivable } from './telephone'
 
 /** Dossier des copies par défaut, sous Documents. */
 export const DOSSIER_COPIES = 'Tracker-copies'
+
+/** Dossier de rechange des copies, dans le profil du programme, quand rien ne s'écrit dans celui de l'utilisateur. */
+export const DOSSIER_COPIES_SECOURS = 'copies'
 
 /** Fichier du profil qui retient le dossier des copies choisi. */
 export const FICHIER_COPIES = 'copies.json'
@@ -31,10 +34,10 @@ export const FICHIER_COPIES = 'copies.json'
 /** Longueur maximale d'un chemin retenu ou reçu de la page, en caractères. */
 const CHEMIN_MAX = 1000
 
-/** Sous-dossier de la copie du dossier mémoire de l'ordinateur. */
+/** Sous-dossier des fichiers gardés de la mémoire de l'ordinateur. */
 export const COPIE_ORDINATEUR = 'ordinateur'
 
-/** Sous-dossier de la copie du dossier du téléphone. */
+/** Sous-dossier des fichiers gardés de la mémoire du téléphone. */
 export const COPIE_TELEPHONE = 'telephone'
 
 const deux = (n: number): string => String(n).padStart(2, '0')
@@ -64,114 +67,181 @@ async function dossierNeuf(parent: string, nom: string): Promise<string> {
   throw new ErreurDisque('UNKNOWN', `Trop de copies de sécurité du même nom dans « ${parent} ».`)
 }
 
-export type OptionsCopie = {
-  /** Dossier mémoire de l'ordinateur, chemin absolu. */
-  memoire: string
-  /** Le téléphone, lu par son canal (son listage, puis chaque fichier). */
-  telephone: DossierDistant
-  /** Dossier qui reçoit les copies. */
-  copies: string
-  maintenant?: Date
+// ---------- l'ancienne version d'un fichier, gardée juste avant son remplacement ----------
+
+/** Mémoire où le fichier va être remplacé : le nom de son sous-dossier dans la copie. */
+export type CoteCopie = typeof COPIE_ORDINATEUR | typeof COPIE_TELEPHONE
+
+/** Un fichier sur le point d'être remplacé : son chemin dans la mémoire, et les octets qu'il porte encore. */
+export type FichierRemplace = { cote: CoteCopie; chemin: string; octets: Uint8Array }
+
+/** Vrai pour un fichier dont une ancienne version se garde : écrivable par la synchronisation, ni marqueur ni corbeille. */
+export function cheminGardable(chemin: unknown): chemin is string {
+  return cheminEcrivable(chemin) && chemin !== 'tracker.json' && !chemin.startsWith(`${DEPOT_TELEPHONE}/`)
 }
 
-/** Un fichier d'un dossier, par chemin relatif séparé par `/`, et ce qui n'est ni fichier ni dossier (lien…). */
-type Inventaire = { fichiers: Map<string, number>; autres: string[] }
-
-/** Tout ce que porte un dossier du disque, à toute profondeur, sans suivre un lien. */
-async function inventaire(dossier: string, prefixe = '', vu: Inventaire = { fichiers: new Map(), autres: [] }): Promise<Inventaire> {
-  for (const entree of await readdir(dossier, { withFileTypes: true })) {
-    const chemin = prefixe + entree.name
-    const s = await lstat(path.join(dossier, entree.name))
-    if (s.isDirectory()) await inventaire(path.join(dossier, entree.name), `${chemin}/`, vu)
-    else if (s.isFile()) vu.fichiers.set(chemin, s.size)
-    else vu.autres.push(chemin)
-  }
-  return vu
-}
-
-/** « a, b, c et 4 autres » : de quoi nommer les fichiers en cause sans noyer le message. */
-function nommer(chemins: readonly string[]): string {
-  const montres = chemins.slice(0, 5).map((c) => `« ${c.slice(0, 120)} »`).join(', ')
-  return chemins.length > 5 ? `${montres} et ${chemins.length - 5} autre${chemins.length - 5 > 1 ? 's' : ''}` : montres
-}
-
-/** Ce que la copie `copie` ne tient pas à la même taille que `attendu` (manquant, autre taille), et ce qu'elle a de trop. */
-function ecarts(attendu: ReadonlyMap<string, number>, copie: ReadonlyMap<string, number>): string[] {
-  const manquants = [...attendu].filter(([chemin, taille]) => copie.get(chemin) !== taille).map(([chemin]) => chemin)
-  const deTrop = [...copie.keys()].filter((chemin) => !attendu.has(chemin))
-  return [...manquants, ...deTrop]
-}
-
-/**
- * Fait la copie de sécurité des deux dossiers ENTIERS, à toute profondeur, provisoires compris, et rend le chemin de
- * son dossier. Elle ne se dit faite que si chaque fichier est copié : un fichier qui ne peut pas l'être (nom que Windows
- * refuse, lien, lecture ratée, taille différente) la fait échouer en le nommant, et la synchronisation n'a pas lieu. À
- * la fin, les deux copies sont relues, compte et tailles, contre les listages.
- */
-export async function copieSecurite({ memoire, telephone, copies, maintenant = new Date() }: OptionsCopie): Promise<string> {
-  if (seRecouvrent(copies, memoire)) {
-    throw new ErreurDisque('UNKNOWN', 'Les copies de sécurité seraient rangées dans la mémoire : refusé.')
-  }
-  // Avant de créer quoi que ce soit : tout ce qui est à copier, de chaque côté, et ce qui ne se copierait pas.
-  const ordinateur = await inventaire(memoire)
-  if (ordinateur.autres.length > 0) {
-    throw new ErreurDisque('UNKNOWN', `Copie de sécurité impossible : ${nommer(ordinateur.autres)} dans la mémoire de l'ordinateur ne ${ordinateur.autres.length > 1 ? 'sont' : 'est'} pas un fichier ordinaire.`)
-  }
-  const duTelephone = await telephone.listerTout()
-  const refuses = duTelephone.filter((f) => !f.ordinaire || !f.chemin.split('/').every(segmentCopiable)).map((f) => f.chemin)
-  if (refuses.length > 0) {
-    throw new ErreurDisque('UNKNOWN', `Copie de sécurité impossible : ${nommer(refuses)} du téléphone ne ${refuses.length > 1 ? 'peuvent' : 'peut'} pas être copié${refuses.length > 1 ? 's' : ''} sur cet ordinateur.`)
-  }
-  const dossier = await dossierNeuf(copies, nomCopie(maintenant))
+/** Range `octets` dans un fichier neuf, forcé sur le disque puis relu ; un fichier à moitié écrit est retiré. */
+async function ecrireNeufRelu(absolu: string, octets: Uint8Array): Promise<void> {
+  const poignee = await open(absolu, 'wx')
   try {
-    const versOrdinateur = path.join(dossier, COPIE_ORDINATEUR)
-    await cp(memoire, versOrdinateur, { recursive: true, preserveTimestamps: true, errorOnExist: true, force: false })
-    const versTelephone = path.join(dossier, COPIE_TELEPHONE)
-    await mkdir(versTelephone, { recursive: true })
-    for (const fichier of duTelephone) {
-      const local = path.join(versTelephone, ...fichier.chemin.split('/'))
-      await mkdir(path.dirname(local), { recursive: true })
-      try {
-        await telephone.lireBrut(fichier, local)
-      } catch (e) {
-        throw new ErreurDisque('UNKNOWN', `Copie de sécurité impossible : « ${fichier.chemin} » du téléphone ne se lit pas (${e instanceof Error ? e.message : String(e)}).`)
-      }
+    try {
+      await poignee.writeFile(octets)
+      await poignee.sync()
+    } finally {
+      await poignee.close()
     }
-    // Relue à la fin : chaque fichier listé est là, à la même taille, et rien d'autre.
-    const manque = [
-      ...ecarts(ordinateur.fichiers, (await inventaire(versOrdinateur)).fichiers).map((c) => `ordinateur/${c}`),
-      ...ecarts(new Map(duTelephone.map((f) => [f.chemin, f.taille])), (await inventaire(versTelephone)).fichiers).map((c) => `téléphone/${c}`),
-    ]
-    if (manque.length > 0) throw new ErreurDisque('UNKNOWN', `Copie de sécurité incomplète : ${nommer(manque)}.`)
-    return dossier
+    if (!(await readFile(absolu)).equals(octets)) throw new ErreurDisque('UNKNOWN', 'Ancienne version mal relue.')
   } catch (e) {
-    await rename(dossier, `${dossier} incomplète`).catch(() => undefined)
-    if (e instanceof ErreurDisque) throw e
-    throw new ErreurDisque(codeDe(e), `Copie de sécurité impossible : ${e instanceof Error ? e.message : String(e)}`)
+    await avecEssais(() => unlink(absolu)).catch(() => undefined)
+    throw e
   }
 }
 
+/** Range le fichier sous le dossier d'une copie, sans jamais écraser : la même version n'y est qu'une fois, une autre prend « (2) ». */
+async function rangerVersion(dossier: string, { cote, chemin, octets }: FichierRemplace): Promise<void> {
+  const absolu = path.join(dossier, cote, ...chemin.split('/'))
+  const { dir, name, ext } = path.parse(absolu)
+  await mkdir(dir, { recursive: true })
+  for (let rang = 1; rang < 100; rang++) {
+    const essai = rang === 1 ? absolu : path.join(dir, `${name} (${rang})${ext}`)
+    try {
+      await ecrireNeufRelu(essai, octets)
+      return
+    } catch (e) {
+      if ((e as { code?: string }).code !== 'EEXIST') throw e
+    }
+    if ((await readFile(essai)).equals(octets)) return
+  }
+  throw new ErreurDisque('UNKNOWN', `Trop de versions gardées de « ${chemin} ».`)
+}
+
+export type OptionsGarde = {
+  /** Dossier mémoire de l'ordinateur, `null` s'il n'y en a pas : rien n'est alors gardé. */
+  memoire: () => Promise<string | null>
+  /** Dossier qui reçoit les copies. */
+  copies: () => Promise<string>
+  /** Dossier de rechange, dans le profil, quand celui des copies ne convient pas. */
+  secours: string
+  maintenant?: () => Date
+}
+
 /**
- * Vrai si `chemin` est une copie de sécurité encore là : un dossier sous `copies` (jamais ailleurs), qui porte ses deux
- * sous-dossiers `ordinateur` et `telephone` et n'est pas vide. Une copie dite « incomplète » n'en est pas une.
+ * Garde l'ancienne version d'un fichier avant son remplacement, sous `<copies>\<date>\ordinateur|telephone\…`, et rend
+ * le dossier de la copie. Ce dossier ne naît qu'au premier fichier gardé, et sert pendant tout le lancement : une
+ * synchronisation reprise après une coupure continue le même. Le dossier des copies où rien ne s'écrit, ou qui
+ * recouvre la mémoire, laisse la place à `secours` ; si lui non plus ne convient pas, lève : la page le note.
  */
-export async function copieValable(chemin: string, copies: string): Promise<boolean> {
-  if (chemin.length > 1000 || !path.isAbsolute(chemin) || /incomplète$/.test(chemin)) return false
-  const relatif = path.relative(path.resolve(copies), path.resolve(chemin))
-  if (relatif === '' || relatif.startsWith('..') || path.isAbsolute(relatif)) return false
+export function gardeDesRemplaces({ memoire, copies, secours, maintenant = () => new Date() }: OptionsGarde): (fichier: FichierRemplace) => Promise<string> {
+  /** Le dossier de ce lancement, par dossier des copies. */
+  const ouverts = new Map<string, string>()
+
+  async function ranger(parent: string, enMemoire: string, fichier: FichierRemplace): Promise<string> {
+    if (seRecouvrent(parent, enMemoire)) throw new ErreurDisque('UNKNOWN', 'Les copies de sécurité seraient rangées dans la mémoire : refusé.')
+    let dossier = ouverts.get(parent)
+    if (dossier === undefined) {
+      const essai = await essayerEcriture(parent, { garder: true })
+      if (!essai.ok) throw new ErreurDisque('PERMISSION', `Rien ne s'écrit dans le dossier des copies (${essai.raison}).`)
+      dossier = await dossierNeuf(parent, nomCopie(maintenant()))
+      ouverts.set(parent, dossier)
+    }
+    await rangerVersion(dossier, fichier)
+    return dossier
+  }
+
+  return async (fichier) => {
+    if (!cheminGardable(fichier.chemin)) throw new ErreurDisque('PERMISSION', `Rien à garder pour « ${String(fichier.chemin).slice(0, 200)} ».`)
+    const enMemoire = await memoire()
+    if (enMemoire === null) throw new ErreurDisque('UNKNOWN', 'Aucun dossier mémoire retenu : rien à garder.')
+    try {
+      return await ranger(path.resolve(await copies()), enMemoire, fichier)
+    } catch {
+      return ranger(path.resolve(secours), enMemoire, fichier)
+    }
+  }
+}
+
+// ---------- les copies interrompues des versions précédentes ----------
+
+// Jusqu'au lot 368, la copie entière des deux mémoires, coupée en route, laissait un dossier « … incomplète ». Plus rien
+// n'en crée ; ceux qui restent se mettent à la corbeille de Windows, à la demande de l'utilisateur seulement.
+
+/** Nom d'une copie interrompue : celui d'une copie (`nomCopie`, « (2) » compris), suivi d'« incomplète ». */
+const NOM_INTERROMPUE = /^\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}( \(\d+\))? incomplète$/
+
+/** Vrai dossier, jamais un lien ni une jonction. */
+async function vraiDossier(chemin: string): Promise<boolean> {
+  const s = await lstat(chemin)
+  return s.isDirectory() && !s.isSymbolicLink()
+}
+
+/**
+ * Vrai pour une copie interrompue, reconnue strictement : un vrai dossier à ce nom, qui ne porte que les vrais
+ * sous-dossiers `ordinateur` et `telephone` (l'un au moins), et qui n'a rien à voir avec la mémoire retenue. Tout doute rend faux.
+ */
+async function estInterrompue(chemin: string, memoire: string | null): Promise<boolean> {
   try {
+    if (!NOM_INTERROMPUE.test(path.basename(chemin)) || (memoire !== null && seRecouvrent(chemin, memoire))) return false
+    if (!(await vraiDossier(chemin))) return false
     const noms = await readdir(chemin)
-    return noms.includes(COPIE_ORDINATEUR) && noms.includes(COPIE_TELEPHONE) && (await fichiersDeCopie(chemin)) > 0
+    if (noms.length === 0) return false
+    for (const nom of noms) {
+      if ((nom !== COPIE_ORDINATEUR && nom !== COPIE_TELEPHONE) || !(await vraiDossier(path.join(chemin, nom)))) return false
+    }
+    return true
   } catch {
     return false
   }
 }
 
-/** Nombre de fichiers d'une copie (ses deux sous-dossiers), pour les tests et le compte rendu. */
-export async function fichiersDeCopie(dossier: string): Promise<number> {
+/** Les copies interrompues posées directement dans ces dossiers des copies ; un dossier absent n'en porte aucune. */
+async function interrompuesDe(copies: readonly string[], memoire: string | null): Promise<string[]> {
+  const trouvees = new Set<string>()
+  for (const parent of copies) {
+    for (const nom of await readdir(parent).catch((): string[] => [])) {
+      const chemin = path.join(path.resolve(parent), nom)
+      if (await estInterrompue(chemin, memoire)) trouvees.add(chemin)
+    }
+  }
+  return [...trouvees]
+}
+
+/** Octets des fichiers d'un dossier, à toute profondeur, sans suivre un lien ; ce qui ne se lit pas ne compte pas. */
+async function poids(dossier: string): Promise<number> {
+  let octets = 0
+  for (const entree of await readdir(dossier, { withFileTypes: true }).catch(() => [])) {
+    const chemin = path.join(dossier, entree.name)
+    if (entree.isDirectory()) octets += await poids(chemin)
+    else if (entree.isFile()) octets += (await lstat(chemin).catch(() => null))?.size ?? 0
+  }
+  return octets
+}
+
+/** Combien de copies interrompues portent ces dossiers des copies, et ce qu'elles occupent. */
+export async function copiesInterrompues(copies: readonly string[], memoire: string | null): Promise<{ nombre: number; octets: number }> {
+  const chemins = await interrompuesDe(copies, memoire)
+  let octets = 0
+  for (const chemin of chemins) octets += await poids(chemin)
+  return { nombre: chemins.length, octets }
+}
+
+/**
+ * Met à la corbeille de Windows (`jeter`) les copies interrompues de ces dossiers, chacune reconnue de nouveau juste
+ * avant ; rend combien sont parties. Une qui ne part pas n'arrête pas les autres ; l'erreur est levée à la fin.
+ */
+export async function jeterCopiesInterrompues(copies: readonly string[], memoire: string | null, jeter: (chemin: string) => Promise<void>): Promise<number> {
   let nombre = 0
-  for (const entree of await readdir(dossier, { withFileTypes: true })) {
-    nombre += entree.isDirectory() ? await fichiersDeCopie(path.join(dossier, entree.name)) : 1
+  let restees = 0
+  for (const chemin of await interrompuesDe(copies, memoire)) {
+    if (!(await estInterrompue(chemin, memoire))) continue
+    try {
+      await jeter(chemin)
+      nombre++
+    } catch {
+      restees++
+    }
+  }
+  if (restees > 0) {
+    throw new ErreurDisque('UNKNOWN', `Windows n'a pas pu mettre à la corbeille ${restees === 1 ? 'une des copies' : `${restees} copies`} : fermez les programmes qui les utilisent, puis réessayez.`)
   }
   return nombre
 }
@@ -191,13 +261,15 @@ export type ChoixCopies =
 export type ReglageCopies = {
   /** Le dossier des copies : celui retenu, sinon celui par défaut. */
   dossier(): Promise<string>
+  /** Le dossier des copies et celui par défaut, où des copies ont pu être faites avant un changement. */
+  lieux(): Promise<string[]>
   /** Retient `chemin` (absolu) s'il n'est ni dans la mémoire retenue ni ne la contient, et si l'écriture y marche. */
   retenir(chemin: string): Promise<ChoixCopies>
   /** Retient le dossier conseillé par le dernier refus ; lève s'il n'y en a pas. */
   retenirConseil(): Promise<ChoixCopies>
   /**
    * Vrai si `chemin` est un dossier existant sous l'un des dossiers des copies de ce lancement (celui par défaut,
-   * ceux lus ou retenus depuis), ou l'un d'eux.
+   * celui de rechange du profil, ceux lus ou retenus depuis), ou l'un d'eux.
    */
   ouvrable(chemin: unknown): Promise<boolean>
 }
@@ -232,7 +304,7 @@ export function reglageCopies({
   profil, defaut, memoire, maison, env = {}, programme, essayer = essayerEcriture,
 }: OptionsReglageCopies): ReglageCopies {
   const fichier = path.join(profil, FICHIER_COPIES)
-  const connus = new Set<string>([path.resolve(defaut)])
+  const connus = new Set<string>([path.resolve(defaut), path.resolve(profil, DOSSIER_COPIES_SECOURS)])
   /** Dossier conseillé par le dernier refus. */
   let conseil: string | null = null
   const personnels = [path.dirname(path.resolve(defaut)), ...(maison ? [maison] : [])]
@@ -288,6 +360,10 @@ export function reglageCopies({
     dossier,
     retenir,
 
+    async lieux() {
+      return [...new Set([await dossier(), path.resolve(defaut)])]
+    },
+
     async retenirConseil() {
       if (conseil === null) throw new ErreurDisque('NOT_FOUND', 'Aucun dossier conseillé.')
       return retenir(conseil)
@@ -309,7 +385,9 @@ export function reglageCopies({
 // ---------- les canaux de la page ----------
 
 /** Canaux du dossier des copies, sous le préfixe `telephone:` ; le pont de la page (`preload.ts`) porte les mêmes noms. */
-export const CANAUX_COPIES = ['dossierCopies', 'choisirDossierCopies', 'ouvrirCopie'] as const
+export const CANAUX_COPIES = [
+  'dossierCopies', 'choisirDossierCopies', 'ouvrirCopie', 'garderRemplace', 'copiesInterrompues', 'jeterCopiesInterrompues',
+] as const
 
 /** Titre de la fenêtre de choix quand la page n'en passe pas. */
 export const TITRE_CHOIX_COPIES = 'Dossier des copies de sécurité'
@@ -320,6 +398,12 @@ export type OptionsGestionnairesCopies = {
   choisirDossier: (demande: { titre: string; depart: string }) => Promise<string | null>
   /** Ouvre un dossier dans l'explorateur de Windows ; lève avec la phrase de Windows s'il ne s'ouvre pas. */
   ouvrirDossier: (chemin: string) => Promise<void>
+  /** Garde l'ancienne version d'un fichier remplacé (`gardeDesRemplaces`). */
+  garder: (fichier: FichierRemplace) => Promise<string>
+  /** Le dossier mémoire retenu, `null` s'il n'y en a pas. */
+  memoire: () => Promise<string | null>
+  /** Met un dossier à la corbeille de Windows, d'où il se récupère ; lève s'il ne peut pas y aller. */
+  jeter: (chemin: string) => Promise<void>
 }
 
 /** Champs d'un message reçu de la page, `{}` s'il n'est pas un objet. */
@@ -333,9 +417,13 @@ function champs(argument: unknown): Record<string, unknown> {
  * - `telephone:choisirDossierCopies({ titre? })` ouvre la fenêtre de choix d'un dossier, partie du dossier actuel, et
  *   rend un `ChoixCopies` ; `{ conseil: true }` retient le dossier conseillé par le dernier refus, sans fenêtre ;
  * - `telephone:ouvrirCopie({ chemin })` ouvre dans l'explorateur un dossier des copies ou une copie (`ouvrable`) ;
- *   tout autre chemin est refusé (`PERMISSION`).
+ *   tout autre chemin est refusé (`PERMISSION`) ;
+ * - `telephone:garderRemplace({ cote, chemin, octets })` garde l'ancienne version d'un fichier avant son remplacement
+ *   (`cheminGardable`, `cote` `ordinateur` ou `telephone`), et rend le dossier de la copie ;
+ * - `telephone:copiesInterrompues()` rend `{ nombre, octets }` des copies interrompues d'une version précédente ;
+ * - `telephone:jeterCopiesInterrompues()` les met à la corbeille de Windows et rend combien ; la page n'en désigne aucune.
  */
-export function gestionnairesCopies({ reglage, choisirDossier, ouvrirDossier }: OptionsGestionnairesCopies): Record<string, Gestionnaire> {
+export function gestionnairesCopies({ reglage, choisirDossier, ouvrirDossier, garder, memoire, jeter }: OptionsGestionnairesCopies): Record<string, Gestionnaire> {
   return {
     'telephone:dossierCopies': () => enReponse(() => reglage.dossier()),
 
@@ -360,6 +448,19 @@ export function gestionnairesCopies({ reglage, choisirDossier, ouvrirDossier }: 
         await ouvrirDossier(path.resolve(chemin as string))
         return null
       }),
+
+    'telephone:garderRemplace': (argument) =>
+      enReponse(async (): Promise<string> => {
+        const { cote, chemin, octets } = champs(argument)
+        if (cote !== COPIE_ORDINATEUR && cote !== COPIE_TELEPHONE) throw new ErreurDisque('UNKNOWN', 'Message mal formé : « cote » doit être « ordinateur » ou « telephone ».')
+        if (typeof chemin !== 'string') throw new ErreurDisque('UNKNOWN', 'Message mal formé : « chemin » doit être un texte.')
+        if (!estOctets(octets) || octets.byteLength > TAILLE_ECRITURE_MAX) throw new ErreurDisque('UNKNOWN', 'Message mal formé : « octets » doit être un Uint8Array.')
+        return garder({ cote, chemin, octets })
+      }),
+
+    'telephone:copiesInterrompues': () => enReponse(async () => copiesInterrompues(await reglage.lieux(), await memoire())),
+
+    'telephone:jeterCopiesInterrompues': () => enReponse(async () => jeterCopiesInterrompues(await reglage.lieux(), await memoire(), jeter)),
   }
 }
 
@@ -380,5 +481,22 @@ export function choixCopiesDepuisEnvironnement(
     const reponse = env.TRACKER_BANC_COPIES?.trim() ? path.resolve(env.TRACKER_BANC_COPIES) : null
     journal(`choix du dossier des copies : ${reponse ? 'un dossier' : 'renoncé'}`)
     return reponse
+  }
+}
+
+/**
+ * La corbeille de Windows : hors du mode d'essai, `corbeille` ; en mode d'essai, jamais la vraie : le dossier est
+ * déplacé dans `TRACKER_BANC_CORBEILLE`, et refusé sans cette variable.
+ */
+export function corbeilleDepuisEnvironnement(
+  env: Record<string, string | undefined>,
+  corbeille: OptionsGestionnairesCopies['jeter'],
+): OptionsGestionnairesCopies['jeter'] {
+  if (env.TRACKER_BANC !== '1') return corbeille
+  return async (chemin) => {
+    const essai = env.TRACKER_BANC_CORBEILLE?.trim()
+    if (!essai) throw new ErreurDisque('PERMISSION', "Pas de corbeille en mode d'essai.")
+    await mkdir(path.resolve(essai), { recursive: true })
+    await rename(chemin, path.join(path.resolve(essai), path.basename(chemin)))
   }
 }

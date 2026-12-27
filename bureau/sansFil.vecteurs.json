@@ -23,6 +23,20 @@
       "octetsHex": "00000016000000007b2274797065223a2270696e67222c226964223a317d"
     },
     {
+      "nom": "ping, synchronisation en cours",
+      "emetteur": "pc",
+      "enTete": { "type": "ping", "id": 23, "synchro": true },
+      "corpsHex": "",
+      "octetsHex": "00000026000000007b2274797065223a2270696e67222c226964223a32332c2273796e6368726f223a747275657d"
+    },
+    {
+      "nom": "ping, synchronisation finie",
+      "emetteur": "pc",
+      "enTete": { "type": "ping", "id": 24, "synchro": false },
+      "corpsHex": "",
+      "octetsHex": "00000027000000007b2274797065223a2270696e67222c226964223a32342c2273796e6368726f223a66616c73657d"
+    },
+    {
       "nom": "lire, deuxième bloc",
       "emetteur": "pc",
       "enTete": { "type": "lire", "id": 7, "chemin": "sessions/2026-11-20.gpx", "debut": 1048576, "longueur": 1048576 },
@@ -436,6 +450,12 @@
       "nom": "ping avec un corps",
       "emetteur": "pc",
       "octetsHex": "00000016000000017b2274797065223a2270696e67222c226964223a317d41",
+      "erreur": "MESSAGE_INVALIDE"
+    },
+    {
+      "nom": "ping, synchro mal typée",
+      "emetteur": "pc",
+      "octetsHex": "00000022000000007b2274797065223a2270696e67222c226964223a312c2273796e6368726f223a317d",
       "erreur": "MESSAGE_INVALIDE"
     },
     {

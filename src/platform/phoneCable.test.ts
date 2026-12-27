@@ -3,7 +3,8 @@ import type { DesktopPhoneBridge } from './desktopBridge';
 import { phoneDepositPaths } from '../library/syncBase';
 import { DEPOSIT_FILE, TRASH_DIR, trashDirName } from '../library/trash';
 import {
-  PHONE_RECORDING_MESSAGE, PHONE_TRASH_DIR, chooseSafetyCopyFolder, isPhoneRecordingError, phoneCableAvailable, phoneCanWrite, phoneMemoryFolder, phoneState,
+  PHONE_RECORDING_MESSAGE, PHONE_TRASH_DIR, chooseSafetyCopyFolder, interruptedSafetyCopies, isPhoneRecordingError, keepReplacedFile, phoneCableAvailable,
+  phoneCanWrite, phoneMemoryFolder, phoneState, trashInterruptedCopies,
 } from './phoneCable';
 
 /**
@@ -253,6 +254,39 @@ describe('dossier des copies refusé (lot 366)', () => {
     });
     expect(await chooseSafetyCopyFolder('Copies', true)).toEqual({ outcome: 'chosen', folder: 'C:\\Users\\a\\Tracker-copies' });
     expect(asked).toEqual([{ titre: 'Copies' }, { conseil: true }]);
+  });
+});
+
+describe('anciennes versions gardées et copies interrompues (lot 368)', () => {
+  it('l’ancienne version part avec son côté et son chemin, et rend son dossier ; la page ne donne aucun chemin pour les copies interrompues', async () => {
+    const asked: unknown[][] = [];
+    const telephone = {
+      garderRemplace: async (...argument: unknown[]) => {
+        asked.push(['garder', ...argument]);
+        return { ok: true, valeur: 'C:\\D\\Tracker-copies\\2026-12-27 10-00-00' };
+      },
+      copiesInterrompues: async (...argument: unknown[]) => {
+        asked.push(['compter', ...argument]);
+        return { ok: true, valeur: { nombre: 3, octets: 1200 } };
+      },
+      jeterCopiesInterrompues: async (...argument: unknown[]) => {
+        asked.push(['jeter', ...argument]);
+        return { ok: true, valeur: 3 };
+      },
+    };
+    // Hors du programme Windows : aucune copie interrompue, et rien ne se lève.
+    expect(await interruptedSafetyCopies()).toEqual({ count: 0, bytes: 0 });
+    vi.stubGlobal('window', { trackerBureau: { version: '0.0.0', memoire, telephone } });
+    const old = new TextEncoder().encode('{"a":1}');
+    expect(await keepReplacedFile('phone', 'sessions/a.json', old)).toBe('C:\\D\\Tracker-copies\\2026-12-27 10-00-00');
+    await keepReplacedFile('computer', 'reglages/PC.json', old);
+    expect(await interruptedSafetyCopies()).toEqual({ count: 3, bytes: 1200 });
+    expect(await trashInterruptedCopies()).toBe(3);
+    expect(asked).toEqual([
+      ['garder', { cote: 'telephone', chemin: 'sessions/a.json', octets: old }],
+      ['garder', { cote: 'ordinateur', chemin: 'reglages/PC.json', octets: old }],
+      ['compter'], ['jeter'],
+    ]);
   });
 });
 

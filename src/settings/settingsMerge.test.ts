@@ -6,7 +6,7 @@ import { SPORT_FIELD_CLASSES, normalizedJson, type SettingsEdits, type SportFiel
 import { MAX_INTERVAL_PRESETS } from '../recording/intervalTimer';
 import { DEFAULT_INTERVAL_PRESETS } from './activityPresets';
 import { PER_ACTIVITY_KEYS, type StoredSettings } from './activitySettings';
-import { currentPreset, editsAfterFactoryReset, mergeSettings, readLocalSettingsEdits, trackSettingsEdits, type OtherSettings, type SeenSettings } from './settingsMerge';
+import { currentPreset, editsAfterFactoryReset, hasOwnElements, mergeSettings, readLocalSettingsEdits, trackSettingsEdits, type OtherSettings, type SeenSettings } from './settingsMerge';
 
 type Values = Record<string, unknown>;
 
@@ -81,6 +81,48 @@ describe('dates des changements d’ici', () => {
     const after = values({ activities: DEFAULT_ACTIVITIES, gearGroups: {}, hrZoneLines: {} });
     expect(trackSettingsEdits({ 'piece/a-essai/i1': { at: 5 }, 'zones/a-essai': { at: 6 }, 'test/vo2max': { at: 7 } }, before, after, 500))
       .toEqual({ 'test/vo2max': { at: 7 } });
+  });
+});
+
+describe('première synchronisation avec un ordinateur neuf (lot 368)', () => {
+  const YEARS = 5 * 365 * 86_400_000;
+  const NOW = Date.UTC(2026, 11, 27);
+  const phoneValues = values({
+    ...gear(group('g1', 'Chaussures', ['i1', 'Route'])), thresholds: { wingfoil: 7 }, hrZoneLines: { running: true },
+    intervalPresets: [...DEFAULT_INTERVAL_PRESETS],
+  }, { name: 'Banc', weightKg: 70, hrMax: 190 });
+  // Le téléphone d'avant les dates par élément (rien de daté), et celui qui les tient.
+  const phones: [string, SettingsEdits][] = [['sans date', {}], ['daté', { 'profil/me/weightKg': { at: NOW - 1000 }, 'piece/running/i1': { at: NOW - 1000 } }]];
+
+  it.each(phones)('le fichier d’un ordinateur vierge ne change aucun réglage du téléphone (%s), même son horloge décalée de 5 ans', (_nom, edits) => {
+    for (const virgin of [values({}), values({ activities: DEFAULT_ACTIVITIES }), values({}, {}), { 'tracker.sportSettings': {}, 'tracker.runnerProfile': {} }]) {
+      for (const savedAt of [NOW, NOW + YEARS, NOW - YEARS]) {
+        const merged = mergeSettings(phoneValues, edits, { values: virgin, edits: {}, savedAt });
+        expect(merged.values).toBe(phoneValues);
+      }
+    }
+  });
+
+  it('un profil saisi sur l’ordinateur, plus récent, remplace celui du téléphone : c’est ce que la garde des anciennes versions couvre', () => {
+    const typed = device(values({}, { weightKg: 71 }), { 'profil/me/weightKg': { at: NOW } });
+    for (const [, edits] of phones) {
+      const merged = mergeSettings(phoneValues, edits, { values: typed.values, edits: typed.edits, savedAt: NOW });
+      expect(meOf(merged.values)).toMatchObject({ weightKg: 71, name: 'Banc', hrMax: 190 });
+    }
+  });
+
+  it('ce qu’un appareil est seul à porter : une saisie, un retrait, une autre date ; jamais les réglages de départ ni ce qu’il a reçu', () => {
+    const phone = { values: phoneValues, edits: phones[1][1] };
+    for (const virgin of [values({}), values({ activities: DEFAULT_ACTIVITIES }), values({}, {})]) {
+      expect(hasOwnElements({ values: virgin }, [phone])).toBe(false);
+      const received = mergeSettings(virgin, {}, { values: phone.values, edits: phone.edits, savedAt: NOW });
+      expect(hasOwnElements(received, [phone])).toBe(false);
+      expect(hasOwnElements(received, [])).toBe(true);
+    }
+    // Saisie d'avant les dates par élément, même valeur saisie à une autre date, pièce retirée.
+    expect(hasOwnElements({ values: values({}, { weightKg: 80 }) }, [phone])).toBe(true);
+    expect(hasOwnElements({ values: values({}, { weightKg: 70 }), edits: { 'profil/me/weightKg': { at: 5 } } }, [phone])).toBe(true);
+    expect(hasOwnElements({ values: values({}), edits: { 'piece/running/i1': { at: 5, removed: true } } }, [phone])).toBe(true);
   });
 });
 
