@@ -13,7 +13,7 @@ const CHOSEN_PANE = 'sortie-choisie';
 const PANE_Z_INDEX = { [OUTINGS_PANE]: 390, [CHOSEN_PANE]: 410 };
 
 /** Trait d'une sortie parmi les autres : fin et transparent. Sur la photo satellite, un peu plus dense. */
-const LINE_OPACITY = { plan: 0.35, satellite: 0.6 } as const;
+const LINE_OPACITY = { plan: 0.5, satellite: 0.75 } as const;
 /** Opacité du volet quand une trace est choisie : les autres s'estompent sans être redessinées. */
 const FADED_OPACITY = '0.35';
 const CHOSEN_WEIGHT = 5;

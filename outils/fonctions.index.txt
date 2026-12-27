@@ -1703,6 +1703,9 @@ outingsView | src/library/outingsView.ts | Sorties que les filtres laissent, et 
 tracelessActivities | src/library/outingsView.ts | Sorties sans trace (« Les voir »), en lignes des activités récentes, de la plus récente à la plus a…
 isCompleteGpxText | src/library/pendingTemps.ts | Vrai si le texte est un GPX écrit jusqu'au bout : il se termine par `</gpx>`.
 planPendingTemps | src/library/pendingTemps.ts | Partage les fichiers du dossier en attente (`names`). `busy` : GPX dont
+clusterPlaces | src/library/placeClusters.ts | Groupes à montrer à ce zoom, du plus au moins fréquenté ; un anneau que rien ne touche reste tel qu…
+ringClusterOptions | src/library/placeClusters.ts | Mesures des anneaux tels que la carte les dessine.
+ringSize | src/library/placeClusters.ts | Diamètre d'un anneau, en pixels : du plus petit au plus grand selon la racine du nombre, comme une…
 createPreviewImageStore | src/library/previewImageStore.ts | Magasin sur `backend`. La date de dernière vue d'une image relue n'est
 allTilesPresent | src/library/previewImages.ts | Vrai si chaque tuile du fond était là au dessin : gardée ou reçue (un
 isRoutePreviewKey | src/library/previewImages.ts

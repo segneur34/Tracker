@@ -8,7 +8,7 @@ import OutingCard from '../components/OutingCard';
 import OutingsFilters from '../components/OutingsFilters';
 import OutingsLayer from '../components/OutingsLayer';
 import PlaceChips, { type PlaceChoice } from '../components/PlaceChips';
-import PlaceRings, { type PlaceRing } from '../components/PlaceRings';
+import PlaceRings from '../components/PlaceRings';
 import { IconCorners, IconPin } from '../components/icons';
 import MapContainer from '../components/map/MapContainer';
 import { useMap, useMapEvents } from '../components/map/mapContext';
@@ -27,6 +27,7 @@ import { HIT_DEFAULTS, outingsUnder, worldLine, type WorldLine } from '../librar
 import { OUTING_PLACE_DEFAULTS, boundsAround, placeBounds, type OutingPlace } from '../library/outingPlaces';
 import type { OutingTrack } from '../library/outingTrack';
 import { OUTINGS_MAP_TITLE, OUTING_FILTERS_DEFAULT, type OutingFilters } from '../library/outingsView';
+import { clusterPlaces, ringClusterOptions, type PlaceCluster, type PlaceRing } from '../library/placeClusters';
 import { pushBackLayer } from '../platform/backButton';
 import './OutingsMapPage.css';
 
@@ -37,7 +38,8 @@ import './OutingsMapPage.css';
  * filtres et la liste des endroits ; sur un téléphone, une bande en haut et des
  * pastilles au bas de la carte ; sur un téléphone tourné, le panneau est à côté
  * de la carte. « Tout voir », ou un zoom d'ensemble, montre un anneau par
- * endroit. Toucher une trace ouvre sa fiche.
+ * endroit ; ceux qui se toucheraient n'en font qu'un, et le toucher s'en
+ * approche (lot 371). Toucher une trace ouvre sa fiche.
  */
 
 const VIEW = {
@@ -59,7 +61,7 @@ const VIEW = {
 } as const;
 
 /** Épaisseur d'une trace, en pixels. */
-const LINE_WEIGHT = { narrow: 2, wide: 2.5 } as const;
+const LINE_WEIGHT = { narrow: 2.5, wide: 3 } as const;
 
 /** Ce que la page rend au retour d'une sortie ouverte de là, ou de la liste des sorties sans trace. */
 interface KeptView {
@@ -117,6 +119,22 @@ const fitOptions = ({ panel, foot }: Covers, all: boolean): L.FitBoundsOptions =
   };
 };
 
+/** Zoom où une emprise tient dans ses marges, sans passer `maxZoom`, et ces marges. */
+const fitZoom = (map: L.Map, bounds: TrackBounds, options: L.FitBoundsOptions): { zoom: number; topLeft: L.Point; bottomRight: L.Point } => {
+  const topLeft = L.point(options.paddingTopLeft as [number, number]);
+  const bottomRight = L.point(options.paddingBottomRight as [number, number]);
+  return { zoom: Math.min(options.maxZoom ?? Infinity, map.getBoundsZoom(bounds, false, topLeft.add(bottomRight))), topLeft, bottomRight };
+};
+
+/** Cadre une emprise comme `fitBounds`, mais toujours un cran plus près au moins : le toucher d'un anneau ne reste jamais sans effet. */
+const fitCloser = (map: L.Map, bounds: TrackBounds, options: L.FitBoundsOptions): void => {
+  const { zoom: fitted, topLeft, bottomRight } = fitZoom(map, bounds, options);
+  const zoom = Math.max(fitted, map.getZoom() + 1);
+  const [southWest, northEast] = bounds.map((corner) => map.project(corner, zoom));
+  // Le milieu de l'emprise, au milieu de ce que les marges laissent.
+  map.setView(map.unproject(southWest.add(northEast).add(bottomRight).subtract(topLeft).divideBy(2), zoom), zoom);
+};
+
 /**
  * Cadre la carte sur `frame` tant que l'utilisateur ne l'a pas prise en main (les traces arrivent une à une), et
  * suit son zoom. + et − en haut à droite, au-dessus du bouton du fond.
@@ -148,8 +166,7 @@ function MapDriver({ frame, asked, follow, covers, onZoom, onClick }: {
   useEffect(() => {
     if (!frame) return;
     const options = fitOptions(covers, frame.all);
-    const padding = L.point(options.paddingTopLeft as [number, number]).add(L.point(options.paddingBottomRight as [number, number]));
-    if (frame.all) onZoom(map.getZoom(), Math.min(options.maxZoom ?? Infinity, map.getBoundsZoom(frame.bounds, false, padding)));
+    if (frame.all) onZoom(map.getZoom(), fitZoom(map, frame.bounds, options).zoom);
     if (follow.current) map.fitBounds(frame.bounds, options);
   }, [map, frame, asked, follow, covers, onZoom]);
   return null;
@@ -210,13 +227,15 @@ function OutingsMapPage() {
   const rings = useMemo<PlaceRing[]>(() => places.flatMap((p) => {
     const byFamily: Partial<Record<SportFamily, number>> = {};
     let count = 0;
+    let lastMs = -Infinity;
     for (const file of p.files) {
       const outing = byFile.get(file);
       if (!outing) continue;
       byFamily[outing.family] = (byFamily[outing.family] ?? 0) + 1;
       count++;
+      lastMs = Math.max(lastMs, outing.startMs);
     }
-    return count > 0 ? [{ place: p, count, byFamily }] : [];
+    return count > 0 ? [{ place: p, count, byFamily, lastMs }] : [];
   }), [places, byFile]);
 
   /** Emprise de l'endroit choisi, ou de tous : elle grandit avec les traces lues, sans dépendre des filtres. */
@@ -242,6 +261,8 @@ function OutingsMapPage() {
   }
 
   const ringsShown = zoom.now <= VIEW.ringsMaxZoom || (all && zoom.now <= zoom.all);
+  /** Anneaux de la carte ; le panneau et les pastilles restent par endroit. */
+  const clusters = useMemo(() => (ringsShown ? clusterPlaces(rings, zoom.now, ringClusterOptions(narrow)) : []), [ringsShown, rings, zoom.now, narrow]);
   const onZoom = useCallback((now: number, allZoom: number | null) => setZoom((z) => ({ now, all: allZoom ?? z.all })), []);
 
   /** Cadre un endroit, ou tous (`null`). */
@@ -254,6 +275,17 @@ function OutingsMapPage() {
     setAsked((n) => n + 1);
   }, []);
   const chooseAll = (): void => choose(null);
+  /** Un anneau touché : son endroit ; plusieurs endroits fondus, la carte s'en approche, rien d'autre ne change. */
+  const chooseCluster = useCallback(({ places: [first, ...others] }: PlaceCluster): void => {
+    const map = mapRef.current;
+    const bounds = trackBounds([first, ...others].map((p) => p.center));
+    if (others.length === 0) choose(first);
+    else if (map && bounds) {
+      follow.current = false;
+      setCard(null);
+      fitCloser(map, bounds, fitOptions(covers, true));
+    }
+  }, [choose, covers]);
 
   const onMapClick = (event: L.LeafletMouseEvent): void => {
     const map = mapRef.current;
@@ -378,7 +410,7 @@ function OutingsMapPage() {
             <MapAutoResize />
             <BaseTileLayer family="toutes" position="topright" />
             <OutingsLayer lines={lines} weight={narrow ? LINE_WEIGHT.narrow : LINE_WEIGHT.wide} satellite={satellite} hidden={ringsShown} chosen={chosenLine} />
-            {ringsShown && <PlaceRings rings={rings} narrow={narrow} onChoose={choose} />}
+            {ringsShown && <PlaceRings clusters={clusters} narrow={narrow} onChoose={chooseCluster} />}
           </MapContainer>
         )}
         {message && <p className="outings-status num" role="status">{message}</p>}

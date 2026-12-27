@@ -201,6 +201,7 @@ Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue e
 - `outingTrack.ts` (+ test) : trace réduite d'une sortie pour la carte des sorties (3 m, 2 000 points au plus), codage, empreinte, document (lot 345).
 - `outingTrackStore.ts` (+ test) : ces traces gardées sur l'appareil, écrites par paquets, nettoyées avec la bibliothèque.
 - `outingPlaces.ts` (+ test) : endroits, sorties groupées à 5 km de leur départ, et leur emprise.
+- `placeClusters.ts` (+ test) : anneaux qui se toucheraient à l'écran, fondus en un seul, et le diamètre d'un anneau.
 - `outingsView.ts` (+ test) : sorties, filtres, comptes de la carte et de sa tuile (`outingsTotals`).
 - `outingHit.ts` (+ test) : traces qui passent sous un toucher.
 - `previewImageStore.ts` et `previewImages.ts` (+ tests) : calculs purs du magasin des images finies des vignettes (clé, borne de 10 Mo, éviction des moins vues, nettoyage) et la mise en forme de ses entrées (lot 121).

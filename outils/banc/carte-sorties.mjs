@@ -17,7 +17,9 @@
 //     relance sans relire un GPX ; redessin, processeur ralenti six fois.
 // Pendant la mise en place, dans deux contextes neufs : des mémoires presque vides (aucune sortie, une seule, trois sans
 // trace) et le fond satellite retenu pour cette carte seule ; un enregistrement en cours après une relance, où les traces
-// gardées se montrent et les GPX qui manquent attendent.
+// gardées se montrent et les GPX qui manquent attendent. Dans un troisième (lot 371), neuf endroits à 10 ou 30 km les uns
+// des autres : aux zooms 10, 9 et 6, à l'ordinateur et au téléphone, aucun anneau n'en touche un autre ni son nom, leurs
+// nombres font le compteur, et toucher un anneau fondu rapproche et le sépare.
 // Les cas en parallèle sont affichés dans l'ordre, une fois tous finis. Les durées sont en secondes (le masque commun
 // `N ms` les effacerait) et changent d'un passage à l'autre.
 import { readFileSync } from 'node:fs';
@@ -195,7 +197,25 @@ const READ = `(() => {
     card: text('.outing-card'),
   };
 })()`;
-/** Ce qui déborde : la page, un bloc hors de l'écran, un texte coupé, ou la ligne des sorties sans trace sur autre chose. */
+/** Anneaux qui se touchent, ou qui couvrent le nom d'un autre. */
+const TOUCHING = `(() => {
+  const rings = [...document.querySelectorAll('.outings-ring')].map((e) => {
+    const c = e.querySelector('svg').getBoundingClientRect();
+    return { text: e.innerText.replace(/\\s+/g, ' ').trim(), x: (c.left + c.right) / 2, y: (c.top + c.bottom) / 2, r: c.width / 2, name: e.querySelector('.outings-ring__name').getBoundingClientRect() };
+  });
+  const out = [];
+  for (const a of rings) for (const b of rings) {
+    if (a === b) continue;
+    if (a.text < b.text && Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r) out.push(a.text + ' touche ' + b.text);
+    const dx = Math.max(0, b.name.left - a.x, a.x - b.name.right);
+    const dy = Math.max(0, b.name.top - a.y, a.y - b.name.bottom);
+    if (Math.hypot(dx, dy) < a.r) out.push(a.text + ' couvre le nom de ' + b.text);
+  }
+  return out.join(' ; ');
+})()`;
+/** Somme des nombres écrits dans les anneaux. */
+const ringsTotal = (rings) => rings?.reduce((sum, r) => sum + Number.parseInt(r, 10), 0);
+/** Ce qui déborde : la page, un bloc hors de l'écran, un texte coupé, la ligne des sorties sans trace sur autre chose, ou deux anneaux l'un sur l'autre. */
 const OVERFLOW = `(() => {
   const out = [];
   const doc = document.documentElement;
@@ -215,6 +235,8 @@ const OVERFLOW = `(() => {
   }
   const map = document.querySelector('.outings-map')?.getBoundingClientRect();
   if (!map || map.width < 200 || map.height < 150) out.push('carte trop petite');
+  const touching = ${TOUCHING};
+  if (touching) out.push(touching);
   return out.join(' ; ');
 })()`;
 const VIEW = `(() => { const c = window.__carte.getCenter(); return [c.lat.toFixed(5), c.lng.toFixed(5), window.__carte.getZoom()].join(' '); })()`;
@@ -348,7 +370,7 @@ const main = await openTab();
 const { check } = main;
 
 // --- Mise en place, et les cas qui ont leur propre mémoire ---
-const alone = playAll([[nearlyEmpty, { isolated: true }], [recording, { isolated: true }]]);
+const alone = playAll([[nearlyEmpty, { isolated: true }], [recording, { isolated: true }], [neighbours, { isolated: true }]]);
 await main.go('/accueil', 5000);
 for (let i = 0; i < sessions.length; i += 20) await main.store(sessions.slice(i, i + 20).flatMap(filesOf));
 await main.store(MUSCU);
@@ -526,7 +548,7 @@ const phoneSizes = (sizes, { themes = false, link = false } = {}) => async (t, t
     await t.waitFor(RINGS);
     await layout(t, test, `${label}-tout-voir`);
     page = await t.read();
-    test(`${label} : « Tout voir » dit combien de sorties sont sans trace, sur la carte`, page.traceless === TRACELESS && page.rings.length === 4 && await t.evaluate(`Boolean(document.querySelector('.outings-stage .outings-traceless')) && document.querySelectorAll('.outings-traceless').length === 1`), page.traceless);
+    test(`${label} : « Tout voir » dit combien de sorties sont sans trace, sur la carte`, page.traceless === TRACELESS && page.rings.length >= 1 && ringsTotal(page.rings) === COUNT && await t.evaluate(`Boolean(document.querySelector('.outings-stage .outings-traceless')) && document.querySelectorAll('.outings-traceless').length === 1`), page.traceless);
     if (link) {
       await t.clickText('Les voir', 'a');
       test(`${label} : « Les voir » mène à leur liste`, await t.waitFor(`location.pathname === '/recentes' && document.querySelectorAll('.lib-row').length === 3`));
@@ -583,6 +605,72 @@ async function nearlyEmpty(t, test) {
     page = await t.read();
     test(`${width}x${height} : toutes sans trace, la ligne est là`, page.traceless === TRACELESS && page.status?.startsWith('Aucune sortie avec une trace'), JSON.stringify(page));
     await layout(t, test, `${width}x${height}-sans-trace`);
+  }
+}
+/** Endroits voisins (lot 371), dans un contexte neuf : les anneaux qui se toucheraient n'en font qu'un. */
+async function neighbours(t, test) {
+  // [est, nord] en km autour du plus fréquenté, et nombre de sorties.
+  const around = [['Baie des Pins', 0, 0, 12], ['Le Phare', 11, 0, 5], ['Port Vieux', -10, 4, 4], ['La Garrigue', 3, 14, 4], ['Pont Neuf', 14, 12, 3],
+    ['Les Salines', -20, -9, 3], ['Grand Étang', -30, 2, 2], ['Mas Blanc', 28, 8, 2], ['Col Vert', 6, 30, 1]];
+  const total = around.reduce((sum, [, , , n]) => sum + n, 0);
+  const kinds = ['voile', 'course', 'velo'];
+  const files = around.flatMap(([name, east, north, n]) => Array.from({ length: n }, () => ({ name, ...at(PLACES[0], east * 1000, north * 1000) })))
+    .flatMap((place, i) => {
+      const { sport, speed, path } = SHAPES[kinds[i % 3]];
+      return filesOf({ i, place, sport, speed, vertices: path(i) });
+    });
+  await t.go('/accueil', 4000);
+  await t.store(files);
+  await t.go('/accueil', 4000);
+  await t.summarized(total);
+  const ringsNow = async () => (await t.read()).rings ?? [];
+  const zoomNow = () => t.evaluate(`window.__carte.getZoom()`);
+  /** L'anneau du plus grand nombre : dans la vue, il est fondu dès qu'il dépasse son endroit. */
+  const BIGGEST = `[...document.querySelectorAll('.outings-ring-icon')].sort((a, b) => parseInt(b.innerText, 10) - parseInt(a.innerText, 10))[0]`;
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    const mobile = width < 1000;
+    await t.size(width, height, mobile ? { mobile: true, scale: 2 } : {});
+    await t.go('/carte', 5000);
+    await t.drawn(Math.floor(total * 0.3));
+    await t.settle({ max: 3000 });
+    const counted = Number.parseInt((await t.read()).count, 10);
+    const placesBefore = (await t.read()).places.length;
+    const lengths = [];
+    for (const zoom of [10, 9, 6]) {
+      await t.commonPoint();
+      await t.evaluate(`window.__carte.setView([${PLACES[0].lat}, ${PLACES[0].lon}], ${zoom}, { animate: false }); 'ok'`);
+      await t.waitFor(RINGS);
+      await t.settle({ max: 2000 });
+      const rings = await ringsNow();
+      const touching = await t.evaluate(TOUCHING);
+      lengths.push(rings.length);
+      test(`endroits voisins, ${width} px, zoom ${zoom} : aucun anneau sur un autre ni sur son nom`, rings.length > 0 && touching === '', touching || rings.join(' | '));
+      test(`endroits voisins, ${width} px, zoom ${zoom} : leurs nombres font le compteur`, ringsTotal(rings) === counted && counted === total, `${ringsTotal(rings)} sur ${counted}`);
+      if (zoom === 9) await t.shoot(`carte-${width}-anneaux-fondus`);
+    }
+    test(`endroits voisins, ${width} px : de moins en moins d'anneaux en dézoomant, un seul au plus loin`, lengths[0] > lengths[1] && lengths[1] > lengths[2] && lengths[2] === 1, lengths.join(', '));
+    const page = await t.read();
+    test(`endroits voisins, ${width} px : la liste reste par endroit`, page.places.length === placesBefore && page.places.length === (mobile ? 6 : around.length + 1),page.places.join(' | '));
+    const from = await zoomNow();
+    await t.click(BIGGEST);
+    await t.waitFor(`window.__carte.getZoom() > ${from}`, { timeout: 3000 });
+    await t.settle({ max: 2500 });
+    const apart = await ringsNow();
+    test(`endroits voisins, ${width} px : toucher l'anneau fondu rapproche et le sépare`, (await zoomNow()) > from && apart.length > 1, `zoom ${from} → ${await zoomNow()} : ${apart.join(' | ')}`);
+    test(`endroits voisins, ${width} px : ses endroits sont dans la vue, sans se toucher`, (await t.evaluate(TOUCHING)) === '' && await t.evaluate(`(() => {
+      const m = document.querySelector('.outings-map').getBoundingClientRect();
+      const left = document.querySelector('.outings-panel--floating')?.getBoundingClientRect().right ?? m.left;
+      return [...document.querySelectorAll('.outings-ring svg')].every((e) => { const r = e.getBoundingClientRect(); return r.left >= left && r.right <= m.right && r.top >= m.top && r.bottom <= m.bottom; });
+    })()`), await t.evaluate(TOUCHING));
+    // Au clavier : Entrée sur l'anneau, toucher après toucher, jusqu'aux traces.
+    const again = await zoomNow();
+    await t.evaluate(`window.__carte.setZoom(6, { animate: false }); 'ok'`);
+    await t.settle({ max: 2000 });
+    await t.evaluate(`${BIGGEST}.focus(); 'ok'`);
+    await t.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+    await t.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    test(`endroits voisins, ${width} px : Entrée fait comme le toucher`, await t.waitFor(`window.__carte.getZoom() === ${again}`, { timeout: 3000 }), `${again} | ${await zoomNow()}`);
+    await t.settle({ max: 2000 });
   }
 }
 /** Enregistrement en cours après une relance : douze sorties, dont trois ne sont plus dans le document gardé. */
