@@ -1,13 +1,10 @@
-/* Tuile de la carte des sorties (`OutingsMapTile.tsx`), dans le style des cartes du Profil : fond blanc, trait fin à la
-   couleur du sport préféré, titre en capitales ; son dessin à droite, fondu dans la carte. */
+/* Tuile de la carte des sorties (`OutingsMapTile.tsx`) : le dessin d'un bord à l'autre, clair dans les deux thèmes, le
+   trait fin des cadres du Profil, et le nom dans une étiquette qui suit le thème. */
 .outings-tile {
   position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
+  display: block;
   box-sizing: border-box;
-  min-height: 72px;
-  padding: var(--space-3) 36% var(--space-3) var(--space-5);
+  height: 150px;
   border: 1px solid var(--profile-frame, var(--line));
   border-radius: var(--radius-l);
   background: var(--surface);
@@ -16,53 +13,63 @@
   overflow: hidden;
 }
 
+@media (max-width: 767.98px), (max-height: 499.98px) and (pointer: coarse) {
+  .outings-tile {
+    height: 132px;
+  }
+}
+
+.outings-tile__drawing {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.outings-tile__name {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  box-shadow: var(--shadow-chip);
+  font-size: var(--text-s);
+  font-weight: 600;
+}
+
 @media (hover: hover) {
-  .outings-tile:hover {
+  .outings-tile:hover .outings-tile__drawing {
+    filter: brightness(0.95);
+  }
+
+  .outings-tile:hover .outings-tile__name {
     background: var(--surface-hover);
   }
 }
 
-.outings-tile__icon {
-  flex-shrink: 0;
-  color: var(--ink-2);
-}
-
-.outings-tile__text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.outings-tile__name {
-  font-family: var(--font-title);
-  font-size: var(--text-l);
-  font-weight: var(--title-weight);
-  letter-spacing: var(--title-spacing);
-  text-transform: uppercase;
-}
-
-.outings-tile__count {
-  color: var(--muted);
-  font-size: var(--text-s);
-}
-
-.outings-tile__drawing {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 34%;
-  height: 100%;
-  object-fit: cover;
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 40%);
-  mask-image: linear-gradient(to right, transparent, #000 40%);
-}
-
-/* Économe : pas de dessin, comme les photos de la page Sport. */
+/* Économe : pas de dessin, comme les photos de la page Sport ; un bouton bas, le nom seul. */
 :root[data-eco] .outings-tile {
-  padding-right: var(--space-5);
+  display: flex;
+  align-items: center;
+  height: 72px;
+  padding: 0 var(--space-5);
 }
 
 :root[data-eco] .outings-tile__drawing {
   display: none;
+}
+
+:root[data-eco] .outings-tile__name {
+  position: static;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  font-size: var(--text-m);
+}
+
+@media (hover: hover) {
+  :root[data-eco] .outings-tile:hover {
+    background: var(--surface-hover);
+  }
 }

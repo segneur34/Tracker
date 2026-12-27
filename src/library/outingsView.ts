@@ -1,9 +1,8 @@
 import type { Activity } from '../core/activities';
-import { plural } from '../core/basics';
 import { isTrackPosition } from '../core/geo';
 import { SPORT_FAMILIES, hasPositions, sportFamily, type SportFamily } from '../core/sportProfiles';
 import type { LatLon } from '../core/types';
-import { OUTING_PLACE_DEFAULTS, outingPlaces, type OutingPlaceOptions, type OutingStart } from './outingPlaces';
+import type { OutingStart } from './outingPlaces';
 import { WHOLE_WINDOW, windowBounds, type OutingWindow } from './outingWindow';
 import { recentActivities, type RecentActivity } from './recentActivities';
 import type { LibrarySession } from './record';
@@ -17,7 +16,7 @@ import { inBounds } from './stats';
  */
 
 /** Nom de la page, de sa tuile et du retour d'une analyse ouverte de là. */
-export const OUTINGS_MAP_TITLE = 'Carte des sorties';
+export const OUTINGS_MAP_TITLE = 'Carte des activités';
 
 /** Nom de la liste des sorties sans trace (« Les voir »). */
 export const TRACELESS_TITLE = 'Sorties sans trace';
@@ -134,16 +133,3 @@ export const chipsThatFit = (widths: readonly number[], last: number, width: num
   while (n > 0 && rowsOf([...widths.slice(0, n), last]) > rows) n--;
   return n;
 };
-
-/** Compte de la tuile du Profil : toutes les sorties, sans trace comprises, et leurs endroits. Aucun GPX lu. */
-export const outingsTotals = (
-  sessions: readonly OutingSession[], activities: Activity[], isShown: (activity: Activity) => boolean,
-  options: OutingPlaceOptions = OUTING_PLACE_DEFAULTS
-): { outings: number; places: number } => {
-  const outings = outingsOf(sessions, activities, isShown);
-  return { outings: outings.length, places: outingPlaces(outings.filter((outing) => isTraced(outing)), options).length };
-};
-
-/** « 318 sorties, 4 endroits » ; sans endroit, les sorties seules, et rien sans sortie. */
-export const outingsTotalsText = ({ outings, places }: { outings: number; places: number }): string =>
-  outings === 0 ? '' : places === 0 ? plural(outings, 'sortie') : `${plural(outings, 'sortie')}, ${plural(places, 'endroit')}`;

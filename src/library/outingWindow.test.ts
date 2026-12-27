@@ -36,7 +36,8 @@ describe('fenêtre de la carte des sorties (lot 379)', () => {
 
   it('textes et repères', () => {
     expect(windowText(WHOLE_WINDOW)).toBe('Depuis le début');
-    expect(windowText({ from: day(0), to: null })).toBe("D'aujourd'hui au 26 déc. 2026");
+    expect(windowText({ from: day(0), to: null }, NOW)).toBe("Aujourd'hui");
+    expect(windowText({ from: day(1), to: null }, NOW)).toBe("D'aujourd'hui au 25 déc. 2026");
     expect(windowText({ from: null, to: day(1) })).toBe('Du 25 déc. 2026 au début');
     expect(windowText({ from: day(2), to: day(1) })).toBe('Du 25 déc. 2026 au 24 déc. 2026');
     expect(windowText({ from: day(1), to: day(1) })).toBe('Le 25 déc. 2026');

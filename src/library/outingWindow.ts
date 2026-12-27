@@ -43,11 +43,12 @@ export const moveWindow = (current: OutingWindow, end: keyof OutingWindow, age: 
 };
 
 /**
- * « Depuis le début », « Du 12 avr. 2026 au 3 mars 2026 », « D'aujourd'hui au… », « Du… au début », « Le… ». Dans
+ * « Depuis le début », « Du 12 avr. 2026 au 3 mars 2026 », « D'aujourd'hui au… », « Aujourd'hui », « Du… au début », « Le… ». Dans
  * l'ordre des curseurs, pas du calendrier : la date de gauche est celle du curseur de gauche, la plus récente.
  */
-export const windowText = ({ from, to }: OutingWindow): string => {
+export const windowText = ({ from, to }: OutingWindow, nowMs: number = Date.now()): string => {
   if (from === null && to === null) return 'Depuis le début';
+  if (to === null && from === startOfDay(nowMs)) return "Aujourd'hui";
   if (from !== null && from === to) return `Le ${dayMonthYear(from)}`;
   return `${to === null ? "D'aujourd'hui" : `Du ${dayMonthYear(to)}`} au ${from === null ? 'début' : dayMonthYear(from)}`;
 };

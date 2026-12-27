@@ -210,7 +210,7 @@ Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue e
 - `outingTrackStore.ts` (+ test) : ces traces gardées sur l'appareil, écrites par paquets, nettoyées avec la bibliothèque.
 - `outingPlaces.ts` (+ test) : endroits, sorties groupées à 5 km de leur départ, et leur emprise.
 - `placeClusters.ts` (+ test) : anneaux qui se toucheraient à l'écran, fondus en un seul, et le diamètre d'un anneau.
-- `outingsView.ts` (+ test) : sorties, filtres, comptes de la carte et de sa tuile (`outingsTotals`).
+- `outingsView.ts` (+ test) : sorties, filtres, comptes de la carte.
 - `outingHit.ts` (+ test) : traces qui passent sous un toucher.
 - `previewImageStore.ts` et `previewImages.ts` (+ tests) : calculs purs du magasin des images finies des vignettes (clé, borne de 10 Mo, éviction des moins vues, nettoyage) et la mise en forme de ses entrées (lot 121).
 - `pendingTemps.ts` : décide des `.tmp` laissés dans `en-attente/` (reprendre, effacer ; `planPendingTemps`, `isCompleteGpxText`), lot 84 ; depuis le lot 116 il traite aussi la fiche en attente (`record`, `orphanRecords`).
@@ -560,7 +560,7 @@ Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue e
 - `outingsPath.ts`, `OutingsLayer.tsx` : toutes les traces de la carte des sorties en une seule couche canevas, et la trace choisie en relief.
 - `OutingZoneLayer.tsx` (+ `.css`) : trait, forme et poignées de la zone ; `OutingZoneTools.tsx` (+ `.css`) : bouton « Zone », choix de la forme, « Effacer », « Voir les n sorties » (lot 373).
 - `OutingResults.tsx` (+ `.css`) : liste de résultats de la carte des sorties, triée et filtrée, sans savoir d'où elle vient, ouverte par « Voir sur la carte » (lots 373, 374 et 378).
-- `OutingsMapTile.tsx` (+ `.css`) : tuile « Carte des sorties » au bas du Profil, avec le compte des sorties et des endroits.
+- `OutingsMapTile.tsx` (+ `.css`) : tuile « Carte des activités » au bas du Profil : un dessin de carte et le nom seul.
 - `OutingMenu.tsx` (+ `.css`) : menu d'une trace de la carte des sorties, au clic droit ou à l'appui long : l'ouvrir, chercher les semblables (lot 374).
 - `SortedSessions.tsx` : sessions triées, en paliers, dans leurs lignes habituelles ; activités récentes et sélection de la carte (lot 378).
 - `SessionSortPicker.tsx`, `SessionGroupTitle.tsx`, `SessionSort.css` : choix des deux tris et titre d'un palier, communs à toutes les listes de sessions (lot 372).

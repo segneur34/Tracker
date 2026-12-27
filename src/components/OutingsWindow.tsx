@@ -41,7 +41,7 @@ function OutingsWindow({ value, firstMs, onChange }: {
   const fromOnTop = places.from < 0.5;
   return (
     <div className="outings-window" role="group" aria-label="Période">
-      <p className="outings-window__text num">{windowText(value)}</p>
+      <p className="outings-window__text num">{windowText(value, nowMs)}</p>
       <div className="outings-window__bar" style={{ '--left': places.to, '--right': places.from } as CSSProperties}>
         {cursor('to', 'Dernier jour montré', !fromOnTop)}
         {cursor('from', 'Premier jour montré', fromOnTop)}

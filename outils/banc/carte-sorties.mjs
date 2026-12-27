@@ -490,8 +490,8 @@ const useCases = async (t, test) => {
   const viewBefore = await evaluate(VIEW);
   await clickText('Ouvrir la sortie');
   test('« Ouvrir la sortie » ouvre son analyse', await waitFor(`location.pathname === '/voile/analyse' && location.search.includes('depuis=carte')`));
-  const BACK = `[...document.querySelectorAll('.an-page a, .an-sheet a')].find((a) => a.textContent.includes('Carte des sorties'))`;
-  test('le retour s’appelle « Carte des sorties »', await waitFor(`Boolean(${BACK})`, { timeout: 15_000 }));
+  const BACK = `[...document.querySelectorAll('.an-page a, .an-sheet a')].find((a) => a.textContent.includes('Carte des activités'))`;
+  test('le retour s’appelle « Carte des activités »', await waitFor(`Boolean(${BACK})`, { timeout: 15_000 }));
   await click(BACK);
   await waitFor(`Boolean(document.querySelector('.outings-map'))`);
   await settle({ max: 3000 });
@@ -521,10 +521,10 @@ const useCases = async (t, test) => {
   // Tuile du Profil (27/12), l'application rechargée : aucun GPX lu, aucune trace gardée ouverte.
   await t.go('/', 5000);
   const TILE = `document.querySelector('.profile > .outings-tile')`;
-  await waitFor(`Boolean(${TILE}?.querySelector('.outings-tile__count')) && document.querySelectorAll('.profile .actchart').length > 0`, { timeout: 15_000 });
+  await waitFor(`Boolean(${TILE}?.querySelector('.outings-tile__name')) && document.querySelectorAll('.profile .actchart').length > 0`, { timeout: 15_000 });
   await settle({ max: 3000 });
   const tile = await evaluate(`${TILE}?.innerText.replace(/\\s+/g, ' ').trim() ?? null`);
-  test('tuile du Profil : toutes les sorties, sans trace comprises, et leurs endroits', tile?.toLowerCase() === `carte des sorties ${COUNT + 3} sorties, 4 endroits`, tile);
+  test('tuile du Profil : le nom seul', tile === 'Carte des activités', tile);
   test('sans lire de GPX pour elle', (await t.gpxRead()) === 0, JSON.stringify(await evaluate(`window.__gpxLus.slice(0, 5)`)));
   for (const [width, height] of [[1366, 768], [2560, 1440], [1440, 900], [360, 740], [390, 844]]) {
     await t.size(width, height, width < 1000 ? { mobile: true, scale: 2 } : {});
@@ -537,12 +537,13 @@ const useCases = async (t, test) => {
       const style = getComputedStyle(page);
       const others = [...page.children].filter((c) => c !== el && !c.matches('.page-backdrop, .page-field, .profile-root'));
       return {
-        cut: [...el.querySelectorAll('.outings-tile__name, .outings-tile__count')].some((n) => n.scrollWidth > n.clientWidth + 1),
+        cut: [...el.querySelectorAll('.outings-tile__name')].some((n) => n.scrollWidth > n.clientWidth + 1),
+        height: Math.round(r.height),
         last: others.every((c) => c.getBoundingClientRect().bottom <= r.top),
         full: Math.abs(r.left - p.left - parseFloat(style.paddingLeft)) < 1 && Math.abs(p.right - r.right - parseFloat(style.paddingRight)) < 1,
       };
     })()`);
-    test(`tuile à ${width} px : nom et nombre entiers, sous tout le reste, d'une marge à l'autre`, !place.cut && place.last && place.full, JSON.stringify(place));
+    test(`tuile à ${width} px : nom entier, sous tout le reste, d'une marge à l'autre`, !place.cut && place.last && place.full && place.height === (width < 1000 ? 132 : 150), JSON.stringify(place));
     // Bas de la page : la barre du bas ne la recouvre pas.
     const covered = await evaluate(`(() => {
       window.scrollTo(0, document.documentElement.scrollHeight);
@@ -554,6 +555,9 @@ const useCases = async (t, test) => {
   }
   await evaluate(`document.documentElement.dataset.theme = 'dark'`);
   await t.shoot('carte-profil-390-sombre');
+  await evaluate(`document.documentElement.dataset.eco = ''; window.scrollTo(0, document.documentElement.scrollHeight)`);
+  await t.shoot('carte-profil-390-econome');
+  await evaluate(`delete document.documentElement.dataset.eco`);
   await evaluate(`document.documentElement.dataset.theme = 'light'`);
   await t.size(1440, 900);
   await click(TILE);
@@ -1091,7 +1095,7 @@ async function zoneDesktop(t, test) {
   const chosen = page.selected;
   await t.clickText('Ouvrir la sortie');
   test('« Ouvrir la sortie » ouvre son analyse', await t.waitFor(`location.pathname.endsWith('/analyse') && location.search.includes('depuis=carte')`));
-  const BACK = `[...document.querySelectorAll('.an-page a, .an-sheet a')].find((a) => a.textContent.includes('Carte des sorties'))`;
+  const BACK = `[...document.querySelectorAll('.an-page a, .an-sheet a')].find((a) => a.textContent.includes('Carte des activités'))`;
   await t.waitFor(`Boolean(${BACK})`, { timeout: 15_000 });
   await t.click(BACK);
   await t.waitFor(`Boolean(document.querySelector('.outing-results'))`);
@@ -1364,7 +1368,7 @@ async function similarDesktop(t, test) {
   const chosen = (await look()).selected;
   await t.clickText('Ouvrir la sortie');
   await t.waitFor(`location.pathname.endsWith('/analyse') && location.search.includes('depuis=carte')`);
-  const BACK = `[...document.querySelectorAll('.an-page a, .an-sheet a')].find((a) => a.textContent.includes('Carte des sorties'))`;
+  const BACK = `[...document.querySelectorAll('.an-page a, .an-sheet a')].find((a) => a.textContent.includes('Carte des activités'))`;
   await t.waitFor(`Boolean(${BACK})`, { timeout: 15_000 });
   await t.click(BACK);
   await t.waitFor(`Boolean(document.querySelector('.outing-results'))`);

@@ -2177,3 +2177,7 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Décision** : une barre logarithmique, aujourd'hui à gauche et la première sortie à droite, à la place des cinq choix fixes, trop grossiers ; la fenêtre peut finir avant aujourd'hui. Sans borne à un bout, une sortie nouvelle ou ancienne y entre d'elle-même.
     - **Piège, affichage différé** : les traces suivent la période par `useDeferredValue` pour que le curseur reste sous le doigt ; différer aussi les familles laissait le compte en retard d'un toucher (vu au banc).
     - **Piège, bord de l'écran** : au téléphone, un curseur au repos contre le bord tomberait dans la bande du geste « retour » d'Android : la barre en est écartée.
+
+453. La tuile de la carte en dessin plein, la page renommée « Carte des activités » (lot 380 ; 27/12, clos sans essai).
+    - **Décision** : le nom seul sur un dessin de carte, à la place de l'icône et des comptes. Les fichiers, composants et l'adresse `/carte` gardent leur nom.
+    - **Piège** : la tuile garde un fond opaque sous le dessin, car elle cache les radicelles de la racine qui pendent dessous (contrôlé par `largeur.mjs`).

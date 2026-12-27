@@ -5,7 +5,7 @@ import type { SportType } from '../core/types';
 import { at } from '../test/geo.fixture';
 import { sessionRecord } from '../test/record.fixture';
 import {
-  chipsThatFit, OUTING_FILTERS_DEFAULT, isTraced, outingsOf, outingsTotals, outingsTotalsText, outingsView, tracelessActivities, type TracedOuting,
+  chipsThatFit, OUTING_FILTERS_DEFAULT, isTraced, outingsOf, outingsView, tracelessActivities, type TracedOuting,
 } from './outingsView';
 import type { LibrarySession } from './record';
 
@@ -58,14 +58,6 @@ describe('sorties de la carte', () => {
     // Les deux jours choisis sont compris, et la fenêtre peut finir avant aujourd'hui.
     expect(files(outingsView(traced, { off: [], period: { from: day(400), to: day(3) } }).shown)).toBe('voile,vieille');
     expect(outingsView(traced, { off: [], period: { from: day(399), to: day(4) } }).shown).toEqual([]);
-  });
-
-  it('compte de la tuile : toutes les sorties, sans trace comprises, et les endroits', () => {
-    const totals = outingsTotals([...SESSIONS, session('loin', 'surf', 9, at(60_000, 0))], DEFAULT_ACTIVITIES, all);
-    expect(totals).toEqual({ outings: 7, places: 2 });
-    expect(outingsTotalsText(totals)).toBe('7 sorties, 2 endroits');
-    expect(outingsTotalsText({ outings: 1, places: 0 })).toBe('1 sortie');
-    expect(outingsTotalsText({ outings: 0, places: 0 })).toBe('');
   });
 
   it('pastilles : autant qu’il en tient avec « Tout voir » en deux rangées', () => {
