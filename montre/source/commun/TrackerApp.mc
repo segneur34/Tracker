@@ -24,6 +24,8 @@ class TrackerApp extends Application.AppBase {
     // Vrai tant qu'une boussole de saisie (ouverture ou menu) est à l'écran : elle se redessine d'elle-même, à son
     // minuteur (SaisieDirectionVue, qui le pose à onShow et l'ôte à onHide).
     var boussoleMontree as Boolean = false;
+    // Vrai tant que la liste des timers (ouvrirMenuDesTimers) est ouverte par-dessus « Sport ».
+    var timersMontres as Boolean = false;
     // Vrai quand une position a demandé un dessin depuis le dernier battement de la seconde.
     hidden var _positionDessinee as Boolean = false;
 
@@ -149,6 +151,11 @@ class TrackerApp extends Application.AppBase {
         var vue = _vue;
         if (vue == null) {
             return;
+        }
+        if (timersMontres) {
+            // Un timer arrive du téléphone : la liste se ferme d'abord, sinon « Sport » resterait dessous.
+            timersMontres = false;
+            WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
         }
         if (_sport != null || _ouverture != null) {
             _enregistreur.ouverture.phase = :pret;

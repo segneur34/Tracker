@@ -178,6 +178,22 @@ describe('timer lancé d’un côté, suivi de l’autre', () => {
   });
 });
 
+describe('timer de muscu choisi au poignet (élément 364)', () => {
+  it('montré ici comme un timer, rien ne s’enregistre, même dit par une montre qui enregistre', async () => {
+    watch.receive(timer({ k: 1, r: 1, s: [], p: 1 }));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(current()).toMatchObject({ kind: 'timer', startedAtMs: T0 });
+    expect(watch.starts).toHaveLength(0);
+    // Rien n'attend non plus que Tracker revienne à l'écran, et la montre n'a rien à ouvrir ni à enregistrer.
+    expect(watch.sent.at(-1)).toMatchObject({ t: 'tm', k: 1, r: 0, e: 0 });
+    page.listeners.forEach((l) => l());
+    await vi.advanceTimersByTimeAsync(10);
+    expect(watch.starts).toHaveLength(0);
+    watch.receive(timer({ k: 1, r: 0, c: [0, 1500] }));
+    expect(current()).toMatchObject({ kind: 'timer', commands: [{ kind: 'pause' }] });
+  });
+});
+
 describe('pause de l’enregistrement, partagée avec la montre (élément 353)', () => {
   const settle = () => vi.advanceTimersByTimeAsync(10);
   /** Timer et enregistrement partis des deux côtés, la montre à jour. */

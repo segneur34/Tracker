@@ -1,6 +1,9 @@
 package io.github.segneur.tracker;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import com.garmin.android.connectiq.ConnectIQ;
 import com.garmin.android.connectiq.IQApp;
@@ -11,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * Liaison avec l'application Tracker de la montre Garmin, par le SDK compagnon de Garmin et l'application Garmin
@@ -57,6 +61,11 @@ final class WatchLink {
     private boolean ready = false;
     /** Noms des montres connues de Garmin Connect. */
     private final List<String> watchNames = new ArrayList<>();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final WatchOutbox outbox = new WatchOutbox(
+        (ms, task) -> main.postDelayed(task, ms),
+        (key) -> Log.d(TAG, "message " + key + " : aucun état rendu, le suivant part")
+    );
 
     private WatchLink(Context context) {
         this.context = context.getApplicationContext();
@@ -147,20 +156,45 @@ final class WatchLink {
         return known == null ? new ArrayList<>() : known;
     }
 
-    /** Envoie un message à l'application de la montre ; vrai s'il est parti. L'application fermée ne le reçoit qu'à son ouverture. */
+    /**
+     * Confie un message à la file des envois (WatchOutbox) ; vrai s'il y a une montre à qui l'envoyer. L'application
+     * fermée ne le reçoit qu'à son ouverture.
+     */
     boolean send(Map<String, Object> message) {
-        boolean sent = false;
+        return send(String.valueOf(message.get("t")), () -> message);
+    }
+
+    /** `content` est fait au moment où le message part. */
+    private boolean send(String type, Supplier<Map<String, Object>> content) {
+        boolean queued = false;
         try {
             for (IQDevice watch : targets()) {
-                connectIq.sendMessage(watch, app, message, (to, from, status) -> {
-                    if (status != ConnectIQ.IQMessageStatus.SUCCESS) Log.d(TAG, "message " + message.get("t") + " non remis à la montre : " + status);
-                });
-                sent = true;
+                outbox.add(type + " " + watch.getDeviceIdentifier(), rank(type), (done) -> transmit(watch, type, content.get(), done));
+                queued = true;
             }
         } catch (Exception | LinkageError e) {
             Log.d(TAG, "envoi à la montre en échec : " + e);
         }
-        return sent;
+        return queued;
+    }
+
+    /** L'heure passe devant, elle cale les deux horloges ; les listes (« cfg »), longues et sans hâte, après le timer. */
+    static int rank(String type) {
+        return "h".equals(type) ? 0 : "cfg".equals(type) ? 2 : 1;
+    }
+
+    private void transmit(IQDevice watch, String type, Map<String, Object> message, Runnable done) {
+        try {
+            connectIq.sendMessage(watch, app, message, (to, from, status) -> {
+                boolean remitted = status == ConnectIQ.IQMessageStatus.SUCCESS;
+                if ("cfg".equals(type)) Log.d(TAG, "listes " + message.get("v") + (message.containsKey("p") ? "" : " (confirmées)") + " pour la montre : " + status);
+                else if (!remitted) Log.d(TAG, "message " + type + " non remis à la montre : " + status);
+                done.run();
+            });
+        } catch (Exception | LinkageError e) {
+            Log.d(TAG, "envoi de " + type + " à la montre en échec : " + e);
+            done.run();
+        }
     }
 
     /** Propose sur la montre d'ouvrir l'application : elle pose la question, rien ne s'ouvre sans accord. */
@@ -174,13 +208,17 @@ final class WatchLink {
         }
     }
 
-    /** L'heure du téléphone, en réponse au « bonjour » de la montre, qui en déduit l'écart entre les deux horloges : rendue ici, sans passer par la page, pour perdre le moins de temps. */
-    static Map<String, Object> clockAnswer(Map<?, ?> hello, long nowMs) {
+    /**
+     * L'heure du téléphone, en réponse au « bonjour » de la montre, qui en déduit l'écart entre les deux horloges : rendue
+     * ici, sans passer par la page, pour perdre le moins de temps. `heldMs` : ce que la réponse a attendu ici avant de
+     * partir ; ajouté au compteur de la montre (`m`), qu'elle tient pour l'instant de sa demande, il ne fausse pas le trajet.
+     */
+    static Map<String, Object> clockAnswer(Map<?, ?> hello, long heldMs, long nowMs) {
         Object at = hello.get("m");
         if (!(at instanceof Number)) return null;
         Map<String, Object> answer = new HashMap<>();
         answer.put("t", "h");
-        answer.put("m", ((Number) at).intValue());
+        answer.put("m", ((Number) at).intValue() + (int) heldMs);
         answer.put("i", Arrays.asList((int) (nowMs / 1000), (int) (nowMs % 1000)));
         return answer;
     }
@@ -202,9 +240,9 @@ final class WatchLink {
             }
             if (!(content instanceof Map) || "fc".equals(((Map<?, ?>) content).get("t"))) continue;
             Map<?, ?> map = (Map<?, ?>) content;
-            if ("h".equals(map.get("t"))) {
-                Map<String, Object> answer = clockAnswer(map, System.currentTimeMillis());
-                if (answer != null) send(answer);
+            if ("h".equals(map.get("t")) && map.get("m") instanceof Number) {
+                long receivedMs = SystemClock.elapsedRealtime();
+                send("h", () -> clockAnswer(map, SystemClock.elapsedRealtime() - receivedMs, System.currentTimeMillis()));
             }
             if (messageListener != null) messageListener.onMessage(map);
         }

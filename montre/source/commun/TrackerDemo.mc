@@ -356,6 +356,22 @@ function scenarioDemo() as Symbol {
     return :sportactivites;
 }
 
+// Les timers de muscu du téléphone : la ligne « Timer » d'Entraînement choisie, leur liste ouverte, l'un d'eux lancé.
+(:scenario_lignetimer)
+function scenarioDemo() as Symbol {
+    return :lignetimer;
+}
+
+(:scenario_listetimers)
+function scenarioDemo() as Symbol {
+    return :listetimers;
+}
+
+(:scenario_timermuscu)
+function scenarioDemo() as Symbol {
+    return :timermuscu;
+}
+
 // L'écran de données montré par la démonstration, choisi à la construction comme le scénario (annotations
 // :ecran_<nom>, base.excludeAnnotations du jungle) ; « Général » (:ecran_vitesse) sans autre réglage, « VMG » par
 // :ecran_vent.
@@ -478,6 +494,26 @@ module Demonstration {
             e.ouverture.commencer(e);
             app.suivreOuverture();
             e.ouverture.changerSport(e, 1);
+            return;
+        }
+        if (_scenario == :lignetimer || _scenario == :listetimers || _scenario == :timermuscu) {
+            retenirActivites([["run-intervals", "Fractionné à pied", 80, 0xC25700], ["bike-intervals", "Fractionné vélo", 81, 0xC07243]]);
+            e.timer.retenirTimers([["Muscu salle", [[1, 5, 40, 120]]], ["Muscu 2X5 rep 4min", [[1, 2, 60, 240]]], ["Gainage", [[1, 6, 45, 15]]]]);
+            e.activite = FAMILLE_ENTRAINEMENT;
+            e.ouverture.commencer(e);
+            app.suivreOuverture();
+            while (!e.ouverture.surTimer()) {
+                e.ouverture.changerSport(e, 1);
+            }
+            var boutonsSport = app.sport();
+            if (_scenario != :lignetimer && boutonsSport != null) {
+                boutonsSport.valider();
+            }
+            if (_scenario == :timermuscu) {
+                // Le choix du premier, comme MenuTimerBoutons.onSelect.
+                WatchUi.popView(WatchUi.SLIDE_DOWN);
+                choisirDansMenuTimer(e, e.timer.timers[0], false);
+            }
             return;
         }
         if (_scenario == :timerjournal) {

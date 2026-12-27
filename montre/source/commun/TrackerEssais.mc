@@ -1045,13 +1045,13 @@ function essaiFamilles(logger as Logger) as Boolean {
         var options = e.optionsDeSession();
         Test.assert(options[:sport] == sports[i]);
         Test.assertEqual(options[:name] as String, WatchUi.loadResource(famille.nom) as String);
-        e.changerActivite(FAMILLES, 1);
+        e.ouverture.changerSport(e, 1);
     }
     Test.assertEqual(e.activite, FAMILLE_VOILE);
-    e.changerActivite(FAMILLES, -1);
+    e.ouverture.changerSport(e, -1);
     Test.assertEqual(e.activite, FAMILLE_ENTRAINEMENT);
     e.etat = EN_COURS;
-    e.changerActivite(FAMILLES, 1);
+    e.ouverture.changerSport(e, 1);
     Test.assertEqual(e.activite, FAMILLE_ENTRAINEMENT);
     // Les plages de codes : activités de Gtracker (1 à 8), puis celles à venir.
     var deCodes = [1, 3, 4, 8, 19, 21, 39, 59, 79, 99] as Array<Number>;
@@ -2031,13 +2031,44 @@ function essaiActivitesDuTelephone(logger as Logger) as Boolean {
     return true;
 }
 
-// La liaison des essais : elle retient le dernier message au lieu de l'envoyer.
+// La liaison des essais : elle retient le dernier message au lieu de l'envoyer. Avec une heure donnée (heureS), le
+// téléphone est à portée et le temps avance à la main (apres).
 (:test)
 class LiaisonEssai extends Liaison {
     var parti as Dictionary or Null = null;
+    var heureS as Number or Null = null;
 
     function initialize(enregistreur as Enregistreur) {
         Liaison.initialize(enregistreur);
+    }
+
+    function heure() as Number {
+        var s = heureS;
+        return s != null ? s : Liaison.heure();
+    }
+
+    function aPortee() as Boolean {
+        return heureS != null || Liaison.aPortee();
+    }
+
+    // Le message parti après ces secondes, le précédent rendu par la montre ; null si rien ne part.
+    function apres(secondes as Number) as Dictionary or Null {
+        heureS = heure() + secondes;
+        onComplete();
+        parti = null;
+        envoyer(null);
+        return parti;
+    }
+
+    // Vrai si un bonjour part, à cette demande et cette version des listes.
+    function bonjour(secondes as Number, q as Number, v as Number) as Boolean {
+        var m = apres(secondes);
+        return m != null && "h".equals(m["t"]) && m["q"] == q && m["v"] == v;
+    }
+
+    // L'heure du téléphone, en réponse au dernier bonjour.
+    function rendreLHeure() as Void {
+        recevoir({ "t" => "h", "m" => System.getTimer(), "i" => [1700000000, 0] });
     }
 
     function transmettre(message as Dictionary) as Void {
@@ -2091,6 +2122,235 @@ class EnregistreurEssai extends Enregistreur {
         }
         return m;
     }
+}
+
+// --- Les listes du téléphone et les timers au poignet (éléments 363 et 364). ---
+
+// Les listes gardées par le simulateur, mises de côté le temps d'un essai, avec celles déjà lues.
+(:test)
+class ListesGardees {
+    static const CLES = [CLE_ACTIVITES, CLE_SEANCES, CLE_TIMERS, CLE_VERSION_LISTES, CLE_DERNIERE_ACTIVITE, CLE_DERNIER_ID] as Array<String>;
+    hidden var _valeurs as Array<Application.PropertyValueType> = [] as Array<Application.PropertyValueType>;
+    hidden var _recues as Dictionary<Number, Array<Number>>;
+    hidden var _fiches as Array<FicheRecue>;
+
+    function initialize() {
+        _recues = activitesRecues;
+        _fiches = fichesRecues;
+        for (var i = 0; i < CLES.size(); i++) {
+            _valeurs.add(Application.Storage.getValue(CLES[i]) as Application.PropertyValueType);
+            Application.Storage.deleteValue(CLES[i]);
+        }
+        retenirActivites([]);
+    }
+
+    function rendre() as Void {
+        activitesRecues = _recues;
+        fichesRecues = _fiches;
+        for (var i = 0; i < CLES.size(); i++) {
+            var valeur = _valeurs[i];
+            if (valeur == null) {
+                Application.Storage.deleteValue(CLES[i]);
+            } else {
+                Application.Storage.setValue(CLES[i], valeur);
+            }
+        }
+    }
+
+    static function cfg(version as Number, seances as Array, timers as Array) as Dictionary {
+        return { "t" => "cfg", "v" => version, "a" => [["run-intervals", "Fractionné", 80, 0xC25700]], "p" => seances, "u" => timers };
+    }
+}
+
+// Listes perdues après l'heure : redemandées lentement jusqu'à la confirmation, puis plus rien. Un changement s'accuse à sa
+// version ; une séance effacée s'en va ; la version est retrouvée à l'ouverture suivante.
+(:test)
+function essaiListesRedemandees(logger as Logger) as Boolean {
+    var garde = new ListesGardees();
+    var e = new EnregistreurEssai();
+    var l = new LiaisonEssai(e);
+    var dix = ["10-10", [[1, 20, 10, 10]]];
+    var trente = ["30-30", [[1, 20, 30, 30]]];
+    var salle = ["Muscu salle", [[1, 4, 40, 120]]];
+    var bien = l.bonjour(1000, 1, 0);
+    // L'heure arrive trois fois, les listes jamais.
+    for (var i = 0; i < 3; i++) {
+        l.rendreLHeure();
+        bien = bien && l.apres(4) == null && l.bonjour(1, 1, 0);
+    }
+    for (var i = 0; i < 20; i++) {
+        bien = bien && l.apres(29) == null && l.bonjour(1, 1, 0);
+    }
+    // Elles arrivent : accusées aussitôt, et confirmées par le téléphone.
+    l.recevoir(ListesGardees.cfg(77, [dix, trente], [salle]));
+    bien = bien && e.timer.seances.size() == 2 && e.timer.timers.size() == 1 && e.timer.timers[0].muscu && !e.timer.seances[0].muscu;
+    bien = bien && l.bonjour(0, 1, 77) && l.bonjour(30, 1, 77);
+    l.recevoir({ "t" => "cfg", "v" => 77 });
+    bien = bien && l.apres(60) == null && l.apres(600) == null && e.timer.seances.size() == 2;
+    // Un changement en cours de route, une séance et le timer effacés ; redites, elles sont seulement accusées.
+    l.recevoir(ListesGardees.cfg(78, [trente], []));
+    bien = bien && e.timer.seances.size() == 1 && e.timer.seances[0].nom.equals("30-30") && e.timer.timers.size() == 0;
+    bien = bien && l.bonjour(0, 1, 78);
+    l.recevoir(ListesGardees.cfg(78, [trente], []));
+    bien = bien && l.bonjour(0, 0, 78) && l.apres(600) == null;
+    // L'ouverture suivante : la version et les listes gardées.
+    var suivante = new EnregistreurEssai();
+    suivante.timer.relireSeances();
+    var l2 = new LiaisonEssai(suivante);
+    // Un message resté en attente, rendu avant le premier bonjour, ne confirme rien.
+    l2.recevoir({ "t" => "cfg", "v" => 78 });
+    bien = bien && suivante.timer.seances.size() == 1 && l2.bonjour(1000, 1, 78);
+    garde.rendre();
+    Test.assert(bien);
+    return true;
+}
+
+// Un téléphone d'avant : ses listes sans version valent confirmation, les timers d'ici restent, et le téléphone à jour
+// saura à la version nulle qu'il doit tout redire.
+(:test)
+function essaiListesDUnAncienTelephone(logger as Logger) as Boolean {
+    var garde = new ListesGardees();
+    var e = new EnregistreurEssai();
+    var l = new LiaisonEssai(e);
+    var bien = l.bonjour(1000, 1, 0);
+    l.recevoir(ListesGardees.cfg(77, [], [["Muscu", [[1, 4, 40, 120]]]]));
+    bien = bien && l.bonjour(0, 1, 77);
+    l.recevoir({ "t" => "cfg", "a" => [], "p" => [["A", [[1, 3, 30, 20]]]] });
+    bien = bien && e.timer.seances.size() == 1 && e.timer.timers.size() == 1;
+    for (var i = 0; i < 3; i++) {
+        l.rendreLHeure();
+    }
+    bien = bien && l.apres(600) == null;
+    var l2 = new LiaisonEssai(e);
+    bien = bien && l2.bonjour(1000, 1, 0);
+    garde.rendre();
+    Test.assert(bien);
+    return true;
+}
+
+// La vraie liste de l'utilisateur au 26/12, telle que le téléphone l'envoie (noms coupés à 28 lettres) ; et trente séances.
+(:test)
+function essaiVraieListe(logger as Logger) as Boolean {
+    var s = new SuiviTimer();
+    s.retenirSeances([
+        ["20X 10-10", [[1, 20, 10, 10]]], ["20 X 20-20", [[1, 20, 20, 20]]], ["Teste fcmax", [[0, 0, 600], [1, 3, 120, 60], [0, 2, 300]]],
+        ["20 × 0:30 / 0:25", [[1, 20, 30, 25]]], ["Échauffement 10:00 + 10 × 2:", [[0, 0, 600], [1, 10, 120, 45], [0, 2, 600]]]
+    ]);
+    Test.assert(s.seances.size() == 5 && s.seances[4].blocs.size() == 3 && s.timers.size() == 0);
+    Test.assertEqual(formaterReste(dureeSeance(s.seances[4].blocs) - TIMER_DEPART_MS), "46:45");
+    var trente = [] as Array<Object>;
+    for (var i = 0; i < 31; i++) {
+        trente.add(["S" + i, [[1, 3, 30, 20]]]);
+    }
+    s.retenirSeances(trente);
+    s.retenirTimers(trente);
+    Test.assert(s.seances.size() == 30 && s.timers.size() == 30 && s.timers[29].nom.equals("S29"));
+    return true;
+}
+
+// La ligne « Timer » d'Entraînement : elle paraît et s'en va avec les timers, avec ou sans activité reçue ; « OK » n'y mène
+// à aucune session, et l'activité choisie reste une vraie activité.
+(:test)
+function essaiLigneTimer(logger as Logger) as Boolean {
+    var garde = new ListesGardees();
+    var salle = [["Muscu salle", [[1, 4, 40, 120]]]];
+    var e = new EnregistreurEssai();
+    var o = e.ouverture;
+    // Sans activité reçue ni timer, la famille mène droit à « Prêt » ; avec un timer, elle reste à choisir, au-dessus de lui.
+    e.activite = FAMILLE_ENTRAINEMENT;
+    o.validerSport(e);
+    var bien = o.phase == :pret && o.revenirAuSport(e) && o.phase == :famille;
+    e.timer.retenirTimers(salle);
+    o.validerSport(e);
+    bien = bien && o.phase == :activite && !o.surTimer() && o.choix(e).size() == 2 && o.choisi(e) == FAMILLE_ENTRAINEMENT;
+    o.changerSport(e, 1);
+    bien = bien && o.surTimer() && o.choisi(e) == LIGNE_TIMER && e.activite == FAMILLE_ENTRAINEMENT;
+    o.validerSport(e);
+    bien = bien && o.phase == :activite && o.surTimer();
+    // Le dernier timer effacé pendant qu'on est dessus : la ligne s'en va, rien ne bloque.
+    e.timer.retenirTimers([]);
+    o.suivreTimers(e);
+    bien = bien && !o.surTimer() && o.choix(e).size() == 1 && o.choisi(e) == FAMILLE_ENTRAINEMENT;
+    o.changerSport(e, 1);
+    o.validerSport(e);
+    bien = bien && o.phase == :pret && o.revenirAuSport(e) && o.phase == :famille;
+    // Avec deux activités de fractionné, la seconde utilisée en dernier.
+    retenirActivites([["run-intervals", "Fractionné", 80, 0xC25700], ["bike-intervals", "Fractionné vélo", 81, 0xC07243], ["a-trail", "Trail", 20, 0xF0504A]]);
+    Application.Storage.setValue(CLE_DERNIER_ID, "bike-intervals");
+    bien = bien && o.choix(e) == FAMILLES;
+    e.timer.retenirTimers(salle);
+    o.validerSport(e);
+    bien = bien && o.choix(e).size() == 3 && activitesDe(FAMILLE_ENTRAINEMENT).size() == 2 && e.activite == CODE_RECUES + 1;
+    o.changerSport(e, -1);
+    o.changerSport(e, -1);
+    bien = bien && o.surTimer() && e.activite == CODE_RECUES;
+    var ligne = activiteDeCode(o.choisi(e));
+    bien = bien && ligne.nomAffiche().equals(WatchUi.loadResource(Rez.Strings.TitreTimer)) && ligne.couleur == activiteDeCode(FAMILLE_ENTRAINEMENT).couleur && logoDe(ligne, true) != null;
+    // Des familles, puis de nouveau la liste : jamais sur « Timer » d'emblée.
+    bien = bien && o.revenirAuxFamilles(e) && e.activite == FAMILLE_ENTRAINEMENT;
+    o.validerSport(e);
+    bien = bien && !o.surTimer() && e.activite == CODE_RECUES + 1;
+    // Les autres familles ne la montrent pas.
+    e.activite = CODE_RECUES + 2;
+    bien = bien && o.choix(e).size() == 1;
+    garde.rendre();
+    Test.assert(bien);
+    return true;
+}
+
+// Un timer choisi au poignet : dit au téléphone avec k à 1, sans enregistrement d'aucun côté, même quand un téléphone
+// d'avant le prend pour un fractionné ; fini, « Prêt » porte une vraie activité et le bas droit ramène à « Sport ».
+(:test)
+function essaiTimerAuPoignet(logger as Logger) as Boolean {
+    var garde = new ListesGardees();
+    retenirActivites([["run-intervals", "Fractionné", 80, 0xC25700], ["bike-intervals", "Fractionné vélo", 81, 0xC07243]]);
+    Application.Storage.setValue(CLE_DERNIER_ID, "bike-intervals");
+    var e = new EnregistreurEssai();
+    var o = e.ouverture;
+    var l = new LiaisonEssai(e);
+    e.timer.retenirTimers([["A", [[1, 3, 30, 20]]]]);
+    o.commencer(e);
+    var bien = o.phase == :activite && e.activite == CODE_RECUES + 1;
+    o.changerSport(e, -1);
+    o.changerSport(e, -1);
+    bien = bien && o.surTimer();
+    // Ce que fait le choix d'un timer (choisirDansMenuTimer), sans l'écran ni la vraie liaison, où le simulateur se fige.
+    e.timer.lancer(e.timer.timers[0]);
+    o.quitterTimer(e);
+    o.phase = :pret;
+    e.relierAuTimer();
+    var c = e.timer.course as CourseTimer;
+    bien = bien && !o.surTimer() && e.activite == CODE_RECUES + 1 && e.etat == AVANT_DEPART && c.muscu && !c.auJournal;
+    var m = l.apres(1000);
+    bien = bien && m != null && "tm".equals(m["t"]) && m["k"] == 1 && m["r"] == 0;
+    // Le téléphone le redit, enregistrant autre chose : rien ne démarre ici.
+    l.recevoir(EnregistreurEssai.duTelephone(e, [] as Array<Number>, { "s" => [], "p" => ENR_COURS }));
+    bien = bien && e.departs == 0 && e.etat == AVANT_DEPART && !e.timer.aDire && c.muscu;
+    // « Enregistrer ici » pendant qu'il court : la session d'ici ne se dit pas au téléphone comme à suivre.
+    e.etat = EN_COURS;
+    e.timer.commencerSession();
+    e.timer.commander(CMD_PAUSE);
+    m = l.apres(1);
+    if (m != null && "ok".equals(m["t"])) {
+        m = l.apres(1);
+    }
+    bien = bien && m != null && "tm".equals(m["t"]) && m["r"] == 0 && m["k"] == 1 && e.timer.pourLeJournal().size() == 0;
+    e.etat = AVANT_DEPART;
+    // Arrêté : « Prêt » sur la vraie activité, puis « Sport ».
+    e.timer.commander(CMD_ARRETER);
+    bien = bien && !e.timer.actif() && (e.optionsDeSession()[:name] as String).equals("Fractionné vélo");
+    bien = bien && o.revenirAuSport(e) && o.phase == :activite && !o.surTimer() && o.choix(e).size() == 3;
+    e.timer.taire();
+    // Un fractionné lancé ensuite n'en garde rien.
+    e.timer.retenirSeances([["B", [[1, 3, 30, 20]]]]);
+    e.timer.lancer(e.timer.seances[0]);
+    var neuf = e.timer.course as CourseTimer;
+    m = l.apres(1);
+    bien = bien && neuf.auJournal && !neuf.muscu && m != null && !m.hasKey("k");
+    e.timer.taire();
+    garde.rendre();
+    Test.assert(bien);
+    return true;
 }
 
 // Tout en pause au poignet, puis tout repris : le timer et la session d'ici, et ce qui en part au téléphone. La pause du

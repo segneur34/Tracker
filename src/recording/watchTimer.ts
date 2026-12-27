@@ -14,16 +14,22 @@ import {
  *
  * Un message : dictionnaire de textes, d'entiers de 32 bits et de listes ; un instant y est [secondes, millisecondes].
  * Une clé inconnue y est ignorée, un numéro de commande inconnu fait rejeter le message : du neuf passe par une clé
- * neuve (`s` et `p`, la pause de l'enregistrement, élément 353 ; `k`, une séance du Timer, élément 355), jamais par une
- * commande de plus.
+ * neuve (`s` et `p`, la pause de l'enregistrement, élément 353 ; `k`, une séance du Timer, élément 355, dans les deux
+ * sens depuis l'élément 364), jamais par une commande de plus.
+ *
+ * Les listes de la montre (« cfg » : `a` les activités, `p` les séances de fractionné, `u` les timers) portent leur version
+ * `v`, un entier tiré de leur contenu (élément 363). La montre dit la version qu'elle garde dans chaque « h » : la même
+ * qu'ici, un « cfg » réduit à `v` le lui confirme ; une autre, les listes partent. Un « h » sans `v` vient d'une montre
+ * d'avant, un « cfg » sans `v` d'un téléphone d'avant.
  */
 
 /** Commandes, par leur numéro dans les messages. */
 const COMMANDS: readonly IntervalCommand[] = ['pause', 'resume', 'skip', 'stop'];
 const MAX_COMMANDS = 200;
-const MAX_WATCH_PRESETS = 12;
 const MAX_WATCH_ACTIVITIES = 24;
 const MAX_NAME = 28;
+/** Taille d'un message que le SDK de Garmin refuse au-delà (16 384 octets), avec une marge. */
+export const MAX_WATCH_BYTES = 16_000;
 
 type Message = Record<string, unknown>;
 type Blocks = number[][];
@@ -98,17 +104,55 @@ export const watchActivityCard = (activity: Activity): WatchActivityCard | null 
   return [activity.id, activity.name.slice(0, MAX_NAME), code, parseInt(shadeForTheme(activity.color, true).slice(1), 16)];
 };
 
-/** Réglages pour la montre : les activités montrées, à leur couleur, et les séances gardées, la dernière lancée en tête. */
-export const watchSettingsMessage = (activities: readonly Activity[], presets: readonly IntervalPreset[], last: IntervalWorkout): Message => {
+/** Une liste de séances et la dernière lancée, telles que les Réglages les gardent (`IntervalSettings`). */
+interface WatchPresets {
+  presets: readonly IntervalPreset[];
+  last: IntervalWorkout;
+}
+
+/** Les séances gardées, et elles seules ; la dernière lancée en tête si elle en est. */
+const encodePresets = ({ presets, last }: WatchPresets): unknown[] => {
   const label = workoutLabel(last);
   const same = presets.find((p) => workoutLabel(p.workout) === label);
-  const list = [{ name: same?.name ?? label, workout: last }, ...presets.filter((p) => p !== same)];
-  return {
-    t: 'cfg',
-    a: activities.map(watchActivityCard).filter((card) => card !== null).slice(0, MAX_WATCH_ACTIVITIES),
-    p: list.slice(0, MAX_WATCH_PRESETS).map((p) => [p.name.slice(0, MAX_NAME), encodeBlocks(p.workout)]),
-  };
+  const list = same ? [same, ...presets.filter((p) => p !== same)] : presets;
+  return list.map((p) => [p.name.slice(0, MAX_NAME), encodeBlocks(p.workout)]);
 };
+
+/** Octets d'un message une fois écrit par le SDK de Garmin (mesuré sur sa version 2.4.0) ; au plus, un texte répété n'y étant gardé qu'une fois. */
+export const watchMessageBytes = (message: unknown): number => {
+  const size = (value: unknown): number => {
+    if (typeof value === 'string') return 8 + new TextEncoder().encode(value).length;
+    if (Array.isArray(value)) return 5 + value.reduce((sum: number, item) => sum + size(item), 0);
+    if (typeof value === 'object' && value !== null) return 5 + Object.entries(value).reduce((sum, [key, item]) => sum + size(key) + size(item), 0);
+    return 5;
+  };
+  return 16 + size(message);
+};
+
+/** La version de listes : un entier positif de 31 bits tiré de leur contenu (FNV-1a), 0 disant à la montre « aucune liste ». */
+const contentVersion = (content: unknown): number => {
+  let hash = 0x811c9dc5;
+  for (const char of new TextEncoder().encode(JSON.stringify(content))) hash = Math.imul(hash ^ char, 0x01000193);
+  return (hash & 0x7fffffff) || 1;
+};
+
+/** Un message « cfg », avec la version de ses listes. */
+export type WatchSettingsMessage = Message & { v: number };
+
+/**
+ * Les listes pour la montre : les activités montrées, à leur couleur, les séances de fractionné gardées et les timers
+ * (muscu). Les mêmes qu'ici : une séance retirée n'y est plus, même lancée en dernier. Un message trop gros pour le SDK
+ * (des dizaines de séances de vingt blocs) perd les dernières de la liste la plus longue.
+ */
+export const watchSettingsMessage = (activities: readonly Activity[], intervals: WatchPresets, timers: WatchPresets): WatchSettingsMessage => {
+  const a = activities.map(watchActivityCard).filter((card) => card !== null).slice(0, MAX_WATCH_ACTIVITIES);
+  const [p, u] = [encodePresets(intervals), encodePresets(timers)];
+  while (watchMessageBytes({ t: 'cfg', v: 0, a, p, u }) > MAX_WATCH_BYTES) (p.length >= u.length ? p : u).pop();
+  return { t: 'cfg', v: contentVersion([a, p, u]), a, p, u };
+};
+
+/** La montre a déjà les listes d'ici : rien que leur version, pour qu'elle cesse de les demander. */
+export const watchSettingsKnownMessage = (version: number): Message => ({ t: 'cfg', v: version });
 
 /** Le timer pour la montre ; `recording` : l'activité enregistrée ici, `null` sinon ; `openPhone` : Tracker est à ouvrir pour enregistrer. */
 export const watchTimerMessage = (run: IntervalRun, recording: Activity | null, openPhone: boolean, { pause, phase }: PauseSharing): Message => {
@@ -118,7 +162,7 @@ export const watchTimerMessage = (run: IntervalRun, recording: Activity | null, 
     c: run.commands.flatMap(({ kind, atMs }) => [COMMANDS.indexOf(kind), Math.max(0, Math.round(atMs - run.startedAtMs))]),
     r: card ? 1 : 0, ...(card ? { a: card } : {}), e: openPhone ? 1 : 0,
     s: encodePause(pause, run.startedAtMs), p: PHASES.indexOf(phase),
-    // Une séance du Timer (muscu) : la montre la montre, sans la prendre pour les répétitions de sa trace.
+    // Une séance du Timer (muscu) : la montre la montre, sans enregistrer ni la prendre pour les répétitions de sa trace.
     ...(run.kind === 'timer' ? { k: 1 } : {}),
   };
 };
@@ -128,12 +172,16 @@ export const watchAckMessage = (run: IntervalRun, pause: RecordingPause | null):
   ({ t: 'ok', i: encodeInstant(run.startedAtMs), n: run.commands.length, s: encodePause(pause, run.startedAtMs) });
 
 export type WatchMessage =
-  /** La montre s'ouvre ; `asks` : elle veut les réglages et le timer. */
-  | { type: 'hello'; asks: boolean }
+  /**
+   * La montre est ouverte ; `asks` : elle veut ses listes et le timer ; `version` : celle des listes qu'elle garde, 0 sans
+   * liste, `null` d'une montre d'avant, qui ne la dit pas.
+   */
+  | { type: 'hello'; asks: boolean; version: number | null }
   /** La montre connaît ce timer, avec tant de commandes ; `sharing.phase` : ce qu'elle sait de l'enregistrement d'ici. */
   | { type: 'ack'; startedAtMs: number; commands: number; sharing: PauseSharing | null }
   /**
-   * Le timer de la montre ; `recording` : elle enregistre ; `activityId` : son activité, `null` si inconnue ;
+   * Le timer de la montre, `run.kind` à « timer » pour une séance du Timer (muscu) choisie au poignet ; `recording` : elle
+   * enregistre, jamais dit d'une séance du Timer ; `activityId` : son activité, `null` si inconnue ;
    * `sharing` : la pause de l'enregistrement et l'état du sien, `null` d'une montre qui ne les partage pas.
    */
   | { type: 'timer'; run: IntervalRun; recording: boolean; activityId: string | null; sharing: PauseSharing | null };
@@ -142,7 +190,7 @@ export type WatchMessage =
 export const readWatchMessage = (value: unknown): WatchMessage | null => {
   if (typeof value !== 'object' || value === null) return null;
   const m = value as Message;
-  if (m.t === 'h') return { type: 'hello', asks: m.q === 1 };
+  if (m.t === 'h') return { type: 'hello', asks: m.q === 1, version: isInt(m.v, 0, 0x7fffffff) ? m.v : null };
   const startedAtMs = decodeInstant(m.i);
   if (startedAtMs === null) return null;
   const sharing = decodeSharing(m, startedAtMs);
@@ -155,8 +203,9 @@ export const readWatchMessage = (value: unknown): WatchMessage | null => {
     if (!isInt(kind, 0, COMMANDS.length - 1) || !isInt(offsetMs, 0, 0x7fffffff)) return null;
     commands.push({ kind: COMMANDS[kind], atMs: startedAtMs + offsetMs });
   }
+  const muscu = m.k === 1;
   return {
-    type: 'timer', run: { workout, startedAtMs, commands }, recording: m.r === 1,
+    type: 'timer', run: { workout, startedAtMs, commands, ...(muscu ? { kind: 'timer' } : {}) }, recording: m.r === 1 && !muscu,
     activityId: typeof m.a === 'string' && m.a !== '' ? m.a : null, sharing,
   };
 };

@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.Test;
 
@@ -90,10 +91,34 @@ public class WatchHeartMessageTest {
     public void lHeureRendueALaMontre() {
         java.util.Map<String, Object> bonjour = new java.util.HashMap<>();
         bonjour.put("t", "h");
-        org.junit.Assert.assertNull(WatchLink.clockAnswer(bonjour, 1_700_000_000_250L));
+        org.junit.Assert.assertNull(WatchLink.clockAnswer(bonjour, 0, 1_700_000_000_250L));
         bonjour.put("m", 1234);
-        java.util.Map<String, Object> reponse = WatchLink.clockAnswer(bonjour, 1_700_000_000_250L);
+        java.util.Map<String, Object> reponse = WatchLink.clockAnswer(bonjour, 0, 1_700_000_000_250L);
         org.junit.Assert.assertEquals(1234, reponse.get("m"));
         org.junit.Assert.assertEquals(java.util.Arrays.asList(1_700_000_000, 250), reponse.get("i"));
+    }
+
+    /** Le calcul de la montre (Horloge.lireTelephone) : l'heure rendue, tenue pour celle du milieu du trajet. */
+    private static long ecartVuParLaMontre(Map<String, Object> reponse, int recueA) {
+        List<?> heure = (List<?>) reponse.get("i");
+        int depart = (Integer) reponse.get("m");
+        return (Integer) heure.get(0) * 1000L + (Integer) heure.get(1) - depart - (recueA - depart) / 2;
+    }
+
+    @Test
+    public void uneAttenteDansLaFileNeFaussePasLesHorloges() {
+        // Demande partie à 1 000 au compteur de la montre, 200 ms de trajet dans chaque sens ; vraie heure : compteur + ecart.
+        long ecart = 1_700_000_000_000L;
+        Map<String, Object> bonjour = new HashMap<>();
+        bonjour.put("m", 1000);
+        assertEquals(ecart, ecartVuParLaMontre(WatchLink.clockAnswer(bonjour, 0, ecart + 1200), 1400));
+        assertEquals(ecart, ecartVuParLaMontre(WatchLink.clockAnswer(bonjour, 3000, ecart + 4200), 4400));
+    }
+
+    @Test
+    public void lHeurePasseDevantLeTimerQuiPasseDevantLesListes() {
+        assertTrue(WatchLink.rank("h") < WatchLink.rank("tm"));
+        assertEquals(WatchLink.rank("tm"), WatchLink.rank("ok"));
+        assertTrue(WatchLink.rank("ok") < WatchLink.rank("cfg"));
     }
 }

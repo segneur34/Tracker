@@ -1,3 +1,4 @@
+import Toybox.Application;
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.WatchUi;
@@ -215,15 +216,30 @@ function ouvrirMenuTimer(enregistreur as Enregistreur, avantDepart as Boolean, a
         menu.addItem(new WatchUi.MenuItem(Rez.Strings.TimerPasser, null, CMD_PASSER, null));
         menu.addItem(new WatchUi.MenuItem(Rez.Strings.TimerArreter, null, CMD_ARRETER, null));
     } else {
-        for (var i = 0; i < timer.seances.size(); i++) {
-            var seance = timer.seances[i];
-            menu.addItem(new WatchUi.MenuItem(seance.nom, formaterReste(dureeSeance(seance.blocs) - TIMER_DEPART_MS), seance, null));
-        }
+        ajouterSeances(menu, timer.seances);
         if (avantDepart) {
             menu.addItem(new WatchUi.MenuItem(Rez.Strings.SansTimer, null, :sans, null));
         }
     }
     WatchUi.pushView(menu, new MenuTimerBoutons(enregistreur, avantDepart), WatchUi.SLIDE_UP);
+}
+
+// Une ligne par séance : son nom, sa durée dessous.
+function ajouterSeances(menu as WatchUi.Menu2, seances as Array<Seance>) as Void {
+    for (var i = 0; i < seances.size(); i++) {
+        var seance = seances[i];
+        menu.addItem(new WatchUi.MenuItem(seance.nom, formaterReste(dureeSeance(seance.blocs) - TIMER_DEPART_MS), seance, null));
+    }
+}
+
+// La liste des timers de muscu, ouverte par la ligne « Timer » d'Entraînement (Ouverture) : l'un d'eux part tout de suite,
+// sans enregistrement ni attente du GPS, et se montre aussi au téléphone.
+function ouvrirMenuDesTimers(enregistreur as Enregistreur) as Void {
+    var menu = new WatchUi.Menu2({:title => Rez.Strings.TitreTimer});
+    ajouterSeances(menu, enregistreur.timer.timers);
+    var app = Application.getApp() as TrackerApp;
+    app.timersMontres = true;
+    WatchUi.pushView(menu, new MenuTimerBoutons(enregistreur, false), WatchUi.SLIDE_UP);
 }
 
 class MenuTimerBoutons extends WatchUi.Menu2InputDelegate {
@@ -237,7 +253,15 @@ class MenuTimerBoutons extends WatchUi.Menu2InputDelegate {
         _avantDepart = avantDepart;
     }
 
+    function onBack() as Void {
+        var app = Application.getApp() as TrackerApp;
+        app.timersMontres = false;
+        WatchUi.popView(WatchUi.SLIDE_DOWN);
+    }
+
     function onSelect(choix as WatchUi.MenuItem) as Void {
+        var app = Application.getApp() as TrackerApp;
+        app.timersMontres = false;
         WatchUi.popView(WatchUi.SLIDE_DOWN);
         choisirDansMenuTimer(_enregistreur, choix.getId() as Object, _avantDepart);
     }
@@ -250,6 +274,7 @@ function choisirDansMenuTimer(enregistreur as Enregistreur, id as Object, avantD
         timer.choisie = id instanceof Seance ? id : null;
     } else if (id instanceof Seance) {
         timer.lancer(id);
+        enregistreur.ouverture.quitterTimer(enregistreur);
         enregistreur.relierAuTimer();
         montrerLeTimer();
     } else {

@@ -337,10 +337,11 @@ export function argumentsMonkeyc({ appareil, jungle, sortie, cle, essais = false
  * avec l'écran de choix, le téléphone seul enregistre), `timervitesse` et `timermoyenne` (« Timer » avec des positions : la
  * vitesse au travail, la moyenne de la répétition au repos), `timerjournal` (deux timers et leurs commandes, puis
  * « Enregistrer » : le journal écrit au résumé du fichier FIT, ses mots dans la sortie), `seances` (« Prêt » à
- * l'entraînement, le menu des séances ouvert), `sportactivites` (« Sport » sur les activités reçues du téléphone) ; `avant` est « Prêt » avec la
- * voile et le vent du 240.
+ * l'entraînement, le menu des séances ouvert), `sportactivites` (« Sport » sur les activités reçues du téléphone),
+ * `lignetimer`, `listetimers` et `timermuscu` (la ligne « Timer » d'Entraînement choisie, la liste des timers ouverte, l'un
+ * d'eux lancé sans session) ; `avant` est « Prêt » avec la voile et le vent du 240.
  */
-export const SCENARIOS_DEMO = ['aucun', 'avant', 'marche', 'pause', 'fin', 'perdu', 'inconnu', 'descente', 'rapide', 'enregistrer', 'menu', 'saisie', 'refus', 'saisie70', 'saisie200', 'saisie20', 'saisiefixe', 'tenue', 'apied', 'ouverture', 'sansvent', 'recherche', 'sport', 'sportpied', 'sportvelo', 'sportsurf', 'sportentrainement', 'pied', 'velo', 'entrainement', 'retour', 'piedmarche', 'velomarche', 'piedmenu', 'menupret', 'surf', 'vagues', 'surfsansvagues', 'surfmarche', 'surfmenu', 'basdroit', 'surfbasdroit', 'timer', 'timerrepos', 'timerpause', 'timergeneral', 'pausetotale', 'choixpause', 'timermenu', 'timersansenreg', 'choixsansenreg', 'timertel', 'timervitesse', 'timermoyenne', 'timerjournal', 'seances', 'sportactivites']
+export const SCENARIOS_DEMO = ['aucun', 'avant', 'marche', 'pause', 'fin', 'perdu', 'inconnu', 'descente', 'rapide', 'enregistrer', 'menu', 'saisie', 'refus', 'saisie70', 'saisie200', 'saisie20', 'saisiefixe', 'tenue', 'apied', 'ouverture', 'sansvent', 'recherche', 'sport', 'sportpied', 'sportvelo', 'sportsurf', 'sportentrainement', 'pied', 'velo', 'entrainement', 'retour', 'piedmarche', 'velomarche', 'piedmenu', 'menupret', 'surf', 'vagues', 'surfsansvagues', 'surfmarche', 'surfmenu', 'basdroit', 'surfbasdroit', 'timer', 'timerrepos', 'timerpause', 'timergeneral', 'pausetotale', 'choixpause', 'timermenu', 'timersansenreg', 'choixsansenreg', 'timertel', 'timervitesse', 'timermoyenne', 'timerjournal', 'seances', 'sportactivites', 'lignetimer', 'listetimers', 'timermuscu']
 
 /**
  * Écrans de données que la démonstration peut montrer, chacun gardé par son annotation `ecran_<nom>` ; `vitesse`, le

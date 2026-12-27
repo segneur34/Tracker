@@ -8,11 +8,18 @@ import Toybox.WatchUi;
 // La liaison avec Tracker sur le téléphone, par messages que Garmin Connect transporte (WatchLink.java, côté Android,
 // src/hooks/watchTimer.ts). Rien n'en dépend : sans téléphone, la montre fait tout seule.
 //
-// De la montre : « h » (bonjour, avec le compteur de la montre ; q à 1 pour demander les réglages), « tm » (le timer et
-// ses commandes, répété tant que le téléphone ne le connaît pas), « ok » (timer reçu), « fc » (la fréquence cardiaque).
-// Du téléphone : « h » (son heure), « cfg » (activités et séances), « tm » (le timer, avec r à 1 s'il enregistre et e à 1
-// s'il faut y ouvrir Tracker pour enregistrer). Un message est une photo de l'état, jamais un ordre : le perdre ou le
-// recevoir deux fois ne change rien.
+// De la montre : « h » (bonjour, avec le compteur de la montre ; q à 1 pour demander l'heure, les listes et le timer ; v, la
+// version des listes gardées ici), « tm » (le timer et ses commandes, répété tant que le téléphone ne le connaît pas),
+// « ok » (timer reçu), « fc » (la fréquence cardiaque).
+// Du téléphone : « h » (son heure), « cfg » (les listes : a les activités, p les séances de fractionné, u les timers, v leur
+// version), « tm » (le timer, avec r à 1 s'il enregistre et e à 1 s'il faut y ouvrir Tracker pour enregistrer). Un message
+// est une photo de l'état, jamais un ordre : le perdre ou le recevoir deux fois ne change rien.
+//
+// Les listes (élément 363) : v est un entier que le téléphone tire de leur contenu, 0 ici sans liste ou sans version. La
+// montre dit bonjour, q à 1, tant que le téléphone ne lui a pas confirmé, pendant cette ouverture, qu'elle a les bonnes :
+// par un « cfg » de même version, réduit à v s'il n'a rien à lui apprendre. Des listes reçues se confirment donc par un
+// « bonjour » à leur version. Le téléphone les redit de lui-même quand elles changent. Un téléphone d'avant envoie un
+// « cfg » sans v : il compte comme une confirmation ; une montre d'avant ne met pas de v dans « h ».
 //
 // La pause de l'enregistrement (élément 353) tient dans deux clés de « tm » et de « ok », absentes d'une version d'avant,
 // qui les ignore : s, la dernière pause ou reprise faite à la main d'un côté ou de l'autre, [0 pause ou 1 reprise,
@@ -20,14 +27,18 @@ import Toybox.WatchUi;
 // cours, 2 en pause), et dans « ok » celui du téléphone tel que la montre le connaît. On ne suit qu'une pause plus récente
 // que celle connue. Jamais une commande n° 4 dans c : l'autre version refuserait tout le message.
 //
-// Une séance « Timer » (muscu) du téléphone porte k à 1 dans « tm » (élément 355) : la montre la montre, sans la prendre
-// pour les répétitions de sa trace. Un téléphone d'avant ne le dit pas, elle compte alors comme un fractionné.
+// Une séance « Timer » (muscu) porte k à 1 dans « tm », celle du téléphone (élément 355) comme celle choisie ici (élément
+// 364) : chacun la montre, sans enregistrer ni la prendre pour les répétitions de sa trace ; r y est toujours à 0, pour une
+// version d'avant, qui ne lit pas k et la compte comme un fractionné sans enregistrement.
 //
 // La fréquence cardiaque part par ici car la montre coupe sa propre diffusion dès qu'une application Connect IQ s'ouvre,
 // et qu'aucune ne peut s'annoncer comme une ceinture : { "t" => "fc", "b" => battements par minute, "s" => date de la
 // mesure, en secondes depuis 1970 }. Le fichier de la montre la garde de toute façon.
 
-// Écart entre deux « bonjour » : tant que le téléphone n'a pas répondu, puis les suivants, qui affinent l'heure.
+// Clé de la version des listes gardées dans la mémoire de l'application.
+const CLE_VERSION_LISTES = "versionListes";
+// Écart entre deux « bonjour » : tant que le téléphone n'a pas répondu, puis les suivants, qui affinent l'heure ; le lent,
+// aussi tant qu'il a donné l'heure sans confirmer les listes.
 const BONJOUR_SECONDES = 5;
 const BONJOUR_LENT_SECONDES = 30;
 const BONJOURS_VITE = 4;
@@ -47,6 +58,11 @@ class Liaison extends Communications.ConnectionListener {
     hidden var _bonjours as Number = 0;
     hidden var _heures as Number = 0;
     hidden var _bonjourS as Number = 0;
+    // La version des listes gardées ici, 0 inconnue ; vrai quand le téléphone l'a confirmée pendant cette ouverture ; vrai
+    // quand des listes viennent d'arriver, à lui dire sans attendre le prochain bonjour.
+    hidden var _version as Number = 0;
+    hidden var _listesSures as Boolean = false;
+    hidden var _listesADire as Boolean = false;
     // Timer à dire : première et dernière date d'envoi, nombre d'envois.
     hidden var _direDepuisS as Number or Null = null;
     hidden var _ditS as Number = 0;
@@ -61,6 +77,8 @@ class Liaison extends Communications.ConnectionListener {
     function initialize(enregistreur as Enregistreur) {
         Communications.ConnectionListener.initialize();
         _enregistreur = enregistreur;
+        var gardee = (Application has :Storage) ? Application.Storage.getValue(CLE_VERSION_LISTES) as Object or Null : null;
+        _version = entierEntre(gardee, 1, 0x7FFFFFFF) ? gardee as Number : 0;
     }
 
     // Écoute le téléphone ; les messages arrivés avant l'ouverture sont rendus aussitôt.
@@ -87,7 +105,7 @@ class Liaison extends Communications.ConnectionListener {
     // Un message au plus, le plus pressé d'abord : l'accusé, le timer, le bonjour, puis la fréquence cardiaque. À chaque
     // seconde, et dès qu'une commande change le timer (bpm null).
     function envoyer(bpm as Number or Null) as Void {
-        var maintenant = Time.now().value();
+        var maintenant = heure();
         var timer = _enregistreur.timer;
         if (!timer.aDire) {
             _direDepuisS = null;
@@ -96,7 +114,7 @@ class Liaison extends Communications.ConnectionListener {
             _direDepuisS = maintenant;
             _dits = 0;
         }
-        if (!(Communications has :transmit) || !System.getDeviceSettings().phoneConnected || !_cadence.peutPartir(maintenant)) {
+        if (!(Communications has :transmit) || !aPortee() || !_cadence.peutPartir(maintenant)) {
             return;
         }
         var message = _accuse;
@@ -106,10 +124,11 @@ class Liaison extends Communications.ConnectionListener {
             message = messageDuTimer();
             _ditS = maintenant;
             _dits += 1;
-        } else if (_heures < HEURES_VOULUES && (_bonjours == 0 || maintenant - _bonjourS >= (_bonjours < BONJOURS_VITE || _heures > 0 ? BONJOUR_SECONDES : BONJOUR_LENT_SECONDES))) {
-            message = { "t" => "h", "m" => System.getTimer(), "q" => _heures == 0 ? 1 : 0 };
+        } else if (bonjourDu(maintenant)) {
+            message = { "t" => "h", "m" => System.getTimer(), "q" => _heures == 0 || !_listesSures ? 1 : 0, "v" => _version };
             _bonjourS = maintenant;
             _bonjours += 1;
+            _listesADire = false;
         } else if (bpm != null && bpm > 0) {
             message = { "t" => "fc", "b" => bpm, "s" => maintenant };
         }
@@ -122,6 +141,26 @@ class Liaison extends Communications.ConnectionListener {
         } catch (erreur) {
             _cadence.rendu(false, maintenant);
         }
+    }
+
+    // L'heure, en secondes, et la présence du téléphone, que les essais remplacent aussi.
+    function heure() as Number {
+        return Time.now().value();
+    }
+
+    function aPortee() as Boolean {
+        return System.getDeviceSettings().phoneConnected;
+    }
+
+    // Vrai si un bonjour est à dire : le premier, des listes à accuser, puis à intervalles tant qu'il manque des réponses
+    // qui affinent l'heure (vite) ou la confirmation des listes (lentement, une fois l'heure sue).
+    hidden function bonjourDu(maintenant as Number) as Boolean {
+        if (_bonjours == 0 || _listesADire) {
+            return true;
+        }
+        var heureVoulue = _heures < HEURES_VOULUES;
+        var vite = _bonjours < BONJOURS_VITE || (_heures > 0 && heureVoulue);
+        return (heureVoulue || !_listesSures) && maintenant - _bonjourS >= (vite ? BONJOUR_SECONDES : BONJOUR_LENT_SECONDES);
     }
 
     // L'envoi seul, que les essais remplacent : le simulateur se fige sur un message sans application ouverte.
@@ -141,17 +180,21 @@ class Liaison extends Communications.ConnectionListener {
             return null;
         }
         var id = _enregistreur.activiteCourante().id;
-        return {
+        var message = {
             "t" => "tm",
             "i" => [(c.departMs / 1000).toNumber(), (c.departMs % 1000).toNumber()],
             "n" => c.nom,
             "w" => c.blocs,
             "c" => c.commandes,
-            "r" => _enregistreur.etat != AVANT_DEPART && !_enregistreur.fermeture ? 1 : 0,
+            "r" => _enregistreur.etat != AVANT_DEPART && !_enregistreur.fermeture && !c.muscu ? 1 : 0,
             "a" => id != null ? id : "",
             "s" => c.pauseEnr,
             "p" => _enregistreur.fermeture ? ENR_AUCUN : _enregistreur.enregistrement()
-        };
+        } as Dictionary;
+        if (c.muscu) {
+            message.put("k", 1);
+        }
+        return message;
     }
 
     function onComplete() as Void {
@@ -180,7 +223,7 @@ class Liaison extends Communications.ConnectionListener {
                 _heures += 1;
             }
         } else if ("cfg".equals(type)) {
-            recevoirReglages(contenu["a"] as Object or Null, contenu["p"] as Object or Null);
+            recevoirReglages(contenu as Dictionary);
         } else if ("ok".equals(type)) {
             // Le téléphone connaît ce timer et ses n commandes : plus rien à lui redire, sauf une commande faite ici pendant
             // que l'accusé était en route.
@@ -197,29 +240,74 @@ class Liaison extends Communications.ConnectionListener {
         }
     }
 
-    // Les activités et les séances du téléphone, gardées pour les prochaines ouvertures. La liste des activités ne change
-    // pas sous les doigts : elle ne vaut tout de suite que sur l'écran des familles.
-    hidden function recevoirReglages(activites as Object or Null, seances as Object or Null) as Void {
+    // Les listes du téléphone, gardées pour les prochaines ouvertures. Celle des activités ne change pas sous les doigts :
+    // elle ne vaut tout de suite que sur l'écran des familles.
+    //
+    // Un message resté en attente depuis une ouverture d'avant, rendu avant tout bonjour, ne confirme rien : le téléphone a
+    // pu changer depuis.
+    hidden function recevoirReglages(contenu as Dictionary) as Void {
+        var activites = contenu["a"] as Object or Null;
+        var seances = contenu["p"] as Object or Null;
+        var timers = contenu["u"] as Object or Null;
+        var version = contenu["v"] as Object or Null;
+        var datees = entierEntre(version, 1, 0x7FFFFFFF);
+        var memes = datees && _version == version as Number;
+        if (!datees || memes) {
+            _listesSures = _bonjours > 0;
+        }
+        if (!(activites instanceof Lang.Array) && !(seances instanceof Lang.Array) && !(timers instanceof Lang.Array)) {
+            return;
+        }
+        // Des listes redites sont à accuser même quand on les a : le téléphone ne le savait pas.
+        _listesADire = datees;
+        if (memes) {
+            return;
+        }
+        // La version n'est gardée qu'avec des listes toutes gardées : la prochaine ouverture les redemande sinon.
+        oublierVersion();
+        var gardees = true;
         if (activites instanceof Lang.Array) {
-            garder(CLE_ACTIVITES, activites);
+            gardees = garder(CLE_ACTIVITES, activites) && gardees;
             if (_enregistreur.etat == AVANT_DEPART && _enregistreur.ouverture.phase == :famille) {
                 retenirActivites(activites);
             }
         }
         if (seances instanceof Lang.Array) {
-            garder(CLE_SEANCES, seances);
+            gardees = garder(CLE_SEANCES, seances) && gardees;
             _enregistreur.timer.retenirSeances(seances);
+        }
+        if (timers instanceof Lang.Array) {
+            gardees = garder(CLE_TIMERS, timers) && gardees;
+            _enregistreur.timer.retenirTimers(timers);
+            _enregistreur.ouverture.suivreTimers(_enregistreur);
+        }
+        if (datees) {
+            _listesSures = false;
+            _version = version as Number;
+            if (gardees && (Application has :Storage)) {
+                Application.Storage.setValue(CLE_VERSION_LISTES, _version);
+            }
+        }
+        WatchUi.requestUpdate();
+    }
+
+    hidden function oublierVersion() as Void {
+        _version = 0;
+        if (Application has :Storage) {
+            Application.Storage.deleteValue(CLE_VERSION_LISTES);
         }
     }
 
-    hidden function garder(cle as String, valeur as Array) as Void {
+    // Vrai si la liste est dans la mémoire de l'application ; faux, mémoire pleine : elle vaut pour cette fois.
+    hidden function garder(cle as String, valeur as Array) as Boolean {
         if (Application has :Storage) {
             try {
                 Application.Storage.setValue(cle, valeur as Array<Application.Storage.ValueType>);
+                return true;
             } catch (erreur) {
-                // Mémoire pleine : la liste vaut pour cette fois.
             }
         }
+        return false;
     }
 
     hidden function recevoirTimer(contenu as Dictionary) as Void {
@@ -258,7 +346,7 @@ class Liaison extends Communications.ConnectionListener {
             return;
         }
         if (estNombre(contenu["k"] as Object or Null, 1)) {
-            c.auJournal = false;
+            c.marquerMuscu();
         }
         _ouvrirTelephone = estNombre(contenu["e"] as Object or Null, 1) && c.actif();
         timer.telephone = telephone;
@@ -268,8 +356,9 @@ class Liaison extends Communications.ConnectionListener {
             _enregistreur.vibrer();
         }
         _accuse = { "t" => "ok", "i" => contenu["i"], "n" => c.commandes.size() / 2, "s" => c.pauseEnr, "p" => telephone };
-        // Le téléphone enregistre : la session démarre ici aussi, une fois par timer ; en pause, elle attend sa reprise.
-        if (enregistre && telephone != ENR_PAUSE && c.actif() && _sessionDe != depart) {
+        // Le téléphone enregistre : la session démarre ici aussi, une fois par timer ; en pause, elle attend sa reprise. Jamais
+        // pour un timer de muscu choisi ici, qu'un téléphone d'avant prend pour un fractionné.
+        if (enregistre && !c.muscu && telephone != ENR_PAUSE && c.actif() && _sessionDe != depart) {
             _sessionDe = depart;
             if (_enregistreur.etat == AVANT_DEPART) {
                 _enregistreur.demarrerAvecLeTelephone(lireFiche(contenu["a"] as Object or Null));

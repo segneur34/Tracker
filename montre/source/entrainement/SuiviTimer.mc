@@ -6,33 +6,57 @@ import Toybox.Time;
 import Toybox.Timer;
 import Toybox.WatchUi;
 
-// Clé des séances de fractionné reçues du téléphone, dans la mémoire de l'application.
+// Clés des séances de fractionné et des timers (muscu) reçus du téléphone, dans la mémoire de l'application.
 const CLE_SEANCES = "seancesRecues";
+const CLE_TIMERS = "timersRecus";
 // Clé du dernier timer fini avec sa session : [secondes, millisecondes] de son départ, instant de la fin.
 const CLE_TIMER_CLOS = "timerClos";
-// Séances gardées, au plus.
-const SEANCES_MAX = 15;
+// Séances gardées, au plus, et de même les timers : autant qu'au téléphone (MAX_INTERVAL_PRESETS).
+const SEANCES_MAX = 30;
 // Vibrations du timer, en millisecondes : les dernières secondes d'une phase, le changement de phase.
 const VIBRATION_COURTE_MS = 100;
 const VIBRATION_PHASE_MS = 600;
 
-// Une séance gardée du téléphone : son nom et ses blocs (Minuteur.mc).
+// Une séance gardée du téléphone : son nom et ses blocs (Minuteur.mc). muscu : un timer de la page « Timer », qui se lance
+// sans rien enregistrer, ni ici ni au téléphone.
 class Seance {
     var nom as String;
     var blocs as Array<Array<Number>>;
+    var muscu as Boolean;
 
-    function initialize(nom as String, blocs as Array<Array<Number>>) {
+    function initialize(nom as String, blocs as Array<Array<Number>>, muscu as Boolean) {
         self.nom = nom;
         self.blocs = blocs;
+        self.muscu = muscu;
     }
 }
 
-// Le timer de l'application : les séances reçues, celle choisie pour la session à venir, le timer lancé et ses
-// vibrations. Le même timer court au téléphone : tout changement fait ici est à dire (aDire), et ce qu'il envoie se
+// Les séances d'un message ou de la mémoire ; ce qui n'est pas valable est sauté.
+function lireSeances(valeur as Object or Null, muscu as Boolean) as Array<Seance> {
+    var lues = [] as Array<Seance>;
+    if (!(valeur instanceof Lang.Array)) {
+        return lues;
+    }
+    for (var i = 0; i < valeur.size() && lues.size() < SEANCES_MAX; i++) {
+        var seance = valeur[i] as Object or Null;
+        if (seance instanceof Lang.Array && seance.size() == 2 && seance[0] instanceof Lang.String) {
+            var blocs = lireBlocs(seance[1] as Object or Null);
+            if (blocs != null) {
+                lues.add(new Seance(seance[0] as String, blocs, muscu));
+            }
+        }
+    }
+    return lues;
+}
+
+// Le timer de l'application : les séances et les timers reçus, la séance choisie pour la session à venir, le timer lancé
+// et ses vibrations. Le même timer court au téléphone : tout changement fait ici est à dire (aDire), et ce qu'il envoie se
 // reçoit par recevoir ; les messages eux-mêmes sont à Liaison.
 class SuiviTimer {
 
     var seances as Array<Seance> = [] as Array<Seance>;
+    // Les timers de la page « Timer » du téléphone (muscu), à part (élément 364).
+    var timers as Array<Seance> = [] as Array<Seance>;
     // La séance qui partira avec la session ; null : aucune.
     var choisie as Seance or Null = null;
     // Le timer lancé, gardé une fois fini ou arrêté ; null avant le premier.
@@ -54,26 +78,19 @@ class SuiviTimer {
     function initialize() {
     }
 
-    // Les séances d'un message ou de la mémoire remplacent celles d'avant ; ce qui n'est pas valable est sauté.
+    // Les séances d'un message ou de la mémoire remplacent celles d'avant ; de même les timers.
     function retenirSeances(valeur as Object or Null) as Void {
-        seances = [] as Array<Seance>;
-        if (!(valeur instanceof Lang.Array)) {
-            return;
-        }
-        for (var i = 0; i < valeur.size() && seances.size() < SEANCES_MAX; i++) {
-            var seance = valeur[i] as Object or Null;
-            if (seance instanceof Lang.Array && seance.size() == 2 && seance[0] instanceof Lang.String) {
-                var blocs = lireBlocs(seance[1] as Object or Null);
-                if (blocs != null) {
-                    seances.add(new Seance(seance[0] as String, blocs));
-                }
-            }
-        }
+        seances = lireSeances(valeur, false);
+    }
+
+    function retenirTimers(valeur as Object or Null) as Void {
+        timers = lireSeances(valeur, true);
     }
 
     function relireSeances() as Void {
         if (Application has :Storage) {
             retenirSeances(Application.Storage.getValue(CLE_SEANCES) as Object or Null);
+            retenirTimers(Application.Storage.getValue(CLE_TIMERS) as Object or Null);
         }
     }
 
@@ -140,7 +157,11 @@ class SuiviTimer {
 
     // Lance une séance tout de suite ; un timer en cours est remplacé.
     function lancer(seance as Seance) as Void {
-        remplacer(new CourseTimer(horloge.maintenant(System.getTimer()), seance.nom, seance.blocs));
+        var neuf = new CourseTimer(horloge.maintenant(System.getTimer()), seance.nom, seance.blocs);
+        if (seance.muscu) {
+            neuf.marquerMuscu();
+        }
+        remplacer(neuf);
         // Ce que faisait le téléphone pendant le timer d'avant ne vaut plus : il le redira pour celui-ci.
         telephone = ENR_AUCUN;
         aDire = true;

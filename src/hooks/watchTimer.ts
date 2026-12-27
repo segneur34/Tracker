@@ -9,8 +9,8 @@ import { listenToWatchApp, proposeWatchAppOpening, sendToWatchApp } from '../pla
 import { readIntervalRun, timerStateAt, type IntervalRun } from '../recording/intervalTimer';
 import { isManualPause, isRecordingSession } from '../recording/session';
 import {
-  isNewerPause, knowsAllOf, mergeRuns, notePause, readWatchMessage, takesOver, watchAckMessage, watchSettingsMessage, watchTimerMessage,
-  type RecordingPause, type RecordingPhase,
+  isNewerPause, knowsAllOf, mergeRuns, notePause, readWatchMessage, takesOver, watchAckMessage, watchSettingsKnownMessage, watchSettingsMessage,
+  watchTimerMessage, type RecordingPause, type RecordingPhase, type WatchSettingsMessage,
 } from '../recording/watchTimer';
 import { effectiveCadence, effectiveHeartRate, intervalSettings, lastRecordedOrFirst, subscribeStoredSettings, visibility } from '../settings/storedSettings';
 import { adoptIntervalRun, getIntervalRun, subscribeToIntervalCommands } from './useIntervalTimer';
@@ -19,8 +19,9 @@ import { getRecorderState, setRecordingPaused, startRecording, subscribeToRecord
 /**
  * Le timer de fractionné, le même sur la montre et sur le téléphone (élément 352, décision du 25/12) : lancé d'un côté,
  * il court de l'autre, pause, « Passer » et arrêt compris, et l'enregistrement y démarre aussi. L'arrêt de
- * l'enregistrement reste propre à chaque appareil. Une séance du Timer (muscu) se montre sur la montre sans qu'elle
- * enregistre. La montre reçoit aussi les activités, à leur couleur, et les séances gardées (élément 351).
+ * l'enregistrement reste propre à chaque appareil. Une séance du Timer (muscu), lancée ici ou au poignet (élément 364),
+ * se montre des deux côtés sans qu'aucun enregistre. La montre reçoit aussi les activités, à leur couleur, les séances
+ * gardées (élément 351) et les timers : redits tant qu'elle ne dit pas garder les mêmes (élément 363).
  *
  * Android refuse de démarrer un enregistrement quand Tracker n'est pas à l'écran : le timer est pris quand même, la
  * montre dit d'ouvrir Tracker, et l'enregistrement part à son ouverture si la séance court encore.
@@ -30,7 +31,7 @@ import { getRecorderState, setRecordingPaused, startRecording, subscribeToRecord
  * reprise demandée fait foi ; une pause automatique ne sort jamais d'ici.
  */
 
-/** Répétition d'un timer que la montre n'a pas confirmé, et nombre d'essais. */
+/** Répétition d'un timer, ou de listes, que la montre n'a pas confirmé, et nombre d'essais. */
 const REPEAT_MS = 4000;
 const MAX_REPEATS = 15;
 /** Ensuite, à une montre qui a déjà répondu (hors de portée) : plus lentement, le temps d'une longue séance. */
@@ -49,7 +50,12 @@ let repeats = 0;
 let repeatTimer: ReturnType<typeof setTimeout> | null = null;
 let settingsTimer: ReturnType<typeof setTimeout> | null = null;
 let lastHeardMs = 0;
-let lastSettings = '';
+/** Version des dernières listes envoyées, ou que la montre a dit garder ; 0 avant toute liaison. */
+let toldSettings = 0;
+/** La montre dit la version de ses listes : on les lui redit jusqu'à ce qu'elle garde celles d'ici. Une montre d'avant, non. */
+let watchTellsVersion = false;
+let settingsRepeats = 0;
+let settingsRepeatTimer: ReturnType<typeof setTimeout> | null = null;
 /** Départ du timer de la montre dont l'enregistrement attend que Tracker soit à l'écran, avec son activité. */
 let waiting: { startedAtMs: number; activityId: string | null } | null = null;
 /** Dernière pause ou reprise de l'enregistrement demandée à la main pendant `latest`, ici ou sur la montre. */
@@ -126,11 +132,45 @@ const tellTimer = (): void => {
   sendTimer();
 };
 
+const settingsMessage = (): WatchSettingsMessage =>
+  watchSettingsMessage(visibility.get().shownActivities(), intervalSettings.fractionne.get(), intervalSettings.timer.get());
+
+const stopSettingsRepeat = (): void => {
+  if (settingsRepeatTimer !== null) clearTimeout(settingsRepeatTimer);
+  settingsRepeatTimer = null;
+};
+
 const sendSettings = (): void => {
-  const { presets, last } = intervalSettings.fractionne.get();
-  const message = watchSettingsMessage(visibility.get().shownActivities(), presets, last);
-  lastSettings = JSON.stringify(message);
+  stopSettingsRepeat();
+  const message = settingsMessage();
+  toldSettings = message.v;
   sendToWatchApp(message);
+  settingsRepeats += 1;
+  // Au-delà, la montre dira d'elle-même la version qu'elle garde, à sa prochaine ouverture.
+  if (watchTellsVersion && settingsRepeats < MAX_REPEATS) settingsRepeatTimer = setTimeout(sendSettings, REPEAT_MS);
+};
+
+/** Les listes de la montre ne sont pas celles d'ici : les lui dire jusqu'à ce qu'elle les garde. */
+const tellSettings = (): void => {
+  settingsRepeats = 0;
+  sendSettings();
+};
+
+/** Un « bonjour » de la montre : ses listes comparées à celles d'ici. */
+const compareSettings = (asks: boolean, version: number | null): void => {
+  watchTellsVersion = version !== null;
+  if (version === null) {
+    if (asks) tellSettings();
+    return;
+  }
+  const { v } = settingsMessage();
+  if (version !== v) {
+    tellSettings();
+    return;
+  }
+  stopSettingsRepeat();
+  toldSettings = v;
+  if (asks) sendToWatchApp(watchSettingsKnownMessage(v));
 };
 
 /** L'activité de la montre, sinon la dernière de fractionné enregistrée. */
@@ -172,8 +212,8 @@ const receive = (value: unknown): void => {
   if (message === null) return;
   lastHeardMs = Date.now();
   if (message.type === 'hello') {
+    compareSettings(message.asks, message.version);
     if (!message.asks) return;
-    sendSettings();
     if (latest && (isRunning(latest) || !acknowledged)) tellTimer();
     return;
   }
@@ -264,10 +304,7 @@ export const startWatchTimer = (): void => {
     subscribeToRecorder(recorderChanged);
     subscribeStoredSettings(() => {
       if (settingsTimer !== null) clearTimeout(settingsTimer);
-      settingsTimer = setTimeout(() => {
-        const { presets, last } = intervalSettings.fractionne.get();
-        if (JSON.stringify(watchSettingsMessage(visibility.get().shownActivities(), presets, last)) !== lastSettings) sendSettings();
-      }, SETTINGS_DELAY_MS);
+      settingsTimer = setTimeout(() => { if (settingsMessage().v !== toldSettings) tellSettings(); }, SETTINGS_DELAY_MS);
     });
     document.addEventListener('visibilitychange', () => void startWaiting());
   }).catch(() => undefined);

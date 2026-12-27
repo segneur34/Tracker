@@ -195,9 +195,11 @@ class CourseTimer {
 
     // Le départ à l'horloge de la montre, celle des points de son fichier (SuiviTimer.pourLeJournal).
     var departMontreMs as Long;
-    // Faux pour un timer qui n'a rien à voir avec la trace de la session : une séance « Timer » (muscu) du téléphone, ou un
-    // timer déjà fini à son départ.
+    // Faux pour un timer qui n'a rien à voir avec la trace de la session : une séance « Timer » (muscu), ou un timer déjà
+    // fini à son départ.
     var auJournal as Boolean = true;
+    // Vrai pour une séance « Timer » (muscu), du téléphone ou choisie ici : rien ne s'enregistre avec elle, nulle part.
+    var muscu as Boolean = false;
 
     // Temps de séance écoulé et état, au dernier calcul (calculer).
     var ecouleMs as Number = 0;
@@ -212,6 +214,11 @@ class CourseTimer {
         departMontreMs = departMs;
         self.nom = nom;
         self.blocs = blocs;
+    }
+
+    function marquerMuscu() as Void {
+        muscu = true;
+        auJournal = false;
     }
 
     // Le timer à instantMs après son départ : il avance à l'horloge, sauf en pause ; « passer » finit la phase en cours.

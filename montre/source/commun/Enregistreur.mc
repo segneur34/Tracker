@@ -459,14 +459,6 @@ class Enregistreur {
         return choisie;
     }
 
-    // Le choix voisin dans une liste de codes, en boucle (boutons de gauche de « Sport », par Ouverture) ; sans effet une
-    // fois la session partie.
-    function changerActivite(choix as Array<Number>, sens as Number) as Void {
-        if (etat == AVANT_DEPART) {
-            activite = choix[rangVoisin(choix.indexOf(activite), sens, choix.size())];
-        }
-    }
-
     // Les options de la session de la montre pour l'activité choisie : son nom, l'activité de Garmin qui la range.
     function optionsDeSession() as { :name as String, :sport as Activity.Sport, :subSport as Activity.SubSport } {
         var choisie = activiteCourante();

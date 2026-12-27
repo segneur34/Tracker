@@ -3,7 +3,7 @@ import Toybox.Lang;
 import Toybox.WatchUi;
 
 // L'écran « Sport », le premier de l'application : la liste des choix de la phase (Ouverture.choix : les cinq familles,
-// ou les activités reçues du téléphone pour l'une d'elles) qui défile sous une sélection fixe, au milieu. Trois lignes
+// ou les activités reçues du téléphone pour l'une d'elles, « Timer » à la fin de celle d'Entraînement) qui défile sous une sélection fixe, au milieu. Trois lignes
 // visibles, chacune avec son nom, précédé de son logo (logoDe, EcranCouleur.mc) : le choix en cours au milieu, en grand,
 // dans la pastille de sa couleur, texte et logo blancs (dessinerSelection, comme sur « Prêt ») ; le précédent au-dessus et le
 // suivant au-dessous, plus petits, à l'encre de l'écran ; la liste tourne en boucle. Un titre (« Sport », ou le nom de la
@@ -17,8 +17,10 @@ class SportVue extends WatchUi.View {
 
     hidden var _enregistreur as Enregistreur;
     hidden var _palette as Palette;
-    // Les codes de la liste ; l'écran est refait à chaque phase.
+    // Les codes de la liste ; l'écran est refait à chaque phase, pour la famille choisie alors.
     hidden var _choix as Array<Number>;
+    hidden var _phase as Symbol;
+    hidden var _famille as Number;
     hidden var _titre as String;
     // Ce que fait le bouton du bas à droite.
     hidden var _basDroit as String;
@@ -47,6 +49,8 @@ class SportVue extends WatchUi.View {
         _palette = palette;
         var ouverture = enregistreur.ouverture;
         var familles = ouverture.phase == :famille;
+        _phase = ouverture.phase;
+        _famille = familleDeCode(enregistreur.activite);
         _choix = ouverture.choix(enregistreur);
         _titre = familles ? WatchUi.loadResource(Rez.Strings.TitreSport) as String : activiteDeCode(familleDeCode(enregistreur.activite)).nomAffiche();
         _basDroit = WatchUi.loadResource(familles ? Rez.Strings.Quitter : Rez.Strings.RetourFamilles) as String;
@@ -58,8 +62,18 @@ class SportVue extends WatchUi.View {
         var h = dc.getHeight();
         // Le choix en cours peut avoir quitté cette liste : la montre redessine l'écran d'avant pendant le glissement vers
         // le suivant. Elle garde alors ses lignes, sans planter.
-        if (_enregistreur.activite != _centre && _choix.indexOf(_enregistreur.activite) >= 0) {
-            preparer(dc, _enregistreur.activite);
+        var ouverture = _enregistreur.ouverture;
+        if (ouverture.phase == _phase) {
+            // La ligne « Timer » paraît ou s'en va sous les yeux, avec la liste du téléphone.
+            var choix = ouverture.choix(_enregistreur);
+            if (choix.size() != _choix.size() && familleDeCode(_enregistreur.activite) == _famille) {
+                _choix = choix;
+                _centre = -1;
+            }
+            var choisi = ouverture.choisi(_enregistreur);
+            if (choisi != _centre && _choix.indexOf(choisi) >= 0) {
+                preparer(dc, choisi);
+            }
         }
         palette.effacer(dc);
         // Le titre au-dessus de la liste (preparer) ; le repère sous la liste.
@@ -183,8 +197,13 @@ class SportBoutons extends BoutonsSansToucher {
         WatchUi.requestUpdate();
     }
 
-    // « OK » (aussi appelé par la démonstration) : le choix est fait, l'écran suivant s'ouvre.
+    // « OK » (aussi appelé par la démonstration) : le choix est fait, l'écran suivant s'ouvre ; sur la ligne « Timer », la
+    // liste des timers, dont le retour ramène ici.
     function valider() as Void {
+        if (_enregistreur.ouverture.surTimer()) {
+            ouvrirMenuDesTimers(_enregistreur);
+            return;
+        }
         _enregistreur.ouverture.validerSport(_enregistreur);
         montrerPhase();
     }

@@ -36,6 +36,9 @@ const CODE_BATEAU = 10;
 const CODE_RECUES = 1000;
 // Activités reçues, au plus.
 const RECUES_MAX = 30;
+// La ligne « Timer » de la liste d'Entraînement (Ouverture.liste) : elle ouvre les timers de muscu, qui n'enregistrent
+// rien. Ce n'est pas une activité : Enregistreur.activite ne prend jamais ce code, hors de la plage des reçues.
+const LIGNE_TIMER = 2 * CODE_RECUES;
 
 // Les couleurs des familles, celles du téléphone en thème sombre (FAMILY_SHADES_DARK, src/core/activities.ts), dans
 // l'ordre de FAMILLES ; elles portent du texte blanc. Une activité reçue a la sienne.
@@ -165,6 +168,9 @@ function activiteDeCode(code as Number) as Activite {
             return new Activite(code, Rez.Strings.ActiviteSurfFoil, :surf, :vagues);
         case CODE_FRACTIONNE_VELO:
             return new Activite(code, Rez.Strings.FamilleEntrainement, :velo, :aucune);
+        case LIGNE_TIMER:
+            // Pour la montrer seulement (EcranSport.mc) : le logo et la couleur de la famille, sous un autre nom.
+            return new Activite(FAMILLE_ENTRAINEMENT, Rez.Strings.TitreTimer, :course, :aucune);
         default:
             var fiche = ficheRecue(code);
             var activite = activiteDeCode(fiche != null ? fiche[2] as Number : familleDeCode(code));
@@ -318,9 +324,15 @@ function sportGarmin(rangement as Symbol) as Activity.Sport {
 // ne change pour une famille qui passe par la boussole, deux sans. La direction validée à la boussole est retenue, « sans
 // vent » ou « sans vagues » la laisse inconnue ; de « Prêt », le bouton du bas à droite revient à « Sport » tant que la
 // session n'est pas partie. L'application montre l'écran de la phase (TrackerApp.suivreOuverture).
+//
+// La liste d'Entraînement finit par la ligne « Timer » dès que le téléphone a envoyé un timer de muscu (élément 364). Elle
+// ne mène à aucune session : « OK » y ouvre la liste des timers (ouvrirMenuDesTimers, EcranTimer.mc). L'activité choisie
+// reste pendant ce temps une vraie activité, celle d'où l'on vient.
 class Ouverture {
 
     var phase as Symbol = :famille;
+    // Vrai quand la sélection est sur la ligne « Timer » ; ne vaut que dans la phase :activite (surTimer).
+    hidden var _surTimer as Boolean = false;
     // Vrai quand la dernière phase a été atteinte en revenant en arrière : l'écran glisse alors dans l'autre sens.
     var enArriere as Boolean = false;
 
@@ -330,45 +342,98 @@ class Ouverture {
     // Au lancement : la liste des activités reçues de la dernière famille, la dernière utilisée au milieu, pour partir en
     // autant d'appuis que sans elles ; les familles à un appui du bas droit. Sans activités reçues, les familles.
     function commencer(enregistreur as Enregistreur) as Void {
-        var recues = activitesDe(enregistreur.activite);
-        if (recues.size() > 0) {
-            enregistreur.activite = derniereDe(enregistreur, recues);
-            phase = :activite;
+        var codes = liste(enregistreur);
+        if (codes.size() > 0) {
+            ouvrirListe(enregistreur, codes);
         }
     }
 
-    // La dernière activité utilisée si elle est de la liste, sinon la première.
-    hidden function derniereDe(enregistreur as Enregistreur, recues as Array<Number>) as Number {
+    // Le second niveau de la famille choisie : ses activités reçues, puis « Timer » à l'entraînement quand il y a des
+    // timers ; sans activité reçue, la famille elle-même y reste à choisir. Vide : rien à choisir de plus que la famille.
+    hidden function liste(enregistreur as Enregistreur) as Array<Number> {
+        var famille = familleDeCode(enregistreur.activite);
+        var codes = activitesDe(famille);
+        if (famille != FAMILLE_ENTRAINEMENT || enregistreur.timer.timers.size() == 0) {
+            return codes;
+        }
+        var avecTimer = [] as Array<Number>;
+        avecTimer.addAll(codes.size() > 0 ? codes : [famille] as Array<Number>);
+        avecTimer.add(LIGNE_TIMER);
+        return avecTimer;
+    }
+
+    // Entre dans la liste, sur la dernière activité utilisée si elle en est, sinon la première ; jamais sur « Timer », qui
+    // n'est ni la première ni une activité utilisée.
+    hidden function ouvrirListe(enregistreur as Enregistreur, codes as Array<Number>) as Void {
         var derniere = enregistreur.dernierChoix();
-        return derniere != null && recues.indexOf(derniere) >= 0 ? derniere : recues[0];
+        enregistreur.activite = derniere != null && codes.indexOf(derniere) >= 0 ? derniere : codes[0];
+        _surTimer = false;
+        phase = :activite;
     }
 
-    // Les codes proposés par « Sport », dans l'ordre : les familles, ou les activités reçues de la famille choisie.
+    // Vrai quand « Sport » montre la ligne « Timer » choisie.
+    function surTimer() as Boolean {
+        return phase == :activite && _surTimer;
+    }
+
+    // Quitte la ligne « Timer », un timer lancé : l'activité redevient la dernière utilisée de la famille, celle que
+    // prendrait une session démarrée ensuite.
+    function quitterTimer(enregistreur as Enregistreur) as Void {
+        if (surTimer()) {
+            ouvrirListe(enregistreur, liste(enregistreur));
+        }
+    }
+
+    // Les timers du téléphone ont changé : plus aucun, la sélection quitte leur ligne.
+    function suivreTimers(enregistreur as Enregistreur) as Void {
+        if (enregistreur.timer.timers.size() == 0) {
+            _surTimer = false;
+        }
+    }
+
+    // Les codes proposés par « Sport », dans l'ordre : les familles, ou la liste de la famille choisie.
+    // Jamais vide : une liste qui n'avait que la famille et « Timer » garde la famille quand le dernier timer s'en va.
     function choix(enregistreur as Enregistreur) as Array<Number> {
-        return phase == :activite ? activitesDe(familleDeCode(enregistreur.activite)) : FAMILLES;
+        if (phase != :activite) {
+            return FAMILLES;
+        }
+        var codes = liste(enregistreur);
+        return codes.size() > 0 ? codes : [enregistreur.activite] as Array<Number>;
     }
 
-    // Boutons de gauche de « Sport » : le choix voisin, en boucle ; sans effet ailleurs.
+    // Le code en évidence sur « Sport » : l'activité choisie, ou la ligne « Timer ».
+    function choisi(enregistreur as Enregistreur) as Number {
+        return surTimer() ? LIGNE_TIMER : enregistreur.activite;
+    }
+
+    // Boutons de gauche de « Sport » : le choix voisin, en boucle ; sans effet ailleurs, ni une fois la session partie.
     function changerSport(enregistreur as Enregistreur, sens as Number) as Void {
-        if (phase == :famille || phase == :activite) {
-            enregistreur.changerActivite(choix(enregistreur), sens);
+        if (enregistreur.etat != AVANT_DEPART || (phase != :famille && phase != :activite)) {
+            return;
+        }
+        var codes = choix(enregistreur);
+        var voisin = codes[rangVoisin(codes.indexOf(choisi(enregistreur)), sens, codes.size())];
+        _surTimer = voisin == LIGNE_TIMER;
+        if (!_surTimer) {
+            enregistreur.activite = voisin;
         }
     }
 
     // « OK » de « Sport » : les activités reçues de la famille choisie, s'il y en a, la dernière utilisée en évidence ;
     // sinon la boussole de ce que saisit le choix, ou « Prêt » directement. Une direction retenue pour un choix d'avant ne
     // vaut rien ici (ni montrée, ni proposée, ni écrite) : elle est oubliée, et la boussole repart de la dernière validée
-    // pour cette sorte de saisie.
+    // pour cette sorte de saisie. Sans effet sur la ligne « Timer », qui ne mène à aucune session.
     function validerSport(enregistreur as Enregistreur) as Void {
-        if (phase != :famille && phase != :activite) {
+        if ((phase != :famille && phase != :activite) || surTimer()) {
             return;
         }
         enArriere = false;
-        var recues = activitesDe(enregistreur.activite);
-        if (phase == :famille && recues.size() > 0) {
-            enregistreur.activite = derniereDe(enregistreur, recues);
-            phase = :activite;
-            return;
+        if (phase == :famille) {
+            var codes = liste(enregistreur);
+            if (codes.size() > 0) {
+                ouvrirListe(enregistreur, codes);
+                return;
+            }
         }
         enregistreur.effacerDirection();
         var choisie = enregistreur.activiteCourante();
@@ -396,7 +461,8 @@ class Ouverture {
             return false;
         }
         enArriere = true;
-        phase = FAMILLES.indexOf(enregistreur.activite) >= 0 ? :famille : :activite;
+        _surTimer = false;
+        phase = FAMILLES.indexOf(enregistreur.activite) >= 0 && liste(enregistreur).indexOf(enregistreur.activite) < 0 ? :famille : :activite;
         return true;
     }
 
