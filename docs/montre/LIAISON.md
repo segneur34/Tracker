@@ -14,6 +14,11 @@ Montre : `Communications.transmit`, `registerForPhoneAppMessages`. Téléphone :
 - `transmit` ne dit que « parti » : tout accusé est à coder soi-même.
 - Pas essayé : écran éteint, longue attente, montre → téléphone sans Internet.
 
+**Ce que Tracker en fait** (forme des messages en tête de `montre/source/commun/Liaison.mc` et de `src/recording/watchTimer.ts`) :
+- le SDK Android ne suit qu'un envoi par application : de deux envois simultanés, l'état du premier est perdu ou mis au compte du second. `WatchOutbox.java` envoie donc un message à la fois, l'heure devant, calculée au moment où elle part ; un message plus récent de même sorte remplace celui qui attend ;
+- les listes (`cfg` : `a` les activités, `p` les séances de fractionné, `u` les timers, 30 au plus de chaque) portent une version `v` tirée de leur contenu : la montre la redit dans son « bonjour » et les redemande tant qu'elle n'a pas les bonnes, le téléphone les redit jusqu'à l'accusé, dans la limite de 16 Ko par message ;
+- essai du 27/12 (application 1.1.27, montre 1.1.26, avant ces changements) : les cinq séances arrivent avec le Bluetooth allumé et Tracker ouvert des deux côtés ; éteint, rien ne passe (cause probable de la liste restée ancienne, non prouvée).
+
 ### 2. La montre interroge un serveur du téléphone (`makeWebRequest` vers `http://127.0.0.1:8765`)
 
 Le téléphone tient un petit serveur sur son adresse locale, dans un service au premier plan ; Garmin Connect relaie les requêtes de la montre. C'est toujours la montre qui demande.

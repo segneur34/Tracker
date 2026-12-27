@@ -2134,3 +2134,7 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Décision** : les sports en grandes tuiles, les lignes d'aujourd'hui côte à côte plutôt qu'étirées.
     - **Vignettes** : cadre fixe de 280 × 110, l'image gardée dépendant de la taille du cadre ; un cadre qui suivrait la fenêtre la ferait refaire.
     - **Banc** : `passe.mjs --scripts-par-cote` fausse la comparaison de `largeur`, à jouer sans. Dans le programme Windows, `largeur` est écarté et `coquille` a dépassé son délai ; une sonde à part, à 1440 × 900, n'a vu aucun débordement sur le Profil, la page Sport et une liste.
+440. Calcul de fond abandonné noté, essai du banc non raccourci (lots 350 et 255, 27/12, clos sans essai).
+    - **Décision** : la cause de l'abandon n'étant pas connue, rien n'est changé au délai ni à la relance ; le programme Windows le note à son journal, sans nom de session ni contenu, et l'élément attend que cela revienne.
+    - **Piège** : l'attente notée se compte depuis l'envoi de la demande et peut dépasser 60 s, le délai repartant à chaque réponse.
+    - **255 manqué** : le gain ne se prouve que par un passage complet du banc, des deux côtés ; sur un PC chargé il est inutilisable, il a été arrêté et rien n'a été gardé.

@@ -13,8 +13,8 @@ Sans rapport avec l'application du téléphone : rien de `src/` n'est importé (
 | `source/commun/TrackerApp.mc` | point d'entrée : GPS, minuteur d'une seconde, écran de la phase de l'ouverture |
 | `source/commun/Activites.mc` | les cinq familles et les activités (`activiteDeCode`), le parcours de l'ouverture (`Ouverture`), le sport Garmin |
 | `source/commun/Enregistreur.mc` | la session : départ, pause, enregistrement, champs du fichier FIT |
-| `source/commun/Liaison.mc`, `source/commun/CadenceEnvoi.mc` | les messages avec le téléphone, par Garmin Connect : fréquence cardiaque, timer, activités et séances (forme côté téléphone : `src/recording/watchTimer.ts`) |
-| `source/entrainement/` | le timer de fractionné : calcul (`Minuteur.mc`, les mêmes cas que `src/recording/intervalTimer.ts`), suivi et vibrations, écran « Timer » et son menu |
+| `source/commun/Liaison.mc`, `source/commun/CadenceEnvoi.mc` | les messages avec le téléphone, par Garmin Connect : fréquence cardiaque, timer, activités, séances et timers (forme côté téléphone : `src/recording/watchTimer.ts`) ; les listes sont redemandées (`q`) tant que leur version (`v`) n'est pas confirmée |
+| `source/entrainement/` | le timer de fractionné : calcul (`Minuteur.mc`, les mêmes cas que `src/recording/intervalTimer.ts`), suivi et vibrations, séances et timers reçus (30 au plus de chaque), écran « Timer », son menu et la liste des timers |
 | `source/commun/Mouvements.mc` | les mouvements du poignet, bruts à 25 Hz, dans le fichier FIT (voile et surf) |
 | `source/commun/Calculs.mc`, `source/voile/Bords.mc`, `source/voile/Vmg.mc`, `source/voile/Voile.mc` | calculs purs, en SI, fenêtres en secondes |
 | `source/commun/Boussole.mc`, `source/commun/SaisieVent.mc` | saisie du vent ou des vagues sur une boussole vivante |
@@ -70,7 +70,7 @@ Parcours : « Sport » (les cinq familles, celle de la dernière session au mili
 | Surf | 60 | surf | vagues | « Général » | nœuds |
 | Entraînement | 80 | course | — | « Général » | km/h |
 
-Second niveau : les activités de l'utilisateur, envoyées par le téléphone avec leur couleur (`activitesRecues`, gardées dans la mémoire de l'application). L'ouverture commence sur la liste de la dernière famille ; le bas droit remonte aux familles. À l'entraînement, « Prêt » demande d'abord la séance (« sans timer » possible) ; elle part avec la session, ici et au téléphone. En session à terre, le bas droit ouvre le menu du timer. Un code que la table ne connaît pas se comporte comme la famille de sa plage (`familleDeCode`).
+Second niveau : les activités de l'utilisateur, envoyées par le téléphone avec leur couleur (`activitesRecues`, gardées dans la mémoire de l'application). L'ouverture commence sur la liste de la dernière famille ; le bas droit remonte aux familles. À l'entraînement, « Prêt » demande d'abord la séance (« sans timer » possible) ; elle part avec la session, ici et au téléphone. La liste d'Entraînement finit par la ligne « Timer » dès que le téléphone a envoyé un timer de muscu : OK ouvre leur liste, et le timer choisi part aussitôt, sans enregistrement ni attente du GPS, montré aussi au téléphone ; cette ligne n'est pas une activité (ni retenue, ni écrite au fichier). En session à terre, le bas droit ouvre le menu du timer. Un code que la table ne connaît pas se comporte comme la famille de sa plage (`familleDeCode`).
 
 | Moment | Haut droit | Bas droit | Milieu gauche | Bas gauche | Milieu gauche tenu |
 |---|---|---|---|---|---|
