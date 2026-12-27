@@ -10,13 +10,16 @@ import './SafetyCopyFolderSetting.css';
  * Dossier des copies de sécurité, dans Réglages › Mémoire, programme Windows seulement (et coquille qui le laisse
  * choisir ; lot 242-3, d'après Gtracker) : le dossier où Tracker copie les deux mémoires avant la première
  * synchronisation d'un téléphone, et « Choisir un autre dossier », qui ouvre la fenêtre de choix de Windows ; le
- * programme retient le dossier choisi et refuse un dossier de la mémoire, ce que la ligne sous le bouton dit.
+ * programme retient le dossier choisi et refuse un dossier de la mémoire, ou un dossier où rien ne s'écrit (lot 366), ce
+ * que la ligne sous le bouton dit, avec un dossier conseillé si le dossier actuel ne convient pas non plus.
  */
 function SafetyCopyFolderSetting() {
   const [available] = useState(phoneCableAvailable);
   const [folder, setFolder] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  /** Dossier conseillé à la place de celui qu'on vient de refuser (« Utiliser ce dossier »). */
+  const [advised, setAdvised] = useState<string | null>(null);
 
   useEffect(() => {
     if (!available) return;
@@ -30,14 +33,17 @@ function SafetyCopyFolderSetting() {
 
   if (!available) return null;
 
-  const choose = async () => {
+  const choose = async (useAdvised = false) => {
     if (busy) return;
     setBusy(true);
     setProblem(null);
+    setAdvised(null);
     try {
-      const choice = await chooseSafetyCopyFolder('Dossier des copies de sécurité');
+      const choice = await chooseSafetyCopyFolder('Dossier des copies de sécurité', useAdvised);
       setFolder(choice.folder);
+      setAdvised(choice.advised ?? null);
       if (choice.outcome === 'insideMemory') setProblem(safetyFolderRefusedText());
+      if (choice.outcome === 'refused') setProblem(choice.reason ?? null);
     } catch (err) {
       setProblem(errorMessage(err));
     } finally {
@@ -59,6 +65,11 @@ function SafetyCopyFolderSetting() {
         <Button size="s" disabled={busy} onClick={() => void choose()}>Choisir un autre dossier</Button>
       </div>
       {problem !== null && <p className="ui-text-s ui-m-0 ui-danger-text" role="status">{problem}</p>}
+      {advised !== null && (
+        <div className="ui-row-s2 ui-wrap">
+          <Button size="s" variant="primary" disabled={busy} onClick={() => void choose(true)}>Utiliser ce dossier</Button>
+        </div>
+      )}
     </div>
   );
 }

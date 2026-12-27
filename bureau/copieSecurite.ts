@@ -9,11 +9,15 @@
 // Le dossier des copies est `<Documents>\Tracker-copies` tant que l'utilisateur n'en a pas choisi un autre (lot 242-3,
 // d'après Gtracker) ; son choix est retenu dans le profil du programme (`copies.json`), jamais dans la mémoire, et il
 // ne vient que de la fenêtre de choix d'un dossier de Windows, ouverte par le processus principal : la page ne donne
-// jamais de chemin à retenir. Un dossier dans la mémoire, ou qui la contient, est refusé au choix comme à la copie.
+// jamais de chemin à retenir. Un dossier dans la mémoire, ou qui la contient, est refusé au choix comme à la copie. Un
+// dossier où l'écriture échoue, essayée au choix sans rien y laisser (`essaiEcriture.ts`, lot 366), est refusé de même,
+// avec un dossier conseillé que la page peut faire retenir sans en donner le chemin.
 
 import { cp, lstat, mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { ErreurDisque, codeDe, segmentCopiable } from './disque'
+import { ErreurDisque, codeDe, estSous, segmentCopiable } from './disque'
+import type { Essayer, RaisonRefus } from './essaiEcriture'
+import { essayerEcriture, premierInscriptible, raisonDuChemin } from './essaiEcriture'
 import type { Gestionnaire } from './pont'
 import { enReponse } from './pont'
 import type { DossierDistant } from './telephone'
@@ -38,17 +42,6 @@ const deux = (n: number): string => String(n).padStart(2, '0')
 /** Nom du dossier d'une copie : date et heure locales, « 2026-11-21 14-03-12 ». */
 export function nomCopie(date: Date): string {
   return `${date.getFullYear()}-${deux(date.getMonth() + 1)}-${deux(date.getDate())} ${deux(date.getHours())}-${deux(date.getMinutes())}-${deux(date.getSeconds())}`
-}
-
-/**
- * Vrai si `dedans` est `dossier` ou l'un de ses sous-dossiers (casse ignorée, comme sur le disque de Windows). Un
- * sous-dossier dont le nom commence par deux points (`..x`) reste dedans ; seul `..` en tête de chemin en sort.
- */
-function estSous(dedans: string, dossier: string): boolean {
-  const relatif = path.relative(path.resolve(dossier).toLowerCase(), path.resolve(dedans).toLowerCase())
-  if (relatif === '') return true
-  const sort = relatif === '..' || relatif.startsWith(`..${path.sep}`) || relatif.startsWith('../')
-  return !sort && !path.isAbsolute(relatif)
 }
 
 /** Vrai si l'un des deux dossiers est dans l'autre (ou si c'est le même). */
@@ -186,16 +179,22 @@ export async function fichiersDeCopie(dossier: string): Promise<number> {
 // ---------- le dossier des copies, choisi par l'utilisateur ----------
 
 /**
- * Issue d'un choix du dossier des copies : retenu (`choisi`), fenêtre fermée sans choix (`annule`), ou refusé parce
- * qu'il est dans la mémoire ou la contient (`memoire`) ; `dossier` est le dossier des copies après le choix.
+ * Issue d'un choix du dossier des copies : retenu (`choisi`), fenêtre fermée sans choix (`annule`), refusé parce
+ * qu'il est dans la mémoire ou la contient (`memoire`), ou parce que rien ne s'y écrit (`refuse`) ; `dossier` est le
+ * dossier des copies après le choix. `refuse` dit le chemin refusé, sa raison, un dossier conseillé (`conseil`) quand
+ * le dossier actuel ne convient pas non plus, et sinon ce dossier actuel (`garde`).
  */
-export type ChoixCopies = { issue: 'choisi' | 'annule' | 'memoire'; dossier: string }
+export type ChoixCopies =
+  | { issue: 'choisi' | 'annule' | 'memoire'; dossier: string }
+  | { issue: 'refuse'; dossier: string; chemin: string; raison: RaisonRefus; conseil: string | null; garde: string | null }
 
 export type ReglageCopies = {
   /** Le dossier des copies : celui retenu, sinon celui par défaut. */
   dossier(): Promise<string>
-  /** Retient `chemin` (absolu) s'il n'est ni dans la mémoire retenue ni ne la contient. */
+  /** Retient `chemin` (absolu) s'il n'est ni dans la mémoire retenue ni ne la contient, et si l'écriture y marche. */
   retenir(chemin: string): Promise<ChoixCopies>
+  /** Retient le dossier conseillé par le dernier refus ; lève s'il n'y en a pas. */
+  retenirConseil(): Promise<ChoixCopies>
   /**
    * Vrai si `chemin` est un dossier existant sous l'un des dossiers des copies de ce lancement (celui par défaut,
    * ceux lus ou retenus depuis), ou l'un d'eux.
@@ -213,13 +212,38 @@ function cheminRetenu(texte: string): string | null {
   }
 }
 
-/**
- * Le dossier des copies de ce programme : `copies.json` du profil, sinon `defaut`. `memoire` rend le dossier mémoire
- * retenu (`null` s'il n'y en a pas), qu'un dossier choisi ne doit pas recouvrir.
- */
-export function reglageCopies({ profil, defaut, memoire }: { profil: string; defaut: string; memoire?: () => Promise<string | null> }): ReglageCopies {
+export type OptionsReglageCopies = {
+  profil: string
+  defaut: string
+  /** Le dossier mémoire retenu (`null` s'il n'y en a pas), qu'un dossier choisi ne doit pas recouvrir. */
+  memoire?: () => Promise<string | null>
+  /** Dossier de l'utilisateur : `<maison>\Tracker-copies` y est conseillé en dernier recours. */
+  maison?: string
+  /** Variables d'environnement, pour reconnaître Program Files et Windows. */
+  env?: Record<string, string | undefined>
+  /** Dossier du programme installé, remplacé à chaque mise à jour. */
+  programme?: string
+  /** Essai d'écriture d'un dossier ; `essayerEcriture` par défaut, remplacé par les tests. */
+  essayer?: Essayer
+}
+
+/** Le dossier des copies de ce programme : `copies.json` du profil, sinon `defaut`. */
+export function reglageCopies({
+  profil, defaut, memoire, maison, env = {}, programme, essayer = essayerEcriture,
+}: OptionsReglageCopies): ReglageCopies {
   const fichier = path.join(profil, FICHIER_COPIES)
   const connus = new Set<string>([path.resolve(defaut)])
+  /** Dossier conseillé par le dernier refus. */
+  let conseil: string | null = null
+  const personnels = [path.dirname(path.resolve(defaut)), ...(maison ? [maison] : [])]
+
+  /** Pourquoi rien ne s'écrirait dans `chemin`, `null` si tout va bien ; l'essai n'y laisse rien, dossier créé compris. */
+  async function refusDe(chemin: string): Promise<RaisonRefus | null> {
+    const raison = raisonDuChemin(chemin, { env, programme, profil })
+    if (raison !== null) return raison
+    const essai = await essayer(chemin, { garder: false, personnels })
+    return essai.ok ? null : essai.raison
+  }
 
   async function dossier(): Promise<string> {
     let retenu: string | null = null
@@ -233,19 +257,40 @@ export function reglageCopies({ profil, defaut, memoire }: { profil: string; def
     return choisi
   }
 
+  async function retenir(chemin: string): Promise<ChoixCopies> {
+    const absolu = path.resolve(chemin)
+    const enMemoire = memoire ? await memoire() : null
+    const dansLaMemoire = (d: string) => enMemoire !== null && seRecouvrent(d, enMemoire)
+    conseil = null
+    if (dansLaMemoire(absolu)) return { issue: 'memoire', dossier: await dossier() }
+    const raison = await refusDe(absolu)
+    if (raison !== null) {
+      const actuel = await dossier()
+      const candidats = [actuel, path.resolve(defaut), ...(maison ? [path.join(maison, DOSSIER_COPIES)] : [])]
+      const bon = await premierInscriptible(
+        candidats.filter((d, i) => d.toLowerCase() !== absolu.toLowerCase() && candidats.indexOf(d) === i),
+        async (d) => !dansLaMemoire(d) && (await refusDe(d)) === null,
+      )
+      // Le dossier actuel convient : rien à conseiller, les copies y restent.
+      const garde = bon === actuel ? actuel : null
+      conseil = garde === null ? bon : null
+      return { issue: 'refuse', dossier: actuel, chemin: absolu, raison, conseil, garde }
+    }
+    await mkdir(profil, { recursive: true })
+    const provisoire = `${fichier}.tracker-tmp`
+    await writeFile(provisoire, JSON.stringify({ dossier: absolu }), 'utf8')
+    await rename(provisoire, fichier)
+    connus.add(absolu)
+    return { issue: 'choisi', dossier: absolu }
+  }
+
   return {
     dossier,
+    retenir,
 
-    async retenir(chemin) {
-      const absolu = path.resolve(chemin)
-      const enMemoire = memoire ? await memoire() : null
-      if (enMemoire !== null && seRecouvrent(absolu, enMemoire)) return { issue: 'memoire', dossier: await dossier() }
-      await mkdir(profil, { recursive: true })
-      const provisoire = `${fichier}.tracker-tmp`
-      await writeFile(provisoire, JSON.stringify({ dossier: absolu }), 'utf8')
-      await rename(provisoire, fichier)
-      connus.add(absolu)
-      return { issue: 'choisi', dossier: absolu }
+    async retenirConseil() {
+      if (conseil === null) throw new ErreurDisque('NOT_FOUND', 'Aucun dossier conseillé.')
+      return retenir(conseil)
     },
 
     async ouvrable(chemin) {
@@ -286,7 +331,7 @@ function champs(argument: unknown): Record<string, unknown> {
  * Gestionnaires des canaux du dossier des copies, à brancher par `brancherCanaux` :
  * - `telephone:dossierCopies()` rend le chemin du dossier des copies ;
  * - `telephone:choisirDossierCopies({ titre? })` ouvre la fenêtre de choix d'un dossier, partie du dossier actuel, et
- *   rend un `ChoixCopies` ;
+ *   rend un `ChoixCopies` ; `{ conseil: true }` retient le dossier conseillé par le dernier refus, sans fenêtre ;
  * - `telephone:ouvrirCopie({ chemin })` ouvre dans l'explorateur un dossier des copies ou une copie (`ouvrable`) ;
  *   tout autre chemin est refusé (`PERMISSION`).
  */
@@ -296,7 +341,8 @@ export function gestionnairesCopies({ reglage, choisirDossier, ouvrirDossier }: 
 
     'telephone:choisirDossierCopies': (argument) =>
       enReponse(async (): Promise<ChoixCopies> => {
-        const titre = champs(argument).titre
+        const { titre, conseil } = champs(argument)
+        if (conseil === true) return reglage.retenirConseil()
         const actuel = await reglage.dossier()
         const choisi = await choisirDossier({
           titre: typeof titre === 'string' && titre.trim() !== '' ? titre.slice(0, 200) : TITRE_CHOIX_COPIES,

@@ -1,10 +1,11 @@
 import { errorMessage } from '../core/basics';
-import { MARKER_FILE, MEMORY_SUBFOLDERS, PRIVATE_TEMP_SUFFIX, SESSIONS_DIR } from '../core/folderNames';
+import { MARKER_FILE, MEMORY_SUBFOLDERS, NEW_SUFFIX, PRIVATE_TEMP_SUFFIX, SESSIONS_DIR } from '../core/folderNames';
 import { STORAGE_KEYS } from '../core/storageKeys';
 import { registerPlugin } from '@capacitor/core';
 import { base64ToBytes, bytesToBase64 } from '../core/base64';
 import { fileErrorCode, plainError } from './errorText';
 import { filesystem, isMissingPrivateFile } from './files';
+import { folderRefusalText, type FolderRefusal, type FolderRefusalReason } from './folderRefusal';
 import { isDesktopApp, isNativeApp } from './runtime';
 import { jsonStore, writesSuspended } from './storage';
 import { bridgeErrorText, callDiskMemory, createDiskFolder } from './diskMemory';
@@ -95,8 +96,11 @@ export interface MemoryFolder {
 export type MemoryAccess =
   /** `notice` : ce qui a changé à l'ouverture et qu'il faut dire (dossier retenu écarté). */
   | { state: 'ready'; folder: MemoryFolder; notice?: string }
-  /** Un dossier a été choisi, mais le navigateur demande de redonner l'autorisation. */
-  | { state: 'needs-permission'; label: string }
+  /**
+   * Un dossier a été choisi, mais le navigateur demande de redonner l'autorisation. `reason` : ce qui ne va pas quand ce
+   * n'est pas elle (le dossier `Tracker` a disparu du dossier choisi : il n'est jamais recréé vide à sa place).
+   */
+  | { state: 'needs-permission'; label: string; reason?: string }
   /** Aucun dossier accessible : les sessions enregistrées attendent (`pendingFolder`). */
   | { state: 'unavailable'; reason: string };
 
@@ -245,10 +249,11 @@ const openBrowserMemory = async (): Promise<MemoryFolder> => {
 };
 
 // Poignée du dossier choisi, gardée dans IndexedDB : on ne peut la mettre ni
-// dans `localStorage` ni en JSON.
+// dans `localStorage` ni en JSON. À côté, le sous-dossier de ce dossier qui tient la mémoire (lot 365).
 const HANDLE_DB = 'tracker-memoire';
 const HANDLE_STORE = 'poignees';
 const HANDLE_KEY = 'dossier';
+const BASE_KEY = 'sous-dossier';
 
 const withHandleStore = <T,>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> =>
   new Promise((resolve, reject) => {
@@ -269,14 +274,35 @@ const withHandleStore = <T,>(mode: IDBTransactionMode, run: (store: IDBObjectSto
     };
   });
 
-const readSavedHandle = async (): Promise<FileSystemDirectoryHandle | null> => {
+/** Dossier choisi dans le navigateur, gardé d'un lancement à l'autre. */
+interface SavedChoice {
+  /** Le dossier désigné, dont le navigateur garde l'autorisation. */
+  handle: FileSystemDirectoryHandle;
+  /**
+   * Sous-dossier qui tient la mémoire, `''` pour le dossier désigné lui-même ; `null` pour un choix d'avant le lot 365,
+   * qui ne le disait pas : il se rouvre exactement comme alors (`resolveMemoryRoot`).
+   */
+  base: string | null;
+}
+
+/** Les deux lectures ensemble ou rien : un sous-dossier oublié ferait prendre le dossier désigné pour la mémoire. */
+const readSavedChoice = async (): Promise<SavedChoice | null> => {
   try {
     const handle = await withHandleStore<unknown>('readonly', (store) => store.get(HANDLE_KEY));
-    return handle instanceof FileSystemDirectoryHandle ? handle : null;
+    if (!(handle instanceof FileSystemDirectoryHandle)) return null;
+    const base = await withHandleStore<unknown>('readonly', (store) => store.get(BASE_KEY));
+    return { handle, base: typeof base === 'string' ? base : null };
   } catch {
     return null;
   }
 };
+
+/** Range le dossier désigné et son sous-dossier dans la même transaction : jamais l'un sans l'autre. */
+const saveChoice = (handle: FileSystemDirectoryHandle, base: string): Promise<IDBValidKey> =>
+  withHandleStore('readwrite', (store) => {
+    store.put(base, BASE_KEY);
+    return store.put(handle, HANDLE_KEY);
+  });
 
 const READ_WRITE: FileSystemHandlePermissionDescriptor = { mode: 'readwrite' };
 
@@ -285,12 +311,37 @@ const READ_WRITE: FileSystemHandlePermissionDescriptor = { mode: 'readwrite' };
  * parent (`Documents`) au lieu du dossier `Tracker` lui-même, oui : c'est
  * l'erreur la plus probable, et elle éparpillerait sinon des fichiers dans
  * `Documents`. `names` : le contenu du dossier désigné.
+ *
+ * Sert à relire un dossier : import, et réouverture d'un choix du navigateur d'avant le lot 365, qu'une autre règle
+ * déplacerait. Au choix d'un dossier, c'est `memoryBaseFor`, qui fait aussi naître `Tracker`.
  */
 export const shouldDescendIntoMemory = (pickedName: string, names: ReadonlySet<string>): boolean =>
   pickedName.split('/').pop() !== MEMORY_FOLDER_NAME &&
   !names.has(MARKER_FILE) &&
   !names.has(SESSIONS_DIR) &&
   names.has(MEMORY_FOLDER_NAME);
+
+/**
+ * Où ranger la mémoire dans un dossier qu'on vient de désigner (lot 365) : `''` pour ce dossier lui-même, qui s'appelle
+ * `Tracker` ou est déjà une mémoire (`tracker.json`, `sessions`) ; sinon son sous-dossier `Tracker`, sous le nom qu'il
+ * porte sur le disque, ou à créer. Casse ignorée, comme sur le disque de Windows et le stockage d'Android.
+ */
+export const memoryBaseFor = (pickedName: string, names: ReadonlySet<string>): string => {
+  const isTracker = (name: string) => name.toLowerCase() === MEMORY_FOLDER_NAME.toLowerCase();
+  if (isTracker(pickedName.split('/').pop() ?? '')) return '';
+  const inside = [...names];
+  if (inside.some((name) => [MARKER_FILE, SESSIONS_DIR].includes(name.toLowerCase()))) return '';
+  return names.has(MEMORY_FOLDER_NAME) ? MEMORY_FOLDER_NAME : inside.find(isTracker) ?? MEMORY_FOLDER_NAME;
+};
+
+/** Où la mémoire a été mise : dans le dossier désigné (`asIs`), dans son `Tracker` déjà là (`inside`), ou né à l'instant (`created`). */
+export type FolderPlacement = 'asIs' | 'inside' | 'created';
+
+/** Le dossier qui devient la mémoire, et comment. */
+export interface ChosenFolder {
+  folder: MemoryFolder;
+  placed: FolderPlacement;
+}
 
 /**
  * Le dossier désigné est-il un sous-dossier d'une mémoire (`MEMORY_SUBFOLDERS` : `sessions`, `itineraires`,
@@ -302,7 +353,30 @@ export const isMemorySubfolder = (pickedName: string, names: ReadonlySet<string>
   MEMORY_SUBFOLDERS.includes((pickedName.split('/').pop() ?? '').toLowerCase()) && !names.has(MARKER_FILE);
 
 /** Dossier désigné refusé ; le message dit quoi choisir à la place. */
-export class FolderRefusedError extends Error {}
+export class FolderRefusedError extends Error {
+  /** Dossier où l'écriture marche, que `chooseMemoryFolder('advised')` fait adopter (programme Windows) ; `null` sans conseil. */
+  readonly advised: string | null;
+  constructor(message: string, advised: string | null = null) {
+    super(message);
+    this.advised = advised;
+  }
+}
+
+/** Refus d'un dossier où Tracker ne peut pas écrire, avec sa phrase (`folderRefusal.ts`). */
+const cannotWrite = (refusal: FolderRefusal): FolderRefusedError =>
+  new FolderRefusedError(folderRefusalText(refusal), refusal.advised ?? null);
+
+/** Raison d'une écriture refusée par Android ou par le navigateur, d'après le code de l'erreur. */
+const refusalReasonOf = (err: unknown): FolderRefusalReason => {
+  switch (fileErrorCode(err)) {
+    case 'NO_SPACE':
+      return 'plein';
+    case 'NOT_FOUND':
+      return 'introuvable';
+    default:
+      return 'acces';
+  }
+};
 
 const subfolderRefusal = (pickedName: string): FolderRefusedError =>
   new FolderRefusedError(
@@ -327,7 +401,7 @@ const dropSubfolderHandle = async (handle: FileSystemDirectoryHandle): Promise<F
   return subfolderRefusal(handle.name);
 };
 
-/** Le dossier mémoire dans le dossier désigné (`shouldDescendIntoMemory`). */
+/** Le dossier mémoire dans un dossier désigné avant le lot 365 (`shouldDescendIntoMemory`), sans jamais rien créer. */
 const resolveMemoryRoot = async (picked: FileSystemDirectoryHandle): Promise<FileSystemDirectoryHandle> => {
   const names = new Set<string>();
   for await (const name of picked.keys()) names.add(name);
@@ -339,10 +413,51 @@ const resolveMemoryRoot = async (picked: FileSystemDirectoryHandle): Promise<Fil
   }
 };
 
-const pickedFolder = async (handle: FileSystemDirectoryHandle): Promise<MemoryFolder> => {
-  const root = await resolveMemoryRoot(handle);
-  const label = root === handle ? `dossier « ${handle.name} »` : `dossier « ${handle.name}/${root.name} »`;
-  return createHandleFolder(root, 'picked', label);
+/** Libellé d'un dossier choisi : il identifie aussi la mémoire (`folderId`), et ne doit pas changer. */
+const pickedLabel = (handle: FileSystemDirectoryHandle, root: FileSystemDirectoryHandle): string =>
+  root === handle ? `dossier « ${handle.name} »` : `dossier « ${handle.name}/${root.name} »`;
+
+const pickedFolder = (handle: FileSystemDirectoryHandle, root: FileSystemDirectoryHandle): MemoryFolder =>
+  createHandleFolder(root, 'picked', pickedLabel(handle, root));
+
+/**
+ * Rouvre le dossier choisi ; `null` si son sous-dossier a disparu : le recréer, ou prendre le dossier désigné à sa place,
+ * ferait naître une mémoire vide, que la synchronisation pourrait lire comme des suppressions.
+ */
+const reopenChoice = async ({ handle, base }: SavedChoice): Promise<MemoryFolder | null> => {
+  if (base === null) return pickedFolder(handle, await resolveMemoryRoot(handle));
+  if (base === '') return pickedFolder(handle, handle);
+  try {
+    return pickedFolder(handle, await handle.getDirectoryHandle(base));
+  } catch (err) {
+    if (isNotFound(err)) return null;
+    throw err;
+  }
+};
+
+/** Prend pour mémoire le dossier que l'utilisateur vient de désigner dans le navigateur, son `Tracker` créé au besoin. */
+const adoptHandle = async (handle: FileSystemDirectoryHandle): Promise<ChosenFolder> => {
+  const names = await entryNames(handle);
+  if (isMemorySubfolder(handle.name, names)) throw subfolderRefusal(handle.name);
+  const base = memoryBaseFor(handle.name, names);
+  const created = base !== '' && !names.has(base);
+  let root = handle;
+  if (base !== '') {
+    try {
+      root = await handle.getDirectoryHandle(base, { create: true });
+    } catch (err) {
+      const taken = err instanceof DOMException && err.name === 'TypeMismatchError';
+      throw cannotWrite({ reason: taken ? 'nomPris' : refusalReasonOf(err), folder: `${handle.name}/${base}`, system: 'le navigateur' });
+    }
+  }
+  try {
+    await saveChoice(handle, base);
+  } catch (err) {
+    // Rien n'est retenu : le dossier né pour rien est retiré (refusé par le navigateur s'il n'est plus vide).
+    if (created) await handle.removeEntry(base).catch(() => undefined);
+    throw err;
+  }
+  return { folder: pickedFolder(handle, root), placed: created ? 'created' : base === '' ? 'asIs' : 'inside' };
 };
 
 // --- Téléphone : dossier choisi par le sélecteur d'Android ---
@@ -384,6 +499,9 @@ interface DeviceFolderChoice {
 
 /** Phrase montrée quand le dossier désigné n'existe plus (déplacé, renommé ou effacé). */
 export const MISSING_FOLDER_MESSAGE = 'Le dossier mémoire est introuvable. Désignez-le de nouveau dans Réglages › Mémoire.';
+
+/** Le même constat à l'ouverture, dit par la carte de la mémoire, sur toute page : le bouton pour le désigner est à côté. */
+export const MISSING_MEMORY_REASON = 'Le dossier mémoire est introuvable : déplacé, renommé ou effacé. Désignez-le de nouveau.';
 
 /**
  * Erreur du sélecteur d'Android rendue en clair : un dossier désigné qui
@@ -453,21 +571,53 @@ const createDeviceFolder = ({ uri, base, label }: DeviceFolderChoice): MemoryFol
   };
 };
 
-const pickDeviceFolder = async (): Promise<MemoryFolder | null> => {
+/**
+ * Fichier de l'essai d'écriture sur le téléphone. Son suffixe est celui d'un fichier neuf : laissé par une coupure, la
+ * lecture suivante du dossier l'efface.
+ */
+const TRIAL_FILE = `essai-ecriture${NEW_SUFFIX}`;
+
+/** Le dossier resté en service sur le téléphone, en clair, `null` s'il n'y en a pas d'accessible ou s'il a disparu. */
+const keptDeviceFolder = async (): Promise<string | null> => {
+  const choice = readDeviceChoice();
+  if (!choice) return null;
+  const { granted } = await nativeFolder.hasAccess({ uri: choice.uri }).catch(() => ({ granted: false }));
+  return granted && !(await deviceMemoryGone(choice)) ? `le ${choice.label}` : null;
+};
+
+/**
+ * Fait désigner le dossier mémoire du téléphone. `Tracker` y est créé s'il manque, et l'écriture essayée, avant que le
+ * choix ne soit retenu : un refus laisse en place celui d'avant. L'autorisation d'Android porte sur le dossier désigné :
+ * on garde son adresse, et le sous-dossier à côté (`base`).
+ */
+const pickDeviceFolder = async (): Promise<ChosenFolder | null> => {
   const { uri, name } = await nativeFolder.pickFolder();
   if (!uri) return null;
   const pickedName = name ?? 'dossier choisi';
   const { entries } = await nativeFolder.list({ uri, path: '' });
   const names = new Set(entries.map((e) => e.name));
   if (isMemorySubfolder(pickedName, names)) throw subfolderRefusal(pickedName);
-  const descend = shouldDescendIntoMemory(pickedName, names);
-  const choice: DeviceFolderChoice = {
-    uri,
-    base: descend ? MEMORY_FOLDER_NAME : '',
-    label: `dossier « ${descend ? `${pickedName}/${MEMORY_FOLDER_NAME}` : pickedName} »`,
-  };
+  const base = memoryBaseFor(pickedName, names);
+  const place = base === '' ? pickedName : `${pickedName}/${base}`;
+  // Avant l'essai, qui peut faire naître un `Tracker` vide à la place de celui qui a disparu.
+  const kept = await keptDeviceFolder();
+  const refuse = (reason: FolderRefusalReason) => cannotWrite({ reason, folder: place, system: 'Android', kept });
+  const found = base === '' ? undefined : entries.find((e) => e.name === base);
+  if (found?.kind === 'file') throw refuse('nomPris');
+  const created = base !== '' && !found;
+  const choice: DeviceFolderChoice = { uri, base, label: `dossier « ${place} »` };
+  const folder = createDeviceFolder(choice);
+  try {
+    await folder.writeText(TRIAL_FILE, 'Tracker');
+    await folder.remove(TRIAL_FILE);
+  } catch (err) {
+    await folder.remove(TRIAL_FILE).catch(() => undefined);
+    // `Tracker` vient de naître de cet essai : il est retiré, seulement s'il est relu vide (`removeDir`).
+    if (created) await folder.removeDir!('').catch(() => undefined);
+    throw refuse(refusalReasonOf(err));
+  }
   jsonStore.write(DEVICE_FOLDER_KEY, choice);
-  return createDeviceFolder(choice);
+  return { folder, placed: created ? 'created' : base === '' ? 'asIs' : 'inside' };
 };
 
 const readDeviceChoice = (): DeviceFolderChoice | null => {
@@ -487,13 +637,30 @@ export const deviceFolderLocation = (): { uri: string; base: string } | null => 
   return choice === null ? null : { uri: choice.uri, base: choice.base };
 };
 
+/**
+ * Vrai si le sous-dossier de la mémoire (`base`) a disparu du dossier désigné, dont l'autorisation tient toujours : la
+ * première écriture le recréerait vide, et la synchronisation pourrait lire ce vide comme des suppressions. Seulement
+ * sur une preuve : pas de marqueur, et le dossier désigné, relu, ne le contient plus. Une lecture en échec ne prouve
+ * rien, la mémoire s'ouvre comme avant et dira elle-même ce qui ne va pas.
+ */
+const deviceMemoryGone = async ({ uri, base }: DeviceFolderChoice): Promise<boolean> => {
+  if (base === '') return false;
+  try {
+    if ((await nativeFolder.stat({ uri, path: `${base}/${MARKER_FILE}` })).exists) return false;
+    const { entries } = await nativeFolder.list({ uri, path: '' });
+    return !entries.some((e) => e.kind === 'directory' && e.name.toLowerCase() === base.toLowerCase());
+  } catch {
+    return false;
+  }
+};
+
 const openDeviceFolder = async (): Promise<MemoryAccess> => {
   const choice = readDeviceChoice();
   if (!choice) return { state: 'unavailable', reason: 'Aucun dossier mémoire choisi.' };
   const { granted } = await inPlainWords(nativeFolder.hasAccess({ uri: choice.uri }));
-  return granted
-    ? { state: 'ready', folder: createDeviceFolder(choice) }
-    : { state: 'needs-permission', label: choice.label };
+  if (!granted) return { state: 'needs-permission', label: choice.label };
+  if (await deviceMemoryGone(choice)) return { state: 'needs-permission', label: choice.label, reason: MISSING_MEMORY_REASON };
+  return { state: 'ready', folder: createDeviceFolder(choice) };
 };
 
 // --- Téléphone : sessions d'un autre dossier, à ajouter à la mémoire ---
@@ -581,9 +748,10 @@ export const desktopMemoryPlace = (): DesktopMemoryPlace | null => (isDesktopApp
 
 /**
  * Comment désigner le dossier dans le programme Windows : la fenêtre de Windows, ouverte sur le dossier retenu
- * (`window`) ou sur Documents (`documents`), ou le dossier proposé tel quel (`proposed`, « Utiliser ce dossier »).
+ * (`window`) ou sur Documents (`documents`), le dossier proposé tel quel (`proposed`, « Utiliser ce dossier »), ou celui
+ * que le dernier refus a conseillé (`advised`, même bouton).
  */
-export type DesktopChoiceStart = 'window' | 'documents' | 'proposed';
+export type DesktopChoiceStart = 'window' | 'documents' | 'proposed' | 'advised';
 
 /** Dernier nom d'un chemin de Windows ; le chemin entier pour la racine d'un disque. */
 const lastName = (path: string): string => path.split(/[\\/]/).filter((part) => part !== '').pop() ?? path;
@@ -618,27 +786,35 @@ const openDesktopMemory = async (): Promise<MemoryAccess> => {
 
 /**
  * Désigne le dossier mémoire du programme Windows. Le dossier proposé ou choisi est d'abord lu sans rien y écrire :
- * sous-dossier d'une mémoire refusé, descente dans `Tracker` si son parent a été désigné ; seulement ensuite le
- * programme le retient, le crée s'il manque, et il devient la mémoire. Un refus laisse retenu le dossier d'avant.
- * `null` si l'utilisateur renonce.
+ * sous-dossier d'une mémoire refusé, `Tracker` retenu si un autre dossier a été désigné (`memoryBaseFor`) ; seulement
+ * ensuite le programme le crée s'il manque, y essaie l'écriture, le retient, et il devient la mémoire. Un refus laisse
+ * retenu le dossier d'avant. `null` si l'utilisateur renonce.
  */
-const chooseDesktopFolder = async (start: DesktopChoiceStart): Promise<MemoryFolder | null> => {
+const chooseDesktopFolder = async (start: DesktopChoiceStart): Promise<ChosenFolder | null> => {
   let path: string;
   let names: Set<string>;
-  if (start === 'proposed') {
-    path = (await callDiskMemory((m) => m.proposer())).chemin;
-    names = new Set((await createDiskFolder('candidat', { label: path }).list('')).map((e) => e.name));
-  } else {
-    const choice = await callDiskMemory((m) => m.choisir({ titre: 'Dossier mémoire de Tracker', documents: start === 'documents' }));
-    if (!choice) return null;
-    path = choice.chemin;
-    names = new Set(choice.noms);
+  let inside = false;
+  // Le dossier conseillé n'est connu que du programme, qui l'a essayé : il n'y a rien à relire.
+  if (start !== 'advised') {
+    if (start === 'proposed') {
+      path = (await callDiskMemory((m) => m.proposer())).chemin;
+      names = new Set((await createDiskFolder('candidat', { label: path }).list('')).map((e) => e.name));
+    } else {
+      const choice = await callDiskMemory((m) => m.choisir({ titre: 'Dossier mémoire de Tracker', documents: start === 'documents' }));
+      if (!choice) return null;
+      path = choice.chemin;
+      names = new Set(choice.noms);
+    }
+    const pickedName = lastName(path);
+    if (isMemorySubfolder(pickedName, names)) throw subfolderRefusal(pickedName);
+    inside = memoryBaseFor(pickedName, names) !== '';
   }
-  const pickedName = lastName(path);
-  if (isMemorySubfolder(pickedName, names)) throw subfolderRefusal(pickedName);
-  const adopted = await callDiskMemory((m) => m.adopter({ descendre: shouldDescendIntoMemory(pickedName, names) }));
+  const adopted = await callDiskMemory((m) => m.adopter(start === 'advised' ? { conseil: true } : { descendre: inside }));
+  if (adopted.issue === 'refuse') {
+    throw cannotWrite({ reason: adopted.raison, folder: adopted.chemin, advised: adopted.conseil, kept: adopted.garde });
+  }
   desktopPlace = { state: 'ready', path: adopted.chemin, oneDrive: adopted.oneDrive };
-  return diskFolder(adopted.chemin);
+  return { folder: diskFolder(adopted.chemin), placed: adopted.cree ? 'created' : inside ? 'inside' : 'asIs' };
 };
 
 /** Rouvre le dossier retenu par le programme Windows (« Réessayer ») ; lève s'il ne s'ouvre toujours pas. */
@@ -659,18 +835,20 @@ export const canChooseFolder = (): boolean =>
 
 /**
  * Ouvre le sélecteur de dossier, à appeler depuis un clic. Rend `null` si
- * l'utilisateur renonce. Le dossier choisi devient la mémoire ; un
- * sous-dossier d'une mémoire est refusé (`FolderRefusedError`), et la mémoire
+ * l'utilisateur renonce. Le dossier `Tracker` du dossier choisi, créé s'il
+ * manque, devient la mémoire, ou le dossier choisi lui-même s'il en est une
+ * (`memoryBaseFor`) ; un sous-dossier d'une mémoire, ou un dossier où l'on ne
+ * peut pas écrire, est refusé (`FolderRefusedError`), et la mémoire
  * en service reste en place. `desktop` ne vaut que dans le programme Windows
  * (`DesktopChoiceStart`).
  */
-export const chooseMemoryFolder = async (desktop: DesktopChoiceStart = 'window'): Promise<MemoryFolder | null> => {
+export const chooseMemoryFolder = async (desktop: DesktopChoiceStart = 'window'): Promise<ChosenFolder | null> => {
   if (isNativeApp()) return pickDeviceFolder();
   if (isDesktopApp()) return chooseDesktopFolder(desktop);
   if (!canChooseFolder()) return null;
   // La fenêtre s'ouvre sur le dossier en service, s'il y en a un : c'est le seul moyen d'en
   // voir le chemin complet, que le navigateur ne donne pas. Sinon, sur Documents.
-  const current = await readSavedHandle();
+  const current = (await readSavedChoice())?.handle;
   let handle: FileSystemDirectoryHandle;
   try {
     handle = await window.showDirectoryPicker!(
@@ -680,9 +858,7 @@ export const chooseMemoryFolder = async (desktop: DesktopChoiceStart = 'window')
     if (err instanceof DOMException && err.name === 'AbortError') return null;
     throw err;
   }
-  if (isMemorySubfolder(handle.name, await entryNames(handle))) throw subfolderRefusal(handle.name);
-  await withHandleStore('readwrite', (store) => store.put(handle, HANDLE_KEY));
-  return pickedFolder(handle);
+  return adoptHandle(handle);
 };
 
 /**
@@ -691,16 +867,18 @@ export const chooseMemoryFolder = async (desktop: DesktopChoiceStart = 'window')
  * programme Windows, le dossier retenu est simplement rouvert, sans contrôle de
  * plus (il l'a été à son adoption) ; lève s'il ne s'ouvre pas.
  */
-export const reconnectMemoryFolder = async (): Promise<MemoryFolder | null> => {
+export const reconnectMemoryFolder = async (): Promise<ChosenFolder | null> => {
   if (isNativeApp()) return pickDeviceFolder();
-  if (isDesktopApp()) return reopenDesktopMemory();
-  const handle = await readSavedHandle();
-  if (!handle) return null;
-  const state = (await handle.requestPermission?.(READ_WRITE)) ?? 'granted';
+  if (isDesktopApp()) return { folder: await reopenDesktopMemory(), placed: 'asIs' };
+  const choice = await readSavedChoice();
+  if (!choice) return null;
+  const state = (await choice.handle.requestPermission?.(READ_WRITE)) ?? 'granted';
   if (state !== 'granted') return null;
-  const refusal = await dropSubfolderHandle(handle);
+  const refusal = await dropSubfolderHandle(choice.handle);
   if (refusal) throw refusal;
-  return pickedFolder(handle);
+  const folder = await reopenChoice(choice);
+  if (!folder) throw Object.assign(new Error(MISSING_FOLDER_MESSAGE), { code: 'NOT_FOUND' });
+  return { folder, placed: 'asIs' };
 };
 
 /**
@@ -711,7 +889,7 @@ export const isFolderDesignated = async (): Promise<boolean> => {
   if (isNativeApp()) return readDeviceChoice() !== null;
   // Programme Windows : un réglage qui ne se lit pas compte comme un dossier retenu.
   if (isDesktopApp()) return callDiskMemory((m) => m.ouvrir()).then((opening) => opening.etat !== 'aucun', () => true);
-  return (await readSavedHandle()) !== null;
+  return (await readSavedChoice()) !== null;
 };
 
 /**
@@ -729,7 +907,10 @@ export const forgetChosenFolder = async (): Promise<void> => {
     return;
   }
   try {
-    await withHandleStore('readwrite', (store) => store.delete(HANDLE_KEY));
+    await withHandleStore('readwrite', (store) => {
+      store.delete(BASE_KEY);
+      return store.delete(HANDLE_KEY);
+    });
   } catch {
     // Rien à oublier.
   }
@@ -742,13 +923,18 @@ export const forgetChosenFolder = async (): Promise<void> => {
 export const openMemoryFolder = async (): Promise<MemoryAccess> => {
   if (isNativeApp()) return openDeviceFolder();
   if (isDesktopApp()) return openDesktopMemory();
-  const handle = await readSavedHandle();
+  const choice = await readSavedChoice();
   let notice: string | undefined;
-  if (handle) {
+  if (choice) {
+    const { handle } = choice;
+    const label = `dossier « ${handle.name} »`;
     const state = (await handle.queryPermission?.(READ_WRITE)) ?? 'granted';
-    if (state !== 'granted') return { state: 'needs-permission', label: `dossier « ${handle.name} »` };
+    if (state !== 'granted') return { state: 'needs-permission', label };
     const refusal = await dropSubfolderHandle(handle);
-    if (!refusal) return { state: 'ready', folder: await pickedFolder(handle) };
+    if (!refusal) {
+      const folder = await reopenChoice(choice);
+      return folder ? { state: 'ready', folder } : { state: 'needs-permission', label, reason: MISSING_MEMORY_REASON };
+    }
     notice = refusal.message;
   }
   try {

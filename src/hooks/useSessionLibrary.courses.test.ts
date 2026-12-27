@@ -138,7 +138,7 @@ const openFresh = async () => {
   vi.doMock('../platform/memoryFolder', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../platform/memoryFolder')>()),
     openMemoryFolder: async () => ({ state: 'ready', folder: fakeFolder }),
-    chooseMemoryFolder: async () => otherFolder,
+    chooseMemoryFolder: async () => ({ folder: otherFolder, placed: 'asIs' }),
     pendingFolder: () => fakePending,
   }));
   const library = await import('./useSessionLibrary');

@@ -50,10 +50,19 @@ export interface DesktopChoice {
   oneDrive: boolean;
 }
 
-export interface DesktopAdoption {
-  chemin: string;
-  oneDrive: boolean;
-}
+/** Pourquoi la coquille refuse un dossier désigné (`RaisonRefus` de `bureau/essaiEcriture.ts`) ; phrases : `folderRefusal.ts`. */
+export type DesktopRefusalReason =
+  'systeme' | 'lectureSeule' | 'plein' | 'protege' | 'acces' | 'nomPris' | 'programme' | 'copies' | 'introuvable';
+
+/** Issue de l'adoption d'un dossier mémoire, telle que la coquille la rend (`Adoption` de `bureau/memoire.ts`). */
+export type DesktopAdoption =
+  /** Le dossier est retenu ; `cree` : il n'existait pas. */
+  | { issue: 'adopte'; chemin: string; oneDrive: boolean; cree: boolean }
+  /**
+   * Refusé, rien de retenu : `conseil`, un dossier où l'écriture marche (`null` si une mémoire est en service) ;
+   * `garde`, la mémoire restée en service, `null` sinon.
+   */
+  | { issue: 'refuse'; raison: DesktopRefusalReason; chemin: string; conseil: string | null; garde: string | null };
 
 export interface DesktopEntry {
   name: string;
@@ -73,8 +82,11 @@ export interface DesktopMemoryBridge {
   proposer(): Promise<BridgeAnswer<DesktopProposal>>;
   /** Fenêtre de Windows ; `null` si l'utilisateur renonce. Pose le dossier choisi comme candidat. */
   choisir(argument?: { titre?: string; documents?: boolean }): Promise<BridgeAnswer<DesktopChoice | null>>;
-  /** Retient le candidat (ou son sous-dossier `Tracker`), en le créant s'il manque. */
-  adopter(argument?: { descendre?: boolean }): Promise<BridgeAnswer<DesktopAdoption>>;
+  /**
+   * Retient le candidat (ou son sous-dossier `Tracker` : `descendre`), en le créant s'il manque, une fois l'écriture
+   * essayée. `conseil` : le dossier conseillé par le dernier refus, à la place du candidat.
+   */
+  adopter(argument?: { descendre?: boolean; conseil?: boolean }): Promise<BridgeAnswer<DesktopAdoption>>;
   oublier(): Promise<BridgeAnswer<null>>;
   lister(argument: DesktopFileTarget): Promise<BridgeAnswer<DesktopEntry[]>>;
   lireTexte(argument: DesktopFileTarget): Promise<BridgeAnswer<string | null>>;
@@ -162,18 +174,19 @@ export interface DesktopPhoneBridge {
   dossierCopies(): Promise<BridgeAnswer<string>>;
   /**
    * Ouvre la fenêtre de choix d'un dossier de Windows (`titre`) ; la coquille retient le dossier choisi, sauf s'il est
-   * dans la mémoire ou la contient. Rend l'issue et le dossier des copies après le choix.
+   * dans la mémoire ou la contient, ou si rien ne s'y écrit. Rend l'issue et le dossier des copies après le choix.
+   * `conseil` : retient sans fenêtre le dossier conseillé par le dernier refus.
    */
-  choisirDossierCopies(argument?: { titre?: string }): Promise<BridgeAnswer<DesktopCopiesChoice>>;
+  choisirDossierCopies(argument?: { titre?: string; conseil?: boolean }): Promise<BridgeAnswer<DesktopCopiesChoice>>;
   /** Ouvre dans l'explorateur le dossier des copies ou l'une de ses copies ; tout autre chemin est refusé. */
   ouvrirCopie(argument: { chemin: string }): Promise<BridgeAnswer<null>>;
 }
 
 /** Issue du choix du dossier des copies, telle que la coquille la rend (`ChoixCopies` de `bureau/copieSecurite.ts`). */
-export interface DesktopCopiesChoice {
-  issue: 'choisi' | 'annule' | 'memoire';
-  dossier: string;
-}
+export type DesktopCopiesChoice =
+  | { issue: 'choisi' | 'annule' | 'memoire'; dossier: string }
+  /** Rien ne s'écrit dans `chemin` ; `conseil` seulement si le dossier actuel ne convient pas non plus, sinon `garde`. */
+  | { issue: 'refuse'; dossier: string; chemin: string; raison: DesktopRefusalReason; conseil: string | null; garde: string | null };
 
 /**
  * Ce que la coquille a lu du pare-feu de Windows : seul `bloque` s'affirme ; `inconnu` quand rien n'a pu être lu (une

@@ -77,7 +77,7 @@ await send('Page.addScriptToEvaluateOnNewDocument', { source: ONGLETS });
 await go('/velo');
 console.log('au départ :', await memory());
 await importFiles(firstPath, 'input[type=file][accept*=".gpx"][multiple]');
-await waitFor(async () => (await listOpfs('sessions')).some((n) => n.endsWith('.json')), { timeout: 3000, label: 'fiche' });
+await waitFor(async () => ((await listOpfs('sessions')) ?? []).some((n) => n.endsWith('.json')), { timeout: 10000, label: 'fiche' });
 await settle({ max: 3000, label: 'import' });
 const gpx = (await listOpfs('sessions')).find((n) => n.endsWith('.gpx'));
 const recordName = gpx.replace(/\.gpx$/, '.json');

@@ -84,6 +84,11 @@ export interface LibraryState {
   /** Compte rendu de la dernière action (import, copie, relecture). */
   message: string | null;
   error: string | null;
+  /**
+   * Dossier conseillé à la place de celui qu'on vient de refuser (programme Windows, lot 366), offert par un bouton à côté
+   * de l'erreur ; `chooseFolder('advised')` l'adopte. Vidé dès que cette erreur est remplacée ou effacée (`setState`).
+   */
+  advisedFolder: string | null;
 }
 
 const INITIAL_STATE: LibraryState = {
@@ -111,6 +116,7 @@ const INITIAL_STATE: LibraryState = {
   revision: 0,
   message: null,
   error: null,
+  advisedFolder: null,
 };
 
 let state = INITIAL_STATE;
@@ -120,8 +126,12 @@ const listeners = createListeners();
 /** État publié, lu par les autres parties de la bibliothèque. */
 export const libraryState = (): LibraryState => state;
 
+/**
+ * Le dossier conseillé ne vit qu'avec l'erreur qui le nomme : toute erreur posée ou effacée sans lui l'emporte, sinon son
+ * bouton « Utiliser ce dossier » resterait à côté d'un message qui parle d'autre chose.
+ */
 export const setState = (patch: Partial<LibraryState>): void => {
-  state = { ...state, ...patch };
+  state = { ...state, ...('error' in patch ? { advisedFolder: null } : null), ...patch };
   listeners.notify();
 };
 
@@ -137,7 +147,8 @@ export const sentence = (text: string): string => (/[.!?…]$/.test(text) ? text
 export const reportError = (text: string): void => {
   const message = sentence(text);
   if (state.error?.includes(message)) return;
-  setState({ error: state.error ? `${sentence(state.error)} ${message}` : message });
+  // Le refus déjà affiché reste dit, son conseil avec lui.
+  setState({ error: state.error ? `${sentence(state.error)} ${message}` : message, advisedFolder: state.advisedFolder });
 };
 
 /** Erreur du démarrage de l'application (hors de la mémoire), dite dans le même bandeau. */

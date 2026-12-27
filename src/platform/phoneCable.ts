@@ -2,6 +2,7 @@ import { TRASH_DIR } from '../core/folderNames';
 import { bridgePart } from './bridgePart';
 import type { BridgeAnswer, DesktopPhoneChannel, DesktopPhoneFile, DesktopPhoneState } from './desktopBridge';
 import { bridgeValue } from './diskMemory';
+import { folderRefusalText } from './folderRefusal';
 import type { FolderEntry, MemoryFolder } from './memoryFolder';
 
 /** Dossier de la corbeille à la racine de la mémoire (`core/folderNames.ts`, lu aussi par `library/trash.ts`). */
@@ -95,23 +96,36 @@ export const safetyCopyFolder = async (): Promise<string | null> => {
 };
 
 /**
- * Issue du choix du dossier des copies : retenu (`chosen`), fenêtre fermée sans choix (`cancelled`), ou refusé parce
- * qu'il est dans la mémoire ou la contient (`insideMemory`) ; `folder` est le dossier des copies après le choix.
+ * Issue du choix du dossier des copies : retenu (`chosen`), fenêtre fermée sans choix (`cancelled`), refusé parce
+ * qu'il est dans la mémoire ou la contient (`insideMemory`), ou parce que rien ne s'y écrit (`refused`, lot 366) ;
+ * `folder` est le dossier des copies après le choix. Un refus porte sa phrase (`reason`) et, s'il y en a un, le dossier
+ * conseillé (`advised`), que `chooseSafetyCopyFolder(titre, true)` fait retenir.
  */
 export interface SafetyCopyFolderChoice {
-  outcome: 'chosen' | 'cancelled' | 'insideMemory';
+  outcome: 'chosen' | 'cancelled' | 'insideMemory' | 'refused';
   folder: string;
+  reason?: string;
+  advised?: string | null;
 }
 
 const CHOICE_OUTCOME = { choisi: 'chosen', annule: 'cancelled', memoire: 'insideMemory' } as const;
 
 /**
  * Ouvre la fenêtre de choix d'un dossier de Windows (`title` en titre) et rend ce qu'elle a donné ; le programme
- * retient lui-même le dossier choisi. Lève hors du programme Windows et sur une panne, avec la phrase à montrer.
+ * retient lui-même le dossier choisi. `advised` : sans fenêtre, le dossier conseillé par le dernier refus. Lève hors du
+ * programme Windows et sur une panne, avec la phrase à montrer.
  */
-export const chooseSafetyCopyFolder = async (title?: string): Promise<SafetyCopyFolderChoice> => {
+export const chooseSafetyCopyFolder = async (title?: string, advised = false): Promise<SafetyCopyFolderChoice> => {
   const phone = requirePhone();
-  const choice = await phoneValue(phone.choisirDossierCopies(title ? { titre: title } : {}));
+  const choice = await phoneValue(phone.choisirDossierCopies(advised ? { conseil: true } : title ? { titre: title } : {}));
+  if (choice.issue === 'refuse') {
+    return {
+      outcome: 'refused',
+      folder: choice.dossier,
+      reason: folderRefusalText({ reason: choice.raison, folder: choice.chemin, advised: choice.conseil, kept: choice.garde, use: 'copies' }),
+      advised: choice.conseil,
+    };
+  }
   return { outcome: CHOICE_OUTCOME[choice.issue] ?? 'cancelled', folder: choice.dossier };
 };
 

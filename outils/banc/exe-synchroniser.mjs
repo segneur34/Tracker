@@ -28,6 +28,8 @@
 //     rien d'écrit d'aucun côté, « Choisir un autre dossier » (réponse d'essai `TRACKER_BANC_COPIES`, lot 242-3), retenu
 //     dans le profil, puis « Recommencer » : l'écran de départ montre le dossier choisi, la copie y est faite, la session
 //     arrive ; Réglages › Mémoire montre ce dossier ; ni le journal ni la sortie d'essai ne disent son chemin ;
+//     e bis (lot 366) : Program Files (variable redirigée) désigné pour les copies dans Réglages › Mémoire est refusé
+//     tout de suite, un dossier est conseillé, et « Utiliser ce dossier » le retient ;
 //  f. corbeilles jumelles (lot 242-1) : une session supprimée par l'application du téléphone (dans sa corbeille, son
 //     index écrit par lui) arrive dans la corbeille de l'ordinateur ; l'index du téléphone n'est pas touché ;
 //  g. une session supprimée sur l'ordinateur est déposée dans `Documents/Tracker/corbeille/<dépôt>/` du faux téléphone
@@ -700,6 +702,39 @@ try {
     });
     const journalE = existsSync(join(P2, 'journal.txt')) ? readFileSync(join(P2, 'journal.txt'), 'utf8') : '';
     check('e. le journal daté note le choix sans le chemin', journalE.includes('choix du dossier des copies : un dossier') && !journalE.toLowerCase().includes(RACINE.toLowerCase()), journalE.split('\n').filter((l) => l.includes('copies')).join(' | '));
+
+    // Un dossier où rien ne s'écrit, désigné dans Réglages (lot 366) : Program Files, sa variable redirigée.
+    const P3 = dossier('e2-profil');
+    const M3 = dossier('e2-memoire');
+    const maison3 = dossier('e2-maison');
+    const documents3 = join(maison3, 'Documents');
+    mkdirSync(documents3);
+    writeFileSync(join(documents3, 'Tracker-copies'), 'un fichier qui prend la place du dossier des copies');
+    const programmes = dossier('e2-programmes');
+    const conseil = join(maison3, 'Tracker-copies');
+    // `ProgramW6432` : au lancement d'un programme 64 bits, Windows refait `ProgramFiles` d'après elle.
+    await avecProgramme(P3, M3, { TRACKER_DOCUMENTS: documents3, TRACKER_BANC_COPIES: programmes, ProgramW6432: programmes }, 'e bis', async (b) => {
+      await reglages(b);
+      await b.click(`[...document.querySelectorAll('[role=button]')].find((x) => x.textContent.trim() === 'Mémoire')`);
+      await b.waitFor(`Boolean(document.querySelector('.safety-folder__path'))`, { timeout: 8000, label: 'dossier des copies dans Réglages' });
+      /** Clique un bouton du réglage des copies, par son texte. */
+      const cliquer = (quoi) => b.evaluate(`(() => {
+        const zone = document.querySelector('.safety-folder__path').parentElement;
+        const x = [...zone.querySelectorAll('button')].find((y) => y.textContent.trim() === ${JSON.stringify(quoi)});
+        if (!x) return 'absent'; if (x.disabled) return 'désactivé'; x.click(); return 'ok';
+      })()`);
+      const phrase = `document.querySelector('.safety-folder__path').parentElement.querySelector('p[role=status]')?.textContent.trim() ?? null`;
+      check('e bis. clic sur « Choisir un autre dossier »', (await cliquer('Choisir un autre dossier')) === 'ok');
+      const dit = await b.waitFor(phrase, { timeout: 8000, label: 'refus du dossier des copies' });
+      check('e bis. le refus dit pourquoi et conseille un dossier', dit === `Tracker ne peut rien enregistrer dans ${programmes} : Windows réserve ce dossier aux programmes. Dossier conseillé : ${conseil}.`, String(dit));
+      check('e bis. rien de créé, rien de retenu', readdirSync(programmes).length === 0 && !existsSync(conseil) && !existsSync(join(P3, 'copies.json')));
+      check('e bis. clic sur « Utiliser ce dossier »', (await cliquer('Utiliser ce dossier')) === 'ok');
+      await b.waitFor(`document.querySelector('.safety-folder__path')?.textContent.trim() === ${JSON.stringify(conseil)}`, { timeout: 8000, label: 'dossier conseillé montré' });
+      check('e bis. le refus a disparu', (await b.evaluate(phrase)) === null);
+      let retenu = null;
+      try { retenu = JSON.parse(readFileSync(join(P3, 'copies.json'), 'utf8')).dossier; } catch { /* absent */ }
+      check('e bis. le dossier conseillé est retenu dans le profil, sans être créé', retenu === conseil && !existsSync(conseil), String(retenu));
+    });
   }
 } catch (e) {
   check(`script interrompu : ${e.stack ?? e.message}`, false);

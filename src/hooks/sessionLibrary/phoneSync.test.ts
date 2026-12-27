@@ -3,6 +3,7 @@ import { emptySyncOutcome, type SyncOutcome } from '../../library/syncOutcome';
 import { describePhoneSync } from '../../library/syncReport';
 import type { SyncItem } from '../../library/syncPlan';
 import type { RouteSyncItem } from '../../library/syncRoutes';
+import type { SafetyCopyFolderChoice } from '../../platform/phoneCable';
 import type { WirelessPhone, WirelessState } from '../../platform/wirelessPhone';
 import type { SyncLockOptions } from './sync';
 
@@ -52,7 +53,9 @@ let copyFails: boolean;
 let copies: string[];
 /** Dossier des copies que dit la coquille, et la réponse de sa fenêtre de choix (lot 242-3). */
 let copyFolder: string;
-let folderAnswer: { outcome: 'chosen' | 'cancelled' | 'insideMemory'; folder: string } | Error;
+let folderAnswer: SafetyCopyFolderChoice | Error;
+/** Choix demandés : vrai pour le dossier conseillé (« Utiliser ce dossier »). */
+let advisedAsked: boolean[];
 let opened: string[];
 let recordingAsked: number;
 let notes: string[];
@@ -89,7 +92,8 @@ const load = async () => {
     }),
     phoneSafetyCopyExists: async () => false,
     safetyCopyFolder: async () => copyFolder,
-    chooseSafetyCopyFolder: async () => {
+    chooseSafetyCopyFolder: async (_title: string, advised: boolean) => {
+      advisedAsked.push(advised);
       if (folderAnswer instanceof Error) throw folderAnswer;
       if (folderAnswer.outcome === 'chosen') copyFolder = folderAnswer.folder;
       return folderAnswer;
@@ -163,6 +167,7 @@ beforeEach(() => {
   copies = [];
   copyFolder = 'C:\\Users\\moi\\Documents\\Tracker-copies';
   folderAnswer = { outcome: 'cancelled', folder: copyFolder };
+  advisedAsked = [];
   opened = [];
   recordingAsked = 0;
   notes = [];
@@ -308,9 +313,14 @@ describe('première synchronisation : écran de départ et copie de sécurité',
     folderAnswer = { outcome: 'insideMemory', folder: copyFolder };
     await sync.chooseFirstSyncFolder();
     expect(sync.phoneSyncStep()).toMatchObject({ step: 'firstStart', folder: copyFolder, choosing: false, problem: expect.stringContaining('mémoire') });
-    folderAnswer = { outcome: 'chosen', folder: 'D:\\Sauvegardes' };
+    // Rien ne s'écrit dans le dossier choisi (lot 366) : la raison est dite, le dossier conseillé se retient d'un bouton.
+    folderAnswer = { outcome: 'refused', folder: copyFolder, reason: 'Windows en refuse l’accès.', advised: 'D:\\Sauvegardes' };
     await sync.chooseFirstSyncFolder();
-    expect(sync.phoneSyncStep()).toMatchObject({ step: 'firstStart', folder: 'D:\\Sauvegardes', choosing: false, problem: null });
+    expect(sync.phoneSyncStep()).toMatchObject({ step: 'firstStart', folder: copyFolder, problem: 'Windows en refuse l’accès.', advised: 'D:\\Sauvegardes' });
+    folderAnswer = { outcome: 'chosen', folder: 'D:\\Sauvegardes' };
+    await sync.chooseFirstSyncFolder(true);
+    expect(advisedAsked).toEqual([false, false, true]);
+    expect(sync.phoneSyncStep()).toMatchObject({ step: 'firstStart', folder: 'D:\\Sauvegardes', choosing: false, problem: null, advised: null });
     folderAnswer = new Error('fenêtre impossible');
     await sync.chooseFirstSyncFolder();
     expect(sync.phoneSyncStep()).toMatchObject({ step: 'firstStart', folder: 'D:\\Sauvegardes', problem: 'fenêtre impossible' });

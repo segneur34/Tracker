@@ -192,6 +192,27 @@ export function dossierPropose(documents: string, maison: string, env: Record<st
   return { chemin, oneDrive: estDansOneDrive(chemin, env), documentsOneDrive }
 }
 
+/**
+ * Dossiers mémoire à conseiller quand le dossier désigné est refusé, dans l'ordre : celui du premier lancement
+ * (`dossierPropose`), puis `<maison>\Tracker`. Rien n'y est essayé ici (`premierInscriptible`).
+ */
+export function dossiersConseilles(documents: string, maison: string, env: Record<string, string | undefined>): string[] {
+  const propose = dossierPropose(documents, maison, env).chemin
+  const repli = path.join(maison, NOM_MEMOIRE)
+  return comparable(propose) === comparable(repli) ? [propose] : [propose, repli]
+}
+
+/**
+ * Vrai si `dedans` est `dossier` ou l'un de ses sous-dossiers (casse ignorée, comme sur le disque de Windows). Un
+ * sous-dossier dont le nom commence par deux points (`..x`) reste dedans ; seul `..` en tête de chemin en sort.
+ */
+export function estSous(dedans: string, dossier: string): boolean {
+  const relatif = path.relative(path.resolve(dossier).toLowerCase(), path.resolve(dedans).toLowerCase())
+  if (relatif === '') return true
+  const sort = relatif === '..' || relatif.startsWith(`..${path.sep}`) || relatif.startsWith('../')
+  return !sort && !path.isAbsolute(relatif)
+}
+
 // ---------- écritures ----------
 
 const pause = (ms: number) => new Promise<void>((fin) => setTimeout(fin, ms))

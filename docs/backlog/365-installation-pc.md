@@ -57,6 +57,10 @@ plus » (phrase coupée ; lue comme : plus simple, voir 367).
 - Le dossier du téléphone de l'utilisateur pèse 210 Mo (346 fichiers, 205 Mo dans `sessions/`), relevé le 27/12.
 - Cause de l'échec sur l'autre PC : non connue, le message affiché n'a pas été relevé.
 - La liaison téléphone et PC, elle, s'est faite facilement.
+- Précisé par l'utilisateur le 27/12, en cours de travail : « à chaque fois qu'il a lancé la synchronisation, […] il m'a
+  imposé de faire une copie de sauvegarde. Copie qui n'a jamais été finie. Parce qu'à chaque fois le téléphone s'est coupé
+  et du coup ça a créé des dossiers copies incomplètes. » Cause retenue : le téléphone se met en veille pendant la copie
+  (369), qui repart de zéro à chaque essai et laisse à chaque fois un dossier « incomplète » jusqu'à 210 Mo.
 
 ### Voulu
 

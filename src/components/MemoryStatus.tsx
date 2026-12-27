@@ -44,7 +44,8 @@ import { MAX_LISTED_FILE_BYTES } from '../library/reconcile';
  *
  * Dans le programme Windows, la même carte dit le dossier du disque : proposé au
  * premier lancement (« Utiliser ce dossier », « Choisir un autre dossier »),
- * introuvable (« Réessayer »), dans OneDrive ; jamais la mémoire du navigateur. Dans Réglages, il y ajoute
+ * introuvable (« Réessayer »), dans OneDrive, refusé parce que rien ne s'y écrit (un dossier conseillé dans l'alerte, lot
+ * 366) ; jamais la mémoire du navigateur. Dans Réglages, il y ajoute
  * « Synchroniser avec le téléphone » (`PhoneSyncButton`), qui met l'ordinateur et le téléphone branché par câble à
  * jour l'un de l'autre en un clic, dans sa fenêtre (une question seulement si une perte est possible), et le dossier
  * des copies de sécurité (`SafetyCopyFolderSetting`, lot 242-3). Partout dans Réglages, la case « Chercher le lieu
@@ -67,7 +68,7 @@ function MemoryStatus({
   collapse?: { open: boolean; onToggle: () => void };
 }) {
   const library = useLibraryFields(
-    'status', 'folderKind', 'folderLabel', 'memoryReadOnly', 'reason', 'sessions', 'scanning', 'pendingCount', 'duplicates', 'unreadable', 'tooLarge', 'message', 'error'
+    'status', 'folderKind', 'folderLabel', 'memoryReadOnly', 'reason', 'sessions', 'scanning', 'pendingCount', 'duplicates', 'unreadable', 'tooLarge', 'message', 'error', 'advisedFolder'
   );
   const { status, folderKind, folderLabel } = library;
   const canChoose = canChooseMemoryFolder();
@@ -76,7 +77,10 @@ function MemoryStatus({
   const desktop = isDesktopApp();
   /** État du dossier du programme Windows, posé avant chaque changement d'état de la mémoire. */
   const place = desktopMemoryPlace();
-  const proposal = place?.state === 'none' ? place.proposal : null;
+  /** Dossier conseillé par le refus affiché : son bouton est dans l'alerte. */
+  const advised = library.error !== null ? library.advisedFolder : null;
+  /** Dossier proposé, tu tant qu'un autre est conseillé : un seul « Utiliser ce dossier » à la fois. */
+  const proposal = place?.state === 'none' && advised === null ? place.proposal : null;
   /** Dans Réglages : explications sous des « ? ». */
   const inSettings = useInSettings();
   /** Le navigateur a-t-il promis de garder sa mémoire ? Seul le refus se dit (Réglages, mémoire du navigateur). */
@@ -103,6 +107,8 @@ function MemoryStatus({
             ? `Le réglage du programme qui retient le dossier mémoire ne se lit pas : ${place.detail}`
             : `Le dossier ${place.path} ne se lit pas : ${place.detail}`;
         }
+        // Dossier `Tracker` disparu du dossier choisi : l'autorisation n'est pas en cause.
+        if (library.reason !== null) return library.reason;
         return native
           ? `Android a retiré l'accès au ${folderLabel ?? 'dossier choisi'}.`
           : `Le ${folderLabel ?? 'dossier choisi'} attend votre autorisation.`;
@@ -128,7 +134,14 @@ function MemoryStatus({
 
   const alert = (library.message || library.error) && (
     <div className={`ui-alert ui-alert--closable ${library.error ? 'ui-alert--danger' : 'ui-alert--success'}`}>
-      <span>{library.error ?? library.message}</span>
+      {advised === null ? <span>{library.error ?? library.message}</span> : (
+        <div className="ui-stack-2">
+          <span>{library.error}</span>
+          <div style={rowStyle}>
+            <Button variant="primary" onClick={() => void chooseFolder('advised')}>Utiliser ce dossier</Button>
+          </div>
+        </div>
+      )}
       <Button variant="ghost" onClick={dismissLibraryMessage}>Fermer</Button>
     </div>
   );
@@ -196,14 +209,13 @@ function MemoryStatus({
                   <HelpToggle helpKey="memoire:choisir" label="Choisir le dossier" />
                 </p>
                 <HelpText helpKey="memoire:choisir">
-                  Dans le sélecteur : Documents, puis le dossier Tracker (créez-le s'il n'existe pas), « Utiliser ce
-                  dossier », « Autoriser ».
+                  Dans le sélecteur : Documents, « Utiliser ce dossier », puis « Autoriser ». Tracker y crée son dossier.
                 </HelpText>
               </>
             ) : <p style={mutedStyle}>
               Tracker garde vos sessions dans un dossier du téléphone, que vous pouvez copier sur le PC pour les
-              sauvegarder ou les retrouver. Dans le sélecteur qui va s'ouvrir : Documents, puis le dossier Tracker
-              (créez-le s'il n'existe pas), « Utiliser ce dossier », et « Autoriser ».
+              sauvegarder ou les retrouver. Dans le sélecteur qui va s'ouvrir : Documents, « Utiliser ce dossier »,
+              puis « Autoriser ». Tracker y crée son dossier.
             </p>}
             <div style={rowStyle}>
               <Button variant="primary" onClick={() => void chooseFolder()}>Choisir le dossier</Button>
@@ -246,9 +258,14 @@ function MemoryStatus({
 
         {status === 'needs-permission' && !desktop && (
           <div style={rowStyle}>
-            <Button variant="primary" onClick={() => void reconnectFolder()}>
-              {native ? 'Choisir à nouveau le dossier' : 'Reconnecter le dossier'}
-            </Button>
+            {/* Navigateur, dossier `Tracker` disparu (`reason`) : redonner l'autorisation n'y changerait rien, il faut choisir. */}
+            {!native && library.reason !== null
+              ? <Button variant="primary" onClick={() => void chooseFolder()}>Choisir un dossier</Button>
+              : (
+                <Button variant="primary" onClick={() => void reconnectFolder()}>
+                  {native ? 'Choisir à nouveau le dossier' : 'Reconnecter le dossier'}
+                </Button>
+              )}
             {detailed && !native && <Button onClick={() => void switchToBrowserMemory()}>Revenir à la mémoire du navigateur</Button>}
           </div>
         )}

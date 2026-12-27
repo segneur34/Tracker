@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  MISSING_FOLDER_MESSAGE, READ_ONLY_MEMORY_MESSAGE, fileErrorCode, folderImportPaths, isMemorySubfolder, readOnlyFolder, readableFolderError, shouldDescendIntoMemory,
+  MISSING_FOLDER_MESSAGE, READ_ONLY_MEMORY_MESSAGE, fileErrorCode, folderImportPaths, isMemorySubfolder, memoryBaseFor, readOnlyFolder, readableFolderError, shouldDescendIntoMemory,
 } from './memoryFolder';
 import { createFakeFolder } from '../test/memoryFolder.fixture';
 
@@ -19,8 +19,29 @@ describe('shouldDescendIntoMemory', () => {
     expect(shouldDescendIntoMemory('Sauvegarde', new Set(['sessions']))).toBe(false);
   });
 
-  it('garde un dossier quelconque sans Tracker : il deviendra la mémoire', () => {
+  it('garde un dossier quelconque sans Tracker : un choix d’avant le lot 365 y a sa mémoire, un import y lit ses fichiers', () => {
     expect(shouldDescendIntoMemory('Traces', new Set(['a.gpx']))).toBe(false);
+  });
+});
+
+describe('memoryBaseFor (lot 365)', () => {
+  it('garde le dossier désigné : nommé Tracker (toute casse, vide ou non), ou déjà une mémoire', () => {
+    expect(memoryBaseFor('Tracker', new Set())).toBe('');
+    expect(memoryBaseFor('Documents/tracker', new Set(['Tracker', 'x.pdf']))).toBe('');
+    expect(memoryBaseFor('Sauvegarde', new Set(['tracker.json', 'Tracker']))).toBe('');
+    expect(memoryBaseFor('Sauvegarde', new Set(['Sessions']))).toBe('');
+  });
+
+  it('descend dans Tracker, sous le nom qu’il porte sur le disque', () => {
+    expect(memoryBaseFor('Documents', new Set(['Factures', 'Tracker']))).toBe('Tracker');
+    expect(memoryBaseFor('Documents', new Set(['TRACKER']))).toBe('TRACKER');
+    expect(memoryBaseFor('Documents', new Set(['tracker', 'Tracker']))).toBe('Tracker');
+  });
+
+  it('le fait naître partout ailleurs, dossier vide et racine d’un disque compris', () => {
+    expect(memoryBaseFor('Traces', new Set(['a.gpx']))).toBe('Tracker');
+    expect(memoryBaseFor('Traces', new Set())).toBe('Tracker');
+    expect(memoryBaseFor('D:', new Set(['Tracker-copies']))).toBe('Tracker');
   });
 });
 

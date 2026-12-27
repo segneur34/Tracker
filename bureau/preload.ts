@@ -21,6 +21,10 @@ const sans = (canal: string) => () => ipcRenderer.invoke(canal)
 /** Message à un seul argument, passé tel quel (les tableaux d'octets sont copiés par Electron, sans base64). */
 const avec = (canal: string) => (argument: unknown) => ipcRenderer.invoke(canal, argument)
 
+/**
+ * Le dossier mémoire. `adopter({ descendre })` retient le dossier désigné, ou son `Tracker` créé au besoin, une fois
+ * l'écriture essayée, et rend un refus avec un dossier conseillé ; `adopter({ conseil: true })` adopte ce dernier.
+ */
 const memoire = Object.freeze({
   ouvrir: sans('memoire:ouvrir'),
   proposer: sans('memoire:proposer'),
@@ -44,7 +48,8 @@ const memoire = Object.freeze({
  * (les dépôts de la corbeille de sa mémoire, seule valeur admise), `mettreDeCote({ chemin, vers })` dans un dépôt de
  * cette corbeille, et `copieSecurite()` des deux dossiers avant la première synchronisation. Rien n'y efface un fichier.
  * Puis le dossier des copies (noms gardés égaux à ceux de `copieSecurite.ts`) : `dossierCopies()`,
- * `choisirDossierCopies({ titre })`, qui ouvre la fenêtre de choix de Windows et rend `{ issue, dossier }`, et
+ * `choisirDossierCopies({ titre })`, qui ouvre la fenêtre de choix de Windows et rend `{ issue, dossier }` (avec
+ * `{ conseil: true }`, sans fenêtre, le dossier conseillé par le dernier refus, dont la page ne donne pas le chemin), et
  * `ouvrirCopie({ chemin })`, borné aux dossiers des copies.
  */
 const telephone = Object.freeze({

@@ -376,6 +376,9 @@ function FirstStartView({ step }: { step: Extract<PhoneSyncStep, { step: 'firstS
         {step.problem !== null && <p className="ui-danger-text" role="status">{step.problem}</p>}
       </div>
       <div className="phone-sync__actions">
+        {step.advised && (
+          <Button variant="secondary" disabled={step.choosing} onClick={() => void chooseFirstSyncFolder(true)}>Utiliser ce dossier</Button>
+        )}
         {phoneCableAvailable() && (
           <Button variant="secondary" disabled={step.choosing} onClick={() => void chooseFirstSyncFolder()}>Choisir un autre dossier</Button>
         )}
@@ -387,7 +390,7 @@ function FirstStartView({ step }: { step: Extract<PhoneSyncStep, { step: 'firstS
 
 function ReportView({ said, onClose }: { said: SyncReport; onClose: () => void }) {
   const [openProblem, setOpenProblem] = useState<string | null>(null);
-  const [picked, setPicked] = useState<{ folder: string | null; problem: string | null } | null>(null);
+  const [picked, setPicked] = useState<Awaited<ReturnType<typeof pickSafetyFolder>> | null>(null);
   const [picking, setPicking] = useState(false);
   const extra = said.action === 'restart' ? { label: 'Recommencer', onClick: run }
     : said.action === 'retry' ? { label: 'Réessayer', onClick: run }
@@ -397,10 +400,10 @@ function ReportView({ said, onClose }: { said: SyncReport; onClose: () => void }
     setOpenProblem(null);
     void openSafetyCopyFolder(folder).then(setOpenProblem);
   };
-  const choose = async () => {
+  const choose = async (useAdvised = false) => {
     if (picking) return;
     setPicking(true);
-    setPicked(await pickSafetyFolder());
+    setPicked(await pickSafetyFolder(useAdvised));
     setPicking(false);
   };
   return (
@@ -428,6 +431,9 @@ function ReportView({ said, onClose }: { said: SyncReport; onClose: () => void }
         ))}
       </div>
       <div className="phone-sync__actions">
+        {picked?.advised && (
+          <Button variant="secondary" disabled={picking} onClick={() => void choose(true)}>Utiliser ce dossier</Button>
+        )}
         {said.chooseFolder && phoneCableAvailable() && (
           <Button variant="secondary" disabled={picking} onClick={() => void choose()}>Choisir un autre dossier</Button>
         )}

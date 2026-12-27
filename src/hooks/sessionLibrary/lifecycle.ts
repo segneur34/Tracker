@@ -7,10 +7,10 @@ import { imuFileName } from '../../library/record';
 import { markerTextWithDevice } from '../../library/syncBase';
 import { createSyncMarkerWatch, pollWhileVisible } from '../../library/syncWatch';
 import {
-  canChooseFolder, chooseMemoryFolder, FolderRefusedError, forgetChosenFolder, openMemoryFolder, readOnlyFolder,
-  reconnectMemoryFolder, type DesktopChoiceStart, type MemoryFolder,
+  canChooseFolder, chooseMemoryFolder, fileErrorCode, FolderRefusedError, forgetChosenFolder, openMemoryFolder,
+  readOnlyFolder, reconnectMemoryFolder, type ChosenFolder, type DesktopChoiceStart, type FolderPlacement, type MemoryFolder,
 } from '../../platform/memoryFolder';
-import { isDesktopApp } from '../../platform/runtime';
+import { isDesktopApp, isNativeApp } from '../../platform/runtime';
 import { jsonStore, settleStoredWrites, storageStartupFailure } from '../../platform/storage';
 import { errorMessage } from '../../core/basics';
 import { launchMark } from '../../core/launchTiming';
@@ -228,7 +228,7 @@ export const openLibrary = (): Promise<void> => {
     detach(
       access.state,
       access.state === 'needs-permission' ? access.label : null,
-      access.state === 'unavailable' ? access.reason : null
+      access.reason ?? null
     );
     await countPending();
   })().catch((err) => {
@@ -273,22 +273,52 @@ export const startLibraryUi = (isBusy: () => boolean): void => {
 /** Vrai si l'on peut désigner un vrai dossier comme mémoire (Chrome et Edge sur ordinateur). */
 export const canChooseMemoryFolder = canChooseFolder;
 
+/** Ce qu'a donné le choix d'un dossier : retenu, renoncé, refusé (avec un dossier conseillé ou non), ou une panne. */
+export type FolderChoice =
+  | { outcome: 'chosen'; label: string; placed: FolderPlacement }
+  | { outcome: 'cancelled' }
+  | { outcome: 'refused'; text: string; advised: string | null }
+  | { outcome: 'failed'; text: string };
+
+/**
+ * Dit où la mémoire a été mise quand ce n'est pas le dossier désigné lui-même (`Tracker` créé ou trouvé dedans), puis
+ * `more` ; ce qu'une ouverture vient de publier (réglages repris du dossier) reste dit à la suite. Rien à dire, ou dossier
+ * remplacé pendant son ouverture : le message en place n'est pas touché.
+ */
+const sayPlaced = ({ folder, placed }: ChosenFolder, more: string | null = null): void => {
+  if (!lib.folder || folderId(lib.folder) !== folderId(folder)) return;
+  const where = folder.kind === 'disk' ? folder.label : `le ${folder.label}`;
+  const said = placed === 'asIs' ? null
+    : `Dossier Tracker ${placed === 'created' ? 'créé' : 'trouvé'}. Vos sessions sont gardées dans ${where}.`;
+  if (said === null && more === null) return;
+  setState({ message: [said, more, libraryState().message].filter((text) => text !== null).join(' ') });
+};
+
 /**
  * Désigne un dossier comme mémoire, depuis un clic. Les sessions de la
  * mémoire du navigateur y sont recopiées ; les changements qu'on n'avait pas
  * pu écrire dans l'ancien dossier sont reportés dans le nouveau. Dans le programme Windows, `desktop` dit
  * comment le désigner : le dossier proposé (« Utiliser ce dossier »), ou la fenêtre de Windows ouverte sur Documents
- * ou sur le dossier retenu ; la mémoire du navigateur du programme n'y est pas recopiée.
+ * ou sur le dossier retenu, ou celui que le dernier refus a conseillé ; la mémoire du navigateur du programme n'y est
+ * pas recopiée. L'issue est aussi publiée (`message`, `error`, `advisedFolder`), pour la carte de la mémoire.
  */
-export const chooseFolder = async (desktop: DesktopChoiceStart = 'window'): Promise<void> => {
-  let picked: MemoryFolder | null;
+export const chooseFolder = async (desktop: DesktopChoiceStart = 'window'): Promise<FolderChoice> => {
+  let choice: ChosenFolder | null;
   try {
-    picked = await chooseMemoryFolder(desktop);
+    choice = await chooseMemoryFolder(desktop);
   } catch (err) {
-    setState({ error: err instanceof FolderRefusedError ? err.message : `Dossier inaccessible : ${errorMessage(err, 'erreur inconnue')}` });
-    return;
+    if (err instanceof FolderRefusedError) {
+      setState({ message: null, error: err.message, advisedFolder: err.advised });
+      return { outcome: 'refused', text: err.message, advised: err.advised };
+    }
+    const text = `Dossier inaccessible : ${errorMessage(err, 'erreur inconnue')}`;
+    setState({ error: text });
+    return { outcome: 'failed', text };
   }
-  if (!picked) return;
+  // Renoncement : le refus d'avant et son conseil restent à l'écran.
+  if (!choice) return { outcome: 'cancelled' };
+  const picked = choice.folder;
+  setState({ message: null, error: null });
   const previous = lib.folder;
   // Les saisies en attente partent dans l'ancienne mémoire avant qu'on la quitte.
   await flushWrites();
@@ -298,15 +328,16 @@ export const chooseFolder = async (desktop: DesktopChoiceStart = 'window'): Prom
   try {
     settingsChanged = await attach(picked);
   } catch (err) {
-    detach('unavailable', picked.label, `Dossier inutilisable : ${errorMessage(err, 'erreur inconnue')}`);
+    const text = `Dossier inutilisable : ${errorMessage(err, 'erreur inconnue')}`;
+    detach('unavailable', picked.label, text);
     await carryUnwritten(carried);
-    return;
+    return { outcome: 'failed', text };
   }
 
   // Dossier en lecture seule, ou remplacé pendant son ouverture : rien n'y entre, les sessions restent dans la mémoire du navigateur.
   const target = writableFolder();
+  let copied = 0;
   if (previous && previousSessions.length > 0 && target && folderId(target) === folderId(picked)) {
-    let copied = 0;
     for (const session of previousSessions) {
       try {
         const text = await previous.readText(sessionPath(session.file));
@@ -318,23 +349,25 @@ export const chooseFolder = async (desktop: DesktopChoiceStart = 'window'): Prom
         reportError(`${session.file} non recopiée dans le dossier : ${errorMessage(err, 'erreur inconnue')}`);
       }
     }
-    if (copied > 0) {
-      setState({ message: `${copied} session${copied > 1 ? 's' : ''} de la mémoire du navigateur recopiée${copied > 1 ? 's' : ''} dans le dossier.` });
-    }
   }
+  sayPlaced(choice, copied > 0
+    ? `${copied} session${copied > 1 ? 's' : ''} de la mémoire du navigateur recopiée${copied > 1 ? 's' : ''} dans le dossier.`
+    : null);
   // Après la recopie : une session de la mémoire du navigateur que le dossier n'avait pas y est maintenant.
   await carryUnwritten(carried);
   await applySettingsChange(settingsChanged);
+  return { outcome: 'chosen', label: picked.label, placed: choice.placed };
 };
 
 /** Redonne l'autorisation au dossier choisi, depuis un clic. */
 export const reconnectFolder = async (): Promise<void> => {
-  let f: MemoryFolder | null;
+  let choice: ChosenFolder | null;
   try {
-    f = await reconnectMemoryFolder();
+    choice = await reconnectMemoryFolder();
   } catch (err) {
     if (err instanceof FolderRefusedError) {
-      // Dossier retenu écarté (un sous-dossier d'une mémoire) : retour à la mémoire du navigateur.
+      // Dossier retenu écarté (un sous-dossier d'une mémoire) : retour à la mémoire du navigateur. Au téléphone, le
+      // dossier désigné à l'instant ne convient pas : l'état relu est celui d'avant.
       const carried = takeUnwritten();
       await openLibrary();
       setState({ error: err.message });
@@ -346,20 +379,31 @@ export const reconnectFolder = async (): Promise<void> => {
       const carried = takeUnwritten();
       await openLibrary();
       await carryUnwritten(carried);
+    } else if (!isNativeApp() && fileErrorCode(err) === 'NOT_FOUND') {
+      // Navigateur : autorisation redonnée, mais le dossier `Tracker` a disparu du dossier désigné. L'état relu le dit et
+      // offre d'en choisir un autre, au lieu d'une reconnexion qui échouerait à chaque fois.
+      const carried = takeUnwritten();
+      setState({ error: null });
+      await openLibrary();
+      await carryUnwritten(carried);
+      return;
     }
     setState({ error: `Dossier inaccessible : ${errorMessage(err, 'erreur inconnue')}` });
     return;
   }
-  if (!f) {
+  if (!choice) {
     setState({ error: 'Autorisation refusée : le dossier reste inaccessible.' });
     return;
   }
+  const f = choice.folder;
+  setState({ message: null, error: null });
   // Sur le téléphone, le dossier est désigné de nouveau : les changements pas encore écrits y sont reportés,
   // même mis de côté quand l'accès a été perdu (`detach` en « needs-permission »).
   const carried = takeUnwritten();
   let settingsChanged = false;
   try {
     settingsChanged = await attach(f);
+    sayPlaced(choice);
   } catch (err) {
     detach('unavailable', f.label, `Dossier inutilisable : ${errorMessage(err, 'erreur inconnue')}`);
   }

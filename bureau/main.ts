@@ -681,7 +681,9 @@ async function choisirDestinationApk({ titre, nom }: { titre: string; nom: strin
 function brancherPont(): void {
   const profil = app.getPath('userData')
   const optionsMemoire = optionsDepuisEnvironnement(ENV, { profil, documents: dossierWindows('documents'), maison: dossierWindows('home') }, choisirParFenetre, journal)
-  const memoire = creerMemoire(optionsMemoire)
+  // Dossier du programme : une mise à jour le remplace, ni la mémoire ni les copies n'y vont (lot 366).
+  const programme = path.dirname(process.execPath)
+  const memoire = creerMemoire({ ...optionsMemoire, programme, copies: () => copies.dossier() })
   // Les lectures et les écritures du téléphone passent par un dossier du profil, vidé au démarrage de ce qu'une coupure
   // y aurait laissé.
   const lectures = path.join(profil, DOSSIER_LECTURES)
@@ -692,7 +694,14 @@ function brancherPont(): void {
   }
   // Copies de sécurité de la première synchronisation d'un téléphone : le dossier choisi par l'utilisateur, retenu dans
   // le profil, sinon sous Documents (celui d'essai en mode d'essai).
-  const copies = reglageCopies({ profil, defaut: path.join(optionsMemoire.documents, DOSSIER_COPIES), memoire: memoireRetenue })
+  const copies = reglageCopies({
+    profil,
+    defaut: path.join(optionsMemoire.documents, DOSSIER_COPIES),
+    memoire: memoireRetenue,
+    maison: optionsMemoire.maison,
+    env: ENV,
+    programme,
+  })
   const sansFil = creerSansFil(profil)
   const essaiApplication = essaiApplicationDepuisEnvironnement(ENV, journal)
   const { telephone, installer } = creerTelephone(profil, sansFil, essaiApplication)

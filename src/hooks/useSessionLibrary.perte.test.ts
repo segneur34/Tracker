@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RECORD_FORMAT, RECORD_READER_VERSION, SUMMARY_CALC_VERSION, serializeRecord, type SessionRecord } from '../library/record';
 import { bundleSessionGpx } from '../library/sessionBundle';
-import type { MemoryFolder } from '../platform/memoryFolder';
+import type { FolderPlacement, MemoryFolder } from '../platform/memoryFolder';
 import type { SessionTest } from '../recording/fitnessTest';
 import { sessionFileName } from '../recording/session';
 import { gpxAt, settle, tick, trackTestTimers, underFakeClock } from '../test/library.fixture';
@@ -101,6 +101,12 @@ let opened: 'folder' | 'browser' | 'none' | 'permission' = 'folder';
 /** Dossier rendu par « Choisir un dossier » (`chosen`) et par « Choisir à nouveau le dossier » (`reconnected`). */
 let chosen: MemoryFolder | null = null;
 let reconnected: MemoryFolder | null = null;
+/** Où la mémoire est mise dans le dossier désigné (lot 365), et refus du prochain choix (lot 366). */
+let placed: FolderPlacement = 'asIs';
+let refusal: { text: string; advised: string | null } | null = null;
+let missingReason: string | undefined;
+/** Erreur levée par « Réessayer » ou « Reconnecter le dossier ». */
+let reconnectError: Error | null = null;
 
 /** Modules simulés, refaits après chaque `vi.resetModules()` : un `vi.mock` posé une fois survivrait à `resetModules`. */
 const mockPlatform = (): void => {
@@ -122,11 +128,20 @@ const mockPlatform = (): void => {
     openMemoryFolder: async () => (
       opened === 'folder' ? { state: 'ready', folder: fakeFolder }
         : opened === 'browser' ? { state: 'ready', folder: browserFolder }
-          : opened === 'permission' ? { state: 'needs-permission', label: 'Tracker' }
+          : opened === 'permission' ? { state: 'needs-permission', label: 'Tracker', reason: missingReason }
             : { state: 'unavailable', reason: 'aucun dossier' }
     ),
-    chooseMemoryFolder: async () => chosen,
-    reconnectMemoryFolder: async () => reconnected,
+    chooseMemoryFolder: async () => {
+      if (refusal) {
+        const { FolderRefusedError } = await importOriginal<typeof import('../platform/memoryFolder')>();
+        throw new FolderRefusedError(refusal.text, refusal.advised);
+      }
+      return chosen && { folder: chosen, placed };
+    },
+    reconnectMemoryFolder: async () => {
+      if (reconnectError) throw reconnectError;
+      return reconnected && { folder: reconnected, placed };
+    },
     forgetChosenFolder: async () => undefined,
     pendingFolder: () => fakePending,
   }));
@@ -169,6 +184,10 @@ beforeEach(() => {
   opened = 'folder';
   chosen = null;
   reconnected = null;
+  placed = 'asIs';
+  refusal = null;
+  missingReason = undefined;
+  reconnectError = null;
   writeGate = null;
   markerGate = null;
   markerAsked = false;
@@ -443,6 +462,84 @@ describe("fiche qu'on ne sait pas réécrire, importée ou recopiée (5b)", () =
     const records = [...files.entries()].filter(([path]) => path.startsWith('sessions/') && path.endsWith('.json')).map(([, text]) => text);
     expect(records.sort()).toEqual([FUTURE_RECORD, BROKEN_RECORD].sort());
     expect(library.readLibraryState().sessions.every((s) => s.readOnly)).toBe(true);
+  });
+});
+
+describe("choix d'un dossier : ce qui est dit et rendu (lots 365 et 366)", () => {
+  it('« Tracker » créé dans le dossier désigné : le chemin final est dit, avec les sessions recopiées', async () => {
+    opened = 'browser';
+    browserFiles.set('sessions/a.gpx', gpxAt(0));
+    const library = await openFresh();
+    await settle(library);
+    chosen = otherFolder;
+    placed = 'created';
+    expect(await library.chooseFolder()).toEqual({ outcome: 'chosen', label: 'Autre', placed: 'created' });
+    expect(library.readLibraryState().message)
+      .toBe('Dossier Tracker créé. Vos sessions sont gardées dans le Autre. 1 session de la mémoire du navigateur recopiée dans le dossier.');
+    // Le dossier désigné est la mémoire elle-même : rien à dire.
+    chosen = fakeFolder;
+    placed = 'asIs';
+    await library.chooseFolder();
+    expect(library.readLibraryState().message).toBeNull();
+  });
+
+  it('refusé : la mémoire en service reste, le conseil est publié, un renoncement le garde, la fermeture du message le retire', async () => {
+    files.set('sessions/a.gpx', gpxAt(0));
+    const library = await openFresh();
+    await settle(library);
+    refusal = { text: 'Refusé.', advised: 'C:\\D\\Tracker' };
+    expect(await library.chooseFolder('documents')).toEqual({ outcome: 'refused', text: 'Refusé.', advised: 'C:\\D\\Tracker' });
+    expect(library.readLibraryState()).toMatchObject({ status: 'ready', error: 'Refusé.', advisedFolder: 'C:\\D\\Tracker' });
+    expect(library.readLibraryState().sessions).toHaveLength(1);
+    refusal = null;
+    chosen = null;
+    expect(await library.chooseFolder()).toEqual({ outcome: 'cancelled' });
+    expect(library.readLibraryState().advisedFolder).toBe('C:\\D\\Tracker');
+    library.dismissLibraryMessage();
+    expect(library.readLibraryState()).toMatchObject({ error: null, advisedFolder: null });
+    refusal = { text: 'Refusé.', advised: 'C:\\D\\Tracker' };
+    await library.chooseFolder();
+    refusal = null;
+    chosen = otherFolder;
+    await library.chooseFolder('advised');
+    expect(library.readLibraryState()).toMatchObject({ error: null, advisedFolder: null, folderLabel: 'Autre' });
+  });
+
+  it('mémoire introuvable, choix refusé avec conseil, puis « Réessayer » en échec : le conseil part avec son message', async () => {
+    opened = 'permission';
+    const library = await openFresh();
+    refusal = { text: 'Refusé.', advised: 'C:\\D\\Tracker' };
+    await library.chooseFolder('documents');
+    expect(library.readLibraryState().advisedFolder).toBe('C:\\D\\Tracker');
+    // Une erreur qui s'ajoute laisse le refus lisible, donc son conseil.
+    library.reportStartupError('Autre souci');
+    expect(library.readLibraryState()).toMatchObject({ error: 'Refusé. Autre souci.', advisedFolder: 'C:\\D\\Tracker' });
+    // Programme Windows : l'état du dossier retenu est relu avant que l'échec soit dit.
+    vi.stubGlobal('window', { trackerBureau: { version: '0.0.0', memoire: { ouvrir: async () => null } } });
+    reconnectError = new Error('toujours introuvable');
+    await library.reconnectFolder();
+    expect(library.readLibraryState()).toMatchObject({
+      status: 'needs-permission', error: 'Dossier inaccessible : toujours introuvable', advisedFolder: null,
+    });
+  });
+
+  it('navigateur, autorisation redonnée mais « Tracker » disparu : l’état relu dit la raison, sans autre erreur', async () => {
+    opened = 'permission';
+    const library = await openFresh();
+    expect(library.readLibraryState().reason).toBeNull();
+    missingReason = 'Le dossier mémoire est introuvable.';
+    reconnectError = Object.assign(new Error('x'), { code: 'NOT_FOUND' });
+    await library.reconnectFolder();
+    expect(library.readLibraryState()).toMatchObject({
+      status: 'needs-permission', reason: 'Le dossier mémoire est introuvable.', error: null,
+    });
+  });
+
+  it('dossier introuvable à l’ouverture : la raison est publiée', async () => {
+    opened = 'permission';
+    missingReason = 'Le dossier mémoire est introuvable.';
+    const library = await openFresh();
+    expect(library.readLibraryState()).toMatchObject({ status: 'needs-permission', folderLabel: 'Tracker', reason: 'Le dossier mémoire est introuvable.' });
   });
 });
 
@@ -985,7 +1082,7 @@ describe('marqueur d\'une version plus récente (lot 148, C5-9)', () => {
 
 describe('dossier fermé ou remplacé pendant la lecture de son marqueur (lot 148)', () => {
   /** « Choisir un dossier » sur le dossier suivi, retenu à la lecture de son marqueur ; rend la fin du choix et de quoi libérer la lecture. */
-  const choosingHeld = async (library: Library): Promise<{ choosing: Promise<void>; release: () => void }> => {
+  const choosingHeld = async (library: Library): Promise<{ choosing: Promise<unknown>; release: () => void }> => {
     let open!: () => void;
     markerGate = new Promise((resolve) => {
       open = resolve;

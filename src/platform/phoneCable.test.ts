@@ -3,7 +3,7 @@ import type { DesktopPhoneBridge } from './desktopBridge';
 import { phoneDepositPaths } from '../library/syncBase';
 import { DEPOSIT_FILE, TRASH_DIR, trashDirName } from '../library/trash';
 import {
-  PHONE_RECORDING_MESSAGE, PHONE_TRASH_DIR, isPhoneRecordingError, phoneCableAvailable, phoneCanWrite, phoneMemoryFolder, phoneState,
+  PHONE_RECORDING_MESSAGE, PHONE_TRASH_DIR, chooseSafetyCopyFolder, isPhoneRecordingError, phoneCableAvailable, phoneCanWrite, phoneMemoryFolder, phoneState,
 } from './phoneCable';
 
 /**
@@ -228,6 +228,31 @@ describe('le téléphone comme dossier mémoire (sorte phone)', () => {
     expect(isPhoneRecordingError(aside)).toBe(true);
     expect(await allFiles()).toEqual(before);
     expect(isPhoneRecordingError(new Error(PHONE_RECORDING_MESSAGE))).toBe(false);
+  });
+});
+
+describe('dossier des copies refusé (lot 366)', () => {
+  it('la raison en clair, le dossier conseillé, puis ce dossier retenu sans fenêtre', async () => {
+    const asked: unknown[] = [];
+    const answers = [
+      { issue: 'refuse', dossier: 'C:\\D\\Tracker-copies', chemin: 'C:\\Program Files', raison: 'systeme', conseil: 'C:\\Users\\a\\Tracker-copies', garde: null },
+      { issue: 'choisi', dossier: 'C:\\Users\\a\\Tracker-copies' },
+    ];
+    const telephone = {
+      choisirDossierCopies: async (argument: unknown) => {
+        asked.push(argument);
+        return { ok: true, valeur: answers.shift() };
+      },
+    };
+    vi.stubGlobal('window', { trackerBureau: { version: '0.0.0', memoire, telephone } });
+    expect(await chooseSafetyCopyFolder('Copies')).toEqual({
+      outcome: 'refused',
+      folder: 'C:\\D\\Tracker-copies',
+      reason: 'Tracker ne peut rien enregistrer dans C:\\Program Files : Windows réserve ce dossier aux programmes. Dossier conseillé : C:\\Users\\a\\Tracker-copies.',
+      advised: 'C:\\Users\\a\\Tracker-copies',
+    });
+    expect(await chooseSafetyCopyFolder('Copies', true)).toEqual({ outcome: 'chosen', folder: 'C:\\Users\\a\\Tracker-copies' });
+    expect(asked).toEqual([{ titre: 'Copies' }, { conseil: true }]);
   });
 });
 

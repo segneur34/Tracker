@@ -132,7 +132,10 @@ describe('dossier des copies retenu (lot 242-3)', () => {
     const reglage = reglageCopies({ profil: profil(), defaut: copies, memoire: async () => memoire })
     expect(await reglage.dossier()).toBe(copies)
     const choisi = path.join(tmp, 'D', 'Sauvegardes')
+    await mkdir(path.dirname(choisi))
     expect(await reglage.retenir(choisi)).toEqual({ issue: 'choisi', dossier: choisi })
+    // L'essai d'écriture n'y laisse rien, pas même le dossier.
+    expect(await readdir(path.dirname(choisi))).toEqual([])
     expect(JSON.parse(await readFile(path.join(profil(), FICHIER_COPIES), 'utf8'))).toEqual({ dossier: choisi })
     expect(await readdir(profil())).toEqual([FICHIER_COPIES])
     expect(await reglageCopies({ profil: profil(), defaut: copies }).dossier()).toBe(choisi)
@@ -148,6 +151,27 @@ describe('dossier des copies retenu (lot 242-3)', () => {
     }
     await expect(readdir(profil())).rejects.toThrow()
     expect(await reglage.dossier()).toBe(copies)
+  })
+
+  it('refuse un dossier où rien ne s’écrit : les copies restent dans le dossier actuel s’il convient, sinon un autre est conseillé (lot 366)', async () => {
+    const programmes = path.join(tmp, 'Program Files')
+    const maison = path.join(tmp, 'maison')
+    await mkdir(programmes)
+    await mkdir(maison)
+    const reglage = reglageCopies({ profil: profil(), defaut: copies, memoire: async () => memoire, maison, env: { ProgramFiles: programmes } })
+    expect(await reglage.retenir(programmes)).toEqual({ issue: 'refuse', dossier: copies, chemin: programmes, raison: 'systeme', conseil: null, garde: copies })
+    await expect(reglage.retenirConseil()).rejects.toThrow('Aucun dossier conseillé')
+    // Le dossier par défaut est pris par un fichier : celui de l'utilisateur est conseillé, puis retenu, sans être créé.
+    await writeFile(copies, 'un fichier')
+    const conseil = path.join(maison, 'Tracker-copies')
+    expect(await reglage.retenir(programmes)).toMatchObject({ issue: 'refuse', conseil, garde: null })
+    expect(await reglage.retenirConseil()).toEqual({ issue: 'choisi', dossier: conseil })
+    expect(await reglage.dossier()).toBe(conseil)
+    expect(await readdir(maison)).toEqual([])
+    expect(await readFile(copies, 'utf8')).toBe('un fichier')
+    // Un conseil n'est jamais pris dans la mémoire : ici, le dossier de l'utilisateur la contiendrait.
+    const surLaMemoire = reglageCopies({ profil: path.join(tmp, 'profil2'), defaut: copies, memoire: async () => maison, maison, env: { ProgramFiles: programmes } })
+    expect(await surLaMemoire.retenir(programmes)).toMatchObject({ issue: 'refuse', conseil: null, garde: null })
   })
 
   it('un réglage illisible ou un chemin relatif laissent le dossier par défaut', async () => {

@@ -66,7 +66,9 @@ describe('premier lancement', () => {
     const m = memoire()
     valeur(await m.proposer())
     const chemin = path.join(documents, 'Tracker')
-    expect(valeur(await m.adopter({ descendre: false }))).toEqual({ chemin, oneDrive: false })
+    expect(valeur(await m.adopter({ descendre: false }))).toEqual({ issue: 'adopte', chemin, oneDrive: false, cree: true })
+    // L'essai d'écriture ne laisse rien.
+    expect(await contenu(chemin)).toEqual([])
     expect(JSON.parse(await readFile(path.join(profil, FICHIER_COQUILLE), 'utf8'))).toEqual({ dossier: chemin })
     valeur(await m.ecrireTexte({ racine: 'memoire', chemin: 'reglages/PC.json', texte: '{}' }))
     expect(await readFile(path.join(chemin, 'reglages', 'PC.json'), 'utf8')).toBe('{}')
@@ -150,6 +152,10 @@ describe('coquille.json', () => {
     expect(valeur(await m.ouvrir())).toMatchObject({ etat: 'illisible', chemin: null })
     valeur(await m.proposer())
     expect(await m.adopter({})).toMatchObject({ ok: false })
+    // Le dossier né pour rien est retiré ; un dossier qui existait reste, avec son contenu.
+    expect(await contenu(documents)).toEqual([])
+    await mkdir(path.join(documents, 'Tracker'))
+    expect(await m.adopter({})).toMatchObject({ ok: false })
     expect(await contenu(documents)).toEqual(['Tracker'])
   })
 
@@ -211,7 +217,7 @@ describe('dossier choisi', () => {
     await mkdir(path.join(choisi, 'Tracker'), { recursive: true })
     const m = memoire({ choix: choisi })
     valeur(await m.choisir({}))
-    expect(valeur(await m.adopter({ descendre: true }))).toEqual({ chemin: path.join(choisi, 'Tracker'), oneDrive: false })
+    expect(valeur(await m.adopter({ descendre: true }))).toEqual({ issue: 'adopte', chemin: path.join(choisi, 'Tracker'), oneDrive: false, cree: false })
     // Le candidat est consommé : un second « adopter » n'adopte rien.
     expect(await m.adopter({})).toMatchObject({ ok: false, code: 'NOT_FOUND' })
   })
@@ -263,8 +269,151 @@ describe('dossier choisi', () => {
     const m = memoire({ choix: choisi })
     valeur(await m.choisir({}))
     await rm(path.join(maison, 'Cle'), { recursive: true })
-    expect(await m.adopter({})).toMatchObject({ ok: false, code: 'NOT_FOUND' })
+    expect(valeur(await m.adopter({}))).toEqual({
+      issue: 'refuse', raison: 'introuvable', chemin: choisi, conseil: path.join(documents, 'Tracker'), garde: null,
+    })
     expect(await contenu(maison)).toEqual(['Documents'])
+    expect(await contenu(documents)).toEqual([])
+  })
+})
+
+describe('dossier créé, refusé ou conseillé (lots 365 et 366)', () => {
+  /** Choisit `choisi` puis l'adopte, `Tracker` dedans sauf `descendre: false`. */
+  const designer = async (choisi: string, options: Partial<OptionsMemoire> = {}, descendre = true) => {
+    const m = memoire({ choix: choisi, ...options })
+    valeur(await m.choisir({}))
+    return { m, adoption: valeur(await m.adopter({ descendre })) }
+  }
+  const coquille = async () => readFile(path.join(profil, FICHIER_COQUILLE), 'utf8').catch(() => null)
+
+  it('crée Tracker dans le dossier choisi, sans toucher à ce qui s’y trouve', async () => {
+    const choisi = path.join(maison, 'Voile')
+    await mkdir(choisi)
+    await writeFile(path.join(choisi, 'notes.txt'), 'x')
+    const chemin = path.join(choisi, 'Tracker')
+    const { adoption } = await designer(choisi)
+    expect(adoption).toEqual({ issue: 'adopte', chemin, oneDrive: false, cree: true })
+    expect(await contenu(choisi)).toEqual(['Tracker', 'notes.txt'])
+    expect(await contenu(chemin)).toEqual([])
+    expect(valeur(await memoire().ouvrir())).toEqual({ etat: 'pret', chemin, oneDrive: false })
+  })
+
+  it('descend dans le dossier déjà là sous son vrai nom, contenu intact', async () => {
+    const choisi = path.join(maison, 'Voile')
+    await mkdir(path.join(choisi, 'TRACKER', 'sessions'), { recursive: true })
+    const { adoption } = await designer(choisi)
+    expect(adoption).toMatchObject({ issue: 'adopte', chemin: path.join(choisi, 'TRACKER'), cree: false })
+    expect(await contenu(path.join(choisi, 'TRACKER'))).toEqual(['sessions'])
+  })
+
+  it('un fichier nommé Tracker : refusé, intact, rien de retenu', async () => {
+    const choisi = path.join(maison, 'Voile')
+    await mkdir(choisi)
+    await writeFile(path.join(choisi, 'tracker'), 'contenu')
+    const { adoption } = await designer(choisi)
+    expect(adoption).toMatchObject({ issue: 'refuse', raison: 'nomPris', chemin: path.join(choisi, 'tracker') })
+    expect(await readFile(path.join(choisi, 'tracker'), 'utf8')).toBe('contenu')
+    expect(await coquille()).toBeNull()
+  })
+
+  it('Program Files et Windows : refusés d’après le chemin, sans rien toucher ni essayer', async () => {
+    const programmes = path.join(tmp, 'Program Files')
+    await mkdir(programmes)
+    const essayes: string[] = []
+    for (const nom of ['ProgramFiles', 'PROGRAMFILES(X86)', 'ProgramW6432', 'SystemRoot']) {
+      const { adoption } = await designer(programmes, {
+        env: { [nom]: programmes },
+        essayer: async (dossier) => (essayes.push(dossier), { ok: true, cree: false }),
+      })
+      expect(adoption, nom).toMatchObject({ issue: 'refuse', raison: 'systeme', chemin: path.join(programmes, 'Tracker') })
+    }
+    expect(essayes).not.toContain(path.join(programmes, 'Tracker'))
+    expect(await contenu(programmes)).toEqual([])
+    expect(await coquille()).toBeNull()
+  })
+
+  it('dossier du programme ou de son profil : refusés ; un dossier du profil qui n’est pas lui passe', async () => {
+    const programmes = path.join(tmp, 'Programs')
+    await mkdir(path.join(programmes, 'Tracker'), { recursive: true })
+    const { adoption } = await designer(programmes, { programme: path.join(programmes, 'Tracker') })
+    expect(adoption).toMatchObject({ issue: 'refuse', raison: 'programme' })
+    const versProfil = await designer(profil, {}, false)
+    expect(versProfil.adoption).toMatchObject({ issue: 'refuse', raison: 'programme', chemin: profil })
+    await mkdir(path.join(profil, 'Documents-essai'))
+    expect((await designer(path.join(profil, 'Documents-essai'))).adoption).toMatchObject({ issue: 'adopte' })
+  })
+
+  it('dossier des copies de sécurité : refusé', async () => {
+    const copies = path.join(documents, 'Tracker-copies')
+    await mkdir(copies)
+    const { adoption } = await designer(copies, { copies: async () => copies })
+    expect(adoption).toMatchObject({ issue: 'refuse', raison: 'copies', conseil: path.join(documents, 'Tracker') })
+    expect(await contenu(copies)).toEqual([])
+  })
+
+  it('le dossier conseillé est adopté sans que la page en donne le chemin, une seule fois', async () => {
+    const programmes = path.join(tmp, 'Program Files')
+    await mkdir(programmes)
+    const { m, adoption } = await designer(programmes, { env: { ProgramFiles: programmes } })
+    const conseil = path.join(documents, 'Tracker')
+    expect(adoption).toMatchObject({ issue: 'refuse', conseil, garde: null })
+    // Essayé, pas créé.
+    expect(await contenu(documents)).toEqual([])
+    expect(valeur(await m.adopter({ conseil: true }))).toEqual({ issue: 'adopte', chemin: conseil, oneDrive: false, cree: true })
+    expect(JSON.parse((await coquille())!)).toEqual({ dossier: conseil })
+    expect(await m.adopter({ conseil: true })).toMatchObject({ ok: false, code: 'NOT_FOUND' })
+    expect(await m.adopter({ conseil: 'oui' })).toMatchObject({ ok: false, code: 'UNKNOWN' })
+  })
+
+  it('Documents refusé : le dossier de l’utilisateur est conseillé ; rien d’inscriptible : aucun conseil', async () => {
+    const choisi = path.join(tmp, 'Autre')
+    await mkdir(choisi)
+    const seulement = (bons: string[]): OptionsMemoire['essayer'] => async (dossier) => (bons.includes(dossier) ? { ok: true, cree: false } : { ok: false, raison: 'acces' })
+    const repli = path.join(maison, 'Tracker')
+    expect((await designer(choisi, { essayer: seulement([repli]) })).adoption).toMatchObject({ raison: 'acces', conseil: repli, garde: null })
+    expect((await designer(choisi, { essayer: seulement([]) })).adoption).toMatchObject({ raison: 'acces', conseil: null, garde: null })
+  })
+
+  it('une mémoire en service est gardée, sans conseil ; coquille.json n’est pas récrit', async () => {
+    const enService = path.join(maison, 'Mes traces')
+    await mkdir(enService)
+    const avant = `{ "dossier": ${JSON.stringify(enService)}, "autre": 1 }`
+    await writeFile(path.join(profil, FICHIER_COQUILLE), avant)
+    const programmes = path.join(tmp, 'Program Files')
+    await mkdir(programmes)
+    const env = { ProgramFiles: programmes }
+    const { m, adoption } = await designer(programmes, { env })
+    expect(adoption).toMatchObject({ issue: 'refuse', conseil: null, garde: enService })
+    expect(await coquille()).toBe(avant)
+    expect(valeur(await m.ouvrir())).toEqual({ etat: 'pret', chemin: enService, oneDrive: false })
+    expect(await contenu(enService)).toEqual([])
+    // La mémoire retenue a disparu : un dossier est conseillé, elle n'est pas recréée.
+    await rm(enService, { recursive: true })
+    expect((await designer(programmes, { env })).adoption).toMatchObject({ conseil: path.join(documents, 'Tracker'), garde: null })
+    expect(await contenu(maison)).toEqual(['Documents'])
+  })
+
+  it('réglage du programme illisible : refus sans conseil, qui ferait oublier la vraie mémoire', async () => {
+    await writeFile(path.join(profil, FICHIER_COQUILLE), '{}')
+    const programmes = path.join(tmp, 'Program Files')
+    await mkdir(programmes)
+    const lireFichier = async () => {
+      throw Object.assign(new Error('EACCES'), { code: 'EACCES' })
+    }
+    expect((await designer(programmes, { env: { ProgramFiles: programmes }, lireFichier })).adoption).toMatchObject({ issue: 'refuse', conseil: null, garde: null })
+  })
+
+  it('une mémoire retenue avant ce lot, hors de tout Tracker, se rouvre au même endroit et ne bouge pas', async () => {
+    const ancienne = path.join(maison, 'Traces')
+    await mkdir(path.join(ancienne, 'Tracker'), { recursive: true })
+    const avant = JSON.stringify({ dossier: ancienne })
+    await writeFile(path.join(profil, FICHIER_COQUILLE), avant)
+    const m = memoire({ env: { ProgramFiles: maison }, programme: maison })
+    // Même sous un dossier qu'on refuserait aujourd'hui : elle n'est jamais réévaluée.
+    expect(valeur(await m.ouvrir())).toEqual({ etat: 'pret', chemin: ancienne, oneDrive: false })
+    valeur(await m.ecrireTexte({ racine: 'memoire', chemin: 'tracker.json', texte: '{}' }))
+    expect(await contenu(ancienne)).toEqual(['Tracker', 'tracker.json'])
+    expect(await coquille()).toBe(avant)
   })
 })
 

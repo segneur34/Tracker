@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -204,7 +204,13 @@ describe('dossier des copies par le pont (lot 242-3)', () => {
       let reponseFenetre: string | null = null
       const demandes: { titre: string; depart: string }[] = []
       const ouverts: string[] = []
-      const reglage = reglageCopies({ profil: path.join(tmp, 'profil'), defaut: path.join(tmp, 'Tracker-copies'), memoire: async () => memoire })
+      const programmes = path.join(tmp, 'Program Files')
+      const maison = path.join(tmp, 'maison')
+      await mkdir(programmes)
+      await mkdir(maison)
+      const reglage = reglageCopies({
+        profil: path.join(tmp, 'profil'), defaut: path.join(tmp, 'Tracker-copies'), memoire: async () => memoire, maison, env: { ProgramFiles: programmes },
+      })
       const servis = new Map<string, (e: EvenementPont, ...args: unknown[]) => Promise<unknown>>()
       brancherCanaux({ handle: (canal, rappel) => servis.set(canal, rappel) }, () => true, gestionnairesCopies({
         reglage,
@@ -218,6 +224,14 @@ describe('dossier des copies par le pont (lot 242-3)', () => {
       reponseFenetre = path.join(memoire, 'copies')
       expect(await appeler('choisirDossierCopies', {})).toEqual({ ok: true, valeur: { issue: 'memoire', dossier: path.join(tmp, 'Tracker-copies') } })
       expect(demandes[1].titre).toBe(TITRE_CHOIX_COPIES)
+      // Rien ne s'écrit dans le dossier choisi : refusé ; le conseil se retient par le même canal, sans fenêtre (lot 366).
+      expect(await appeler('choisirDossierCopies', { conseil: true })).toMatchObject({ ok: false, code: 'NOT_FOUND' })
+      await writeFile(path.join(tmp, 'Tracker-copies'), 'un fichier prend la place du dossier par défaut')
+      reponseFenetre = programmes
+      const conseil = path.join(maison, 'Tracker-copies')
+      expect(await appeler('choisirDossierCopies')).toMatchObject({ ok: true, valeur: { issue: 'refuse', raison: 'systeme', chemin: programmes, conseil } })
+      expect(await appeler('choisirDossierCopies', { conseil: true })).toEqual({ ok: true, valeur: { issue: 'choisi', dossier: conseil } })
+      expect(demandes).toHaveLength(3)
       reponseFenetre = ailleurs
       expect(await appeler('choisirDossierCopies')).toEqual({ ok: true, valeur: { issue: 'choisi', dossier: ailleurs } })
       expect(await appeler('dossierCopies')).toEqual({ ok: true, valeur: ailleurs })

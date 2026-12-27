@@ -85,9 +85,12 @@ export type PhoneSyncStep =
   /**
    * Écran de départ d'une première synchronisation, avant la copie de sécurité : `folder`, le dossier des copies
    * (`null` si le programme ne le dit pas) ; `choosing`, la fenêtre de choix d'un dossier est ouverte ; `problem`, la
-   * phrase d'un dossier refusé ou d'une panne du choix.
+   * phrase d'un dossier refusé ou d'une panne du choix ; `advised`, le dossier conseillé à la place d'un dossier refusé.
    */
-  | { step: 'firstStart'; phone: string; channel: PhoneLinkChannel; folder: string | null; choosing: boolean; problem: string | null }
+  | {
+    step: 'firstStart'; phone: string; channel: PhoneLinkChannel; folder: string | null; choosing: boolean; problem: string | null;
+    advised?: string | null;
+  }
   /** Copie de sécurité des deux dossiers, avant une première synchronisation. */
   | { step: 'safetyCopy'; phone: string; channel: PhoneLinkChannel }
   /** `done` fichiers de sessions traités sur `total` ; `first` : première synchronisation, rien n'est supprimé. */
@@ -700,26 +703,33 @@ export const declineFirstSync = (): void => {
 
 /**
  * Ouvre la fenêtre de choix du dossier des copies de sécurité, que le programme retient : rend le dossier des copies
- * après le choix (`null` sur une panne) et la phrase d'un dossier refusé (dans la mémoire) ou de la panne.
+ * après le choix (`null` sur une panne), la phrase d'un dossier refusé (dans la mémoire, ou où rien ne s'écrit) ou de la
+ * panne, et le dossier conseillé à sa place. `useAdvised` : retient ce dernier, sans fenêtre (« Utiliser ce dossier »).
  */
-export const pickSafetyFolder = async (): Promise<{ folder: string | null; problem: string | null }> => {
+export const pickSafetyFolder = async (useAdvised = false): Promise<{ folder: string | null; problem: string | null; advised: string | null }> => {
   try {
-    const choice = await chooseSafetyCopyFolder('Dossier des copies de sécurité');
-    noteJournal(`Synchroniser : dossier des copies ${choice.outcome === 'chosen' ? 'choisi' : choice.outcome === 'insideMemory' ? 'refusé' : 'gardé'}`);
-    return { folder: choice.folder, problem: choice.outcome === 'insideMemory' ? safetyFolderRefusedText() : null };
+    const choice = await chooseSafetyCopyFolder('Dossier des copies de sécurité', useAdvised);
+    const refused = choice.outcome === 'insideMemory' || choice.outcome === 'refused';
+    noteJournal(`Synchroniser : dossier des copies ${choice.outcome === 'chosen' ? 'choisi' : refused ? 'refusé' : 'gardé'}`);
+    return { folder: choice.folder, problem: refused ? choice.reason ?? safetyFolderRefusedText() : null, advised: choice.advised ?? null };
   } catch (err) {
-    return { folder: null, problem: errorMessage(err, 'erreur inconnue') };
+    return { folder: null, problem: errorMessage(err, 'erreur inconnue'), advised: null };
   }
 };
 
-/** « Choisir un autre dossier » de l'écran de départ : l'écran montre ensuite le dossier retenu. Sans effet ailleurs. */
-export const chooseFirstSyncFolder = async (): Promise<void> => {
+/**
+ * « Choisir un autre dossier » de l'écran de départ, ou « Utiliser ce dossier » (`useAdvised`) : l'écran montre ensuite
+ * le dossier retenu. Sans effet ailleurs.
+ */
+export const chooseFirstSyncFolder = async (useAdvised = false): Promise<void> => {
   const step = progress.get();
   if (step.step !== 'firstStart' || step.choosing) return;
-  progress.set({ ...step, choosing: true, problem: null });
-  const picked = await pickSafetyFolder();
+  progress.set({ ...step, choosing: true, problem: null, advised: null });
+  const picked = await pickSafetyFolder(useAdvised);
   const now = progress.get();
-  if (now.step === 'firstStart') progress.set({ ...now, folder: picked.folder ?? now.folder, problem: picked.problem, choosing: false });
+  if (now.step === 'firstStart') {
+    progress.set({ ...now, folder: picked.folder ?? now.folder, problem: picked.problem, advised: picked.advised, choosing: false });
+  }
 };
 
 /**

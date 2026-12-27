@@ -9,6 +9,11 @@
 //   `Tracker`) avant de l'adopter ;
 // - rien n'est créé sur le disque avant `adopter`, et un dossier retenu introuvable n'est jamais recréé.
 //
+// `adopter` (lots 365 et 366) crée `Tracker` dans le dossier choisi si la page le demande (`descendre`), puis essaie d'y
+// écrire (`essaiEcriture.ts`) avant de le retenir : un dossier réservé à Windows, au programme ou aux copies, ou où
+// l'écriture échoue, est refusé avec sa raison et un dossier conseillé, que la page peut faire adopter (`conseil`) sans
+// en donner le chemin. Une mémoire déjà retenue n'est jamais réévaluée : `ouvrir` ne relit que son chemin exact.
+//
 // Le dossier retenu est gardé dans `coquille.json`, dans le dossier du profil (hors du dossier mémoire), écrit sans
 // jamais être laissé à moitié ; un fichier abîmé vaut « aucun dossier retenu ».
 //
@@ -17,7 +22,7 @@
 //   TRACKER_DOCUMENTS      remplace Documents (sinon un dossier du profil d'essai : jamais le vrai Documents)
 //   TRACKER_BANC_DOSSIER   réponse de la fenêtre de choix (absente ou vide : l'utilisateur renonce)
 
-import { mkdir, readFile, readdir, rename, stat } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rename, rmdir, stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { CodeErreur, DossierDisque, DossierPropose, Entree, Etat } from './disque'
 import {
@@ -27,11 +32,15 @@ import {
   codeDe,
   dossierDisque,
   dossierPropose,
+  dossiersConseilles,
   ecrireAtomique,
   erreurDisque,
   estDansOneDrive,
+  estSous,
   estTemporaire,
 } from './disque'
+import type { Essayer, RaisonRefus } from './essaiEcriture'
+import { essayerEcriture, premierInscriptible, raisonDuChemin } from './essaiEcriture'
 import type { Gestionnaire, Reponse } from './pont'
 import { enReponse, uneALaFois } from './pont'
 
@@ -67,7 +76,14 @@ export type Choix = {
   oneDrive: boolean
 }
 
-export type Adoption = { chemin: string; oneDrive: boolean }
+export type Adoption =
+  /** Le dossier est retenu ; `cree` : il n'existait pas. */
+  | { issue: 'adopte'; chemin: string; oneDrive: boolean; cree: boolean }
+  /**
+   * Le dossier `chemin` ne convient pas : rien n'est retenu ni laissé sur le disque. `conseil` : un dossier où l'écriture
+   * marche, `null` s'il n'y en a pas ou si une mémoire est en service ; `garde` : cette mémoire, `null` sinon.
+   */
+  | { issue: 'refuse'; raison: RaisonRefus; chemin: string; conseil: string | null; garde: string | null }
 
 export type OptionsMemoire = {
   /** Dossier du profil de la coquille, où vit `coquille.json`. */
@@ -84,6 +100,12 @@ export type OptionsMemoire = {
   choisirDossier: (demande: { titre: string; depart: string }) => Promise<string | null>
   /** Lecture d'un fichier du profil (`coquille.json`) ; `readFile` par défaut, remplacée par les tests. */
   lireFichier?: (fichier: string) => Promise<Buffer>
+  /** Dossier du programme installé, remplacé à chaque mise à jour : jamais une mémoire. */
+  programme?: string
+  /** Le dossier des copies de sécurité, lu au moment du choix : jamais une mémoire. */
+  copies?: () => Promise<string>
+  /** Essai d'écriture d'un dossier ; `essayerEcriture` par défaut, remplacé par les tests. */
+  essayer?: Essayer
 }
 
 export interface Memoire {
@@ -218,6 +240,10 @@ export function creerMemoire(options: OptionsMemoire): Memoire {
   let retenu: string | null | undefined
   /** Dossier proposé ou choisi, en lecture seule jusqu'à `adopter`. */
   let candidat: string | null = null
+  /** Dossier conseillé par le dernier refus (`adopter`), le seul que la page peut faire adopter à sa place. */
+  let conseil: string | null = null
+  const essayer = options.essayer ?? essayerEcriture
+  const personnels = [options.maison, options.documents]
   /** Vrai après `oublier` : le dossier d'essai retenu d'avance ne revient pas. */
   let essaiOublie = false
   let dossierRetenu: DossierDisque | null = null
@@ -252,9 +278,46 @@ export function creerMemoire(options: OptionsMemoire): Memoire {
         throw erreurDisque(e, 'Lecture du dossier choisi impossible')
       }
       candidat = chemin
+      conseil = null
       return { chemin, nom: path.basename(chemin) || chemin, noms, oneDrive: estDansOneDrive(chemin, env) }
     }),
   )
+
+  /** Le nom du dossier `Tracker` de `parent` tel qu'il est écrit sur le disque, `Tracker` s'il n'y en a pas encore. */
+  async function nomDeLaMemoire(parent: string): Promise<string> {
+    const noms = await readdir(parent).catch((): string[] => [])
+    return noms.includes(NOM_MEMOIRE) ? NOM_MEMOIRE : (noms.find((n) => n.toLowerCase() === NOM_MEMOIRE.toLowerCase()) ?? NOM_MEMOIRE)
+  }
+
+  /** Raison de refuser un dossier mémoire avant d'y essayer quoi que ce soit, `null` s'il n'y en a pas. */
+  async function raisonAvantEssai(chemin: string): Promise<RaisonRefus | null> {
+    const raison = raisonDuChemin(chemin, { env, programme: options.programme, profil })
+    if (raison !== null) return raison
+    return options.copies && estSous(chemin, await options.copies()) ? 'copies' : null
+  }
+
+  /**
+   * Le refus d'un dossier : la mémoire restée en service, ou, s'il n'y en a pas, un dossier où l'écriture marche, essayé
+   * sans rien y laisser. Jamais de conseil tant qu'une mémoire retenue s'ouvre, ou qu'on ne sait pas laquelle l'est :
+   * le bouton mènerait à une autre mémoire.
+   */
+  async function refuser(chemin: string, raison: RaisonRefus): Promise<Adoption> {
+    let garde: string | null = null
+    let connu = true
+    try {
+      garde = await chargerRetenu(false)
+    } catch {
+      connu = false
+    }
+    if (garde !== null) await readdir(garde).catch(() => (garde = null))
+    conseil = garde !== null || !connu
+      ? null
+      : await premierInscriptible(
+          dossiersConseilles(options.documents, options.maison, env).filter((c) => c.toLowerCase() !== chemin.toLowerCase()),
+          async (c) => (await raisonAvantEssai(c)) === null && (await essayer(c, { garder: false, personnels })).ok,
+        )
+    return { issue: 'refuse', raison, chemin, conseil, garde }
+  }
 
   async function dossier(racine: Racine): Promise<DossierDisque> {
     if (racine === 'candidat') {
@@ -310,25 +373,29 @@ export function creerMemoire(options: OptionsMemoire): Memoire {
     adopter: (argument) =>
       enReponse(async (): Promise<Adoption> => {
         const a = argument === undefined ? {} : objet(argument)
-        if (a.descendre !== undefined && typeof a.descendre !== 'boolean') throw refus('« descendre » doit être vrai ou faux')
-        if (candidat === null) throw new ErreurDisque('NOT_FOUND', 'Aucun dossier proposé ni choisi.')
-        const chemin = a.descendre === true ? path.join(candidat, NOM_MEMOIRE) : candidat
-        try {
-          // Un seul niveau : le dossier proposé naît dans Documents ; un parent absent n'est pas recréé.
-          await mkdir(chemin)
-        } catch (e) {
-          if ((e as { code?: unknown }).code !== 'EEXIST') throw erreurDisque(e, 'Création du dossier mémoire impossible')
+        for (const cle of ['descendre', 'conseil']) {
+          if (a[cle] !== undefined && typeof a[cle] !== 'boolean') throw refus(`« ${cle} » doit être vrai ou faux`)
         }
+        const designe = a.conseil === true ? conseil : candidat
+        if (designe === null) throw new ErreurDisque('NOT_FOUND', a.conseil === true ? 'Aucun dossier conseillé.' : 'Aucun dossier proposé ni choisi.')
+        const chemin = a.conseil !== true && a.descendre === true ? path.join(designe, await nomDeLaMemoire(designe)) : designe
+        const raison = await raisonAvantEssai(chemin)
+        if (raison !== null) return refuser(chemin, raison)
+        // Un seul niveau : le dossier naît dans celui désigné, ou dans Documents ; un parent absent n'est pas recréé.
+        const essai = await essayer(chemin, { garder: true, personnels })
+        if (!essai.ok) return refuser(chemin, essai.raison)
         try {
-          if (!(await stat(chemin)).isDirectory()) throw new ErreurDisque('UNKNOWN', `Un fichier porte déjà le nom de ce dossier : ${chemin}`)
           await readdir(chemin)
           await ecrireCoquille(profil, chemin, lire)
         } catch (e) {
+          // Rien n'est retenu : le dossier né pour rien est retiré, s'il est toujours vide.
+          if (essai.cree) await rmdir(chemin).catch(() => undefined)
           throw erreurDisque(e, 'Dossier mémoire impossible à retenir')
         }
         retenu = chemin
         candidat = null
-        return { chemin, oneDrive: estDansOneDrive(chemin, env) }
+        conseil = null
+        return { issue: 'adopte', chemin, oneDrive: estDansOneDrive(chemin, env), cree: essai.cree }
       }),
 
     oublier: () =>
@@ -337,6 +404,7 @@ export function creerMemoire(options: OptionsMemoire): Memoire {
         retenu = null
         essaiOublie = true
         candidat = null
+        conseil = null
         dossierRetenu = null
         return null
       }),

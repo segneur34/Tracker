@@ -1,9 +1,11 @@
 // Banc de test : la mémoire du programme Windows rangée dans un vrai dossier du disque.
-// Usage : node memoire-disque.mjs <Tracker.exe> [<port de débogage>]
+// Usage : node memoire-disque.mjs <Tracker.exe> [<port de débogage>] [<dossier de la coquille>]
+//   Le troisième argument lance une coquille compilée mais pas emballée (`node outils/bureau.mjs --compiler`), comme
+//   `exe-synchroniser.mjs` : <Tracker.exe> est alors l'`electron.exe` de `bureau/node_modules`, et la coquille `bureau/dist`.
 // Hors registre (`scripts.mjs`) : le script lance lui-même le programme plusieurs fois, en mode d'essai de la coquille
 // (`TRACKER_BANC=1`), sur des dossiers temporaires du dossier temporaire du système : jamais le vrai Documents, jamais
 // le profil du vrai programme, jamais un vrai OneDrive. Les GPX sont synthétiques (`lib/traces.mjs`). Le disque se lit
-// par Node : c'est lui qui prouve où la mémoire est rangée. Sept cas :
+// par Node : c'est lui qui prouve où la mémoire est rangée. Onze cas :
 //  a. profil vide : la carte propose un dossier (rien n'existe sur le disque), « Utiliser ce dossier », import d'un GPX ;
 //     le disque porte le marqueur, le LISEZMOI, le fichier de réglages, le GPX et sa fiche, aucun temporaire, et le
 //     profil retient le dossier ; un second lancement sur le même profil montre la même liste. Le sans-fil y est allumé
@@ -20,7 +22,15 @@
 //     revenue octet pour octet, corbeille vide) ; les deux de nouveau à la corbeille, l'une vieillie à 31 jours
 //     programme fermé : relancé, elle et son sous-dossier disparaissent, l'autre et un dossier posé à la main restent ;
 //     un itinéraire supprimé (« Mettre à la corbeille (30 jours) ») ; « Supprimer définitivement » et « Vider la
-//     corbeille » confirmés dans la page, sans aucune fenêtre du navigateur.
+//     corbeille » confirmés dans la page, sans aucune fenêtre du navigateur ;
+//  h. un dossier quelconque, sans `Tracker`, désigné par « Choisir un autre dossier » (lot 365) : `Tracker` y est créé, son
+//     chemin est dit, le reste du dossier ne bouge pas ; relancé, la même mémoire ;
+//  i. un dossier où Windows refuse l'écriture (`icacls`, droits remis à la fin) : refusé tout de suite, sans parler de
+//     Réglages › Autorisations, un dossier conseillé, un seul « Utiliser ce dossier », qui l'adopte (lot 366) ;
+//  j. Program Files (sa variable redirigée vers un dossier temporaire), désigné depuis Réglages quand une mémoire est en
+//     service : refusé d'après son chemin, la mémoire gardée et dite, aucun bouton de conseil ;
+//  k. une mémoire retenue avant ces lots hors de tout `Tracker`, un dossier `Tracker` étranger à côté de ses sessions :
+//     rouverte au même endroit, rien ne bouge.
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,9 +38,9 @@ import { join } from 'node:path';
 import { connect } from './lib/cdp.mjs';
 import { traceDroite } from './lib/traces.mjs';
 
-const [exe, portArg] = process.argv.slice(2);
+const [exe, portArg, appArg] = process.argv.slice(2);
 if (!exe) {
-  console.error('Usage : node memoire-disque.mjs <Tracker.exe> [<port>]');
+  console.error('Usage : node memoire-disque.mjs <Tracker.exe> [<port>] [<dossier de la coquille>]');
   process.exit(1);
 }
 const PORT = Number(portArg ?? 9670); // port propre (exe-tous.mjs, SCRIPTS_EXE) : jamais celui d'un autre script ni de Gtracker
@@ -71,7 +81,7 @@ const lances = new Set();
 async function lancer(profil, env = {}) {
   const complet = { ...process.env, TRACKER_BANC: '1', TRACKER_PROFIL: profil, TRACKER_BANC_MONTRER: 'transparente', ...env };
   for (const cle of Object.keys(complet)) if (cle.toUpperCase() === 'ELECTRON_RUN_AS_NODE') delete complet[cle];
-  const child = spawn(exe, [`--remote-debugging-port=${PORT}`, '--lang=fr-FR', '--force-device-scale-factor=1', '--hide-scrollbars'], { env: complet, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  const child = spawn(exe, [...(appArg ? [appArg] : []), `--remote-debugging-port=${PORT}`, '--lang=fr-FR', '--force-device-scale-factor=1', '--hide-scrollbars'], { env: complet, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   lances.add(child.pid);
   const journal = [];
   const lire = (d) => { for (const l of String(d).split(/\r?\n/)) if (l.trim()) journal.push(l.trim()); };
@@ -599,6 +609,95 @@ try {
   });
   check('aucune fenêtre du navigateur (confirm, alert) n\'a été ouverte', fenetresG.length === 0, JSON.stringify(fenetresG));
   check('aucun temporaire dans la mémoire en fin de cas', temporaires(memG).length === 0, temporaires(memG).join(','));
+
+  // ---------- h, i, j, k : le choix du dossier (lots 365 et 366) ----------
+  /** Une maison d'essai et ses Documents : le dossier conseillé en repli (`<maison>\Tracker`) y reste. */
+  const maisonDe = (cas) => { const maison = dossier(`${cas}-maison`); return { profil: dossier(`${cas}-profil`), maison, documents: dossier(join(`${cas}-maison`, 'Documents')) }; };
+  /** Boutons montrés qui portent ce texte. */
+  const compter = (b, quoi) => b.evaluate(`[...document.querySelectorAll('button')].filter((x) => x.textContent.trim() === ${JSON.stringify(quoi)}).length`);
+
+  console.log('\n== h. Dossier quelconque désigné : Tracker créé dedans');
+  const H = { ...maisonDe('h'), choisi: dossier('h-voile') };
+  writeFileSync(join(H.choisi, 'notes.txt'), 'a moi');
+  const memH = join(H.choisi, 'Tracker');
+  await avecProgramme(H.profil, { TRACKER_DOCUMENTS: H.documents, TRACKER_BANC_DOSSIER: H.choisi }, async (b) => {
+    await b.go('/', 5000);
+    await attendre(b, /Dossier proposé/, 'carte');
+    check('h. clic « Choisir un autre dossier »', (await b.clickText('Choisir un autre dossier')) === 'ok');
+    await b.waitFor(() => existsSync(join(memH, FICHIER_MARQUEUR)), { timeout: 8000, label: 'marqueur dans Tracker' });
+    await b.go('/voile', 5000);
+    check('h. import d\'un GPX', (await b.importGpx(gpxSynthetique(6, 'Dossier cree'), 'dossier-cree.gpx')) === 'ok');
+    await b.waitFor(() => existsSync(join(memH, 'sessions')) && fiches(memH).length === 1, { timeout: 8000, label: 'fiche' });
+    await ecrituresFinies(b, memH, 1500, 'h. écritures');
+  });
+  const racineH = readdirSync(H.choisi).sort();
+  check('h. le dossier choisi ne porte que Tracker et ce qui y était', JSON.stringify(racineH) === JSON.stringify(['Tracker', 'notes.txt']) && readFileSync(join(H.choisi, 'notes.txt'), 'utf8') === 'a moi', racineH.join(','));
+  check('h. le profil retient Tracker dans le dossier choisi', lireCoquille(H.profil)?.dossier === memH, JSON.stringify(lireCoquille(H.profil)));
+  check('h. rien dans Documents, aucun reste de l\'essai d\'écriture', arbre(H.documents).length === 0 && !arbre(memH).some((c) => /essai-ecriture/.test(c)) && temporaires(memH).length === 0, arbre(memH).join(','));
+  await avecProgramme(H.profil, { TRACKER_DOCUMENTS: H.documents }, async (b) => {
+    const s = await pageSessions(b);
+    check('h. relancé : la même mémoire, sa session', (await rangees(b)) === 1, s);
+    // Le même dossier désigné de nouveau : `Tracker` trouvé, rien de plus créé.
+    check('h. relancé : toujours le même dossier retenu', lireCoquille(H.profil)?.dossier === memH && !existsSync(join(memH, 'Tracker')));
+  });
+
+  console.log('\n== i. Dossier où Windows refuse l\'écriture, puis le dossier conseillé');
+  const I = { ...maisonDe('i'), choisi: dossier('i-refuse') };
+  const memI = join(I.documents, 'Tracker');
+  const droits = (...args) => spawnSync('icacls', [I.choisi, ...args], { stdio: 'ignore', windowsHide: true }).status === 0;
+  check('i. préparation : écriture refusée par icacls', droits('/deny', '*S-1-1-0:(WD,AD)'));
+  try {
+    await avecProgramme(I.profil, { TRACKER_DOCUMENTS: I.documents, TRACKER_BANC_DOSSIER: I.choisi }, async (b) => {
+      await b.go('/', 5000);
+      await attendre(b, /Dossier proposé/, 'carte');
+      check('i. clic « Choisir un autre dossier »', (await b.clickText('Choisir un autre dossier')) === 'ok');
+      const t = await attendre(b, /Dossier conseillé/, 'refus');
+      console.log(`  ${ligne(t, /Dossier conseillé/)}`);
+      check('i. le refus dit pourquoi et conseille un dossier', t.includes(`Tracker ne peut rien enregistrer dans ${join(I.choisi, 'Tracker')} : Windows en refuse l'accès. Dossier conseillé : ${memI}.`), ligne(t, /refuse|conseillé/));
+      check('i. jamais « Réglages › Autorisations »', !/Autorisations/.test(t), ligne(t, /Autorisations/));
+      check('i. un seul « Utiliser ce dossier », la proposition se tait', (await compter(b, 'Utiliser ce dossier')) === 1 && !t.includes('Dossier proposé'), ligne(t, /proposé/));
+      check('i. rien de créé ni de retenu', arbre(I.documents).length === 0 && arbre(I.choisi).length === 0 && lireCoquille(I.profil) === null, `${arbre(I.documents)} | ${arbre(I.choisi)}`);
+      check('i. clic « Utiliser ce dossier »', (await b.clickText('Utiliser ce dossier')) === 'ok');
+      const apres = await attendre(b, /Dossier Tracker créé/, 'dossier créé');
+      check('i. le chemin final est dit, le refus a disparu', apres.includes(`Dossier Tracker créé. Vos sessions sont gardées dans ${memI}.`) && !/Dossier conseillé/.test(apres), ligne(apres, /Dossier/));
+      await b.waitFor(() => existsSync(join(memI, FICHIER_MARQUEUR)), { timeout: 8000, label: 'marqueur' });
+      await b.settle({ max: 2000 });
+    });
+  } finally {
+    check('i. droits remis', droits('/remove:d', '*S-1-1-0'));
+  }
+  check('i. le dossier conseillé est retenu, le dossier refusé intact', lireCoquille(I.profil)?.dossier === memI && arbre(I.choisi).length === 0, JSON.stringify(lireCoquille(I.profil)));
+
+  console.log('\n== j. Program Files désigné, une mémoire en service');
+  const programmes = dossier('j-programmes');
+  const avantJ = readFileSync(join(I.profil, 'coquille.json'), 'utf8');
+  // `ProgramW6432` : au lancement d'un programme 64 bits, Windows refait `ProgramFiles` d'après elle.
+  await avecProgramme(I.profil, { TRACKER_DOCUMENTS: I.documents, TRACKER_BANC_DOSSIER: programmes, ProgramW6432: programmes }, async (b) => {
+    await ouvrirMemoire(b);
+    check('j. clic « Changer de dossier »', (await b.clickText('Changer de dossier')) === 'ok');
+    const t = await attendre(b, /Windows réserve ce dossier/, 'refus');
+    console.log(`  ${ligne(t, /Windows réserve/)}`);
+    check('j. refusé d\'après son chemin, la mémoire en service est dite', t.includes(`Tracker ne peut rien enregistrer dans ${join(programmes, 'Tracker')} : Windows réserve ce dossier aux programmes. Rien n'a changé : vos sessions restent dans ${memI}.`), ligne(t, /Windows réserve/));
+    check('j. aucun « Utiliser ce dossier », qui mènerait à une autre mémoire', (await compter(b, 'Utiliser ce dossier')) === 0);
+    check('j. la mémoire reste ouverte', t.includes(`Emplacement : ${memI}, sur ce PC.`), ligne(t, /Emplacement/));
+  });
+  check('j. rien de créé, réglage du programme inchangé', arbre(programmes).length === 0 && readFileSync(join(I.profil, 'coquille.json'), 'utf8') === avantJ);
+
+  console.log('\n== k. Mémoire retenue avant le lot 365, hors de tout Tracker');
+  const K = { ...maisonDe('k'), memoire: dossier('k-mes-traces') };
+  // La mémoire de h (une session, sa fiche), recopiée dans un dossier d'un autre nom ; le réglage écrit comme avant.
+  cpSync(memH, K.memoire, { recursive: true });
+  mkdirSync(join(K.memoire, 'Tracker'));
+  const reglageK = `${JSON.stringify({ dossier: K.memoire }, null, 2)}\n`;
+  writeFileSync(join(K.profil, 'coquille.json'), reglageK);
+  await avecProgramme(K.profil, { TRACKER_DOCUMENTS: K.documents }, async (b) => {
+    const s = await pageSessions(b);
+    check('k. rouverte : sa session est là', (await rangees(b)) === 1, s);
+    await ouvrirMemoire(b);
+    check('k. Réglages › Mémoire dit le même dossier qu\'avant', (await texte(b)).includes(`Emplacement : ${K.memoire}, sur ce PC.`));
+  });
+  check('k. réglage du programme au caractère près, dossier Tracker étranger resté vide', readFileSync(join(K.profil, 'coquille.json'), 'utf8') === reglageK && readdirSync(join(K.memoire, 'Tracker')).length === 0);
+  check('k. rien dans Documents', arbre(K.documents).length === 0);
 } catch (e) {
   check(`script interrompu : ${e.stack ?? e.message}`, false);
 } finally {

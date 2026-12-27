@@ -1,4 +1,5 @@
 import { errorMessage } from '../core/basics';
+import { isDesktopApp } from './runtime';
 
 /**
  * Traducteur des erreurs de la plateforme (lot 158) : codes des greffons
@@ -37,6 +38,8 @@ export const fileErrorCode = (err: unknown): FileErrorCode => {
 };
 
 export const DENIED_TEXT = 'Autorisation refusée : Réglages › Autorisations.';
+/** La même, dans le programme Windows, qui n'a pas de Réglages › Autorisations : c'est Windows qui refuse (lot 366). */
+export const WINDOWS_DENIED_TEXT = "Windows refuse l'accès à ce fichier ou à ce dossier.";
 export const LOCATION_DENIED_TEXT = 'Localisation refusée : Réglages › Autorisations.';
 const NOT_FOUND_TEXT = 'Fichier ou dossier introuvable.';
 const NO_SPACE_TEXT = 'Plus de place sur le téléphone ou dans le navigateur.';
@@ -74,6 +77,9 @@ const BY_MESSAGE: readonly [RegExp, string][] = [
 const TECHNICAL =
   /[A-Za-z]+(Exception|Error)\b|\bjava\.|\bandroid\.|\bat \/|\/storage\/|\bprimary:|\b(failed|denied|cannot|can't|unable|invalid|undefined|null|missing|not found|no such|unexpected|refused|illegal|permission|error|exception|file|read|write|open)\b|^[A-Z][A-Z_]{2,}$/i;
 
+/** Le programme Windows n'a pas de Réglages › Autorisations : un accès refusé l'y est par Windows. */
+const forThisShell = (text: string): string => (text === DENIED_TEXT && isDesktopApp() ? WINDOWS_DENIED_TEXT : text);
+
 /**
  * Phrase en clair pour `err`. Ordre : code ou nom connu, message technique
  * reconnu, message de l'application (gardé tel quel), puis le préfixe français
@@ -86,8 +92,8 @@ export const plainError = (err: unknown, fallback: string = UNKNOWN_ERROR_TEXT):
   const detail = errorMessage(err, '');
   // Un code explicite prime sur le texte.
   const byCode = BY_FILE_CODE[fileCode] ?? (rawCode !== null ? BY_OTHER_CODE[rawCode] : undefined);
-  if (byCode) return byCode;
-  for (const [pattern, text] of BY_MESSAGE) if (pattern.test(detail)) return text;
+  if (byCode) return forThisShell(byCode);
+  for (const [pattern, text] of BY_MESSAGE) if (pattern.test(detail)) return forThisShell(text);
   if (!detail) return fallback;
   if (!TECHNICAL.test(detail)) return detail;
   console.warn(`Erreur technique : ${rawCode ? `${rawCode} ` : ''}${detail}`);
