@@ -2167,3 +2167,8 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Décision** : la zone et les sorties semblables s'ouvrent « comme les pages normales » (demande du 27/12 : vignettes, tris) ; l'adresse porte la sélection, qu'un rechargement et le retour rendent ; la petite liste à côté de la carte reste derrière « Voir sur la carte » (confirmé).
     - **Piège** : une vue rendue prime sur l'adresse, d'où, au navigateur seulement, la carte sans sa liste après Précédent puis Suivant.
     - **Piège du banc** : il attendait l'ancienne liste sans fin et s'est figé 5 minutes, une attente dans la page doit être bornée ; quatre scripts à la fois ont fait rater des premiers imports sur ce PC, `-j 2` les a passés.
+451. Retrouver ses sorties : deux tris à la suite, zone tracée sur la carte, sorties semblables (lots 372, 373 et 374 ; version 1.1.30 ; validés le 27/12, essais 296, 297 et 298).
+    - **Pourquoi** : les parcours refaits souvent portent des noms presque pareils, impossibles à retrouver par leur nom. Décisions aux §8 et §11 de DECISIONS ; la liste s'ouvre depuis en page (point 450).
+    - **Tris** : des distances n'étant presque jamais égales, le premier tri range par paliers de valeurs proches, sinon le second ne servirait jamais.
+    - **Piège, zone** : une ligne droite réduite n'a que deux points ; chercher ses segments, jamais ses seuls points.
+    - **Piège, semblables** : la longueur se mesure sur la trace resimplifiée à 20 m (à 5 m, le bruit du GPS donne 0,79 pour le même parcours), jamais sur la distance du résumé. En voile, deux sorties sans rapport se recouvrent à 90 % ou plus, même en comparant l'ordre de passage : pas proposé.
