@@ -469,7 +469,7 @@ Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue e
 - `usePreviewCleanup.ts` : ménage différé des images gardées, sessions ou itinéraires, une fois par lancement (lot 272b).
 - `outingTrackQueue.ts` (+ test) : lecture des GPX manquants de la carte des sorties, sans React ; en pause pendant un enregistrement.
 - `useOutingsMap.ts` : assemble bibliothèque, traces et filtres de la carte des sorties.
-- `useOutingSearch.ts` : recherche sur la carte des sorties (tracé, zone, liste, ligne choisie) et sorties trouvées (lot 373).
+- `useOutingSearch.ts` : état de la recherche sur la carte des sorties (tracé, zone, liste, ligne choisie) ; les sorties trouvées viennent de `useFoundOutings` (lot 373).
 - `useFoundOutings.ts` : sorties trouvées par une zone ou par ressemblance, pour la carte et sa page de liste (lot 378).
 - `useSessionSort.ts` : les deux tris retenus sur l'appareil, communs aux bibliothèques, à la liste d'un lieu et à la carte (lot 372).
 - `useLearnedPace.ts` (+ test) : cette vitesse (`library/learnedPace.ts`) par activité à pied, pour le niveau « D'après mes sorties » (lot 344).
@@ -558,7 +558,7 @@ Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue e
 - `sessionRowStats.ts` : chiffres d'une ligne de session, communs à `SessionRow` et à la fiche de la carte des sorties.
 - `outingsPath.ts`, `OutingsLayer.tsx` : toutes les traces de la carte des sorties en une seule couche canevas, et la trace choisie en relief.
 - `OutingZoneLayer.tsx` (+ `.css`) : trait, forme et poignées de la zone ; `OutingZoneTools.tsx` (+ `.css`) : bouton « Zone », choix de la forme, « Effacer », « Voir les n sorties » (lot 373).
-- `OutingResults.tsx` (+ `.css`) : liste de résultats de la carte des sorties, triée et filtrée, sans savoir d'où elle vient (lots 373 et 374).
+- `OutingResults.tsx` (+ `.css`) : liste de résultats de la carte des sorties, triée et filtrée, sans savoir d'où elle vient, ouverte par « Voir sur la carte » (lots 373, 374 et 378).
 - `OutingsMapTile.tsx` (+ `.css`) : tuile « Carte des sorties » au bas du Profil, avec le compte des sorties et des endroits.
 - `OutingMenu.tsx` (+ `.css`) : menu d'une trace de la carte des sorties, au clic droit ou à l'appui long : l'ouvrir, chercher les semblables (lot 374).
 - `SortedSessions.tsx` : sessions triées, en paliers, dans leurs lignes habituelles ; activités récentes et sélection de la carte (lot 378).

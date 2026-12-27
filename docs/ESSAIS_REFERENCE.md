@@ -28,6 +28,7 @@ Règle (demande de l'utilisateur, 22/12) : **un essai réussi ici n'est pas refa
 | Essai 282 : onglet « pumping » au téléphone (par l'utilisateur) | 1.1.29, 27/12 | les courbes collent au ressenti | onglet « pumping » et son calcul |
 | Essai 288 : carte des sorties, glisser, zoomer, ouvrir et revenir (par l'utilisateur) | 1.1.29, 27/12 | fluide, bonne sortie, même cadrage | `pages/OutingsMapPage.tsx`, `library/outingHit.ts`, `library/outingTrack.ts` |
 | Essai 285 : renommer une session puis retour d'Android ; Planifier : rester, garder, supprimer (par Claude) | 1.1.29, 27/12 | la question paraît à chaque fois, nom intact, itinéraire retrouvé ou effacé | `components/SessionNameEditor.tsx`, `hooks/leaveGuard.ts`, départ de `pages/PlanningPage.tsx` |
+| Essai 299 : zone de la carte des sorties, page de liste, une sortie ouverte, les deux retours, « Voir sur la carte » (par l'utilisateur) | 1.1.31, 27/12 | correct | `pages/OutingSelectionPage.tsx`, `library/outingSelection.ts`, `core/parentPage.ts`, `pages/OutingsMapPage.tsx` |
 
 ## Mesures de référence (Xiaomi 2412DPC0AG, 1220 × 2712, 86 sessions sur 6 mois, 1.1.11)
 

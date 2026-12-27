@@ -43,8 +43,6 @@ APK et programme Windows 1.1.31 construits le 27/12 (tag v1.1.31), dans le dossi
   - essai 297 : même APK, « Carte des sorties » (au bas du Profil), tracer une zone au doigt, zoomer à deux doigts pendant et après, puis « Voir les n sorties », « Voir sur la carte », et glisser la carte liste ouverte → le trait suit le doigt, la carte n'est jamais bloquée et reste fluide avec toutes les sorties
 - 374 · [idée] Carte des sorties, clic droit sur une trace (appui long au téléphone) : « Sorties semblables », dans la même liste ; résultat attendu : toutes les fois où l'on a fait ce parcours, en un geste · noté 27/12 · gros · Opus/high · à valider (même commit) : menu d'une trace, bouton dans la fiche, même liste · détail : docs/backlog/372-recherche-de-sorties.md
   - essai 298 : même APK, tenir le doigt sur une trace d'un parcours habituel, « Sorties semblables » → le menu s'ouvre sous le doigt et reste ouvert, la liste a toutes les fois connues, sans intrus
-- 378 · [idée] Carte des sorties : la sélection (zone, ou sorties semblables) s'ouvre dans une page de liste comme les bibliothèques, avec la vignette de chaque trace, les tris et les onglets d'activité ; la petite liste à côté de la carte reste, par « Voir sur la carte » ; résultat attendu : sa sélection lue et triée comme ses autres sorties · noté 27/12 · petit · Opus/high · à valider (codé et relu le 27/12, version 1.1.31, installée le 27/12) · détail : docs/backlog/378-plan.md
-  - essai 299 : APK ou programme 1.1.31, « Carte des sorties », « Zone », « Voir les n sorties », ouvrir une sortie, puis revenir deux fois → la liste avec ses vignettes, puis la carte avec sa zone ; dire si la petite liste de « Voir sur la carte » sert encore
 
 ## Ensuite
 

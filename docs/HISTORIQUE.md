@@ -2163,3 +2163,7 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
 449. Écriture différée d'un index en un seul code, aucune tuile demandée deux fois (lot 362, 27/12, clos sans essai).
     - **Décision** : `platform/deferredWrite.ts` sert aux tuiles, aux traces et aux images des vignettes ; les traces de la carte des sorties gardent leur règle (toutes les 25 traces, ou 10 s après la première).
     - **Piège** : une tuile reçue n'est pas encore gardée ; sa requête reste partagée jusqu'à la fin du rangement, sinon la même tuile repart au réseau. Gain prouvé par les tests, pas remesuré au banc.
+450. La sélection de la carte des sorties dans une page de liste (lot 378 ; version 1.1.31 ; validé le 27/12, essai 299).
+    - **Décision** : la zone et les sorties semblables s'ouvrent « comme les pages normales » (demande du 27/12 : vignettes, tris) ; l'adresse porte la sélection, qu'un rechargement et le retour rendent ; la petite liste à côté de la carte reste derrière « Voir sur la carte » (confirmé).
+    - **Piège** : une vue rendue prime sur l'adresse, d'où, au navigateur seulement, la carte sans sa liste après Précédent puis Suivant.
+    - **Piège du banc** : il attendait l'ancienne liste sans fin et s'est figé 5 minutes, une attente dans la page doit être bornée ; quatre scripts à la fois ont fait rater des premiers imports sur ce PC, `-j 2` les a passés.
