@@ -2172,3 +2172,8 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Tris** : des distances n'étant presque jamais égales, le premier tri range par paliers de valeurs proches, sinon le second ne servirait jamais.
     - **Piège, zone** : une ligne droite réduite n'a que deux points ; chercher ses segments, jamais ses seuls points.
     - **Piège, semblables** : la longueur se mesure sur la trace resimplifiée à 20 m (à 5 m, le bruit du GPS donne 0,79 pour le même parcours), jamais sur la distance du résumé. En voile, deux sorties sans rapport se recouvrent à 90 % ou plus, même en comparant l'ordre de passage : pas proposé.
+
+452. La période de la carte des sorties par deux curseurs (lot 379 ; version 1.1.32 ; validé le 27/12, essai 300).
+    - **Décision** : une barre logarithmique, aujourd'hui à gauche et la première sortie à droite, à la place des cinq choix fixes, trop grossiers ; la fenêtre peut finir avant aujourd'hui. Sans borne à un bout, une sortie nouvelle ou ancienne y entre d'elle-même.
+    - **Piège, affichage différé** : les traces suivent la période par `useDeferredValue` pour que le curseur reste sous le doigt ; différer aussi les familles laissait le compte en retard d'un toucher (vu au banc).
+    - **Piège, bord de l'écran** : au téléphone, un curseur au repos contre le bord tomberait dans la bande du geste « retour » d'Android : la barre en est écartée.

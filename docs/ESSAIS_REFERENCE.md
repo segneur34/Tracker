@@ -32,6 +32,7 @@ Règle (demande de l'utilisateur, 22/12) : **un essai réussi ici n'est pas refa
 | Essai 297 : zone tracée au doigt, zoom à deux doigts pendant et après, carte glissée liste ouverte (par l'utilisateur) | 1.1.30 ou 1.1.31, 27/12 | correct | `components/OutingZoneLayer.tsx`, `library/outingZone.ts` |
 | Essai 298 : doigt tenu sur une trace, « Sorties semblables » (par l'utilisateur) | 1.1.30 ou 1.1.31, 27/12 | correct | `components/OutingMenu.tsx`, `library/outingSimilarity.ts` |
 | Essai 299 : zone de la carte des sorties, page de liste, une sortie ouverte, les deux retours, « Voir sur la carte » (par l'utilisateur) | 1.1.31, 27/12 | correct | `pages/OutingSelectionPage.tsx`, `library/outingSelection.ts`, `core/parentPage.ts`, `pages/OutingsMapPage.tsx` |
+| Essai 300 : carte des sorties, les deux curseurs de la période tirés au doigt, l'un sur l'autre, puis aux bouts (par l'utilisateur) | 1.1.32, 27/12 | correct, sans « retour » du bord | `components/OutingsWindow.tsx`, `library/outingWindow.ts`, `pages/OutingsMapPage.css` |
 
 ## Mesures de référence (Xiaomi 2412DPC0AG, 1220 × 2712, 86 sessions sur 6 mois, 1.1.11)
 

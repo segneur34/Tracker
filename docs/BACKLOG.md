@@ -37,8 +37,6 @@ APK et programme Windows 1.1.32 construits le 27/12 (tag v1.1.32), dans le dossi
   - essai 291 : même PC, Réglages › Mémoire, « Mettre à la corbeille de Windows » sur les copies interrompues → elles sont dans la corbeille de Windows, les fichiers d'origine n'ont pas bougé
 - 367 · [idée] Programme Windows, premier lancement : une fenêtre guidée, dossier puis téléphone à relier puis première synchronisation ; maquette avant tout code ; résultat attendu : un nouveau PC prêt en quelques clics · noté 27/12 · gros · Opus/high · à valider (commit « Lot 367 », version 1.1.27) : fenêtre en trois étapes sur un PC sans dossier, chacune passable, « Reprendre l'installation » dans Réglages › Mémoire ; reste connu, sans danger : une montre branchée au même moment peut ouvrir sa question par-dessus · détail : docs/backlog/365-installation-pc.md, docs/backlog/367-plan.md
   - essai 292 : l'essai 290 fait par cette fenêtre, sur le PC neuf (dossier, code, « Synchroniser ») → aucun détour par Réglages, « Tout est prêt » avec les bons nombres
-- 379 · [idée] Carte des sorties : la période réglée par deux curseurs sur une échelle logarithmique (aujourd'hui à gauche, la première sortie à droite), à la place de « Semaine, 30 jours, 6 mois… » ; par défaut toutes les traces ; résultat attendu : une fenêtre de temps choisie précisément · noté 27/12 · petit · Opus/medium · à valider · détail : docs/backlog/379-curseurs-periode.md
-  - essai 300 : APK 1.1.32, Profil › Carte des sorties, tirer les deux curseurs au doigt, les poser l'un sur l'autre, puis les ramener aux bouts → ils suivent le doigt, les dates se lisent, le bord de l'écran ne déclenche pas « retour »
 
 ## Ensuite
 
