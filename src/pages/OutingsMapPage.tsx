@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Link, NavigationType, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import L from 'leaflet';
 import BaseTileLayer from '../components/BaseTileLayer';
@@ -276,6 +276,9 @@ function OutingsMapPage() {
     };
   }, [asList]);
   const [filters, setFilters] = useState(asList?.selection.kind === 'zone' ? asList.selection.filters : past?.filters ?? OUTING_FILTERS_DEFAULT);
+  /** Un curseur que l'on tire suit le doigt ; les traces et la liste le rattrapent. */
+  const drawnPeriod = useDeferredValue(filters.period);
+  const drawnFilters = useMemo<OutingFilters>(() => ({ off: filters.off, period: drawnPeriod }), [filters.off, drawnPeriod]);
   /** Sortie de l'endroit choisi, `null` : celui de la dernière sortie. */
   const [placeFile, setPlaceFile] = useState(past?.placeFile ?? null);
   const [all, setAll] = useState(past?.all ?? false);
@@ -287,7 +290,7 @@ function OutingsMapPage() {
   const follow = useRef<Follow>(restored ? null : asList ? 'list' : 'place');
 
   const { status } = useLibraryFields('status');
-  const { ready, traced, view, traceless, families, places, place, tracks, reading } = useOutingsMap(filters, placeFile);
+  const { ready, traced, view, traceless, families, places, place, tracks, reading } = useOutingsMap(drawnFilters, placeFile);
   const [base] = useMapBase('toutes');
   const satellite = base === 'satellite';
   const narrow = useNarrowScreen();
@@ -301,7 +304,7 @@ function OutingsMapPage() {
   const covers = useMemo<Covers>(() => ({ panel: panelRef, foot: footRef }), []);
 
   const search = useOutingSearch({
-    traced, tracks, filters, onFilters: setFilters,
+    traced, tracks, filters: drawnFilters, onFilters: setFilters,
     initial: restored?.search ?? (asList && searchOn(asList.selection, viewBefore(asList))),
   });
   const { drawing, kind, zone, results, selected } = search.state;
@@ -531,7 +534,7 @@ function OutingsMapPage() {
   };
 
   const message = statusText(ready, reading, traced.length, mapped.length);
-  const filterPart = <OutingsFilters families={families} counts={counts} filters={filters} compact={narrow} panel={!compact} onChange={setFilters} />;
+  const filterPart = <OutingsFilters families={families} counts={counts} filters={filters} firstMs={traced.at(-1)?.startMs ?? null} compact={narrow} onChange={setFilters} />;
   const tracelessLine = traceless > 0 && (
     <p className="outings-traceless">
       {plural(traceless, 'sortie')} sans trace (muscu, tests au repos) {traceless > 1 ? 'ne sont' : "n'est"} pas sur la carte.{' '}

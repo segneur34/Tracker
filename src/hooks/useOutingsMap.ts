@@ -6,7 +6,6 @@ import { isTraced, outingsOf, outingsView, type OutingFilters, type OutingsReadi
 import { previewKey } from '../library/previewTracks';
 import type { LibrarySession } from '../library/record';
 import { outingTrackQueue, type OutingSource } from './outingTrackQueue';
-import { useNow } from './useNow';
 import { usePreviewCleanup } from './usePreviewCleanup';
 import { useRecorderStatus } from './useRecorder';
 import { useLibraryFields } from './useSessionLibrary';
@@ -58,7 +57,6 @@ export interface OutingsMapData {
 export const useOutingsMap = (filters: OutingFilters, placeFile: string | null): OutingsMapData => {
   const { sessions, status, scanning, folderLabel } = useLibraryFields('sessions', 'status', 'scanning', 'folderLabel');
   const { activities, families, isShown } = useVisibility();
-  const nowMs = useNow();
   const empty = useEmptyOutings();
   const { tracks, done, total } = useSyncExternalStore(outingTrackQueue.subscribe, outingTrackQueue.state);
   const recording = useRecorderStatus() !== 'idle';
@@ -66,7 +64,7 @@ export const useOutingsMap = (filters: OutingFilters, placeFile: string | null):
 
   const outings = useMemo(() => outingsOf(sessions, activities, isShown), [sessions, activities, isShown]);
   const traced = useMemo(() => outings.filter((outing) => isTraced(outing, empty)) as TracedOuting<LibrarySession>[], [outings, empty]);
-  const view = useMemo(() => outingsView(traced, filters, nowMs), [traced, filters, nowMs]);
+  const view = useMemo(() => outingsView(traced, filters), [traced, filters]);
   const places = useMemo(() => outingPlaces(traced, OUTING_PLACE_DEFAULTS), [traced]);
   const anchor = placeFile ?? traced[0]?.file ?? null;
   const place = useMemo(() => (anchor === null ? null : places.find((p) => p.files.includes(anchor)) ?? null), [places, anchor]);

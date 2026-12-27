@@ -1700,7 +1700,7 @@ worldLine | src/library/outingHit.ts | Trace projetée, avec son emprise.
 boundsAround | src/library/outingPlaces.ts | Emprise d'un carré de `halfM` de part et d'autre d'un centre : cadrage d'un endroit dont rien n'est…
 outingPlaces | src/library/outingPlaces.ts | Endroits des départs reçus, du plus fréquenté au moins fréquenté ; à égalité, le plus récemment fré…
 placeBounds | src/library/outingPlaces.ts | Emprise à cadrer pour un endroit : les points de ses traces à `radiusM` au plus de son centre, sans…
-mapFiltersText | src/library/outingSelection.ts | « Filtres de la carte : 30 derniers jours, sans Vélo » ; `null` sans filtre.
+mapFiltersText | src/library/outingSelection.ts | « Filtres de la carte : depuis le 3 mars 2026, sans Vélo » ; `null` sans filtre.
 sameRouteText | src/library/outingSelection.ts | Ce que les sorties semblables ont en commun avec celle de départ.
 selectionOf | src/library/outingSelection.ts | Sélection d'une adresse ; `null` si elle n'en a pas ou si sa zone est abîmée. Un filtre inconnu est…
 selectionParams | src/library/outingSelection.ts | Paramètres d'adresse d'une sélection.
@@ -1714,6 +1714,16 @@ outingTrackFromGpx | src/library/outingTrack.ts | Trace réduite et codée tiré
 parseOutingDocument | src/library/outingTrack.ts | Entrées d'un document lu sur l'appareil : illisible ou d'une autre version, il est vide ; une entré…
 reduceOutingTrack | src/library/outingTrack.ts | Points gardés d'une trace, à `toleranceM` près et `maxPoints` au plus, bouts compris.
 createOutingTrackStore | src/library/outingTrackStore.ts | Magasin sur `backend`. Les écritures se suivent, jamais deux à la fois : la dernière porte tout.
+agePosition | src/library/outingWindow.ts | Place sur la barre, de 0 à 1, d'un jour vieux de `age` jours.
+moveWindow | src/library/outingWindow.ts | Fenêtre après le déplacement d'un curseur, arrêté par l'autre ; au bout de la barre, plus de borne.
+positionAge | src/library/outingWindow.ts | Âge en jours entiers d'une place sur la barre.
+windowAges | src/library/outingWindow.ts | Âges des deux curseurs, bornés à la barre : `from`, le plus vieux, n'est jamais plus récent que `to…
+windowBounds | src/library/outingWindow.ts | Bornes d'une fenêtre, `[fromMs, toMs[`.
+windowOf | src/library/outingWindow.ts | Fenêtre d'une adresse ; abîmée ou absente : toutes les sorties.
+windowParam | src/library/outingWindow.ts | Fenêtre dans une adresse : « 2026-03-01..2026-04-15 », un côté vide sans borne ; `null` pour toutes…
+windowSpan | src/library/outingWindow.ts | Jours que couvre la barre, d'aujourd'hui à la première sortie ; au moins un.
+windowText | src/library/outingWindow.ts | « Depuis le début », « Depuis le 3 mars 2026 », « Jusqu'au… », « Du… au… », « Le… ».
+windowTicks | src/library/outingWindow.ts | Repères de la barre qui tiennent sans se toucher, entre « Auj. » et « Début ».
 outingsInZone | src/library/outingZone.ts | Fichiers des traces qui passent dans la zone, bord compris, dans l'ordre reçu. Une trace d'un seul…
 zoneBounds | src/library/outingZone.ts | Emprise de la zone.
 zoneOutline | src/library/outingZone.ts | Contour de la zone à dessiner : les coins du carré, ou `sides` points du rond.
@@ -1722,7 +1732,6 @@ chipsThatFit | src/library/outingsView.ts | Pastilles d'endroits qui tiennent, a
 isTraced | src/library/outingsView.ts | Une sortie a-t-elle une trace ? `empty` : fichiers dont le GPX, lu, n'en a pas malgré leur fiche.
 outingEntries | src/library/outingsView.ts | Sorties en lignes des activités récentes, dans leur ordre.
 outingName | src/library/outingsView.ts | Nom montré d'une sortie (fiche, menu, listes) ; à défaut, celui de son activité.
-outingPeriods | src/library/outingsView.ts | Périodes de la carte : celles du Profil, « 30 j » en court pour le panneau d'un ordinateur.
 outingStart | src/library/outingsView.ts | Départ d'une sortie d'après sa fiche ; `null` pour une séance sans GPS (muscu, nuit) ou dont le dép…
 outingsOf | src/library/outingsView.ts | Sorties de la bibliothèque, de la plus récente à la plus ancienne : classées, d'une activité et d'u…
 outingsReadingText | src/library/outingsView.ts | Ce que disent la carte, sa liste et la page d'une sélection pendant la lecture.

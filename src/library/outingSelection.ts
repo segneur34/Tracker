@@ -1,11 +1,10 @@
 import { FAMILY_LABEL } from '../core/activities';
 import { weekdayDayMonthYear } from '../core/calendar';
 import { SPORT_FAMILIES } from '../core/sportProfiles';
-import type { ChartRange } from './activityChart';
+import { windowOf, windowParam, windowText } from './outingWindow';
 import type { Zone, ZoneKind } from './outingZone';
-import { OUTING_FILTERS_DEFAULT, outingName, type OutingFilters, type TracedOuting } from './outingsView';
+import { outingName, type OutingFilters, type TracedOuting } from './outingsView';
 import type { LibrarySession } from './record';
-import { isStatsPeriod } from './stats';
 
 /**
  * Sélection de la carte des sorties (lot 378) : les sorties d'une zone, ou celles semblables à une autre. L'adresse la
@@ -25,7 +24,8 @@ export const selectionParams = (selection: OutingSelection): URLSearchParams => 
   // `String` d'un nombre se relit au même nombre : la zone, donc ses sorties, sont celles de la carte.
   const params = new URLSearchParams({ zone: [kind, x0, y0, x1, y1].join(',') });
   if (off.length > 0) params.set('sans', off.join(','));
-  if (period !== OUTING_FILTERS_DEFAULT.period) params.set('periode', period);
+  const days = windowParam(period);
+  if (days !== null) params.set('periode', days);
   return params;
 };
 
@@ -47,23 +47,18 @@ export const selectionOf = (search: string): OutingSelection | null => {
   const zone = zoneOf(params.get('zone') ?? '');
   if (!zone) return null;
   const off = (params.get('sans') ?? '').split(',');
-  const period = params.get('periode');
   return {
     kind: 'zone', zone,
-    filters: { off: SPORT_FAMILIES.filter((family) => off.includes(family)), period: isStatsPeriod(period) ? period : OUTING_FILTERS_DEFAULT.period },
+    filters: { off: SPORT_FAMILIES.filter((family) => off.includes(family)), period: windowOf(params.get('periode')) },
   };
 };
 
 /** Nom de la page d'une sélection, et du retour d'une analyse ouverte de là. */
 export const selectionTitle = (kind: OutingSelection['kind'] | undefined): string => (kind === 'similar' ? 'Sorties semblables' : 'Sorties de la zone');
 
-const PERIOD_TEXT: Record<ChartRange, string | null> = {
-  semaine: 'cette semaine', trente: '30 derniers jours', sixmois: '6 derniers mois', annee: 'cette année', tout: null,
-};
-
-/** « Filtres de la carte : 30 derniers jours, sans Vélo » ; `null` sans filtre. */
+/** « Filtres de la carte : depuis le 3 mars 2026, sans Vélo » ; `null` sans filtre. */
 export const mapFiltersText = ({ off, period }: OutingFilters): string | null => {
-  const parts = [PERIOD_TEXT[period], off.length > 0 ? `sans ${off.map((family) => FAMILY_LABEL[family]).join(' ni ')}` : null].filter(Boolean);
+  const parts = [windowParam(period) === null ? null : windowText(period).toLowerCase(), off.length > 0 ? `sans ${off.map((family) => FAMILY_LABEL[family]).join(' ni ')}` : null].filter(Boolean);
   return parts.length > 0 ? `Filtres de la carte : ${parts.join(', ')}` : null;
 };
 

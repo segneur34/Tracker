@@ -210,21 +210,111 @@
   font-size: var(--text-s);
 }
 
-/* Aucun mot coupé : « Depuis le début » seul prend deux lignes, à sa césure. */
-.outings-periods button {
-  flex: 1 0 auto;
-  hyphens: none;
-  line-height: 1.15;
-  overflow-wrap: normal;
+/* Période : deux curseurs sur la même barre. Le centre d'un curseur va d'une demi-largeur de lui-même à l'autre bout. */
+.outings-window {
+  --cursor: 26px;
 }
 
-.outings-periods button:last-of-type {
-  flex: 1 1 min-content;
+/* Téléphone : hors de la bande du bord, où glisser est le geste « retour » d'Android. */
+.outings-head .outings-window {
+  margin: 0 var(--space-4);
 }
 
-.outings-panel .outings-periods button {
-  padding: 0 var(--space-1);
-  font-size: clamp(11px, 0.85vw, var(--text-s));
+.outings-window__text {
+  margin: 0;
+  font-size: var(--text-s);
+  font-weight: 700;
+  text-align: center;
+}
+
+.outings-window__bar {
+  position: relative;
+  height: 34px;
+}
+
+.outings-window__bar::before,
+.outings-window__bar::after {
+  content: '';
+  position: absolute;
+  top: calc(50% - 3px);
+  right: calc(var(--cursor) / 2);
+  left: calc(var(--cursor) / 2);
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--line-strong);
+}
+
+.outings-window__bar::after {
+  right: calc(var(--cursor) / 2 + (1 - var(--right)) * (100% - var(--cursor)));
+  left: calc(var(--cursor) / 2 + var(--left) * (100% - var(--cursor)));
+  background: var(--focus);
+}
+
+/* Seuls les curseurs prennent le doigt : les deux barres se couvrent. */
+.outings-window__bar input {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  outline: none;
+  pointer-events: none;
+}
+
+.outings-window__bar input[data-top] {
+  z-index: 2;
+}
+
+.outings-window__bar input::-webkit-slider-runnable-track {
+  background: transparent;
+}
+
+.outings-window__bar input::-webkit-slider-thumb {
+  box-sizing: border-box;
+  width: var(--cursor);
+  height: var(--cursor);
+  appearance: none;
+  border: 3px solid var(--focus);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--shadow-chip);
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.outings-window__bar input::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--cursor);
+  height: var(--cursor);
+  border: 3px solid var(--focus);
+  border-radius: 50%;
+  background: var(--surface);
+  cursor: grab;
+  pointer-events: auto;
+}
+
+.outings-window__bar input:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.outings-window__ticks {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.2;
+}
+
+.outings-window__ticks [style] {
+  position: absolute;
+  left: calc(var(--cursor) / 2 + var(--at) * (100% - var(--cursor)));
+  transform: translateX(-50%);
 }
 
 /* --- Endroits, panneau --- */

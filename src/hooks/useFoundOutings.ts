@@ -5,7 +5,6 @@ import type { OutingTrack } from '../library/outingTrack';
 import { outingsInZone, type Zone } from '../library/outingZone';
 import { outingsView, type OutingFilters, type OutingsView, type TracedOuting } from '../library/outingsView';
 import type { LibrarySession } from '../library/record';
-import { useNow } from './useNow';
 
 /** Traces déjà projetées, tant que leur trace vit. */
 const worldLines = new WeakMap<OutingTrack, WorldLine>();
@@ -31,7 +30,6 @@ export const useFoundOutings = ({ traced, tracks, zone, sourceFile, filters }: {
   sourceFile: string | null;
   filters: OutingFilters;
 }): OutingsView<LibrarySession> | null => {
-  const nowMs = useNow();
   const sourceTrack = sourceFile === null ? undefined : tracks.get(sourceFile);
   /** Gardée tant que la sortie de départ est la même : seules les traces lues depuis sont comparées. */
   const isSimilar = useMemo(() => (sourceTrack ? similarTo(sourceTrack) : null), [sourceTrack]);
@@ -54,7 +52,7 @@ export const useFoundOutings = ({ traced, tracks, zone, sourceFile, filters }: {
   }, [sourceFile, isSimilar, zone, traced, tracks]);
 
   return useMemo(
-    () => files && outingsView(traced.filter(({ file }) => files.has(file)), filters, nowMs),
-    [files, traced, filters, nowMs]
+    () => files && outingsView(traced.filter(({ file }) => files.has(file)), filters),
+    [files, traced, filters]
   );
 };

@@ -240,7 +240,7 @@ const OVERFLOW = `(() => {
     const r = e.getBoundingClientRect();
     if (r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1) out.push(s + ' hors de l’écran');
   }
-  for (const e of document.querySelectorAll('.outings-family, .outings-place, .outings-chips > .outings-chip, .outings-periods button, .outing-card__open')) if (e.scrollWidth > e.clientWidth + 1) out.push('texte coupé : ' + e.textContent);
+  for (const e of document.querySelectorAll('.outings-family, .outings-place, .outings-chips > .outings-chip, .outings-window__text, .outing-card__open')) if (e.scrollWidth > e.clientWidth + 1) out.push('texte coupé : ' + e.textContent);
   const line = document.querySelector('.outings-foot__line[data-shown=true]')?.getBoundingClientRect();
   if (line) for (const e of document.querySelectorAll('.outings-ring, .outings-ring__name, .outings-chips > .outings-chip, .outings-status, .leaflet-control-zoom, .map-base-switch, .leaflet-control-attribution')) {
     const r = e.getBoundingClientRect();
@@ -252,6 +252,13 @@ const OVERFLOW = `(() => {
   if (touching) out.push(touching);
   return out.join(' ; ');
 })()`;
+/** Tire un curseur de la période jusqu'à la place `to` de la barre, de 0 (aujourd'hui) à 1 (la première sortie). */
+const WINDOW_CURSOR = (end, to) => `(() => {
+  const input = document.querySelector('.outings-window input[aria-label^="${end === 'from' ? 'Premier' : 'Dernier'}"]');
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(String(to))});
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+})()`;
+const WINDOW_TEXT = `document.querySelector('.outings-window__text').textContent`;
 const VIEW = `(() => { const c = window.__carte.getCenter(); return [c.lat.toFixed(5), c.lng.toFixed(5), window.__carte.getZoom()].join(' '); })()`;
 /** Même zoom, et même centre à un pixel près : Leaflet arrondit au pixel la vue qu'on lui rend. */
 const sameView = (one, other) => {
@@ -440,11 +447,17 @@ const useCases = async (t, test) => {
   let page = await read();
   test('famille éteinte : hors du compte, son nombre reste', page.count === `${COUNT - expectFamily.voile} sorties sur la carte` && page.families[0] === `Voile, ${expectFamily.voile} sorties (éteinte)`, page.count);
   await click('.outings-family');
-  await clickText('Semaine');
+  // Le vrai glisser : le curseur de la première sortie, tiré vers le milieu de la barre.
+  const grip = await evaluate(`(() => { const r = document.querySelector('.outings-window__bar').getBoundingClientRect(); return [r.right - 13, r.left + r.width * 0.3, r.top + r.height / 2]; })()`);
+  for (const [type, x] of [['mousePressed', grip[0]], ['mouseMoved', (grip[0] + grip[1]) / 2], ['mouseMoved', grip[1]], ['mouseReleased', grip[1]]]) {
+    await t.send('Input.dispatchMouseEvent', { type, x, y: grip[2], button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+  }
+  await t.wait(200);
+  test('curseur tiré : la date se lit', (await evaluate(WINDOW_TEXT)).startsWith('Depuis le ') && !(await evaluate(WINDOW_TEXT)).endsWith('début'), await evaluate(WINDOW_TEXT));
   page = await read();
   const weekCount = Number.parseInt(page.count, 10);
-  test('période « Semaine » : quelques sorties, « Tout voir » du même nombre', weekCount >= 1 && weekCount < 15 && page.places.at(-1).startsWith(`Tout voir ${weekCount}`), `${page.count} | ${page.places?.at(-1)}`);
-  await click(`[...document.querySelectorAll('.outings-periods button')].at(-1)`);
+  test('fenêtre récente : quelques sorties, « Tout voir » du même nombre', weekCount >= 1 && weekCount < 15 && page.places.at(-1).startsWith(`Tout voir ${weekCount}`), `${page.count} | ${page.places?.at(-1)}`);
+  await evaluate(WINDOW_CURSOR('from', 1));
   await click(`[...document.querySelectorAll('.outings-place')].at(-1)`);
   await waitFor(RINGS, { label: 'anneaux' });
   await settle({ max: 3000 });
@@ -1090,16 +1103,16 @@ async function zoneDesktop(t, test) {
   test('Échap y ferme encore la liste d’abord', await (async () => { await escape(); const p = await look(); return p.title === null && p.show === `voir les ${through.length} sorties`; })());
   // Un sport éteint et une période : la page compte comme le bouton, et le dit.
   await t.click(`[...document.querySelectorAll('.outings-family')].find((f) => f.getAttribute('aria-label').startsWith('Vélo'))`);
-  await t.click(`[...document.querySelectorAll('.outings-periods button')].find((b) => b.textContent.trim().startsWith('30'))`);
+  await t.evaluate(WINDOW_CURSOR('from', 0.6));
   await t.wait(200);
   const filtered = (await look()).show;
   const some = Number(/voir les (\d+) sorties/.exec(filtered)?.[1]);
   open = some > 0 ? await openList() : {};
-  test('filtres de la carte : même nombre, dits en une ligne', some > 0 && some < through.length && open.rows === some && open.text === 'Filtres de la carte : 30 derniers jours, sans Vélo', JSON.stringify([filtered, open.rows, open.text]));
+  test('filtres de la carte : même nombre, dits en une ligne', some > 0 && some < through.length && open.rows === some && /^Filtres de la carte : depuis le .+ \d{4}, sans Vélo$/.test(open.text), JSON.stringify([filtered, open.rows, open.text]));
   await listFits(test, '1440x900-filtres');
   await back(ON_MAP);
   await t.click(`[...document.querySelectorAll('.outings-family')].find((f) => f.getAttribute('aria-label').startsWith('Vélo'))`);
-  await t.click(`[...document.querySelectorAll('.outings-periods button')].find((b) => b.textContent.includes('début'))`);
+  await t.evaluate(WINDOW_CURSOR('from', 1));
   await openList();
   for (const [width, height, theme] of [[1000, 700], [1100, 700], [3440, 1300], [1440, 900, 'dark']]) {
     await t.size(width, height);

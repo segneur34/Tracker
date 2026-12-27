@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ACTIVITIES, isActivityShown, type Activity } from '../core/activities';
+import { addDays, startOfDay } from '../core/calendar';
 import type { SportType } from '../core/types';
 import { at } from '../test/geo.fixture';
 import { sessionRecord } from '../test/record.fixture';
 import {
-  chipsThatFit, isTraced, outingPeriods, outingsOf, outingsTotals, outingsTotalsText, outingsView, tracelessActivities, type TracedOuting,
+  chipsThatFit, OUTING_FILTERS_DEFAULT, isTraced, outingsOf, outingsTotals, outingsTotalsText, outingsView, tracelessActivities, type TracedOuting,
 } from './outingsView';
 import type { LibrarySession } from './record';
 
@@ -47,21 +48,16 @@ describe('sorties de la carte', () => {
 
   it('filtres : la période compte pour toutes les familles, une famille éteinte garde son nombre', () => {
     const traced = outingsOf(SESSIONS, DEFAULT_ACTIVITIES, all).filter((o) => isTraced(o)) as TracedOuting<LibrarySession>[];
-    const everything = outingsView(traced, { off: [], period: 'tout' }, NOW);
+    const everything = outingsView(traced, OUTING_FILTERS_DEFAULT);
     expect(files(everything.shown)).toBe('course,voile,vieille');
     expect(everything.counts).toEqual({ voile: 1, course: 2, velo: 0, surf: 0, fractionne: 0 });
-    const year = outingsView(traced, { off: ['course'], period: 'annee' }, NOW);
-    expect(files(year.shown)).toBe('voile');
-    expect(year.counts.course).toBe(1);
-    // La semaine, bornes de l'accueil : du lundi 21 au dimanche 27 ; demain n'y ajoute rien, un an plus tard la vide.
-    expect(files(outingsView(traced, { off: [], period: 'semaine' }, NOW).shown)).toBe('course,voile');
-    expect(outingsView(traced, { off: [], period: 'semaine' }, NOW + 365 * DAY).shown).toEqual([]);
-  });
-
-  it('périodes du Profil, « 30 j » en court', () => {
-    const labels = (short: boolean) => outingPeriods(short).map((p) => p.label.replace(/\u00a0/g, ' '));
-    expect(labels(true)).toEqual(['Semaine', '30 j', '6 mois', 'Année', 'Depuis le début']);
-    expect(labels(false)[1]).toBe('30 jours');
+    const day = (age: number) => addDays(startOfDay(NOW), -age);
+    const month = outingsView(traced, { off: ['course'], period: { from: day(30), to: null } });
+    expect(files(month.shown)).toBe('voile');
+    expect(month.counts.course).toBe(1);
+    // Les deux jours choisis sont compris, et la fenêtre peut finir avant aujourd'hui.
+    expect(files(outingsView(traced, { off: [], period: { from: day(400), to: day(3) } }).shown)).toBe('voile,vieille');
+    expect(outingsView(traced, { off: [], period: { from: day(399), to: day(4) } }).shown).toEqual([]);
   });
 
   it('compte de la tuile : toutes les sorties, sans trace comprises, et les endroits', () => {

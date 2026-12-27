@@ -2,27 +2,24 @@ import type { CSSProperties } from 'react';
 import { FAMILY_ACCENT, FAMILY_LABEL } from '../core/activities';
 import { plural } from '../core/basics';
 import type { SportFamily } from '../core/sportProfiles';
-import type { ChartRange } from '../library/activityChart';
-import { outingPeriods, type OutingFilters } from '../library/outingsView';
+import type { OutingFilters } from '../library/outingsView';
 import { FAMILY_ICON } from './familyIcons';
-import SegmentedControl from './ui/SegmentedControl';
-
-const PERIODS = { short: outingPeriods(true), long: outingPeriods(false) };
+import OutingsWindow from './OutingsWindow';
 
 /**
  * Filtres de la carte des sorties (lot 345) : une pastille à bascule par
- * famille, pleine à sa couleur quand elle est montrée, et la période, par le
- * bouton glissant du Profil. `compact` (téléphone) : les icônes seules, sur une
- * rangée ; `panel` : dans un panneau étroit, « 30 j » pour « 30 jours ».
- * `results` (liste de résultats, lot 373) : les sports seuls, à leur largeur, sans la période, celle de la carte.
+ * famille, pleine à sa couleur quand elle est montrée, et la période, sur
+ * une barre à deux curseurs (`firstMs` : la première sortie, `null` sans sortie).
+ * `compact` (téléphone) : les icônes seules, sur une rangée. `results` (liste de
+ * résultats, lot 373) : les sports seuls, à leur largeur, sans la période, celle de la carte.
  */
-function OutingsFilters({ families, counts, filters, compact = false, panel = false, results = false, onChange }: {
+function OutingsFilters({ families, counts, filters, firstMs = null, compact = false, results = false, onChange }: {
   families: readonly SportFamily[];
   /** Sorties de chaque famille dans la période. */
   counts: Record<SportFamily, number>;
   filters: OutingFilters;
+  firstMs?: number | null;
   compact?: boolean;
-  panel?: boolean;
   results?: boolean;
   onChange: (filters: OutingFilters) => void;
 }) {
@@ -47,9 +44,8 @@ function OutingsFilters({ families, counts, filters, compact = false, panel = fa
           })}
         </div>
       )}
-      {!results && (
-        <SegmentedControl<ChartRange> fit className="outings-periods" label="Période" items={panel ? PERIODS.short : PERIODS.long}
-          value={period} onChange={(key) => onChange({ ...filters, period: key })} />
+      {!results && firstMs !== null && (
+        <OutingsWindow value={period} firstMs={firstMs} onChange={(next) => onChange({ ...filters, period: next })} />
       )}
     </>
   );

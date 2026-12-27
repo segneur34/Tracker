@@ -3,12 +3,12 @@ import { plural } from '../core/basics';
 import { isTrackPosition } from '../core/geo';
 import { SPORT_FAMILIES, hasPositions, sportFamily, type SportFamily } from '../core/sportProfiles';
 import type { LatLon } from '../core/types';
-import { CHART_PERIODS, type ChartRange } from './activityChart';
 import { OUTING_PLACE_DEFAULTS, outingPlaces, type OutingPlaceOptions, type OutingStart } from './outingPlaces';
+import { WHOLE_WINDOW, windowBounds, type OutingWindow } from './outingWindow';
 import { recentActivities, type RecentActivity } from './recentActivities';
 import type { LibrarySession } from './record';
 import { sessionDisplayName } from './sessionName';
-import { inBounds, statsPeriodBounds } from './stats';
+import { inBounds } from './stats';
 
 /**
  * Ce que la carte des sorties montre (lot 345) : sorties de la bibliothèque,
@@ -88,20 +88,13 @@ export const tracelessActivities = <S extends OutingSession>(
 ): RecentActivity<S, never>[] =>
   outingEntries(outingsOf(sessions, activities, isShown).filter((outing) => !isTraced(outing, empty)));
 
-/** Périodes de la carte : celles du Profil, « 30 j » en court pour le panneau d'un ordinateur. */
-export const outingPeriods = (short: boolean): { key: ChartRange; label: string }[] =>
-  [
-    ...CHART_PERIODS.map(({ id, label }) => ({ key: id, label: short ? label.replace('jours', 'j') : label })),
-    { key: 'tout' as const, label: 'Depuis le début' },
-  ].map(({ key, label }) => ({ key, label: label.replace(/ /g, '\u00a0').replace('Depuis\u00a0', 'Depuis ') }));
-
-/** Filtres de la carte : familles éteintes et période. */
+/** Filtres de la carte : familles éteintes et fenêtre de temps. */
 export interface OutingFilters {
   off: readonly SportFamily[];
-  period: ChartRange;
+  period: OutingWindow;
 }
 
-export const OUTING_FILTERS_DEFAULT: OutingFilters = { off: [], period: 'tout' };
+export const OUTING_FILTERS_DEFAULT: OutingFilters = { off: [], period: WHOLE_WINDOW };
 
 export interface OutingsView<S> {
   /** Sorties montrées, de la plus récente à la plus ancienne. */
@@ -111,8 +104,8 @@ export interface OutingsView<S> {
 }
 
 /** Sorties que les filtres laissent, et compte de chaque famille. */
-export const outingsView = <S>(traced: readonly TracedOuting<S>[], { off, period }: OutingFilters, nowMs: number): OutingsView<S> => {
-  const bounds = statsPeriodBounds(period, nowMs);
+export const outingsView = <S>(traced: readonly TracedOuting<S>[], { off, period }: OutingFilters): OutingsView<S> => {
+  const bounds = windowBounds(period);
   const inPeriod = traced.filter((outing) => inBounds(outing.startMs, bounds));
   const counts = Object.fromEntries(SPORT_FAMILIES.map((family) => [family, 0])) as Record<SportFamily, number>;
   for (const { family } of inPeriod) counts[family]++;

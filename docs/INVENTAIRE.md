@@ -192,6 +192,7 @@ Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue e
 - `notes.ts` : forme des notes de toutes les activités (`SailingSessionNotes` : matériel de voile, `gear1`, `gear2`, `gear` : pièces choisies par groupe, conditions), niveaux de vent, plan d'eau, appréciation.
 - `restingHrStore.ts` : résultats du test de FC repos relus et réécrits dans le stockage de l'appareil, avec la fusion et le texte du fichier `fc-repos.json` (sorti de `running/restingHrResults`, lot 71).
 - `sessionSort.ts` (+ test) : tri pur des sessions, un ou deux tris à la suite (récentes, distance, durée, v. max, v. moyenne) ; le premier range par paliers de valeurs proches ou par mois quand il y en a un second ; sessions sans la valeur en fin de liste (lots 109 et 372).
+- `outingWindow.ts` (+ test) : fenêtre de temps de la carte des sorties, deux jours sur une barre logarithmique, son texte et son adresse (lot 379).
 - `outingZone.ts` (+ test) : zone carrée ou ronde de la carte des sorties, et les sorties dont un segment y passe (lot 373).
 - `outingSimilarity.ts` (+ test) : sorties semblables de la carte des sorties, d'après le trajet commun et les longueurs ; familles qui se comparent (lot 374).
 - `outingSelection.ts` (+ test) : sélection de la carte des sorties (zone et filtres, ou sortie de départ des semblables), écrite dans l'adresse et relue (lot 378).
@@ -564,7 +565,7 @@ Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue e
 - `SortedSessions.tsx` : sessions triées, en paliers, dans leurs lignes habituelles ; activités récentes et sélection de la carte (lot 378).
 - `SessionSortPicker.tsx`, `SessionGroupTitle.tsx`, `SessionSort.css` : choix des deux tris et titre d'un palier, communs à toutes les listes de sessions (lot 372).
 - `PlaceRings.tsx`, `PlaceChips.tsx` : anneaux des endroits (« Tout voir », un par groupe de `placeClusters.ts`) et pastilles des endroits au téléphone.
-- `OutingCard.tsx`, `OutingsFilters.tsx` : fiche de la sortie touchée ; filtres par sport et par période.
+- `OutingCard.tsx`, `OutingsFilters.tsx`, `OutingsWindow.tsx` : fiche de la sortie touchée ; filtres par sport et par période ; barre à deux curseurs de la période.
 - `RouteList.tsx` (+ `.css`) : liste d'itinéraires enregistrés (activité, distance, temps estimé, date, « Partir »), commune à l'accueil, aux bibliothèques et aux pages Itinéraires ; option `previews` : une vignette du tracé par ligne (lot 270), « Partir » et « … » sous le texte.
 - `RoutePreviewMap.tsx` : vignette d'un itinéraire (lot 270), tracé bleu de la planification et balises sur le plan d'OSM du cache des tuiles, dessinée à l'approche de l'écran par `drawTrackPreview`, forme et image gardées en mémoire. `TrackPreviewFrame.tsx` (+ `.css`) : cadre commun des vignettes (image, mention, mot d'attente), sessions et itinéraires.
 - `ListRow.tsx` (+ `.css`) : ligne de liste commune (lot 282), nom, activité et date, chiffres, vignette à droite, actions ; lignes de session (`SessionLibrary`) et d'itinéraire (`RouteList`), côte à côte sur ordinateur (lot 357). `useTrackPreviewImage.ts` : préparation commune de l'image d'une vignette carte (cache, image d'attente, abandon), sessions et itinéraires.
