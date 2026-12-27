@@ -123,7 +123,7 @@
   border: none;
   border-left: 1px solid var(--line);
   background: none;
-  color: var(--muted);
+  color: var(--danger);
   font-size: var(--text-l);
   cursor: pointer;
 }

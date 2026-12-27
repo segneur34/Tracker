@@ -74,7 +74,7 @@ function WorkoutEditor({ kind, recording, muscu, startOpen, onLaunch }: {
     });
   };
   const askRemove = (preset: IntervalPreset) => {
-    askThen(`Retirer la séance « ${preset.name} » ?`, () => removeShownPreset(kind, preset), { danger: true });
+    askThen(`Supprimer la séance « ${preset.name} » ?`, () => removeShownPreset(kind, preset), { danger: true });
   };
 
   return (
@@ -88,7 +88,7 @@ function WorkoutEditor({ kind, recording, muscu, startOpen, onLaunch }: {
                 {p.name}
                 {p.name !== workoutLabel(p.workout) && <span className="ivl-preset__detail">{workoutLabel(p.workout)}</span>}
               </button>
-              <button type="button" className="ivl-preset__remove" aria-label={`Retirer ${p.name}`} onClick={() => askRemove(p)}>×</button>
+              <button type="button" className="ivl-preset__remove" aria-label={`Supprimer ${p.name}`} onClick={() => askRemove(p)}>×</button>
             </span>
           ))}
         </div>

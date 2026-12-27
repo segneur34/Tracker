@@ -31,7 +31,7 @@ onMessage((msg) => {
     const text = msg.params.args.map((a) => a.value ?? a.description).join(' ');
     if (msg.params.type === 'debug' && /^\[(bips|compteur|test)\]/.test(text)) sounds.push(text);
   }
-  // Les confirmations (« Retirer la séance ? ») sont acceptées par la bibliothèque.
+  // Les confirmations (« Supprimer la séance ? ») sont acceptées par la bibliothèque.
   if (msg.method === 'Page.javascriptDialogOpening') console.log(`  (dialogue accepté : ${msg.params.message.slice(0, 90)})`);
 });
 const clickText = (text, selector = 'button') => evaluate(`(() => {

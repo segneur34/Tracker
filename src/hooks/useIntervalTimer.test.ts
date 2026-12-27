@@ -207,6 +207,23 @@ describe('séance reprise au lancement de l’application (lot 143, 124)', () =>
     expect(JSON.parse(memory.get('tracker.intervalRun')!).confided).toBe(true);
   });
 
+  it('un timer de muscu venu du poignet (élément 375) est confié à la muscu qu’il démarre, et s’arrête avec elle', async () => {
+    const run = { workout: FIRST, startedAtMs: T0, commands: [], kind: 'timer' as const };
+    timer.adoptIntervalRun(run);
+    vi.setSystemTime(T0 + 1000);
+    await recorder.startRecording(baseActivity('muscu'), null, { heartRate: null });
+    expect(JSON.parse(memory.get('tracker.intervalRun')!).confided).toBe(true);
+    // « Passer » au poignet, reçu en route.
+    vi.setSystemTime(T0 + 15_000);
+    timer.adoptIntervalRun({ ...run, commands: [{ kind: 'skip', atMs: T0 + 14_000 }] });
+    vi.setSystemTime(T0 + 20_000);
+    await recorder.stopRecording();
+    expect(timer.getIntervalRun()?.commands.map((c) => c.kind)).toEqual(['skip', 'stop']);
+    const saved = recorder.getRecorderState().saved!;
+    expect(saved.intervals.map((s) => s.workout)).toEqual([FIRST]);
+    expect(saved.intervals[0].laps.length).toBeGreaterThan(0);
+  });
+
   it('un « Démarrer » en échec rend la séance libre : elle reprend seule après un arrêt brutal', async () => {
     const failing = { ...fakeSource(), start: async () => { throw new Error('GPS refusé'); } };
     timer.startIntervals(FIRST);

@@ -5,12 +5,12 @@ import Card from '../components/ui/Card';
 import PageHeader from '../components/ui/PageHeader';
 import { IconChevronDown, IconChevronUp, IconPlay } from '../components/icons';
 import { FAMILY_ACCENT, activitiesOfFamily } from '../core/activities';
-import { isIntervalSport, trainingKind } from '../core/sportProfiles';
+import { isIntervalSport } from '../core/sportProfiles';
 import { askThen } from '../hooks/confirmDialog';
 import { isIntervalTimerActive, startIntervals } from '../hooks/useIntervalTimer';
 import { useRecorderStatus } from '../hooks/useRecorder';
 import {
-  lastRecordedOrFirst, rememberIntervalWorkout, removeShownPreset, saveIntervalPreset, useIntervalSettings, useVisibility,
+  lastRecordedOrFirst, muscuActivity, rememberIntervalWorkout, removeShownPreset, saveIntervalPreset, useIntervalSettings, useVisibility,
 } from '../hooks/useSportSettings';
 import {
   MAX_INTERVAL_PRESETS, formatIntervalClock, workoutDurationS, workoutLabel,
@@ -26,7 +26,7 @@ import './TrainingPages.css';
  * séances du compteur d'intervalles, gardées, chacun sa liste
  * (`WORKOUT_LISTS`), en liste simplifiée (titre, « Lancer », flèche) ;
  * « Créer » et « Modifier » ouvrent la page d'édition
- * (`TrainingSessionEditPage`, 25/10), « Dupliquer » et « Retirer » restent ici.
+ * (`TrainingSessionEditPage`, 25/10), « Dupliquer » et « Supprimer » restent ici.
  * « Lancer », en Fractionné, met la séance dans la carte du compteur (retenue
  * comme la dernière lancée) et ouvre Enregistrer prêt sur la dernière
  * activité de fractionné enregistrée, sinon la première (à pied ou vélo se
@@ -48,17 +48,15 @@ function TrainingSessionsPage({ kind }: { kind: WorkoutKind }) {
   const timer = kind === 'timer';
   const { presets } = useIntervalSettings(kind);
   const recording = useRecorderStatus() !== 'idle';
-  const { activities, isShown } = useVisibility();
+  const visible = useVisibility();
+  const { activities, isShown } = visible;
   // Les activités de fractionné visibles : celles qu'on peut lancer avec le compteur.
   const intervalActivities = useMemo(
     () => activitiesOfFamily(activities.filter(isShown), 'fractionne').filter((a) => isIntervalSport(a.base)),
     [activities, isShown]
   );
   const activity = useMemo(() => lastRecordedOrFirst(intervalActivities), [intervalActivities]);
-  // Muscu : la dernière activité de muscu enregistrée, sinon la première visible.
-  const muscu = useMemo(() => {
-    return lastRecordedOrFirst(activitiesOfFamily(activities.filter(isShown), 'fractionne').filter((a) => trainingKind(a.base) === 'muscu'));
-  }, [activities, isShown]);
+  const muscu = useMemo(() => muscuActivity(visible), [visible]);
   const muscuPath = timer && !recording && muscu ? recordPath(muscu.id) : null;
   /** « Muscu » : la séance dans la carte du compteur d'Enregistrer, prête, sans la démarrer. */
   const launchMuscu = (preset: { workout: IntervalPreset['workout'] }) => {
@@ -85,7 +83,7 @@ function TrainingSessionsPage({ kind }: { kind: WorkoutKind }) {
     navigate(launchPath);
   };
   const askRemove = (preset: IntervalPreset) => {
-    askThen(`Retirer la séance « ${preset.name} » ?`, () => {
+    askThen(`Supprimer la séance « ${preset.name} » ?`, () => {
       removeShownPreset(kind, preset);
       setOpenId(null);
     }, { danger: true });
@@ -145,7 +143,7 @@ function TrainingSessionsPage({ kind }: { kind: WorkoutKind }) {
                   <div className="train-item__actions">
                     <Button size="s" onClick={() => navigate(`${list.editPath}?id=${encodeURIComponent(preset.id)}`)}>Modifier</Button>
                     <Button size="s" disabled={full} onClick={() => saveIntervalPreset(kind, `${preset.name} (copie)`.slice(0, 40), preset.workout)}>Dupliquer</Button>
-                    <Button size="s" variant="ghost" onClick={() => askRemove(preset)}>Retirer</Button>
+                    <Button size="s" variant="danger" onClick={() => askRemove(preset)}>Supprimer</Button>
                   </div>
                 </div>
               )}
@@ -158,7 +156,7 @@ function TrainingSessionsPage({ kind }: { kind: WorkoutKind }) {
 
       <div className="train-actions">
         <Button variant="primary" disabled={full} onClick={() => navigate(list.editPath)}>{list.create}</Button>
-        {full && <span className="ui-hint">{MAX_INTERVAL_PRESETS} séances au plus : retirez-en une.</span>}
+        {full && <span className="ui-hint">{MAX_INTERVAL_PRESETS} séances au plus : supprimez-en une.</span>}
       </div>
 
       {!timer && (

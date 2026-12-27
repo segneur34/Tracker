@@ -18,6 +18,7 @@ Règle (demande de l'utilisateur, 22/12) : **un essai réussi ici n'est pas refa
 | Bandeau « Les réglages de … sont différents » (par l'utilisateur) | 1.1.11, 22/12 | pas revenu en deux synchronisations | comparaison des réglages entre appareils |
 | « GPS perdu » en vraie sortie (SUP foil du 20/12) | 1.1.10, 20/12 | alarme juste : 29 trous de 12 à 93 s dans la trace, dont deux de plus de 60 s (14 h 49, 15 h 33) | `recording/gpsWatch.ts`, `GpsLostWatch.java` |
 | Carte des sorties : dézoomer beaucoup, toucher un cercle (par l'utilisateur) | 1.1.28, 27/12 | correct : traces lisibles, aucun cercle sur un autre, le toucher rapproche | `library/placeClusters.ts`, `components/PlaceRings.tsx`, `components/OutingsLayer.tsx` |
+| Timer créé puis effacé au téléphone, un autre lancé au poignet (par l'utilisateur) | 1.1.28 des deux côtés, 27/12 | correct : il paraît puis disparaît sur la montre, le timer court des deux côtés | `recording/watchTimer.ts`, `hooks/watchTimer.ts`, `WatchLink.java`, `WatchOutbox.java`, `montre/source/commun/Liaison.mc` |
 
 ## Mesures de référence (Xiaomi 2412DPC0AG, 1220 × 2712, 86 sessions sur 6 mois, 1.1.11)
 

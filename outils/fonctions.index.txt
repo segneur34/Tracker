@@ -3126,6 +3126,7 @@ effectiveTurns | src/settings/storedSettings.ts | Virages du surf mesurés par l
 effectiveWayTypes | src/settings/storedSettings.ts | Types de voie cochés d'office en planification ; aucun en voile. Utilisable hors composant.
 lastRecordActivity | src/settings/storedSettings.ts | Dernière activité enregistrée, si elle existe encore.
 lastRecordedOrFirst | src/settings/storedSettings.ts | Parmi `candidates`, la dernière activité enregistrée si elle y est, sinon la première ; `null` si l…
+muscuActivity | src/settings/storedSettings.ts | Activité d'une séance de muscu enregistrée depuis le Timer : la dernière enregistrée, sinon la prem…
 readFitnessTestSettings | src/settings/storedSettings.ts | Réglages d'un test, hors composant (guidage du direct).
 readHeartBandPicks | src/settings/storedSettings.ts | Dernières bornes de la course à bornes de l'activité (choix retenu), `null` sans elles.
 readStoredActivities | src/settings/storedSettings.ts

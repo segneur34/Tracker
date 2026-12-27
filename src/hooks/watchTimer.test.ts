@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IntervalRun } from '../recording/intervalTimer';
 
 /** La montre et l'enregistreur simulés : messages envoyés, écouteur, enregistrements demandés. */
-const watch = vi.hoisted(() => ({ sent: [] as Record<string, unknown>[], receive: undefined as unknown as (message: unknown) => void, starts: [] as string[], opened: 0 }));
+const watch = vi.hoisted(() => ({
+  sent: [] as Record<string, unknown>[], receive: undefined as unknown as (message: unknown) => void, starts: [] as string[], opened: 0,
+  /** Source et options du dernier départ. */
+  startedWith: null as [unknown, { heartRate?: unknown } | undefined] | null,
+}));
 vi.mock('../platform/watchApp', () => ({
   listenToWatchApp: async (onMessage: (m: unknown) => void) => { watch.receive = onMessage; return true; },
   sendToWatchApp: (m: Record<string, unknown>) => { watch.sent.push(m); },
@@ -25,8 +29,9 @@ vi.mock('./useRecorder', async () => {
     getRecorderState: () => recorder.state,
     subscribeToRecorder: (l: () => void) => { recorder.listeners.push(l); return () => undefined; },
     noteIntervalRun: () => undefined,
-    startRecording: exclusive(async (activity: { id: string }) => {
+    startRecording: exclusive(async (activity: { id: string }, source: unknown, options?: { heartRate?: unknown }) => {
       watch.starts.push(activity.id);
+      watch.startedWith = [source, options];
       // Comme le vrai : rien ne se dit encore avant la fin des préparatifs.
       if (recorder.busy) await recorder.busy;
       setRecorder({ status: 'recording', activity });
@@ -40,6 +45,24 @@ vi.mock('./useRecorder', async () => {
     }),
   };
 });
+/** La ceinture simulée : celle retenue, son état, qui la tient. */
+const strap = vi.hoisted(() => ({ saved: null as { address: string; name: string } | null, state: 'off', refused: false, holders: [] as string[], listeners: [] as ((s: string) => void)[] }));
+const setStrap = (state: string): void => {
+  strap.state = state;
+  [...strap.listeners].forEach((l) => l(state));
+};
+vi.mock('../platform/heartRate', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../platform/heartRate')>(),
+  savedBelt: () => strap.saved,
+  beltState: () => strap.state,
+  subscribeBeltState: (l: (s: string) => void) => { strap.listeners.push(l); return () => { strap.listeners = strap.listeners.filter((x) => x !== l); }; },
+  holdBelt: async (holder: string) => {
+    if (strap.refused) throw new Error('Bluetooth éteint');
+    strap.holders.push(holder);
+    return () => undefined;
+  },
+  releaseBelt: (holder: string) => { strap.holders = strap.holders.filter((h) => h !== holder); },
+}));
 /** Réglages de l'activité : sans cadence ni ceinture, le départ ne passe par aucune attente. */
 const extras = vi.hoisted(() => ({ cadence: null as boolean | null }));
 vi.mock('../settings/storedSettings', async (importOriginal) => {
@@ -55,7 +78,8 @@ let interval: typeof import('./useIntervalTimer');
 beforeEach(async () => {
   vi.resetModules();
   vi.useFakeTimers({ now: T0 + 1000 });
-  Object.assign(watch, { sent: [], starts: [], opened: 0 });
+  Object.assign(watch, { sent: [], starts: [], opened: 0, startedWith: null });
+  Object.assign(strap, { saved: null, state: 'off', refused: false, holders: [], listeners: [] });
   Object.assign(recorder, { state: { status: 'idle', pausedReason: null, activity: null }, listeners: [], busy: null, orders: [] });
   Object.assign(page, { visibilityState: 'visible', listeners: [] });
   extras.cadence = null;
@@ -178,19 +202,196 @@ describe('timer lancé d’un côté, suivi de l’autre', () => {
   });
 });
 
-describe('timer de muscu choisi au poignet (élément 364)', () => {
-  it('montré ici comme un timer, rien ne s’enregistre, même dit par une montre qui enregistre', async () => {
-    watch.receive(timer({ k: 1, r: 1, s: [], p: 1 }));
-    await vi.advanceTimersByTimeAsync(10);
-    expect(current()).toMatchObject({ kind: 'timer', startedAtMs: T0 });
-    expect(watch.starts).toHaveLength(0);
-    // Rien n'attend non plus que Tracker revienne à l'écran, et la montre n'a rien à ouvrir ni à enregistrer.
-    expect(watch.sent.at(-1)).toMatchObject({ t: 'tm', k: 1, r: 0, e: 0 });
+describe('timer de muscu lancé au poignet : une muscu s’enregistre ici (éléments 364 et 375)', () => {
+  const settle = () => vi.advanceTimersByTimeAsync(10);
+  /** Ce que dit la montre d'aujourd'hui : elle n'enregistre pas, et donne son activité du moment, sans rapport. */
+  const muscuTimer = (extra: Record<string, unknown> = {}) => timer({ k: 1, r: 0, s: [], p: 0, ...extra });
+  const show = async () => {
+    page.visibilityState = 'visible';
     page.listeners.forEach((l) => l());
-    await vi.advanceTimersByTimeAsync(10);
+    await settle();
+  };
+  const writeActivities = async (change: (all: import('../core/activities').Activity[]) => import('../core/activities').Activity[], recordActivity?: string) => {
+    const settings = await import('../settings/storedSettings');
+    settings.updateStoredSettings((stored) => ({ ...stored, activities: change(settings.readStoredActivities()), recordActivity }));
+  };
+
+  it('la muscu part, sans GPS, une seule fois ; la montre apprend qu’elle court sans enregistrer elle aussi', async () => {
+    watch.receive(muscuTimer());
+    await settle();
+    expect(current()).toMatchObject({ kind: 'timer', startedAtMs: T0 });
+    expect(watch.starts).toStrictEqual(['muscu']);
+    expect(watch.startedWith).toStrictEqual([null, { heartRate: null }]);
+    const last = watch.sent.at(-1);
+    expect(last).toMatchObject({ t: 'tm', k: 1, r: 0, e: 0, p: 1 });
+    expect(last).not.toHaveProperty('a');
+    // Session finie au téléphone, timer toujours là : rien ne repart.
+    setRecorder({ status: 'idle', activity: null });
+    watch.receive(muscuTimer({ c: [2, 1500] }));
+    await show();
+    expect(watch.starts).toHaveLength(1);
+  });
+
+  it('l’activité est la dernière muscu enregistrée, pas la première, et le reste', async () => {
+    await writeActivities((all) => [...all, { ...all.find((a) => a.base === 'muscu')!, id: 'gainage', name: 'Gainage' }], 'gainage');
+    watch.receive(muscuTimer());
+    await settle();
+    expect(watch.starts).toStrictEqual(['gainage']);
+    expect((await import('../settings/storedSettings')).lastRecordActivity()?.id).toBe('gainage');
+  });
+
+  it('Tracker pas à l’écran : la montre dit de l’ouvrir, la muscu part à l’ouverture', async () => {
+    page.visibilityState = 'hidden';
+    watch.receive(muscuTimer());
+    await settle();
     expect(watch.starts).toHaveLength(0);
-    watch.receive(timer({ k: 1, r: 0, c: [0, 1500] }));
-    expect(current()).toMatchObject({ kind: 'timer', commands: [{ kind: 'pause' }] });
+    expect(watch.sent.at(-1)).toMatchObject({ e: 1, r: 0, p: 0 });
+    await show();
+    expect(watch.starts).toStrictEqual(['muscu']);
+    expect(watch.sent.at(-1)).toMatchObject({ e: 0, r: 0, p: 1 });
+  });
+
+  it('timer fini ou arrêté avant l’ouverture de Tracker, ou déjà clos : rien ne démarre', async () => {
+    page.visibilityState = 'hidden';
+    watch.receive(muscuTimer());
+    watch.receive(muscuTimer({ c: [3, 900] }));
+    await show();
+    expect(watch.starts).toHaveLength(0);
+    page.visibilityState = 'hidden';
+    watch.receive(muscuTimer({ i: [1_800_000_001, 0] }));
+    await vi.advanceTimersByTimeAsync(200_000);
+    await show();
+    expect(watch.starts).toHaveLength(0);
+    watch.receive(muscuTimer({ i: [1_800_000_002, 0] }));
+    await settle();
+    expect(watch.starts).toHaveLength(0);
+  });
+
+  it('timer mis en pause au poignet avant le départ : la muscu attend la reprise, du poignet ou d’ici', async () => {
+    page.visibilityState = 'hidden';
+    watch.receive(muscuTimer());
+    watch.receive(muscuTimer({ c: [0, 1500] }));
+    await show();
+    expect(watch.starts).toHaveLength(0);
+    expect(watch.sent.at(-1)).toMatchObject({ e: 0 });
+    watch.receive(muscuTimer({ c: [0, 1500, 1, 1800] }));
+    await settle();
+    expect(watch.starts).toStrictEqual(['muscu']);
+
+    setRecorder({ status: 'idle', activity: null });
+    watch.receive(muscuTimer({ i: [1_800_000_001, 0], c: [0, 10] }));
+    await settle();
+    expect(watch.starts).toHaveLength(1);
+    interval.resumeIntervals();
+    await settle();
+    expect(watch.starts).toHaveLength(2);
+  });
+
+  it('enregistrement déjà en cours ici : rien ne démarre, ni maintenant ni après lui', async () => {
+    setRecorder({ status: 'recording', activity: { id: 'wingfoil' } });
+    watch.receive(muscuTimer());
+    await settle();
+    expect(watch.sent.at(-1)).toMatchObject({ r: 0, e: 0 });
+    setRecorder({ status: 'idle', activity: null });
+    await show();
+    expect(watch.starts).toHaveLength(0);
+  });
+
+  it('aucune activité de muscu visible : le timer court seul, la montre ne dit pas d’ouvrir Tracker', async () => {
+    await writeActivities((all) => all.map((a) => (a.base === 'muscu' ? { ...a, hidden: true } : a)));
+    page.visibilityState = 'hidden';
+    watch.receive(muscuTimer());
+    await settle();
+    expect(current()).toMatchObject({ kind: 'timer' });
+    expect(watch.sent.at(-1)).toMatchObject({ e: 0, r: 0 });
+    await show();
+    expect(watch.starts).toHaveLength(0);
+  });
+
+  it('un timer lancé ici en « Timer » n’enregistre toujours rien, même redit ou mis en pause par la montre', async () => {
+    interval.startIntervals({ reps: 3, workS: 30, restS: 20 }, 'timer');
+    const { i } = watch.sent.at(-1)!;
+    expect(watch.sent.at(-1)).toMatchObject({ k: 1, r: 0, e: 0 });
+    watch.receive(muscuTimer({ i }));
+    watch.receive(muscuTimer({ i, c: [0, 500] }));
+    watch.receive(muscuTimer({ i, c: [0, 500, 1, 900] }));
+    await show();
+    expect(current()?.commands).toHaveLength(2);
+    expect(watch.starts).toHaveLength(0);
+  });
+
+  it('pause partagée des deux côtés, la montre n’enregistrant pas', async () => {
+    watch.receive(muscuTimer());
+    await settle();
+    // « Tout en pause » au poignet, puis la reprise.
+    watch.receive(muscuTimer({ c: [0, 5000], s: [0, 5000] }));
+    await settle();
+    expect(recorder.state).toMatchObject({ status: 'paused', pausedReason: 'manual' });
+    expect(watch.sent.at(-1)).toMatchObject({ s: [0, 5000], p: 2, r: 0, e: 0 });
+    watch.receive(muscuTimer({ c: [0, 5000, 1, 9000], s: [1, 9000] }));
+    await settle();
+    expect(recorder.state.status).toBe('recording');
+    // Pause du timer seul : l'enregistrement continue.
+    watch.receive(muscuTimer({ c: [0, 5000, 1, 9000, 0, 12_000], s: [1, 9000] }));
+    await settle();
+    expect(recorder.state.status).toBe('recording');
+    // Pause faite ici : dite à la montre.
+    setRecorder({ status: 'paused', pausedReason: 'manual' });
+    expect(watch.sent.at(-1)).toMatchObject({ s: [0, expect.any(Number)], p: 2, r: 0 });
+    expect(watch.starts).toHaveLength(1);
+  });
+
+  const BELT = { address: 'aa', name: 'Ceinture' };
+  it('ceinture retenue : prise si elle répond, tenue jusqu’au départ puis rendue', async () => {
+    Object.assign(strap, { saved: BELT, state: 'connecting' });
+    watch.receive(muscuTimer());
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(watch.starts).toHaveLength(0);
+    expect(strap.holders).toStrictEqual(['montre']);
+    setStrap('connected');
+    await settle();
+    expect(watch.startedWith).toStrictEqual([null, { heartRate: BELT }]);
+    expect(strap.holders).toHaveLength(0);
+  });
+
+  it('ceinture muette ou refusée : la muscu part quand même, chronométrée', async () => {
+    Object.assign(strap, { saved: BELT, state: 'connecting' });
+    watch.receive(muscuTimer());
+    await vi.advanceTimersByTimeAsync(10_100);
+    expect(watch.startedWith).toStrictEqual([null, { heartRate: null }]);
+    setRecorder({ status: 'idle', activity: null });
+    strap.refused = true;
+    watch.receive(muscuTimer({ i: [1_800_000_011, 0] }));
+    await settle();
+    expect(watch.starts).toHaveLength(2);
+    expect(watch.startedWith).toStrictEqual([null, { heartRate: null }]);
+  });
+
+  it('Tracker quitté pendant que la ceinture se cherche : la montre dit de l’ouvrir, le départ attend le retour', async () => {
+    Object.assign(strap, { saved: BELT, state: 'connecting' });
+    watch.receive(muscuTimer());
+    await settle();
+    page.visibilityState = 'hidden';
+    setStrap('connected');
+    await settle();
+    expect(watch.starts).toHaveLength(0);
+    expect(watch.sent.at(-1)).toMatchObject({ e: 1 });
+    await show();
+    expect(watch.starts).toStrictEqual(['muscu']);
+  });
+
+  it('un second timer pendant la recherche de la ceinture : une seule muscu, et la ceinture reste tenue pour elle', async () => {
+    Object.assign(strap, { saved: BELT, state: 'connecting' });
+    watch.receive(muscuTimer());
+    await vi.advanceTimersByTimeAsync(3000);
+    watch.receive(muscuTimer({ i: [1_800_000_003, 0] }));
+    await vi.advanceTimersByTimeAsync(7500);
+    expect(watch.starts).toHaveLength(0);
+    expect(strap.holders).toContain('montre');
+    setStrap('connected');
+    await settle();
+    expect(watch.starts).toStrictEqual(['muscu']);
+    expect(strap.holders).toHaveLength(0);
   });
 });
 

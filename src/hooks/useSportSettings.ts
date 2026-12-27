@@ -41,7 +41,7 @@ export {
   effectiveFoil, effectiveGradeRange, effectiveHeartRate, effectiveHrOffset, effectiveJumpSettings, effectiveLiveFields, effectiveLongPressMs,
   effectiveLoopReturnRatio, effectiveMarkGuide, effectiveNotificationFields, effectivePace, effectivePumping, effectiveRecordingProfile,
   effectiveSpeedUnit, effectiveStopHoldMs, effectiveTabChoices, effectiveThresholdOverride, effectiveTurns, effectiveWayTypes, lastRecordActivity,
-  lastRecordedOrFirst, readFitnessTestSettings, readHeartBandPicks, readStoredActivities, readStoredSettings, rememberHeartBandPicks,
+  lastRecordedOrFirst, muscuActivity, readFitnessTestSettings, readHeartBandPicks, readStoredActivities, readStoredSettings, rememberHeartBandPicks,
   rememberIntervalWorkout, rememberRecordActivity, removeShownPreset, saveFitnessTestSettings, saveIntervalPreset,
   saveShownPreset, subscribeStoredSettings, updateStoredSettings, upgradeStoredActivities, upgradeStoredPresets, type IntervalSettings, type Visibility,
 } from '../settings/storedSettings';

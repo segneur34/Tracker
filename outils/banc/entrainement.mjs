@@ -30,7 +30,7 @@ onMessage((msg) => {
     const text = msg.params.args.map((a) => a.value ?? a.description).join(' ');
     if (msg.params.type === 'debug' && /^\[(bips|compteur)\]/.test(text)) sounds.push(text);
   }
-  // Les confirmations (« Retirer la séance ? ») sont acceptées par la bibliothèque, et notées ici.
+  // Les confirmations (« Supprimer la séance ? ») sont acceptées par la bibliothèque, et notées ici.
   if (msg.method === 'Page.javascriptDialogOpening') console.log(`  (dialogue accepté : ${msg.params.message.slice(0, 90)})`);
 });
 
@@ -116,9 +116,9 @@ await wait(300);
 console.log('enregistrer :', await clickText('Enregistrer', '.ui-dialog button'));
 await wait(400);
 check('enregistrer : séance gardée, éditeur fermé', !(await editorOpen()) && (await presets())?.includes('Croix gardée'), await presets());
-console.log('retirer :', await evaluate(`(() => { const i = [...document.querySelectorAll('.train-item')].find((x) => x.querySelector('.train-item__name')?.textContent === 'Croix gardée'); i?.querySelector('.train-item__toggle')?.click(); return i ? 'ok' : 'absent'; })()`));
+console.log('déplier :', await evaluate(`(() => { const i = [...document.querySelectorAll('.train-item')].find((x) => x.querySelector('.train-item__name')?.textContent === 'Croix gardée'); i?.querySelector('.train-item__toggle')?.click(); return i ? 'ok' : 'absent'; })()`));
 await wait(200);
-console.log('retirer :', await evaluate(`(() => { const i = [...document.querySelectorAll('.train-item')].find((x) => x.querySelector('.train-item__name')?.textContent === 'Croix gardée'); const b = i && [...i.querySelectorAll('button')].find((x) => x.textContent === 'Retirer'); if (!b) return 'absent'; b.click(); return 'ok'; })()`));
+console.log('supprimer :', await evaluate(`(() => { const i = [...document.querySelectorAll('.train-item')].find((x) => x.querySelector('.train-item__name')?.textContent === 'Croix gardée'); const b = i && [...i.querySelectorAll('button')].find((x) => x.textContent === 'Supprimer'); if (!b) return 'absent'; b.click(); return 'ok'; })()`));
 await wait(400);
 console.log('nouvelle séance :', await clickText('Créer un compteur'));
 await wait(300);
@@ -164,7 +164,7 @@ await wait(300);
 check('copie gardée', (await presets())?.includes('Séance test (copie)'), await presets());
 await unfold('Séance test (copie)');
 await wait(200);
-console.log('retirer la copie :', await evaluate(`(() => { const i = ${itemOf('Séance test (copie)')}; const b = i && [...i.querySelectorAll('button')].find((x) => x.textContent === 'Retirer'); if (!b) return 'absent'; b.click(); return 'ok'; })()`));
+console.log('supprimer la copie :', await evaluate(`(() => { const i = ${itemOf('Séance test (copie)')}; const b = i && [...i.querySelectorAll('button')].find((x) => x.textContent === 'Supprimer'); if (!b) return 'absent'; b.click(); return 'ok'; })()`));
 await wait(400);
 check('copie retirée', !(await presets())?.includes('(copie)') && (await presets())?.split(' ; ').length === 4, await presets());
 await shoot('entrainement-seances');

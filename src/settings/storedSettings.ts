@@ -1,6 +1,6 @@
 import { STORAGE_KEYS } from '../core/storageKeys';
 import { isActivityShown, readActivities, visibleActivities, visibleFamilies, type Activity } from '../core/activities';
-import type { RecordingProfile, SportFamily } from '../core/sportProfiles';
+import { trainingKind, type RecordingProfile, type SportFamily } from '../core/sportProfiles';
 import type { TabChoices } from '../core/analysisTabs';
 import type { DistanceUnit, SpeedUnit } from '../core/units';
 import { createJsonSelector, sameJson, type JsonSelector } from '../platform/jsonSelector';
@@ -237,6 +237,10 @@ export const visibility = createJsonSelector<Visibility>(
   },
   (a, b) => sameJson([a.activities, a.hiddenFamilies], [b.activities, b.hiddenFamilies])
 );
+
+/** Activité d'une séance de muscu enregistrée depuis le Timer : la dernière enregistrée, sinon la première visible ; `null` sans muscu visible. */
+export const muscuActivity = ({ shownActivities }: Visibility): Activity | null =>
+  lastRecordedOrFirst(shownActivities('fractionne').filter((a) => trainingKind(a.base) === 'muscu'));
 
 /** Séances du compteur : celles gardées, et celle à proposer (la dernière lancée, sinon la séance par défaut). */
 export interface IntervalSettings {

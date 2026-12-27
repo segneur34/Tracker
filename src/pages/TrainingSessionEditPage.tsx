@@ -83,7 +83,7 @@ function Editor({ kind, preset }: EditorProps) {
         <div className="ivl-actions">
           <Button variant="primary" disabled={!workout} onClick={save}>Enregistrer</Button>
           <Button variant="ghost" onClick={leave}>Annuler</Button>
-          {full && <span className="ui-hint">{MAX_INTERVAL_PRESETS} séances au plus : retirez-en une.</span>}
+          {full && <span className="ui-hint">{MAX_INTERVAL_PRESETS} séances au plus : supprimez-en une.</span>}
         </div>
       </Card>
 

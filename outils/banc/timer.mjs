@@ -39,7 +39,7 @@ onMessage((msg) => {
     const text = msg.params.args.map((a) => a.value ?? a.description).join(' ');
     if (msg.params.type === 'debug' && /^\[(bips|compteur)\]/.test(text)) sounds.push(text);
   }
-  // Les confirmations (« Retirer la séance ? ») sont acceptées par la bibliothèque.
+  // Les confirmations (« Supprimer la séance ? ») sont acceptées par la bibliothèque.
   if (msg.method === 'Page.javascriptDialogOpening') console.log(`  (dialogue accepté : ${msg.params.message.slice(0, 90)})`);
 });
 const clickText = (text, selector = 'button') => evaluate(`(() => {
@@ -155,7 +155,7 @@ await wait(300);
 check('copie gardée', (await presets()) === 'Gainage ; Gainage (copie)', await presets());
 await unfold('Gainage (copie)');
 await wait(200);
-console.log('retirer la copie :', await itemButton('Gainage (copie)', 'Retirer'));
+console.log('supprimer la copie :', await itemButton('Gainage (copie)', 'Supprimer'));
 await wait(400);
 check('copie retirée', (await presets()) === 'Gainage', await presets());
 await shoot('timer-liste');

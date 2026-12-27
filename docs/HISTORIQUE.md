@@ -2141,3 +2141,6 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
 441. Carte des sorties : traces plus visibles, cercles regroupés (lots 370 et 371 ; version 1.1.28 ; validé le 27/12, essai 293).
     - **Décision** : les cercles qui se toucheraient à l'écran, ou couvriraient le nom d'un autre, n'en font qu'un, avec le total, au centre et sous le nom de l'endroit le plus fréquenté ; toucher un groupe rapproche d'un cran au moins. Le panneau et les pastilles restent par endroit.
     - **Piège** : un groupe grossit en absorbant, donc touche d'autres cercles : on recommence jusqu'à ce que rien ne bouge. La largeur d'un nom est estimée, pas mesurée ; deux noms voisins peuvent encore se chevaucher.
+442. Séances et timers du téléphone toujours à jour sur la montre (lots 363 et 364 ; version 1.1.28 ; validé le 27/12, essai 294).
+    - **Décision** : la montre redemande ses listes jusqu'à les avoir, le téléphone les redit jusqu'à l'accusé, et n'envoie que les séances gardées ; les timers de muscu ont leur ligne « Timer » dans Entraînement.
+    - **Piège** : l'heure rendue par Android faisait cesser la demande de la montre, même liste perdue ; le SDK de Garmin ne suit qu'un envoi à la fois, d'où la file. L'ancienne liste vue le 26/12 venait sans doute du Bluetooth coupé, non prouvé.
