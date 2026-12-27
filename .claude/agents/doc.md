@@ -16,7 +16,8 @@ Lecture : `docs/ETAT_DU_PROJET.md` et `docs/HISTORIQUE.md` sont très gros et ne
 Ce que tu écris, en français, dans le style des fichiers existants :
 - `docs/ETAT_DU_PROJET.md` : seulement les sections dont l'état a changé (pipeline, persistance, dette, chantiers, §12 pour le mobile) ; jamais le récit du lot ;
 - `docs/HISTORIQUE.md` : un point numéroté et daté de quelques lignes : la décision, pourquoi, le piège rencontré ; ni liste des fichiers touchés ni récit de livraison, que git garde ;
-- `docs/INVENTAIRE.md` : une ligne par fichier qui apparaît ou change de rôle, à sa place dans la carte ;
+- `docs/INVENTAIRE.md` : une puce par fichier qui apparaît ou change de rôle, à sa place dans la carte, jamais plusieurs fichiers dans la même ;
+- partout, une puce de 500 caractères au plus, coupée en sous-puces au-delà : une recherche rapporte la ligne entière ; un texte périmé se remplace, il ne se complète pas (« depuis », « avant ») ; ce que change une version de `SUMMARY_CALC_VERSION` s'écrit dans le commentaire de `library/record.ts` seulement ;
 - `docs/DECISIONS.md` : les décisions y sont écrites le jour où elles sont prises ; vérifie que celles du lot y sont et que rien n'y est périmé, complète sa section sinon ; `CLAUDE.md` seulement pour une règle transverse ; dans les deux cas, dis-le dans ta réponse.
 
 Réponse : la liste des fichiers modifiés avec, pour chacun, la section touchée et une phrase sur ce qui a été écrit ; le texte du point d'HISTORIQUE en entier ; ce que tu n'as pas su documenter et pourquoi.
