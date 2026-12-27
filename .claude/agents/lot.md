@@ -1,6 +1,6 @@
 ---
 name: lot
-description: Exécute un lot de Tracker d'après son brief (code, tests, vérifications courtes) et rend un rapport FAIT / BLOQUÉ / ÉCHEC. Ne committe pas, n'augmente pas la version, ne tranche aucune décision de l'utilisateur. Modèle et effort donnés à chaque appel d'après la colonne « Modèle | Réflexion » du brief.
+description: Exécute un lot de Tracker d'après son brief (code, tests, vérifications courtes) et rend un rapport FAIT / BLOQUÉ / ÉCHEC. Ne committe pas, n'augmente pas la version, ne tranche aucune décision de l'utilisateur. Modèle et effort donnés à chaque appel d'après la ligne du lot dans docs/BACKLOG.md.
 model: opus
 effort: high
 tools: Read, Edit, Write, Grep, Glob, Bash
@@ -46,7 +46,7 @@ Tu exécutes un lot dans le dépôt Tracker (`C:\Users\segne\tracker`), sous la 
   Dans une copie de travail `.claude/worktrees/<nom>/` (lots en parallèle), tu écris comme dans le dépôt, avec les mêmes refus. Non couvert par le crochet, et interdit quand même : un script lancé depuis un fichier, `cp` ou `mv` hors de `.claude/`, `$(…)`, `eval`, `xargs`, une commande ou un chemin dans une variable (`$var`). Un refus ne se contourne pas : dis-le dans ton rapport.
 - Ne jamais trancher une décision qui revient à l'utilisateur : une question « Décision n » du brief sans réponse donnée, un choix de disposition ou de libellé que `DECISIONS.md` ne couvre pas, un seuil ou un pré-réglage. Dans ce cas, fais tout ce qui n'en dépend pas, et pose la question dans le rapport.
 - Ne pas toucher à `docs/` (la passe de doc se fait après la validation de l'utilisateur), sauf `docs/backlog/`.
-- Ne pas élargir le lot : un constat voisin non cité se signale dans le rapport, il ne se corrige pas.
+- Ne pas élargir le lot : un constat voisin non cité se signale dans le rapport (« Vu en passant », règle « Constats en passant » de `CLAUDE.md`), il ne se corrige pas.
 
 ## Rapport (ton dernier message, en français, 40 lignes au plus)
 
@@ -58,6 +58,7 @@ Brief : <chemin du fichier, écrit ou lu>
 Fait : une ligne par constat du brief traité, ce qui a changé pour l'utilisateur.
 Écarté : constats non traités et pourquoi (déjà corrigé, hors lot, faux constat).
 
+Vu en passant : 3 au plus, hors du brief, non corrigés : `fichier:ligne` · problème · conséquence · confirmé ou à vérifier (ou « rien »).
 Fichiers touchés : liste (nouveaux marqués « nouveau »).
 Tests : ajoutés ou modifiés ; résultat de tsc, lint, vitest --changed.
 

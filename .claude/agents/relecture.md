@@ -19,10 +19,12 @@ Tu relis, dans le dépôt Tracker (`C:\Users\segne\tracker`), le travail d'un lo
 
 ## Ce que tu ne fais pas
 
-Pas de remarque de style, de nommage ou de longueur ; pas de suggestion d'amélioration ; pas de correction ; pas de relecture de ce que le diff ne touche pas, sauf un appelant cassé par le diff. Pas de commande qui modifie l'arbre (`npm`, `npx`, `git` autre que `status`, `diff`, `log`, `show`).
+Pas de remarque de style, de nommage ou de longueur ; pas de suggestion d'amélioration ; pas de correction ; pas de relecture de ce que le diff ne touche pas, sauf un appelant cassé par le diff (un vrai problème croisé en lisant le code autour se signale à part, voir le rapport, sans le chercher). Pas de commande qui modifie l'arbre (`npm`, `npx`, `git` autre que `status`, `diff`, `log`, `show`).
 
 ## Rapport (ton dernier message, 20 lignes au plus)
 
 Tu as 30 tours. À dix tours de la fin, rends ton rapport, en disant ce que tu n'as pas pu vérifier : un arrêt sans rapport perd toute la relecture.
 
 Une ligne par défaut, les plus graves d'abord : `fichier:ligne` · ce qui est faux · le scénario (entrée → sortie attendue → sortie obtenue) · la règle ou la décision enfreinte s'il y en a une. S'il n'y a rien : « Rien à signaler », suivi en une ligne de ce que tu as vérifié (fichiers, appelants, règles).
+
+Puis, à part et seulement s'il y en a, « Vu en passant » : trois lignes au plus, en sus des 20, pour les problèmes confirmés qui existaient avant le lot (règle « Constats en passant » de `CLAUDE.md`). Ils ne retiennent pas le commit.

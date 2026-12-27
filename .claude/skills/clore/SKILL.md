@@ -58,6 +58,7 @@ Sans résultats dans l'argument : pas de passe doc pour les lots qui ont des ess
 - Décisions de l'utilisateur prises dans la session : dans la section de `docs/DECISIONS.md` de leur domaine (transverses : `CLAUDE.md`), même si leur lot n'est pas validé. Vérifie qu'aucune ne manque.
 - Essais nés dans la session : en sous-lignes de leur lot dans Maintenant, seulement les critiques ou douteux (GPS, capteurs, ceinture, notification, écran éteint, rendu tactile, vrai doute, question à trancher) ; numéros donnés par « Prochains numéros » de l'en-tête, jamais réutilisés ; un essai de terrain va sous sa condition dans « Ça attend une occasion ».
 - Idées lancées en passant dans la session : une ligne en Plus tard, datée, une phrase avec le résultat attendu ; rien d'autre.
+- Constats en passant de la session et de ses agents, pas encore rangés : selon l'en-tête de `docs/BACKLOG.md`.
 - Questions de la session restées sans réponse : dans « Questions », chacune avec ta réponse par défaut et la date (cinq au plus).
 - Pas de journal : le compte rendu, git et HISTORIQUE suffisent. `node outils/backlog.mjs` doit finir sans erreur de forme.
 - Mémoire `point-de-reprise-cible-mobile.md` (`~/.claude/projects/c--Users-segne-tracker/memory/`) : rien à écrire, l'état est dans `docs/BACKLOG.md` ; seulement si le rythme de travail a changé dans la session, corriger son paragraphe « Règles », sans journal.
