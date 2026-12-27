@@ -27,6 +27,7 @@ Règle (demande de l'utilisateur, 22/12) : **un essai réussi ici n'est pas refa
 | Essai 276 : enregistrement et fractionné, écran verrouillé, pause et reprise (par l'utilisateur) | 1.1.29, 27/12 | durée et décompte justes | notification d'enregistrement, `IntervalTimerService.java`, journal de l'enregistrement |
 | Essai 282 : onglet « pumping » au téléphone (par l'utilisateur) | 1.1.29, 27/12 | les courbes collent au ressenti | onglet « pumping » et son calcul |
 | Essai 288 : carte des sorties, glisser, zoomer, ouvrir et revenir (par l'utilisateur) | 1.1.29, 27/12 | fluide, bonne sortie, même cadrage | `pages/OutingsMapPage.tsx`, `library/outingHit.ts`, `library/outingTrack.ts` |
+| Essai 285 : renommer une session puis retour d'Android ; Planifier : rester, garder, supprimer (par Claude) | 1.1.29, 27/12 | la question paraît à chaque fois, nom intact, itinéraire retrouvé ou effacé | `components/SessionNameEditor.tsx`, `hooks/leaveGuard.ts`, départ de `pages/PlanningPage.tsx` |
 
 ## Mesures de référence (Xiaomi 2412DPC0AG, 1220 × 2712, 86 sessions sur 6 mois, 1.1.11)
 

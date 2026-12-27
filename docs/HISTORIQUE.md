@@ -2151,3 +2151,5 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Piège** : cela ne vaut pas pour les autres activités, un Surf lancé au téléphone ne part pas sur la montre (élément 377).
 445. Alertes d'Enregistrer et nuit de FC, durée écran verrouillé, carte des sorties, onglet « pumping » (éléments 313, 338, 345 et 358 ; validés le 27/12 au téléphone, essais 268, 276, 288 et 282).
     - **Décision** : essais réussis d'après l'utilisateur ; la nuit de FC avait déjà marché récemment. « Superposer » (ordinateur) n'a pas été dit essayé à part.
+446. Statistiques, niveau et retouches (élément 342 ; validé le 27/12, essai 285 fait par Claude au téléphone branché, 1.1.29).
+    - **Piège** : au pilotage, le premier toucher après une attente est perdu ; toucher la barre d'état avant chaque geste, sinon la suite se décale.
