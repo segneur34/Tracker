@@ -67,12 +67,26 @@ const NO_FILES: ReadonlySet<string> = new Set();
 export const isTraced = <S>(outing: Outing<S>, empty: ReadonlySet<string> = NO_FILES): outing is TracedOuting<S> =>
   outing.start !== null && !empty.has(outing.file);
 
+/** Sorties en lignes des activités récentes, dans leur ordre. */
+export const outingEntries = <S>(outings: readonly Outing<S>[]): (RecentActivity<S, never> & { kind: 'session' })[] =>
+  outings.map(({ session, activity, startMs }) => ({ kind: 'session', session, activity, atMs: startMs }));
+
+/** Lecture des GPX qui manquent, celles gardées non comptées ; `paused` : un enregistrement tourne. */
+export interface OutingsReading {
+  done: number;
+  total: number;
+  paused: boolean;
+}
+
+/** Ce que disent la carte, sa liste et la page d'une sélection pendant la lecture. */
+export const outingsReadingText = ({ done, total, paused }: OutingsReading): string =>
+  `Lecture des sorties${paused ? " en pause pendant l'enregistrement" : ''} : ${done} sur ${total}`;
+
 /** Sorties sans trace (« Les voir »), en lignes des activités récentes, de la plus récente à la plus ancienne. */
 export const tracelessActivities = <S extends OutingSession>(
   sessions: readonly S[], activities: Activity[], isShown: (activity: Activity) => boolean, empty: ReadonlySet<string> = NO_FILES
 ): RecentActivity<S, never>[] =>
-  outingsOf(sessions, activities, isShown).filter((outing) => !isTraced(outing, empty))
-    .map(({ session, activity, startMs }) => ({ kind: 'session', session, activity, atMs: startMs }));
+  outingEntries(outingsOf(sessions, activities, isShown).filter((outing) => !isTraced(outing, empty)));
 
 /** Périodes de la carte : celles du Profil, « 30 j » en court pour le panneau d'un ordinateur. */
 export const outingPeriods = (short: boolean): { key: ChartRange; label: string }[] =>

@@ -1,12 +1,11 @@
-import { useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
 import photo from '../assets/accueil/entete-accueil.webp';
 import LibraryBanner from '../components/LibraryBanner';
 import MemoryStatus from '../components/MemoryStatus';
 import PageBackdrop from '../components/PageBackdrop';
 import RecentActivities from '../components/RecentActivities';
-import SessionGroupTitle from '../components/SessionGroupTitle';
 import SessionSortPicker from '../components/SessionSortPicker';
+import SortedSessions from '../components/SortedSessions';
 import { IconHistory, IconPin } from '../components/icons';
 import { plural } from '../core/basics';
 import { FROM_RECENT, isTraceless, spotFilterOf, type RecentOrigin } from '../core/parentPage';
@@ -15,10 +14,9 @@ import { useRecentActivities, useTracelessActivities } from '../hooks/useRecentA
 import { useRetainedScroll } from '../hooks/useRetainedScroll';
 import { useRouteLibrary } from '../hooks/useRouteLibrary';
 import { useLibraryFields } from '../hooks/useSessionLibrary';
-import { sessionSortUnits, useSessionSort } from '../hooks/useSessionSort';
+import { useSessionSort } from '../hooks/useSessionSort';
 import { TRACELESS_TITLE } from '../library/outingsView';
 import { RECENT_ACTIVITIES_TITLE, recentActivitiesCount } from '../library/recentActivities';
-import { ordersBy, sortBySession } from '../library/sessionSort';
 
 /**
  * Activités récentes (lot 285b), ouvertes par leur carte en tête des familles de la page Sport, qui est leur page
@@ -45,11 +43,6 @@ function RecentActivitiesPage() {
   useRetainedScroll(spot ? `recentes:${spot.name}` : traceless ? 'recentes:sanstrace' : 'recentes', status !== 'opening');
   const [order, setOrder] = useSessionSort();
   const sortable = spot !== null || traceless;
-  /** Paliers d'une liste triable, `null` pour les dernières activités. */
-  const groups = useMemo(
-    () => (sortable ? sortBySession(recent.filter((entry) => entry.kind === 'session'), (entry) => entry.session, order) : null),
-    [sortable, recent, order]
-  );
   const count = spot ? plural(recent.length, 'session') : recentActivitiesCount(recent);
   const from: RecentOrigin = spot ? { ...FROM_RECENT, lieu: spot.name, periode: spot.period ?? undefined }
     : traceless ? { ...FROM_RECENT, sansTrace: true } : FROM_RECENT;
@@ -64,14 +57,9 @@ function RecentActivitiesPage() {
       </LibraryBanner>
       <MemoryStatus compact />
       {status === 'ready' && loaded && recent.length === 0 && <p className="ui-hint ui-hint--m">{none}</p>}
-      {groups && recent.length > 1 && <SessionSortPicker order={order} onChange={setOrder} inline />}
-      {groups ? groups.map((group, rank) => (
-        <SessionGroupTitle key={rank} group={group} order={order}
-          units={sessionSortUnits(group.items.map((entry) => entry.activity))}>
-          <RecentActivities entries={group.items} activities={activities} from={from}
-            withAverage={ordersBy(order, 'avgSpeed')} withMax={ordersBy(order, 'maxSpeed')} />
-        </SessionGroupTitle>
-      )) : <RecentActivities entries={recent} activities={activities} from={from} />}
+      {sortable && recent.length > 1 && <SessionSortPicker order={order} onChange={setOrder} inline />}
+      {sortable ? <SortedSessions entries={recent} activities={activities} from={from} order={order} />
+        : <RecentActivities entries={recent} activities={activities} from={from} />}
     </div>
   );
 }

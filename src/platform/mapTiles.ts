@@ -9,13 +9,14 @@ import { keepTile, tileStore, tileUrlOverrides, type StoredTile } from './tileCa
  * (`components/drawShareImage.ts`) et les vignettes de la bibliothèque
  * (`components/drawTrackPreview.ts`).
  *
- * Une tuile demandée deux fois en même temps ne part qu'une fois ; une
- * demande abandonnée (case retirée par Leaflet, vignette démontée) ne coupe
- * la requête que si plus personne ne l'attend, et seule une image reçue
- * entière est gardée. Une tuile que le serveur n'a pas (404) n'est plus
- * redemandée le temps de la page ; après un premier échec du réseau, la
- * remontée vers les zooms inférieurs ne lit plus que la mémoire. Une case
- * agrandie s'améliore par `resolveExactTile`, sans retomber sur une parente.
+ * Une tuile demandée deux fois en même temps, ou redemandée pendant qu'on la
+ * garde, ne part qu'une fois ; une demande abandonnée (case retirée par
+ * Leaflet, vignette démontée) ne coupe la requête que si plus personne ne
+ * l'attend, et seule une image reçue entière est gardée. Une tuile que le
+ * serveur n'a pas (404) n'est plus redemandée le temps de la page ; après un
+ * premier échec du réseau, la remontée vers les zooms inférieurs ne lit plus
+ * que la mémoire. Une case agrandie s'améliore par `resolveExactTile`, sans
+ * retomber sur une parente.
  */
 
 /** Ce qu'une case affiche : la tuile (image), un agrandissement découpé (URL de données), ou rien. */
@@ -54,6 +55,8 @@ interface Pending {
   result: Promise<FetchedTile>;
   controller: AbortController;
   waiters: number;
+  /** Le serveur a répondu : un abandon n'a plus rien à couper. */
+  received: boolean;
 }
 
 export const createTileResolver = (deps: TileResolverDeps): TileResolver => {
@@ -63,21 +66,25 @@ export const createTileResolver = (deps: TileResolverDeps): TileResolver => {
   const urlOf = (base: MapBase, tile: TileCoord): string => tileUrl(base, tile, deps.template?.(base));
 
   /**
-   * Tuile `key` demandée au serveur ; une même tuile en cours est partagée.
-   * `signal` coupé : ce demandeur rend `'echec'` aussitôt, et la requête n'est
-   * coupée que s'il était le dernier à l'attendre.
+   * Tuile `key` demandée au serveur ; une même tuile en cours, ou reçue et pas
+   * encore gardée, est partagée. `signal` coupé : ce demandeur rend `'echec'`
+   * aussitôt, et la requête n'est coupée que s'il était le dernier à l'attendre.
    */
   const request = (key: string, url: string, signal?: AbortSignal): Promise<FetchedTile> => {
     if (signal?.aborted) return Promise.resolve('echec');
     let entry = pending.get(key);
     if (!entry) {
       const controller = new AbortController();
-      const created: Pending = { controller, waiters: 0, result: Promise.resolve<FetchedTile>('echec') };
+      const created: Pending = { controller, waiters: 0, received: false, result: Promise.resolve<FetchedTile>('echec') };
+      const leave = () => { if (pending.get(key) === created) pending.delete(key); };
       created.result = deps.fetchTile(url, controller.signal).then((fresh) => {
-        if (pending.get(key) === created) pending.delete(key);
+        // Coupée : déjà retirée par le dernier abandon.
         if (controller.signal.aborted) return 'echec';
+        created.received = true;
         if (fresh === 'absent') absent.add(key);
-        else if (typeof fresh !== 'string') void deps.keep(key, fresh).catch(() => undefined);
+        if (typeof fresh === 'string') leave();
+        // Rendue tout de suite, mais encore partagée le temps d'être gardée : d'ici là, la mémoire ne l'a pas.
+        else void deps.keep(key, fresh).catch(() => undefined).then(leave);
         return fresh;
       });
       pending.set(key, created);
@@ -89,7 +96,7 @@ export const createTileResolver = (deps: TileResolverDeps): TileResolver => {
     return new Promise<FetchedTile>((resolve) => {
       const onAbort = () => {
         shared.waiters--;
-        if (shared.waiters === 0) {
+        if (shared.waiters === 0 && !shared.received) {
           if (pending.get(key) === shared) pending.delete(key);
           shared.controller.abort();
         }

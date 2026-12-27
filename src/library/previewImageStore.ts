@@ -1,4 +1,5 @@
 import { launchMark } from '../core/launchTiming';
+import { createDeferredWrite } from '../platform/deferredWrite';
 import { previewImageFiles, type PreviewImageBackend } from '../platform/previewImages';
 import { onPageHidden } from '../platform/previewStore';
 import {
@@ -54,36 +55,18 @@ export const createPreviewImageStore = (
   options: PreviewImageStoreOptions = PREVIEW_IMAGE_DEFAULTS
 ): PreviewImageStore => {
   let held: Promise<Map<string, StoredPreviewImage>> | null = null;
-  let dirty = false;
-  let timer: ReturnType<typeof setTimeout> | null = null;
   /** Images en cours d'écriture, pas encore dans l'index : le ménage des orphelins ne les touche pas. */
   const writing = new Set<string>();
 
-  const flush = async (): Promise<void> => {
-    if (timer !== null) {
-      clearTimeout(timer);
-      timer = null;
-    }
-    if (!dirty || !held) return;
-    dirty = false;
-    const index: PreviewImageIndex = { version: PREVIEW_IMAGE_INDEX_VERSION, entries: {} };
-    for (const [key, entry] of await held) index.entries[key] = entry;
-    try {
+  // Disque plein ou refusé : les vignettes restent affichées, simplement pas gardées.
+  const { schedule, flush } = createDeferredWrite({
+    delayMs: options.writeDelayMs,
+    write: async () => {
+      const index: PreviewImageIndex = { version: PREVIEW_IMAGE_INDEX_VERSION, entries: {} };
+      for (const [key, entry] of await entries()) index.entries[key] = entry;
       await backend.writeIndex(JSON.stringify(index));
-    } catch {
-      // Disque plein ou refusé : les vignettes restent affichées, simplement pas gardées.
-      dirty = true;
-    }
-  };
-
-  const schedule = (): void => {
-    dirty = true;
-    if (timer !== null) clearTimeout(timer);
-    timer = setTimeout(() => {
-      timer = null;
-      void flush();
-    }, options.writeDelayMs);
-  };
+    },
+  });
 
   const removeFiles = async (names: readonly string[]): Promise<void> => {
     if (names.length === 0) return;

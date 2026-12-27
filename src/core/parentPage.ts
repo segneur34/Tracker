@@ -44,14 +44,30 @@ export interface MapOrigin {
 }
 export const FROM_MAP: MapOrigin = { page: 'carte' };
 
+/** Sorties d'une zone de la carte, ou semblables à une autre (lot 378), en page de liste sous la carte, qui l'ouvre. */
+export const SELECTION_PATH = '/carte/sorties';
+
+/** Origine d'une analyse ouverte depuis cette liste : son retour y ramène, même sélection et même onglet d'activité. */
+export interface SelectionOrigin {
+  page: 'selection';
+  /** Paramètres d'adresse de la liste, recopiés tels quels (`library/outingSelection.ts` les lit). */
+  search: string;
+}
+
+/** Paramètres d'adresse de la liste : la sélection, puis l'onglet d'activité. */
+const SELECTION_PARAMS = ['zone', 'sans', 'periode', 'semblables', 'activite'] as const;
+
 /**
  * D'où s'ouvre une analyse, rendu au retour : le filtre d'activité de la bibliothèque (son identifiant, `null` sans
  * filtre), les activités récentes (`FROM_RECENT`), le cas échéant filtrées sur un lieu ou sur les sorties sans trace,
- * ou la carte des sorties (`FROM_MAP`).
+ * la carte des sorties (`FROM_MAP`) ou une sélection de cette carte (`selectionOriginOf`).
  */
-export type AnalysisFrom = string | null | RecentOrigin | MapOrigin;
+export type AnalysisFrom = string | null | RecentOrigin | MapOrigin | SelectionOrigin;
 
-/** Paramètre d'adresse d'une analyse ouverte depuis les activités récentes ou la carte (`?depuis=recentes`, `?depuis=carte`). */
+/**
+ * Paramètre d'adresse d'une analyse ouverte depuis les activités récentes, la carte ou une de ses sélections
+ * (`?depuis=recentes`, `?depuis=carte`, `?depuis=selection`).
+ */
 const FROM_PARAM = 'depuis';
 const SPOT_PARAM = 'lieu';
 const SPOT_PERIOD_PARAM = 'periode';
@@ -73,6 +89,16 @@ export const isTraceless = (search: string): boolean => new URLSearchParams(sear
 /** L'analyse de cette adresse a-t-elle été ouverte depuis la carte des sorties ? */
 export const isFromMap = (search: string): boolean => new URLSearchParams(search).get(FROM_PARAM) === FROM_MAP.page;
 
+/** L'analyse de cette adresse a-t-elle été ouverte depuis une sélection de la carte des sorties ? */
+export const isFromSelection = (search: string): boolean => new URLSearchParams(search).get(FROM_PARAM) === 'selection';
+
+/** Origine tirée de l'adresse de la liste d'une sélection, ou d'une analyse qui en vient. */
+export const selectionOriginOf = (search: string): SelectionOrigin => {
+  const params = new URLSearchParams(search);
+  const kept = SELECTION_PARAMS.flatMap((name) => { const value = params.get(name); return value === null ? [] : [[name, value]]; });
+  return { page: 'selection', search: new URLSearchParams(kept).toString() };
+};
+
 /** L'analyse de cette adresse a-t-elle été ouverte depuis les activités récentes ? */
 export const isFromRecent = (search: string): boolean => new URLSearchParams(search).get(FROM_PARAM) === FROM_RECENT.page;
 
@@ -92,10 +118,12 @@ export const recentSpotPath = (name: string, period: string): string => {
 /**
  * Retour d'une analyse (lien « ← » de son en-tête, touche retour d'Android) : les activités récentes si elle a été
  * ouverte de là (filtrées sur le lieu s'il y en avait un, ou sur les sorties sans trace), la carte des sorties telle
- * qu'on l'a quittée (lot 345), sinon la bibliothèque de sa famille, filtre d'activité compris (lot 158).
+ * qu'on l'a quittée (lot 345) ou la liste d'une de ses sélections (lot 378), sinon la bibliothèque de sa famille, filtre
+ * d'activité compris (lot 158).
  */
 export const analysisBackPath = (family: SportFamily, search: string): string => {
   if (isFromMap(search)) return MAP_RESUME_PATH;
+  if (isFromSelection(search)) return `${SELECTION_PATH}?${selectionOriginOf(search).search}`;
   if (!isFromRecent(search)) return libraryPath(family, new URLSearchParams(search).get('activite') ?? undefined);
   if (isTraceless(search)) return TRACELESS_PATH;
   const spot = spotFilterOf(search);
@@ -160,7 +188,8 @@ export const settingsBlockFromSearch = (search: string): string | null => new UR
  * elle sans page au-dessus, Planifier, liste des itinéraires, activités récentes) y renvoie,
  * l'accueil lui-même et toute autre page (Statistiques à leur dernier cran,
  * Réglages, Enregistrer, carte des sorties) renvoient au Profil ; une analyse ouverte depuis les activités
- * récentes y revient (lot 285b). `null` au Profil, ancienne adresse
+ * récentes y revient (lot 285b). La liste d'une sélection de la carte (lot 378)
+ * ramène à la carte telle qu'on l'a quittée. `null` au Profil, ancienne adresse
  * comprise : rien au-dessus.
  */
 export const parentPage = (pathname: string, search: string): string | null => {
@@ -201,13 +230,14 @@ export const parentPage = (pathname: string, search: string): string | null => {
   if (path === RECENT_PATH && spotFilterOf(search) !== null) return PROFILE_PATH;
   // Sorties sans trace : ouvertes de la carte des sorties (lot 345), elles y ramènent.
   if (path === RECENT_PATH && isTraceless(search)) return MAP_RESUME_PATH;
+  if (path === SELECTION_PATH) return MAP_RESUME_PATH;
   if (isFamily(parts[0]) || parts[0] === 'itineraires' || path === RECENT_PATH) return HOME_PATH;
   // Dont la carte des sorties, dont la tuile est au Profil.
   return PROFILE_PATH;
 };
 
-/** Carte des sorties (lot 345), ouverte du Profil depuis le 27/12 : « Profil » y reste allumé dans la barre du bas. */
-export const isProfileSubpage = (path: string): boolean => path === MAP_PATH;
+/** Carte des sorties (lot 345), ouverte du Profil depuis le 27/12, et ses sélections : « Profil » y reste allumé dans la barre du bas. */
+export const isProfileSubpage = (path: string): boolean => path === MAP_PATH || path === SELECTION_PATH;
 
 /** Bibliothèque d'une famille, filtrée sur une activité si `activityId` est donné. */
 export const libraryPath = (family: SportFamily, activityId?: string): string =>
@@ -216,15 +246,16 @@ export const libraryPath = (family: SportFamily, activityId?: string): string =>
 /**
  * Module d'analyse d'une famille, ouvert sur une session de la mémoire si `file`
  * est donné. `from` : le filtre d'activité de la bibliothèque d'où l'on
- * vient (`?activite=`), les activités récentes (`?depuis=recentes`, lot 285b) ou la carte des sorties
- * (`?depuis=carte`, lot 345), que le retour rend.
+ * vient (`?activite=`), les activités récentes (`?depuis=recentes`, lot 285b), la carte des sorties
+ * (`?depuis=carte`, lot 345) ou une de ses sélections (`?depuis=selection`, lot 378), que le retour rend.
  */
 export const analysisPath = (family: SportFamily, file?: string | null, from?: AnalysisFrom): string => {
   if (!file) return `/${family}/analyse`;
   const recent = typeof from === 'object' && from?.page === 'recentes' ? from : null;
   const filter = recent?.lieu
     ? `&${SPOT_PARAM}=${encodeURIComponent(recent.lieu)}&${SPOT_PERIOD_PARAM}=${encodeURIComponent(recent.periode ?? 'tout')}`
-    : recent?.sansTrace ? `&${TRACELESS_PARAM}=1` : '';
+    : recent?.sansTrace ? `&${TRACELESS_PARAM}=1`
+    : typeof from === 'object' && from?.page === 'selection' ? `&${from.search}` : '';
   const origin = typeof from === 'object' && from !== null ? `&${FROM_PARAM}=${from.page}${filter}`
     : typeof from === 'string' && from !== '' ? `&activite=${encodeURIComponent(from)}` : '';
   return `/${family}/analyse?session=${encodeURIComponent(file)}${origin}`;

@@ -1,0 +1,38 @@
+/* Sorties d'une sélection de la carte (`OutingSelectionPage.tsx`, lot 378) ; bandeau, barre et lignes : ceux des bibliothèques. */
+
+/* Ce que ces sorties ont en commun, et « Voir sur la carte », dessous quand la place manque. */
+.selection-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.selection-head__text {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.selection-head__text:empty {
+  display: none;
+}
+
+/* Les tris suivent les onglets d'activité, sans les marges d'une bibliothèque, où ils les précèdent. */
+.selection-bar > .ui-tabs {
+  margin-bottom: 0;
+}
+
+.selection-bar > .session-sort {
+  margin-top: 0;
+}
+
+/* Ordinateur : le bouton à droite, avec ou sans texte. */
+@media (min-width: 1100px) and (pointer: fine) {
+  .selection-head {
+    justify-content: flex-end;
+  }
+}

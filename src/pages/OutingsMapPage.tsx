@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { Link, NavigationType, useLocation, useNavigationType } from 'react-router-dom';
+import { Link, NavigationType, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import L from 'leaflet';
 import BaseTileLayer from '../components/BaseTileLayer';
 import MapAutoResize from '../components/MapAutoResize';
@@ -19,23 +19,27 @@ import { useMap, useMapEvents } from '../components/map/mapContext';
 import type { OutingLine } from '../components/outingsPath';
 import { FAMILY_SHADES, FAMILY_SHADES_DARK } from '../core/activities';
 import { plural } from '../core/basics';
-import { weekdayDayMonthYear } from '../core/calendar';
 import { DEFAULT_MAP_CENTER, trackBounds, type TrackBounds } from '../core/displayConfig';
-import { FROM_MAP, TRACELESS_PATH, isMapResume } from '../core/parentPage';
+import { FROM_MAP, SELECTION_PATH, TRACELESS_PATH, isMapResume } from '../core/parentPage';
 import type { SportFamily } from '../core/sportProfiles';
+import type { LatLon } from '../core/types';
 import { useCloseOnEscapeOrBack } from '../hooks/useDismiss';
 import { useOpenSession } from '../hooks/useLibraryNavigation';
 import { useMapBase } from '../hooks/useMapBase';
 import { useNarrowScreen, usePhoneLandscape } from '../hooks/useNarrowScreen';
-import { useOutingSearch, worldLineOf, type MapView, type OutingSearchState } from '../hooks/useOutingSearch';
-import { useOutingsMap, type OutingsReading } from '../hooks/useOutingsMap';
+import { worldLineOf } from '../hooks/useFoundOutings';
+import { searchOn, useOutingSearch, type MapView, type OutingSearchState } from '../hooks/useOutingSearch';
+import { useOutingsMap } from '../hooks/useOutingsMap';
 import { useLibraryFields } from '../hooks/useSessionLibrary';
 import { HIT_DEFAULTS, outingsUnder } from '../library/outingHit';
 import { OUTING_PLACE_DEFAULTS, boundsAround, placeBounds, type OutingPlace } from '../library/outingPlaces';
+import { NO_SIMILAR_TEXT, sameRouteText, selectionOf, selectionParams, type OutingSelection } from '../library/outingSelection';
 import { hasSimilarOutings } from '../library/outingSimilarity';
 import type { OutingTrack } from '../library/outingTrack';
 import { zoneBounds, type Zone } from '../library/outingZone';
-import { OUTINGS_MAP_TITLE, OUTING_FILTERS_DEFAULT, outingName, type OutingFilters, type TracedOuting } from '../library/outingsView';
+import {
+  OUTINGS_MAP_TITLE, OUTING_FILTERS_DEFAULT, outingsReadingText, type OutingFilters, type OutingsReading, type TracedOuting,
+} from '../library/outingsView';
 import { clusterPlaces, ringClusterOptions, type PlaceCluster, type PlaceRing } from '../library/placeClusters';
 import type { LibrarySession } from '../library/record';
 import { pushBackLayer } from '../platform/backButton';
@@ -51,12 +55,14 @@ import './OutingsMapPage.css';
  * endroit ; ceux qui se toucheraient n'en font qu'un, et le toucher s'en
  * approche (lot 371). Toucher une trace ouvre sa fiche.
  *
- * « Zone » (lot 373) : un carré ou un rond tracé sur la carte, puis la liste
- * des sorties qui y passent (`useOutingSearch`, `OutingResults`), et elles
- * seules sur la carte ; à la place du panneau sur ordinateur et téléphone
- * tourné, sous la carte sur un téléphone droit. « Sorties semblables »
- * (lot 374), par clic droit ou appui long sur une trace (`OutingMenu`) ou dans
- * sa fiche : la même liste.
+ * « Zone » (lot 373) : un carré ou un rond tracé sur la carte
+ * (`useOutingSearch`). « Sorties semblables » (lot 374) : par clic droit ou
+ * appui long sur une trace (`OutingMenu`) ou dans sa fiche. L'une et l'autre
+ * ouvrent la page qui liste ces sorties (`OutingSelectionPage`, lot 378).
+ * Ouverte par le « Voir sur la carte » de cette page, dont l'adresse porte la
+ * sélection, la carte ne montre qu'elles, avec leur liste (`OutingResults`) :
+ * à la place du panneau sur ordinateur et téléphone tourné, sous la carte sur
+ * un téléphone droit.
  */
 
 const VIEW = {
@@ -80,7 +86,7 @@ const VIEW = {
 /** Épaisseur d'une trace, en pixels. */
 const LINE_WEIGHT = { narrow: 2.5, wide: 3 } as const;
 
-/** Ce que la page rend au retour d'une sortie ouverte de là, ou de la liste des sorties sans trace. */
+/** Ce que la page rend au retour d'une sortie ouverte de là, de la liste d'une sélection ou de celle des sorties sans trace. */
 interface KeptView {
   filters: OutingFilters;
   placeFile: string | null;
@@ -93,6 +99,26 @@ interface KeptView {
 }
 /** Le temps de l'application, et d'un seul retour : ouverte autrement, la carte repart de la dernière sortie. */
 let keptView: KeptView | null = null;
+const keep = (view: KeptView): void => {
+  keptView = view;
+};
+
+/** Carte ouverte sur une sélection par son adresse, et telle qu'on l'avait quittée avant, si elle était ouverte. */
+interface Opening {
+  selection: OutingSelection;
+  kept: KeptView | null;
+}
+const openingOf = (query: string): Opening | null => {
+  const selection = selectionOf(query);
+  return selection && { selection, kept: keptView };
+};
+
+/** Vue à rendre en fermant la liste d'une sélection : celle d'avant toute liste. */
+const viewBefore = ({ kept }: Opening): MapView | null =>
+  kept && (kept.search.results?.before ?? { lat: kept.center.lat, lon: kept.center.lng, zoom: kept.zoom });
+
+/** Ce que la carte cadre d'elle-même, tant que l'utilisateur ne l'a pas prise en main : l'endroit choisi, ou la liste, une fois. */
+type Follow = 'place' | 'list' | null;
 
 /** Fiche ouverte : les sorties qui passent sous le toucher, et celle que l'on lit. */
 interface Card {
@@ -150,23 +176,33 @@ const fitCloser = (map: L.Map, bounds: TrackBounds, options: L.FitBoundsOptions)
   map.setView(map.unproject(southWest.add(northEast).add(bottomRight).subtract(topLeft).divideBy(2), zoom), zoom);
 };
 
-/** Emprise d'une zone et de ce qu'on en montre : ses sorties, sans leurs lointains, comme pour un endroit. */
-const zoneFrame = (map: L.Map, zone: Zone, outings: readonly { file: string }[], tracks: ReadonlyMap<string, OutingTrack>): L.LatLngBounds => {
+/** Point du plan des zones et des traces, en pixels du monde au zoom 0, sur la Terre. */
+const latLngOf = (x: number, y: number): L.LatLng => L.CRS.EPSG3857.pointToLatLng(L.point(x, y), 0);
+
+/** Milieu d'une zone. */
+const zoneCenter = (zone: Zone): LatLon => {
   const { minX, minY, maxX, maxY } = zoneBounds(zone);
-  const bounds = L.latLngBounds(map.unproject([minX, maxY], 0), map.unproject([maxX, minY], 0));
+  const { lat, lng } = latLngOf((minX + maxX) / 2, (minY + maxY) / 2);
+  return { lat, lon: lng };
+};
+
+/** Emprise d'une zone et de ce qu'on en montre : ses sorties, sans leurs lointains, comme pour un endroit. */
+const zoneFrame = (zone: Zone, outings: readonly { file: string }[], tracks: ReadonlyMap<string, OutingTrack>): L.LatLngBounds => {
+  const { minX, minY, maxX, maxY } = zoneBounds(zone);
+  const bounds = L.latLngBounds(latLngOf(minX, maxY), latLngOf(maxX, minY));
   const { lat, lng } = bounds.getCenter();
   const around = placeBounds({ lat, lon: lng }, outings.flatMap(({ file }) => tracks.get(file) ?? []), OUTING_PLACE_DEFAULTS);
   return around ? bounds.extend(around) : bounds;
 };
 
 /** Emprise entière des traces lues de ces sorties ; `null` si aucune ne l'est encore. */
-const wholeFrame = (map: L.Map, outings: readonly TracedOuting<LibrarySession>[], tracks: ReadonlyMap<string, OutingTrack>): L.LatLngBounds | null => {
+const wholeFrame = (outings: readonly TracedOuting<LibrarySession>[], tracks: ReadonlyMap<string, OutingTrack>): L.LatLngBounds | null => {
   const bounds = L.latLngBounds([]);
   for (const { file, startMs } of outings) {
     const track = tracks.get(file);
     if (!track || track.length < 4) continue;
     const { minX, minY, maxX, maxY } = worldLineOf(file, startMs, track);
-    bounds.extend(map.unproject([minX, maxY], 0)).extend(map.unproject([maxX, minY], 0));
+    bounds.extend(latLngOf(minX, maxY)).extend(latLngOf(maxX, minY));
   }
   return bounds.isValid() ? bounds : null;
 };
@@ -175,12 +211,14 @@ const wholeFrame = (map: L.Map, outings: readonly TracedOuting<LibrarySession>[]
  * Cadre la carte sur `frame` tant que l'utilisateur ne l'a pas prise en main (les traces arrivent une à une), et
  * suit son zoom. + et − en haut à droite, au-dessus du bouton du fond.
  */
-function MapDriver({ frame, asked, follow, covers, onZoom, onClick, onMenu, onMove }: {
+function MapDriver({ frame, asked, follow, covers, onReady, onZoom, onClick, onMenu, onMove }: {
   frame: Frame | null;
   /** Demandes de cadrage de l'utilisateur : une de plus recadre, même sur l'endroit déjà choisi. */
   asked: number;
-  follow: RefObject<boolean>;
+  follow: RefObject<Follow>;
   covers: Covers;
+  /** La carte est créée. */
+  onReady: () => void;
   /** Zoom de la carte, et celui auquel « Tout voir » l'a cadrée. */
   onZoom: (zoom: number, allZoom: number | null) => void;
   onClick: (event: L.LeafletMouseEvent) => void;
@@ -195,7 +233,7 @@ function MapDriver({ frame, asked, follow, covers, onZoom, onClick, onMenu, onMo
     map.zoomControl?.setPosition('topright');
     const container = map.getContainer();
     const release = (): void => {
-      follow.current = false;
+      follow.current = null;
     };
     const events = ['pointerdown', 'wheel', 'keydown'] as const;
     for (const name of events) container.addEventListener(name, release, { capture: true, passive: true });
@@ -207,8 +245,9 @@ function MapDriver({ frame, asked, follow, covers, onZoom, onClick, onMenu, onMo
     if (!frame) return;
     const options = fitOptions(covers, frame.all);
     if (frame.all) onZoom(map.getZoom(), fitZoom(map, frame.bounds, options).zoom);
-    if (follow.current) map.fitBounds(frame.bounds, options);
+    if (follow.current === 'place') map.fitBounds(frame.bounds, options);
   }, [map, frame, asked, follow, covers, onZoom]);
+  useEffect(onReady, [onReady]);
   return null;
 }
 
@@ -216,8 +255,7 @@ function MapDriver({ frame, asked, follow, covers, onZoom, onClick, onMenu, onMo
 const statusText = (ready: boolean, reading: OutingsReading | null, traced: number, shown: number): string | null => {
   if (!ready) return null;
   if (traced === 0) return "Aucune sortie avec une trace pour l'instant.";
-  if (reading?.paused) return `Lecture des sorties en pause pendant l'enregistrement : ${reading.done} sur ${reading.total}`;
-  if (reading) return `Lecture des sorties : ${reading.done} sur ${reading.total}`;
+  if (reading) return outingsReadingText(reading);
   return shown === 0 ? 'Aucune sortie pour ces choix.' : null;
 };
 
@@ -225,21 +263,28 @@ function OutingsMapPage() {
   const { search: query } = useLocation();
   const navigation = useNavigationType();
   const [restored] = useState(() => (isMapResume(query) || navigation === NavigationType.Pop ? keptView : null));
+  /** Liste demandée par l'adresse ; une vue rendue l'emporte. */
+  const [asList] = useState(() => (restored ? null : openingOf(query)));
+  /** La carte d'avant, rendue tout de suite ou en fermant la liste demandée. */
+  const past = restored ?? asList?.kept ?? null;
   // Lue une fois : ouverte plus tard par sa tuile, la carte repart de la dernière sortie.
   useEffect(() => {
     keptView = null;
-  }, []);
-  const [filters, setFilters] = useState(restored?.filters ?? OUTING_FILTERS_DEFAULT);
+    return () => {
+      // Retour du navigateur à la page de la sélection : la carte d'avant est encore derrière elle.
+      if (window.location.pathname === SELECTION_PATH) keptView ??= asList?.kept ?? null;
+    };
+  }, [asList]);
+  const [filters, setFilters] = useState(asList?.selection.kind === 'zone' ? asList.selection.filters : past?.filters ?? OUTING_FILTERS_DEFAULT);
   /** Sortie de l'endroit choisi, `null` : celui de la dernière sortie. */
-  const [placeFile, setPlaceFile] = useState(restored?.placeFile ?? null);
-  const [all, setAll] = useState(restored?.all ?? false);
+  const [placeFile, setPlaceFile] = useState(past?.placeFile ?? null);
+  const [all, setAll] = useState(past?.all ?? false);
   const [asked, setAsked] = useState(0);
   const [card, setCard] = useState(restored?.card ?? null);
   const [menu, setMenu] = useState<Menu | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const [zoom, setZoom] = useState<{ now: number; all: number }>({ now: restored?.zoom ?? Infinity, all: 0 });
-  /** Vrai tant que la carte se cadre d'elle-même. */
-  const follow = useRef(restored === null);
+  const follow = useRef<Follow>(restored ? null : asList ? 'list' : 'place');
 
   const { status } = useLibraryFields('status');
   const { ready, traced, view, traceless, families, places, place, tracks, reading } = useOutingsMap(filters, placeFile);
@@ -255,11 +300,16 @@ function OutingsMapPage() {
   const cardRef = useRef<HTMLElement>(null);
   const covers = useMemo<Covers>(() => ({ panel: panelRef, foot: footRef }), []);
 
-  const search = useOutingSearch({ traced, tracks, filters, onFilters: setFilters, restored: restored?.search ?? null });
+  const search = useOutingSearch({
+    traced, tracks, filters, onFilters: setFilters,
+    initial: restored?.search ?? (asList && searchOn(asList.selection, viewBefore(asList))),
+  });
   const { drawing, kind, zone, results, selected } = search.state;
   const zoneOpen = drawing || zone !== null;
   /** Résultats de la liste ouverte ; `null` : la carte entière. */
   const listed = results ? search.found : null;
+  /** Sortie de départ des semblables ; `null` pour la liste d'une zone. */
+  const source = results?.sourceFile ? traced.find(({ file }) => file === results.sourceFile) ?? null : null;
 
   const { shown, counts } = view;
   /** Sorties dessinées : la liste ouverte seule, sinon toutes. */
@@ -304,8 +354,9 @@ function OutingsMapPage() {
     restored ? { center: restored.center, zoom: restored.zoom } : null
   );
   if (firstView === null && ready) {
-    const now = place ? 13 : VIEW.emptyZoom;
-    setFirstView({ center: place ? [place.center.lat, place.center.lon] : DEFAULT_MAP_CENTER, zoom: now });
+    const start = asList?.selection.kind === 'zone' ? zoneCenter(asList.selection.zone) : source?.start ?? place?.center;
+    const now = start ? 13 : VIEW.emptyZoom;
+    setFirstView({ center: start ? [start.lat, start.lon] : DEFAULT_MAP_CENTER, zoom: now });
     // Sans aucune trace, rien ne cadre la carte ensuite, donc rien ne dirait son zoom.
     setZoom((z) => ({ ...z, now }));
   }
@@ -317,7 +368,7 @@ function OutingsMapPage() {
 
   /** Cadre un endroit, ou tous (`null`). */
   const choose = useCallback((target: OutingPlace | null) => {
-    follow.current = true;
+    follow.current = 'place';
     setCard(null);
     setAll(target === null);
     // Sa sortie la plus récente : une sortie ajoutée peut déplacer le centre, pas perdre l'endroit.
@@ -331,13 +382,13 @@ function OutingsMapPage() {
     const bounds = trackBounds([first, ...others].map((p) => p.center));
     if (others.length === 0) choose(first);
     else if (map && bounds) {
-      follow.current = false;
+      follow.current = null;
       setCard(null);
       fitCloser(map, bounds, fitOptions(covers, true));
     }
   }, [choose, covers]);
 
-  const { draw, leaveZone, openResults, openSimilar, closeResults: closeList, select } = search;
+  const { draw, leaveZone, closeResults: closeList, select } = search;
   const toggleZone = (): void => {
     if (zoneOpen) leaveZone();
     else {
@@ -345,41 +396,34 @@ function OutingsMapPage() {
       draw();
     }
   };
-  /** Vue à poser une fois la liste ouverte ou fermée : la carte a alors sa nouvelle taille. */
-  const nextView = useRef<'results' | MapView | null>(null);
-  /** Ouvre une liste par `show`, avec la vue à rendre en la fermant. */
-  const openList = (show: (before: MapView) => void): void => {
-    const map = mapRef.current;
-    if (!map) return;
-    follow.current = false;
-    nextView.current = 'results';
-    const { lat, lng } = map.getCenter();
-    show({ lat, lon: lng, zoom: map.getZoom() });
-  };
-  /** « Sorties semblables » d'une sortie ; rien pour une famille qui n'en a pas. */
-  const similarOf = ({ file, family }: TracedOuting<LibrarySession>): (() => void) | undefined => (hasSimilarOutings(family) ? () => {
-    setCard(null);
-    closeMenu();
-    openList((before) => openSimilar(file, before));
-  } : undefined);
+  /** Vue à poser une fois la liste fermée : la carte a alors sa nouvelle taille. */
+  const nextView = useRef<MapView | null>(null);
   const closeResults = (): void => {
+    follow.current = null;
     nextView.current = results?.before ?? null;
     closeList();
   };
-  // Une seule fois par ouverture : ni un filtre, ni une trace de plus ne recadrent.
   useEffect(() => {
     const map = mapRef.current;
     const next = nextView.current;
     nextView.current = null;
     if (!map || !next) return;
     map.invalidateSize({ animate: false, pan: false });
-    if (next !== 'results') {
-      map.setView([next.lat, next.lon], next.zoom, { animate: false });
-      return;
-    }
-    const bounds = listed && (zone ? zoneFrame(map, zone, listed.shown, tracks) : wholeFrame(map, listed.shown, tracks));
-    if (bounds) map.fitBounds(bounds, { ...fitOptions(covers, false), animate: false });
-  }, [results, listed, zone, tracks, covers]);
+    map.setView([next.lat, next.lon], next.zoom, { animate: false });
+  }, [results]);
+  /** La carte existe : elle naît après la page, et peut-être après les traces de la liste. */
+  const [mapReady, setMapReady] = useState(false);
+  const onReady = useCallback(() => setMapReady(true), []);
+  // Une seule fois par ouverture, dès qu'une trace trouvée est lue : ni un filtre, ni une trace de plus ne recadrent.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!mapReady || !map || follow.current !== 'list' || !listed || listed.shown.length === 0) return;
+    const bounds = zone ? zoneFrame(zone, listed.shown, tracks) : wholeFrame(listed.shown, tracks);
+    if (!bounds) return;
+    follow.current = null;
+    map.invalidateSize({ animate: false, pan: false });
+    map.fitBounds(bounds, { ...fitOptions(covers, false), animate: false });
+  }, [mapReady, listed, zone, tracks, covers]);
   // Échap et retour d'Android : la liste d'abord, puis la zone.
   useCloseOnEscapeOrBack(leaveZone, zoneOpen);
   useCloseOnEscapeOrBack(closeResults, results !== null);
@@ -452,11 +496,20 @@ function OutingsMapPage() {
     if (x >= box.left && x <= box.right && y >= box.top - VIEW.marginPx && y <= box.bottom) map.panBy([0, y - box.top + 2 * VIEW.marginPx]);
   }, [touched]);
 
-  /** Garde la vue pour le retour, quand on part voir une sortie ou la liste de celles sans trace. */
+  /** Garde la vue pour le retour, quand on part voir une sortie, une sélection ou la liste de celles sans trace. */
   const keepView = (): void => {
     const map = mapRef.current;
-    if (map) keptView = { filters, placeFile, all, card, search: search.state, center: map.getCenter(), zoom: map.getZoom() };
+    if (map) keep({ filters, placeFile, all, card, search: search.state, center: map.getCenter(), zoom: map.getZoom() });
   };
+  const navigate = useNavigate();
+  /** Ouvre la page qui liste les sorties d'une sélection. */
+  const openSelection = (selection: OutingSelection): void => {
+    keepView();
+    navigate(`${SELECTION_PATH}?${selectionParams(selection)}`);
+  };
+  /** « Sorties semblables » d'une sortie ; rien pour une famille qui n'en a pas. */
+  const similarOf = ({ file, family }: TracedOuting<LibrarySession>): (() => void) | undefined =>
+    (hasSimilarOutings(family) ? () => openSelection({ kind: 'similar', file }) : undefined);
   const openSession = useOpenSession();
   const openOuting = ({ file, family }: TracedOuting<LibrarySession>): void => {
     keepView();
@@ -486,8 +539,6 @@ function OutingsMapPage() {
     </p>
   );
   const opening = status === 'opening' && <p className="ui-hint">Lecture de la mémoire…</p>;
-  /** Sortie de départ des semblables ; `null` pour la liste d'une zone. */
-  const source = results?.sourceFile ? traced.find(({ file }) => file === results.sourceFile) ?? null : null;
   const listedCount = listed?.shown.length ?? 0;
   const listedFamilies = listed ? families.filter((family) => listed.counts[family] > 0) : [];
   /** La liste n'a que la sortie de départ, tous sports montrés. */
@@ -495,8 +546,8 @@ function OutingsMapPage() {
   const resultsPart = results && listed && (
     <OutingResults
       title={`${plural(listedCount, 'sortie')} ${results.sourceFile === null ? 'dans la zone' : listedCount > 1 ? 'semblables' : 'semblable'}`}
-      note={source && `Même trajet que ${outingName(source)}, ${weekdayDayMonthYear(source.startMs)}, dans un sens ou dans l'autre`}
-      message={message ?? (onlySource ? 'Aucune autre sortie sur ce trajet.' : null)}
+      note={source && sameRouteText(source)}
+      message={message ?? (onlySource ? NO_SIMILAR_TEXT : null)}
       outings={listed.shown} families={listedFamilies} counts={listed.counts}
       filters={search.filters} sourceFile={results.sourceFile} selected={selected}
       onFilters={search.setFilters} onSelect={select} onOpen={openResult} onClose={closeResults} />
@@ -553,7 +604,7 @@ function OutingsMapPage() {
       <div className="outings-stage">
         {firstView && (
           <MapContainer ref={mapRef} className="outings-map" center={firstView.center} zoom={firstView.zoom}>
-            <MapDriver frame={frame} asked={asked} follow={follow} covers={covers} onZoom={onZoom} onClick={onMapClick} onMenu={onMapMenu} onMove={closeMenu} />
+            <MapDriver frame={frame} asked={asked} follow={follow} covers={covers} onReady={onReady} onZoom={onZoom} onClick={onMapClick} onMenu={onMapMenu} onMove={closeMenu} />
             <MapAutoResize />
             <BaseTileLayer family="toutes" position="topright" />
             <OutingsLayer lines={lines} weight={narrow ? LINE_WEIGHT.narrow : LINE_WEIGHT.wide} satellite={satellite} hidden={ringsShown} chosen={chosenLine} />
@@ -565,7 +616,7 @@ function OutingsMapPage() {
         {/* Ce que dit la carte passe sous la barre du tracé, ou en tête de la liste. */}
         {message && !drawing && !results && <p className="outings-status num" role="status">{message}</p>}
         {drawing && <ZoneDrawBar kind={kind} message={message} onKind={search.setKind} />}
-        {zone && !results && <ZoneActions count={search.found?.shown.length ?? 0} onClear={draw} onShow={() => openList(openResults)} />}
+        {zone && !results && <ZoneActions count={search.found?.shown.length ?? 0} onClear={draw} onShow={() => openSelection({ kind: 'zone', zone, filters })} />}
         {narrow && !chosen && !zoneOpen && !results && (
           <div ref={footRef} className="outings-foot">
             {/* Au téléphone, dans la vue « Tout voir » seulement ; sa place est déjà comptée quand la carte s'y cadre. */}

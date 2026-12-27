@@ -1,16 +1,15 @@
 import { useCallback, useMemo, useState } from 'react';
-import { worldLine, type WorldLine } from '../library/outingHit';
-import { hasSimilarOutings, similarTo } from '../library/outingSimilarity';
+import type { OutingSelection } from '../library/outingSelection';
 import type { OutingTrack } from '../library/outingTrack';
-import { outingsInZone, type Zone, type ZoneKind } from '../library/outingZone';
-import { OUTING_FILTERS_DEFAULT, outingsView, type OutingFilters, type OutingsView, type TracedOuting } from '../library/outingsView';
+import type { Zone, ZoneKind } from '../library/outingZone';
+import { OUTING_FILTERS_DEFAULT, type OutingFilters, type OutingsView, type TracedOuting } from '../library/outingsView';
 import type { LibrarySession } from '../library/record';
-import { useNow } from './useNow';
+import { useFoundOutings } from './useFoundOutings';
 
 /**
  * Recherche sur la carte des sorties : la zone que l'on trace (lot 373), les sorties semblables à une autre (lot 374),
  * et la liste de résultats, d'où qu'elle vienne. L'état et les sorties trouvées ; la page tient la carte, son cadrage
- * et la touche retour.
+ * et la touche retour. La liste s'ouvre avec la page, par son adresse (`searchOn`, lot 378).
  */
 
 /** Vue de la carte, à rendre en fermant la liste. */
@@ -26,7 +25,8 @@ interface OpenResults {
   sourceFile: string | null;
   /** Filtres propres à la liste, `null` : ceux de la carte, que la liste partage. */
   filters: OutingFilters | null;
-  before: MapView;
+  /** `null` : la carte n'était pas ouverte avant, elle reste où elle est. */
+  before: MapView | null;
 }
 
 /** Gardé par la page pour le retour d'une analyse. */
@@ -43,17 +43,14 @@ export interface OutingSearchState {
 
 const SEARCH_OFF: OutingSearchState = { drawing: false, kind: 'rect', zone: null, results: null, selected: null };
 
-/** Traces déjà projetées, tant que leur trace vit. */
-const worldLines = new WeakMap<OutingTrack, WorldLine>();
-
-/** Trace d'une sortie dans le plan des tuiles, projetée une seule fois. */
-export const worldLineOf = (file: string, startMs: number, track: OutingTrack): WorldLine => {
-  const known = worldLines.get(track);
-  if (known) return known;
-  const line = worldLine(file, startMs, track);
-  worldLines.set(track, line);
-  return line;
-};
+/**
+ * Liste ouverte sur une sélection : la zone, avec les filtres de la carte, ou les semblables d'une sortie, toutes
+ * familles et depuis le début, sans zone.
+ */
+export const searchOn = (selection: OutingSelection, before: MapView | null): OutingSearchState =>
+  selection.kind === 'zone'
+    ? { ...SEARCH_OFF, kind: selection.zone.kind, zone: selection.zone, results: { sourceFile: null, filters: null, before } }
+    : { ...SEARCH_OFF, results: { sourceFile: selection.file, filters: OUTING_FILTERS_DEFAULT, before } };
 
 export interface OutingSearch {
   state: OutingSearchState;
@@ -69,57 +66,24 @@ export interface OutingSearch {
   place: (zone: Zone) => void;
   /** Quitte le mode tracé et oublie la zone. */
   leaveZone: () => void;
-  /** Ouvre la liste des sorties de la zone ; `before` : la vue à rendre en la fermant. */
-  openResults: (before: MapView) => void;
-  /**
-   * Ouvre la liste des sorties semblables à `file`, toutes familles et depuis le début, à la place de la zone ou de la
-   * liste ouverte, dont la vue à rendre est alors gardée.
-   */
-  openSimilar: (file: string, before: MapView) => void;
   /** Ferme la liste ; la zone reste posée. */
   closeResults: () => void;
   select: (file: string | null) => void;
 }
 
-/** `filters` et `onFilters` : ceux de la carte. `restored` : l'état gardé au départ vers une analyse. */
-export const useOutingSearch = ({ traced, tracks, filters: mapFilters, onFilters, restored }: {
+/** `filters` et `onFilters` : ceux de la carte. `initial` : l'état gardé au départ vers une autre page, ou celui de `searchOn`. */
+export const useOutingSearch = ({ traced, tracks, filters: mapFilters, onFilters, initial }: {
   traced: TracedOuting<LibrarySession>[];
   tracks: ReadonlyMap<string, OutingTrack>;
   filters: OutingFilters;
   onFilters: (filters: OutingFilters) => void;
-  restored: OutingSearchState | null;
+  initial: OutingSearchState | null;
 }): OutingSearch => {
-  const [state, setState] = useState(restored ?? SEARCH_OFF);
-  const nowMs = useNow();
+  const [state, setState] = useState(initial ?? SEARCH_OFF);
   const { zone, results } = state;
-  const sourceFile = results?.sourceFile ?? null;
-  const sourceTrack = sourceFile === null ? undefined : tracks.get(sourceFile);
-  /** Gardée tant que la sortie de départ est la même : seules les traces lues depuis sont comparées. */
-  const isSimilar = useMemo(() => (sourceTrack ? similarTo(sourceTrack) : null), [sourceTrack]);
-
-  /** Fichiers trouvés, filtres mis à part ; `null` sans rien à chercher. */
-  const files = useMemo<ReadonlySet<string> | null>(() => {
-    if (sourceFile !== null) {
-      return new Set(traced.flatMap(({ file, family }) => {
-        if (file === sourceFile) return [file];
-        const track = hasSimilarOutings(family) ? tracks.get(file) : undefined;
-        return track && isSimilar?.(track) ? [file] : [];
-      }));
-    }
-    if (!zone) return null;
-    const lines = traced.flatMap(({ file, startMs }) => {
-      const track = tracks.get(file);
-      return track ? [worldLineOf(file, startMs, track)] : [];
-    });
-    return new Set(outingsInZone(lines, zone));
-  }, [sourceFile, isSimilar, zone, traced, tracks]);
-
   const own = results?.filters ?? null;
   const filters = own ?? mapFilters;
-  const found = useMemo(
-    () => files && outingsView(traced.filter(({ file }) => files.has(file)), filters, nowMs),
-    [files, traced, filters, nowMs]
-  );
+  const found = useFoundOutings({ traced, tracks, zone, sourceFile: results?.sourceFile ?? null, filters });
 
   const setFilters = useCallback((next: OutingFilters): void => {
     if (own) setState((s) => ({ ...s, results: s.results && { ...s.results, filters: next } }));
@@ -130,11 +94,6 @@ export const useOutingSearch = ({ traced, tracks, filters: mapFilters, onFilters
     setKind: (kind: ZoneKind) => setState((s) => ({ ...s, kind })),
     place: (next: Zone) => setState((s) => ({ ...s, drawing: false, zone: next })),
     leaveZone: () => setState((s) => ({ ...s, drawing: false, zone: null })),
-    openResults: (before: MapView) => setState((s) => ({ ...s, results: { sourceFile: null, filters: null, before }, selected: null })),
-    openSimilar: (sourceFile: string, before: MapView) => setState((s) => ({
-      ...s, drawing: false, zone: null, selected: null,
-      results: { sourceFile, filters: OUTING_FILTERS_DEFAULT, before: s.results?.before ?? before },
-    })),
     closeResults: () => setState((s) => ({ ...s, results: null, selected: null })),
     select: (file: string | null) => setState((s) => ({ ...s, selected: file })),
   }), []);

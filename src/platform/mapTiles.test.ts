@@ -19,11 +19,13 @@ interface Call {
 }
 
 /** Résolveur sur une mémoire et un serveur factices ; `serve` répond tout de suite, sinon la requête attend `answer`. */
-const setup = ({ stored = {}, serve, online = true, template }: {
+const setup = ({ stored = {}, serve, online = true, template, storing }: {
   stored?: Record<string, StoredTile>;
   serve?: (url: string) => FetchedTile;
   online?: boolean;
   template?: (base: 'plan' | 'satellite') => string;
+  /** Attendu avant de garder chaque tuile ; une promesse rejetée : elle n'est pas gardée. */
+  storing?: () => Promise<void>;
 } = {}) => {
   const memory = new Map(Object.entries(stored));
   const calls: Call[] = [];
@@ -32,6 +34,7 @@ const setup = ({ stored = {}, serve, online = true, template }: {
   const resolver = createTileResolver({
     store: { read: async (key) => memory.get(key) ?? null },
     keep: async (key, blob) => {
+      if (storing) await storing();
       kept.push(key);
       memory.set(key, { blob, savedAtMs: NOW });
     },
@@ -160,6 +163,59 @@ describe('requêtes partagées', () => {
     gone.abort();
     expect(await resolver.resolveTile(TILE, 'plan', 256, gone.signal)).toBeNull();
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe('tuile reçue, pas encore gardée', () => {
+  /** Rangement qui traîne jusqu'à `finish`. */
+  const slowStoring = () => {
+    let finish: () => void = () => undefined;
+    const done = new Promise<void>((resolve) => { finish = resolve; });
+    return { storing: () => done, finish: () => finish() };
+  };
+
+  it('est rendue sans attendre, et une seconde demande ne repart pas au serveur', async () => {
+    const blob = image('reçue');
+    const { storing, finish } = slowStoring();
+    const { resolver, calls, kept } = setup({ serve: () => blob, storing });
+    expect(await resolver.resolveTile(TILE, 'plan', 256)).toBe(blob);
+    expect(kept).toEqual([]);
+    expect(await resolver.resolveTile(TILE, 'plan', 256, new AbortController().signal)).toBe(blob);
+    expect(await resolver.resolveExactTile(TILE, 'plan')).toBe(blob);
+    finish();
+    await flush();
+    expect(kept).toEqual([tileKey(TILE)]);
+    expect(await resolver.resolveTile(TILE, 'plan', 256)).toBe(blob);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('se redemande si elle n’a pas pu être gardée', async () => {
+    const { resolver, calls } = setup({ serve: () => image('reçue'), storing: () => Promise.reject(new Error('disque plein')) });
+    await resolver.resolveTile(TILE, 'plan', 256);
+    await flush();
+    await resolver.resolveTile(TILE, 'plan', 256);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('un abandon à cet instant ne coupe rien et la laisse partagée, puis elle est gardée', async () => {
+    const blob = image('reçue');
+    const gone = new AbortController();
+    // Coupé pendant le rangement, avant que le demandeur ait vu la réponse.
+    const { storing, finish } = slowStoring();
+    const { resolver, calls, kept } = setup({
+      serve: () => blob,
+      storing: () => {
+        gone.abort();
+        return storing();
+      },
+    });
+    expect(await resolver.resolveTile(TILE, 'plan', 256, gone.signal)).toBeNull();
+    expect(calls[0].signal.aborted).toBe(false);
+    expect(await resolver.resolveTile(TILE, 'plan', 256)).toBe(blob);
+    finish();
+    await flush();
+    expect(kept).toEqual([tileKey(TILE)]);
+    expect(calls).toHaveLength(1);
   });
 });
 

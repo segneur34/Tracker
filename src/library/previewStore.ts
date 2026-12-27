@@ -1,4 +1,5 @@
 import { launchMark } from '../core/launchTiming';
+import { createDeferredWrite } from '../platform/deferredWrite';
 import { onPageHidden, previewDocument, type PreviewBackend } from '../platform/previewStore';
 import {
   PREVIEW_FORMAT_VERSION, PREVIEW_STORE_DEFAULTS, decodePreview, encodePreview, parsePreviewDocument, previewEntriesToEvict,
@@ -37,8 +38,6 @@ interface HeldEntry {
  */
 export const createPreviewStore = (backend: PreviewBackend, options: PreviewStoreOptions = PREVIEW_STORE_DEFAULTS): PreviewStore => {
   let held: Promise<Map<string, HeldEntry>> | null = null;
-  let dirty = false;
-  let timer: ReturnType<typeof setTimeout> | null = null;
 
   const load = async (): Promise<Map<string, HeldEntry>> => {
     launchMark('traces-lecture');
@@ -57,31 +56,15 @@ export const createPreviewStore = (backend: PreviewBackend, options: PreviewStor
 
   const entries = (): Promise<Map<string, HeldEntry>> => (held ??= load());
 
-  const flush = async (): Promise<void> => {
-    if (timer !== null) {
-      clearTimeout(timer);
-      timer = null;
-    }
-    if (!dirty || !held) return;
-    dirty = false;
-    const doc: PreviewDocument = { version: PREVIEW_FORMAT_VERSION, entries: {} };
-    for (const [key, entry] of await held) doc.entries[key] = entry.stored;
-    try {
+  // Disque plein ou refusé : les vignettes restent affichées, simplement pas gardées.
+  const { schedule, flush } = createDeferredWrite({
+    delayMs: options.writeDelayMs,
+    write: async () => {
+      const doc: PreviewDocument = { version: PREVIEW_FORMAT_VERSION, entries: {} };
+      for (const [key, entry] of await entries()) doc.entries[key] = entry.stored;
       await backend.write(JSON.stringify(doc));
-    } catch {
-      // Disque plein ou refusé : les vignettes restent affichées, simplement pas gardées.
-      dirty = true;
-    }
-  };
-
-  const schedule = (): void => {
-    dirty = true;
-    if (timer !== null) clearTimeout(timer);
-    timer = setTimeout(() => {
-      timer = null;
-      void flush();
-    }, options.writeDelayMs);
-  };
+    },
+  });
 
   return {
     stored: async (key, fp) => {

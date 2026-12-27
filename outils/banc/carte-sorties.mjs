@@ -22,8 +22,10 @@
 // nombres font le compteur, et toucher un anneau fondu rapproche et le sépare. Dans deux autres (lot 373), soixante
 // sorties : la zone à la souris, à l'ordinateur, et au doigt, au téléphone. Carré et rond au point commun, nombre du
 // bouton = lignes = traces ; un trait trop court, un pincement, un trait repris par le système n'en posent pas et la
-// carte n'est jamais bloquée ; filtre et double tri dans la liste ; retour d'une analyse à la même liste ; Échap et
-// retour d'Android dans l'ordre ; rien ne déborde de 320 à 3440 px. Dans deux autres encore (lot 374), les sorties
+// carte n'est jamais bloquée ; la page de liste que le bouton ouvre (lot 378) : onglets, tris, filtres dits, analyse et
+// retour au même défilement, rechargement, retour à la carte ; puis, par « Voir sur la carte », la petite liste : filtre
+// et double tri, retour d'une analyse à la même liste ; Échap et retour d'Android dans l'ordre ; rien ne déborde de 320
+// à 3440 px. Dans deux autres encore (lot 374), les sorties
 // semblables, au clic droit et à l'appui long : une boucle à l'endroit, à l'envers, partie d'ailleurs et à vélo, sans
 // celle faite deux fois, sa moitié ni la même en wing ; le menu, son bouton dans la fiche, le relâcher, le retour d'une
 // analyse. `--zone` ne joue que ces quatre-là, `--semblables` que les deux dernières (une minute).
@@ -739,6 +741,41 @@ function zoneRead() {
   };
 })()`;
 }
+/** Ce que montre la page de liste d'une sélection (lot 378) ; `names` dans l'ordre des lignes. */
+function selectionRead() {
+  return `(() => {
+  const clean = (e) => e?.innerText.replace(/\\s+/g, ' ').trim() ?? null;
+  const all = (s) => [...document.querySelectorAll(s)];
+  return {
+    path: location.pathname,
+    title: clean(document.querySelector('.lib-banner h1'))?.toLowerCase() ?? null,
+    count: clean(document.querySelector('.lib-banner__count')),
+    rows: all('.lib-row').length,
+    names: all('.lib-row').map((r) => clean(r.querySelector('.lib-row__name')) + ' ' + clean(r.querySelector('.lib-row__date'))),
+    previews: all('.lib-row__preview').length,
+    text: clean(document.querySelector('.selection-head__text')),
+    link: clean(document.querySelector('.selection-head .ui-btn'))?.toLowerCase() ?? null,
+    tabs: all('.lib-bar .ui-tab').map((b) => clean(b).toLowerCase() +(b.getAttribute('aria-pressed') === 'true' ? ' *' : '')),
+    groups: all('.session-group__title').map(clean),
+    scroll: Math.round(scrollY),
+  };
+})()`;
+}
+/** Ce qui déborde dans la page de liste d'une sélection. */
+function selectionOverflow() {
+  return `(() => {
+  const out = [];
+  if (document.documentElement.scrollWidth > innerWidth) out.push('page plus large que l’écran');
+  for (const e of document.querySelectorAll('.lib-banner, .lib-banner h1, .selection-head > *, .lib-bar > *, .lib-bar .ui-tab, .session-sort__button, .lib-row')) {
+    const r = e.getBoundingClientRect();
+    if (r.width > 0 && (r.left < -1 || r.right > innerWidth + 1)) out.push((e.className || e.tagName) + ' hors de l’écran');
+  }
+  for (const e of document.querySelectorAll('.lib-banner h1, .selection-head .ui-btn, .lib-bar .ui-tab, .session-sort__button span')) if (e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0) out.push('texte coupé : ' + e.textContent);
+  const parts = [...document.querySelectorAll('.lib-bar > *, .selection-head > *')].map((e) => [e.className, e.getBoundingClientRect()]).filter(([, r]) => r.width > 0 && r.height > 0);
+  for (const [i, [name, a]] of parts.entries()) for (const [other, b] of parts.slice(i + 1)) if (a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1) out.push(name + ' sur ' + other);
+  return out.join(' ; ');
+})()`;
+}
 /** Ce qui déborde autour de la zone et de sa liste. */
 function zoneOverflow() {
   return `(() => {
@@ -849,11 +886,45 @@ function zoneTools(t) {
     test(`zone, ${label} : rien ne déborde`, problems === '', problems);
     if (shot) await t.shoot(`carte-zone-${label.replace(/[^a-z0-9]+/gi, '-')}`);
   };
-  return { COMMON_AT, fill, look, view, spot, drag, trace, drawnNow, escape, sortBy, fits };
+  const list = async () => (await t.evaluate(selectionRead())) ?? {};
+  /** Attend la page de liste, ses traces lues. */
+  const listOpen = async () => {
+    await t.waitFor(`location.pathname === '/carte/sorties' && document.querySelectorAll('.lib-row').length > 0 && !document.querySelector('.selection-head__text')?.textContent.includes('Lecture des sorties')`, { timeout: 15_000 });
+    await t.settle();
+    return list();
+  };
+  /** « Voir les n sorties » : la page de liste (lot 378). */
+  const openList = async () => {
+    await t.click('.outing-zone-actions__show');
+    return listOpen();
+  };
+  /** « Voir sur la carte » : la carte avec elles seules et leur petite liste. */
+  const showOnMap = async () => {
+    await t.clickText('Voir sur la carte', '.selection-head a');
+    await t.waitFor(`location.pathname === '/carte' && Boolean(document.querySelector('.outing-results')) && Boolean(document.querySelector('.outings-map .leaflet-top'))`, { timeout: 5000 });
+    await t.settle();
+    await t.commonPoint();
+  };
+  /** Retour du navigateur, jusqu'à ce que `ready` soit vrai. */
+  const back = async (ready) => {
+    await t.evaluate(`history.back(); 'ok'`);
+    await t.waitFor(ready, { timeout: 5000 });
+    await t.settle();
+    await t.commonPoint();
+  };
+  const listFits = async (test, label, shot = true) => {
+    await t.settle();
+    const problems = await t.evaluate(selectionOverflow());
+    test(`page de liste, ${label} : rien ne déborde`, problems === '', problems);
+    if (shot) await t.shoot(`selection-${label.replace(/[^a-z0-9]+/gi, '-')}`);
+  };
+  /** La carte est là, sans liste. */
+  const ON_MAP = `location.pathname === '/carte' && !document.querySelector('.outing-results') && Boolean(document.querySelector('.outings-map .leaflet-top'))`;
+  return { COMMON_AT, ON_MAP, fill, look, view, spot, drag, trace, drawnNow, escape, sortBy, fits, list, listOpen, openList, showOnMap, back, listFits };
 }
 /** Zone, liste et retours, à la souris. */
 async function zoneDesktop(t, test) {
-  const { COMMON_AT, fill, look, view, spot, drag, trace, drawnNow, escape, sortBy, fits } = zoneTools(t);
+  const { COMMON_AT, ON_MAP, fill, look, view, spot, drag, trace, drawnNow, escape, sortBy, fits, list, listOpen, openList, showOnMap, back, listFits } = zoneTools(t);
   await fill();
   // La zone du point commun : les trois sorties, carré puis rond.
   await view(...COMMON_AT, 15);
@@ -890,15 +961,30 @@ async function zoneDesktop(t, test) {
   await trace('rond', 120, ...COMMON_AT);
   page = await look();
   test('zone ronde au point commun : les trois mêmes', page.show === 'voir les 3 sorties', JSON.stringify(page));
-  await t.click('.outing-zone-actions__show');
-  await t.settle({ max: 2000 });
+  // La page de liste (lot 378), le retour du navigateur, puis « Voir sur la carte ».
+  await t.commonPoint();
+  const posed = await t.evaluate(VIEW);
+  let open = await openList();
+  test('« Voir les 3 sorties » ouvre la page de liste, sans onglet pour une seule activité', open.title === 'sorties de la zone' && open.count === '3 sorties' && open.rows === 3 && open.previews === 3 && open.text === '' && open.tabs.length === 0, JSON.stringify(open));
+  await back(ON_MAP);
+  await t.commonPoint();
+  page = await look();
+  test('le retour du navigateur rend la carte, la zone posée, sans liste, à la même vue', page.show === 'voir les 3 sorties' && page.handles === 2 && page.title === null && sameView(await t.evaluate(VIEW), posed), JSON.stringify([page, posed, await t.evaluate(VIEW)]));
+  await openList();
+  await showOnMap();
   page = await look();
   test('la liste : trois lignes, leur sport seul, trois traces', page.rows === 3 && page.title === '3 sorties dans la zone' && JSON.stringify(page.families) === '["Voile, 3 sorties"]' && page.button === null && page.handles === 0 && (await drawnNow()) === 3, JSON.stringify([page, await drawnNow()]));
   await fits(test, '1440-liste');
   // Échap, puis le retour d'Android : la liste, la zone, la page.
   await escape();
+  await t.settle();
   page = await look();
-  test('Échap ferme la liste, la zone reste', page.title === null && page.show === 'voir les 3 sorties' && page.handles === 2, JSON.stringify(page));
+  test('Échap ferme la liste, la zone reste, à la vue d’avant', page.title === null && page.show === 'voir les 3 sorties' && page.handles === 2 && sameView(await t.evaluate(VIEW), posed), JSON.stringify([page, posed, await t.evaluate(VIEW)]));
+  // Retour, retour : la page, puis la carte d'avant.
+  await back(`location.pathname === '/carte/sorties' && document.querySelectorAll('.lib-row').length === 3`);
+  await back(ON_MAP);
+  page = await look();
+  test('deux retours du navigateur depuis « Voir sur la carte » : la zone est encore posée', page.show === 'voir les 3 sorties' && page.handles === 2, JSON.stringify(page));
   await escape();
   page = await look();
   test('puis la zone, la carte reste', page.button === 'false' && page.show === null && page.dragging === true && (await t.evaluate(`location.pathname`)) === '/carte', JSON.stringify(page));
@@ -928,8 +1014,44 @@ async function zoneDesktop(t, test) {
   await trace('carré', half, 0, 0);
   page = await look();
   test('zone au départ : le nombre du bouton', page.show === `voir les ${through.length} sorties`, `${page.show}, attendu ${through.length}`);
-  await t.click('.outing-zone-actions__show');
-  await t.settle({ max: 2000 });
+  open = await openList();
+  const tabCounts = open.tabs.slice(1).map((tab) => Number(/\((\d+)\)/.exec(tab)?.[1]));
+  test('page de liste : autant de lignes que le bouton, un onglet par activité', open.rows === through.length && open.count === `${through.length} sorties` && open.tabs[0] === `tous (${through.length}) *` && tabCounts.length > 1 && tabCounts.reduce((sum, n) => sum + n, 0) === through.length, JSON.stringify([open.rows, open.count, open.tabs]));
+  await listFits(test, '1440x900');
+  // Un onglet, deux tris, une ligne du bas : l'analyse, puis la même page.
+  const biggest = tabCounts.indexOf(Math.max(...tabCounts)) + 1;
+  await t.click(`document.querySelectorAll('.lib-bar .ui-tab')[${biggest}]`);
+  await t.wait(200);
+  const pageSort = async (field, label) => {
+    await t.click(`[...document.querySelectorAll('.lib-bar .session-sort__button')][${field}]`);
+    await t.waitFor(`Boolean(document.querySelector('.session-sort__sheet'))`, { timeout: 2000 });
+    await t.click(`[...document.querySelectorAll('.session-sort__sheet [role=option]')].find((o) => o.textContent.trim() === ${JSON.stringify(label)})`);
+    await t.wait(150);
+  };
+  const byDate = (await list()).names;
+  await pageSort(0, 'distance');
+  const byDistance = await list();
+  test('un onglet réduit la liste, un tri la réordonne', byDate.length === tabCounts[biggest - 1] && byDistance.names.length === byDate.length && byDistance.names.join() !== byDate.join() && byDistance.groups.length === 0, JSON.stringify([byDate.length, tabCounts, byDistance.names.length]));
+  await pageSort(1, 'v. max');
+  open = await list();
+  test('deux tris : des paliers, qui font tout l’onglet', open.groups.length > 1 && open.groups.reduce((sum, g) => sum + Number(/(\d+) sorties?$/.exec(g)?.[1]), 0) === byDate.length, open.groups.join(' | '));
+  await listFits(test, '1440x900-deux-tris', false);
+  await t.evaluate(`[...document.querySelectorAll('.lib-row')].at(-1).scrollIntoView({ block: 'center' }); 'ok'`);
+  await t.settle();
+  open = await list();
+  await t.click(`[...document.querySelectorAll('.lib-row__main')].at(-1)`);
+  test('une ligne ouvre son analyse', await t.waitFor(`location.pathname.endsWith('/analyse') && location.search.includes('depuis=selection')`));
+  const LIST_BACK = `[...document.querySelectorAll('.an-page a, .an-sheet a')].find((a) => a.textContent.includes('Sorties de la zone'))`;
+  await t.waitFor(`Boolean(${LIST_BACK})`, { timeout: 15_000 });
+  await t.click(LIST_BACK);
+  let again = await listOpen();
+  test('son retour rend la page : même onglet, mêmes lignes, même défilement', open.scroll > 0 && JSON.stringify([again.tabs, again.names, again.scroll]) === JSON.stringify([open.tabs, open.names, open.scroll]), JSON.stringify([open.tabs, again.tabs, open.scroll, again.scroll]));
+  // Rechargée, l'adresse suffit : même page, puis la carte sans vue d'avant.
+  await t.go(await t.evaluate(`location.pathname + location.search`), 5000);
+  again = await listOpen();
+  test('rechargée, la même page', JSON.stringify([again.tabs, again.names]) === JSON.stringify([open.tabs, open.names]), JSON.stringify([open.tabs, again.tabs, again.rows]));
+  for (const [field, label] of [[1, 'rien'], [0, 'récentes']]) await pageSort(field, label);
+  await showOnMap();
   page = await look();
   test('autant de lignes que de traces', page.rows === through.length && page.title === `${through.length} sorties dans la zone` && (await drawnNow()) === through.length, JSON.stringify([page.title, page.rows, await drawnNow()]));
   const framed = await t.evaluate(VIEW);
@@ -966,8 +1088,25 @@ async function zoneDesktop(t, test) {
   test('le retour rend la même liste, la même ligne, la même vue', page.rows === through.length && page.groups.length > 1 && page.selected === chosen && page.raised && sameView(await t.evaluate(VIEW), listView), JSON.stringify([page.rows, page.selected, chosen, listView, await t.evaluate(VIEW)]));
   test('et sa ligne en vue', await t.evaluate(`(() => { const r = document.querySelector('.outing-result__main[aria-pressed=true]').getBoundingClientRect(); const p = document.querySelector('.outings-panel').getBoundingClientRect(); return r.top >= p.top - 1 && r.bottom <= p.bottom + 1; })()`));
   test('Échap y ferme encore la liste d’abord', await (async () => { await escape(); const p = await look(); return p.title === null && p.show === `voir les ${through.length} sorties`; })());
-  await t.click('.outing-zone-actions__show');
-  await t.settle({ max: 1500 });
+  // Un sport éteint et une période : la page compte comme le bouton, et le dit.
+  await t.click(`[...document.querySelectorAll('.outings-family')].find((f) => f.getAttribute('aria-label').startsWith('Vélo'))`);
+  await t.click(`[...document.querySelectorAll('.outings-periods button')].find((b) => b.textContent.trim().startsWith('30'))`);
+  await t.wait(200);
+  const filtered = (await look()).show;
+  const some = Number(/voir les (\d+) sorties/.exec(filtered)?.[1]);
+  open = some > 0 ? await openList() : {};
+  test('filtres de la carte : même nombre, dits en une ligne', some > 0 && some < through.length && open.rows === some && open.text === 'Filtres de la carte : 30 derniers jours, sans Vélo', JSON.stringify([filtered, open.rows, open.text]));
+  await listFits(test, '1440x900-filtres');
+  await back(ON_MAP);
+  await t.click(`[...document.querySelectorAll('.outings-family')].find((f) => f.getAttribute('aria-label').startsWith('Vélo'))`);
+  await t.click(`[...document.querySelectorAll('.outings-periods button')].find((b) => b.textContent.includes('début'))`);
+  await openList();
+  for (const [width, height, theme] of [[1000, 700], [1100, 700], [3440, 1300], [1440, 900, 'dark']]) {
+    await t.size(width, height);
+    await t.evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(theme ?? 'light')}`);
+    await listFits(test, `${width}x${height}${theme ? '-sombre' : ''}`, theme !== undefined);
+  }
+  await showOnMap();
   for (const [width, height, theme] of [[1000, 700], [1280, 420], [3440, 1300], [1440, 900, 'dark']]) {
     await t.size(width, height);
     await t.evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(theme ?? 'light')}`);
@@ -980,19 +1119,21 @@ async function zoneDesktop(t, test) {
     const c = await t.evaluate(`(() => { const r = document.querySelector('.outings-map').getBoundingClientRect(); return { x: r.right - 260, y: r.top + r.height / 2 }; })()`);
     await drag(c, { x: c.x + 120, y: c.y + 80 });
     await t.wait(100);
-    if ((await look()).show?.startsWith('voir')) await t.click('.outing-zone-actions__show');
-    else {
+    if (!(await look()).show?.startsWith('voir')) {
       await t.clickText('Effacer');
       await view(0, 0, 13);
       await trace('carré', 400, 0, 0);
-      await t.click('.outing-zone-actions__show');
     }
-    await t.waitFor(`Boolean(document.querySelector('.outing-results'))`, { timeout: 2000 });
+    await openList();
+    await showOnMap();
   }
+  // Adresse sans sélection lisible : la carte.
+  await t.go('/carte/sorties?zone=rect,1,2', 5000);
+  test('une adresse abîmée mène à la carte', await t.waitFor(`location.pathname === '/carte' && location.search === ''`, { timeout: 3000 }));
 }
 /** Zone au doigt : trait, pincement, second doigt, reprise par le système, liste sous la carte. */
 async function zonePhone(t, test) {
-  const { COMMON_AT, fill, look, view, spot, drag, trace, drawnNow, escape, fits } = zoneTools(t);
+  const { COMMON_AT, ON_MAP, fill, look, view, spot, drag, trace, drawnNow, escape, fits, openList, showOnMap, listFits } = zoneTools(t);
   await t.size(390, 844, { mobile: true, scale: 2 });
   await fill();
   await view(...COMMON_AT, 14);
@@ -1065,8 +1206,11 @@ async function zonePhone(t, test) {
   await trace('rond', 250, ...COMMON_AT, { touch: true });
   await view(-1000, -3500, 13);
   const chosenView = await t.evaluate(VIEW);
-  await t.click('.outing-zone-actions__show');
-  await t.settle({ max: 2000 });
+  const open = await openList();
+  test('la page de liste au téléphone : trois lignes et leurs vignettes', open.rows === 3 && open.previews === 3 && open.count === '3 sorties', JSON.stringify(open));
+  test('le retour d’Android y rend la carte, la zone posée', (await t.evaluate(`window.trackerBack()`)) === 'page' && await t.waitFor(ON_MAP) && await (async () => { await t.settle(); await t.commonPoint(); const p = await look(); return p.show === 'voir les 3 sorties' && p.handles === 2 && sameView(await t.evaluate(VIEW), chosenView); })(), JSON.stringify([await look(), chosenView, await t.evaluate(VIEW)]));
+  await openList();
+  await showOnMap();
   page = await look();
   const share = await t.evaluate(`document.querySelector('.outings-stage').getBoundingClientRect().height / document.querySelector('.outings').getBoundingClientRect().height`);
   test('la carte en haut, la liste dessous : trois lignes, trois traces', page.rows === 3 && page.title === '3 sorties dans la zone' && Math.abs(share - 0.43) < 0.02 && (await drawnNow()) === 3, JSON.stringify([page, share, await drawnNow()]));
@@ -1082,8 +1226,8 @@ async function zonePhone(t, test) {
   await t.commonPoint();
   test('et rend la vue d’avant', sameView(await t.evaluate(VIEW), chosenView), `${chosenView} | ${await t.evaluate(VIEW)}`);
   test('puis la zone, puis la page', (await t.evaluate(`window.trackerBack()`)) === 'layer' && await (async () => { await t.wait(150); return (await t.evaluate(`window.trackerBack()`)) === 'page'; })());
-  await t.waitFor(`location.pathname === '/accueil'`);
-  for (const [width, height, theme] of [[320, 640], [360, 740], [844, 390], [740, 360], [390, 844, 'dark']]) {
+  await t.waitFor(`location.pathname === '/'`);
+  for (const [width, height, theme] of [[320, 640], [360, 740], [844, 390], [740, 360], [390, 844], [390, 844, 'dark']]) {
     const label = `${width}x${height}${theme ? '-sombre' : ''}`;
     await t.size(width, height, { mobile: true, scale: 2 });
     await t.evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(theme ?? 'light')}`);
@@ -1096,8 +1240,9 @@ async function zonePhone(t, test) {
     await trace('carré', 500, 0, 0, { touch: true });
     await fits(test, `${label}-posee`, false);
     test(`${label} : une zone au départ des sorties`, /^voir les \d+ sorties$/.test((await look()).show ?? ''), JSON.stringify(await look()));
-    await t.click('.outing-zone-actions__show');
-    await t.settle({ max: 1500 });
+    await openList();
+    await listFits(test, label, width < 400);
+    await showOnMap();
     await t.click('.outing-result__main');
     await fits(test, `${label}-liste`, theme !== undefined || width === 320 || width === 844);
     await escape();
@@ -1139,16 +1284,16 @@ function similarTools(t) {
       for (const type of ['mousePressed', 'mouseReleased']) await t.send('Input.dispatchMouseEvent', { type, x, y, button: 'right', buttons: type === 'mousePressed' ? 2 : 0, clickCount: 1 });
       await t.wait(200);
     },
-    choose: async (label) => {
-      const done = await t.clickText(label, '.outing-menu button');
-      await t.settle();
-      return done;
+    /** « Sorties semblables » du menu : la page de liste (lot 378). */
+    similar: async () => {
+      await t.clickText('Sorties semblables', '.outing-menu button');
+      return tools.listOpen();
     },
   };
 }
 /** Sorties semblables à la souris : menu, liste, fiche, voile, retour d'une analyse. */
 async function similarDesktop(t, test) {
-  const { CORNER, SPIKE, SIMILAR_FAMILIES, fill, look, view, spot, rightClick, choose, drawnNow, escape, fits, trace } = similarTools(t);
+  const { CORNER, SPIKE, SIMILAR_FAMILIES, ON_MAP, fill, look, view, spot, rightClick, similar, drawnNow, escape, fits, trace, list, listOpen, showOnMap, back, listFits } = similarTools(t);
   await fill();
   await view(...CORNER, 15);
   // Un sport éteint sur la carte : les semblables le montrent quand même, et la carte le garde éteint.
@@ -1178,7 +1323,16 @@ async function similarDesktop(t, test) {
   await view(...CORNER, 15);
 
   await rightClick(corner);
-  await choose('Sorties semblables');
+  let open = await similar();
+  test('« Sorties semblables » ouvre la page de liste, le sport éteint de la carte compris', open.title === 'sorties semblables' && open.count === '4 sorties' && open.rows === 4 && open.previews === 4 && open.tabs.length === 3 && open.tabs[0] === 'tous (4) *', JSON.stringify(open));
+  test('elle dit de quelle sortie', /^Même trajet que Course\S* · Baie des Pins, .*\d{4}, dans un sens ou dans l'autre$/i.test(open.text ?? ''), open.text);
+  await listFits(test, '1440x900-semblables');
+  await back(ON_MAP);
+  await t.commonPoint();
+  test('le retour du navigateur rend la carte, même vue, même sport éteint', sameView(await t.evaluate(VIEW), before) && await t.evaluate(`document.querySelectorAll('.outings-family[aria-pressed=false]').length === 1`), `${before} | ${await t.evaluate(VIEW)}`);
+  await rightClick(corner);
+  await similar();
+  await showOnMap();
   page = await look();
   test('la liste : à l’endroit, à l’envers, partie d’ailleurs, à vélo ; sans intrus, la sortie de départ marquée', page.rows === 4 && page.title === '4 sorties semblables' && JSON.stringify(page.families) === SIMILAR_FAMILIES && page.sources === 1 && page.menu === null, JSON.stringify(page));
   test('sa note dit de quelle sortie', /^Même trajet que Course\S* · Baie des Pins, .*\d{4}, dans un sens ou dans l'autre$/i.test(page.note ?? ''), page.note);
@@ -1207,7 +1361,8 @@ async function similarDesktop(t, test) {
   test('le retour d’une analyse rend la même liste, la même ligne, la même vue', page.title === '4 sorties semblables' && page.rows === 4 && page.sources === 1 && page.selected === chosen && sameView(await t.evaluate(VIEW), listView), JSON.stringify([page, chosen, listView, await t.evaluate(VIEW)]));
   // De la liste, une autre recherche : la vue à rendre reste celle de la carte.
   await rightClick(await spot(...CORNER));
-  await choose('Sorties semblables');
+  await similar();
+  await showOnMap();
   test('redemandées depuis la liste, les mêmes', (await look()).title === '4 sorties semblables');
   await t.click(`[...document.querySelectorAll('.outing-results .outings-family')].find((f) => f.getAttribute('aria-label').startsWith('Vélo'))`);
   await t.wait(200);
@@ -1234,7 +1389,9 @@ async function similarDesktop(t, test) {
   test('et sa fiche sans le bouton', (await t.evaluate(`document.querySelector('.outing-card')?.textContent.includes('semblables')`)) === false);
   await click(await spot(...CORNER));
   await fits(test, '1440-fiche-semblables');
-  test('la fiche d’une course a le bouton, qui ouvre la même liste', (await t.clickText('Sorties semblables', '.outing-card button')) === 'ok' && await t.waitFor(`document.querySelectorAll('.outing-result').length === 4 && !document.querySelector('.outing-card')`, { timeout: 2000 }));
+  test('la fiche d’une course a le bouton, qui ouvre la même liste', (await t.clickText('Sorties semblables', '.outing-card button')) === 'ok' && (await listOpen()).rows === 4);
+  await back(ON_MAP);
+  test('et le retour rend la fiche ouverte', (await look()).card);
   await escape();
   // Zone posée : le menu s'ouvre, et la liste la remplace ; en plein tracé, rien.
   await view(...CORNER, 15);
@@ -1243,7 +1400,8 @@ async function similarDesktop(t, test) {
   test('pendant un tracé, aucun menu', (await look()).menu === null && (await look()).bar !== null);
   await trace('carré', 200, ...CORNER);
   await rightClick(corner);
-  await choose('Sorties semblables');
+  await similar();
+  await showOnMap();
   page = await look();
   test('zone posée : les semblables la remplacent', page.title === '4 sorties semblables' && page.handles === 0 && page.button === null, JSON.stringify(page));
   await escape();
@@ -1253,14 +1411,27 @@ async function similarDesktop(t, test) {
   await t.evaluate(`[...document.querySelectorAll('.outings-family')].find((f) => f.getAttribute('aria-label').startsWith('Vélo')).click(); window.__carte.setView([${alone.lat}, ${alone.lon}], 15, { animate: false }); 'ok'`);
   await t.settle();
   await rightClick(await spot(9500, 25_000));
-  await choose('Sorties semblables');
+  open = await similar();
+  test('sans pareille : la page le dit', open.rows === 1 && open.count === '1 sortie' && open.tabs.length === 0 && open.text?.endsWith('Aucune autre sortie sur ce trajet.'), JSON.stringify(open));
+  await listFits(test, '1440x900-sans-pareille', false);
+  await showOnMap();
   page = await look();
   test('sans pareille : elle seule, et la liste le dit', page.title === '1 sortie semblable' && page.rows === 1 && page.sources === 1 && page.message === 'Aucune autre sortie sur ce trajet.', JSON.stringify(page));
   await fits(test, '1440-sans-pareille');
+  // La sortie de départ supprimée depuis la page.
+  await back(`location.pathname === '/carte/sorties' && document.querySelectorAll('.lib-row').length === 1`);
+  await t.clickText('Supprimer');
+  await t.evaluate(`[...document.querySelectorAll('.lib-row button')].find((x) => /Confirmer|corbeille/i.test(x.textContent))?.click()`);
+  await t.waitFor(`document.querySelectorAll('.lib-row').length === 0`, { timeout: 3000 });
+  await t.settle();
+  open = await list();
+  test('la sortie de départ supprimée : la page le dit et ramène à la carte', open.text === "La sortie de départ n'est plus sur la carte." && open.link === 'retour à la carte', JSON.stringify(open));
+  await t.click('.selection-head .ui-btn');
+  test('(la carte)', await t.waitFor(ON_MAP));
 }
 /** Sorties semblables au doigt : appui long, relâcher, liste sous la carte, petits écrans. */
 async function similarPhone(t, test) {
-  const { CORNER, SIMILAR_FAMILIES, fill, look, view, spot, choose, escape, fits } = similarTools(t);
+  const { CORNER, SIMILAR_FAMILIES, ON_MAP, fill, look, view, spot, similar, escape, fits, showOnMap, listFits } = similarTools(t);
   await t.size(390, 844, { mobile: true, scale: 2 });
   await fill();
   await view(...CORNER, 14);
@@ -1305,7 +1476,14 @@ async function similarPhone(t, test) {
   test('le retour d’Android ferme le menu', (await t.evaluate(`window.trackerBack()`)) === 'layer' && await t.waitFor(`!document.querySelector('.outing-menu') && Boolean(document.querySelector('.outings-map'))`, { timeout: 1000 }));
   await hold(corner);
   await touch('touchEnd');
-  await choose('Sorties semblables');
+  const open = await similar();
+  test('« Sorties semblables » ouvre la page de liste', open.rows === 4 && open.count === '4 sorties' && open.previews > 0, JSON.stringify(open));
+  await listFits(test, '390x844-semblables');
+  test('le retour d’Android y rend la carte, même vue, sans menu', (await t.evaluate(`window.trackerBack()`)) === 'page' && await t.waitFor(ON_MAP) && await (async () => { await t.settle(); await t.commonPoint(); return (await look()).menu === null && sameView(await t.evaluate(VIEW), before); })(), `${before} | ${await t.evaluate(VIEW)}`);
+  await hold(corner);
+  await touch('touchEnd');
+  await similar();
+  await showOnMap();
   page = await look();
   test('la carte en haut, les quatre semblables dessous', page.title === '4 sorties semblables' && page.rows === 4 && JSON.stringify(page.families) === SIMILAR_FAMILIES && page.sources === 1 && await t.evaluate(`Boolean(document.querySelector('.outings-sheet'))`), JSON.stringify(page));
   await fits(test, '390x844-semblables');
@@ -1325,7 +1503,9 @@ async function similarPhone(t, test) {
     await hold(await spot(...CORNER));
     await touch('touchEnd');
     await fits(test, `${label}-menu`, width === 320);
-    await choose('Sorties semblables');
+    await similar();
+    await listFits(test, `${label}-semblables`, false);
+    await showOnMap();
     await hold(await spot(...CORNER));
     await touch('touchEnd');
     await fits(test, `${label}-liste-et-menu`, true);
@@ -1370,12 +1550,16 @@ async function recording(t, test) {
   test('aucun GPX lu', (await t.gpxRead()) === 0, String(await t.gpxRead()));
   await t.shoot('carte-1440-enregistrement');
   // Zone pendant que des traces manquent (lot 373) : la liste le dit.
-  const { look, view, trace } = zoneTools(t);
+  const { look, view, trace, list: listPage, showOnMap } = zoneTools(t);
   await view(0, 0, 14);
   await t.click('.outing-zone-button');
   await trace('carré', 500, 0, 0);
   await t.click('.outing-zone-actions__show');
-  await t.settle({ max: 1500 });
+  await t.waitFor(`document.querySelectorAll('.lib-row').length > 0`);
+  await t.settle();
+  const open = await listPage();
+  test('la page de liste d’une zone le dit aussi', open.rows > 0 && open.rows <= RECORDED - LOST && open.text === page.status, `${open.rows} lignes, ${open.text}`);
+  await showOnMap();
   const list = await look();
   const note = await t.evaluate(`document.querySelector('.outing-results__note')?.textContent ?? null`);
   test('une zone n’a que les sorties lues, et la liste le dit', list.rows > 0 && list.rows <= RECORDED - LOST && note === page.status, `${list.rows} lignes, ${note}`);
@@ -1450,9 +1634,9 @@ const redraw = async (rate) => {
 };
 console.log('redessin de toutes les traces, sans ralenti :', seconds(await redraw(1), 3));
 console.log('redessin de toutes les traces, ralenti ×6 :', seconds(await redraw(6), 3));
-/** Du choix de « Sorties semblables » d'un tour à vélo du premier endroit à sa liste affichée ; médiane de cinq. */
+/** Du choix de « Sorties semblables » d'un tour à vélo du premier endroit à la première ligne de sa page (lot 378) ; médiane de cinq. */
 const similarDelay = async (rate) => {
-  const { view, spot, rightClick, escape, look } = similarTools(main);
+  const { ON_MAP, view, spot, rightClick, listOpen, back } = similarTools(main);
   const corner = sessions.find(({ i, family, place }) => i > 3 && family === 'velo' && place === PLACES[0]).vertices[15];
   const times = [];
   let rows = 0;
@@ -1463,13 +1647,15 @@ const similarDelay = async (rate) => {
     times.push(await evaluate(`new Promise((done) => {
       const from = performance.now();
       [...document.querySelectorAll('.outing-menu button')].find((b) => b.textContent === 'Sorties semblables').click();
-      const shown = () => (document.querySelector('.outing-result') ? done(performance.now() - from) : requestAnimationFrame(shown));
+      // Bornée : une liste qui ne vient pas se dit « absente », elle ne fige pas le script.
+      const shown = () => (document.querySelector('.lib-row') ? done(performance.now() - from) : performance.now() - from > 20_000 ? done(null) : requestAnimationFrame(shown));
       requestAnimationFrame(shown);
     })`));
     await main.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-    rows = (await look()).rows;
-    await escape();
+    ({ rows } = await listOpen());
+    await back(ON_MAP);
   }
+  check('semblables : la page s’ouvre à chaque fois', times.every((t) => t !== null) && rows > 1, JSON.stringify([times, rows]));
   return `${seconds(times.sort((x, y) => x - y)[2], 3)}, ${rows} sorties`;
 };
 console.log(`semblables parmi ${COUNT - 1} sorties, sans ralenti :`, await similarDelay(1));

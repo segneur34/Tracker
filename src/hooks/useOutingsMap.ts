@@ -2,7 +2,7 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { SportFamily } from '../core/sportProfiles';
 import { OUTING_PLACE_DEFAULTS, outingPlaces, type OutingPlace } from '../library/outingPlaces';
 import { outingFingerprint, type OutingTrack } from '../library/outingTrack';
-import { isTraced, outingsOf, outingsView, type OutingFilters, type OutingsView, type TracedOuting } from '../library/outingsView';
+import { isTraced, outingsOf, outingsView, type OutingFilters, type OutingsReading, type OutingsView, type TracedOuting } from '../library/outingsView';
 import { previewKey } from '../library/previewTracks';
 import type { LibrarySession } from '../library/record';
 import { outingTrackQueue, type OutingSource } from './outingTrackQueue';
@@ -33,13 +33,6 @@ export const useEmptyOutings = (): ReadonlySet<string> => {
   return useMemo(() => new Set(key === '' ? [] : key.split(EMPTY_SEPARATOR)), [key]);
 };
 
-/** Lecture des GPX qui manquent, celles gardées non comptées ; `paused` : un enregistrement tourne. */
-export interface OutingsReading {
-  done: number;
-  total: number;
-  paused: boolean;
-}
-
 export interface OutingsMapData {
   /** Mémoire ouverte. */
   ready: boolean;
@@ -58,6 +51,8 @@ export interface OutingsMapData {
   tracks: ReadonlyMap<string, OutingTrack>;
   /** Lecture en cours, `null` quand tout est là. */
   reading: OutingsReading | null;
+  /** Rien à attendre : ni GPX à lire, ni traces gardées encore à chercher (`reading` est alors aussi `null`). */
+  settled: boolean;
 }
 
 export const useOutingsMap = (filters: OutingFilters, placeFile: string | null): OutingsMapData => {
@@ -106,5 +101,7 @@ export const useOutingsMap = (filters: OutingFilters, placeFile: string | null):
     place,
     tracks,
     reading: ready && done < total ? { done, total, paused: recording } : null,
+    // Compteur à zéro et une trace absente : la recherche des traces gardées n'a pas encore répondu.
+    settled: ready && done >= total && (total > 0 || traced.every(({ file }) => tracks.has(file))),
   };
 };

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FROM_MAP, FROM_RECENT, HOME_PATH, LEGACY_PROFILE_PATH, MAP_PATH, MAP_RESUME_PATH, PROFILE_PATH, RECENT_PATH, SETTINGS_SENSORS_PATH, TRACELESS_PATH,
-  analysisBackPath, analysisPath, isFromMap, isFromRecent, isMapResume, isProfileSubpage, isTraceless, recentSpotPath, spotFilterOf,
+  FROM_MAP, FROM_RECENT, HOME_PATH, LEGACY_PROFILE_PATH, MAP_PATH, MAP_RESUME_PATH, PROFILE_PATH, RECENT_PATH, SELECTION_PATH, SETTINGS_SENSORS_PATH, TRACELESS_PATH,
+  analysisBackPath, analysisPath, isFromMap, isFromRecent, isFromSelection, isMapResume, isProfileSubpage, isTraceless, recentSpotPath, selectionOriginOf, spotFilterOf,
   legacyRedirect, libraryPath, parentPage, sessionFamily, settingsBlockFromSearch, settingsTrashPath,
 } from './parentPage';
 
@@ -120,8 +120,27 @@ describe('parentPage', () => {
     expect(analysisBackPath('fractionne', muscu.slice(muscu.indexOf('?')))).toBe(TRACELESS_PATH);
   });
 
+  it("une analyse ouverte d'une sélection de la carte y revient, même sélection et même onglet ; la liste ramène à la carte (lot 378)", () => {
+    const list = '?zone=rect%2C1.5%2C2%2C3%2C4&sans=velo&periode=trente&activite=a-marche+%C3%A9';
+    const from = selectionOriginOf(`${list}&autre=1`);
+    expect(from).toEqual({ page: 'selection', search: list.slice(1) });
+    const path = analysisPath('course', 'a b.gpx', from);
+    const search = path.slice(path.indexOf('?'));
+    expect(new URLSearchParams(search).get('session')).toBe('a b.gpx');
+    expect(isFromSelection(search)).toBe(true);
+    expect(isFromMap(search) || isFromRecent(search)).toBe(false);
+    expect(selectionOriginOf(search)).toEqual(from);
+    expect(parentPage('/course/analyse', search)).toBe(`${SELECTION_PATH}${list}`);
+    // Les semblables, et une famille changée en route : la même liste.
+    const similar = analysisPath('velo', 'b.gpx', selectionOriginOf('?semblables=%C3%A9t%C3%A9+1.gpx'));
+    expect(analysisBackPath('course', similar.slice(similar.indexOf('?')))).toBe(`${SELECTION_PATH}?semblables=%C3%A9t%C3%A9+1.gpx`);
+    expect(parentPage(SELECTION_PATH, list)).toBe(MAP_RESUME_PATH);
+    expect(isFromSelection('?session=a.gpx&depuis=carte')).toBe(false);
+  });
+
   it('« Profil » reste allumé sur la carte des sorties (lot 345)', () => {
     expect(isProfileSubpage(MAP_PATH)).toBe(true);
+    expect(isProfileSubpage(SELECTION_PATH)).toBe(true);
     expect(isProfileSubpage(RECENT_PATH)).toBe(false);
     expect(isProfileSubpage(HOME_PATH)).toBe(false);
     expect(isProfileSubpage('/course')).toBe(false);

@@ -3,6 +3,7 @@ import { inRange } from '../core/basics';
 import { STORAGE_KEYS } from '../core/storageKeys';
 import { isMapBase, type MapBase, type TileUrlOverrides } from '../core/mapBase';
 import { shouldCheckCap, TILE_CACHE_DEFAULTS, tilesToEvict, type CachedTileEntry } from '../core/tiles';
+import { createDeferredWrite } from './deferredWrite';
 import { filesystem } from './files';
 import { isNativeApp } from './runtime';
 import { jsonStore, writesSuspended } from './storage';
@@ -207,35 +208,18 @@ export const createBrowserTileStore = (storage: Pick<CacheStorage, 'open' | 'del
   };
 
   let index: Promise<Map<string, CachedTileEntry>> | null = null;
-  let dirty = false;
-  let timer: ReturnType<typeof setTimeout> | null = null;
 
-  const flushIndex = async (): Promise<void> => {
-    if (timer !== null) {
-      clearTimeout(timer);
-      timer = null;
-    }
+  const { schedule, flush: flushIndex, cancel } = createDeferredWrite({
+    delayMs: INDEX_WRITE_DELAY_MS,
     // Remise à zéro en cours : l'index réécrit recréerait le cache tout juste effacé.
-    if (!dirty || !index || writesSuspended()) return;
-    dirty = false;
-    const tiles: StoredIndex['tiles'] = {};
-    for (const e of (await index).values()) tiles[e.key] = [e.bytes, e.savedAtMs];
-    const cache = await openCache();
-    try {
+    canWrite: () => !writesSuspended(),
+    write: async () => {
+      const tiles: StoredIndex['tiles'] = {};
+      for (const e of (await entries()).values()) tiles[e.key] = [e.bytes, e.savedAtMs];
+      const cache = await openCache();
       await cache?.put(INDEX_URL, new Response(JSON.stringify({ tiles }), { headers: { 'content-type': 'application/json' } }));
-    } catch {
-      dirty = true;
-    }
-  };
-
-  const schedule = (): void => {
-    dirty = true;
-    if (timer !== null) clearTimeout(timer);
-    timer = setTimeout(() => {
-      timer = null;
-      void flushIndex();
-    }, INDEX_WRITE_DELAY_MS);
-  };
+    },
+  });
 
   /** Tuiles du cache, sans l'index ; la liste des clés coûte à elle seule quelques secondes pour 10 000 tuiles. */
   const tileRequests = async (cache: Cache): Promise<readonly Request[]> =>
@@ -316,9 +300,7 @@ export const createBrowserTileStore = (storage: Pick<CacheStorage, 'open' | 'del
       schedule();
     },
     clear: async () => {
-      if (timer !== null) clearTimeout(timer);
-      timer = null;
-      dirty = false;
+      cancel();
       index = Promise.resolve(new Map());
       try {
         await storage?.delete(CACHE_NAME);

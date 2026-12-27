@@ -2160,3 +2160,6 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Décision** : tout agent qui lit le code signale les vrais problèmes croisés, sans les corriger (`CLAUDE.md`, Environnement) ; une fiche de `docs/backlog/` part avec la ligne de son lot, sauf si elle est encore citée.
     - **Où retrouver une fiche** : 159 fiches de lots finis sont dans git, `git show 8e92e5fe^:docs/backlog/<nom>`.
     - **Piège** : une recherche rapporte la ligne entière ; ce sont les lignes de 1 000 à 4 000 caractères qui coûtaient, plus que le poids des fichiers.
+449. Écriture différée d'un index en un seul code, aucune tuile demandée deux fois (lot 362, 27/12, clos sans essai).
+    - **Décision** : `platform/deferredWrite.ts` sert aux tuiles, aux traces et aux images des vignettes ; les traces de la carte des sorties gardent leur règle (toutes les 25 traces, ou 10 s après la première).
+    - **Piège** : une tuile reçue n'est pas encore gardée ; sa requête reste partagée jusqu'à la fin du rangement, sinon la même tuile repart au réseau. Gain prouvé par les tests, pas remesuré au banc.

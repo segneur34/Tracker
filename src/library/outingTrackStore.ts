@@ -9,6 +9,11 @@ import { unknownPreviewKeys } from './previewTracks';
  * pour son âge, à la différence des vignettes : la carte les montre toutes, et
  * relirait sans fin celles qu'on oublierait. Un document illisible est vide ;
  * aucune erreur ne remonte.
+ *
+ * Son écriture ne passe pas par `platform/deferredWrite.ts`, dont la règle est
+ * autre : ici l'attente court depuis la première trace neuve (la lecture de
+ * toute la bibliothèque repousserait sinon l'écriture sans fin), un nombre de
+ * traces la devance, et les écritures se suivent.
  */
 
 export interface OutingStoreOptions {
