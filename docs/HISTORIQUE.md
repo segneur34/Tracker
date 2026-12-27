@@ -2138,3 +2138,6 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Décision** : la cause de l'abandon n'étant pas connue, rien n'est changé au délai ni à la relance ; le programme Windows le note à son journal, sans nom de session ni contenu, et l'élément attend que cela revienne.
     - **Piège** : l'attente notée se compte depuis l'envoi de la demande et peut dépasser 60 s, le délai repartant à chaque réponse.
     - **255 manqué** : le gain ne se prouve que par un passage complet du banc, des deux côtés ; sur un PC chargé il est inutilisable, il a été arrêté et rien n'a été gardé.
+441. Carte des sorties : traces plus visibles, cercles regroupés (lots 370 et 371 ; version 1.1.28 ; validé le 27/12, essai 293).
+    - **Décision** : les cercles qui se toucheraient à l'écran, ou couvriraient le nom d'un autre, n'en font qu'un, avec le total, au centre et sous le nom de l'endroit le plus fréquenté ; toucher un groupe rapproche d'un cran au moins. Le panneau et les pastilles restent par endroit.
+    - **Piège** : un groupe grossit en absorbant, donc touche d'autres cercles : on recommence jusqu'à ce que rien ne bouge. La largeur d'un nom est estimée, pas mesurée ; deux noms voisins peuvent encore se chevaucher.
