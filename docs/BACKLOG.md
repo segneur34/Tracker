@@ -7,7 +7,7 @@ Tenu par Claude ; l'utilisateur n'a jamais à l'ouvrir. `node outils/backlog.mjs
 - Constats en passant rapportés par un agent (`CLAUDE.md`, Environnement) : relus dans le code et cherchés ici et dans ETAT §9 et §11 avant d'être notés ; confirmé et chiffre faux ou usage cassé → `[bogue]` en tête d'Ensuite ; petit → la liste « Petits » de `docs/backlog/160-dette-audit-vente.md`, sans numéro, repris par le prochain lot qui touche le fichier ; gros → `[dette]` en Plus tard ; non confirmé → abandonné.
 - Essais au téléphone : sous-lignes de leur lot (`  - essai N : quoi → attendu`), numéros qui se suivent, jamais réutilisés ; un essai raté devient un `[bogue]` en tête d'Ensuite ; les essais de terrain vont dans « Ça attend une occasion ».
 - Questions, 5 au plus : `- Qn · lot N · question · par défaut : … · posée le jj/mm` ; sans réponse après 4 semaines, Claude propose à la revue de trancher par défaut ; une question répondue disparaît (réponse dans DECISIONS ou dans l'élément).
-- Fait = ligne supprimée après la passe `doc` (git et HISTORIQUE gardent la trace) ; pas d'archives ici.
+- Fait = ligne supprimée après la passe `doc` (git et HISTORIQUE gardent la trace), et ses fiches de `docs/backlog/` avec elle, plan compris, sauf une fiche citée ailleurs (code, HISTORIQUE, fiche gardée) ; ce qu'elle laisse à faire est noté ici d'abord. Pas d'archives (27/12).
 - ETAT §9 et §11 gardent les limites connues (faits sur le code) ; ce fichier garde les intentions, en citant le §.
 
 ## Maintenant
