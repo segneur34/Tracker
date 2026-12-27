@@ -2153,3 +2153,6 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Décision** : essais réussis d'après l'utilisateur ; la nuit de FC avait déjà marché récemment. « Superposer » (ordinateur) n'a pas été dit essayé à part.
 446. Statistiques, niveau et retouches (élément 342 ; validé le 27/12, essai 285 fait par Claude au téléphone branché, 1.1.29).
     - **Piège** : au pilotage, le premier toucher après une attente est perdu ; toucher la barre d'état avant chaque geste, sinon la suite se décale.
+447. Dossier « Tracker » créé seul, écran du téléphone tenu pendant la synchronisation (lots 365 et 369 ; version 1.1.27 ; 27/12, clos sans essai).
+    - **Décision** : rien à créer à la main au choix du dossier ; l'écran reste allumé du début à la fin, l'ordinateur annonçant la synchronisation.
+    - **Piège** : la règle de descente sert aussi à la réouverture et à l'import, y créer aurait déplacé des mémoires retenues ; un `Tracker` disparu recréé vide se lirait comme des suppressions. Un message d'un type inconnu coupe la liaison : l'annonce est un champ du `ping`.

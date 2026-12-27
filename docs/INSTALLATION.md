@@ -19,7 +19,7 @@ L'icône Tracker apparaît avec les autres applications.
 Tracker range vos sessions dans un dossier ordinaire du téléphone. Chaque session y est un fichier GPX accompagné d'une petite fiche. Vous pouvez copier ce dossier sur un ordinateur pour le sauvegarder, ou pour retrouver vos sessions sur un autre appareil.
 
 1. Au premier lancement, l'accueil propose **Choisir le dossier**.
-2. Dans la fenêtre d'Android qui s'ouvre, allez dans **Documents**. Créez-y un dossier **Tracker** s'il n'existe pas, puis entrez dedans.
+2. Dans la fenêtre d'Android qui s'ouvre, allez dans **Documents**. Tracker y crée son dossier **Tracker** s'il n'existe pas.
 3. Touchez **Utiliser ce dossier**, puis **Autoriser**.
 
 Tracker ne demande jamais l'accès à tous vos fichiers : il ne voit que ce dossier.
