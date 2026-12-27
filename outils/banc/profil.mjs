@@ -150,7 +150,7 @@ const gainM = parseFr(gain);
 check('D+ de l\'année : la côte à vélo seule, sans l\'altitude relevée sur l\'eau', gain?.endsWith('m') && gainM > 150 && gainM < 230, gain);
 check('nombre de sessions (graphe)', (await chartCount()) === '4 sessions', await chartCount());
 const ordre = await evaluate(`[...document.querySelectorAll('.profile > *')].map((el) => (el.getAttribute('class') ?? '').split(' ')[0] || el.tagName).join(' > ')`);
-check('ordre : fond, en-tête, niveau, période, chiffres, répartition, graphe', /^page-field > ui-photo-banner > profile-level > ui-segmented.*profile-figures.*profile-split.*actchart/.test(ordre ?? ''), ordre);
+check('ordre : fond, en-tête, niveau, période, chiffres, répartition, graphe, carte des sorties', /^page-field > ui-photo-banner > profile-level > ui-segmented.*profile-figures.*profile-split.*actchart > outings-tile > profile-root$/.test(ordre ?? ''), ordre);
 check('Profil : fond de la famille du sport préféré', (await backdrop()) === 'page-field page-field--course', await backdrop());
 check('détail par activité replié au départ', (await evaluate(`document.querySelector('.profile-fold')?.getAttribute('aria-expanded')`)) === 'false'
   && (await legend()).length === 0);
@@ -232,9 +232,9 @@ await settle({ max: 1000 });
 check('la case Profil ouvre la page, allumée', (await search()) === '/' && (await evaluate(`${tab}.classList.contains('active')`)), await search());
 check('390 px : barre du bas sans débordement', !(await overflow()));
 // Retour d'Android (`trackerBack`, lot 238) : l'accueil remonte au Profil, une bibliothèque et Planifier à l'accueil,
-// Statistiques, Réglages et Enregistrer au Profil ; rien au-dessus du Profil.
+// Statistiques, Réglages, Enregistrer et la carte des sorties au Profil ; rien au-dessus du Profil.
 const back = () => evaluate(`window.trackerBack ? window.trackerBack() : 'absent'`);
-for (const [from, to] of [['/accueil', '/'], ['/voile', '/accueil'], ['/itineraires', '/accueil'], ['/statistiques', '/'], ['/parametres', '/'], ['/enregistrer', '/']]) {
+for (const [from, to] of [['/accueil', '/'], ['/voile', '/accueil'], ['/itineraires', '/accueil'], ['/statistiques', '/'], ['/parametres', '/'], ['/enregistrer', '/'], ['/carte', '/']]) {
   await go(from);
   const outcome = await back();
   const arrived = await waitFor(`location.pathname === ${JSON.stringify(to)}`, { timeout: 3000 });

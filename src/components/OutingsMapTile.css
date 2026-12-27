@@ -1,0 +1,68 @@
+/* Tuile de la carte des sorties (`OutingsMapTile.tsx`), dans le style des cartes du Profil : fond blanc, trait fin à la
+   couleur du sport préféré, titre en capitales ; son dessin à droite, fondu dans la carte. */
+.outings-tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  box-sizing: border-box;
+  min-height: 72px;
+  padding: var(--space-3) 36% var(--space-3) var(--space-5);
+  border: 1px solid var(--profile-frame, var(--line));
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+  overflow: hidden;
+}
+
+@media (hover: hover) {
+  .outings-tile:hover {
+    background: var(--surface-hover);
+  }
+}
+
+.outings-tile__icon {
+  flex-shrink: 0;
+  color: var(--ink-2);
+}
+
+.outings-tile__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.outings-tile__name {
+  font-family: var(--font-title);
+  font-size: var(--text-l);
+  font-weight: var(--title-weight);
+  letter-spacing: var(--title-spacing);
+  text-transform: uppercase;
+}
+
+.outings-tile__count {
+  color: var(--muted);
+  font-size: var(--text-s);
+}
+
+.outings-tile__drawing {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 34%;
+  height: 100%;
+  object-fit: cover;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 40%);
+  mask-image: linear-gradient(to right, transparent, #000 40%);
+}
+
+/* Économe : pas de dessin, comme les photos de la page Sport. */
+:root[data-eco] .outings-tile {
+  padding-right: var(--space-5);
+}
+
+:root[data-eco] .outings-tile__drawing {
+  display: none;
+}

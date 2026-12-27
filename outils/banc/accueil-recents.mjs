@@ -4,8 +4,8 @@
 // 1er au 9 novembre 2026, plus une sans type, à classer, le 12), et range trois itinéraires dans la mémoire (le 2,
 // le 10 sans activité et le 11 en course). Il vérifie :
 //  1. sur Sport, la dernière activité (l'itinéraire du 11) en entier sous son titre, au-dessus des familles, et la
-//     carte « Activités récentes » en tête des familles, son nombre en sous-titre, puis « Carte des sorties » (lot 345),
-//     avant Voile ;
+//     carte « Activités récentes » en tête des familles, son nombre en sous-titre, juste avant Voile ; la tuile
+//     « Carte des sorties » (lot 345) est au Profil, avec son nombre ;
 //  2. un toucher sur la carte ouvre /recentes : bandeau, 10 lignes de la plus récente à la plus ancienne, sessions et
 //     itinéraires mêlés, la session à classer absente, vignettes et actions ;
 //  3. Route cachée dans Réglages : ses sessions sortent de la page et du nombre de la carte, la suivante remonte ;
@@ -101,6 +101,13 @@ const openHome = async () => {
   await settle({ max: 2000, label: 'dernière activité' });
   return { latest: await readRows(), cards: await readCards() };
 };
+/** Tuile « Carte des sorties », en bas du Profil : nom, nombre, adresse. */
+const readMapTile = async () => {
+  await go('/', 4000);
+  await waitFor(`Boolean(document.querySelector('.profile > .outings-tile .outings-tile__count'))`, { timeout: 5000, label: 'tuile du Profil' });
+  return evaluate(`(() => { const c = document.querySelector('.profile > .outings-tile');
+    return c && { name: c.querySelector('.outings-tile__name').textContent, sub: c.querySelector('.outings-tile__count')?.textContent ?? '', href: c.getAttribute('href') }; })()`);
+};
 /** Ouvre /recentes par la carte de l'accueil (déjà ouvert) et relève ses lignes et son bandeau. */
 const openRecentFromCard = async () => {
   check('toucher sur la carte', (await evaluate(`(() => { const c = document.querySelector('.home-family--recent'); if (!c) return false; c.click(); return true; })()`)) === true);
@@ -123,9 +130,8 @@ check('titre « Dernière activité »', home.latest?.title === 'Dernière activ
 check('une seule ligne, la plus récente (l\'itinéraire du 11)', home.latest?.rows.length === 1 && dayOf(home.latest.rows[0]) === 11, home.latest?.rows.join(' ; '));
 check('sa vignette et son action « Partir »', home.latest?.previews === 1 && home.latest?.actions[0] === 'Partir', `${home.latest?.previews} ; ${home.latest?.actions.join(' ; ')}`);
 check('au-dessus des cartes de familles', home.latest?.beforeFamilies === true);
-check('carte « Activités récentes » en tête, puis « Carte des sorties », avant Voile', home.cards?.[0]?.recent === true && home.cards[0].name === 'Activités récentes'
-  && home.cards[1]?.name === 'Carte des sorties' && home.cards[2]?.name === 'Voile', (home.cards ?? []).map((c) => c.name).join(', '));
-check('« Carte des sorties » mène à /carte, « 8 sorties, 1 endroit » (sans la session à classer)', home.cards?.[1]?.href === '/carte' && home.cards[1].sub === '8 sorties, 1 endroit', JSON.stringify(home.cards?.[1]));
+check('carte « Activités récentes » en tête, juste avant Voile', home.cards?.[0]?.recent === true && home.cards[0].name === 'Activités récentes'
+  && home.cards[1]?.name === 'Voile', (home.cards ?? []).map((c) => c.name).join(', '));
 const litTabs = () => evaluate(`[...document.querySelectorAll('.shell-toplink.active')].map((a) => a.textContent.trim()).join(', ')`);
 check('« Sport » allumé sur Sport', (await litTabs()) === 'Sport', await litTabs());
 check('elle mène à /recentes', home.cards?.[0]?.href === '/recentes', home.cards?.[0]?.href);
@@ -149,6 +155,8 @@ check('itinéraires : « Partir », sessions : « Renommer » et « Supprimer »
   page.list?.actions[0] === 'Partir' && page.list?.actions[2] === 'Renommer/Supprimer', page.list?.actions.join(' ; '));
 check('une vignette par ligne', page.list?.previews === page.list?.rows.length, String(page.list?.previews));
 await shoot('recentes');
+const mapTile = await readMapTile();
+check('au Profil, « Carte des sorties » mène à /carte, « 8 sorties, 1 endroit » (sans la session à classer)', mapTile?.name === 'Carte des sorties' && mapTile.href === '/carte' && mapTile.sub === '8 sorties, 1 endroit', JSON.stringify(mapTile));
 
 // --- 2. Route cachée ---
 await go('/parametres', 3000);
@@ -169,11 +177,12 @@ const hid = await evaluate(`(() => {
 })()`);
 check('œil « Cacher Route »', hid === true);
 await wait(300);
+const hiddenTile = await readMapTile();
 const hiddenHome = await openHome();
 console.log('\n--- Route cachée ---');
 console.log(`carte : ${hiddenHome.cards?.[0]?.name} · ${hiddenHome.cards?.[0]?.sub}`);
 check('sous-titre de la carte : « 5 sorties, 3 itinéraires »', hiddenHome.cards?.[0]?.sub === '5 sorties, 3 itinéraires', hiddenHome.cards?.[0]?.sub);
-check('« Carte des sorties » : « 5 sorties, 1 endroit »', hiddenHome.cards?.[1]?.sub === '5 sorties, 1 endroit', hiddenHome.cards?.[1]?.sub);
+check('« Carte des sorties » : « 5 sorties, 1 endroit »', hiddenTile?.sub === '5 sorties, 1 endroit', hiddenTile?.sub);
 const hidden = (await openRecentFromCard()).list;
 for (const row of hidden?.rows ?? []) console.log(row);
 const hiddenDays = (hidden?.rows ?? []).map(dayOf);

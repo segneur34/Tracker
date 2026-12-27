@@ -35,6 +35,11 @@
   display: none;
 }
 
+/* Carte des sorties, en dernier : au-dessus de la racine (même plan que les messages), qui longe le bas du dernier cadre. */
+.profile > .outings-tile {
+  z-index: 4;
+}
+
 /* Cadres du Profil (lot 291) : même trait fin, à la couleur du sport préféré (`--profile-frame`, posée sur la page). */
 .profile .ui-card-col {
   border-color: var(--profile-frame, var(--line));
@@ -497,11 +502,20 @@ button.profile-legend__row {
   .ui-page.profile {
     gap: var(--section-gap);
   }
+
+  /* Cartes serrées : la racine garde sa place sous le dernier cadre. */
+  .profile > .outings-tile {
+    margin-top: var(--space-3);
+  }
 }
 
 @media (orientation: landscape) and (max-height: 499.98px) and (pointer: coarse) {
   .ui-page.profile {
     gap: var(--space-5);
+  }
+
+  .profile > .outings-tile {
+    margin-top: 0;
   }
 }
 

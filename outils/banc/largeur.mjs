@@ -83,9 +83,9 @@ const liste = (page) => ({
  */
 const tuilesParRangee = (largeur, { rangees }) => {
   const n = rangees.filter((b) => b.s.startsWith('.home-family')).length;
-  return largeur >= TRES_LARGE ? n + 1 : [0, 2, 3, 4, 4, 3, 3, 4][n];
+  return largeur >= TRES_LARGE ? n + 1 : [0, 2, 3, 4, 4, 3, 3][n];
 };
-/** `n` tuiles au plus, les dernières retirées : des familles cachées dans Réglages (sept en tout depuis le lot 345). */
+/** `n` tuiles au plus, les dernières retirées : des familles cachées dans Réglages (six en tout, sans la carte des sorties, au Profil depuis le 27/12). */
 const tuiles = (n) => ({
   nom: `${n} tuile${n > 1 ? 's' : ''}`,
   ouvrir: `(() => { const nav = document.querySelector('.home-families'); window.__tuiles = [...nav.children]; while (nav.children.length > ${n}) nav.lastElementChild.remove(); })()`,
@@ -111,8 +111,8 @@ const TOUTES = [
     chemin: '/',
     page: '.profile',
     pret: `Number(document.querySelector('canvas.profile-root')?.dataset.longueur) > 20 && document.querySelectorAll('.profile .actchart').length === 2 && Boolean(document.querySelector('.profile-spot')) && !document.querySelector('.profile > p.ui-hint')`,
-    reperes: ['.welcome-banner', '.profile-level', '.profile-periods', '.profile-figures', '.profile-split', '.actchart', '.actchart ~ .actchart'],
-    cartes: ['.welcome-banner', '.avatar-picker', '.profile-level', '.profile-periods', '.profile-notices', '.profile-figures', '.profile-split', '.actchart'],
+    reperes: ['.welcome-banner', '.profile-level', '.profile-periods', '.profile-figures', '.profile-split', '.actchart', '.actchart ~ .actchart', '.outings-tile'],
+    cartes: ['.welcome-banner', '.avatar-picker', '.profile-level', '.profile-periods', '.profile-notices', '.profile-figures', '.profile-split', '.actchart', '.outings-tile'],
     rangees: ['.profile-figures', '.profile-split', '.actchart'],
     colonnes: (largeur) => (largeur >= TRES_LARGE ? 3 : 2),
     racine: true,
@@ -149,7 +149,7 @@ const TOUTES = [
     etats: [...etatsLigne('.recent-activities'), message('.recent-activities')],
     // La leçon en dernier : fermée, elle ne revient qu'au chargement suivant.
     etatsOrdinateur: [
-      ...[1, 2, 3, 4, 5, 6].map(tuiles), ...themes,
+      ...[1, 2, 3, 4, 5].map(tuiles), ...themes,
       { nom: 'leçon fermée', ouvrir: cliquer('.tutorial-card__close'), fermer: '0' },
     ],
   },
@@ -338,10 +338,14 @@ const mesure = (o, page) => o.evaluate(`(() => {
   let encre = [];
   let total = 0;
   if (c && c.width) {
+    // La tuile de la carte des sorties cache les radicelles qui pendent dessous, tant qu'elle est au-dessus du canevas et opaque.
+    const tuile = document.querySelector('.outings-tile');
+    const style = tuile && getComputedStyle(tuile);
+    const dessus = style && Number(style.zIndex) > Number(getComputedStyle(c).zIndex) && style.backgroundColor.startsWith('rgb(') ? ['.outings-tile'] : [];
     const k = c.width / c.offsetWidth;
     const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
     for (let i = 3; i < d.length; i += 4) if (d[i] > 0) total++;
-    encre = cartes.filter((b) => !['.welcome-banner', '.avatar-picker', '.profile-notices'].includes(b.s)).map((b) => {
+    encre = cartes.filter((b) => !['.welcome-banner', '.avatar-picker', '.profile-notices', ...dessus].includes(b.s)).map((b) => {
       let n = 0;
       for (let y = Math.ceil((b.y + 5) * k); y < Math.floor((b.b - 5) * k); y++) for (let x = Math.ceil((b.x + 5) * k); x < Math.floor((b.r - 5) * k); x++) if (d[(y * c.width + x) * 4 + 3] > 40) n++;
       return { s: b.s, n };

@@ -85,7 +85,7 @@ await settle({ max: 2500, label: 'import' });
 await go('/accueil');
 await ready('.home-family__name');
 // Cartes des familles seules : la carte « Activités récentes » (lot 285b), en tête, n'en est pas une.
-const homeLabels = await evaluate(`[...document.querySelectorAll('.home-family:not(.home-family--recent, .home-family--map) .home-family__name')].map((s) => s.textContent)`);
+const homeLabels = await evaluate(`[...document.querySelectorAll('.home-family:not(.home-family--recent) .home-family__name')].map((s) => s.textContent)`);
 check('accueil : noms des familles', JSON.stringify(homeLabels) === JSON.stringify(['Voile', 'À pied', 'Vélo', 'Surf', 'Entraînement']), JSON.stringify(homeLabels));
 check('accueil : pas de petites icônes', (await evaluate(`document.querySelectorAll('.home-family__acts').length`)) === 0);
 await shoot('icones-accueil');

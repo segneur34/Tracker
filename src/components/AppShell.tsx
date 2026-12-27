@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { FAMILY_ACCENT, FAMILY_LABEL } from '../core/activities';
-import { HOME_PATH, PROFILE_PATH, isSportSubpage, parentPage } from '../core/parentPage';
+import { HOME_PATH, PROFILE_PATH, isProfileSubpage, parentPage } from '../core/parentPage';
 import type { SportFamily } from '../core/sportProfiles';
 import { formatClock } from '../core/units';
 import { useIntervalTimer } from '../hooks/useIntervalTimer';
@@ -152,7 +152,7 @@ function RecordButton({ status, pressingMs, handlers }: {
 /** Cases allumées sur leur seule adresse, pas sur les pages en dessous : le Profil (la racine) et l'accueil. */
 const EXACT = new Set([PROFILE_PATH, HOME_PATH]);
 
-/** `lit` : allumée aussi sur cette page, qui n'est pas la sienne (« Sport » sur la carte des sorties). */
+/** `lit` : allumée aussi sur cette page, qui n'est pas la sienne (« Profil » sur la carte des sorties). */
 const tabLink = (d: Destination, lit = false) => (
   <NavLink
     key={d.to}
@@ -166,12 +166,12 @@ const tabLink = (d: Destination, lit = false) => (
 );
 
 /** Une famille passe en icône seule quand la place manque (`AppShell.css`) : `data-label` dessine alors son nom au survol. */
-const topLink = (d: Destination, { family = false, lit = false } = {}) => (
+const topLink = (d: Destination, { family = false } = {}) => (
   <NavLink
     key={d.to}
     to={d.to}
     end={EXACT.has(d.to)}
-    className={({ isActive }) => `shell-toplink${family ? ' shell-toplink--family' : ''}${isActive || lit ? ' active' : ''}`}
+    className={({ isActive }) => `shell-toplink${family ? ' shell-toplink--family' : ''}${isActive ?' active' : ''}`}
     data-label={d.label}
     style={{ '--tab-color': d.accent } as React.CSSProperties}>
     <d.Icon size={18} />
@@ -183,7 +183,6 @@ function AppShell() {
   const status = useRecorderStatus();
   const location = useLocation();
   const { pathname } = location;
-  const sportSubpage = isSportSubpage(pathname);
   const navigate = useNavigate();
   // Touche retour d'Android : vers la page au-dessus, en remplaçant l'adresse (l'historique n'y sert plus).
   const locationRef = useRef(location);
@@ -232,7 +231,7 @@ function AppShell() {
         <Link to={PROFILE_PATH} className="shell-brand">Tracker</Link>
         <nav aria-label="Navigation principale" className="shell-toplinks">
           <div className="shell-topgroup">
-            {topLink(HOME, { lit: sportSubpage })}
+            {topLink(HOME)}
             {families.map((f) => topLink(FAMILY_TABS[f], { family: true }))}
           </div>
           <div className="shell-topgroup">
@@ -282,8 +281,8 @@ function AppShell() {
       {/* Le programme Windows n'a pas de barre du bas, même étroit : il n'enregistre pas (lot 273). */}
       {!desktop && (
         <nav aria-label="Navigation principale" className="shell-tabbar">
-          {tabLink(PROFIL)}
-          {tabLink(HOME, sportSubpage)}
+          {tabLink(PROFIL, isProfileSubpage(pathname))}
+          {tabLink(HOME)}
           <div className="shell-tabbar__record">
             <RecordButton status={status} pressingMs={pressingMs} handlers={handlers} />
           </div>

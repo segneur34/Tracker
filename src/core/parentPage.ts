@@ -35,7 +35,7 @@ export interface RecentOrigin {
   sansTrace?: boolean;
 }
 
-/** Carte de toutes les sorties (lot 345), sous la page Sport comme les activités récentes. */
+/** Carte de toutes les sorties (lot 345), sous le Profil, dont la dernière tuile l'ouvre (27/12). */
 export const MAP_PATH = '/carte';
 
 /** Origine d'une analyse ouverte depuis la carte des sorties : son retour y ramène. */
@@ -159,7 +159,7 @@ export const settingsBlockFromSearch = (search: string): string | null => new UR
  * qui s'ouvre depuis l'accueil (bibliothèque d'une famille et toute adresse sous
  * elle sans page au-dessus, Planifier, liste des itinéraires, activités récentes) y renvoie,
  * l'accueil lui-même et toute autre page (Statistiques à leur dernier cran,
- * Réglages, Enregistrer) renvoient au Profil ; une analyse ouverte depuis les activités
+ * Réglages, Enregistrer, carte des sorties) renvoient au Profil ; une analyse ouverte depuis les activités
  * récentes y revient (lot 285b). `null` au Profil, ancienne adresse
  * comprise : rien au-dessus.
  */
@@ -201,12 +201,13 @@ export const parentPage = (pathname: string, search: string): string | null => {
   if (path === RECENT_PATH && spotFilterOf(search) !== null) return PROFILE_PATH;
   // Sorties sans trace : ouvertes de la carte des sorties (lot 345), elles y ramènent.
   if (path === RECENT_PATH && isTraceless(search)) return MAP_RESUME_PATH;
-  if (isFamily(parts[0]) || parts[0] === 'itineraires' || path === RECENT_PATH || path === MAP_PATH) return HOME_PATH;
+  if (isFamily(parts[0]) || parts[0] === 'itineraires' || path === RECENT_PATH) return HOME_PATH;
+  // Dont la carte des sorties, dont la tuile est au Profil.
   return PROFILE_PATH;
 };
 
-/** Carte des sorties (lot 345), ouverte de la page Sport : « Sport » y reste allumé dans les barres. */
-export const isSportSubpage = (path: string): boolean => path === MAP_PATH;
+/** Carte des sorties (lot 345), ouverte du Profil depuis le 27/12 : « Profil » y reste allumé dans la barre du bas. */
+export const isProfileSubpage = (path: string): boolean => path === MAP_PATH;
 
 /** Bibliothèque d'une famille, filtrée sur une activité si `activityId` est donné. */
 export const libraryPath = (family: SportFamily, activityId?: string): string =>

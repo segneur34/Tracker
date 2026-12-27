@@ -5,6 +5,7 @@ import TrimpChart from '../components/TrimpChart';
 import { useTrimpOf } from '../hooks/useTrimpOf';
 import ActivityArt from '../components/activityArt';
 import MemoryStatus from '../components/MemoryStatus';
+import OutingsMapTile from '../components/OutingsMapTile';
 import { OpeningPrompts } from '../components/ProfilePrompt';
 import PageBackdrop from '../components/PageBackdrop';
 import { AvatarPicker, ProfileAvatar } from '../components/ProfileAvatar';
@@ -52,7 +53,8 @@ import './ProfilePage.css';
  * leur temps), kilomètres parcourus, D+, sport préféré (l'activité qui a le
  * plus de temps, avec son dessin) ; la répartition du temps par activité en
  * anneau (le total au centre ; « Autres » se déplie dans le détail), la charge
- * (TRIMP), et le graphe d'activités de la même période.
+ * (TRIMP), et le graphe d'activités de la même période. Tout en bas, la tuile
+ * qui ouvre la carte des sorties (`OutingsMapTile`), sur toute la largeur.
  * Sur ordinateur (lot 356), la page prend toute la largeur : les cartes deux
  * par deux, trois par trois sur un écran très large (`ProfilePage.css`, en CSS
  * seul), et les graphes suivent la hauteur de l'écran.
@@ -396,6 +398,8 @@ function ProfilePage() {
           activityById={activityById} activityOrder={activityOrder} helpKey="profil:charge" card plotH={plotH} />
       )}
       {sessions.length > 0 && <ActivityChart key={period} period={period} nowMs={nowMs} plotH={plotH} />}
+      {/* En dernier, sous tout le reste (27/12) ; la racine ne l'entoure pas (`ROOT_CARDS`). */}
+      <OutingsMapTile />
       <ProfileRoot growth={root.growth} goalMin={root.goalMin} cardSelectors={ROOT_CARDS} referenceHeights={referenceHeights}
         ready={status === 'ready' && !scanning} open={rootOpen} onClose={closeRoot} />
     </div>

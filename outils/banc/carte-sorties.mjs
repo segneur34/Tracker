@@ -491,7 +491,8 @@ const useCases = async (t, test) => {
   await clickText('Les voir', 'a');
   test('« Les voir » liste les trois séances sans trace', await waitFor(`location.pathname === '/recentes' && document.querySelectorAll('.lib-row').length === 3`));
   await settle({ max: 2000 });
-  const LIT = `[...document.querySelectorAll('.shell-toplink.active')].map((a) => a.textContent.trim()).join(', ')`;
+  // Barre du haut et barre du bas, toutes deux dans la page : le Profil n'a de case que dans celle du bas.
+  const LIT = `[...document.querySelectorAll('.shell-toplink.active, .shell-tab.active')].map((a) => a.textContent.trim()).join(', ')`;
   // Disposition des listes sur ordinateur (lot 357) : deux lignes par rangée à 1440 px, d'une marge à l'autre.
   const rows = await evaluate(`[...document.querySelectorAll('.lib-row')].map((r) => r.getBoundingClientRect()).map((r) => [r.left, r.right, r.top].map(Math.round))`);
   test('leur liste prend toute la largeur, deux lignes par rangée', rows.length === 3 && rows[0][2] === rows[1][2] && rows[2][2] > rows[0][2] && rows[0][0] === 20 && rows[1][1] >= 1400 && rows[1][1] <= 1420, JSON.stringify(rows));
@@ -500,26 +501,44 @@ const useCases = async (t, test) => {
   await settle({ max: 3000 });
   await commonPoint();
   test('(même cadrage)', sameView(await evaluate(VIEW), viewBefore), await evaluate(VIEW));
-  test('« Sport » allumé sur la carte', (await evaluate(LIT)) === 'Sport', await evaluate(LIT));
-  test('la carte remonte à la page Sport', (await evaluate(`window.trackerBack()`)) === 'page' && await waitFor(`location.pathname === '/accueil'`));
-  // Tuile de la page Sport, l'application rechargée : aucun GPX lu, aucune trace gardée ouverte.
-  await t.go('/accueil', 5000);
-  const TILE = `document.querySelector('.home-family--map')`;
-  await waitFor(`Boolean(${TILE}?.querySelector('.home-family__activities'))`, { timeout: 15_000 });
+  test('« Profil » seul allumé sur la carte', (await evaluate(LIT)) === 'Profil', await evaluate(LIT));
+  test('la carte remonte au Profil', (await evaluate(`window.trackerBack()`)) === 'page' && await waitFor(`location.pathname === '/'`));
+  // Tuile du Profil (27/12), l'application rechargée : aucun GPX lu, aucune trace gardée ouverte.
+  await t.go('/', 5000);
+  const TILE = `document.querySelector('.profile > .outings-tile')`;
+  await waitFor(`Boolean(${TILE}?.querySelector('.outings-tile__count')) && document.querySelectorAll('.profile .actchart').length > 0`, { timeout: 15_000 });
   await settle({ max: 3000 });
   const tile = await evaluate(`${TILE}?.innerText.replace(/\\s+/g, ' ').trim() ?? null`);
-  test('tuile de la page Sport : toutes les sorties, sans trace comprises, et leurs endroits', tile?.toLowerCase() === `carte des sorties ${COUNT + 3} sorties, 4 endroits`, tile);
-  // La vignette de la dernière activité lit sa propre trace : rien d'autre.
-  test('sans lire de GPX pour elle', (await t.gpxRead()) <= 1, JSON.stringify(await evaluate(`window.__gpxLus.slice(0, 5)`)));
+  test('tuile du Profil : toutes les sorties, sans trace comprises, et leurs endroits', tile?.toLowerCase() === `carte des sorties ${COUNT + 3} sorties, 4 endroits`, tile);
+  test('sans lire de GPX pour elle', (await t.gpxRead()) === 0, JSON.stringify(await evaluate(`window.__gpxLus.slice(0, 5)`)));
   for (const [width, height] of [[1366, 768], [2560, 1440], [1440, 900], [360, 740], [390, 844]]) {
     await t.size(width, height, width < 1000 ? { mobile: true, scale: 2 } : {});
     await settle({ max: 2000 });
-    const cut = await evaluate(`(() => { const n = ${TILE}.querySelector('.home-family__name'); const s = ${TILE}.querySelector('.home-family__activities'); return n.scrollWidth > n.clientWidth + 1 || s.scrollWidth > s.clientWidth + 1; })()`);
-    test(`tuile à ${width} px : nom et nombre entiers`, cut === false);
-    await t.shoot(`carte-sport-${width}`);
+    const place = await evaluate(`(() => {
+      const el = ${TILE};
+      const r = el.getBoundingClientRect();
+      const page = document.querySelector('.profile');
+      const p = page.getBoundingClientRect();
+      const style = getComputedStyle(page);
+      const others = [...page.children].filter((c) => c !== el && !c.matches('.page-backdrop, .page-field, .profile-root'));
+      return {
+        cut: [...el.querySelectorAll('.outings-tile__name, .outings-tile__count')].some((n) => n.scrollWidth > n.clientWidth + 1),
+        last: others.every((c) => c.getBoundingClientRect().bottom <= r.top),
+        full: Math.abs(r.left - p.left - parseFloat(style.paddingLeft)) < 1 && Math.abs(p.right - r.right - parseFloat(style.paddingRight)) < 1,
+      };
+    })()`);
+    test(`tuile à ${width} px : nom et nombre entiers, sous tout le reste, d'une marge à l'autre`, !place.cut && place.last && place.full, JSON.stringify(place));
+    // Bas de la page : la barre du bas ne la recouvre pas.
+    const covered = await evaluate(`(() => {
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      const r = ${TILE}.getBoundingClientRect();
+      return [[r.left + 30, r.bottom - 6], [r.right - 30, r.bottom - 6], [(r.left + r.right) / 2, r.top + 6]].some(([x, y]) => !document.elementFromPoint(x, y)?.closest('.outings-tile'));
+    })()`);
+    test(`tuile à ${width} px : entière au bout de la page`, covered === false);
+    await t.shoot(`carte-profil-${width}`);
   }
   await evaluate(`document.documentElement.dataset.theme = 'dark'`);
-  await t.shoot('carte-sport-390-sombre');
+  await t.shoot('carte-profil-390-sombre');
   await evaluate(`document.documentElement.dataset.theme = 'light'`);
   await t.size(1440, 900);
   await click(TILE);

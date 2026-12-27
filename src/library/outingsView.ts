@@ -128,7 +128,7 @@ export const chipsThatFit = (widths: readonly number[], last: number, width: num
   return n;
 };
 
-/** Compte de la tuile de la page Sport : toutes les sorties, sans trace comprises, et leurs endroits. Aucun GPX lu. */
+/** Compte de la tuile du Profil : toutes les sorties, sans trace comprises, et leurs endroits. Aucun GPX lu. */
 export const outingsTotals = (
   sessions: readonly OutingSession[], activities: Activity[], isShown: (activity: Activity) => boolean,
   options: OutingPlaceOptions = OUTING_PLACE_DEFAULTS

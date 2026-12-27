@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FROM_MAP, FROM_RECENT, HOME_PATH, LEGACY_PROFILE_PATH, MAP_PATH, MAP_RESUME_PATH, PROFILE_PATH, RECENT_PATH, SETTINGS_SENSORS_PATH, TRACELESS_PATH,
-  analysisBackPath, analysisPath, isFromMap, isFromRecent, isMapResume, isSportSubpage, isTraceless, recentSpotPath, spotFilterOf,
+  analysisBackPath, analysisPath, isFromMap, isFromRecent, isMapResume, isProfileSubpage, isTraceless, recentSpotPath, spotFilterOf,
   legacyRedirect, libraryPath, parentPage, sessionFamily, settingsBlockFromSearch, settingsTrashPath,
 } from './parentPage';
 
@@ -99,9 +99,9 @@ describe('parentPage', () => {
     expect(parentPage('/surf/analyse', search)).toBe(list);
   });
 
-  it('carte des sorties : remonte à l\'accueil ; une analyse et la liste sans trace ouvertes de là y reviennent telle qu\'on l\'a quittée (lot 345)', () => {
-    expect(parentPage(MAP_PATH, '')).toBe(HOME_PATH);
-    expect(parentPage(MAP_PATH, MAP_RESUME_PATH.slice(MAP_PATH.length))).toBe(HOME_PATH);
+  it('carte des sorties : remonte au Profil ; une analyse et la liste sans trace ouvertes de là y reviennent telle qu\'on l\'a quittée (lot 345)', () => {
+    expect(parentPage(MAP_PATH, '')).toBe(PROFILE_PATH);
+    expect(parentPage(MAP_PATH, MAP_RESUME_PATH.slice(MAP_PATH.length))).toBe(PROFILE_PATH);
     expect(isMapResume(MAP_RESUME_PATH.slice(MAP_PATH.length))).toBe(true);
     expect(isMapResume('')).toBe(false);
     const path = analysisPath('voile', 'a.gpx', FROM_MAP);
@@ -120,11 +120,11 @@ describe('parentPage', () => {
     expect(analysisBackPath('fractionne', muscu.slice(muscu.indexOf('?')))).toBe(TRACELESS_PATH);
   });
 
-  it('« Sport » reste allumé sur la carte des sorties (lot 345)', () => {
-    expect(isSportSubpage(MAP_PATH)).toBe(true);
-    expect(isSportSubpage(RECENT_PATH)).toBe(false);
-    expect(isSportSubpage(HOME_PATH)).toBe(false);
-    expect(isSportSubpage('/course')).toBe(false);
+  it('« Profil » reste allumé sur la carte des sorties (lot 345)', () => {
+    expect(isProfileSubpage(MAP_PATH)).toBe(true);
+    expect(isProfileSubpage(RECENT_PATH)).toBe(false);
+    expect(isProfileSubpage(HOME_PATH)).toBe(false);
+    expect(isProfileSubpage('/course')).toBe(false);
   });
 
   it("une page de l'Entraînement remonte d'un cran, jusqu'à sa bibliothèque", () => {
