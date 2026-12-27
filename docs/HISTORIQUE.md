@@ -2146,3 +2146,6 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Piège** : l'heure rendue par Android faisait cesser la demande de la montre, même liste perdue ; le SDK de Garmin ne suit qu'un envoi à la fois, d'où la file. L'ancienne liste vue le 26/12 venait sans doute du Bluetooth coupé, non prouvé.
 443. « Supprimer » en rouge dans les listes de séances et de timers (lot 376, 27/12, clos sans essai).
     - **Décision** : « Retirer » y devient « Supprimer » ; **piège** : les autres « Retirer » (téléphone relié, photo, tests, balises) ne changent pas, et `timer.mjs` et `entrainement.mjs` du banc cherchent le nouveau libellé.
+444. Montre et téléphone : couleurs des sports, fractionné des deux côtés, pause au poignet, timer de muscu qui enregistre (éléments 351, 352, 353 et 375 ; validés le 27/12, essais 280, 281, 284 et 295 ; l'essai 278, cœur en direct, réussi aussi).
+    - **Décision** : un fractionné lancé d'un côté lance l'autre ; un timer de muscu lancé au poignet enregistre d'office au téléphone, « au pire on efface ».
+    - **Piège** : cela ne vaut pas pour les autres activités, un Surf lancé au téléphone ne part pas sur la montre (élément 377).

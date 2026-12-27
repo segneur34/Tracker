@@ -19,6 +19,10 @@ Règle (demande de l'utilisateur, 22/12) : **un essai réussi ici n'est pas refa
 | « GPS perdu » en vraie sortie (SUP foil du 20/12) | 1.1.10, 20/12 | alarme juste : 29 trous de 12 à 93 s dans la trace, dont deux de plus de 60 s (14 h 49, 15 h 33) | `recording/gpsWatch.ts`, `GpsLostWatch.java` |
 | Carte des sorties : dézoomer beaucoup, toucher un cercle (par l'utilisateur) | 1.1.28, 27/12 | correct : traces lisibles, aucun cercle sur un autre, le toucher rapproche | `library/placeClusters.ts`, `components/PlaceRings.tsx`, `components/OutingsLayer.tsx` |
 | Timer créé puis effacé au téléphone, un autre lancé au poignet (par l'utilisateur) | 1.1.28 des deux côtés, 27/12 | correct : il paraît puis disparaît sur la montre, le timer court des deux côtés | `recording/watchTimer.ts`, `hooks/watchTimer.ts`, `WatchLink.java`, `WatchOutbox.java`, `montre/source/commun/Liaison.mc` |
+| Essai 278 : montre comme capteur cardio, Surf enregistré au téléphone verrouillé 1 min (par l'utilisateur) | 1.1.29, montre 1.1.28, 27/12 | le cœur vit et reste dans la session | `HeartRatePlugin.java`, `WatchLink.java`, `montre/source/commun/Liaison.mc` |
+| Essai 280 : activités à leurs couleurs sur la montre (par l'utilisateur) | 1.1.29, montre 1.1.28, 27/12 | correct | `hooks/watchTimer.ts`, listes et couleurs de `montre/source/` |
+| Essais 281 et 284 : fractionné lancé et mis en pause d'un côté ou de l'autre, téléphone verrouillé compris (par l'utilisateur) | 1.1.29, montre 1.1.28, 27/12 | les deux suivent | `recording/watchTimer.ts`, `hooks/watchTimer.ts`, `WatchLink.java`, `montre/source/` |
+| Essai 295 : timer de muscu lancé au poignet (par l'utilisateur) | 1.1.29, montre 1.1.28, 27/12 | la séance s'enregistre au téléphone et se range | `hooks/watchTimer.ts`, `useIntervalTimer` |
 
 ## Mesures de référence (Xiaomi 2412DPC0AG, 1220 × 2712, 86 sessions sur 6 mois, 1.1.11)
 
