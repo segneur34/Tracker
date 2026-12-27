@@ -18,12 +18,16 @@ import './RecentActivities.css';
  * (`title`) ; toutes sur la page des activités récentes, sans titre (le bandeau le porte). `from` : où ramène le
  * retour d'une analyse ouverte ici. Rien sans ligne à montrer.
  */
-export default function RecentActivities({ entries, activities, title, from }: {
+export default function RecentActivities({ entries, activities, title, from, withAverage, withMax }: {
   entries: readonly RecentActivity<LibrarySession, SavedRoute>[];
   /** Toutes les activités, pour classer une session et nommer un itinéraire. */
   activities: Activity[];
   title?: string;
   from: AnalysisFrom;
+  /** Liste triée par vitesse moyenne (`SessionRow`). */
+  withAverage?: boolean;
+  /** Liste triée par vitesse max (`SessionRow`). */
+  withMax?: boolean;
 }) {
   const { folderLabel } = useLibraryFields('folderLabel');
   const [confirmFile, setConfirmFile] = useState<string | null>(null);
@@ -52,7 +56,9 @@ export default function RecentActivities({ entries, activities, title, from }: {
               confirming={confirmFile === entry.session.file}
               onAskDelete={setConfirmFile}
               onCancelDelete={cancelDelete}
-              accent={FAMILY_ACCENT[family]} />
+              accent={FAMILY_ACCENT[family]}
+              withAverage={withAverage}
+              withMax={withMax} />
           );
         })}
       </ul>

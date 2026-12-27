@@ -1,5 +1,5 @@
 // Banc de test : carte de toutes les sorties (lot 345), page `/carte`.
-// Usage : node carte-sorties.mjs <port> [<dossier des captures>] [--sessions N]
+// Usage : node carte-sorties.mjs <port> [<dossier des captures>] [--sessions N] [--zone | --semblables]
 // Sur un profil neuf ; tuiles fausses (`lib/tuiles.mjs`), le reste bloqué. Le script range dans la mémoire du
 // navigateur 303 sorties synthétiques (N + 3 avec `--sessions`) avec leur fiche : cinq familles, quatre endroits
 // nommés (« Baie des Pins » en tête, trois traces qui passent au même point), une longue sortie à vélo qui part de l'un
@@ -19,7 +19,14 @@
 // trace) et le fond satellite retenu pour cette carte seule ; un enregistrement en cours après une relance, où les traces
 // gardées se montrent et les GPX qui manquent attendent. Dans un troisième (lot 371), neuf endroits à 10 ou 30 km les uns
 // des autres : aux zooms 10, 9 et 6, à l'ordinateur et au téléphone, aucun anneau n'en touche un autre ni son nom, leurs
-// nombres font le compteur, et toucher un anneau fondu rapproche et le sépare.
+// nombres font le compteur, et toucher un anneau fondu rapproche et le sépare. Dans deux autres (lot 373), soixante
+// sorties : la zone à la souris, à l'ordinateur, et au doigt, au téléphone. Carré et rond au point commun, nombre du
+// bouton = lignes = traces ; un trait trop court, un pincement, un trait repris par le système n'en posent pas et la
+// carte n'est jamais bloquée ; filtre et double tri dans la liste ; retour d'une analyse à la même liste ; Échap et
+// retour d'Android dans l'ordre ; rien ne déborde de 320 à 3440 px. Dans deux autres encore (lot 374), les sorties
+// semblables, au clic droit et à l'appui long : une boucle à l'endroit, à l'envers, partie d'ailleurs et à vélo, sans
+// celle faite deux fois, sa moitié ni la même en wing ; le menu, son bouton dans la fiche, le relâcher, le retour d'une
+// analyse. `--zone` ne joue que ces quatre-là, `--semblables` que les deux dernières (une minute).
 // Les cas en parallèle sont affichés dans l'ordre, une fois tous finis. Les durées sont en secondes (le masque commun
 // `N ms` les effacerait) et changent d'un passage à l'autre.
 import { readFileSync } from 'node:fs';
@@ -29,9 +36,13 @@ import { BLOCKED_EXCEPT_TILES, fakeTiles } from './lib/tuiles.mjs';
 const args = process.argv.slice(2);
 const sessionsAt = args.indexOf('--sessions');
 const COUNT = sessionsAt >= 0 ? Number(args.splice(sessionsAt, 2)[1]) : 300;
+const zoneAt = args.indexOf('--zone');
+const ZONE_ONLY = zoneAt >= 0 && args.splice(zoneAt, 1).length > 0;
+const similarAt = args.indexOf('--semblables');
+const SIMILAR_ONLY = similarAt >= 0 && args.splice(similarAt, 1).length > 0;
 const [port, shotDir] = args;
 if (!port || !Number.isInteger(COUNT) || COUNT < 20) {
-  console.error('Usage : node carte-sorties.mjs <port> [<dossier des captures>] [--sessions N]');
+  console.error('Usage : node carte-sorties.mjs <port> [<dossier des captures>] [--sessions N] [--zone | --semblables]');
   process.exit(1);
 }
 
@@ -365,12 +376,22 @@ async function playAll(cases) {
 /** Sorties du cas de l'enregistrement en cours, dont celles qui ne sont plus dans le document gardé. */
 const RECORDED = 12;
 const LOST = 3;
+/** Sorties des cas de la zone : les trois du point commun, et de quoi filtrer et trier. */
+const ZONED = 60;
 
 const main = await openTab();
 const { check } = main;
 
 // --- Mise en place, et les cas qui ont leur propre mémoire ---
-const alone = playAll([[nearlyEmpty, { isolated: true }], [recording, { isolated: true }], [neighbours, { isolated: true }]]);
+const SIMILAR_CASES = [[similarDesktop, { isolated: true }], [similarPhone, { isolated: true }]];
+const ZONE_CASES = [[zoneDesktop, { isolated: true }], [zonePhone, { isolated: true }], ...SIMILAR_CASES];
+if (ZONE_ONLY || SIMILAR_ONLY) {
+  (await playAll(ZONE_ONLY ? ZONE_CASES : SIMILAR_CASES))();
+  console.log('--- console (erreurs, avertissements) ---');
+  [...new Set(main.logs)].slice(0, 10).forEach((l) => console.log(l));
+  await main.finish();
+}
+const alone = playAll([[nearlyEmpty, { isolated: true }], [recording, { isolated: true }], [neighbours, { isolated: true }], ...ZONE_CASES]);
 await main.go('/accueil', 5000);
 for (let i = 0; i < sessions.length; i += 20) await main.store(sessions.slice(i, i + 20).flatMap(filesOf));
 await main.store(MUSCU);
@@ -673,6 +694,628 @@ async function neighbours(t, test) {
     await t.settle({ max: 2000 });
   }
 }
+// Des fonctions, pas des constantes : ces cas sont lancés dès la mise en place, plus haut dans le fichier.
+/** Ce que montrent la zone et sa liste. */
+function zoneRead() {
+  return `(() => {
+  const text = (s) => document.querySelector(s)?.innerText.replace(/\\s+/g, ' ').trim() ?? null;
+  const all = (s) => [...document.querySelectorAll(s)];
+  return {
+    button: document.querySelector('.outing-zone-button')?.getAttribute('aria-pressed') ?? null,
+    bar: text('.outing-zone-bar__hint'),
+    show: text('.outing-zone-actions__show')?.toLowerCase() ?? null,
+    title: text('.outing-results .outings-title')?.toLowerCase() ?? null,
+    rows: all('.outing-result').length,
+    selected: text('.outing-result__main[aria-pressed=true]'),
+    families: all('.outing-results .outings-family').map((f) => f.getAttribute('aria-label') + (f.getAttribute('aria-pressed') === 'true' ? '' : ' (éteinte)')),
+    groups: all('.outing-results .session-group__title').map((g) => g.innerText.replace(/\\s+/g, ' ').trim()),
+    handles: all('.outing-zone-handle').length,
+    raised: Boolean(document.querySelector('.leaflet-sortie-choisie-pane path')),
+    card: Boolean(document.querySelector('.outing-card')),
+    menu: text('.outing-menu'),
+    note: text('.outing-results__note:not([role=status])'),
+    message: text('.outing-results__note[role=status]'),
+    sources: all('.outing-result__source').length,
+    dragging: window.__carte?.dragging.enabled() ?? null,
+  };
+})()`;
+}
+/** Ce qui déborde autour de la zone et de sa liste. */
+function zoneOverflow() {
+  return `(() => {
+  const out = [];
+  const doc = document.documentElement;
+  if (doc.scrollWidth > innerWidth) out.push('page plus large que l’écran');
+  if (doc.scrollHeight > innerHeight + 1) out.push('page plus haute que l’écran : ' + doc.scrollHeight);
+  const box = (s) => document.querySelector(s)?.getBoundingClientRect();
+  const stage = box('.outings-stage');
+  for (const s of ['.outings-map .leaflet-top.leaflet-right', '.outing-zone-bar', '.outing-zone-actions', '.outings-panel', '.outings-sheet', '.outing-card', '.outing-menu']) {
+    const r = box(s);
+    if (r && (r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1)) out.push(s + ' hors de l’écran');
+  }
+  const menu = box('.outing-menu');
+  if (menu && (menu.left < stage.left || menu.right > stage.right || menu.top < stage.top || menu.bottom > stage.bottom)) out.push('le menu sort de la carte');
+  const column = box('.outings-map .leaflet-top.leaflet-right');
+  if (column && column.bottom > stage.bottom + 1) out.push('la colonne des boutons sort de la carte');
+  const parts = [...document.querySelectorAll('.outings-panel--floating, .outing-zone-bar > *, .outing-zone-actions > *, .outings-map .leaflet-top.leaflet-right > *, .outings-status')].map((e) => [e.className, e.getBoundingClientRect()]);
+  for (const [i, [name, a]] of parts.entries()) for (const [other, b] of parts.slice(i + 1)) if (a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1) out.push(name + ' sur ' + other);
+  for (const e of document.querySelectorAll('.outing-zone-bar__kinds button, .outing-zone-bar__hint, .outing-zone-actions button, .outing-zone-button, .outing-menu > *, .outing-card button, .outing-results button,.outing-results .outings-title, .outing-result span, .session-sort__button span')) if (e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0) out.push('texte coupé : ' + e.textContent);
+  const map = box('.outings-map');
+  if (!map || map.width < 200 || map.height < 100) out.push('carte trop petite : ' + map?.width + ' x ' + map?.height);
+  return out.join(' ; ');
+})()`;
+}
+/** Sorties de la première place qui passent à `halfM` au plus d'un point (est, nord), dans un carré ; le long du tracé, tous les 2 m. */
+function passing(halfM, east, north) {
+  return sessions.slice(0, ZONED).filter(({ place, vertices }) => place === PLACES[0] && vertices.some(([e1, n1], k) => {
+    const [e0, n0] = vertices[Math.max(0, k - 1)];
+    const steps = Math.max(1, Math.ceil(Math.hypot(e1 - e0, n1 - n0) / 2));
+    return Array.from({ length: steps + 1 }, (_, j) => j / steps).some((s) => Math.abs(e0 + (e1 - e0) * s - east) <= halfM && Math.abs(n0 + (n1 - n0) * s - north) <= halfM);
+  }));
+}
+/** Outils des cas de la zone, sur la mémoire de l'onglet. */
+function zoneTools(t) {
+  /** Le point commun des trois premières sorties, en mètres autour du premier endroit. */
+  const COMMON_AT = [-1500, -4300];
+  // Le calcul de fond (LISEZMOI, « settle et les workers ») mène ici chaque `settle` à son plafond : ces cas, tous sur la
+  // carte déjà ouverte, attendent seulement que la page ne bouge plus, un zoom animé compris (250 ms).
+  t.settle = () => t.waitFor(`window.__banc.now() - window.__banc.lastMutation > 350`, { timeout: 2000, every: 50, label: 'carte immobile' });
+  /** Remplit la mémoire, avec ces sorties en plus, puis ouvre la carte. */
+  const fill = async (more = []) => {
+    await t.go('/accueil', 5000);
+    await t.store([...sessions.slice(0, ZONED), ...more].flatMap(filesOf));
+    await t.go('/accueil', 5000);
+    await t.summarized(ZONED + more.length);
+    await t.go('/carte', 5000);
+    await t.ready();
+    await t.drawn(Math.floor(ZONED * 0.4));
+    await t.settle({ max: 2000 });
+  };
+  const look = async () => (await t.evaluate(zoneRead())) ?? {};
+  /** Pose la vue, puis rend la place à l'écran d'un point en mètres autour du premier endroit. */
+  const view = async (east, north, zoom) => {
+    const c = at(PLACES[0], east, north);
+    await t.commonPoint();
+    // Prise en main, comme par un toucher : une trace lue plus tard ne recadre plus la carte.
+    await t.evaluate(`document.querySelector('.outings-map').dispatchEvent(new Event('pointerdown')); window.__carte.setView([${c.lat}, ${c.lon}], ${zoom}, { animate: false }); 'ok'`);
+    await t.settle({ max: 1500 });
+  };
+  const spot = async (east, north) => {
+    const c = at(PLACES[0], east, north);
+    await t.commonPoint();
+    return t.evaluate(`(() => { const p = window.__carte.latLngToContainerPoint([${c.lat}, ${c.lon}]); const r = document.querySelector('.outings-map').getBoundingClientRect(); return { x: r.left + p.x, y: r.top + p.y }; })()`);
+  };
+  /** Glisse d'un point à l'autre, à la souris ou d'un doigt, en `steps` pas. */
+  const drag = async (from, to, { touch = false, steps = 6, release = true } = {}) => {
+    const step = (k) => ({ x: from.x + ((to.x - from.x) * k) / steps, y: from.y + ((to.y - from.y) * k) / steps });
+    if (touch) await t.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...from, id: 1 }] });
+    else await t.mouse('mousePressed', from.x, from.y);
+    for (let k = 1; k <= steps; k++) {
+      if (touch) await t.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...step(k), id: 1 }] });
+      else await t.mouse('mouseMoved', step(k).x, step(k).y);
+      await t.wait(20);
+    }
+    if (!release) return;
+    if (touch) await t.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    else await t.mouse('mouseReleased', to.x, to.y);
+    await t.wait(200);
+  };
+  /** Carré ou rond de `halfM` autour d'un point, tracé comme le ferait l'utilisateur. */
+  const trace = async (kind, halfM, east, north, options) => {
+    await t.clickText(kind, '.outing-zone-bar button');
+    const from = kind === 'rond' ? await spot(east, north) : await spot(east - halfM, north + halfM);
+    await drag(from, kind === 'rond' ? await spot(east + halfM, north) : await spot(east + halfM, north - halfM), options);
+  };
+  /** Traces du dernier dessin complet, après un glissement d'un pixel qui le provoque. */
+  const drawnNow = async () => {
+    await t.commonPoint();
+    await t.evaluate(`window.__dessins.length = 0; window.__carte.panBy([1, 0], { animate: false }); 'ok'`);
+    await t.wait(300);
+    return t.evaluate(`Math.max(0, ...window.__dessins.map((d) => d.strokes))`);
+  };
+  const escape = async () => {
+    await t.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await t.wait(150);
+  };
+  /** Choisit un tri : `field` 0 pour le premier, 1 pour le second. */
+  const sortBy = async (field, label) => {
+    await t.click(`[...document.querySelectorAll('.outing-results .session-sort__button')][${field}]`);
+    await t.waitFor(`Boolean(document.querySelector('.session-sort__sheet'))`, { timeout: 2000 });
+    await t.click(`[...document.querySelectorAll('.session-sort__sheet [role=option]')].find((o) => o.textContent.trim() === ${JSON.stringify(label)})`);
+    await t.wait(150);
+  };
+  const fits = async (test, label, shot = true) => {
+    await t.settle({ max: 1500 });
+    const problems = await t.evaluate(zoneOverflow());
+    test(`zone, ${label} : rien ne déborde`, problems === '', problems);
+    if (shot) await t.shoot(`carte-zone-${label.replace(/[^a-z0-9]+/gi, '-')}`);
+  };
+  return { COMMON_AT, fill, look, view, spot, drag, trace, drawnNow, escape, sortBy, fits };
+}
+/** Zone, liste et retours, à la souris. */
+async function zoneDesktop(t, test) {
+  const { COMMON_AT, fill, look, view, spot, drag, trace, drawnNow, escape, sortBy, fits } = zoneTools(t);
+  await fill();
+  // La zone du point commun : les trois sorties, carré puis rond.
+  await view(...COMMON_AT, 15);
+  await t.click('.outing-zone-button');
+  let page = await look();
+  test('zone : le bouton passe en tracé, la carte ne glisse plus', page.button === 'true' && page.bar === "Tirez d'un coin à l'autre" && page.dragging === false, JSON.stringify(page));
+  await fits(test, '1440-trace');
+  const before = await t.evaluate(VIEW);
+  await t.evaluate(`window.__dessins.length = 0; 'ok'`);
+  await trace('carré', 120, ...COMMON_AT);
+  page = await look();
+  test('zone carrée au point commun : ses trois sorties', page.show === 'voir les 3 sorties' && page.handles === 2, JSON.stringify(page));
+  test('le relâcher n’ouvre pas de fiche, le trait ne déplace pas la carte et ne redessine aucune trace', !page.card && page.dragging === true && (await t.evaluate(VIEW)) === before && (await t.evaluate(`window.__dessins.filter((d) => d.strokes > 0).length`)) === 0, JSON.stringify([page, before, await t.evaluate(VIEW)]));
+  await fits(test, '1440-posee');
+  // Zone posée : la carte glisse, un clic sur une trace n'ouvre rien, une poignée change la zone.
+  const common = await spot(...COMMON_AT);
+  await t.mouse('mousePressed', common.x, common.y);
+  await t.mouse('mouseReleased', common.x, common.y);
+  await t.wait(200);
+  await drag({ x: common.x, y: common.y + 250 }, { x: common.x + 60, y: common.y + 250 });
+  page = await look();
+  test('zone posée : la carte glisse, la zone reste, aucune fiche', (await t.evaluate(VIEW)) !== before && page.show === 'voir les 3 sorties' && !page.card, JSON.stringify([page, await t.evaluate(VIEW)]));
+  // Le coin du haut descend sous le point commun : aucune trace ne va plus au sud.
+  await drag(await spot(-1500 - 120, -4300 + 120), await spot(-1500 - 100, -4300 - 80));
+  page = await look();
+  test('la poignée d’un coin réduit le carré : plus aucune sortie', page.show === 'aucune sortie ici' && !page.card, JSON.stringify(page));
+  await t.clickText('Effacer');
+  page = await look();
+  test('« Effacer » rend le tracé', page.bar !== null && page.show === null && page.handles === 0, JSON.stringify(page));
+  const at0 = await spot(...COMMON_AT);
+  await drag(at0, { x: at0.x + 9, y: at0.y + 9 });
+  page = await look();
+  test('un trait trop court est ignoré, on reste en tracé', page.bar !== null && page.show === null && !page.card, JSON.stringify(page));
+  await trace('rond', 120, ...COMMON_AT);
+  page = await look();
+  test('zone ronde au point commun : les trois mêmes', page.show === 'voir les 3 sorties', JSON.stringify(page));
+  await t.click('.outing-zone-actions__show');
+  await t.settle({ max: 2000 });
+  page = await look();
+  test('la liste : trois lignes, leur sport seul, trois traces', page.rows === 3 && page.title === '3 sorties dans la zone' && JSON.stringify(page.families) === '["Voile, 3 sorties"]' && page.button === null && page.handles === 0 && (await drawnNow()) === 3, JSON.stringify([page, await drawnNow()]));
+  await fits(test, '1440-liste');
+  // Échap, puis le retour d'Android : la liste, la zone, la page.
+  await escape();
+  page = await look();
+  test('Échap ferme la liste, la zone reste', page.title === null && page.show === 'voir les 3 sorties' && page.handles === 2, JSON.stringify(page));
+  await escape();
+  page = await look();
+  test('puis la zone, la carte reste', page.button === 'false' && page.show === null && page.dragging === true && (await t.evaluate(`location.pathname`)) === '/carte', JSON.stringify(page));
+  // Vue des anneaux : le trait part d'un anneau, sans y mener, et les sorties se comptent sans être dessinées.
+  await view(0, 0, 9);
+  await t.waitFor(RINGS);
+  await t.click('.outing-zone-button');
+  const ring = await t.evaluate(`(() => { const r = document.querySelector('.outings-ring svg').getBoundingClientRect(); return { x: r.left + r.width / 2 - 25, y: r.top + r.height / 2 }; })()`);
+  const wide = await t.evaluate(VIEW);
+  await drag(ring, { x: ring.x + 50, y: ring.y + 30 });
+  page = await look();
+  test('dans la vue des anneaux, le trait compte les sorties et la vue ne change pas', /^voir les \d+ sorties$/.test(page.show ?? '') && await t.evaluate(RINGS) && (await t.evaluate(VIEW)) === wide, JSON.stringify([page.show, wide, await t.evaluate(VIEW)]));
+  await escape();
+  await view(...COMMON_AT, 15);
+  await t.click('.outing-zone-button');
+  test('le retour d’Android quitte le tracé', (await t.evaluate(`window.trackerBack()`)) === 'layer');
+  await t.wait(150);
+  page = await look();
+  test('et rend le glissement', page.button === 'false' && page.dragging === true, JSON.stringify(page));
+
+  // Une zone au départ des sorties : plusieurs sports, filtres et tris. Le nombre ne tient pas à quelques mètres près.
+  const half = [300, 320, 340, 360, 280, 260].find((h) => passing(h - 12, 0, 0).length === passing(h + 12, 0, 0).length) ?? 300;
+  const through = passing(half, 0, 0);
+  const onFoot = through.filter((s) => s.family === 'course').length;
+  await view(0, 0, 15);
+  await t.click('.outing-zone-button');
+  await trace('carré', half, 0, 0);
+  page = await look();
+  test('zone au départ : le nombre du bouton', page.show === `voir les ${through.length} sorties`, `${page.show}, attendu ${through.length}`);
+  await t.click('.outing-zone-actions__show');
+  await t.settle({ max: 2000 });
+  page = await look();
+  test('autant de lignes que de traces', page.rows === through.length && page.title === `${through.length} sorties dans la zone` && (await drawnNow()) === through.length, JSON.stringify([page.title, page.rows, await drawnNow()]));
+  const framed = await t.evaluate(VIEW);
+  await t.click(`[...document.querySelectorAll('.outing-results .outings-family')].find((f) => f.getAttribute('aria-label').startsWith('À pied'))`);
+  await t.wait(300);
+  page = await look();
+  const left = through.length - onFoot;
+  test('sport éteint : lignes et traces suivent, la carte ne bouge pas', onFoot > 0 && page.rows === left && page.title === `${left} sorties dans la zone` && page.families.some((f) => f === `À pied, ${onFoot} sorties (éteinte)`) && (await t.evaluate(VIEW)) === framed && (await drawnNow()) === left, JSON.stringify([page.title, page.rows, page.families, onFoot]));
+  await t.click(`[...document.querySelectorAll('.outing-results .outings-family')].find((f) => f.getAttribute('aria-label').startsWith('À pied'))`);
+  await sortBy(0, 'distance');
+  await sortBy(1, 'v. max');
+  page = await look();
+  test('deux tris : des paliers de distance, qui font toute la liste', page.groups.length > 1 && page.groups.every((g) => /km|\bm\b/.test(g)) && page.groups.reduce((sum, g) => sum + Number(/(\d+) sorties?$/.exec(g)?.[1]), 0) === through.length && page.rows === through.length, page.groups.join(' | '));
+  test('triée par vitesse max, elle s’écrit aussi à pied', await t.evaluate(`[...document.querySelectorAll('.outing-result__stats')].every((s) => s.textContent.includes('max ') || s.textContent.includes('vague'))`));
+  await fits(test, '1440-deux-tris');
+  // Une ligne au milieu, son analyse, et retour à la même liste.
+  const middle = Math.floor(through.length / 2);
+  await t.click(`[...document.querySelectorAll('.outing-result__main')][${middle}]`);
+  await t.wait(200);
+  page = await look();
+  test('toucher une ligne met sa trace en relief', page.selected !== null && page.raised, JSON.stringify(page.selected));
+  await drawnNow();
+  const listView = await t.evaluate(VIEW);
+  const chosen = page.selected;
+  await t.clickText('Ouvrir la sortie');
+  test('« Ouvrir la sortie » ouvre son analyse', await t.waitFor(`location.pathname.endsWith('/analyse') && location.search.includes('depuis=carte')`));
+  const BACK = `[...document.querySelectorAll('.an-page a, .an-sheet a')].find((a) => a.textContent.includes('Carte des sorties'))`;
+  await t.waitFor(`Boolean(${BACK})`, { timeout: 15_000 });
+  await t.click(BACK);
+  await t.waitFor(`Boolean(document.querySelector('.outing-results'))`);
+  await t.settle({ max: 3000 });
+  await t.commonPoint();
+  page = await look();
+  test('le retour rend la même liste, la même ligne, la même vue', page.rows === through.length && page.groups.length > 1 && page.selected === chosen && page.raised && sameView(await t.evaluate(VIEW), listView), JSON.stringify([page.rows, page.selected, chosen, listView, await t.evaluate(VIEW)]));
+  test('et sa ligne en vue', await t.evaluate(`(() => { const r = document.querySelector('.outing-result__main[aria-pressed=true]').getBoundingClientRect(); const p = document.querySelector('.outings-panel').getBoundingClientRect(); return r.top >= p.top - 1 && r.bottom <= p.bottom + 1; })()`));
+  test('Échap y ferme encore la liste d’abord', await (async () => { await escape(); const p = await look(); return p.title === null && p.show === `voir les ${through.length} sorties`; })());
+  await t.click('.outing-zone-actions__show');
+  await t.settle({ max: 1500 });
+  for (const [width, height, theme] of [[1000, 700], [1280, 420], [3440, 1300], [1440, 900, 'dark']]) {
+    await t.size(width, height);
+    await t.evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(theme ?? 'light')}`);
+    await fits(test, `${width}x${height}${theme ? '-sombre' : ''}-liste`, width !== 1280);
+    await escape();
+    await fits(test, `${width}x${height}${theme ? '-sombre' : ''}-posee`, Boolean(theme));
+    await t.clickText('Effacer');
+    await fits(test, `${width}x${height}${theme ? '-sombre' : ''}-trace`, false);
+    // Le glissement est rendu même si la page part en plein tracé.
+    const c = await t.evaluate(`(() => { const r = document.querySelector('.outings-map').getBoundingClientRect(); return { x: r.right - 260, y: r.top + r.height / 2 }; })()`);
+    await drag(c, { x: c.x + 120, y: c.y + 80 });
+    await t.wait(100);
+    if ((await look()).show?.startsWith('voir')) await t.click('.outing-zone-actions__show');
+    else {
+      await t.clickText('Effacer');
+      await view(0, 0, 13);
+      await trace('carré', 400, 0, 0);
+      await t.click('.outing-zone-actions__show');
+    }
+    await t.waitFor(`Boolean(document.querySelector('.outing-results'))`, { timeout: 2000 });
+  }
+}
+/** Zone au doigt : trait, pincement, second doigt, reprise par le système, liste sous la carte. */
+async function zonePhone(t, test) {
+  const { COMMON_AT, fill, look, view, spot, drag, trace, drawnNow, escape, fits } = zoneTools(t);
+  await t.size(390, 844, { mobile: true, scale: 2 });
+  await fill();
+  await view(...COMMON_AT, 14);
+  const zoomNow = () => t.evaluate(`window.__carte.getZoom()`);
+  const touch = (type, ...points) => t.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id: id + 1 })) });
+  /** Deux doigts qui s'écartent autour d'un point, le premier déjà posé si `held`. */
+  const pinch = async ({ x, y }, held = false) => {
+    if (!held) await touch('touchStart', [x - 30, y]);
+    await touch('touchStart', [x - 30, y], [x + 30, y]);
+    for (let k = 1; k <= 8; k++) {
+      await touch('touchMove', [x - 30 - 8 * k, y], [x + 30 + 8 * k, y]);
+      await t.wait(20);
+    }
+    // Un doigt se lève, l'autre bouge encore : il ne trace rien.
+    await touch('touchEnd', [x - 94, y]);
+    await touch('touchMove', [x - 94, y + 60]);
+    await touch('touchEnd');
+    await t.settle({ max: 1500 });
+  };
+  await t.click('.outing-zone-button');
+  let page = await look();
+  test('zone au doigt : le tracé, sans les pastilles des endroits', page.bar !== null && page.dragging === false && await t.evaluate(`!document.querySelector('.outings-foot') && getComputedStyle(document.querySelector('.outings-map')).touchAction === 'none'`), JSON.stringify(page));
+  await fits(test, '390x844-trace');
+  const middle = await spot(...COMMON_AT);
+  let from = await zoomNow();
+  await pinch(middle);
+  page = await look();
+  test('en tracé, deux doigts zooment, sans poser de zone', (await zoomNow()) > from && page.bar !== null && page.show === null, `zoom ${from} → ${await zoomNow()}, ${JSON.stringify(page)}`);
+  await view(...COMMON_AT, 14);
+  from = await zoomNow();
+  await drag({ x: middle.x - 90, y: middle.y }, { x: middle.x - 30, y: middle.y }, { touch: true, release: false });
+  await pinch(middle, true);
+  page = await look();
+  test('un second doigt abandonne le trait et rend le zoom', (await zoomNow()) > from && page.bar !== null && page.show === null && await t.evaluate(`!document.querySelector('.leaflet-zone-pane path')`), `zoom ${from} → ${await zoomNow()}, ${JSON.stringify(page)}`);
+  await view(...COMMON_AT, 14);
+  await drag(middle, { x: middle.x + 60, y: middle.y + 60 }, { touch: true, release: false });
+  const drafted = await t.evaluate(`Boolean(document.querySelector('.leaflet-zone-pane path'))`);
+  await touch('touchCancel');
+  await t.wait(150);
+  page = await look();
+  test('un trait repris par le système est abandonné, on reste en tracé', drafted && page.bar !== null && page.show === null && await t.evaluate(`!document.querySelector('.leaflet-zone-pane path')`), JSON.stringify(page));
+  await t.click('.outing-zone-button');
+  page = await look();
+  test('« Zone » de nouveau : le tracé finit, le glissement est rendu', page.button === 'false' && page.dragging === true, JSON.stringify(page));
+  let was = await t.evaluate(VIEW);
+  await drag(middle, { x: middle.x + 80, y: middle.y }, { touch: true });
+  await t.settle({ max: 1500 });
+  test('un doigt glisse la carte', (await t.evaluate(VIEW)) !== was);
+  await view(...COMMON_AT, 14);
+  await t.click('.outing-zone-button');
+  await trace('carré', 250, ...COMMON_AT, { touch: true });
+  page = await look();
+  test('zone carrée au doigt : les trois sorties, sans fiche', page.show === 'voir les 3 sorties' && !page.card && page.dragging === true, JSON.stringify(page));
+  await fits(test, '390x844-posee');
+  was = await t.evaluate(VIEW);
+  await drag({ x: middle.x, y: middle.y + 140 }, { x: middle.x + 70, y: middle.y + 140 }, { touch: true });
+  await t.settle({ max: 1500 });
+  page = await look();
+  test('zone posée : un doigt glisse la carte', (await t.evaluate(VIEW)) !== was && page.show === 'voir les 3 sorties', JSON.stringify(page));
+  await t.commonPoint();
+  from = await zoomNow();
+  await pinch(await spot(...COMMON_AT));
+  test('et deux doigts zooment', (await zoomNow()) > from && (await look()).show === 'voir les 3 sorties');
+  await view(...COMMON_AT, 14);
+  was = await t.evaluate(VIEW);
+  await drag(await spot(-1500 - 250, -4300 + 250), await spot(-1500 - 200, -4300 - 150), { touch: true });
+  page = await look();
+  test('une poignée au doigt change la zone, pas la carte', page.show === 'aucune sortie ici' && (await t.evaluate(VIEW)) === was, JSON.stringify([page, was, await t.evaluate(VIEW)]));
+  await t.clickText('Effacer');
+  await trace('rond', 250, ...COMMON_AT, { touch: true });
+  await view(-1000, -3500, 13);
+  const chosenView = await t.evaluate(VIEW);
+  await t.click('.outing-zone-actions__show');
+  await t.settle({ max: 2000 });
+  page = await look();
+  const share = await t.evaluate(`document.querySelector('.outings-stage').getBoundingClientRect().height / document.querySelector('.outings').getBoundingClientRect().height`);
+  test('la carte en haut, la liste dessous : trois lignes, trois traces', page.rows === 3 && page.title === '3 sorties dans la zone' && Math.abs(share - 0.43) < 0.02 && (await drawnNow()) === 3, JSON.stringify([page, share, await drawnNow()]));
+  const p = await spot(...COMMON_AT);
+  await touch('touchStart', [p.x, p.y]);
+  await touch('touchEnd');
+  test('toucher une trace choisit sa ligne', await t.waitFor(`Boolean(document.querySelector('.outing-result__main[aria-pressed=true]')) && Boolean(document.querySelector('.leaflet-sortie-choisie-pane path')) && !document.querySelector('.outing-card')`, { timeout: 2000 }), JSON.stringify(await look()));
+  await t.settle({ max: 1500 });
+  test('et la liste y vient', await t.evaluate(`(() => { const r = document.querySelector('.outing-result__main[aria-pressed=true]').getBoundingClientRect(); const s = document.querySelector('.outings-sheet').getBoundingClientRect(); return r.top >= s.top - 1 && r.bottom <= s.bottom + 1; })()`));
+  await fits(test, '390x844-liste');
+  test('le retour d’Android ferme la liste', (await t.evaluate(`window.trackerBack()`)) === 'layer');
+  await t.settle({ max: 1500 });
+  await t.commonPoint();
+  test('et rend la vue d’avant', sameView(await t.evaluate(VIEW), chosenView), `${chosenView} | ${await t.evaluate(VIEW)}`);
+  test('puis la zone, puis la page', (await t.evaluate(`window.trackerBack()`)) === 'layer' && await (async () => { await t.wait(150); return (await t.evaluate(`window.trackerBack()`)) === 'page'; })());
+  await t.waitFor(`location.pathname === '/accueil'`);
+  for (const [width, height, theme] of [[320, 640], [360, 740], [844, 390], [740, 360], [390, 844, 'dark']]) {
+    const label = `${width}x${height}${theme ? '-sombre' : ''}`;
+    await t.size(width, height, { mobile: true, scale: 2 });
+    await t.evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(theme ?? 'light')}`);
+    await t.move('/carte');
+    await t.waitFor(`Boolean(document.querySelector('.outing-zone-button'))`);
+    await t.settle({ max: 1500 });
+    await view(0, 0, 13);
+    await t.click('.outing-zone-button');
+    await fits(test, `${label}-trace`, width === 320);
+    await trace('carré', 500, 0, 0, { touch: true });
+    await fits(test, `${label}-posee`, false);
+    test(`${label} : une zone au départ des sorties`, /^voir les \d+ sorties$/.test((await look()).show ?? ''), JSON.stringify(await look()));
+    await t.click('.outing-zone-actions__show');
+    await t.settle({ max: 1500 });
+    await t.click('.outing-result__main');
+    await fits(test, `${label}-liste`, theme !== undefined || width === 320 || width === 844);
+    await escape();
+    await escape();
+    await t.move('/accueil');
+    await t.waitFor(`!document.querySelector('.outings-map')`);
+  }
+}
+/** Sorties du cas des semblables (lot 374), en plus de celles de la zone : une grande boucle à l'écart, faite de plusieurs façons. */
+function similarSessions() {
+  const loop = [[0, 0], [-2000, 300], [-4500, 200], [-5000, 1800], [-3500, 2600], [-1500, 1700], [-300, 600], [0, 0]];
+  const half = loop.slice(0, 4);
+  /** À quelques mètres, comme un autre jour. */
+  const shifted = (path, m) => path.map(([e, n]) => [e + m, n - m]);
+  const place = PLACES[0];
+  const session = (rank, family, vertices) => ({ i: 400 + rank, place, family, sport: SHAPES[family].sport, speed: SHAPES[family].speed, vertices });
+  return [
+    session(0, 'course', loop),
+    session(1, 'course', shifted([...loop].reverse(), 5)),
+    session(2, 'course', shifted([...loop.slice(3, -1), ...loop.slice(0, 4)], -4)),
+    session(3, 'velo', shifted(loop, 8)),
+    // Pas semblables : la boucle deux fois, sa moitié aller et retour, et la même en wing, par une pointe à l'ouest.
+    session(4, 'course', [...loop, ...loop.slice(1)]),
+    session(5, 'course', [...half, ...[...half].reverse().slice(1)]),
+    session(6, 'voile', [...half, [-5600, 1800], ...loop.slice(3)]),
+  ];
+}
+/** Outils des cas des semblables : au-dessus de ceux de la zone, le menu d'une trace. */
+function similarTools(t) {
+  const tools = zoneTools(t);
+  return {
+    ...tools,
+    /** Coin ouest de la boucle, où ne passent que ses sorties ; la pointe, où ne passe que la wing. */
+    CORNER: [-5000, 1800],
+    SPIKE: [-5550, 1800],
+    SIMILAR_FAMILIES: '["À pied, 3 sorties","Vélo, 1 sortie"]',
+    fill: () => tools.fill(similarSessions()),
+    rightClick: async ({ x, y }) => {
+      for (const type of ['mousePressed', 'mouseReleased']) await t.send('Input.dispatchMouseEvent', { type, x, y, button: 'right', buttons: type === 'mousePressed' ? 2 : 0, clickCount: 1 });
+      await t.wait(200);
+    },
+    choose: async (label) => {
+      const done = await t.clickText(label, '.outing-menu button');
+      await t.settle();
+      return done;
+    },
+  };
+}
+/** Sorties semblables à la souris : menu, liste, fiche, voile, retour d'une analyse. */
+async function similarDesktop(t, test) {
+  const { CORNER, SPIKE, SIMILAR_FAMILIES, fill, look, view, spot, rightClick, choose, drawnNow, escape, fits, trace } = similarTools(t);
+  await fill();
+  await view(...CORNER, 15);
+  // Un sport éteint sur la carte : les semblables le montrent quand même, et la carte le garde éteint.
+  await t.click(`[...document.querySelectorAll('.outings-family')].find((f) => f.getAttribute('aria-label').startsWith('Vélo'))`);
+  await t.evaluate(`window.__menus = []; addEventListener('contextmenu', (e) => setTimeout(() => window.__menus.push(e.defaultPrevented)), true); 'ok'`);
+  await t.commonPoint();
+  const before = await t.evaluate(VIEW);
+  const corner = await spot(...CORNER);
+  await rightClick({ x: corner.x, y: corner.y - 250 });
+  test('semblables : clic droit hors d’une trace, ni menu ni celui du navigateur', (await look()).menu === null && JSON.stringify(await t.evaluate(`window.__menus`)) === '[true]', JSON.stringify([(await look()).menu, await t.evaluate(`window.__menus`)]));
+  await rightClick(corner);
+  let page = await look();
+  test('clic droit sur une trace : son nom, sa date, les deux entrées, la trace en relief', /^Course\S* · Baie des Pins, .*\d{4} Ouvrir la sortie Sorties semblables$/i.test(page.menu ?? '') && page.raised && !page.card, JSON.stringify(page));
+  await fits(test, '1440-menu');
+  await escape();
+  page = await look();
+  test('Échap ferme le menu, et lui seul', page.menu === null && !page.raised && (await t.evaluate(`location.pathname`)) === '/carte', JSON.stringify(page));
+  await rightClick(corner);
+  test('le retour d’Android aussi', (await t.evaluate(`window.trackerBack()`)) === 'layer' && await t.waitFor(`!document.querySelector('.outing-menu') && location.pathname === '/carte'`, { timeout: 1000 }));
+  // Près du coin de la carte, le menu se décale pour tenir.
+  const edge = await t.evaluate(`(() => { const r = document.querySelector('.outings-map').getBoundingClientRect(); const p = window.__carte.latLngToContainerPoint([${at(PLACES[0], ...CORNER).lat}, ${at(PLACES[0], ...CORNER).lon}]); window.__carte.panBy([p.x - (r.width - 80), p.y - (r.height - 40)], { animate: false }); return { x: r.right - 80, y: r.bottom - 40 }; })()`);
+  await t.settle();
+  await rightClick(edge);
+  test('au bord de la carte, le menu reste entier', (await look()).menu !== null);
+  await fits(test, '1440-menu-au-bord');
+  await escape();
+  await view(...CORNER, 15);
+
+  await rightClick(corner);
+  await choose('Sorties semblables');
+  page = await look();
+  test('la liste : à l’endroit, à l’envers, partie d’ailleurs, à vélo ; sans intrus, la sortie de départ marquée', page.rows === 4 && page.title === '4 sorties semblables' && JSON.stringify(page.families) === SIMILAR_FAMILIES && page.sources === 1 && page.menu === null, JSON.stringify(page));
+  test('sa note dit de quelle sortie', /^Même trajet que Course\S* · Baie des Pins, .*\d{4}, dans un sens ou dans l'autre$/i.test(page.note ?? ''), page.note);
+  test('elles seules sur la carte', (await drawnNow()) === 4, String(await drawnNow()));
+  test('toute la boucle est dans la vue, à droite du panneau', await t.evaluate(`(() => {
+    const p = document.querySelector('.outings-panel').getBoundingClientRect();
+    const m = document.querySelector('.outings-map').getBoundingClientRect();
+    return ${JSON.stringify([[-5000, 1800], [-3500, 2600], [0, 0]].map(([e, n]) => at(PLACES[0], e, n)))}.every(({ lat, lon }) => { const q = window.__carte.latLngToContainerPoint([lat, lon]); return m.left + q.x > p.right && q.x < m.width && q.y > 0 && q.y < m.height; });
+  })()`));
+  await fits(test, '1440-semblables');
+  // Une autre ligne que la première, son analyse, et retour à la même liste.
+  await t.click(`[...document.querySelectorAll('.outing-result__main')][1]`);
+  await t.wait(200);
+  await t.commonPoint();
+  const listView = await t.evaluate(VIEW);
+  const chosen = (await look()).selected;
+  await t.clickText('Ouvrir la sortie');
+  await t.waitFor(`location.pathname.endsWith('/analyse') && location.search.includes('depuis=carte')`);
+  const BACK = `[...document.querySelectorAll('.an-page a, .an-sheet a')].find((a) => a.textContent.includes('Carte des sorties'))`;
+  await t.waitFor(`Boolean(${BACK})`, { timeout: 15_000 });
+  await t.click(BACK);
+  await t.waitFor(`Boolean(document.querySelector('.outing-results'))`);
+  await t.settle();
+  await t.commonPoint();
+  page = await look();
+  test('le retour d’une analyse rend la même liste, la même ligne, la même vue', page.title === '4 sorties semblables' && page.rows === 4 && page.sources === 1 && page.selected === chosen && sameView(await t.evaluate(VIEW), listView), JSON.stringify([page, chosen, listView, await t.evaluate(VIEW)]));
+  // De la liste, une autre recherche : la vue à rendre reste celle de la carte.
+  await rightClick(await spot(...CORNER));
+  await choose('Sorties semblables');
+  test('redemandées depuis la liste, les mêmes', (await look()).title === '4 sorties semblables');
+  await t.click(`[...document.querySelectorAll('.outing-results .outings-family')].find((f) => f.getAttribute('aria-label').startsWith('Vélo'))`);
+  await t.wait(200);
+  await t.commonPoint();
+  const framed = await t.evaluate(VIEW);
+  page = await look();
+  test('sport éteint dans la liste : les autres restent, la carte ne bouge pas', page.title === '3 sorties semblables' && page.rows === 3 && page.families.includes('Vélo, 1 sortie (éteinte)'), JSON.stringify(page));
+  await t.click(`[...document.querySelectorAll('.outing-results .outings-family')].find((f) => f.getAttribute('aria-label').startsWith('Vélo'))`);
+  await t.wait(200);
+  test('(même vue)', (await t.evaluate(VIEW)) === framed, `${framed} | ${await t.evaluate(VIEW)}`);
+  await escape();
+  await t.settle();
+  await t.commonPoint();
+  page = await look();
+  test('Échap ferme la liste : la vue d’avant, les filtres de la carte', page.title === null && page.button === 'false' && sameView(await t.evaluate(VIEW), before) && await t.evaluate(`[...document.querySelectorAll('.outings-family[aria-pressed=false]')].map((f) => f.getAttribute('aria-label').split(',')[0]).join() === 'Vélo'`), JSON.stringify([page, before, await t.evaluate(VIEW)]));
+
+  // La wing : ni menu, ni bouton de la fiche, ni dans les listes des autres (plus haut).
+  await rightClick(await spot(...SPIKE));
+  page = await look();
+  test('en voile : « Ouvrir la sortie » seul', /^\S+ · Baie des Pins, .*\d{4} Ouvrir la sortie$/i.test(page.menu ?? ''), page.menu);
+  await escape();
+  const click = async (p) => { await t.mouse('mousePressed', p.x, p.y); await t.mouse('mouseReleased', p.x, p.y); await t.wait(200); };
+  await click(await spot(...SPIKE));
+  test('et sa fiche sans le bouton', (await t.evaluate(`document.querySelector('.outing-card')?.textContent.includes('semblables')`)) === false);
+  await click(await spot(...CORNER));
+  await fits(test, '1440-fiche-semblables');
+  test('la fiche d’une course a le bouton, qui ouvre la même liste', (await t.clickText('Sorties semblables', '.outing-card button')) === 'ok' && await t.waitFor(`document.querySelectorAll('.outing-result').length === 4 && !document.querySelector('.outing-card')`, { timeout: 2000 }));
+  await escape();
+  // Zone posée : le menu s'ouvre, et la liste la remplace ; en plein tracé, rien.
+  await view(...CORNER, 15);
+  await t.click('.outing-zone-button');
+  await rightClick(corner);
+  test('pendant un tracé, aucun menu', (await look()).menu === null && (await look()).bar !== null);
+  await trace('carré', 200, ...CORNER);
+  await rightClick(corner);
+  await choose('Sorties semblables');
+  page = await look();
+  test('zone posée : les semblables la remplacent', page.title === '4 sorties semblables' && page.handles === 0 && page.button === null, JSON.stringify(page));
+  await escape();
+  test('et rien ne reste de la zone en les fermant', (await look()).button === 'false' && (await look()).show === null);
+  // Une sortie sans pareille.
+  const alone = at(PLACES[0], 9500, 25_000);
+  await t.evaluate(`[...document.querySelectorAll('.outings-family')].find((f) => f.getAttribute('aria-label').startsWith('Vélo')).click(); window.__carte.setView([${alone.lat}, ${alone.lon}], 15, { animate: false }); 'ok'`);
+  await t.settle();
+  await rightClick(await spot(9500, 25_000));
+  await choose('Sorties semblables');
+  page = await look();
+  test('sans pareille : elle seule, et la liste le dit', page.title === '1 sortie semblable' && page.rows === 1 && page.sources === 1 && page.message === 'Aucune autre sortie sur ce trajet.', JSON.stringify(page));
+  await fits(test, '1440-sans-pareille');
+}
+/** Sorties semblables au doigt : appui long, relâcher, liste sous la carte, petits écrans. */
+async function similarPhone(t, test) {
+  const { CORNER, SIMILAR_FAMILIES, fill, look, view, spot, choose, escape, fits } = similarTools(t);
+  await t.size(390, 844, { mobile: true, scale: 2 });
+  await fill();
+  await view(...CORNER, 14);
+  const touch = (type, ...points) => t.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id: id + 1 })) });
+  const corner = await spot(...CORNER);
+  await t.commonPoint();
+  const before = await t.evaluate(VIEW);
+  /** Doigt tenu : Android envoie un clic droit ; Chrome sur ordinateur n'en envoie pas toujours, le banc l'envoie alors à sa place. */
+  const hold = async ({ x, y }) => {
+    await touch('touchStart', [x, y]);
+    const sent = await t.waitFor(`Boolean(document.querySelector('.outing-menu'))`, { timeout: 1500, every: 50, label: 'appui long' });
+    if (!sent) await t.evaluate(`document.elementFromPoint(${x}, ${y}).dispatchEvent(new PointerEvent('contextmenu', { bubbles: true, cancelable: true, clientX: ${x}, clientY: ${y}, pointerType: 'touch' })); 'ok'`);
+    await t.wait(150);
+    return sent;
+  };
+  const sent = await hold(corner);
+  process.stderr.write(`[carte-sorties] appui long : clic droit ${sent ? 'du système' : 'simulé'}\n`);
+  let page = await look();
+  test('semblables au doigt : l’appui long ouvre le menu', /Ouvrir la sortie Sorties semblables$/i.test(page.menu ?? ''), JSON.stringify(page));
+  // Le doigt tremble avant de se lever.
+  await touch('touchMove', [corner.x + 7, corner.y + 5]);
+  await touch('touchMove', [corner.x + 12, corner.y + 6]);
+  await t.wait(100);
+  await touch('touchEnd');
+  await t.wait(400);
+  page = await look();
+  test('le relâcher ne ferme pas le menu, n’ouvre pas la fiche, ne glisse pas la carte', page.menu !== null && !page.card && (await t.evaluate(VIEW)) === before, JSON.stringify([page, before, await t.evaluate(VIEW)]));
+  await fits(test, '390x844-menu');
+  // Toucher ailleurs le ferme ; la carte glisse ensuite comme avant.
+  await touch('touchStart', [corner.x - 40, corner.y - 150]);
+  for (let k = 1; k <= 5; k++) { await touch('touchMove', [corner.x - 40 + 12 * k, corner.y - 150]); await t.wait(20); }
+  await touch('touchEnd');
+  await t.settle();
+  page = await look();
+  test('toucher ailleurs le ferme, et un doigt glisse encore la carte', page.menu === null && (await t.evaluate(VIEW)) !== before, JSON.stringify(page));
+  await view(...CORNER, 14);
+  await hold(corner);
+  await touch('touchEnd');
+  await t.wait(400);
+  // Sans trembler, un clic suit le relâcher.
+  test('ni sans trembler', (await look()).menu !== null && !(await look()).card, JSON.stringify(await look()));
+  test('le retour d’Android ferme le menu', (await t.evaluate(`window.trackerBack()`)) === 'layer' && await t.waitFor(`!document.querySelector('.outing-menu') && Boolean(document.querySelector('.outings-map'))`, { timeout: 1000 }));
+  await hold(corner);
+  await touch('touchEnd');
+  await choose('Sorties semblables');
+  page = await look();
+  test('la carte en haut, les quatre semblables dessous', page.title === '4 sorties semblables' && page.rows === 4 && JSON.stringify(page.families) === SIMILAR_FAMILIES && page.sources === 1 && await t.evaluate(`Boolean(document.querySelector('.outings-sheet'))`), JSON.stringify(page));
+  await fits(test, '390x844-semblables');
+  test('le retour d’Android ferme la liste, sur la vue d’avant', (await t.evaluate(`window.trackerBack()`)) === 'layer' && await (async () => { await t.settle(); await t.commonPoint(); return sameView(await t.evaluate(VIEW), before); })(), `${before} | ${await t.evaluate(VIEW)}`);
+  for (const [width, height, theme] of [[320, 640], [740, 360], [390, 844, 'dark']]) {
+    const label = `${width}x${height}${theme ? '-sombre' : ''}`;
+    await t.size(width, height, { mobile: true, scale: 2 });
+    await t.evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(theme ?? 'light')}`);
+    await t.settle();
+    await view(...CORNER, 14);
+    const p = await spot(...CORNER);
+    await touch('touchStart', [p.x, p.y]);
+    await touch('touchEnd');
+    await t.waitFor(`Boolean(document.querySelector('.outing-card'))`, { timeout: 2000 });
+    await fits(test, `${label}-fiche-semblables`, theme === undefined && width === 740);
+    await escape();
+    await hold(await spot(...CORNER));
+    await touch('touchEnd');
+    await fits(test, `${label}-menu`, width === 320);
+    await choose('Sorties semblables');
+    await hold(await spot(...CORNER));
+    await touch('touchEnd');
+    await fits(test, `${label}-liste-et-menu`, true);
+    test(`${label} : depuis la liste aussi`, (await look()).menu !== null && (await look()).title === '4 sorties semblables', JSON.stringify(await look()));
+    await escape();
+    test(`${label} : Échap ferme le menu d’abord`, (await look()).menu === null && (await look()).title !== null);
+    await escape();
+  }
+}
 /** Enregistrement en cours après une relance : douze sorties, dont trois ne sont plus dans le document gardé. */
 async function recording(t, test) {
   await t.go('/accueil', 4000);
@@ -707,6 +1350,16 @@ async function recording(t, test) {
   test('le compteur ne parle que de ce qui manque', page.status === `Lecture des sorties en pause pendant l'enregistrement : 0 sur ${LOST}`, page.status);
   test('aucun GPX lu', (await t.gpxRead()) === 0, String(await t.gpxRead()));
   await t.shoot('carte-1440-enregistrement');
+  // Zone pendant que des traces manquent (lot 373) : la liste le dit.
+  const { look, view, trace } = zoneTools(t);
+  await view(0, 0, 14);
+  await t.click('.outing-zone-button');
+  await trace('carré', 500, 0, 0);
+  await t.click('.outing-zone-actions__show');
+  await t.settle({ max: 1500 });
+  const list = await look();
+  const note = await t.evaluate(`document.querySelector('.outing-results__note')?.textContent ?? null`);
+  test('une zone n’a que les sorties lues, et la liste le dit', list.rows > 0 && list.rows <= RECORDED - LOST && note === page.status, `${list.rows} lignes, ${note}`);
 }
 
 const together = await playAll([
@@ -778,6 +1431,30 @@ const redraw = async (rate) => {
 };
 console.log('redessin de toutes les traces, sans ralenti :', seconds(await redraw(1), 3));
 console.log('redessin de toutes les traces, ralenti ×6 :', seconds(await redraw(6), 3));
+/** Du choix de « Sorties semblables » d'un tour à vélo du premier endroit à sa liste affichée ; médiane de cinq. */
+const similarDelay = async (rate) => {
+  const { view, spot, rightClick, escape, look } = similarTools(main);
+  const corner = sessions.find(({ i, family, place }) => i > 3 && family === 'velo' && place === PLACES[0]).vertices[15];
+  const times = [];
+  let rows = 0;
+  for (let k = 0; k < 5; k++) {
+    await view(...corner, 15);
+    await rightClick(await spot(...corner));
+    await main.send('Emulation.setCPUThrottlingRate', { rate });
+    times.push(await evaluate(`new Promise((done) => {
+      const from = performance.now();
+      [...document.querySelectorAll('.outing-menu button')].find((b) => b.textContent === 'Sorties semblables').click();
+      const shown = () => (document.querySelector('.outing-result') ? done(performance.now() - from) : requestAnimationFrame(shown));
+      requestAnimationFrame(shown);
+    })`));
+    await main.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    rows = (await look()).rows;
+    await escape();
+  }
+  return `${seconds(times.sort((x, y) => x - y)[2], 3)}, ${rows} sorties`;
+};
+console.log(`semblables parmi ${COUNT - 1} sorties, sans ralenti :`, await similarDelay(1));
+console.log(`semblables parmi ${COUNT - 1} sorties, ralenti ×6 :`, await similarDelay(6));
 // Les traces synthétiques n'ont que quelques dizaines de points une fois réduites : le même dessin sur des traces de
 // 1 000 points, zigzag de 10 m entre deux.
 const points = await evaluate(`(async () => {
@@ -810,6 +1487,7 @@ await main.drawn(Math.floor(COUNT * 0.6), 20_000);
 await settle({ max: 3000 });
 console.log(`redessin de ${points} points, sans ralenti :`, seconds(await redraw(1), 3));
 console.log(`redessin de ${points} points, ralenti ×6 :`, seconds(await redraw(6), 3));
+console.log(`semblables sur ${points} points, ralenti ×6 :`, await similarDelay(6));
 phase('fin');
 
 console.log('--- console (erreurs, avertissements) ---');

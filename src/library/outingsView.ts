@@ -7,6 +7,7 @@ import { CHART_PERIODS, type ChartRange } from './activityChart';
 import { OUTING_PLACE_DEFAULTS, outingPlaces, type OutingPlaceOptions, type OutingStart } from './outingPlaces';
 import { recentActivities, type RecentActivity } from './recentActivities';
 import type { LibrarySession } from './record';
+import { sessionDisplayName } from './sessionName';
 import { inBounds, statsPeriodBounds } from './stats';
 
 /**
@@ -33,6 +34,10 @@ export interface Outing<S> extends Omit<OutingStart, 'start'> {
 export type TracedOuting<S> = Outing<S> & { start: LatLon };
 
 type OutingSession = Pick<LibrarySession, 'file' | 'record'>;
+
+/** Nom montré d'une sortie (fiche, menu, listes) ; à défaut, celui de son activité. */
+export const outingName = ({ session, activity }: Pick<Outing<OutingSession>, 'session' | 'activity'>): string =>
+  sessionDisplayName(session.record, activity.name) ?? activity.name;
 
 /** Départ d'une sortie d'après sa fiche ; `null` pour une séance sans GPS (muscu, nuit) ou dont le départ manque. */
 export const outingStart = ({ record }: OutingSession): LatLon | null => {

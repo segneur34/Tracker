@@ -1,9 +1,8 @@
 import type { CSSProperties, Ref } from 'react';
 import { FAMILY_ACCENT } from '../core/activities';
 import { timeOfDayShort, weekdayDayMonthYear } from '../core/calendar';
-import type { TracedOuting } from '../library/outingsView';
+import { outingName, type TracedOuting } from '../library/outingsView';
 import type { LibrarySession } from '../library/record';
-import { sessionDisplayName } from '../library/sessionName';
 import ActivityIcon from './ActivityIcon';
 import { IconChevronRight, IconClose } from './icons';
 import { rowStats } from './sessionRowStats';
@@ -12,20 +11,23 @@ import Button from './ui/Button';
 /**
  * Fiche de la sortie touchée sur la carte des sorties (lot 345) : son nom, sa
  * date, ses chiffres, ceux de sa ligne en bibliothèque. Plusieurs traces sous
- * le doigt : deux flèches vont de l'une à l'autre.
+ * le doigt : deux flèches vont de l'une à l'autre. « Sorties semblables » y est
+ * aussi : le clic droit et l'appui long (`OutingMenu`) ne se devinent pas.
  */
-function OutingCard({ outing, index, count, onStep, onOpen, onClose, ref }: {
+function OutingCard({ outing, index, count, onStep, onOpen, onSimilar, onClose, ref }: {
   outing: TracedOuting<LibrarySession>;
   /** Rang de la sortie parmi celles qui passent là, et leur nombre. */
   index: number;
   count: number;
   onStep: (step: 1 | -1) => void;
   onOpen: () => void;
+  /** Absent : pas de bouton (voile, surf). */
+  onSimilar?: () => void;
   onClose: () => void;
   ref?: Ref<HTMLElement>;
 }) {
   const { session, activity, family, startMs } = outing;
-  const name = sessionDisplayName(session.record, activity.name) ?? activity.name;
+  const name = outingName(outing);
   return (
     <section ref={ref} className="outing-card" aria-label={name} style={{ '--btn-accent': FAMILY_ACCENT[family] } as CSSProperties}>
       <header className="outing-card__head">
@@ -47,6 +49,7 @@ function OutingCard({ outing, index, count, onStep, onOpen, onClose, ref }: {
         </div>
       )}
       <Button variant="primary" block className="outing-card__open" onClick={onOpen}>Ouvrir la sortie</Button>
+      {onSimilar && <Button block className="outing-card__similar" onClick={onSimilar}>Sorties semblables</Button>}
     </section>
   );
 }

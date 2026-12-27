@@ -103,6 +103,25 @@
   border-right: 1px solid var(--line);
 }
 
+/* --- Liste de résultats, téléphone droit : la carte en haut, la liste dessous, qui défile seule (lot 373) --- */
+
+.outings-stage:has(+ .outings-sheet) {
+  flex: 0 0 43%;
+}
+
+.outings-sheet {
+  flex: 1 1 0;
+  min-height: 0;
+  /* En bas, le bouton rond de la barre déborde sur la liste. */
+  padding: var(--space-3) var(--space-3) var(--space-6);
+  scroll-padding-bottom: var(--space-4);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  background: var(--surface);
+  color: var(--ink);
+  border-top: 1px solid var(--line);
+}
+
 /* --- Bande du haut, téléphone --- */
 
 .outings-head {
@@ -180,6 +199,15 @@
   min-width: 0;
   min-height: 40px;
   padding: 0;
+}
+
+/* Liste de résultats : à leur largeur, à la ligne quand la place manque. */
+.outings-families--results {
+  flex-flow: row wrap;
+}
+
+.outings-families--results .outings-family {
+  font-size: var(--text-s);
 }
 
 /* Aucun mot coupé : « Depuis le début » seul prend deux lignes, à sa césure. */
@@ -495,7 +523,8 @@
   transform: rotate(180deg);
 }
 
-.outing-card__open {
+.outing-card__open,
+.outing-card__similar {
   flex: 0 0 auto;
 }
 
@@ -518,10 +547,13 @@
 
 .outings {
   --outings-corner: var(--space-3);
+  /* Ce que le panneau flottant couvre de la carte, à gauche. */
+  --outings-left: 0px;
 }
 
 .outings-panel--floating + .outings-stage {
   --outings-corner: var(--outings-gap);
+  --outings-left: calc(var(--outings-panel-w) + var(--outings-gap));
 }
 
 .outings-map.outings-map .leaflet-control-zoom {
@@ -535,6 +567,11 @@
 }
 
 .outings-map.outings-map .map-base-switch {
+  border-radius: 0;
+}
+
+/* Sans le bouton « Zone » dessous (liste ouverte, aucune trace). */
+.outings-map.outings-map .map-base-switch:last-child {
   border-radius: 0 0 var(--radius-s) var(--radius-s);
 }
 

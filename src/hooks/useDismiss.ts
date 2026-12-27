@@ -26,10 +26,13 @@ const onEscapeOrBack = (close: () => void): (() => void) => {
   };
 };
 
-/** Ferme une vue posée par-dessus la page (fenêtre, liste, carte agrandie) : Échap ou le retour d'Android. */
-export function useCloseOnEscapeOrBack(onClose: () => void): void {
+/**
+ * Ferme une vue posée par-dessus la page (fenêtre, liste, carte agrandie) : Échap ou le retour d'Android. `open` : pour
+ * un composant qui reste monté quand sa vue est fermée ; la dernière ouverte se ferme d'abord.
+ */
+export function useCloseOnEscapeOrBack(onClose: () => void, open = true): void {
   const closeRef = useLatestClose(onClose);
-  useEffect(() => onEscapeOrBack(() => closeRef.current()), [closeRef]);
+  useEffect(() => (open ? onEscapeOrBack(() => closeRef.current()) : undefined), [closeRef, open]);
 }
 
 /** Ferme un menu ouvert en touchant hors de `root`, par Échap ou par le retour d'Android. */

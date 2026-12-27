@@ -1,0 +1,23 @@
+/* Menu d'une trace de la carte des sorties (`OutingMenu.tsx`, lot 374) : le panneau du menu « … », posé au point touché. */
+
+.ui-more__panel.outing-menu {
+  right: auto;
+  box-sizing: border-box;
+  width: 256px;
+  /* L'appui long qui l'ouvre ne sélectionne pas son texte. */
+  user-select: none;
+}
+
+.outing-menu__name {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  color: var(--muted);
+  font-size: var(--text-s);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+/* La date reste d'un tenant. */
+.outing-menu__name span {
+  white-space: nowrap;
+}

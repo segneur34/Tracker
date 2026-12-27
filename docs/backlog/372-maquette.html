@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Retrouver ses sorties</title>
+<meta name="claude:search" content="Maquette cliquable de Tracker pour retrouver ses sorties : deux tris à la suite dans une liste, une zone carrée ou ronde tracée sur la carte des sorties, et les sorties semblables à une trace. Un cadre d'ordinateur et un cadre de téléphone, avec des sorties inventées, puis cinq questions à trancher.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&family=Shrikhand&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#eaeff3,#12161b);--surface:light-dark(#fff,#1c2229);--sunken:light-dark(#dfe5ea,#161b21);
+--line:light-dark(#dbe1e6,#3d4753);--strong:light-dark(#cbd3da,#55616e);
+--ink:light-dark(#1b1f24,#e8ecf0);--muted:light-dark(#5b6470,#a3adb8);--neutral:light-dark(#3d444d,#5d6875);
+--accent:light-dark(#004aad,#2f6fd6);--link:light-dark(#004aad,#8db6f5);--bezel:light-dark(#1b1f24,#05070a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Montserrat,system-ui,'Segoe UI',sans-serif;overflow-x:clip}
+header,section{max-width:1260px;margin:0 auto;padding:24px 16px}
+h1{margin:0;font-size:clamp(26px,3.6vw,38px);line-height:1.1;font-weight:700;text-wrap:balance}
+h2{margin:0 0 4px;font-size:clamp(20px,2.4vw,26px);line-height:1.2;font-weight:700}
+h3{margin:0 0 6px;font-size:17px}
+p{margin:6px 0;max-width:70ch}.note{color:var(--muted);font-size:14px}
+button,select{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,select:focus-visible{outline:3px solid var(--link);outline-offset:2px}
+.frames{display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:24px;align-items:start;margin-top:16px}
+.cap{font-size:14px;font-weight:600;color:var(--muted);margin:0 0 8px}
+.pc{border:1px solid var(--strong);border-radius:12px;overflow:hidden;background:var(--bg)}
+.tel{border:8px solid var(--bezel);border-radius:34px;overflow:hidden;background:var(--bg);width:100%;max-width:372px;margin:0 auto}
+.top{display:flex;gap:16px;align-items:center;height:46px;padding:0 16px;background:var(--surface);border-bottom:1px solid var(--line);font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap;overflow:hidden}
+.logo{font-family:Shrikhand,Georgia,serif;font-size:21px;color:var(--ink);font-weight:400}
+.opts{display:flex;flex-wrap:wrap;gap:10px 24px;margin-top:14px}
+.opt{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:14px;font-weight:600}
+.seg{display:inline-flex;border:1px solid var(--strong);border-radius:99px;background:var(--surface);padding:3px;max-width:100%}
+.seg button{border:0;background:none;border-radius:99px;min-height:36px;padding:0 13px;font-size:14px;font-weight:600;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--neutral);color:#fff}
+/* bibliothèque */
+.lib{padding:14px;height:560px;overflow-y:auto;scrollbar-width:thin}
+.lib .title{display:flex;justify-content:space-between;align-items:baseline;text-transform:uppercase;letter-spacing:.04em;font-weight:500;font-size:18px}
+.lib .title span{font-size:13px;text-transform:none;letter-spacing:0;color:var(--muted)}
+.sort{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0;font-size:14px;font-weight:600}
+.sort label{display:flex;align-items:center;gap:6px}
+.tel .sort:not(.rowsB),.panel .sort{display:grid;grid-template-columns:1fr 1fr}.tel .sort label,.panel .sort label{display:grid;gap:3px;font-size:13px}
+.sort select{appearance:none;min-height:40px;padding:0 30px 0 12px;border:1px solid var(--strong);border-radius:10px;font-size:14px;font-weight:700;background:var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23808a95' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 11px center}
+.tel .sort select,.panel .sort select{width:100%;padding:0 22px 0 8px;background-position:right 7px center;font-size:13px}
+.rowsB{flex-direction:column;align-items:stretch}.rowsB>div{display:grid;grid-template-columns:58px 1fr;align-items:center;gap:6px}
+.rowsB .seg button{flex:1;padding:0 4px;font-size:12px}
+.tier{margin:16px 0 6px;font-size:14px;font-weight:700;display:flex;justify-content:space-between;border-bottom:1px solid var(--strong);padding-bottom:4px}
+.tier span{font-weight:500;color:var(--muted)}
+.grid{display:grid;gap:8px}.pc .lib .grid{grid-template-columns:1fr 1fr}
+.row{display:block;width:100%;text-align:start;border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:9px 12px;font-size:14px;line-height:1.4}
+.row b{display:flex;gap:7px;align-items:center;font-size:15px}.row i{flex:none;width:11px;height:11px;border-radius:50%;background:var(--f)}
+.row small{font-size:13px;color:var(--muted)}.row em{font-style:normal;font-weight:700}.row u{text-decoration:none;white-space:nowrap}
+.row[aria-pressed=true]{border:2px solid var(--f);padding:8px 11px}
+.tag{margin-left:auto;white-space:nowrap;font-size:12px;font-weight:600;color:var(--muted)}
+/* carte */
+.stage{position:relative;height:620px;overflow:hidden;background:var(--bg)}
+.tel .stage{height:660px;display:flex;flex-direction:column}
+.map{position:absolute;inset:0;background:#e9e6dd;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;color:#1b1f24}
+.tel .map{position:relative;inset:auto;flex:1 1 0}.tel .res .map{flex:0 0 43%;order:-1}
+.map.draw{cursor:crosshair}.map svg{display:block;width:100%;height:100%}
+.tools{position:absolute;right:12px;top:12px;display:grid;border-radius:10px;overflow:hidden;box-shadow:0 2px 8px #0004;background:#fff}
+.tools button{width:44px;height:42px;border:0;border-bottom:1px solid #dbe1e6;background:#fff;color:#1b1f24;font-size:20px;font-weight:600;display:grid;place-items:center}
+.tools button[aria-pressed=true]{background:#3d444d;color:#fff}
+.tools .z{align-content:center;justify-items:center;gap:3px;font-size:12px;height:52px;line-height:1.1;font-weight:700}
+.bar{position:absolute;left:50%;top:12px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;width:max-content;max-width:calc(100% - 130px)}
+.pc .bar{left:calc(50% + 140px);max-width:calc(100% - 420px)}
+.bar .seg{background:#fff;border-color:#cbd3da}.bar .seg button{color:#5b6470}.bar .seg button[aria-pressed=true]{color:#fff;background:#3d444d}
+.hint{background:#fff;border-radius:10px;padding:6px 12px;font-size:13px;font-weight:600;box-shadow:0 1px 6px #0003;text-align:center;line-height:1.3}
+.go{position:absolute;left:12px;right:12px;bottom:14px;display:flex;justify-content:center;gap:8px;flex-wrap:wrap}
+.pc .go{left:304px}
+.cta{min-height:46px;border:0;border-radius:12px;padding:0 18px;background:#3d444d;color:#fff;font-weight:700;font-size:15px;box-shadow:0 2px 8px #0004}
+.cta.soft{background:#fff;color:#1b1f24}.cta.fam{background:var(--f);width:100%;box-shadow:none}.cta.line{background:none;color:var(--ink);border:1px solid var(--strong);box-shadow:none;width:100%}
+.panel{position:absolute;left:14px;top:14px;width:280px;max-height:calc(100% - 28px);overflow-y:auto;scrollbar-width:thin;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px;box-shadow:0 2px 10px #0003}
+.tel .panel{position:static;width:auto;max-height:none;border-radius:0;border:0;box-shadow:none;padding:10px 12px;flex:none}
+.tel .res .panel{flex:1 1 0;border-top:1px solid var(--line)}
+.panel h4{margin:0;font-size:16px;font-weight:500;text-transform:uppercase;letter-spacing:.04em;line-height:1.25}
+.panel p{margin:2px 0;font-size:13px;color:var(--muted);line-height:1.4}
+.back{border:0;background:none;padding:0;min-height:36px;font-size:14px;font-weight:700;color:var(--link)}
+.fams{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.fams button{display:flex;gap:6px;align-items:center;min-height:38px;border-radius:99px;border:1px solid var(--strong);background:var(--surface);color:var(--muted);padding:0 12px;font-size:13px;font-weight:700}
+.fams button::before{content:'';width:9px;height:9px;border-radius:50%;background:var(--f)}
+.fams button[aria-pressed=true]{background:var(--f);border-color:var(--f);color:#fff}.fams button[aria-pressed=true]::before{background:#fff}
+.list{display:grid;gap:7px;margin-top:4px}.list .tier{margin:8px 0 0}
+.act{display:grid;gap:7px;margin:-2px 0 4px}
+.menu,.card{position:absolute;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 4px 16px #0005;padding:6px;width:236px;z-index:3}
+.menu button{display:block;width:100%;min-height:44px;border:0;background:none;text-align:start;padding:0 12px;border-radius:8px;font-size:15px;font-weight:600}
+.menu button:hover{background:var(--sunken)}.menu p{margin:4px 12px;font-size:13px;color:var(--muted);line-height:1.35}
+.card{right:14px;bottom:14px;width:300px;padding:14px;border-left:4px solid var(--f);display:grid;gap:8px}.tel .card{left:10px;right:10px;width:auto}
+.card b{padding-right:36px}.card p{margin:0;font-size:14px}.card .x{position:absolute;right:4px;top:4px;width:44px;height:44px;border:0;background:none;font-size:22px}
+/* questions */
+.qs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:16px;margin-top:14px}
+.q{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.q ul{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:6px;font-size:15px}.q li{padding:7px 10px;border-radius:9px;background:var(--sunken)}
+.q li.me{background:var(--neutral);color:#fff}
+.says{columns:2;column-gap:32px;padding-left:20px;font-size:15px}.says li{break-inside:avoid;margin:0 0 8px}
+@media(max-width:1060px){.frames{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:720px){.says{columns:1}.scroll{overflow-x:auto}.scroll>.pc{width:700px}}
+</style>
+</head>
+<body>
+<header>
+<h1>Retrouver ses sorties</h1>
+<p>Maquette pour les trois demandes : deux tris à la suite, une zone tracée sur la carte, et les sorties semblables. Tout se clique. Les sorties, les lieux et les chiffres sont inventés.</p>
+</header>
+
+<section>
+<h2>Deux tris à la suite</h2>
+<p>Le premier range par paliers de valeurs proches, le second classe dans chaque palier. Changez les choix : les deux écrans suivent.</p>
+<div class="opts" id="opts"></div>
+<div class="frames">
+<div><p class="cap">Ordinateur, bibliothèque, « Tris » ouvert</p><div class="scroll"><div class="pc"><div class="top"><span class="logo">Tracker</span><span>Sport</span><span>Itinéraires</span><span>Statistiques</span><span>Réglages</span></div><div class="lib" id="lib1"></div></div></div></div>
+<div><p class="cap">Téléphone</p><div class="tel"><div class="lib" id="lib2"></div></div></div>
+</div>
+</section>
+
+<section>
+<h2>Une zone sur la carte, et les sorties semblables</h2>
+<p><b>Zone :</b> bouton « Zone », puis tirez un carré ou un rond sur la carte. <b>Sorties semblables :</b> clic droit sur une trace, ou doigt tenu une demi-seconde. Un simple clic ouvre la fiche, qui a le même bouton.</p>
+<div class="frames">
+<div><p class="cap">Ordinateur, carte des sorties</p><div class="scroll"><div class="pc"><div class="top"><span class="logo">Tracker</span><span>Sport</span><span>Itinéraires</span><span>Statistiques</span><span>Réglages</span></div><div class="stage" id="pc"></div></div></div></div>
+<div><p class="cap">Téléphone</p><div class="tel"><div class="stage" id="tel"></div></div></div>
+</div>
+<p class="note">Au vrai téléphone, pendant le tracé : un doigt trace, deux doigts zooment et déplacent toujours la carte. Une fois la zone posée, la carte glisse normalement ; seules les poignées rondes changent la zone.</p>
+</section>
+
+<section>
+<h2>Cinq questions</h2>
+<p>En foncé, ce que je conseille. « Comme conseillé » suffit comme réponse.</p>
+<div class="qs">
+<div class="q"><h3>1. Comment choisir les deux tris ?</h3><ul><li class="me">A. Deux listes : « Trier par … puis par … ». Tient partout, et d'autres tris pourront s'ajouter.</li><li>B. Deux rangées de boutons, comme aujourd'hui. Tout se voit, mais c'est serré au téléphone.</li></ul></div>
+<div class="q"><h3>2. Quels paliers ?</h3><ul><li class="me">A. Valeurs proches, à 15 % près : « 8,4 à 9,2 km ». La coupure tombe dans un vrai trou de la liste.</li><li>B. Plus larges, à 30 % près : moins de paliers.</li><li>C. Chiffres ronds : « environ 9 km ». Facile à lire, mais 11,4 et 11,5 km peuvent se trouver séparés.</li></ul></div>
+<div class="q"><h3>3. Une boucle faite deux fois ressemble-t-elle à la même boucle faite une fois ?</h3><ul><li class="me">Non : 20 km et 10 km ne se comparent pas.</li><li>Oui : c'est le même chemin.</li></ul></div>
+<div class="q"><h3>4. « Sorties semblables » en voile et en surf ?</h3><ul><li class="me">Pas proposé. Sur l'eau, les bords couvrent tout le plan d'eau : à l'essai, deux sorties sans rapport se ressemblaient à 97 %. La zone fait le travail.</li><li>À la place, « Sorties du même endroit ».</li></ul></div>
+<div class="q"><h3>5. En voile, quelle vitesse moyenne pour le tri ?</h3><ul><li class="me">La moyenne en vol (ou en action), celle qui se compare d'une sortie à l'autre.</li><li>La moyenne sur toute la durée, attentes et pauses comprises.</li></ul></div>
+</div>
+</section>
+
+<section>
+<h2>Ce que je ferai sans vous le redemander</h2>
+<ul class="says">
+<li>Semblable veut dire : au moins huit dixièmes du trajet en commun, à 40 m près, et une longueur voisine. Sur 5 km, un détour d'environ 500 m passe, 1 km ne passe plus.</li>
+<li>Le sens et le point de départ sur la boucle ne comptent pas.</li>
+<li>La zone garde les filtres de la carte : vélo éteint, pas de vélo dans la liste.</li>
+<li>« Sorties semblables » cherche depuis le début, tous sports sauf voile et surf.</li>
+<li>Toucher une ligne met sa trace en valeur ; « Ouvrir la sortie » ouvre l'analyse, et le retour ramène à la même liste.</li>
+<li>Les deux tris sont retenus sur l'appareil, les mêmes dans les bibliothèques et sur la carte. « Récentes » en premier range par mois.</li>
+<li>La liste des sorties d'un lieu, ouverte depuis le Profil, reçoit les mêmes tris. Les 10 dernières activités restent par date.</li>
+<li>Une trace n'est cherchée qu'une fois lue : si la lecture n'est pas finie, la liste le dit et se complète.</li>
+</ul>
+</section>
+
+<script>
+{
+const FAM={voile:['Voile','#004aad'],course:['À pied','#d11a1a'],velo:['Vélo','#2c7231'],fractionne:['Entraînement','#c25700']};
+const NB='\u00a0',fr=(n,d=1)=>n.toFixed(d).replace('.',',');
+let seed=11;const rnd=()=>(seed=(seed*1664525+1013904223)>>>0)/2**32;
+const loop=(cx,cy,r,k,n=70)=>Array.from({length:n+1},(_,i)=>{const t=2*Math.PI*i/n,q=r*(1+.22*Math.sin(3*t+k)+.08*Math.sin(5*t+2*k));return[cx+q*1.25*Math.cos(t),cy+q*.8*Math.sin(t)]});
+const len=p=>p.slice(1).reduce((s,q,i)=>s+Math.hypot(q[0]-p[i][0],q[1]-p[i][1]),0);
+const shake=p=>{const a=rnd()*6,b=rnd()*6;return p.map(([x,y],i)=>[x+12*Math.sin(i/5+a),y+12*Math.cos(i/6+b)])};
+const A=loop(3300,1500,1150,1),B=A.map(([x,y],i)=>{const q=i<34?1:1-.6*Math.sin(Math.PI*(i-34)/36);return[3300+(x-3300)*q,1500+(y-1500)*q]}),C=loop(4900,1750,560,2.4),V=loop(4000,1450,1500,.4),K=[[2300,2350],[1500,2250],[700,2350],[-400,2100],[-1500,1900]],V2=[...K,...[...K].reverse().slice(1)];
+const oval=Array.from({length:241},(_,i)=>{const t=2*Math.PI*i/24;return[5900+75*Math.cos(t),1250+50*Math.sin(t)]});
+const wing=()=>{const o=[[3500,2560]];for(let i=0;i<26;i++)o.push([3500+(i%2?1:-1)*(500+900*rnd()),2800+950*rnd()]);return[...o,[3500,2560]]};
+const O=[];let day=0;
+const add=(fam,act,place,path,v,top)=>{day+=5+Math.floor(rnd()*9);const d=new Date(2026,11,26-day,8+Math.floor(rnd()*10),Math.floor(rnd()*60)),p=shake(path),km=len(p)/1000*(.96+.08*rnd()),sp=v*(.93+.14*rnd());O.push({id:O.length,fam,name:act+' · '+place,d,p,km:fam=='voile'?km*1.1:km,v:sp,max:sp*top,min:km/sp*60*(fam=='voile'?1.9:1.04)})};
+const rev=p=>[...p].reverse(),turn=(p,k)=>[...p.slice(k,-1),...p.slice(0,k+1)];
+for(const[f,a,l,p,v,t]of[['course','Course','Baie des Pins',A,11,1.3],['voile','Wing','Baie des Pins',0,24,1.6],['course','Course','Baie des Pins',C,11.5,1.3],['velo','Vélo','Val Clair',V,24,1.7],['course','Course','Baie des Pins',rev(A),10.6,1.3],['course','Course','Baie des Pins',B,11.2,1.3],['fractionne','Fractionné','Le stade',oval,14,1.4],['course','Course','Baie des Pins',turn(A,30),11.4,1.3],['voile','Wing','Baie des Pins',0,25,1.5],['velo','Vélo','Baie des Pins',V2,26,1.6],['course','Course','Baie des Pins',C,10.4,1.3],['course','Trail','Val Clair',[...A,...A.slice(1)],9.6,1.4],['velo','Vélo','Val Clair',rev(V),25,1.7],['course','Course','Baie des Pins',A,10.2,1.3],['voile','Wing','Baie des Pins',0,23,1.7],['course','Course','Baie des Pins',C,12,1.3],['course','Course','Baie des Pins',rev(A),11.8,1.3],['velo','Vélo','Val Clair',V,22,1.7],['course','Course','Baie des Pins',B,10.7,1.3],['fractionne','Fractionné','Le stade',oval,14.6,1.4],['course','Course','Baie des Pins',A,11.1,1.3],['voile','Wing','Baie des Pins',0,26,1.5],['course','Marche','Baie des Pins',C,5.4,1.4],['course','Course','Baie des Pins',turn(A,50),10.9,1.3],['velo','Vélo','Val Clair',V,26,1.6]])add(f,a,l,p||wing(),v,t);
+
+/* tris */
+const SORT={recent:'récentes',km:'distance',min:'durée',max:'v. max',v:'v. moyenne'};
+const val=(o,k)=>k=='recent'?+o.d:o[k];
+const STEP={km:[[15,1],[60,5],[1e9,10]],min:[[60,10],[1e9,30]],v:[[1e9,1]]},SPREAD={proches:1.15,larges:1.3};
+const G={fam:'course',ui:'A',pal:'proches',s1:'km',s2:'v'};
+const dur=m=>{m=Math.round(m);return m<60?m+NB+'min':Math.floor(m/60)+NB+'h'+NB+String(m%60).padStart(2,'0')};
+const pace=v=>{const s=Math.round(3600/v);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+NB+'/km'};
+const speed=(o,v)=>o.fam=='voile'?fr(v/1.852)+NB+'nds':o.fam=='velo'?fr(v)+NB+'km/h':pace(v);
+const tier=(o,k)=>{if(k=='recent')return[o.d.getFullYear()*12+o.d.getMonth(),o.d.toLocaleDateString('fr-FR',{month:'long',year:'numeric'})];
+ const x=o[k],t=STEP[k=='max'?'v':k],i=t.findIndex(([m])=>x<m),st=t[i][1],c=Math.max(st,Math.round(x/st)*st);
+ return[c,'environ '+(k=='km'?fr(c,st<1?1:0)+NB+'km':k=='min'?dur(c):fr(c,st<1?1:0)+NB+'km/h')]};
+/* Un groupe trop étalé se coupe à son plus grand écart, jusqu'à ce que chacun ne tienne que des valeurs proches. */
+const split=(l,k)=>{if(l.length<2||l[0][k]<=l.at(-1)[k]*SPREAD[G.pal])return[l];let c=1,m=0;for(let i=1;i<l.length;i++){const q=l[i-1][k]/l[i][k];if(q>m){m=q;c=i}}return[...split(l.slice(0,c),k),...split(l.slice(c),k)]};
+const range=(l,k)=>{const f=o=>k=='km'?fr(o.km):k=='min'?dur(o.min):l.every(q=>q.fam==l[0].fam)?speed(o,o[k]):fr(o[k])+NB+'km/h',a=f(l.at(-1)),b=f(l[0]),u=k=='km'?NB+'km':'';if(a==b)return a+u;const m=b.match(/\u00a0(\/km|km\/h|nds)$/);return(m?a.replace(m[0],''):a)+' à '+b+u};
+const order=(list,s1,s2)=>{const by=k=>(a,b)=>val(b,k)-val(a,k)||b.d-a.d,l=[...list].sort(by(s1));if(!s2)return[{t:null,l}];
+ if(s1!='recent'&&G.pal!='ronds')return split(l,s1).map(g=>({t:range(g,s1),l:g.sort(by(s2))}));
+ const m=new Map();for(const o of l){const[c,t]=tier(o,s1);(m.get(c)||m.set(c,{t,l:[]}).get(c)).l.push(o)}return[...m.values()].map(g=>({...g,l:g.l.sort(by(s2))}))};
+const row=(o,s1,s2,sel,tag)=>{const e=(k,t)=>k==s1||k==s2?`<u><em>${t}</em></u>`:`<u>${t}</u>`;return`<button class="row" data-o="${o.id}" style="--f:${FAM[o.fam][1]}" aria-pressed="${!!sel}"><b><i></i>${o.name}${tag?`<span class="tag">${tag}</span>`:''}</b><small>${e('recent',o.d.toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short',year:'numeric'}))}</small><br>${e('min',dur(o.min))} · ${e('km',fr(o.km)+NB+'km')} · ${e('v','moy. '+speed(o,o.v))}${s1=='max'||s2=='max'||o.fam=='voile'?' · '+e('max','max '+speed(o,o.max)):''}</button>`};
+const sorter=(s,ui)=>{const others=Object.entries(SORT).filter(([k])=>k!=s.s1);
+ if(ui=='B')return`<div class="sort rowsB"><div>d'abord<span class="seg">${Object.entries(SORT).map(([k,l])=>`<button data-s1="${k}" aria-pressed="${k==s.s1}">${l.replace('moyenne','moy.')}</button>`).join('')}</span></div><div>puis<span class="seg"><button data-s2="" aria-pressed="${!s.s2}">aucun</button>${others.map(([k,l])=>`<button data-s2="${k}" aria-pressed="${k==s.s2}">${l.replace('moyenne','moy.')}</button>`).join('')}</span></div></div>`;
+ return`<div class="sort"><label>Trier par<select data-sel="s1">${Object.entries(SORT).map(([k,l])=>`<option value="${k}"${k==s.s1?' selected':''}>${l}</option>`).join('')}</select></label><label>puis par<select data-sel="s2"><option value="">rien</option>${others.map(([k,l])=>`<option value="${k}"${k==s.s2?' selected':''}>${l}</option>`).join('')}</select></label></div>`};
+const setSort=(s,k,v)=>{s[k]=v;if(s.s1==s.s2)s.s2=''};
+const wire=(el,s,draw)=>{el.addEventListener('click',e=>{const b=e.target.closest('[data-s1],[data-s2]');if(b){'s1'in b.dataset?setSort(s,'s1',b.dataset.s1):setSort(s,'s2',b.dataset.s2);draw()}});el.addEventListener('change',e=>{const k=e.target.dataset.sel;if(k){setSort(s,k,e.target.value);draw()}})};
+const groups=(list,s,wrap,one)=>order(list,s.s1,s.s2).map(g=>(g.t?`<div class="tier">${g.t}<span>${g.l.length} sortie${g.l.length>1?'s':''}</span></div>`:'')+wrap(g.l.map(one).join(''))).join('');
+const drawLib=()=>{
+ const seg=(name,items,cur)=>`<span class="seg">${items.map(([k,l])=>`<button data-g="${name}" data-v="${k}" aria-pressed="${k==cur}">${l}</button>`).join('')}</span>`;
+ document.getElementById('opts').innerHTML=`<div class="opt">Bibliothèque ${seg('fam',[['course','À pied'],['velo','Vélo'],['voile','Voile']],G.fam)}</div><div class="opt">Choix ${seg('ui',[['A','A. deux listes'],['B','B. deux rangées']],G.ui)}</div><div class="opt">Paliers ${seg('pal',[['proches','A. valeurs proches'],['larges','B. plus larges'],['ronds','C. chiffres ronds']],G.pal)}</div>`;
+ const list=O.filter(o=>o.fam==G.fam);
+ for(const id of['lib1','lib2'])document.getElementById(id).innerHTML=`<div class="title">${FAM[G.fam][0]}<span>${list.length} sessions</span></div>${sorter(G,G.ui)}${groups(list,G,h=>`<div class="grid">${h}</div>`,o=>row(o,G.s1,G.s2))}`;
+};
+document.getElementById('opts').addEventListener('click',e=>{const b=e.target.closest('[data-g]');if(b){G[b.dataset.g]=b.dataset.v;drawLib();redraw.forEach(f=>f())}});
+
+/* zone et ressemblance */
+const segD=(x,y,a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy,t=l?Math.min(1,Math.max(0,((x-a[0])*dx+(y-a[1])*dy)/l)):0;return Math.hypot(a[0]+t*dx-x,a[1]+t*dy-y)};
+const dist=(p,x,y)=>{let m=1e9;for(let i=1;i<p.length;i++)m=Math.min(m,segD(x,y,p[i-1],p[i]));return m};
+const inRect=(a,b,z)=>{let t0=0,t1=1;const d=[b[0]-a[0],b[1]-a[1]],lo=[Math.min(z.x0,z.x1),Math.min(z.y0,z.y1)],hi=[Math.max(z.x0,z.x1),Math.max(z.y0,z.y1)];for(let k=0;k<2;k++){if(!d[k]){if(a[k]<lo[k]||a[k]>hi[k])return false;continue}let u=(lo[k]-a[k])/d[k],w=(hi[k]-a[k])/d[k];if(u>w)[u,w]=[w,u];t0=Math.max(t0,u);t1=Math.min(t1,w);if(t0>t1)return false}return true};
+const crosses=(o,z)=>z.t=='rond'?dist(o.p,z.x0,z.y0)<=Math.hypot(z.x1-z.x0,z.y1-z.y0):o.p.some((q,i)=>i&&inRect(o.p[i-1],q,z));
+const cover=(a,b)=>{let n=0,c=0;for(let i=1;i<a.length;i++)for(let k=0;k<4;k++){const x=a[i-1][0]+(a[i][0]-a[i-1][0])*k/4,y=a[i-1][1]+(a[i][1]-a[i-1][1])*k/4;c++;if(dist(b,x,y)<=40)n++}return n/c};
+const similar=o=>O.filter(q=>{if(q.fam=='voile')return false;const a=len(o.p),b=len(q.p);return Math.min(a,b)/Math.max(a,b)>=.8&&cover(o.p,q.p)>=.8&&cover(q.p,o.p)>=.8});
+
+/* carte */
+const redraw=[];
+const app=(root,phone)=>{
+ const st={mode:'map',shape:'carré',zone:null,off:new Set(),s1:'recent',s2:'',sel:null,src:null,card:null,menu:null};
+ const v={x:3700,y:1900,k:.1};let W=0,H=0,box='';
+ root.innerHTML='<div class="map" tabindex="-1"></div><div class="panel"></div>';
+ const map=root.querySelector('.map'),panel=root.querySelector('.panel');
+ if(phone){const w=document.createElement('div');w.style.cssText='display:flex;flex-direction:column;height:100%';w.append(panel,map);root.append(w);root=w}
+ map.innerHTML='<svg role="img" aria-label="Carte des sorties inventées, au bord de la mer"></svg><div class="over"></div>';
+ const svg=map.querySelector('svg'),over=map.querySelector('.over');
+ const pad=()=>phone?0:294;
+ const base=()=>st.mode=='res'?(st.src!=null?st.found:O.filter(o=>crosses(o,st.zone))):O;
+ const shown=()=>base().filter(o=>!st.off.has(o.fam));
+ const S=(x,y)=>[(x-v.x)*v.k+(W+pad())/2,(y-v.y)*v.k+H/2],U=(x,y)=>[(x-(W+pad())/2)/v.k+v.x,(y-H/2)/v.k+v.y];
+ const fit=ps=>{const xs=ps.flatMap(p=>p.map(q=>q[0])),ys=ps.flatMap(p=>p.map(q=>q[1]));if(!xs.length)return;const a=Math.min(...xs),b=Math.max(...xs),c=Math.min(...ys),d=Math.max(...ys);v.x=(a+b)/2;v.y=(c+d)/2;v.k=Math.min((W-pad()-70)/(b-a+1),(H-60)/(d-c+1),.6)};
+ const line=(p,c,w,o)=>`<path d="M${p.map(q=>S(...q).map(n=>n.toFixed(1)).join(' ')).join('L')}" fill="none" stroke="${c}" stroke-width="${w}" stroke-opacity="${o}" stroke-linejoin="round" stroke-linecap="round"/>`;
+ const drawMap=()=>{if(!W)return;const[,cy]=S(0,2480),[x0]=S(-9000,0),[x1]=S(16000,0);
+  let h=`<path d="M${x0} ${cy}Q${S(1500,0)[0]} ${cy+260*v.k} ${S(3500,0)[0]} ${cy}T${x1} ${cy}V9999H${x0}Z" fill="#b9d9ea"/>`;
+  for(const[r,s]of[[[[-9000,2050],[2000,2250],[6000,2150],[16000,2350]],5],[[[2600,-6000],[2900,900],[2700,2300]],4],[[[-9000,300],[3000,700],[16000,200]],4],[[[5300,-6000],[5100,1000],[5400,2250]],3]])h+=line(r,'#fff',s,1);
+  const[tx,ty]=S(1250,1980),[mx,my]=S(5200,3500);h+=`<g font-family="Montserrat,sans-serif" font-size="13" fill="#5b6470" text-anchor="middle"><text x="${tx}" y="${ty}">Baie des Pins</text><text x="${mx}" y="${my}" fill="#3f7391" font-style="italic">la mer</text></g>`;
+  const l=shown(),hot=st.sel??st.card??st.menu?.o;for(const o of[...l].reverse())if(o.id!==hot)h+=line(o.p,FAM[o.fam][1],phone?2.5:3,hot==null?.5:.2);
+  const s=l.find(o=>o.id===hot);if(s)h+=line(s.p,'#fff',9,1)+line(s.p,FAM[s.fam][1],5,1);
+  if(st.zone){const z=st.zone,[a,b]=S(z.x0,z.y0),[c,d]=S(z.x1,z.y1),f='fill="#1b1f24" fill-opacity=".1" stroke="#1b1f24" stroke-width="2.5" stroke-dasharray="7 5"';h+=z.t=='rond'?`<circle cx="${a}" cy="${b}" r="${Math.hypot(c-a,d-b)}" ${f}/>`:`<rect x="${Math.min(a,c)}" y="${Math.min(b,d)}" width="${Math.abs(c-a)}" height="${Math.abs(d-b)}" ${f}/>`;if(st.mode=='zone')for(const[x,y]of[[a,b],[c,d]])h+=`<circle cx="${x}" cy="${y}" r="10" fill="#fff" stroke="#1b1f24" stroke-width="3"/>`}
+  svg.innerHTML=h};
+ const semb=o=>o.fam!='voile'?'<button class="@" data-a="sim">Sorties semblables</button>':'';
+ const drawUi=()=>{
+  root.classList.toggle('res',st.mode=='res');map.classList.toggle('draw',st.mode=='draw');
+  let h=`<div class="tools"><button data-a="plus" aria-label="Zoomer">+</button><button data-a="moins" aria-label="Dézoomer">−</button>${st.mode=='res'?'':`<button class="z" data-a="zone" aria-pressed="${st.mode!='map'}"><svg width="20" height="20" aria-hidden="true"><rect x="2" y="2" width="16" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="4 3"/></svg>Zone</button>`}</div>`;
+  if(st.mode=='draw')h+=`<div class="bar"><span class="seg">${['carré','rond'].map(s=>`<button data-shape="${s}" aria-pressed="${s==st.shape}">${s}</button>`).join('')}</span><span class="hint">${st.shape=='rond'?'Tirez depuis le centre':"Tirez d'un coin à l'autre"}</span></div>`;
+  if(st.mode=='zone'){const n=O.filter(o=>!st.off.has(o.fam)&&crosses(o,st.zone)).length;h+=`<div class="go"><button class="cta soft" data-a="effacer">Effacer</button><button class="cta" data-a="voir"${n?'':' disabled'}>${n?`Voir les ${n} sorties`:'Aucune sortie ici'}</button></div>`}
+  if(st.card!=null){const o=O[st.card];h+=`<div class="card" style="--f:${FAM[o.fam][1]}"><button class="x" data-a="fermer" aria-label="Fermer la fiche">×</button><b>${o.name}</b><p>${o.d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}<br>${dur(o.min)} · ${fr(o.km)}${NB}km · ${speed(o,o.v)}</p><button class="cta fam" data-a="ouvrir">Ouvrir la sortie</button>${semb(o).replace('@','cta line')}</div>`}
+  if(st.menu){const o=O[st.menu.o];h+=`<div class="menu" style="left:${Math.min(st.menu.x,W-244)}px;top:${Math.min(st.menu.y,H-150)}px"><p>${o.name}, ${o.d.toLocaleDateString('fr-FR')}</p><button data-a="ouvrir">Ouvrir la sortie</button>${semb(o).replace('@','')}</div>`}
+  over.innerHTML=h;
+  const b=base(),l=shown(),fams=Object.keys(FAM).filter(f=>b.some(o=>o.fam==f)),pills=`<div class="fams">${fams.map(f=>`<button data-f="${f}" style="--f:${FAM[f][1]}" aria-pressed="${!st.off.has(f)}">${phone&&st.mode!='res'?'':FAM[f][0]+' '}${b.filter(o=>o.fam==f).length}</button>`).join('')}</div>`;
+  const keep=panel.scrollTop;
+  if(st.mode=='res'){const src=st.src!=null?O[st.src]:null;panel.innerHTML=`<button class="back" data-a="retour">← Toutes les sorties</button><h4>${l.length} ${src?'sorties semblables':'sorties dans la zone'}</h4>${src?`<p>Même trajet que ${src.name}, ${src.d.toLocaleDateString('fr-FR')}, dans un sens ou dans l'autre</p>`:''}${pills}${sorter(st,'A')}${groups(l,st,h=>`<div class="list">${h}</div>`,o=>row(o,st.s1,st.s2,st.sel===o.id,st.src===o.id?'celle-ci':'')+(st.sel===o.id?`<div class="act"><button class="cta fam" style="--f:${FAM[o.fam][1]}" data-a="ouvrir">Ouvrir la sortie</button></div>`:''))}`}
+  else panel.innerHTML=`<h4>Carte des sorties</h4><p>${l.length} sorties sur la carte</p>${pills}<p>Période : depuis le début</p>`;
+  panel.scrollTop=keep;drawMap()};
+ const go=(m)=>{st.mode=m;st.card=st.menu=st.sel=null;drawUi()};
+ const say=t=>{const e=document.createElement('div');e.className='hint';e.style.cssText='position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:4';e.textContent=t;over.append(e);setTimeout(()=>e.remove(),1600)};
+ const results=ps=>{panel.scrollTop=0;requestAnimationFrame(()=>{size();fit(ps);drawMap()})};
+ root.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset,cur=st.sel??st.card??st.menu?.o;
+  if(d.f){st.off.has(d.f)?st.off.delete(d.f):st.off.add(d.f);drawUi()}
+  else if(d.shape){st.shape=d.shape;drawUi()}
+  else if(d.o){st.sel=st.sel==d.o?null:+d.o;drawUi()}
+  else switch(d.a){
+   case'plus':case'moins':v.k*=d.a=='plus'?1.4:1/1.4;drawMap();break;
+   case'zone':st.zone=null;go(st.mode=='map'?'draw':'map');break;
+   case'effacer':st.zone=null;go('draw');break;
+   case'voir':st.src=null;go('res');results(shown().map(o=>o.p.filter(q=>Math.hypot(q[0]-3700,q[1]-1900)<4500)));break;
+   case'sim':st.src=cur;st.found=similar(O[cur]);st.zone=null;st.off.clear();go('res');results(shown().map(o=>o.p));break;
+   case'retour':{const z=st.zone;st.src=null;go(z?'zone':'map');results([[[1000,300],[6200,3700]]]);break}
+   case'fermer':st.card=null;drawUi();break;
+   case'ouvrir':say("Ici s'ouvre l'analyse de la sortie");break}
+ });
+ wire(panel,st,drawUi);
+ const hit=(e,tol)=>{const r=map.getBoundingClientRect(),[x,y]=U(e.clientX-r.left,e.clientY-r.top);return shown().map(o=>[dist(o.p,x,y)*v.k,o]).filter(q=>q[0]<=tol).sort((a,b)=>Math.floor(a[0]/4)-Math.floor(b[0]/4)||b[1].d-a[1].d)[0]?.[1]};
+ let g=null,timer=0;const at=e=>{const r=map.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+ const menu=(e,tol)=>{const o=hit(e,tol);if(!o)return;const[x,y]=at(e);st.card=st.sel=null;st.menu={o:o.id,x,y};g=null;drawUi()};
+ svg.addEventListener('contextmenu',e=>{e.preventDefault();if(st.mode!='draw'&&!st.menu)menu(e,10)});
+ svg.addEventListener('pointerdown',e=>{if(e.button)return;const[x,y]=at(e);svg.setPointerCapture(e.pointerId);
+  if(st.menu){st.menu=null;drawUi()}
+  if(st.mode=='draw'){const[a,b]=U(x,y);st.zone={t:st.shape,x0:a,y0:b,x1:a,y1:b};g={k:'zone',x,y,end:1};return}
+  if(st.mode=='zone'){const z=st.zone;for(const n of[1,0]){const[a,b]=S(z['x'+n],z['y'+n]);if(Math.hypot(a-x,b-y)<24){g={k:'zone',x,y,end:n};return}}}
+  g={k:'pan',x,y,vx:v.x,vy:v.y,far:0};
+  if(e.pointerType!='mouse')timer=setTimeout(()=>menu(e,20),500)});
+ svg.addEventListener('pointermove',e=>{if(!g)return;const[x,y]=at(e);
+  if(g.k=='zone'){const[a,b]=U(x,y),z=st.zone;if(z.t=='rond'&&!g.end){z.x1+=a-z.x0;z.y1+=b-z.y0;z.x0=a;z.y0=b}else{z['x'+g.end]=a;z['y'+g.end]=b}drawMap();return}
+  g.far=Math.max(g.far,Math.hypot(x-g.x,y-g.y));if(g.far>8){clearTimeout(timer);v.x=g.vx-(x-g.x)/v.k;v.y=g.vy-(y-g.y)/v.k;drawMap()}});
+ const up=e=>{clearTimeout(timer);const q=g;g=null;if(!q)return;const[x,y]=at(e);
+  if(q.k=='zone'){if(st.mode=='draw'&&Math.hypot(x-q.x,y-q.y)<14){st.zone=null;drawMap();return}st.mode='zone';drawUi();return}
+  if(q.far<=8&&e.type=='pointerup'){const o=hit(e,e.pointerType=='mouse'?10:20);if(st.mode=='res')st.sel=o?o.id:null;else if(st.mode=='map')st.card=o?o.id:null;drawUi()}};
+ svg.addEventListener('pointerup',up);svg.addEventListener('pointercancel',up);
+ map.addEventListener('wheel',e=>{if(!e.ctrlKey&&!map.contains(document.activeElement))return;e.preventDefault();v.k*=e.deltaY<0?1.15:1/1.15;drawMap()},{passive:false});
+ const size=()=>{W=map.clientWidth;H=map.clientHeight};
+ const ro=new ResizeObserver(()=>{const first=!W;size();if(first)fit([[[1000,300],[6200,3700]]]);drawMap()});
+ redraw.push(drawUi);drawUi();ro.observe(map);
+};
+for(const id of['lib1','lib2'])wire(document.getElementById(id),G,drawLib);
+drawLib();app(document.getElementById('pc'),false);app(document.getElementById('tel'),true);
+}
+</script>
+</body>
+</html>

@@ -598,6 +598,13 @@ export const IconCorners = ({ size = 20, ...props }: IconProps) => (
   </svg>
 );
 
+/** Carré en pointillé : tracer une zone (carte des sorties). */
+export const IconZone = ({ size = 20, ...props }: IconProps) => (
+  <svg {...strokeProps(size)} {...props}>
+    <rect x="3" y="3" width="18" height="18" rx="2" strokeDasharray="4.5 4.2" strokeLinecap="butt" />
+  </svg>
+);
+
 /** Épingle de carte : le spot préféré du Profil. */
 export const IconPin = ({ size = 20, ...props }: IconProps) => (
   <svg {...strokeProps(size)} {...props}>

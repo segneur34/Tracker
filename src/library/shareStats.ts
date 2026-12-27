@@ -1,7 +1,8 @@
 import { normalizeDeg } from '../core/angles';
 import type { PumpingSummary } from '../core/pumping';
 import type { ShareStat } from '../core/shareImage';
-import { FOIL_RATIO_LABEL, type Treatment } from '../core/sportProfiles';
+import { FOIL_RATIO_LABEL, getSportProfile, hasActiveThreshold, hasPositions, type Treatment } from '../core/sportProfiles';
+import type { SportType } from '../core/types';
 import { commaDecimal, formatDecimal, formatDistance, formatDuration, formatSessionDate, formatShortDuration, formatLandSpeed, type DistanceUnit, type SpeedUnit } from '../core/units';
 import { downloadBaseName } from './naming';
 import { RATINGS, WIND_LEVELS, type Rating, type WindLevel } from './notes';
@@ -168,6 +169,19 @@ export const summaryMovingSpeedMs = (summary: SessionSummary): number | null =>
   summary.movingTimeS !== null && summary.movingTimeS > 0
     ? (summary.movingDistanceM ?? summary.distanceM) / summary.movingTimeS
     : null;
+
+/**
+ * Moyenne d'un résumé dans les tris et les listes (lot 372), en m/s : celle en mouvement (`summaryMovingSpeedMs`), donc
+ * en vol ou en action en voile, sur les vagues en surf ; pour un calcul sans seuil (bateau), dont la moyenne active est
+ * cachée, la distance sur le temps en mouvement. `null` sans trace, sans vague, ou nulle.
+ */
+export const summaryAverageSpeedMs = (summary: SessionSummary, sport: SportType | null): number | null => {
+  if (sport !== null && !hasPositions(sport)) return null;
+  const speedMs = sport !== null && !hasActiveThreshold(getSportProfile(sport))
+    ? summary.distanceM / (summary.inMotionS ?? 0)
+    : summaryMovingSpeedMs(summary);
+  return speedMs !== null && Number.isFinite(speedMs) && speedMs > 0 ? speedMs : null;
+};
 
 const summaryBaseStats = (
   summary: SessionSummary,

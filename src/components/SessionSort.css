@@ -1,0 +1,78 @@
+/* Tris d'une liste de sessions (lot 372) : choix des deux tris (`SessionSortPicker.tsx`) et titres de palier
+   (`SessionGroupTitle.tsx`). Le bouton reprend `ActivitySelect.css`, chargé par `ui/ChoiceSheet.tsx`. */
+
+.session-sort {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  max-width: 480px;
+  font-size: var(--text-s);
+  font-weight: 600;
+}
+
+.session-sort__field {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* Gabarit d'un champ, resserré : « v. moyenne » tient en entier dans la moitié d'un panneau de 280 px. */
+.session-sort .session-sort__button {
+  width: 100%;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  font-size: var(--text-s);
+  font-weight: 700;
+}
+
+/* Liste sans famille au-dessus : les choix ne sont pas décalés. */
+.session-sort__sheet .activity-select__option {
+  padding-left: var(--space-4);
+}
+
+.session-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.session-group__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  margin: 0;
+  padding-bottom: var(--space-1);
+  border-bottom: 1px solid var(--line-strong);
+  color: var(--ink);
+  font-size: var(--text-m);
+  font-weight: 700;
+}
+
+.session-group__count {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+@media (min-width: 1100px) and (pointer: fine) {
+  .session-sort--inline {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    max-width: none;
+  }
+
+  .session-sort--inline .session-sort__field {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    white-space: nowrap;
+  }
+
+  /* Largeur du plus long choix : la rangée ne bouge pas d'un tri à l'autre. */
+  .session-sort--inline .session-sort__button {
+    width: 124px;
+    min-height: 36px;
+  }
+}

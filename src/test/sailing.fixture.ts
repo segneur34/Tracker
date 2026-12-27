@@ -93,7 +93,8 @@ export const seededRandom = (seed: number) => () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 
-const gaussOf = (random: () => number) => () => {
+/** Tirages d'une loi normale centrée réduite, à partir d'un générateur uniforme. */
+export const gaussOf = (random: () => number) => () => {
   let u = 0;
   while (u === 0) u = random();
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * random());

@@ -1,0 +1,35 @@
+/* Zone tracée sur la carte des sorties (`OutingZoneLayer.tsx`, lot 373). */
+
+/* Mode tracé : le doigt trace, il ne fait défiler ni la carte ni la page. Leaflet, son glissement coupé, rendrait le
+   défilement au navigateur, qui reprendrait le trait. Doublé pour passer devant `leaflet.css`. */
+.outing-zone-drawing.outing-zone-drawing.leaflet-container {
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Ni les anneaux des endroits ni les bulles : le trait part de n'importe où. */
+.outing-zone-drawing .leaflet-marker-pane .leaflet-interactive {
+  pointer-events: none;
+}
+
+/* Poignée : 44 px pour le doigt, un rond de 20 px à l'œil. */
+.outing-zone-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: move;
+  touch-action: none;
+}
+
+.outing-zone-handle::before {
+  content: '';
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: var(--surface);
+}

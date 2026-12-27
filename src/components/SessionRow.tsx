@@ -310,7 +310,7 @@ function SessionPreviewMap({ session, activity, family, folderLabel, onOpen }: {
  * bibliothèque ne redessine que les lignes dont la fiche change (E-O1).
  */
 const SessionRow = memo(function SessionRow({
-  session, activity, activities, family, from, folderLabel, confirming, onAskDelete, onCancelDelete, accent,
+  session, activity, activities, family, from, folderLabel, confirming, onAskDelete, onCancelDelete, accent, withAverage, withMax,
 }: {
   session: LibrarySession;
   activity: Activity | null;
@@ -325,6 +325,10 @@ const SessionRow = memo(function SessionRow({
   onCancelDelete: () => void;
   /** Couleur du liseré gauche, sinon celle de la page (`ListRow`) : liste mêlant les familles. */
   accent?: string;
+  /** Liste triée par vitesse moyenne : elle s'écrit aussi en voile et en surf (`rowStats`). */
+  withAverage?: boolean;
+  /** Liste triée par vitesse max : elle s'écrit aussi à pied et à vélo (`rowStats`). */
+  withMax?: boolean;
 }) {
   const openSession = useOpenSession();
   /** Programme Windows : la session part à la corbeille, et le bouton de confirmation le dit. */
@@ -369,7 +373,7 @@ const SessionRow = memo(function SessionRow({
       // Sans nom saisi : « Activité · Lieu » à la place de l'activité, la date à côté.
       label={activity ? (record.name ? activity.name : shownName) : 'À classer'}
       date={<>{weekdayDayMonthYear(startMs)} · {timeOfDayShort(startMs)}</>}
-      stats={rowStats(session, activity).join(' · ')}
+      stats={rowStats(session, activity, withAverage, withMax).join(' · ')}
       onOpen={open}
       accent={accent}
       preview={record.sport !== null && !hasPositions(record.sport)

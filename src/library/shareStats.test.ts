@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { shareableStats } from '../core/shareImage';
 import type { SessionSummary } from './record';
-import { SHARE_EXTRA_KEYS, shareExtraStats, summaryMovingSpeedMs, summaryShareStats, jumpTiles, pumpingTiles } from './shareStats';
+import { SHARE_EXTRA_KEYS, shareExtraStats, summaryAverageSpeedMs, summaryMovingSpeedMs, summaryShareStats, jumpTiles, pumpingTiles } from './shareStats';
 
 const summary = (patch: Partial<SessionSummary> = {}): SessionSummary => ({
   calcVersion: 6,
@@ -32,6 +32,25 @@ describe('summaryMovingSpeedMs', () => {
   it('ne donne rien sans temps en mouvement', () => {
     expect(summaryMovingSpeedMs(summary({ movingTimeS: null }))).toBeNull();
     expect(summaryMovingSpeedMs(summary({ movingTimeS: 0 }))).toBeNull();
+  });
+});
+
+describe('summaryAverageSpeedMs', () => {
+  it('à pied et en voile : la moyenne en mouvement, en vol ou en action', () => {
+    expect(summaryAverageSpeedMs(summary(), 'running')).toBe(3);
+    expect(summaryAverageSpeedMs(summary({ inMotionS: 3500 }), 'wingfoil')).toBe(3);
+  });
+
+  it('bateau, sans seuil : la distance sur le temps en mouvement', () => {
+    expect(summaryAverageSpeedMs(summary({ inMotionS: 2500 }), 'bateau')).toBe(4);
+    expect(summaryAverageSpeedMs(summary(), 'bateau')).toBeNull();
+  });
+
+  it('rien sans trace, sans vague, sans distance ou à classer sans temps en mouvement', () => {
+    expect(summaryAverageSpeedMs(summary(), 'muscu')).toBeNull();
+    expect(summaryAverageSpeedMs(summary({ movingTimeS: 0, movingDistanceM: 0 }), 'surf')).toBeNull();
+    expect(summaryAverageSpeedMs(summary({ movingDistanceM: 0 }), 'running')).toBeNull();
+    expect(summaryAverageSpeedMs(summary({ movingTimeS: null }), null)).toBeNull();
   });
 });
 

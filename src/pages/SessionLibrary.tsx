@@ -1,5 +1,4 @@
 import { plural } from '../core/basics';
-import { STORAGE_KEYS } from '../core/storageKeys';
 import { settingsTrashPath } from '../core/parentPage';
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -7,9 +6,10 @@ import PageBackdrop from '../components/PageBackdrop';
 import { hasField } from '../components/fieldFamilies';
 import { FAMILY_ICON } from '../components/familyIcons';
 import { IconChevronDown, IconChevronUp, IconHelp, IconTrash } from '../components/icons';
-import SegmentedControl from '../components/ui/SegmentedControl';
-import { SESSION_SORTS, SESSION_SORT_DEFAULT, isSessionSort, sortSessions, type SessionSort } from '../library/sessionSort';
-import { jsonStore } from '../platform/storage';
+import SessionGroupTitle from '../components/SessionGroupTitle';
+import SessionSortPicker from '../components/SessionSortPicker';
+import { sessionSortUnits, useSessionSort } from '../hooks/useSessionSort';
+import { ordersBy, sortSessions } from '../library/sessionSort';
 import ActivityFilterTabs from '../components/ActivityFilterTabs';
 import ImportButtons from '../components/ImportButtons';
 import LibraryBanner from '../components/LibraryBanner';
@@ -76,13 +76,6 @@ function OutdatedSummaries() {
   if (toUpdate <= 0) return null;
   return <p className="ui-hint ui-hint--m">{plural(toUpdate, 'session')} à mettre à jour</p>;
 }
-
-/** Tri choisi, propre à l'appareil et le même pour toutes les familles. */
-const SORT_KEY = STORAGE_KEYS.triBibliotheque;
-const readSort = (): SessionSort => {
-  const stored = jsonStore.read<{ sort?: unknown }>(SORT_KEY)?.sort;
-  return isSessionSort(stored) ? stored : SESSION_SORT_DEFAULT;
-};
 
 function SessionLibrary({ family }: { family: SportFamily }) {
   // Les champs lus seulement : ni le compteur du balayage ni les messages ne redessinent la liste.
@@ -156,16 +149,15 @@ function SessionLibrary({ family }: { family: SportFamily }) {
   );
   // Une activité sans élément ici (ou seule, donc sans onglets) : « tous », jamais une liste vide sans issue.
   const activeFilter = counts.length > 1 && counts.some((c) => c.activity.id === filter) ? filter : 'all';
-  const [sort, setSortState] = useState<SessionSort>(readSort);
-  const setSort = (next: SessionSort) => {
-    setSortState(next);
-    jsonStore.write(SORT_KEY, { sort: next });
-  };
+  const [order, setOrder] = useSessionSort();
   const [sortOpen, setSortOpen] = useState(false);
-  const shown = useMemo(
-    () => sortSessions(activeFilter === 'all' ? familySessions : familySessions.filter((s) => activityByFile.get(s.file)?.id === activeFilter), sort),
-    [activeFilter, familySessions, activityByFile, sort]
+  /** Paliers de la liste montrée : un seul, sans titre, tant qu'il n'y a pas de second tri (lot 372). */
+  const groups = useMemo(
+    () => sortSessions(activeFilter === 'all' ? familySessions : familySessions.filter((s) => activityByFile.get(s.file)?.id === activeFilter), order),
+    [activeFilter, familySessions, activityByFile, order]
   );
+  const withAverage = ordersBy(order, 'avgSpeed');
+  const withMax = ordersBy(order, 'maxSpeed');
   const shownRoutes = activeFilter === 'all' ? familyRoutes : familyRoutes.filter((r) => routeActivity(r, activities)?.id === activeFilter);
   const native = isNativeApp();
   /** Activités nommées dans le bandeau : celles de la famille montrées ici, dans l'ordre de Réglages. */
@@ -188,7 +180,9 @@ function SessionLibrary({ family }: { family: SportFamily }) {
       folderLabel={library.folderLabel}
       confirming={confirmFile === session.file}
       onAskDelete={setConfirmFile}
-      onCancelDelete={cancelDelete} />
+      onCancelDelete={cancelDelete}
+      withAverage={withAverage}
+      withMax={withMax} />
   );
 
   return (
@@ -266,8 +260,7 @@ function SessionLibrary({ family }: { family: SportFamily }) {
             )}
           </div>
           {!planned && sortOpen && (
-            <SegmentedControl<SessionSort> label="Trier les sessions" className="lib-toolbar__choice" accent={accent}
-              items={SESSION_SORTS} value={sort} onChange={setSort} />
+            <SessionSortPicker order={order} onChange={setOrder} inline className="lib-toolbar__choice" />
           )}
         </div>
       )}
@@ -306,9 +299,13 @@ function SessionLibrary({ family }: { family: SportFamily }) {
         </Card>
       )}
 
-      {planned ? null : shown.length > 0 ? (
-        <ul className="lib-list">{shown.map(row)}</ul>
-      ) : (
+      {planned ? null : groups.length > 0 ? groups.map((group, rank) => (
+        // Par rang : la liste d'un seul tri garde ses lignes montées, et leurs vignettes, d'un tri à l'autre.
+        <SessionGroupTitle key={rank} group={group} order={order}
+          units={sessionSortUnits(group.items.map((s) => activityByFile.get(s.file) ?? null))}>
+          <ul className="lib-list">{group.items.map(row)}</ul>
+        </SessionGroupTitle>
+      )) : (
         library.status === 'ready' && !library.scanning && hiddenCount === 0 && (
           <Card>
             <p className="ui-hint ui-hint--m">

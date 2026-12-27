@@ -387,8 +387,8 @@ const controler = async (o, page, titre, largeur, colonnes = page.colonnes) => {
   o.verifier(`${etiquette} : chaque rangée va d'une marge à l'autre`, pleines && m.largeur === m.ecran, JSON.stringify(lignes));
   if (page.racine) o.verifier(`${etiquette} : la racine est dessinée, sur aucun cadre`, m.longueur > 0 && m.total > 100 && m.encre.length === 0, JSON.stringify({ longueur: m.longueur, encre: m.encre }));
   if (m.vignettes.length > 0) o.verifier(`${etiquette} : vignettes de ${VIGNETTE}`, m.vignettes.join() === VIGNETTE, m.vignettes.join(', '));
-  // Itinéraires : cinq onglets, un tri et deux boutons à libellé ne tiennent pas sous 1200 px ; les onglets passent à la ligne.
-  if (m.barre > 0 && !(page.chemin === '/itineraires/liste' && largeur < 1200)) o.verifier(`${etiquette} : boutons sur une rangée`, m.barre <= 50, `${m.barre} px`);
+  // Itinéraires : cinq onglets, un tri et deux boutons à libellé ne tiennent pas sous 1200 px ; les onglets passent à la ligne. De même les deux tris dépliés d'une bibliothèque (lot 372).
+  if (m.barre > 0 && !(largeur < 1200 && (page.chemin === '/itineraires/liste' || etiquette.endsWith('tri ouvert')))) o.verifier(`${etiquette} : boutons sur une rangée`, m.barre <= 50, `${m.barre} px`);
   return m;
 };
 
