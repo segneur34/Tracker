@@ -2149,3 +2149,5 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
 444. Montre et téléphone : couleurs des sports, fractionné des deux côtés, pause au poignet, timer de muscu qui enregistre (éléments 351, 352, 353 et 375 ; validés le 27/12, essais 280, 281, 284 et 295 ; l'essai 278, cœur en direct, réussi aussi).
     - **Décision** : un fractionné lancé d'un côté lance l'autre ; un timer de muscu lancé au poignet enregistre d'office au téléphone, « au pire on efface ».
     - **Piège** : cela ne vaut pas pour les autres activités, un Surf lancé au téléphone ne part pas sur la montre (élément 377).
+445. Alertes d'Enregistrer et nuit de FC, durée écran verrouillé, carte des sorties, onglet « pumping » (éléments 313, 338, 345 et 358 ; validés le 27/12 au téléphone, essais 268, 276, 288 et 282).
+    - **Décision** : essais réussis d'après l'utilisateur ; la nuit de FC avait déjà marché récemment. « Superposer » (ordinateur) n'a pas été dit essayé à part.

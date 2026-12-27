@@ -23,6 +23,10 @@ Règle (demande de l'utilisateur, 22/12) : **un essai réussi ici n'est pas refa
 | Essai 280 : activités à leurs couleurs sur la montre (par l'utilisateur) | 1.1.29, montre 1.1.28, 27/12 | correct | `hooks/watchTimer.ts`, listes et couleurs de `montre/source/` |
 | Essais 281 et 284 : fractionné lancé et mis en pause d'un côté ou de l'autre, téléphone verrouillé compris (par l'utilisateur) | 1.1.29, montre 1.1.28, 27/12 | les deux suivent | `recording/watchTimer.ts`, `hooks/watchTimer.ts`, `WatchLink.java`, `montre/source/` |
 | Essai 295 : timer de muscu lancé au poignet (par l'utilisateur) | 1.1.29, montre 1.1.28, 27/12 | la séance s'enregistre au téléphone et se range | `hooks/watchTimer.ts`, `useIntervalTimer` |
+| Essai 268 : une nuit de FC avec la ceinture, sur batterie (par l'utilisateur) | 1.1.29, 27/12 | la courbe couvre la nuit | service de la FC de nuit, verrou de veille, `HeartRatePlugin.java` |
+| Essai 276 : enregistrement et fractionné, écran verrouillé, pause et reprise (par l'utilisateur) | 1.1.29, 27/12 | durée et décompte justes | notification d'enregistrement, `IntervalTimerService.java`, journal de l'enregistrement |
+| Essai 282 : onglet « pumping » au téléphone (par l'utilisateur) | 1.1.29, 27/12 | les courbes collent au ressenti | onglet « pumping » et son calcul |
+| Essai 288 : carte des sorties, glisser, zoomer, ouvrir et revenir (par l'utilisateur) | 1.1.29, 27/12 | fluide, bonne sortie, même cadrage | `pages/OutingsMapPage.tsx`, `library/outingHit.ts`, `library/outingTrack.ts` |
 
 ## Mesures de référence (Xiaomi 2412DPC0AG, 1220 × 2712, 86 sessions sur 6 mois, 1.1.11)
 
