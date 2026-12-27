@@ -19,8 +19,18 @@
   }
 }
 
+/* Grand écran : la hauteur suit la largeur, pour garder le cadrage du dessin. Pas de `min-height` avec un rapport : elle
+   imposerait une largeur, et la tuile déborderait. */
+@media (min-width: 1500px) {
+  .outings-tile {
+    height: auto;
+    aspect-ratio: 9.2;
+  }
+}
+
 .outings-tile__drawing {
-  display: block;
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -53,6 +63,7 @@
   display: flex;
   align-items: center;
   height: 72px;
+  aspect-ratio: auto;
   padding: 0 var(--space-5);
 }
 

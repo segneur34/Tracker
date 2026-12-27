@@ -539,11 +539,12 @@ const useCases = async (t, test) => {
       return {
         cut: [...el.querySelectorAll('.outings-tile__name')].some((n) => n.scrollWidth > n.clientWidth + 1),
         height: Math.round(r.height),
+        wide: Math.round(r.width / 9.2),
         last: others.every((c) => c.getBoundingClientRect().bottom <= r.top),
         full: Math.abs(r.left - p.left - parseFloat(style.paddingLeft)) < 1 && Math.abs(p.right - r.right - parseFloat(style.paddingRight)) < 1,
       };
     })()`);
-    test(`tuile à ${width} px : nom entier, sous tout le reste, d'une marge à l'autre`, !place.cut && place.last && place.full && place.height === (width < 1000 ? 132 : 150), JSON.stringify(place));
+    test(`tuile à ${width} px : nom entier, sous tout le reste, d'une marge à l'autre`, !place.cut && place.last && place.full && place.height === (width < 1000 ? 132 : width < 1500 ? 150 : place.wide), JSON.stringify(place));
     // Bas de la page : la barre du bas ne la recouvre pas.
     const covered = await evaluate(`(() => {
       window.scrollTo(0, document.documentElement.scrollHeight);
