@@ -58,7 +58,6 @@ APK et programme Windows 1.1.29 construits le 27/12 (tag v1.1.29), dans le dossi
   - essai 292 : l'essai 290 fait par cette fenêtre, sur le PC neuf (dossier, code, « Synchroniser ») → aucun détour par Réglages, « Tout est prêt » avec les bons nombres
 - 375 · [bogue] Montre : un timer de muscu lancé au poignet court au téléphone sans rien enregistrer ; résultat attendu : le téléphone enregistre d'office une séance de muscu · noté 27/12 · petit · Opus/high · à valider (commit « Lots 375 et 376 », version 1.1.29, montre inchangée) : même activité que « Enregistrer » de la page Timer, ceinture attendue 10 s puis chronométré ; Tracker pas à l'écran, départ à l'ouverture ; limite connue, comme en fractionné : Tracker fermé par Android pendant cette attente, rien ne part
   - essai 295 : APK 1.1.29, Tracker ouvert au téléphone, lancer un timer au poignet → une séance de muscu s'enregistre au téléphone ; l'arrêter au téléphone, elle est rangée avec ses répétitions
-- 376 · [bogue] Listes de séances et de timers : « Retirer » devient « Supprimer », en rouge ; résultat attendu : le bouton dit ce qu'il fait · noté 27/12 · petit · Sonnet/medium · à valider (commit « Lots 375 et 376 », version 1.1.29)
 
 ## Ensuite
 

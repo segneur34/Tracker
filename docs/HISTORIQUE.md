@@ -2144,3 +2144,5 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
 442. Séances et timers du téléphone toujours à jour sur la montre (lots 363 et 364 ; version 1.1.28 ; validé le 27/12, essai 294).
     - **Décision** : la montre redemande ses listes jusqu'à les avoir, le téléphone les redit jusqu'à l'accusé, et n'envoie que les séances gardées ; les timers de muscu ont leur ligne « Timer » dans Entraînement.
     - **Piège** : l'heure rendue par Android faisait cesser la demande de la montre, même liste perdue ; le SDK de Garmin ne suit qu'un envoi à la fois, d'où la file. L'ancienne liste vue le 26/12 venait sans doute du Bluetooth coupé, non prouvé.
+443. « Supprimer » en rouge dans les listes de séances et de timers (lot 376, 27/12, clos sans essai).
+    - **Décision** : « Retirer » y devient « Supprimer » ; **piège** : les autres « Retirer » (téléphone relié, photo, tests, balises) ne changent pas, et `timer.mjs` et `entrainement.mjs` du banc cherchent le nouveau libellé.
