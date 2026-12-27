@@ -1,6 +1,6 @@
 # Reste à faire
 
-Tenu par Claude ; l'utilisateur n'a jamais à l'ouvrir. `node outils/backlog.mjs` vérifie la forme et imprime le tableau de bord : aucun résumé fait à la main ne le remplace. Prochains numéros : élément 381, essai 301, question Q97.
+Tenu par Claude ; l'utilisateur n'a jamais à l'ouvrir. `node outils/backlog.mjs` vérifie la forme et imprime le tableau de bord : aucun résumé fait à la main ne le remplace. Prochains numéros : élément 382, essai 301, question Q97.
 - Une ligne par élément : `- N · [type] Titre · noté jj/mm · petit|gros · Modèle/effort · état · dépend de : … · détail : chemin` (champs sans objet omis, ordre gardé). N unique, dans la suite des lots, jamais réutilisé ; type `[bogue]`, `[idée]`, `[dette]` ou `[outil]` ; petit = un lot Sonnet ou Opus, une session ; gros = plusieurs lots, ou des données réelles ; détail dans `docs/backlog/N-titre.md` quand la ligne ne suffit pas.
 - Quatre zones, un élément dans une seule : **Maintenant** (en cours ou à valider, sans limite de lots depuis le 25/11 ; un lot sans essai est clos par Claude, jamais soumis à l'utilisateur, depuis le 22/12 ; première ligne : l'APK installée) ; **Ensuite** (prêts, liste numérotée, l'ordre est la priorité, 7 au plus) ; **Ça attend une occasion** (sous une condition écrite en gras, hors de toute limite) ; **Plus tard** (daté, une phrase avec le résultat attendu ; proposé à l'abandon à la revue après 90 jours).
 - Rangement à la mise au propre, posé en clair à l'utilisateur : un chiffre faux ou un usage cassé → tête d'Ensuite ; « vous en servirez-vous à votre prochaine sortie ? » oui → Ensuite, non → Plus tard ; petit et utile passe avant gros et utile. Pas de note de priorité.
@@ -41,6 +41,7 @@ APK et programme Windows 1.1.33 construits le 27/12 (tag v1.1.33), dans le dossi
 ## Ensuite
 
 1. 377 · [idée] Montre et téléphone, toutes les activités : lancer un enregistrement d'un côté (Surf, voile, course, vélo…) le lance de l'autre, comme en fractionné ; aujourd'hui un Surf lancé au téléphone ne part pas sur la montre, Tracker ouvert dessus ; résultat attendu : un seul geste pour enregistrer des deux côtés · noté 27/12 · gros · Opus/high
+2. 381 · [idée] Tuile « Carte des activités » du Profil : une trace du dessin ne va pas, à changer (retour du 27/12 sur la 1.1.33, le reste accepté) ; l'utilisateur regarde le 28/12 et dira laquelle et ce qu'il veut à la place, lui demander avant de toucher au dessin (`src/assets/accueil/carte-activites.svg`) ; résultat attendu : un dessin qui lui plaît · noté 27/12 · petit · Opus/medium
 
 ## Ça attend une occasion
 
