@@ -424,6 +424,82 @@ describe('runInWorker : délai de la file du fond (lot 245)', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  describe('journal du programme Windows (élément 350)', () => {
+    /** Lignes reçues par la coquille. */
+    let lines: string[] = [];
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      lines = [];
+      vi.stubGlobal('window', {
+        trackerBureau: {
+          memoire: { ouvrir: async () => null },
+          noter: async ({ texte }: { texte: string }) => (lines.push(texte), { ok: true, valeur: null }),
+        },
+      });
+      vi.stubGlobal('Worker', FakeWorker);
+      FakeWorker.hold = true;
+    });
+    const kb = (text: string): number => Math.round(text.length / 1024);
+
+    it('échéance passée : une ligne sur la demande abandonnée, une autre quand la suite finit, sans rien du GPX', async () => {
+      const first = runInWorker('colorTrack', textB, color);
+      const worker = FakeWorker.instances[0];
+      vi.advanceTimersByTime(4000);
+      const stuck = thrown(() => runInWorker('summarize', textA, options));
+      const rest = [textB, textA].map((gpx) => runInWorker('colorTrack', gpx, color));
+      vi.advanceTimersByTime(1000);
+      worker.answer(worker.held.shift()!);
+      await first;
+      expect(lines).toEqual([]);
+      vi.advanceTimersByTime(FOND_JOB_TIMEOUT_MS);
+      expect(isTrackJobTimeout(await stuck)).toBe(true);
+      const abandoned = `Calcul de fond : demande abandonnée (summarize ; ${kb(textA)} Ko ; envoyée depuis 61,0 s ; 2 derrière elle ; `
+        + 'calcul lancé depuis 65,0 s, avait déjà répondu ; page visible)';
+      expect(lines).toEqual([abandoned]);
+      expect(abandoned.length).toBeLessThan(300);
+      const fresh = FakeWorker.instances[1];
+      // Une demande arrivée depuis ne compte pas dans la suite.
+      const later = runInWorker('colorTrack', textB, color);
+      vi.advanceTimersByTime(1500);
+      fresh.answer(fresh.held.shift()!);
+      expect(lines).toHaveLength(1);
+      vi.advanceTimersByTime(1000);
+      fresh.answer(fresh.held.shift()!);
+      expect(lines.slice(1)).toEqual(["Calcul de fond : suite finie après l'abandon (2 renvoyées, en 2,5 s)"]);
+      fresh.release();
+      await Promise.all([...rest, later]);
+      expect(lines).toHaveLength(2);
+    });
+
+    it('seule demande, page cachée, calcul jamais répondu : une seule ligne', async () => {
+      vi.stubGlobal('document', { visibilityState: 'hidden' });
+      const stuck = thrown(() => runInWorker('outingTrack', textB, {} as never));
+      vi.advanceTimersByTime(FOND_JOB_TIMEOUT_MS);
+      await stuck;
+      expect(lines).toEqual([
+        `Calcul de fond : demande abandonnée (outingTrack ; ${kb(textB)} Ko ; envoyée depuis 60,0 s ; 0 derrière elle ; `
+        + "calcul lancé depuis 60,0 s, n'avait jamais répondu ; page cachée)",
+      ]);
+    });
+
+    it('relance morte : dite aussi, la suite refaite en ligne comme avant', async () => {
+      const stuck = thrown(() => runInWorker('colorTrack', textA, color));
+      const next = runInWorker('colorTrack', textB, color);
+      vi.advanceTimersByTime(FOND_JOB_TIMEOUT_MS);
+      await stuck;
+      FakeWorker.instances[1].onerror?.();
+      expect(await next).toStrictEqual(sessionColorTrack(textB, 'wingfoil', null, 'voile'));
+      expect(lines.slice(1)).toEqual(["Calcul de fond : relance morte après l'abandon (1 sur 1 refaites par la page)"]);
+    });
+
+    it('réponse normale : aucune ligne', async () => {
+      FakeWorker.hold = false;
+      await runInWorker('summarize', textA, options);
+      await runInWorker('prepare', textB, {});
+      expect(lines).toEqual([]);
+    });
+  });
+
   it('ni pour la file de l’analyse, ni sans Worker', async () => {
     vi.stubGlobal('Worker', FakeWorker);
     FakeWorker.hold = true;

@@ -1,3 +1,6 @@
+import { formatDecimal } from '../core/units';
+import { noteJournal } from '../platform/desktopBridge';
+import { isForeground } from '../platform/screen';
 import { isMissingTrace, type AnalyzeSailingOptions, type SailingAnalysisReply } from './analysisStore';
 import {
   errorFromJob, resultFromWorker, runTrackJob, type TrackJobKind, type TrackJobs, type TrackRequest, type TrackResponse,
@@ -21,12 +24,15 @@ import {
  * bloquerait sinon, jusqu'au rechargement, les résumés, les vignettes et le rangement des enregistrements. À
  * l'échéance, son worker est arrêté, la demande la plus ancienne refusée (`TRACK_JOB_TIMEOUT`), et les suivantes
  * repartent dans l'ordre sur un worker neuf, jamais en ligne, où la même demande figerait la page. Sans worker, pas de
- * délai : un calcul en ligne ne s'arrête pas.
+ * délai : un calcul en ligne ne s'arrête pas. La cause de cet abandon n'est pas connue (élément 350) : le programme
+ * Windows note à son journal la demande abandonnée, puis la fin des suivantes, sans nom de session ni contenu.
  */
 
 interface PendingJob {
   /** La demande telle qu'envoyée : renvoyée à un worker neuf quand celui de sa file est arrêté à l'échéance. */
   request: TrackRequest;
+  /** Heure de son premier envoi, ms. */
+  sentAt: number;
   /** Rend la réponse du worker. */
   answer(response: TrackResponse): void;
   /** Refait le calcul en ligne : le worker est mort sans répondre. */
@@ -74,9 +80,23 @@ const timeoutError = (): Error => {
   return error;
 };
 
+/** Demandes renvoyées à un worker neuf après une échéance, suivies pour le seul journal. */
+interface Relaunch {
+  /** Heure du renvoi, ms. */
+  at: number;
+  /** Nombre de demandes renvoyées. */
+  count: number;
+  /** Celles qui attendent encore leur réponse. */
+  waiting: Set<number>;
+}
+
 /** État d'une file : son worker, ses demandes en attente de réponse. */
 interface QueueState {
   worker: Worker | null;
+  /** Heure de création du worker courant, ms. */
+  workerSince: number;
+  /** Suite de la dernière échéance, `null` : finie, ou aucune. */
+  relaunch: Relaunch | null;
   /** Le worker courant a répondu au moins une fois : sa mort n'est pas celle d'un worker qui ne démarre pas. */
   answered: boolean;
   /** Plus de worker pour cette file jusqu'au rechargement : sa création a levé, ou il est mort avant toute réponse. */
@@ -90,7 +110,7 @@ interface QueueState {
 }
 
 const newQueueState = (timeoutMs: number | null): QueueState => ({
-  worker: null, answered: false, inlineOnly: false, pending: new Map(), timeoutMs, deadline: null,
+  worker: null, workerSince: 0, relaunch: null, answered: false, inlineOnly: false, pending: new Map(), timeoutMs, deadline: null,
 });
 
 const queues: Record<TrackQueue, QueueState> = { analyse: newQueueState(QUEUE_TIMEOUT_MS.analyse), fond: newQueueState(QUEUE_TIMEOUT_MS.fond) };
@@ -102,6 +122,30 @@ let nextId = 1;
  */
 const runInline = <K extends TrackJobKind>(kind: K, gpxText: string, options: TrackJobs[K]['options']): Promise<TrackJobs[K]['result']> =>
   Promise.resolve().then(() => runTrackJob(kind, gpxText, options));
+
+/** Durée écoulée depuis une heure, telle que le journal l'écrit. */
+const elapsed = (sinceMs: number): string => `${formatDecimal((Date.now() - sinceMs) / 1000)} s`;
+
+/** Note au journal la demande abandonnée à l'échéance : sa sorte, sa taille et l'état de la file, jamais son contenu. */
+const noteAbandoned = (queue: QueueState, head: PendingJob): void => {
+  const { kind, gpxText } = head.request;
+  noteJournal(`Calcul de fond : demande abandonnée (${[
+    kind,
+    `${Math.round(gpxText.length / 1024)} Ko`,
+    `envoyée depuis ${elapsed(head.sentAt)}`,
+    `${queue.pending.size - 1} derrière elle`,
+    `calcul lancé depuis ${elapsed(queue.workerSince)}, ${queue.answered ? 'avait déjà répondu' : "n'avait jamais répondu"}`,
+    isForeground() ? 'page visible' : 'page cachée',
+  ].join(' ; ')})`);
+};
+
+/** Note au journal la fin des demandes renvoyées après une échéance, quand la dernière a reçu sa réponse. */
+const noteRelaunched = (queue: QueueState, answeredId: number): void => {
+  const { relaunch } = queue;
+  if (!relaunch?.waiting.delete(answeredId) || relaunch.waiting.size > 0) return;
+  queue.relaunch = null;
+  noteJournal(`Calcul de fond : suite finie après l'abandon (${relaunch.count} renvoyées, en ${elapsed(relaunch.at)})`);
+};
 
 /** Arrête la minuterie d'une file. */
 const clearDeadline = (queue: QueueState): void => {
@@ -119,6 +163,10 @@ const armDeadline = (queue: QueueState): void => {
 /** Demandes en attente d'une file, retirées et refaites en ligne. */
 const redoPending = (queue: QueueState): void => {
   clearDeadline(queue);
+  if (queue.relaunch) {
+    noteJournal(`Calcul de fond : relance morte après l'abandon (${queue.relaunch.waiting.size} sur ${queue.relaunch.count} refaites par la page)`);
+    queue.relaunch = null;
+  }
   const waiting = [...queue.pending.values()];
   queue.pending.clear();
   for (const job of waiting) job.redo();
@@ -153,7 +201,9 @@ const expire = (queue: QueueState): void => {
   const stuck = queue.worker;
   const head = queue.pending.values().next().value;
   if (!stuck || !head) return;
+  noteAbandoned(queue, head);
   queue.pending.delete(head.request.id);
+  queue.relaunch = queue.pending.size === 0 ? null : { at: Date.now(), count: queue.pending.size, waiting: new Set(queue.pending.keys()) };
   queue.worker = null;
   queue.answered = false;
   stuck.terminate();
@@ -180,6 +230,7 @@ const currentWorker = (queue: QueueState): Worker | null => {
     return null;
   }
   queue.worker = created;
+  queue.workerSince = Date.now();
   queue.answered = false;
   created.onmessage = (event: MessageEvent<TrackResponse>) => {
     // Réponse tardive d'un worker remplacé (mort, arrêté à l'échéance) : ses demandes ont été refaites ou renvoyées.
@@ -189,6 +240,7 @@ const currentWorker = (queue: QueueState): Worker | null => {
     if (!job) return;
     queue.pending.delete(event.data.id);
     armDeadline(queue);
+    noteRelaunched(queue, event.data.id);
     job.answer(event.data);
   };
   created.onerror = () => fail(queue, created);
@@ -203,6 +255,7 @@ const send = <K extends TrackJobKind>(
   new Promise<TrackJobs[K]['result']>((resolve, reject) => {
     const job: PendingJob = {
       request: { id: nextId++, kind, gpxText, options } as TrackRequest,
+      sentAt: Date.now(),
       answer: (response) => {
         if ('error' in response) reject(errorFromJob(response.error));
         // La réponse à la demande `id` est celle de son calcul : TypeScript ne relie pas l'identifiant au type.
