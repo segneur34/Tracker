@@ -56,7 +56,7 @@ export const selectionOf = (search: string): OutingSelection | null => {
 /** Nom de la page d'une sélection, et du retour d'une analyse ouverte de là. */
 export const selectionTitle = (kind: OutingSelection['kind'] | undefined): string => (kind === 'similar' ? 'Sorties semblables' : 'Sorties de la zone');
 
-/** « Filtres de la carte : depuis le 3 mars 2026, sans Vélo » ; `null` sans filtre. */
+/** « Filtres de la carte : d'aujourd'hui au 3 mars 2026, sans Vélo » ; `null` sans filtre. */
 export const mapFiltersText = ({ off, period }: OutingFilters): string | null => {
   const parts = [windowParam(period) === null ? null : windowText(period).toLowerCase(), off.length > 0 ? `sans ${off.map((family) => FAMILY_LABEL[family]).join(' ni ')}` : null].filter(Boolean);
   return parts.length > 0 ? `Filtres de la carte : ${parts.join(', ')}` : null;

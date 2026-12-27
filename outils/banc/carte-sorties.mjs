@@ -453,7 +453,7 @@ const useCases = async (t, test) => {
     await t.send('Input.dispatchMouseEvent', { type, x, y: grip[2], button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
   }
   await t.wait(200);
-  test('curseur tiré : la date se lit', (await evaluate(WINDOW_TEXT)).startsWith('Depuis le ') && !(await evaluate(WINDOW_TEXT)).endsWith('début'), await evaluate(WINDOW_TEXT));
+  test('curseur tiré : la date se lit', /^D'aujourd'hui au .+ \d{4}$/.test(await evaluate(WINDOW_TEXT)), await evaluate(WINDOW_TEXT));
   page = await read();
   const weekCount = Number.parseInt(page.count, 10);
   test('fenêtre récente : quelques sorties, « Tout voir » du même nombre', weekCount >= 1 && weekCount < 15 && page.places.at(-1).startsWith(`Tout voir ${weekCount}`), `${page.count} | ${page.places?.at(-1)}`);
@@ -1108,7 +1108,7 @@ async function zoneDesktop(t, test) {
   const filtered = (await look()).show;
   const some = Number(/voir les (\d+) sorties/.exec(filtered)?.[1]);
   open = some > 0 ? await openList() : {};
-  test('filtres de la carte : même nombre, dits en une ligne', some > 0 && some < through.length && open.rows === some && /^Filtres de la carte : depuis le .+ \d{4}, sans Vélo$/.test(open.text), JSON.stringify([filtered, open.rows, open.text]));
+  test('filtres de la carte : même nombre, dits en une ligne', some > 0 && some < through.length && open.rows === some && /^Filtres de la carte : d'aujourd'hui au .+ \d{4}, sans Vélo$/.test(open.text), JSON.stringify([filtered, open.rows, open.text]));
   await listFits(test, '1440x900-filtres');
   await back(ON_MAP);
   await t.click(`[...document.querySelectorAll('.outings-family')].find((f) => f.getAttribute('aria-label').startsWith('Vélo'))`);

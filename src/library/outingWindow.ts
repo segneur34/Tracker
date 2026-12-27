@@ -42,11 +42,14 @@ export const moveWindow = (current: OutingWindow, end: keyof OutingWindow, age: 
   return { ...current, [end]: day };
 };
 
-/** « Depuis le début », « Depuis le 3 mars 2026 », « Jusqu'au… », « Du… au… », « Le… ». */
+/**
+ * « Depuis le début », « Du 12 avr. 2026 au 3 mars 2026 », « D'aujourd'hui au… », « Du… au début », « Le… ». Dans
+ * l'ordre des curseurs, pas du calendrier : la date de gauche est celle du curseur de gauche, la plus récente.
+ */
 export const windowText = ({ from, to }: OutingWindow): string => {
-  if (from === null) return to === null ? 'Depuis le début' : `Jusqu'au ${dayMonthYear(to)}`;
-  if (to === null) return `Depuis le ${dayMonthYear(from)}`;
-  return from === to ? `Le ${dayMonthYear(from)}` : `Du ${dayMonthYear(from)} au ${dayMonthYear(to)}`;
+  if (from === null && to === null) return 'Depuis le début';
+  if (from !== null && from === to) return `Le ${dayMonthYear(from)}`;
+  return `${to === null ? "D'aujourd'hui" : `Du ${dayMonthYear(to)}`} au ${from === null ? 'début' : dayMonthYear(from)}`;
 };
 
 const TICKS = [[7, '1 sem.'], [30, '1 mois'], [182, '6 mois'], [365, '1 an'], [1826, '5 ans'], [3652, '10 ans']] as const;

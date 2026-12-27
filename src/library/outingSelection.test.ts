@@ -41,7 +41,7 @@ describe("adresse d'une sélection de la carte des sorties (lot 378)", () => {
 
 describe('textes de la page', () => {
   it('les filtres de la carte, rien sans filtre', () => {
-    expect(mapFiltersText({ off: ['velo'], period: { from: MARCH, to: null } })).toBe('Filtres de la carte : depuis le 3 mars 2026, sans Vélo');
+    expect(mapFiltersText({ off: ['velo'], period: { from: MARCH, to: null } })).toBe("Filtres de la carte : d'aujourd'hui au 3 mars 2026, sans Vélo");
     expect(mapFiltersText({ off: ['voile', 'surf'], period: WHOLE_WINDOW })).toBe('Filtres de la carte : sans Voile ni Surf');
     expect(mapFiltersText({ off: [], period: { from: MARCH, to: MARCH } })).toBe('Filtres de la carte : le 3 mars 2026');
     expect(mapFiltersText({ off: [], period: WHOLE_WINDOW })).toBeNull();
