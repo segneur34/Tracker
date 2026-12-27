@@ -2156,3 +2156,7 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
 447. Dossier « Tracker » créé seul, écran du téléphone tenu pendant la synchronisation (lots 365 et 369 ; version 1.1.27 ; 27/12, clos sans essai).
     - **Décision** : rien à créer à la main au choix du dossier ; l'écran reste allumé du début à la fin, l'ordinateur annonçant la synchronisation.
     - **Piège** : la règle de descente sert aussi à la réouverture et à l'import, y créer aurait déplacé des mémoires retenues ; un `Tracker` disparu recréé vide se lirait comme des suppressions. Un message d'un type inconnu coupe la liaison : l'annonce est un champ du `ping`.
+448. Documents relus : constats en passant, fiches finies retirées (27/12, clos sans essai).
+    - **Décision** : tout agent qui lit le code signale les vrais problèmes croisés, sans les corriger (`CLAUDE.md`, Environnement) ; une fiche de `docs/backlog/` part avec la ligne de son lot, sauf si elle est encore citée.
+    - **Où retrouver une fiche** : 159 fiches de lots finis sont dans git, `git show 8e92e5fe^:docs/backlog/<nom>`.
+    - **Piège** : une recherche rapporte la ligne entière ; ce sont les lignes de 1 000 à 4 000 caractères qui coûtaient, plus que le poids des fichiers.
