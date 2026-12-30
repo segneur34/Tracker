@@ -1,0 +1,5 @@
+# 391 · Mémoire, restes du n° 389 (lus dans le code le 30/12, jamais observés)
+
+1. `src/hooks/sessionLibrary/summaryQueue.ts` : un GPX sans fiche en reçoit une neuve de source `import`. Après une coupure entre la trace et sa fiche, la sortie du téléphone n'est plus reconnue comme telle : doublon de la montre non retiré, ni cœur ni vent reçus. Voulu : source `enregistrement` quand le GPX lui-même le prouve (créateur, ou journal rejoué ensuite par `addGpx` avec `lastCopy`), jamais deviné.
+2. `src/hooks/sessionLibrary/trashRestore.ts` : « Restaurer » une sortie supprimée avec la trace cachée de la montre (même entrée de corbeille) ne ramène que la session principale, puis efface tout le dossier de l'entrée ; `completeFromTrash` de même. Voulu : l'autre trace revient aussi, ou reste dans la corbeille ; jamais effacée pour de bon. Une vraie copie garde le comportement actuel.
+3. `src/hooks/sessionLibrary/addSession.ts` (`create`) : un import écrit par-dessus un fichier du même nom présent sur le disque mais pas encore listé. Voulu : nom libre relu sur le disque, comme le 389 l'a fait pour les enregistrements.
