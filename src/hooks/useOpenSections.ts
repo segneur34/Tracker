@@ -34,9 +34,10 @@ const FORMER_TAB_KEYS = ['analyses-avance', 'sailing-onglets', 'running', 'cycli
 
 /**
  * Replis retenus dans un module qui ne le sont plus, par module : la ligne « Niveau » du Profil se replie à chaque
- * visite depuis le lot 263 (`SportLevelLine`) ; le repli « Autres » (`profil.detail`) reste retenu.
+ * visite depuis le lot 263 (`SportLevelLine`) ; le repli « Autres » (`profil.detail`) reste retenu. L'onglet « comparer »
+ * de Statistiques est parti à l'élément 393.
  */
-const FORMER_SUB_KEYS: Record<string, readonly string[]> = { profil: ['niveau'] };
+const FORMER_SUB_KEYS: Record<string, readonly string[]> = { profil: ['niveau'], statistiques: ['comparer'] };
 
 /**
  * Efface au démarrage les onglets ouverts que les analyses retenaient avant le

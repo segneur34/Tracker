@@ -1,6 +1,6 @@
 import type { Activity } from '../core/activities';
 import { plural } from '../core/basics';
-import { dayMonthLong, shortDate, startOfDay, timeOfDayShort, weekdayDayMonth } from '../core/calendar';
+import { dayMonthLong, shortDate, startOfDay, timeOfDayShort } from '../core/calendar';
 import type { CompareFamily } from '../core/parentPage';
 import type { CompareProfile } from '../core/pathMatch';
 import { trainingKind } from '../core/sportProfiles';
@@ -61,15 +61,22 @@ export const compareOutings = (sessions: readonly StatSession[], activityById: R
     })
     .sort((a, b) => b.startMs - a.startMs);
 
-/** Sorties cochées parmi les voisines, dans l'ordre de celles-ci ; `others` nul : les plus proches le sont d'office. */
-export const comparedFiles = (neighbours: readonly string[], others: readonly string[] | null): string[] =>
-  (others === null ? neighbours : neighbours.filter((file) => others.includes(file))).slice(0, COMPARED_MAX);
+/** Sorties cochées parmi les voisines, dans l'ordre de celles-ci. */
+export const comparedFiles = (neighbours: readonly string[], others: readonly string[]): string[] =>
+  neighbours.filter((file) => others.includes(file)).slice(0, COMPARED_MAX);
+
+/**
+ * Coches à montrer : tant que des voisines sont encore attendues (`awaited`), celles qui manquent restent cochées et
+ * comptent ; ensuite, une sortie qui n'est pas une voisine ne l'est plus.
+ */
+export const keptChecks = (neighbours: readonly string[], others: readonly string[], awaited: boolean): readonly string[] =>
+  (awaited ? others : others.filter((file) => neighbours.includes(file))).slice(0, COMPARED_MAX);
+
+/** Ce qu'une voisine a de commun, et son étiquette si le nom de son activité ne la dit pas : « 7,2 km en commun · fractionné ». */
+export const sharedText = (sharedM: number, { tag, activityName }: Pick<CompareOuting, 'tag' | 'activityName'>, unit: DistanceUnit): string =>
+  `${tableDistance(sharedM, unit)} en commun${tag && !activityName.toLocaleLowerCase('fr').includes(tag) ? ` · ${tag}` : ''}`;
 
 const yearOf = (ms: number): number => new Date(ms).getFullYear();
-
-/** « dim. 14 juin », et l'année quand ce n'est pas celle en cours. */
-export const outingDate = (startMs: number, nowMs: number): string =>
-  `${weekdayDayMonth(startMs)}${yearOf(startMs) === yearOf(nowMs) ? '' : ` ${yearOf(startMs)}`}`;
 
 /** En-tête d'une colonne : le jour, et ce qui le distingue quand il ne suffit pas. */
 export interface ColumnDate {
@@ -174,10 +181,6 @@ export const comparisonStage = ({ memory, hasBase, hasPath, found, upToDate, arr
 export const awaitedText = (awaited: NonNullable<Awaited>): string => (awaited.from === 'recording'
   ? `Il manque ${plural(awaited.missing, 'sortie')} : la préparation reprendra après l'enregistrement en cours.`
   : 'D\'autres sorties sont en cours de lecture.');
-
-/** « 6 autres sorties passent par les mêmes chemins. » */
-export const neighboursText = (count: number): string =>
-  `${count} ${count > 1 ? 'autres sorties passent' : 'autre sortie passe'} par les mêmes chemins.`;
 
 /** Aucune voisine : la longueur est celle du calcul. */
 export const noNeighbourText = ({ lengths }: CompareProfile): string =>

@@ -275,6 +275,7 @@ const PAGES = [
   { name: 'planifier', path: '/itineraires', ms: 3500 },
   { name: 'itinéraires', path: '/itineraires/liste' },
   { name: 'statistiques', path: '/statistiques' },
+  { name: 'comparer', path: '/statistiques/comparer' },
   { name: 'profil', path: '/', ms: 3000 },
   { name: 'réglages (tout ouvert)', path: '/parametres', open: true },
 ].filter((p) => !process.env.PAGES || process.env.PAGES.split(',').some((q) => p.path.startsWith(q.trim()) || p.name.includes(q.trim())));

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { timeOfDayShort, weekdayDayMonthYear } from '../core/calendar';
 import type { AnalysisFrom } from '../core/parentPage';
 import type { Activity } from '../core/activities';
@@ -29,7 +29,7 @@ import { trashDeleteButton } from '../library/trash';
 import ActivitySelect, { ActivitySheet } from './ActivitySelect';
 import { TRACK_PREVIEW, thinForPreview } from './drawTrackPreview';
 import { HEART_RATE_COLOR } from './heartRateColors';
-import ListRow from './ListRow';
+import ListRow, { type RowChoice } from './ListRow';
 import { rowStats, rowTiles } from './sessionRowStats';
 import SessionRenameField from './SessionRenameField';
 import { TrackPreviewFrame, TrackPreviewImage, TrackPreviewStatus } from './TrackPreviewFrame';
@@ -61,7 +61,7 @@ const HEART_PREVIEW_VIEW = { width: 200, height: 100 } as const;
  * l'écran, une fois ; un toucher ouvre l'analyse, comme la carte. Un GPX sans
  * aucune mesure de FC (séance chronométrée, lot 210) : « Sans FC ».
  */
-function SessionHeartRatePreview({ session, folderLabel, onOpen }: { session: LibrarySession; folderLabel: string | null; onOpen: () => void }) {
+function SessionHeartRatePreview({ session, folderLabel, onOpen }: { session: LibrarySession; folderLabel: string | null; onOpen?: () => void }) {
   const frame = useRef<HTMLDivElement>(null);
   const { file } = session;
   const sport = session.record.sport;
@@ -180,7 +180,7 @@ function SessionPreviewMap({ session, activity, family, folderLabel, onOpen }: {
   family: SportFamily;
   /** Dossier mémoire en service : un autre dossier peut avoir un fichier de même nom. */
   folderLabel: string | null;
-  onOpen: () => void;
+  onOpen?: () => void;
 }) {
   const frame = useRef<HTMLDivElement>(null);
   const { file } = session;
@@ -329,6 +329,7 @@ function SessionRowTiles({ session, activity }: { session: LibrarySession; activ
  */
 const SessionRow = memo(function SessionRow({
   session, activity, activities, family, from, folderLabel, confirming, onAskDelete, onCancelDelete, accent, withAverage, withMax, withTiles = false,
+  choice, selected, blocked, note, onChoose, actions,
 }: {
   session: LibrarySession;
   activity: Activity | null;
@@ -349,6 +350,14 @@ const SessionRow = memo(function SessionRow({
   withMax?: boolean;
   /** Deuxième rangée de chiffres (lot 383) : bibliothèques et dernières activités, sur ordinateur ; la page suit l'écran, une fois pour toutes ses lignes. */
   withTiles?: boolean;
+  /** La ligne se choisit au lieu de s'ouvrir (`RowChoice`) : ni « Renommer » ni « Supprimer ». Valeurs simples et rappel stable : cocher une ligne ne redessine qu'elle. */
+  choice?: RowChoice['kind'];
+  selected?: boolean;
+  blocked?: boolean;
+  note?: string;
+  onChoose?: (file: string) => void;
+  /** Boutons d'une ligne `fixed`. */
+  actions?: ReactNode;
 }) {
   const openSession = useOpenSession();
   /** Programme Windows : la session part à la corbeille, et le bouton de confirmation le dit. */
@@ -386,6 +395,7 @@ const SessionRow = memo(function SessionRow({
     setNameDraft(null);
   };
 
+  const onOpen = choice ? undefined : open;
   return (
     <ListRow
       name={record.name}
@@ -394,11 +404,12 @@ const SessionRow = memo(function SessionRow({
       label={activity ? (record.name ? activity.name : shownName) : 'À classer'}
       date={<>{weekdayDayMonthYear(startMs)} · {timeOfDayShort(startMs)}</>}
       stats={rowStats(session, activity, withAverage, withMax).join(' · ')}
-      onOpen={open}
+      onOpen={onOpen}
+      choice={choice && { kind: choice, selected, blocked, note, onChoose: () => onChoose?.(session.file) }}
       accent={accent}
       preview={record.sport !== null && !hasPositions(record.sport)
-        ? <SessionHeartRatePreview session={session} folderLabel={folderLabel} onOpen={open} />
-        : <SessionPreviewMap session={session} activity={activity} family={family} folderLabel={folderLabel} onOpen={open} />}
+        ? <SessionHeartRatePreview session={session} folderLabel={folderLabel} onOpen={onOpen} />
+        : <SessionPreviewMap session={session} activity={activity} family={family} folderLabel={folderLabel} onOpen={onOpen} />}
       sheet={asking && (
         <ActivitySheet
           activities={activities}
@@ -407,7 +418,7 @@ const SessionRow = memo(function SessionRow({
           onChoose={classifyAndOpen}
           onClose={() => setAsking(false)} />
       )}
-      actions={nameDraft !== null ? (
+      actions={choice ? actions : nameDraft !== null ? (
         <>
           <SessionRenameField value={nameDraft} onChange={setNameDraft} onSave={saveName} onCancel={() => setNameDraft(null)}
             className="ui-field ui-field--s lib-row__rename" />

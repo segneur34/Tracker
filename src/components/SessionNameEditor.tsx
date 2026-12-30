@@ -11,6 +11,7 @@ import { isRenamePending, readRenameDraft, sessionDisplayName, sessionFileLabel 
 import { shareLabels } from '../library/shareStats';
 import { safeFileName, saveToDownloads } from '../platform/files';
 import { IconDownload } from './icons';
+import SessionCompareEntry from './SessionCompareEntry';
 import SessionDiscardEntry from './SessionDiscardEntry';
 import SessionRenameField from './SessionRenameField';
 import SessionShareEntries from './SessionShareEntries';
@@ -42,7 +43,7 @@ const DOWNLOAD_NOTE_MS = 4000;
 
 /**
  * Nom d'une session de la mémoire, en tête de son analyse, son bouton
- * « Renommer » et son menu « … » (« Partager l'image », qui ouvre `ShareDialog` avec
+ * « Renommer » et son menu « … » (« Comparer avec d'autres sorties », à pied et à vélo ; « Partager l'image », qui ouvre `ShareDialog` avec
  * ce que l'analyse passe dans `share` ; « Partager la trace (GPX) », le GPX de
  * « Télécharger la session » confié au partage du système ; « Télécharger la session », dans
  * Téléchargements : un GPX complet, fiche et capteurs compris, que « Importer
@@ -134,6 +135,7 @@ function SessionNameEditor({ file, share, discard }: { file: string | null; shar
             <Button size="s" variant="ghost" onClick={() => { setPrefilled(name ?? ''); setDraft(name ?? ''); }}>Renommer</Button>
           )}
           <MoreMenu label="Plus d'actions sur la session">
+            <SessionCompareEntry file={file} record={record} />
             <SessionShareEntries onShareImage={share ? () => setSharing(true) : undefined} onShareTrace={() => void shareTrace()} />
             <Button onClick={() => void download()}>
               <IconDownload size={18} />

@@ -1,7 +1,7 @@
 import { dayMonthNumeric, dayMonthYear } from '../core/calendar';
 import { STORAGE_KEYS } from '../core/storageKeys';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Bar, BarChart, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis,
 } from 'recharts';
@@ -13,16 +13,15 @@ import PanelTitle, { PanelHeading } from '../components/PanelTitle';
 import ResizablePanel from '../components/ResizablePanel';
 import SectionTabs, { type SectionDefinition } from '../components/SectionTabs';
 import ZoomableChart, { ChartZoomProbe } from '../components/ZoomableChart';
-import { IconChevronRight } from '../components/icons';
+import { IconChevronRight, IconRoute } from '../components/icons';
 import CardioLoadHelp from '../components/CardioLoadHelp';
-import ComparePanel from '../components/compare/ComparePanel';
 import TrimpChart from '../components/TrimpChart';
 import StatsLevelPanel from '../components/StatsLevelPanel';
 import { HEART_RATE_COLOR, HEART_ZONE_COLORS, zoneLabel } from '../components/heartRateColors';
 import { ANALYSIS_PANEL_STYLE, CARD_STYLE, HALF_PANEL_STYLE } from '../components/styles';
 import PageHeader from '../components/ui/PageHeader';
 import { FAMILY_ACCENT, FAMILY_LABEL, activitiesOfFamily, activityFamily, type Activity } from '../core/activities';
-import { isCompareFamily } from '../core/parentPage';
+import { comparePagePath, isCompareFamily } from '../core/parentPage';
 import { SPORT_FAMILIES, type SportFamily } from '../core/sportProfiles';
 import {
   formatDistanceAuto, formatDecimal,
@@ -75,8 +74,7 @@ import { CHART_GRID_PROPS, CHART_TICK, OTHERS_COLOR, chartTick, yAxisLabel } fro
  * L'onglet « niveau » (lot 146), à pied et à vélo, situe les meilleurs efforts
  * de la période par rapport à des références publiées (`StatsLevelPanel`).
  *
- * L'onglet « comparer » (élément 388), à pied et à vélo, propose de comparer la dernière sortie de la sélection à
- * celles qui passent par les mêmes chemins (`ComparePanel`, `ComparePage`) : le seul à lire des traces, tant qu'il est ouvert.
+ * « Comparer des sorties » (élément 393), dans « Tout », à pied et à vélo, ouvre `ComparePage` sur l'activité choisie.
  *
  * Onglets et panneaux comme les pages d'analyse (`docs/MISE_EN_PAGE.md`),
  * sans carte. Le graphique trace une donnée au choix par session ; dans la vue
@@ -84,7 +82,7 @@ import { CHART_GRID_PROPS, CHART_TICK, OTHERS_COLOR, chartTick, yAxisLabel } fro
  * comparent pas.
  */
 
-type StatsSection = 'general' | 'vitesse' | 'regularite' | 'records' | 'niveau' | 'cardio' | 'comparer';
+type StatsSection = 'general' | 'vitesse' | 'regularite' | 'records' | 'niveau' | 'cardio';
 
 const STATS_SECTIONS: SectionDefinition<StatsSection>[] = [
   { key: 'general', label: 'général' },
@@ -97,12 +95,10 @@ const STATS_SECTIONS: SectionDefinition<StatsSection>[] = [
   // Seulement quand une session de la période a de la FC ; les bpm se comparent d'une famille à l'autre.
   // Libellé « cardio et fatigue » (08/12) ; la clé reste `cardio` (onglet ouvert et taille du panneau gardés).
   { key: 'cardio', label: 'cardio et fatigue' },
-  // À pied et à vélo (élément 388) ; fermé au départ : l'ouvrir lance la lecture des traces.
-  { key: 'comparer', label: 'comparer' },
 ];
 
 const STATS_SECTION_DEFAULTS: Record<StatsSection, boolean> = {
-  general: true, vitesse: true, regularite: true, records: false, niveau: false, cardio: false, comparer: false,
+  general: true, vitesse: true, regularite: true, records: false, niveau: false, cardio: false,
 };
 
 const STORAGE_ID = 'statistiques';
@@ -410,7 +406,7 @@ function StatisticsPage() {
     [levelFamily, all, activityById]
   );
   const sections = STATS_SECTIONS.filter((s) => (family !== null || s.key !== 'records') && (s.key !== 'cardio' || hasCardio)
-    && (s.key !== 'niveau' || levelFamily !== null) && (s.key !== 'comparer' || isCompareFamily(family)));
+    && (s.key !== 'niveau' || levelFamily !== null));
 
   // Graphique : une donnée au choix, un point par session de la sélection (période comprise) et par série ; en
   // pointillé, le record en escalier (vitesse max) ou la tendance. Le choix retenu, s'il n'existe pas ici, cède
@@ -541,6 +537,11 @@ function StatisticsPage() {
       <PageHeader title="Statistiques" subtitle={`${title} · ${periodLabel === 'Tout' ? 'depuis le début' : periodLabel}`} />
 
       <div className="stats-choice">
+        {(family === null || isCompareFamily(family)) && (
+          <Link to={comparePagePath({ family, activity: activity?.id })} className="ui-btn ui-btn--secondary stats-choice__compare">
+            <IconRoute size={20} />Comparer des sorties
+          </Link>
+        )}
         <button type="button" className="stats-choice__open" aria-haspopup="dialog" onClick={() => setSelecting(true)}
           title="Choisir la famille, l’activité, la période et le matériel">
           <strong>Sélection</strong>
@@ -571,13 +572,6 @@ function StatisticsPage() {
             <p className="ui-hint">Fiches en cours de calcul ({scanning.done} / {scanning.total}) : chiffres provisoires.</p>
           )}
           <div className="an-carte-panels stats-panels">
-            {/* En tête des panneaux, comme sur la maquette : son onglet, le dernier, l'amène sous les yeux. */}
-            {open.comparer && isCompareFamily(family) && (
-              <ResizablePanel id={panelId('comparer')} style={ANALYSIS_PANEL_STYLE}>
-                <ComparePanel family={family} sessions={inPeriod} open={open.comparer} onToggle={() => toggle('comparer')} />
-              </ResizablePanel>
-            )}
-
             {open.general && (
               <ResizablePanel id={panelId('general')} style={ANALYSIS_PANEL_STYLE}>
                 <PanelHeading label="Général" open={open.general} onToggle={() => toggle('general')}

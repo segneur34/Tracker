@@ -23,6 +23,12 @@ describe('replis qui ne sont plus retenus, effacés au démarrage', () => {
     expect(memory.get('tracker.sections')).toBe(written);
   });
 
+  it('Statistiques : l’onglet « comparer » retenu ouvert part, les autres restent (élément 393)', () => {
+    jsonStore.write('tracker.sections', { statistiques: { general: true, comparer: true } });
+    forgetFormerAnalysisTabs();
+    expect(jsonStore.read('tracker.sections')).toEqual({ statistiques: { general: true } });
+  });
+
   it('rien à effacer : rien n’est écrit', () => {
     jsonStore.write('tracker.sections', { profil: { detail: false } });
     const write = vi.spyOn(jsonStore, 'write');

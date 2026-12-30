@@ -226,7 +226,7 @@ check('famille dans l\'adresse', (await search()) === '/statistiques?famille=cou
 check('Course : 5 sessions', (await stat('Sessions')) === '5', await stat('Sessions'));
 check('À pied : fond de la famille', (await backdrop()) === 'page-field page-field--course', await backdrop());
 // Lot 146 : « niveau » après « records », à pied et à vélo.
-check('onglets d\'une famille', (await tabs()) === 'général, graphique, régularité, records, niveau, comparer', await tabs());
+check('onglets d\'une famille', (await tabs()) === 'général, graphique, régularité, records, niveau', await tabs());
 check('vitesse max et D+', (await stat('Vitesse max')) !== null && (await stat('Vitesse moyenne en action')) !== null, `${await stat('Vitesse max')} ; ${await stat('Vitesse moyenne en action')}`);
 check('graphique : la vitesse max par défaut, 5 points', (await pressed('Donnée')) === 'Vitesse max' && (await points()) === 5, `${await pressed('Donnée')} ; ${await points()}`);
 await openTab('records');
@@ -414,7 +414,7 @@ for (const [path, name] of [['/statistiques?famille=voile', 'voile'], ['/statist
   check(`pas d'onglet « niveau » en ${name}`, !(await tabs())?.includes('niveau'), await tabs());
 }
 await go('/statistiques?famille=velo');
-check('onglets du vélo, avec « niveau »', (await tabs()) === 'général, graphique, régularité, records, niveau, comparer', await tabs());
+check('onglets du vélo, avec « niveau »', (await tabs()) === 'général, graphique, régularité, records, niveau', await tabs());
 // Un homme de 40 ans l'année des sessions importées, sans poids d'abord.
 const birthYear = new Date(day(3)).getFullYear() - 40;
 await setRunner({ sex: 'm', birthYear });

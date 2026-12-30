@@ -154,11 +154,83 @@
   vertical-align: -2px;
 }
 
+/* --- Ligne à choisir (élément 393) --- */
+
+.lib-row--check:not(.lib-row--faded) {
+  cursor: pointer;
+}
+
+/* Sans actions dessous, la vignette garde sa marge du bas. */
+.lib-row:is(.lib-row--pick, .lib-row--check, .lib-row--off) .lib-row__head-line {
+  padding-bottom: var(--space-2);
+}
+
+.lib-row--fixed .lib-row__actions {
+  padding-top: var(--space-2);
+}
+
+.lib-row:is(.lib-row--off, .lib-row--fixed, .lib-row--faded) :is(.lib-row__main, .lib-row__preview) {
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .lib-row:is(.lib-row--off, .lib-row--fixed, .lib-row--faded, .lib-row--selected) .lib-row__main:hover {
+    background: none;
+  }
+}
+
+/* Case et ce que la page dit de la ligne. */
+.lib-row__choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--touch-target);
+  padding: 0 var(--space-3) 0 var(--space-4);
+  border-top: 1px solid var(--line-soft);
+  font-size: var(--text-m);
+  font-weight: 700;
+}
+
+.lib-row__choice > i {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--on-accent);
+}
+
+.lib-row--selected {
+  --frame-line: var(--lib-accent);
+  --frame-width: var(--frame-width-sport);
+  background: color-mix(in srgb, var(--lib-accent) 8%, var(--surface));
+}
+
+.lib-row--selected .lib-row__choice > i {
+  border-color: var(--lib-accent);
+  background: var(--lib-accent);
+}
+
+/* Fond plein : le dessin de la page ne passe pas sous un texte pâle. */
+.lib-row--faded {
+  border-color: var(--line);
+  background: var(--surface-sunken);
+}
+
+.lib-row--faded > * {
+  opacity: 0.6;
+  filter: grayscale(1);
+}
+
 /* Ordinateur (lot 357, maquette A du 26/12) : les lignes côte à côte, lues de gauche à droite, sur les pages à toute la
    largeur (bibliothèques, activités récentes, itinéraires planifiés), pas dans un panneau de la planification. Deux par
    rangée au moins, puis autant qu'il en tient de 560 px : texte et vignette y gardent leur place. */
 @media (min-width: 1100px) and (pointer: fine) {
-  :is(.lib-page, .routes-page) .lib-list {
+  :is(.lib-page, .routes-page, .select-page) .lib-list {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(560px, 50% - var(--space-3)), 1fr));
     gap: var(--space-3);

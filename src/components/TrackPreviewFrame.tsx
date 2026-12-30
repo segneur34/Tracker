@@ -10,14 +10,15 @@ const PREVIEW_CREDIT_NAME = previewCreditName.join(' ');
  * Cadre d'une vignette, à droite des chiffres d'une ligne de liste : session
  * de la bibliothèque (carte ou courbe de FC, `SessionLibrary`) ou itinéraire
  * planifié (`RoutePreviewMap`, lot 270), même taille partout. Un toucher
- * ouvre ce que la ligne montre (`label`).
+ * ouvre ce que la ligne montre (`label`) ; sans `onOpen` (ligne à choisir), il est celui de la ligne.
  */
 export function TrackPreviewFrame({ ref, label, onOpen, children }: {
   ref: Ref<HTMLDivElement>;
   label: string;
-  onOpen: () => void;
+  onOpen?: () => void;
   children: ReactNode;
 }) {
+  if (!onOpen) return <div ref={ref} className="lib-row__preview" aria-hidden="true">{children}</div>;
   return (
     <div ref={ref} className="lib-row__preview" role="link" aria-label={label} onClick={onOpen}>
       {children}

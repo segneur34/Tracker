@@ -9,6 +9,7 @@ Retour de l'utilisateur sur la 1.1.36 (30/12), après la première livraison du 
 1. Le bouton est **au-dessus** de la barre « Sélection » de Statistiques. L'onglet « comparer » disparaît : un seul chemin.
 2. La liste des autres sorties ne montre que celles qui passent par les mêmes chemins, avec leur tracé et les km en commun. Un bouton « Voir toutes » ajoute les autres, en gris, non cochables.
 3. Aucune sortie cochée d'avance.
+4. La sélection dans la liste doit pouvoir servir à autre chose, usage pas encore connu : « prévois ça ». Donc une pièce commune (cases, limite éventuelle, barre d'action du bas donnée par la page), sans un mot de comparaison dedans.
 
 Inchangé (n° 388) : à pied et à vélo ; 4 sorties au plus, celle de départ comprise ; fractionnés et tests dans la même liste, signalés ; temps avec les arrêts ; tableau, carte et section allumée tels quels ; rien à l'écran sur la précision à vélo.
 
@@ -60,3 +61,6 @@ Les étapes 3 et 5 (`docs/backlog/388-plan.md`) mettaient « Vos endroits gardé
 - `npm run verif`, puis relecture par l'agent `relecture`.
 - Sur une copie des vraies sorties : la course du 28/12 doit garder ses 11 voisines et ses 11 sections.
 - Au pilotage du téléphone, le premier toucher simulé après une attente est perdu (HISTORIQUE).
+
+## Maquette (30/12, acceptée le jour même)
+https://claude.ai/artifact/5nziLVSfzbRNJ7HhT7Keb6

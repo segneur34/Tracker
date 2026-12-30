@@ -1,0 +1,25 @@
+/* Barre collée en bas d'une page de liste (`SelectionBar.tsx`), au-dessus de la barre du bas, d'un bord à l'autre de la
+   page (`--page-side` et `--page-end` : ses marges). La page ne doit pas rogner (`overflow`), sinon rien ne colle. */
+.selection-dock {
+  position: sticky;
+  bottom: calc(var(--tabbar-h) + var(--inset-bottom));
+  z-index: 5;
+  display: flex;
+  justify-content: center;
+  margin: auto calc(-1 * var(--page-side, var(--space-5))) calc(-1 * var(--page-end, var(--space-6)));
+  padding: 10px var(--page-side, var(--space-5));
+  border-top: 1px solid var(--line-strong);
+  background: var(--bg);
+}
+
+.selection-dock > .ui-btn {
+  flex: 1 1 auto;
+  max-width: 480px;
+}
+
+/* Ordinateur : pas de barre en bas, elle touche le bord de la fenêtre. */
+@media (min-width: 768px) and (min-height: 500px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
+  .selection-dock {
+    bottom: 0;
+  }
+}

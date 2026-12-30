@@ -8,7 +8,7 @@ import { useLibraryFields } from './useSessionLibrary';
 import { useOpenedStatSessions } from './useVisibleStatSessions';
 
 /**
- * Comparaison des sorties (élément 388), pour l'onglet « comparer » de Statistiques et sa page : les sorties qui se
+ * Comparaison des sorties (élément 388), pour `ComparePage` : les sorties qui se
  * comparent, et celles qui passent par les mêmes chemins qu'une sortie de départ, sur les traces de `useComparePaths`.
  * Les voisines se cherchent par tranches, une fois les traces prêtes : l'écran reste maniable. Ce que l'écran peut en
  * dire est décidé par `comparisonStage`.

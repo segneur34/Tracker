@@ -18,7 +18,7 @@ import './RecentActivities.css';
  * (`title`) ; toutes sur la page des activités récentes, sans titre (le bandeau le porte). `from` : où ramène le
  * retour d'une analyse ouverte ici. Rien sans ligne à montrer.
  */
-export default function RecentActivities({ entries, activities, title, from, withAverage, withMax, withTiles }: {
+export default function RecentActivities({ entries, activities, title, from, withAverage, withMax, withTiles, onPick }: {
   entries: readonly RecentActivity<LibrarySession, SavedRoute>[];
   /** Toutes les activités, pour classer une session et nommer un itinéraire. */
   activities: Activity[];
@@ -30,6 +30,8 @@ export default function RecentActivities({ entries, activities, title, from, wit
   withMax?: boolean;
   /** Deuxième rangée de chiffres sur ordinateur (`SessionRow`) ; ni la liste d'un lieu ni celle de la carte ne l'ont. */
   withTiles?: boolean;
+  /** Toucher une sortie la choisit au lieu de l'ouvrir (`SessionRow`) ; stable. */
+  onPick?: (file: string) => void;
 }) {
   const { folderLabel } = useLibraryFields('folderLabel');
   const [confirmFile, setConfirmFile] = useState<string | null>(null);
@@ -61,7 +63,9 @@ export default function RecentActivities({ entries, activities, title, from, wit
               accent={FAMILY_ACCENT[family]}
               withAverage={withAverage}
               withMax={withMax}
-              withTiles={withTiles} />
+              withTiles={withTiles}
+              choice={onPick && 'pick'}
+              onChoose={onPick} />
           );
         })}
       </ul>

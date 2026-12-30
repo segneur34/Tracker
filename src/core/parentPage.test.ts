@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   COMPARE_PATH, FROM_MAP, FROM_RECENT, HOME_PATH, LEGACY_PROFILE_PATH, MAP_PATH, MAP_RESUME_PATH, PROFILE_PATH, RECENT_PATH, SELECTION_PATH, SETTINGS_SENSORS_PATH,
-  STATISTICS_PATH, TRACELESS_PATH, analysisBackPath, analysisPath, compareAddressOf, comparePagePath, isFromMap, isFromRecent, isFromSelection, isMapResume, isProfileSubpage, isTraceless, recentSpotPath, selectionOriginOf, spotFilterOf,
+  STATISTICS_PATH, TRACELESS_PATH, analysisAddress, analysisBackPath, analysisOrigin, analysisPath, compareAddressOf, comparePagePath, isFromMap, isFromRecent, isFromSelection, isMapResume, isProfileSubpage, isTraceless, recentSpotPath, selectionOriginOf, spotFilterOf,
   legacyRedirect, libraryPath, parentPage, sessionFamily, settingsBlockFromSearch, settingsTrashPath, sortedListOf,
 } from './parentPage';
 
@@ -46,22 +46,63 @@ describe('parentPage', () => {
     expect(parentPage('/profil/', '')).toBeNull();
   });
 
-  it('comparaison (élément 388) : le tableau ramène à la liste, coches gardées, et la liste à Statistiques', () => {
-    const address = { family: 'course', file: 'une sortie & été.gpx', others: ['b.gpx', 'c.gpx'], table: true } as const;
-    const path = comparePagePath(address);
-    const search = path.slice(COMPARE_PATH.length);
-    expect(path.startsWith(`${COMPARE_PATH}?`)).toBe(true);
-    expect(compareAddressOf(search)).toEqual(address);
-    const list = parentPage(COMPARE_PATH, search)!;
-    expect(compareAddressOf(list.slice(COMPARE_PATH.length))).toEqual({ ...address, table: false });
-    expect(parentPage(COMPARE_PATH, list.slice(COMPARE_PATH.length))).toBe(STATISTICS_PATH);
-    expect(parentPage(COMPARE_PATH, '')).toBe(STATISTICS_PATH);
-    // Rien de coché n'est pas « rien n'est dit » : les plus proches ne reviennent pas d'office.
-    expect(compareAddressOf(comparePagePath({ family: 'velo', file: 'a.gpx', others: [] }).slice(COMPARE_PATH.length))?.others).toEqual([]);
-    expect(compareAddressOf('?famille=velo&depart=a.gpx')).toEqual({ family: 'velo', file: 'a.gpx', others: null, table: false });
-    expect(compareAddressOf('?famille=course')?.file).toBeNull();
-    expect(compareAddressOf('?famille=voile&depart=a.gpx')).toBeNull();
-    expect(compareAddressOf('')).toBeNull();
+  describe('comparaison (éléments 388 et 393)', () => {
+    const searchOf = (address: string) => address.slice(address.indexOf('?'));
+    const up = (address: string) => parentPage(COMPARE_PATH, address.startsWith(`${COMPARE_PATH}?`) ? searchOf(address) : '');
+    const START = { family: 'course', file: null, others: [], table: false, mixed: false, activity: null, from: null } as const;
+    const TABLE = { ...START, file: 'une sortie & été.gpx', others: ['b.gpx', 'c.gpx'], table: true, activity: 'trail' } as const;
+
+    it('depuis Statistiques : le tableau, la liste cochée, la liste de départ, puis Statistiques', () => {
+      const table = comparePagePath(TABLE);
+      expect(compareAddressOf(searchOf(table))).toEqual(TABLE);
+      const list = up(table)!;
+      expect(compareAddressOf(searchOf(list))).toEqual({ ...TABLE, table: false });
+      const start = up(list)!;
+      expect(compareAddressOf(searchOf(start))).toEqual({ ...START, activity: 'trail' });
+      expect(up(start)).toBe(STATISTICS_PATH);
+    });
+
+    it('ouverte dans « Tout », la liste de départ garde les deux sports', () => {
+      expect(comparePagePath({ family: null })).toBe(COMPARE_PATH);
+      const list = comparePagePath({ ...START, file: 'a.gpx', mixed: true });
+      expect(up(list)).toBe(COMPARE_PATH);
+      expect(up(COMPARE_PATH)).toBe(STATISTICS_PATH);
+    });
+
+    it('depuis une analyse : le retour y ramène, avec son origine', () => {
+      const spot = { ...FROM_RECENT, lieu: 'Le Lac & co', periode: 'annee' };
+      for (const from of [undefined, 'trail', FROM_RECENT, spot, { ...FROM_RECENT, sansTrace: true }, FROM_MAP, selectionOriginOf('zone=c_43.1_5.9_200&sans=velo&periode=30')]) {
+        const analysis = analysisPath('fractionne', 'une sortie & été.gpx', from);
+        const origin = analysisOrigin('/fractionne/analyse', searchOf(analysis), 'fractionne', 'une sortie & été.gpx');
+        const list = up(comparePagePath({ ...TABLE, from: origin }))!;
+        const [path, search] = up(list)!.split('?');
+        expect(path).toBe('/fractionne/analyse');
+        expect(new URLSearchParams(search).get('session')).toBe('une sortie & été.gpx');
+        expect(analysisBackPath('fractionne', `?${search}`)).toBe(analysisBackPath('fractionne', searchOf(analysis)));
+        // Une autre sortie de départ : la liste de départ d'abord, puis l'analyse.
+        const other = comparePagePath({ ...TABLE, file: 'z.gpx', table: false, from: origin });
+        expect(compareAddressOf(searchOf(up(other)!))).toEqual({ ...START, activity: 'trail', from: origin });
+        expect(up(up(other)!)).toBe(origin);
+      }
+    });
+
+    it('session de l’analyse absente de son adresse : son analyse quand même', () => {
+      expect(analysisOrigin('/course/analyse', '', 'course', 'a.gpx')).toBe('/course/analyse?session=a.gpx');
+    });
+
+    it('n’accepte comme retour qu’une analyse, réduite à ce qu’elle peut porter', () => {
+      for (const bad of ['https://ailleurs.fr/course/analyse?session=a', '//ailleurs.fr/analyse?session=a', '/parametres?session=a', '/course/analyse', '/course/analyse?activite=x', '/tennis/analyse?session=a', '']) {
+        expect(analysisAddress(bad)).toBeNull();
+        expect(compareAddressOf(`?famille=course&depart=a&retour=${encodeURIComponent(bad)}`).from).toBeNull();
+      }
+      expect(analysisAddress('/course/analyse?session=a.gpx&autre=1')).toBe('/course/analyse?session=a.gpx');
+    });
+
+    it('adresse incomplète ou d’un sport qui ne se compare pas : la liste de départ', () => {
+      expect(compareAddressOf('')).toEqual({ ...START, family: null });
+      expect(compareAddressOf('?famille=voile&depart=a.gpx&avec=b.gpx&vue=tableau')).toEqual({ ...START, family: null });
+      expect(compareAddressOf('?famille=velo&depart=a.gpx&avec=&avec=a.gpx')).toEqual({ ...START, family: 'velo', file: 'a.gpx' });
+    });
   });
 
   it("l'accueil remonte au Profil (lot 238)", () => {
@@ -270,6 +311,14 @@ describe('liste triable d’une adresse (lot 386)', () => {
       expect(of(analysis)).toBe(of(list));
     }
     expect(of(MAP_RESUME_PATH)).toBe(of(MAP_PATH));
+  });
+
+  it('comparaison : son tri tient de la sortie de départ au tableau ; ouverte dans une analyse, celui de la liste de celle-ci', () => {
+    const steps = [comparePagePath({ family: null }), comparePagePath({ family: 'course', activity: 'trail' }), comparePagePath({ family: 'course', file: 'a.gpx', others: ['b.gpx'], table: true })];
+    expect(steps.map(of)).toEqual([COMPARE_PATH, COMPARE_PATH, COMPARE_PATH]);
+    const from = analysisPath('course', 'a.gpx', selectionOriginOf(zone));
+    expect(of(comparePagePath({ family: 'course', file: 'a.gpx', from }))).toBe(of(from));
+    expect(of(comparePagePath({ family: 'course', file: 'z.gpx', from }))).toBe(COMPARE_PATH);
   });
 
   it('sépare les listes entre elles, et de toute autre page', () => {

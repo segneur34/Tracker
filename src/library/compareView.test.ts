@@ -5,7 +5,7 @@ import type { SportType } from '../core/types';
 import { statSession } from '../test/record.fixture';
 import type { CompareSection } from './compareTable';
 import {
-  awaitedText, columnDates, comparedFiles, compareOutings, comparisonStage, neighboursText, noNeighbourText, outingDate, outingsArriving, preparedText, sectionName, sectionPlace, tableNote, timeGap,
+  awaitedText, columnDates, comparedFiles, compareOutings, comparisonStage, keptChecks, noNeighbourText, outingsArriving, preparedText, sectionName, sectionPlace, sharedText, tableNote, timeGap,
 } from './compareView';
 
 const rules = SPORT_PROFILES.running.compare!;
@@ -37,19 +37,27 @@ describe('compareOutings', () => {
 
 describe('comparedFiles', () => {
   const found = ['a', 'b', 'c', 'd'];
-  it('coche d’office les trois plus proches, puis suit l’adresse, sans en dépasser trois ni garder une inconnue', () => {
-    expect(comparedFiles(found, null)).toEqual(['a', 'b', 'c']);
-    expect(comparedFiles(['a'], null)).toEqual(['a']);
+  it('aucune cochée d’avance ; suit l’adresse, sans en dépasser trois ni garder une inconnue', () => {
     expect(comparedFiles(found, [])).toEqual([]);
     expect(comparedFiles(found, ['d', 'supprimée', 'a'])).toEqual(['a', 'd']);
     expect(comparedFiles(found, ['d', 'c', 'b', 'a'])).toEqual(['a', 'b', 'c']);
+  });
+
+  it('les coches ne bougent pas tant que des voisines sont attendues ; ensuite, une inconnue ne compte plus', () => {
+    expect(keptChecks(['a'], ['d', 'a'], true)).toEqual(['d', 'a']);
+    expect(keptChecks(found, ['d', 'supprimée', 'a'], false)).toEqual(['d', 'a']);
+    expect(keptChecks(found, ['a', 'b', 'c', 'd'], true)).toHaveLength(3);
+  });
+
+  it('dit les kilomètres en commun, et l’entraînement que le nom de l’activité ne dit pas', () => {
+    expect(sharedText(7210, { tag: null, activityName: 'course' }, 'km')).toBe('7,2 km en commun');
+    expect(sharedText(7210, { tag: 'fractionné', activityName: 'à pied' }, 'km')).toBe('7,2 km en commun · fractionné');
+    expect(sharedText(7210, { tag: 'fractionné', activityName: 'fractionné à pied' }, 'km')).toBe('7,2 km en commun');
   });
 });
 
 describe('dates', () => {
   it('dit l’année d’une sortie d’une autre année, et l’heure de deux sorties du même jour', () => {
-    expect(outingDate(at(2026, 6, 14), NOW)).toBe('dim. 14 juin');
-    expect(outingDate(at(2025, 6, 14), NOW)).toBe('sam. 14 juin 2025');
     expect(columnDates([at(2026, 6, 14), at(2026, 5, 31), at(2025, 6, 7)], NOW)).toEqual([
       { day: '14 juin', detail: null }, { day: '31 mai', detail: null }, { day: '7 juin', detail: '2025' },
     ]);
@@ -142,8 +150,6 @@ describe('comparisonStage', () => {
 
 describe('phrases', () => {
   it('s’accorde au nombre', () => {
-    expect(neighboursText(1)).toBe('1 autre sortie passe par les mêmes chemins.');
-    expect(neighboursText(6)).toBe('6 autres sorties passent par les mêmes chemins.');
     expect(preparedText(0, 10)).toBe('0 sortie prête sur 10.');
     expect(preparedText(6, 10)).toBe('6 sorties prêtes sur 10.');
     expect(noNeighbourText(rules)).toContain('500 m d\'affilée');
