@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { baseActivity } from '../core/activities';
+import { parseGpx } from '../core/gpxParser';
+import { activeDurationS, heartRatePointsFrom } from '../core/heartRateSession';
 import {
   journalActivityLine, journalBreakLine, journalFixLine, journalHeaderLine, journalHeartRateLine, journalNoteLine, journalPauseLine, journalResumeLine,
   journalStopLine, parseJournal,
@@ -244,6 +246,47 @@ describe('session reconstruite d’un journal relu (lot 232)', () => {
     const header = journalHeaderLine('kite', T0);
     expect(sessionFromJournal(parseJournal(header + journalFixLine({ timeMs: T0, lat: 43, lon: 3 })), [], 1000)).toBeNull();
     expect(sessionFromJournal(parseJournal('\u0000\u0001 pas un journal'), [], 1000)).toBeNull();
+  });
+
+  it.each([1, 5])('sortie sans trace (n° 390), cœur à %i Hz : rangée comme une muscu, la pause hors de la durée, une seule position écartée', (hz) => {
+    const hr = (from: number, to: number) => times(from, to, hz).map((timeMs) => journalHeartRateLine({ timeMs, heartRateBpm: 130 })).join('');
+    const text = journalHeaderLine('kite', T0, { id: 'a-kite', name: 'Kite' })
+      + hr(2, 60) + journalPauseLine(T0 + 60_000) + journalResumeLine(T0 + 100_000)
+      + hr(100, 130) + journalFixLine({ timeMs: T0 + 130_500, lat: 43, lon: 3 }) + journalStopLine(T0 + 140_000);
+    const parsed = parseJournal(text);
+    const session = sessionFromJournal(parsed, [], 1000)!;
+    expect(session).toMatchObject({ activity: { id: 'muscu', base: 'muscu' }, withoutTrace: { activity: { id: 'a-kite' } }, fileName: sessionFileName(T0, 'muscu') });
+    expect(session.content).toContain('<name>Kite, ');
+    expect(session.content).not.toContain('lat=');
+    expect(activeDurationS(heartRatePointsFrom(parseGpx(session.content).timedPoints))).toBe(100);
+  });
+
+  it('sortie sans trace arrêtée par « Arrêter », cœur muet avant : elle garde sa fin (n° 390)', () => {
+    const text = journalHeaderLine('running', T0) + [0, 60, 600].map((s) => journalHeartRateLine({ timeMs: T0 + s * 1000, heartRateBpm: 130 })).join('');
+    const durationS = (journal: string) => activeDurationS(heartRatePointsFrom(parseGpx(sessionFromJournal(parseJournal(journal), [], 1000)!.content).timedPoints));
+    expect(durationS(text + journalStopLine(T0 + 3000_000))).toBe(3000);
+    // Arrêtée seule par la garde du service, application fermée : la dernière mesure.
+    expect(durationS(text + journalStopLine(T0 + 43_800_000, true))).toBe(600);
+    expect(parseJournal(text + journalStopLine(T0 + 43_800_000, true)).stoppedAtMs).toBe(T0 + 43_800_000);
+  });
+
+  it('muscu ou nuit à l’en-tête abîmé : « à classer », sans calcul deviné ni sortie sans GPS (n° 390)', () => {
+    const hr = [0, 60, 600].map((s) => journalHeartRateLine({ timeMs: T0 + s * 1000, heartRateBpm: 60 })).join('');
+    const session = sessionFromJournal(parseJournal(`{"format":\n${hr}`), [], 1000)!;
+    expect(session).toMatchObject({ activity: null, withoutTrace: null, pointCount: 3, fileName: sessionFileName(T0, null) });
+    expect(session.content).toContain('<name>Session, ');
+    expect(session.content).not.toContain('<type>');
+  });
+
+  it('cœur d’avant la trace (n° 390), relu avec elle : ni pause close, ni segment, ni appareil noté', () => {
+    const wrist = { address: 'a', name: 'b', kind: 'montre' as const };
+    const before = journalHeaderLine('running', T0, undefined, { belt: wrist }) + journalHeartRateLine({ timeMs: T0 + 1000, heartRateBpm: 90 })
+      + journalPauseLine(T0 + 2000) + journalResumeLine(T0 + 5000) + journalHeartRateLine({ timeMs: T0 + 6000, heartRateBpm: 90 });
+    expect(parseJournal(before)).toMatchObject({ resumedPause: { atMs: T0 + 2000 }, heartBreaks: [1] });
+    const fixes = [7, 8, 9].map((s) => journalFixLine({ timeMs: T0 + s * 1000, lat: 43 + s * 1e-5, lon: 3 })).join('');
+    const session = sessionFromJournal(parseJournal(before + journalBreakLine(T0 + 7000) + fixes), [], 1000)!;
+    expect(session).toMatchObject({ pointCount: 3, withoutTrace: null, hrDevice: null, activity: { base: 'running' } });
+    expect(session.content).not.toContain('gpxtpx:hr>');
   });
 
   it('muscu : les mesures de la ceinture, GPX sans position ; sans FC, au moins un intervalle du minuteur', () => {

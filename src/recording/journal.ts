@@ -10,7 +10,7 @@ import type { MotionSetup } from '../platform/motion';
 import { readSessionTest, type SessionTest } from './fitnessTest';
 import { readIntervalRun, type IntervalRun } from './intervalTimer';
 import { isJumpPlacement } from './jumpSettings';
-import { isSportType } from '../core/sportProfiles';
+import { hasPositions, isSportType } from '../core/sportProfiles';
 import type { HeartRateFix } from './session';
 
 /**
@@ -124,7 +124,8 @@ export const journalFixLine = (fix: LocationFix): string => {
  * Mesure de la ceinture d'une session sans position (muscu, lot I du 25/10) :
  * `['hr', heure, FC]`, la FC à `null` pour le point de l'arrêt. Marquée par
  * `'hr'` en tête : ignorée des versions qui ne la connaissent pas (`toFix`
- * exige un nombre en tête).
+ * exige un nombre en tête). Écrite aussi par une sortie à positions que le GPS
+ * n'a pas encore suivie (n° 390).
  */
 export const journalHeartRateLine = (fix: HeartRateFix): string =>
   `${JSON.stringify(['hr', fix.timeMs, fix.heartRateBpm ?? null])}\n`;
@@ -185,8 +186,11 @@ export const journalPauseLine = (atMs: number, autoPartMs = 0): string =>
 /** Fin d'une pause manuelle : sans elle, une reprise juste après croirait la session encore en pause. */
 export const journalResumeLine = (atMs: number): string => `${JSON.stringify(['resume', atMs])}\n`;
 
-/** « Arrêter » : la session attend sa décision, jamais de reprise ni d'offre de continuer. */
-export const journalStopLine = (atMs: number): string => `${JSON.stringify(['stop', atMs])}\n`;
+/**
+ * « Arrêter » : la session attend sa décision, jamais de reprise ni d'offre de continuer. `byGuard` : arrêtée seule par
+ * la garde du service de position, application fermée ; marquée par un troisième élément, ignoré des anciennes versions.
+ */
+export const journalStopLine = (atMs: number, byGuard = false): string => `${JSON.stringify(byGuard ? ['stop', atMs, 'garde'] : ['stop', atMs])}\n`;
 
 /**
  * Ceinture de la session : `'stopped'` quand l'utilisateur cesse de la chercher en route (une reprise seule ne la
@@ -229,7 +233,7 @@ export interface ParsedJournal {
   fixes: LocationFix[];
   /** Indices, dans `fixes`, où reprend un nouveau segment (voir `splitIntoSegments`). */
   breaks: number[];
-  /** Mesures de la ceinture d'une session sans position (muscu), dans l'ordre du temps. */
+  /** Mesures de la ceinture d'une session sans position (muscu), ou d'une sortie encore sans trace (n° 390), dans l'ordre du temps. */
   heartFixes: HeartRateFix[];
   /** Indices, dans `heartFixes`, où reprend un nouveau segment. */
   heartBreaks: number[];
@@ -249,6 +253,8 @@ export interface ParsedJournal {
   resumedPause: JournalPause | null;
   /** Instant de « Arrêter », `null` si la session n'a pas été arrêtée. */
   stoppedAtMs: number | null;
+  /** Vrai si cet arrêt est celui de la garde du service (`journalStopLine`), longtemps après la dernière mesure peut-être. */
+  stoppedByGuard: boolean;
   /** Vrai si l'utilisateur a cessé de chercher la ceinture en route, et que rien ne l'a redemandée depuis. */
   beltStopped: boolean;
   /**
@@ -361,9 +367,12 @@ export const parseJournal = (text: string): ParsedJournal => {
   let openPause: JournalPause | null = null;
   let resumedPause: JournalPause | null = null;
   let stoppedAtMs: number | null = null;
+  let stoppedByGuard = false;
   let beltStopped = false;
   let hrDevice: HeartDevice | null = null;
   let lastLineMs: number | null = null;
+  // Sortie à positions : ses points sans position (n° 390) ne sont pas la trace, ils ne ferment aucune pause.
+  let positioned = false;
 
   text.split('\n').forEach((line, i) => {
     if (line.trim() === '') return;
@@ -374,6 +383,7 @@ export const parseJournal = (text: string): ParsedJournal => {
       if (read) {
         lastLineMs = read.startedAtMs;
         hrDevice = beltKindOf(read.belt);
+        positioned = hasPositions(read.sport);
         return;
       }
     }
@@ -390,7 +400,7 @@ export const parseJournal = (text: string): ParsedJournal => {
       resumedPause = null;
       openPause = null;
       if (fixes.length > 0 && !replayed) breaks.push(fixes.length);
-      if (heartFixes.length > 0 && !replayed) heartBreaks.push(heartFixes.length);
+      if (!positioned && heartFixes.length > 0 && !replayed) heartBreaks.push(heartFixes.length);
       return;
     }
     const pauseAt = timedMarker(value, 'pause');
@@ -405,12 +415,14 @@ export const parseJournal = (text: string): ParsedJournal => {
       lastLineMs = resumeAt;
       resumedPause = openPause ?? resumedPause;
       openPause = null;
+      if (positioned && heartFixes.length > 0) heartBreaks.push(heartFixes.length);
       return;
     }
     const stopAt = timedMarker(value, 'stop');
     if (stopAt !== null) {
       lastLineMs = stopAt;
       stoppedAtMs = stopAt;
+      stoppedByGuard = (value as unknown[])[2] === 'garde';
       return;
     }
     const beltAt = timedMarker(value, 'belt');
@@ -433,8 +445,10 @@ export const parseJournal = (text: string): ParsedJournal => {
         heartFixes.push(heart.fix);
         lastLineMs = heart.fix.timeMs;
         // Un point gardé prouve la fin de la pause, même si sa ligne s'est perdue.
-        openPause = null;
-        resumedPause = null;
+        if (!positioned) {
+          openPause = null;
+          resumedPause = null;
+        }
       }
       return;
     }
@@ -475,7 +489,7 @@ export const parseJournal = (text: string): ParsedJournal => {
   const intervalRuns = [...runs.values()].sort((a, b) => a.startedAtMs - b.startedAtMs);
   return {
     header, fixes, breaks, heartFixes, heartBreaks, activityChange, intervalRuns, marks: sortMarks(marks), test,
-    manualBreaks, openPause, resumedPause, stoppedAtMs, beltStopped, hrDevice, lastLineMs,
+    manualBreaks, openPause, resumedPause, stoppedAtMs, stoppedByGuard, beltStopped, hrDevice, lastLineMs,
   };
 };
 

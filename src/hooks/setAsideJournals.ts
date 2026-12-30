@@ -75,7 +75,8 @@ const rangeRebuilt = async (name: string, text: string, parsed: ParsedJournal, s
   // Un retrait en échec laisse le journal : relu au lancement suivant, il retrouve la session déjà rangée, sans la doubler.
   await recordingJournal.removeAside(name).catch(() => undefined);
   if (capture && motion) await removeMotionCapture(capture.path).catch(() => undefined);
-  return `Session interrompue retrouvée depuis son journal mis de côté, et rangée (${stored.location}).`;
+  const how = session.withoutTrace ? 'rangée sans trace GPS' : 'rangée';
+  return `Session interrompue retrouvée depuis son journal mis de côté, et ${how} (${stored.location}).`;
 };
 
 /** Retente un journal mis de côté ; rend la phrase à dire, `null` s'il n'y a rien à dire (journal disparu ou vide). */
@@ -91,8 +92,8 @@ const retryJournal = async (name: string): Promise<string | null> => {
   const activities = readStoredActivities();
   // L'intervalle du minuteur d'une muscu sans ceinture : celui de son activité, comme à l'arrêt.
   const activity = journalSessionActivity(parsed, activities);
-  const tickMs = (activity ? effectiveRecordingProfile(activity) : DEFAULT_RECORDING).intervalMs;
-  const session = sessionFromJournal(parsed, activities, tickMs);
+  const { intervalMs, settleMinWaitS } = activity ? effectiveRecordingProfile(activity) : DEFAULT_RECORDING;
+  const session = sessionFromJournal(parsed, activities, intervalMs, settleMinWaitS);
   if (session) return rangeRebuilt(name, text, parsed, session);
   // Rien d'écrit dedans : rien à rendre.
   if (text.trim() === '') {

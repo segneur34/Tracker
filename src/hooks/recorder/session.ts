@@ -17,10 +17,18 @@ export interface RecordingSession {
   fixes: LocationFix[];
   /** Indices, dans `fixes`, où reprend un nouveau segment (une pause à chacun). */
   segmentBreaks: number[];
-  /** Session sans position (muscu) : mesures de la ceinture gardées, à la place des positions. */
+  /**
+   * Session sans position (muscu) : mesures de la ceinture gardées, à la place des positions. Sortie à positions tant
+   * qu'elle n'a pas de trace (`MIN_TRACK_POSITIONS`, n° 390) : le cœur et l'heure qui la rangeraient sans elle.
+   */
   heartFixes: HeartRateFix[];
   /** Indices, dans `heartFixes`, où reprend un nouveau segment. */
   heartBreaks: number[];
+  /**
+   * Lignes de `heartFixes` d'une sortie à positions, retenues hors du journal tant que le GPS a encore un délai
+   * ordinaire pour venir (`gpsLostDelayS`) ; `null` une fois écrites : les suivantes y vont tout de suite.
+   */
+  heldLines: string | null;
   /** Positions reçues pendant la pause manuelle en cours, pour la carte seule : jamais gardées. */
   pauseFixes: LocationFix[];
 
@@ -68,6 +76,8 @@ export interface RecordingSession {
   /** Lignes du journal pas encore écrites, prises au moment de l'écriture (`flushJournal`). */
   pendingLines: string;
   lastFlushMs: number | null;
+  /** La même, pour les points à l'heure d'une sortie sans trace (n° 390) : horloge du téléphone, qui peut avancer sur celle du GPS. */
+  lastTracklessFlushMs: number | null;
 
   /** Séances du compteur confiées pendant l'enregistrement, chacune dans son dernier état. */
   intervalRuns: Map<number, IntervalRun>;
@@ -100,7 +110,7 @@ export interface RecordingSession {
 
   // À rendre avant tout remplacement : `stopClock`, `stopGpsWatch`, l'arrêt de la source, `releaseRecordingBelt`.
 
-  /** Minuteur des points d'heure seule d'une session sans ceinture ; `null` sinon. */
+  /** Minuteur des points d'heure seule d'une session sans ceinture, ou d'une sortie encore sans trace ; `null` sinon. */
   clockTimer: ReturnType<typeof setInterval> | null;
   /** Fin de « nouvelle tentative… » du GPS ; `null` hors de ce retour. */
   gpsRetryTimer: ReturnType<typeof setTimeout> | null;
@@ -115,6 +125,7 @@ export const newSession = (init: Partial<RecordingSession> = {}): RecordingSessi
   segmentBreaks: [],
   heartFixes: [],
   heartBreaks: [],
+  heldLines: '',
   pauseFixes: [],
   heartOnly: false,
   withoutBelt: false,
@@ -134,6 +145,7 @@ export const newSession = (init: Partial<RecordingSession> = {}): RecordingSessi
   sourceError: null,
   pendingLines: '',
   lastFlushMs: null,
+  lastTracklessFlushMs: null,
   intervalRuns: new Map(),
   marks: [],
   currentTest: null,

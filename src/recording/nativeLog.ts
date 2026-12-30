@@ -391,7 +391,7 @@ export const catchUpFromNativeLog = (journal: CatchUpJournal, log: NativeLog | n
   }
   if (stopSeen !== null) {
     guardStop = stopSeen;
-    if (journal.stoppedAtMs === null) lines.push(journalStopLine(stopSeen.atMs));
+    if (journal.stoppedAtMs === null) lines.push(journalStopLine(stopSeen.atMs, true));
   }
   // Aucune position après la dernière du journal, et rien qui prouve que le service tournait : la suivante ouvre un segment.
   if (unprovenFromMs !== null && manualPause === null) pendingBreak = true;

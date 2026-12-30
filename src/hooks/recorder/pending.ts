@@ -10,8 +10,10 @@ import { readMotionCapture, removeMotionCapture, type MotionCapture } from '../.
 import type { SessionTest } from '../../recording/fitnessTest';
 import type { IntervalSeries } from '../../recording/intervalTimer';
 import { NO_ALERTS, joinMessages, rangeFailureText } from '../../recording/recorderAlerts';
-import { recordedHeartDevice, recordedSessionGpx, recordedWithPositions, type RecordedTrack } from '../../recording/resume';
-import { effectiveFoil, effectiveRecordingProfile } from '../../settings/storedSettings';
+import {
+  MIN_TRACK_POSITIONS, recordedHeartDevice, recordedSessionGpx, recordedWithPositions, withoutTrack, type RecordedTrack,
+} from '../../recording/resume';
+import { effectiveFoil, effectiveRecordingProfile, readStoredActivities } from '../../settings/storedSettings';
 import { saveRecordedSession } from '../useSessionLibrary';
 import { withMeasuredCadence } from './capture';
 import { recordedSpeedAccuracy } from './catchUp';
@@ -30,28 +32,33 @@ import { alertsWith, isBusy, setState, state, type LeftCapture, type PendingSess
  * deux positions au total (sans position : deux points à l'heure, FC ou non,
  * point de l'arrêt compris, lot 210 ; sans aucune FC, un intervalle du
  * minuteur hors pauses au moins) : aucune trace ne s'en tire, il n'y a rien à
- * garder. `startedAtMs` : le départ de la session, qui reconnaît le journal du
+ * garder. Une sortie à positions que le GPS n'a pas suivie garde pourtant son cœur, ses séances, ses repères et son
+ * test, et ses capteurs avec eux : elle est rangée sans trace (`withoutTrack`, n° 390), jusqu'à `endedAtMs`. `startedAtMs` : le départ de la session, qui reconnaît le journal du
  * service, d'où vient la précision de la vitesse (`recordedSpeedAccuracy`). `hrDevice` : l'appareil cardio tenu, gardé
  * s'il a donné une FC (`recordedHeartDevice`).
  */
 export const buildPendingSession = async (
-  activity: Activity | null,
-  recorded: RecordedTrack,
+  started: Activity | null,
+  received: RecordedTrack,
   recovered: boolean,
   intervals: IntervalSeries[],
   marks: SessionMark[],
   motion: MotionCapture | null,
   test: SessionTest | null,
   startedAtMs: number | null,
-  hrDevice: HeartDevice | null
+  hrDevice: HeartDevice | null,
+  endedAtMs: number | null
 ): Promise<PendingSession | null> => {
+  const { intervalMs, settleMinWaitS } = started ? effectiveRecordingProfile(started) : DEFAULT_RECORDING;
+  const trackless = withoutTrack(started, received, { intervals, marks, test }, { startedAtMs, endedAtMs }, readStoredActivities(), settleMinWaitS);
+  const activity = trackless?.activity ?? started;
+  const recorded = trackless?.recorded ?? received;
   const sport = activity?.base ?? null;
   const withPositions = recordedWithPositions(sport, recorded);
-  const tickMs = (activity ? effectiveRecordingProfile(activity) : DEFAULT_RECORDING).intervalMs;
   // La cadence ne se lit que s'il y a une trace à garder (`recordedSessionGpx` en décide de même, sur le même compte).
-  const enough = withPositions && recorded.segments.reduce((n, s) => n + s.length, 0) >= 2;
+  const enough = withPositions && recorded.segments.reduce((n, s) => n + s.length, 0) >= MIN_TRACK_POSITIONS;
   const measured = enough ? await withMeasuredCadence(recorded.segments, sport, motion) : { segments: recorded.segments, bytes: null };
-  const gpx = recordedSessionGpx(activity, { ...recorded, segments: measured.segments }, tickMs);
+  const gpx = recordedSessionGpx(activity, { ...recorded, segments: measured.segments }, trackless ? 0 : intervalMs, started?.name);
   if (!gpx) {
     await recordingJournal.remove();
     await clearLoggedFixes();
@@ -59,8 +66,8 @@ export const buildPendingSession = async (
     return null;
   }
   return {
-    ...gpx, sport, activity, recovered, canContinue: false, intervals, marks,
-    motion: withPositions ? motion : null, motionBytes: measured.bytes, test, warning: null, interruptedAtMs: null, stopReason: null,
+    ...gpx, sport, activity, withoutTrace: trackless && { activity: started }, recovered, canContinue: false, intervals, marks,
+    motion: withPositions || trackless ? motion : null, motionBytes: measured.bytes, test, warning: null, interruptedAtMs: null, stopReason: null,
     unwrittenJournal: '',
     speedAccuracy: withPositions ? await recordedSpeedAccuracy(activity, startedAtMs, measured.segments) : null,
     hrDevice: recordedHeartDevice(hrDevice, recorded),
@@ -121,7 +128,7 @@ const rangePendingSession = async (
     if (pending.motion && unreadable === null) await removeMotionCapture(pending.motion.path);
     const saved: SavedSession = {
       fileName: file ?? pending.fileName, libraryFile: file, location, content: pending.content, sport: pending.sport, activity: pending.activity,
-      pointCount: pending.pointCount, recovered: pending.recovered, intervals: pending.intervals, marks: pending.marks,
+      withoutTrace: pending.withoutTrace, pointCount: pending.pointCount, recovered: pending.recovered, intervals: pending.intervals, marks: pending.marks,
       motionLeft: unreadable === null ? null : { path: unreadable, file }, rangedBy, warning: pending.warning,
       interruptedAtMs: pending.interruptedAtMs, stopReason: pending.stopReason,
     };
