@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { locateMarks, marksWithin, readSessionMarks, type SessionMark } from './sessionMarks';
+import { locateMarks, markMinutes, marksWithin, readSessionMarks, type SessionMark } from './sessionMarks';
 
 const T0 = Date.UTC(2026, 9, 14, 8, 0, 0);
 
@@ -60,5 +60,13 @@ describe('repères relus et bornés', () => {
   it('rendent null sans repère lisible', () => {
     expect(readSessionMarks([{ lat: 1 }])).toBeNull();
     expect(readSessionMarks(null)).toBeNull();
+  });
+});
+
+describe('markMinutes', () => {
+  it('minutes depuis le premier point ; au départ pour une note posée avant lui, ou sans trace', () => {
+    expect(markMinutes({ timeMs: T0 + 90_000 }, T0)).toBe(1.5);
+    expect(markMinutes({ timeMs: T0 - 180_000 }, T0)).toBe(0);
+    expect(markMinutes({ timeMs: T0 }, undefined)).toBe(0);
   });
 });

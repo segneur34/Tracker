@@ -436,7 +436,7 @@ const NOTE_FEEDBACK_MS = 3000;
 const NOTE_BUZZ_MS = 80;
 
 /**
- * Bouton « Note » : pose un repère à cet instant et à la dernière position
+ * Bouton « Note » : pose un repère à cet instant et à la dernière position, s'il y en a une
  * (`addRecordingMark`), sans rien saisir, puisqu'on est en mouvement ; il se
  * nomme ensuite dans l'analyse. Le bouton dit lui-même « Note N posée »
  * quelques secondes, et le téléphone vibre.
@@ -445,7 +445,7 @@ function NoteButton({ className }: { className?: string }) {
   const [feedback, setFeedback] = useTransientValue<string>(NOTE_FEEDBACK_MS);
   const note = () => {
     const added = addRecordingMark();
-    setFeedback(added ? `Note ${added.n} posée` : 'Pas encore de position : note impossible');
+    setFeedback(added ? `Note ${added.n} posée` : 'Note impossible');
     if (added) void buzz(NOTE_BUZZ_MS).catch(() => undefined);
   };
   return (

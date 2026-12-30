@@ -11,6 +11,7 @@ import { startRun, type IntervalSeries } from '../../recording/intervalTimer';
 import { journalFixLine, journalHeaderLine, journalIntervalsLine, journalNoteLine, parseJournal } from '../../recording/journal';
 import { NATIVE_LOG_FORMAT, NATIVE_LOG_VERSION } from '../../recording/nativeLog';
 import { recorderAlertText } from '../../recording/recorderAlerts';
+import { sessionFromJournal } from '../../recording/resume';
 
 /**
  * Sortie à positions que le GPS n'a jamais suivie (n° 390) : ce qui a été mesuré ou posé (cœur, séance du compteur,
@@ -212,6 +213,20 @@ describe('arrêt sans aucune position', () => {
     const saved = lastSaved();
     expect(analysed(saved)).toEqual({ startMs: T0, endMs: T0 + 80_000, durationS: 80, reps: 2, measures: 0 });
     expect(saved.intervals[0].laps.filter((lap) => lap.kind === 'travail')).toHaveLength(2);
+  });
+
+  it('note seule, sans une seule position (n° 392) : gardée, à son heure, après une coupure aussi', async () => {
+    const recorder = await reload();
+    await recorder.startRecording(running, fakeSource());
+    clockTo(40);
+    expect(recorder.addRecordingMark()?.mark).toEqual({ timeMs: T0 + 40_000, lat: null, lon: null, label: null });
+    clockTo(60);
+    await settle();
+    const cut = journal.text!;
+    await recorder.stopRecording();
+    expect(lastSaved().marks).toEqual([{ timeMs: T0 + 40_000, lat: null, lon: null, label: null }]);
+    expect(analysed(lastSaved()).durationS).toBe(60);
+    expect(sessionFromJournal(parseJournal(cut), [running, baseActivity('muscu')], 1000)?.marks).toEqual(lastSaved().marks);
   });
 
   it('note seule, posée pendant le calage du GPS : gardée', async () => {

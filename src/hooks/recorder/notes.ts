@@ -39,17 +39,16 @@ export const noteFitnessTest = (test: SessionTest, journal: boolean): void => {
 /**
  * Bouton « Note » : pose un repère à cet instant, à la dernière position
  * reçue (pause comprise), écrit tout de suite dans le journal. Rend le repère
- * et son numéro, ou `null` hors d'un enregistrement ou sans position encore.
- * Sans position (muscu), ou avant le premier point gardé (calage du GPS au départ), le repère est à l'heure seule.
+ * et son numéro, ou `null` hors d'un enregistrement. Sans position (muscu, GPS qui n'a encore rien donné), ou avant
+ * le premier point gardé (calage du GPS au départ), le repère est à l'heure seule.
  */
 export const addRecordingMark = (): { mark: SessionMark; n: number } | null => {
   if (state.status !== 'recording' && state.status !== 'paused') return null;
   const fix = rec.heartOnly ? null : rec.lastReceivedFix ?? getLastFix();
-  if (!rec.heartOnly && !fix) return null;
-  // À l'heure des positions, pas à celle de l'horloge (qui en diffère pendant un rejeu) : celle de la dernière
-  // position, plus le temps écoulé depuis sa réception (pause manuelle). Sans position (muscu) : à l'horloge seule.
+  // À l'heure des positions s'il y en a, pas à celle de l'horloge (qui en diffère pendant un rejeu) : celle de la dernière
+  // position, plus le temps écoulé depuis sa réception (pause manuelle). Sans position (muscu, ou aucune reçue encore) : à l'horloge seule.
   const sinceFixMs = fix !== null && fix === rec.lastReceivedFix && rec.lastReceivedAtMs !== null ? Math.max(0, Date.now() - rec.lastReceivedAtMs) : 0;
-  // Trace pas encore commencée, GPS en calage (lot 232), pause comprise : aucune position fiable ; repère à l'heure
+  // Trace pas encore commencée, GPS muet (n° 392) ou en calage (lot 232), pause comprise : aucune position fiable ; repère à l'heure
   // seule, que l'analyse rattache au départ de la trace (`locateMarks`). Jamais avant l'heure du départ : la reprise
   // après coupure ne garde que les repères comptés depuis elle (`recording/resume.ts`).
   const located = fix !== null && (rec.settled || rec.fixes.length > 0);

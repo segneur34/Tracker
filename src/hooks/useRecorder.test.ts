@@ -3,12 +3,14 @@ import { baseActivity } from '../core/activities';
 import { heartRateHistogram, heartRateStats, smoothHeartRate } from '../core/heartRate';
 import { activeDurationS, heartRatePointsFrom, type HeartRateSessionPoint } from '../core/heartRateSession';
 import { nightHrResults } from '../core/nightHeartRate';
+import { locateMarks } from '../core/sessionMarks';
 import { getSportProfile } from '../core/sportProfiles';
 import type { LocationFix, LocationSource, LocationWatchOptions, StopLocation } from '../platform/location';
 import type { MotionCapture } from '../platform/motion';
 import { chronoStartMs, displayedDurationMs, recordingDurationMs, splitIntoSegments } from '../recording/session';
 import { NIGHT_HR_TEST } from '../recording/nightHrTest';
 import { journalFixLine, parseJournal } from '../recording/journal';
+import { sessionFromJournal } from '../recording/resume';
 import { beltRetryOffer } from '../recording/recordingRetry';
 import { recorderAlertText } from '../recording/recorderAlerts';
 import { TRACK_JOB_TIMEOUT, TRACK_JOB_TIMEOUT_MESSAGE } from '../library/trackWorkerClient';
@@ -626,6 +628,32 @@ describe('calage du GPS au départ (lot 232)', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(parseJournal(journal.text!).marks).toEqual([early, placed]);
     expect(recorder.getRecorderState().marks).toEqual([early, placed]);
+  });
+
+  it('« Note » avant toute position (n° 392) : repère à l’heure seule, gardé une fois la trace partie, pause comprise', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(T0);
+    const source = fakeSource();
+    await recorder.startRecording(activity, source);
+    vi.setSystemTime(T0 + 20_000);
+    const first = recorder.addRecordingMark()!;
+    expect(first).toEqual({ mark: { timeMs: T0 + 20_000, lat: null, lon: null, label: null }, n: 1 });
+    await recorder.pauseRecording();
+    vi.setSystemTime(T0 + 30_000);
+    const paused = recorder.addRecordingMark()!.mark;
+    expect(paused).toEqual({ timeMs: T0 + 30_000, lat: null, lon: null, label: null });
+    await recorder.resumeRecording();
+    vi.setSystemTime(T0 + 40_000);
+    for (let s = 40; s <= 50; s++) source.emit(s, 3, 4);
+    expect(recorder.getRecorderState().marks).toEqual([first.mark, paused]);
+    // Ni la trace ni la durée n'en changent.
+    expect(recorder.getRecorderState().stats.firstMs).toBe(T0 + 40_000);
+    // Une reprise après un arrêt brutal les relit, et l'analyse les rattache au départ de la trace.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const relu = sessionFromJournal(parseJournal(journal.text!), [activity], 1000)!;
+    expect(relu.marks).toEqual([first.mark, paused]);
+    const track = recorder.getLiveFixes();
+    expect(locateMarks(track, track.map((_, k) => k), relu.marks).map(({ index, distanceM }) => [index, distanceM])).toEqual([[0, 0], [0, 0]]);
   });
 
   it('« Note » pendant le calage, position datée avant le départ : à l’heure du départ', async () => {

@@ -28,6 +28,7 @@ import { nightHrResults } from '../core/nightHeartRate';
 import NightHrPanel from '../components/NightHrPanel';
 import { NIGHT_HR_TEST } from '../recording/nightHrTest';
 import { heartRatePointsFrom, type HeartRateSessionPoint } from '../core/heartRateSession';
+import { markMinutes } from '../core/sessionMarks';
 import { analyzeHeartRateSession, type SessionPhase } from '../land/heartRateSession';
 import type { ShareStat } from '../core/shareImage';
 import { formatDuration } from '../core/units';
@@ -200,7 +201,7 @@ function MuscuModule() {
                         <ReferenceArea key={`${phase.kind}-${phase.startMs}`} yAxisId="hr" x1={(phase.startMs - t0) / 60_000} x2={(phase.endMs - t0) / 60_000}
                           fill={PHASE_STYLE[phase.kind].color} fillOpacity={PHASE_STYLE[phase.kind].opacity} stroke="none" ifOverflow="hidden" />
                       ))}
-                      {markReferenceLines(marks.located, (m) => (m.mark.timeMs - t0) / 60_000, shownMark, 'hr')}
+                      {markReferenceLines(marks.located, (m) => markMinutes(m.mark, t0), shownMark, 'hr')}
                     </CardioCurve>
                     {phaseKinds.length > 0 && (
                       <div className="an-muscu-legend">

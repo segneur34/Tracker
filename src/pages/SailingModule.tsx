@@ -22,6 +22,7 @@ import { useExpandedAnalysisMap } from '../hooks/useExpandedAnalysisMap';
 import { trackBounds } from '../core/displayConfig';
 import { FLIGHT_TILE_TABS, SAILING_TABS, SAILING_TILE_TABS, tabAnchorId, tabDefaults, tileTab } from '../core/analysisTabs';
 import { nearestIndexAtTime } from '../core/search';
+import { markMinutes, type LocatedMark } from '../core/sessionMarks';
 import { useTimeChartAxis } from '../hooks/useTimeChartAxis';
 import { useSailingChartRows } from '../hooks/useSailingChartRows';
 import { useNarrowScreen } from '../hooks/useNarrowScreen';
@@ -507,9 +508,10 @@ function SailingModule() {
    */
   const heartChartShown = heart.present && trackData.length > 1;
   /** Traits des repères sur les graphes, en minutes depuis le premier point. */
-  const markLines = markReferenceLines(marks.located, (m) => (trackData.length > 0 ? (m.mark.timeMs - trackData[0].timeMs) / 60000 : 0), shownMark);
+  const markX = ({ mark }: LocatedMark): number => markMinutes(mark, trackData[0]?.timeMs);
+  const markLines = markReferenceLines(marks.located, markX, shownMark);
   /** Les mêmes, sur l'axe de la FC. */
-  const hrMarkLines = markReferenceLines(marks.located, (m) => (trackData.length > 0 ? (m.mark.timeMs - trackData[0].timeMs) / 60000 : 0), shownMark, 'hr');
+  const hrMarkLines = markReferenceLines(marks.located, markX, shownMark, 'hr');
   /**
    * Carte en plein écran (téléphone), réglage du vent posé sur la carte (« Régler »), et « +carte » des graphes zoomés :
    * tronçon en violet, cadrage, plein écran carte + graphes au téléphone.

@@ -861,6 +861,7 @@ nearestIndexAtTime | src/core/search.ts | Point le plus proche de l'instant `ms`
 partitionPoint | src/core/search.ts | Premier rang de `[from, length]` pour lequel `before` est faux, `before` étant
 valueAtTime | src/core/search.ts
 locateMarks | src/core/sessionMarks.ts | Place chaque repère sur la trace : point le plus proche dans le temps et
+markMinutes | src/core/sessionMarks.ts | Abscisse d'un repère sur un graphe en minutes depuis le premier point (`firstMs`) : posé avant la p…
 marksWithin | src/core/sessionMarks.ts | Repères de la fenêtre `[fromMs, toMs]`, dans l'ordre du temps.
 readSessionMark | src/core/sessionMarks.ts | Un repère relu, `null` s'il est mal formé ; un nom vide vaut une absence.
 readSessionMarks | src/core/sessionMarks.ts | Repères relus, dans l'ordre du temps ; les mal formés sont écartés, et `null` s'il n'en reste aucun.

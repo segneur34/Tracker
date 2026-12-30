@@ -47,6 +47,7 @@ import { lastByRange, sampledIndicesKeeping, visibleIndexRange } from '../core/c
 import { CHART_MAX_POINTS, trackBounds } from '../core/displayConfig';
 import { defaultActiveThresholdOf, sportTreatment } from '../core/sportProfiles';
 import { nearestIndexAtTime } from '../core/search';
+import { markMinutes } from '../core/sessionMarks';
 import { computeAllTopSegments } from '../core/topSegments';
 import { effectiveSpeedRange, trackColorSegments } from '../core/trackColor';
 import {
@@ -508,7 +509,7 @@ function SurfModule() {
     const minutes = (ms: number) => (track.length > 0 ? (ms - t0) / 60000 : 0);
     return [
       watchedCharts?.speed.areas(),
-      ...markReferenceLines(marks.located, (m) => minutes(m.mark.timeMs), shownMark),
+      ...markReferenceLines(marks.located, (m) => markMinutes(m.mark, track[0]?.timeMs), shownMark),
       // « Montre » allumé, le violet est aux écarts et l'orange à la montre : restent les vagues, en bleu.
       ...(foil && !watchedCharts ? flights : []).map((f) => (
         <ReferenceArea key={`vol-${f.n}`} x1={minutes(f.startMs)} x2={minutes(f.endMs)} fill={FLIGHT_BAND_COLOR} fillOpacity={0.1} ifOverflow="hidden" />
@@ -523,8 +524,7 @@ function SurfModule() {
     ];
   }, [track, marks.located, shownMark, foil, flights, waves, watchedCharts]);
   const heartOverlays = useMemo(() => {
-    const t0 = track.length > 0 ? track[0].timeMs : 0;
-    return [watchedCharts?.heart?.areas, ...markReferenceLines(marks.located, (m) => (m.mark.timeMs - t0) / 60000, shownMark, 'hr')];
+    return [watchedCharts?.heart?.areas, ...markReferenceLines(marks.located, (m) => markMinutes(m.mark, track[0]?.timeMs), shownMark, 'hr')];
   }, [track, marks.located, shownMark, watchedCharts]);
   const hrThresholds = useMemo(() => (hrZones ? { s1: hrZones.s1, s2: hrZones.s2 } : null), [hrZones]);
 

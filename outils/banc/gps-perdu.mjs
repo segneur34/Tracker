@@ -17,6 +17,7 @@
 //  6. (lot 232, calage du GPS au départ) : cette première position est annoncée à 30 m, puis 18 m : « le GPS se cale
 //     (± 30 m) », puis « (± 18 m) », seul sur sa ligne, sans « Réessayer » ni attente, un cercle rond autour de la
 //     position sur la carte, aucun point gardé ; une position à 5 m, 5 s au moins après la première, commence la trace : texte et cercle partent.
+//  7. (n° 392) « Note » pendant cette attente, sans une seule position : « Note 1 posée ».
 // La sortie standard ne porte aucune durée : elle sert à comparer deux passages.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -152,6 +153,9 @@ const waiting = await waitFor(async () => (await rescueText()).includes('Le GPS 
 check('sans position : « Le GPS cherche votre position depuis … » et « Réessayer », sans conseil',
   waiting !== null && (await rescueText()) === 'Le GPS cherche votre position depuis … / Réessayer', await rescueText());
 check('« Activer la localisation » absent dans le navigateur', !(await rescueText()).includes('Activer la localisation'), await rescueText());
+const noteClicked = await clickText('Note');
+const noted = await waitFor(async () => (await evaluate(`[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Note 1 posée')`)), 2000);
+check('« Note » avant la première position : posée', noted !== null, noteClicked);
 /** Bords hauts de « Arrêter » et de « Réessayer », en pixels dans la page : le conseil des 30 s ne doit pas les déplacer. */
 const buttonTops = () => evaluate(`JSON.stringify([
   [...document.querySelectorAll('button.ui-btn--danger')].find((b) => b.textContent.includes('Arrêter') && !b.closest('.ivl')),

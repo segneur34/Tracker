@@ -52,3 +52,4 @@ Le cœur du trou dépasse un petit lot ; proposé : « Note » seule d'abord.
 - Ce qui devrait le lire : le résumé (moyenne, zones, charge ; `SUMMARY_CALC_VERSION` à augmenter), `useAnalysisHeart` des modules voile, terre et surf, la FC moyenne du direct, la reprise du journal, et la FC de la montre, qui remplace aujourd'hui toute celle de la trace.
 - Les graphes et la carte repèrent chaque valeur par l'indice d'un point de trace : le cœur du trou n'en a pas. À décider avec l'utilisateur : le compter dans les chiffres sans le dessiner, ou le dessiner aussi.
 - « Note » : `addRecordingMark` rend `null` sans position ; un repère à l'heure seule suffit, l'analyse le rattache déjà au départ (`locateMarks`), le journal et la reprise le relisent. Piège : ne pas le dater avant le départ.
+- Fait le 30/12 : « Note » avant la première position (lot 392) ; sur les graphes au temps, son trait est au départ (`markMinutes`). Le cœur pendant le trou est le n° 395.

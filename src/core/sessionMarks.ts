@@ -82,3 +82,10 @@ export const locateMarks = (
     return { mark, n: k + 1, index, distanceM: d0 + (d1 - d0) * f };
   });
 };
+
+/**
+ * Abscisse d'un repère sur un graphe en minutes depuis le premier point (`firstMs`) : posé avant la première position
+ * (n° 392), il se place au départ, comme `locateMarks` ; 0 sans trace.
+ */
+export const markMinutes = ({ timeMs }: Pick<SessionMark, 'timeMs'>, firstMs: number | undefined): number =>
+  (firstMs === undefined ? 0 : Math.max(0, timeMs - firstMs) / 60_000);
