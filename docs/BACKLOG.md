@@ -1,6 +1,6 @@
 # Reste à faire
 
-Tenu par Claude ; l'utilisateur n'a jamais à l'ouvrir. `node outils/backlog.mjs` vérifie la forme et imprime le tableau de bord : aucun résumé fait à la main ne le remplace. Prochains numéros : élément 394, essai 306, question Q98.
+Tenu par Claude ; l'utilisateur n'a jamais à l'ouvrir. `node outils/backlog.mjs` vérifie la forme et imprime le tableau de bord : aucun résumé fait à la main ne le remplace. Prochains numéros : élément 395, essai 306, question Q98.
 - Une ligne par élément : `- N · [type] Titre · noté jj/mm · petit|gros · Modèle/effort · état · dépend de : … · détail : chemin` (champs sans objet omis, ordre gardé). N unique, dans la suite des lots, jamais réutilisé ; type `[bogue]`, `[idée]`, `[dette]` ou `[outil]` ; petit = un lot Sonnet ou Opus, une session ; gros = plusieurs lots, ou des données réelles ; détail dans `docs/backlog/N-titre.md` quand la ligne ne suffit pas.
 - Quatre zones, un élément dans une seule : **Maintenant** (en cours ou à valider, sans limite de lots depuis le 25/11 ; un lot sans essai est clos par Claude, jamais soumis à l'utilisateur, depuis le 22/12 ; première ligne : l'APK installée) ; **Ensuite** (prêts, liste numérotée, l'ordre est la priorité, 7 au plus) ; **Ça attend une occasion** (sous une condition écrite en gras, hors de toute limite) ; **Plus tard** (daté, une phrase avec le résultat attendu ; proposé à l'abandon à la revue après 90 jours).
 - Rangement à la mise au propre, posé en clair à l'utilisateur : un chiffre faux ou un usage cassé → tête d'Ensuite ; « vous en servirez-vous à votre prochaine sortie ? » oui → Ensuite, non → Plus tard ; petit et utile passe avant gros et utile. Pas de note de priorité.
@@ -49,7 +49,8 @@ APK et programme Windows 1.1.37 construits le 30/12 (tag v1.1.37, versionCode 10
 
 ## Ensuite
 
-1. 392 · [bogue] Enregistrement, GPS perdu en route : le cœur n'est plus gardé tant que les positions ne reviennent pas (`src/hooks/recorder/reception.ts`, `receiveFix`, le cœur n'est écrit qu'avec une position) et « Note » impossible avant la première position (`src/hooks/recorder/notes.ts`, `addRecordingMark`) ; confirmé par lecture ; résultat attendu : cœur et notes gardés pendant tout le trou · noté 30/12 · petit · Opus/high
+1. 394 · [idée] Comparer depuis la carte des sorties : un bouton « Comparer » dans la sélection (zone ou sorties semblables), vers le parcours du n° 393 ; maquette courte avant le code ; résultat attendu : passer d'une zone de la carte au tableau de comparaison, et revenir à la carte telle que quittée · noté 30/12 · petit · Opus/high · détail : docs/backlog/394-comparer-depuis-la-carte.md
+2. 392 · [bogue] Enregistrement, GPS perdu en route : le cœur n'est plus gardé tant que les positions ne reviennent pas (`src/hooks/recorder/reception.ts`, `receiveFix`, le cœur n'est écrit qu'avec une position) et « Note » impossible avant la première position (`src/hooks/recorder/notes.ts`, `addRecordingMark`) ; confirmé par lecture ; résultat attendu : cœur et notes gardés pendant tout le trou · noté 30/12 · petit · Opus/high · détail : docs/backlog/394-comparer-depuis-la-carte.md (seconde partie)
 
 ## Ça attend une occasion
 
