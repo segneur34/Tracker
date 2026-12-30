@@ -5,7 +5,7 @@ import { isValidBikeWeight } from '../cycling/energy';
 import { JUMP_DOUBTS, type JumpDoubt, type SessionJump } from '../core/jumps';
 import { readSessionMarks, type SessionMark } from '../core/sessionMarks';
 import { isValidSpeedRange, type SpeedRangeMs } from '../core/speedGradient';
-import { getSportProfile, sportFamily, sportTreatment, type Treatment } from '../core/sportProfiles';
+import { getSportProfile, hasPositions, sportFamily, sportTreatment, type Treatment } from '../core/sportProfiles';
 import type { SportType } from '../core/types';
 import { readHeartDevice, readHrSource, readWatchHeartRate, type HeartDevice, type SessionHrSource, type WatchHeartRate } from '../core/watchHeartRate';
 import type { TerrainSamples } from '../land/terrainElevation';
@@ -1487,10 +1487,63 @@ export interface LibrarySession {
 }
 
 /**
+ * Part d'une session de la montre que les enregistrements du téléphone doivent couvrir pour être la même sortie,
+ * enregistrée par les deux (lot 306) : au moins la moitié. Un bout de recouvrement (un enregistrement arrêté en
+ * retard, une autre sortie juste après) ne suffit pas.
+ */
+export const WATCH_SAME_OUTING_SHARE = 0.5;
+
+/** Vrai si ces deux positions d'un résumé (`summaryPoint`, 5 décimales) diffèrent de plus que leur arrondi, une unité de la dernière. */
+const apart = (a: SummaryPoint | undefined, b: SummaryPoint | undefined): boolean =>
+  a !== undefined && b !== undefined && Math.max(Math.abs(a.lat - b.lat), Math.abs(a.lon - b.lon)) > 1.5e-5;
+
+/**
+ * Vrai si ces deux sessions parties au même instant sont deux traces différentes (la montre et le téléphone, lots 377 et
+ * 389), pas deux copies de la même : l'une est un enregistrement du téléphone, et leur fin, leur départ ou leur arrivée
+ * ne sont pas les mêmes. D'après les seules fiches ; deux imports restent des copies, comme toujours (une autre
+ * application peut avoir écourté l'un d'eux).
+ */
+export const isOtherTrack = (a: Pick<SessionRecord, 'source' | 'summary'>, b: Pick<SessionRecord, 'source' | 'summary'>): boolean =>
+  (a.source === 'enregistrement' || b.source === 'enregistrement')
+  && (a.summary.endMs !== b.summary.endMs || apart(a.summary.start, b.summary.start) || apart(a.summary.end, b.summary.end));
+
+type TrackRecord = Pick<SessionRecord, 'source' | 'sport' | 'summary'>;
+
+const durationMs = ({ summary }: TrackRecord): number => summary.endMs - summary.startMs;
+
+/** Vrai si `phone`, enregistrement du téléphone, couvre au moins la moitié de `other`, la session de la montre partie au même instant : la même sortie. */
+const coversWatch = (phone: TrackRecord, other: TrackRecord): boolean =>
+  phone.source === 'enregistrement' && other.source === 'import' && (phone.sport === null || hasPositions(phone.sport))
+  && durationMs(phone) >= WATCH_SAME_OUTING_SHARE * durationMs(other);
+
+/**
+ * Vrai si ces deux sessions du même instant sont une seule sortie : deux copies, ou deux traces ; faux seulement entre la
+ * montre et un enregistrement du téléphone qui n'en couvre pas la moitié.
+ */
+export const isSameOuting = (a: TrackRecord, b: TrackRecord): boolean =>
+  !isOtherTrack(a, b) || a.source === b.source || coversWatch(a, b) || coversWatch(b, a);
+
+/**
+ * Vrai si `other`, du même instant, part avec `removed` que l'on supprime (lot 389). On supprime une sortie : ses copies
+ * partent, et la trace de la montre avec l'enregistrement qui la cachait. L'inverse, non : celui du téléphone n'a pas
+ * été vu par qui supprime la montre. Sous la moitié, le téléphone n'a qu'un bout : aucune ne retire l'autre.
+ */
+export const leavesWith = (other: TrackRecord, removed: TrackRecord): boolean => !isOtherTrack(other, removed) || coversWatch(removed, other);
+
+/**
+ * Vrai si `a` se montre plutôt que `b`, une autre trace du même instant : l'enregistrement du téléphone s'il couvre au
+ * moins la moitié de l'autre (décision du 13/12), sinon la plus longue.
+ */
+const shownOverOther = ({ record: a }: LibrarySession, { record: b }: LibrarySession): boolean =>
+  coversWatch(a, b) || (!coversWatch(b, a) && durationMs(a) > durationMs(b));
+
+/**
  * Une seule session par identité. Deux fichiers de la même trace arrivent
  * quand on fusionne deux dossiers où elle porte des noms différents : on garde
  * celle qui a des notes, sinon le premier nom dans l'ordre alphabétique, et
- * l'on rend les autres pour les signaler.
+ * l'on rend les autres pour les signaler. Deux traces différentes du même instant (`isOtherTrack`) : la synchronisation
+ * n'en suit qu'une par instant, une seule se montre donc aussi (`shownOverOther`) ; `leavesWith` dit si l'autre part
+ * avec elle ou reparaît.
  */
 export const dedupeSessions = (
   sessions: LibrarySession[]
@@ -1503,7 +1556,7 @@ export const dedupeSessions = (
     const current = byStart.get(key);
     if (!current) {
       byStart.set(key, session);
-    } else if (!current.record.notes && session.record.notes) {
+    } else if (isOtherTrack(session.record, current.record) ? shownOverOther(session, current) : !current.record.notes && session.record.notes) {
       byStart.set(key, session);
       duplicates.push(current);
     } else {

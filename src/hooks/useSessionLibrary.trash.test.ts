@@ -407,6 +407,36 @@ describe('session de la corbeille qui revient par un import (programme Windows)'
     expect(files.get(`corbeille/${entry.dir}/2026-10-27_10-00-00_course.json`)).toContain('Genou à surveiller');
   });
 
+  /** Rangement de l'enregistreur (`lastCopy`), au même départ que l'entrée de la corbeille. */
+  const recorded = async (library: Library, text: string) => {
+    const { file } = await library.saveRecordedSession(text, 'running', 'a-marche', [], null, [], true);
+    await drain(library);
+    return library.librarySession(file!)!.record;
+  };
+
+  it('enregistrement repris, la montre du même départ à la corbeille (lot 389) : il garde sa propre fiche, et elle y reste entière', async () => {
+    shell.kind = 'device';
+    const { library } = await deletedWithNotes();
+    const before = [index().entries, trashFiles().map((path) => [path, files.get(path)])];
+    const phone = gpxAt(0).replaceAll('lon="3.8"', 'lon="3.8001"');
+    expect(await recorded(library, phone)).toMatchObject({ source: 'enregistrement', activityId: 'a-marche', analysis: { foil: true }, name: null, notes: null });
+    expect([index().entries, trashFiles().map((path) => [path, files.get(path)])]).toEqual(before);
+  });
+
+  it('enregistrement repris, la corbeille tient plus long que lui (lot 389) : elle garde la fin', async () => {
+    const { library } = await deletedWithNotes();
+    const shorter = gpxAt(0).replace(/<trkpt[^>]*><time>[^<]*:20Z<\/time><\/trkpt>/, '');
+    expect(shorter).not.toBe(gpxAt(0));
+    expect((await recorded(library, shorter)).source).toBe('enregistrement');
+    expect(index().entries).toHaveLength(1);
+  });
+
+  it('enregistrement repris, la même trace à la corbeille : elle reprend sa fiche, et l’entrée part, comme avant', async () => {
+    const { library } = await deletedWithNotes();
+    expect(await recorded(library, gpxAt(0))).toMatchObject({ name: 'Sortie du matin', notes: { comment: 'Genou à surveiller' } });
+    expect(index().entries).toEqual([]);
+  });
+
   it('import du dossier mémoire lui-même : sa corbeille n’est pas réimportée', async () => {
     const library = await openFresh();
     await library.removeSession(FIRST);

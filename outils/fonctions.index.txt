@@ -672,6 +672,7 @@ planeProjection | src/core/geo.ts | Plan local équirectangulaire autour de `ref
 distanceToSegmentM | src/core/geoPlane.ts | Distance de `p` au segment `[a, b]`, en mètres (plan local centré sur `p`).
 pointSegmentDistanceM | src/core/geoPlane.ts | Distance de `p` au segment `[a, b]` d'un plan, en mètres. Segment réduit à un point : distance à ce…
 projectOnSegment | src/core/geoPlane.ts | Pied de `p` sur le segment `[a, b]`, mesuré dans le plan local centré sur
+holdsTrack | src/core/gpxParser.ts | Vrai si le GPX `filed` a tous les points de `brought`, chacun à la même date et à la même position…
 parseGpx | src/core/gpxParser.ts
 parseGpxPath | src/core/gpxParser.ts | Lecture d'un GPX pour en tirer un parcours (planification) : les points de
 banisterTrimp | src/core/heartRate.ts | TRIMP de Banister (charge d'entraînement) : la somme, minute par minute, de
@@ -1230,7 +1231,7 @@ movedSince | src/hooks/sessionLibrary/memory.ts | Vrai si un listage pris au rep
 noteFile | src/hooks/sessionLibrary/memory.ts | Un fichier de `sessions/` vient d'être écrit (`present`), ou retiré : son nom est connu, ou libre.
 publish | src/hooks/sessionLibrary/memory.ts
 publishFound | src/hooks/sessionLibrary/memory.ts | Ouverture d'une mémoire encore vide : publie les sessions déjà lues, la suite vient.
-publishedFields | src/hooks/sessionLibrary/memory.ts | Liste publiée : une session par identité, et les doublons écartés.
+publishedFields | src/hooks/sessionLibrary/memory.ts | Liste publiée : une session par identité, et celles qu'elle cache, copies d'un côté, autres traces…
 rememberUnreadable | src/hooks/sessionLibrary/memory.ts
 replaceSession | src/hooks/sessionLibrary/memory.ts | Met la session à jour dans `all`, tout de suite, et la publie. `quiet`
 resetSessions | src/hooks/sessionLibrary/memory.ts | Dossier mis en service ou quitté : ni session, ni nom, ni tampon.
@@ -1805,8 +1806,11 @@ isBlankGpxText | src/library/record.ts | Vrai pour un GPX vide ou blanc (écritu
 isFitFileName | src/library/record.ts | Fichier d'une montre (`library/fitToGpx.ts`) : converti en GPX à l'import, jamais rangé tel quel.
 isFromWatch | src/library/record.ts | Vrai si la direction saisie `deg` (celle de la fiche, ou du brouillon fait sur elle) vient de la mo…
 isGpxFileName | src/library/record.ts
+isOtherTrack | src/library/record.ts | Vrai si ces deux sessions parties au même instant sont deux traces différentes (la montre et le tél…
+isSameOuting | src/library/record.ts | Vrai si ces deux sessions du même instant sont une seule sortie : deux copies, ou deux traces ; fau…
 isSummaryStale | src/library/record.ts | Vrai si le résumé a été calculé par une version antérieure du calcul.
 isWritableRecord | src/library/record.ts | Faux pour une fiche écrite par une version plus récente : on la lit sans jamais la réécrire.
+leavesWith | src/library/record.ts | Vrai si `other`, du même instant, part avec `removed` que l'on supprime (lot 389). On supprime une…
 lightRecord | src/library/record.ts | Fiche réduite aux champs légers (`RECORD_LIGHT_FIELDS`), pour le cache.
 mapAnalysis | src/library/record.ts | Réglages tirés champ par champ de `value`, dans l'ordre de la table.
 mergeLightRecord | src/library/record.ts | Fiche entière, tirée de celle du disque (`disk`) et de la fiche allégée

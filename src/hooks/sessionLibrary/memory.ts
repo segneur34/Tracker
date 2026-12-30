@@ -4,7 +4,7 @@ import { folderId } from '../../library/libraryCache';
 import { DAMAGED_RECORD_WARNING, FUTURE_RECORD_WARNING, isBlankRecordText } from '../../library/recordText';
 import { indexed, type ListIndex } from '../../library/sessionIndex';
 import {
-  dedupeSessions, imuFileName, isWritableRecord, mergeLightRecord, parseRecordWithRaw, recordFileName,
+  dedupeSessions, imuFileName, isOtherTrack, isWritableRecord, mergeLightRecord, parseRecordWithRaw, recordFileName,
   type LibrarySession, type RecordUnreadable,
 } from '../../library/record';
 import type { FileStat, MemoryFolder } from '../../platform/memoryFolder';
@@ -112,11 +112,12 @@ export const writableFolder = (): MemoryFolder | null => (lib.folder?.readOnly ?
  */
 export const isServedFolder = (f: MemoryFolder): boolean => lib.folder !== null && folderId(lib.folder) === folderId(f);
 
-/** Liste publiée : une session par identité, et les doublons écartés. */
-export const publishedFields = (): Pick<LibraryState, 'sessions' | 'duplicates'> => {
+/** Liste publiée : une session par identité, et celles qu'elle cache, copies d'un côté, autres traces du même instant de l'autre. */
+export const publishedFields = (): Pick<LibraryState, 'sessions' | 'duplicates' | 'otherTracks'> => {
   const { kept, duplicates } = dedupeSessions(lib.all);
   lib.publishPending = false;
-  return { sessions: kept, duplicates: duplicates.map((s) => s.file) };
+  const other = new Set(duplicates.filter((s) => kept.some((k) => k.record.summary.startMs === s.record.summary.startMs && isOtherTrack(s.record, k.record))));
+  return { sessions: kept, duplicates: duplicates.filter((s) => !other.has(s)).map((s) => s.file), otherTracks: [...other].map((s) => s.file) };
 };
 
 export const publish = (): void => {

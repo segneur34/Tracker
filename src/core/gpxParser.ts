@@ -656,6 +656,47 @@ export const parseGpx = (gpxContent: string): ParsedGpx => {
   };
 };
 
+/** Décimales qu'il faut pour écrire ce nombre tel quel, au plus les 100 que `toFixed` accepte. */
+const decimalsOf = (value: number): number => {
+  const [digits, exponent = '0'] = String(value).split('e');
+  return Math.min(100, Math.max(0, (digits.split('.')[1]?.length ?? 0) - Number(exponent)));
+};
+
+/** Décimales des positions d'une trace : les plus nombreuses, un zéro final ne s'y voyant pas (« 3,8 » pour 3,800000). */
+const positionDecimals = (points: readonly RawTrackPoint[]): number =>
+  points.reduce((most, { lat, lon }) => Math.max(most, decimalsOf(lat), decimalsOf(lon)), 0);
+
+/**
+ * Vrai si le GPX `filed` a tous les points de `brought`, chacun à la même date et à la même position : effacer `brought`
+ * ne perd alors aucun point (lot 389). Un même départ ne suffit pas, la montre et le téléphone partent parfois à la même
+ * seconde. Aucun seuil : seul est admis l'arrondi d'une trace écrite avec moins de décimales que l'autre. Des points de plus dans
+ * `filed`, une cadence ou une FC absentes ne comptent pas ; sans position (muscu), les dates seules. Un `filed` illisible
+ * n'a rien.
+ */
+export const holdsTrack = (filed: string, brought: string): boolean => {
+  if (filed === brought) return true;
+  let held: ParsedGpx;
+  try {
+    held = parseGpx(filed);
+  } catch {
+    return false;
+  }
+  const { rawPoints, timedPoints } = parseGpx(brought);
+  const timeOf = ({ time, rawTimeMs }: Pick<RawTrackPoint, 'time' | 'rawTimeMs'>): number => rawTimeMs ?? new Date(time).getTime();
+  const decimals = Math.min(positionDecimals(held.rawPoints), positionDecimals(rawPoints));
+  const sameWritten = (a: number, b: number): boolean => a === b || Number(a.toFixed(decimals)) === Number(b.toFixed(decimals));
+  const at = new Map<number, RawTrackPoint[]>();
+  for (const point of held.rawPoints) {
+    const timeMs = timeOf(point);
+    const others = at.get(timeMs);
+    if (others) others.push(point);
+    else at.set(timeMs, [point]);
+  }
+  const times = new Set(held.timedPoints.map(({ time }) => new Date(time).getTime()));
+  return rawPoints.every((p) => at.get(timeOf(p))?.some((q) => sameWritten(p.lat, q.lat) && sameWritten(p.lon, q.lon)) === true)
+    && timedPoints.every(({ time }) => times.has(new Date(time).getTime()));
+};
+
 /** Tracé d'un GPX, sans notion de temps : la forme d'un parcours à suivre. */
 export interface ParsedGpxPath {
   /** Positions dans l'ordre du fichier ; altitude en mètres quand le fichier la porte. */

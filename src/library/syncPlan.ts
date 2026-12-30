@@ -1,5 +1,5 @@
 import { uniqueSessionFileName } from './naming';
-import { dedupeSessions, imuFileName, isGpxFileName, recordFileName, type SessionRecord } from './record';
+import { dedupeSessions, imuFileName, isGpxFileName, isOtherTrack, isSameOuting, leavesWith, recordFileName, type SessionRecord } from './record';
 import { sameStamp } from './recordMerge';
 import {
   SYNC_SIDES, otherSyncSide, syncBaseLine,
@@ -49,7 +49,16 @@ import { recordedSpans, replacedByPhone } from './watchIntake';
  * moins la moitié de celle de la montre (`replacedByPhone`, sinon elles se rencontrent comme les autres), la sienne est
  * recopiée à côté (`SyncItem.besideWatch`), comme une session neuve ; elle seule compte ensuite et voyage. Celle de la
  * montre attend sur l'ordinateur que `watchDuplicates.ts` range sa trace, reporte sa saisie et la retire. Déjà suivies
- * ensemble, elles le restent : chacune a pu être modifiée depuis.
+ * ensemble, elles le restent : chacune a pu être modifiée depuis. La copie de la montre déjà recopiée sur le téléphone,
+ * et l'enregistrement de celui-ci rangé à côté d'elle ensuite (application tuée en route, journal repris, lot 389) : c'est
+ * encore leur première rencontre. La copie de la montre reste alors sur le téléphone, cachée ; c'est la même sortie, et
+ * supprimer celle-ci d'un côté retire partout les deux traces (`leavesWith`). S'il n'en couvre pas la moitié, la montre reste
+ * suivie seule, et son bout à lui sur le téléphone : supprimer l'une ne retire l'autre d'aucun côté, qui se présente ensuite
+ * comme une session neuve. De même si chaque appareil n'a que la sienne (`apartFromGone`).
+ *
+ * Quand la base suit une trace des deux côtés et qu'un seul en montre une autre, que l'autre côté n'a pas (montre
+ * restaurée de la corbeille, sortie de la montre importée à la main), celle qui est montrée est recopiée à côté et devient
+ * celle que la base suit (`shownElsewhere`).
  */
 
 /** Au-delà de ce nombre de sessions à retirer en une fois, la synchronisation demande avant de supprimer. */
@@ -438,7 +447,7 @@ const chosenCopy = (copies: readonly Seen[]): Seen => {
   // Les fiches sont ramenées au même instant, celui que la base ou la fiche a donné à toutes ces copies.
   const { kept } = dedupeSessions(withRecord.map((s) => {
     const record = s.record as SessionRecord;
-    return { file: s.files.gpx.name, record: { ...record, summary: { ...record.summary, startMs: 0 } }, readOnly: false, warning: null };
+    return { file: s.files.gpx.name, record: { ...record, summary: { ...record.summary, startMs: s.startMs ?? 0 } }, readOnly: false, warning: null };
   }));
   return withRecord.find((s) => s.files.gpx.name === kept[0].file) ?? withRecord[0];
 };
@@ -450,6 +459,9 @@ interface SideSessions {
   copies: Map<number, Seen[]>;
   duplicates: Seen[];
 }
+
+/** Vrai si ces deux copies d'une même identité sont deux traces différentes (`isOtherTrack`). */
+const otherTracks = (a: Seen, b: Seen): boolean => a.record !== null && b.record !== null && isOtherTrack(a.record, b.record);
 
 /** Vrai si cette session est une sortie enregistrée par un téléphone, avec des positions (`recordedSpans`). */
 const isPhoneOuting = ({ record }: Seen): boolean => record !== null && recordedSpans([record]).length > 0;
@@ -464,10 +476,21 @@ const yieldsToPhone = (own: Seen, phone: Seen, others: readonly Seen[]): boolean
   && replacedByPhone(own.record.summary, [phone, ...others].flatMap(({ record }) => (record ? [{ ...record.summary, source: record.source, sport: record.sport }] : [])));
 
 /**
- * Une session par identité ; les autres copies sont gardées à part : elles ne voyagent pas, mais partent avec elle.
- * `watchImports` : à ces identités, un enregistrement du téléphone compte toujours avant la session de la montre.
+ * Vrai si la base suit des deux côtés la trace de l'ordinateur (`own`), et que celle du téléphone (`phone`) en est une
+ * autre : arrivée après cette synchronisation, elles se rencontrent pour la première fois (lot 389).
  */
-const oneByIdentity = (seen: readonly Seen[], watchImports: ReadonlySet<number> = new Set()): SideSessions => {
+const followsCopyOf = (line: SyncBaseSession, own: Seen, phone: Seen): boolean =>
+  SYNC_SIDES.every((side) => line[side].gpx.size === own.files.gpx.size) && phone.files.gpx.size !== own.files.gpx.size;
+
+/**
+ * Une session par identité ; les autres copies sont gardées à part : elles ne voyagent pas, mais partent avec elle.
+ * `watchImports` : à ces identités, un enregistrement du téléphone compte toujours avant la session de la montre. Deux
+ * traces différentes parmi elles (lot 389) : celle que la base suit (`followed`, son GPX) compte, pour que l'échange ne passe pas de
+ * l'une à l'autre.
+ */
+const oneByIdentity = (
+  seen: readonly Seen[], followed: (startMs: number) => SyncStamp | null, watchImports: ReadonlySet<number> = new Set(),
+): SideSessions => {
   const copies = new Map<number, Seen[]>();
   for (const s of seen) {
     if (s.startMs !== null) copies.set(s.startMs, [...(copies.get(s.startMs) ?? []), s]);
@@ -476,7 +499,10 @@ const oneByIdentity = (seen: readonly Seen[], watchImports: ReadonlySet<number> 
   const duplicates: Seen[] = [];
   for (const [startMs, group] of copies) {
     const phones = watchImports.has(startMs) ? group.filter(isPhoneOuting) : [];
-    const chosen = chosenCopy(phones.length > 0 ? phones : group);
+    const candidates = phones.length > 0 ? phones : group;
+    const line = candidates.some((s) => otherTracks(s, candidates[0])) ? followed(startMs) : null;
+    const known = candidates.filter((s) => s.files.gpx.size === line?.size);
+    const chosen = chosenCopy(known.length > 0 ? known : candidates);
     kept.set(startMs, chosen);
     duplicates.push(...group.filter((s) => s !== chosen));
   }
@@ -514,8 +540,9 @@ export const planSync = (input: SyncInput): SyncPlan => {
   const { base } = pair;
   const seen = { computer: input.computer.sessions.map((s) => interpret(s, 'computer', input)), phone: input.phone.sessions.map((s) => interpret(s, 'phone', input)) };
   const watchImports = new Set(input.watchImports ?? []);
-  const computer = oneByIdentity(seen.computer, watchImports);
-  const phone = oneByIdentity(seen.phone);
+  const followed = (side: SyncSideName) => (startMs: number): SyncStamp | null => syncBaseLine(base, startMs)?.[side].gpx ?? null;
+  const computer = oneByIdentity(seen.computer, followed('computer'), watchImports);
+  const phone = oneByIdentity(seen.phone, followed('phone'));
   const taken: Record<SyncSideName, string[]> = { computer: [...input.computer.names], phone: [...input.phone.names] };
   const present: Record<SyncSideName, ReadonlySet<string>> = {
     computer: new Set(input.computer.names.map((name) => name.toLowerCase())),
@@ -695,11 +722,43 @@ export const planSync = (input: SyncInput): SyncPlan => {
     };
   };
 
+  /** Les copies d'un côté que la suppression de la session emporte (`leavesWith`), comme `removeSession` dans la mémoire (lot 389). */
+  const outingCopies = ({ kept, copies }: SideSessions, startMs: number): Seen[] => {
+    const own = kept.get(startMs)?.record;
+    return (copies.get(startMs) ?? []).filter((copy) => !own || !copy.record || leavesWith(copy.record, own));
+  };
+
+  /**
+   * Vrai si la session supprimée de ce côté (`gone`) était une autre sortie que celle de l'autre (`left`) : suivies ensemble
+   * sans être la même trace, le téléphone n'ayant qu'un bout de celle de la montre. D'après la dernière fiche connue ; sans
+   * elle, la suppression passe, comme pour toute session.
+   */
+  const apartFromGone = (startMs: number, gone: SyncSideName, left: Seen, line: SyncBaseSession): boolean => {
+    const text = line.computer.gpx.size !== line.phone.gpx.size ? ancestorsOf(startMs)[gone] : null;
+    const record = text === null ? null : inspectSyncRecord(text).record;
+    return record !== null && left.record !== null && !isSameOuting(record, left.record);
+  };
+
+  /**
+   * La trace montrée d'un côté quand ce n'est pas celle que la base suit des deux, et que l'autre côté ne l'a pas : elle y
+   * part à son tour. Pas celle de la montre que les enregistrements du téléphone couvrent : elle va être retirée.
+   */
+  const shownElsewhere = (startMs: number, o: Seen, t: Seen, line: SyncBaseSession): { from: SyncSideName; shown: Seen } | null => {
+    if (!SYNC_SIDES.every((side) => line[side].gpx.size === o.files.gpx.size) || t.files.gpx.size !== o.files.gpx.size) return null;
+    const copies = { computer: computer.copies.get(startMs) ?? [], phone: phone.copies.get(startMs) ?? [] };
+    for (const from of SYNC_SIDES) {
+      const shown = chosenCopy(copies[from]);
+      if (!otherTracks(shown, o) || copies[otherSyncSide(from)].some((s) => s.files.gpx.size === shown.files.gpx.size)) continue;
+      if (!yieldsToPhone(shown, t, staying())) return { from, shown };
+    }
+    return null;
+  };
+
   /** Supprimée sur le téléphone : toutes les copies de l'ordinateur vont à sa corbeille. */
   const deletedOnPhone = (startMs: number, line: SyncBaseSession): SyncItem => ({
     ...itemOf(startMs, 'deletedOnPhone', computer.kept.get(startMs) ?? null, null),
     ops: [
-      ...(computer.copies.get(startMs) ?? []).map((copy): SyncOp => ({ kind: 'trash', files: stampsOf(copy.files), absent: line.phone.gpx.name })),
+      ...outingCopies(computer, startMs).map((copy): SyncOp => ({ kind: 'trash', files: stampsOf(copy.files), absent: line.phone.gpx.name })),
       ...phoneLeftoversOp(startMs, line),
     ],
     base: { kind: 'forget' },
@@ -711,7 +770,7 @@ export const planSync = (input: SyncInput): SyncPlan => {
    * suivie, rien ne dit que l'ordinateur en a reçu quoi que ce soit.
    */
   function deletedOnComputer(startMs: number, line: SyncBaseSession | null): SyncItem {
-    const removals = (phone.copies.get(startMs) ?? []).map((copy): SyncOp => {
+    const removals = outingCopies(phone, startMs).map((copy): SyncOp => {
       const keep = keepOf(startMs, copy, line);
       return {
         kind: 'removeFromPhone', files: stampsOf(copy.files), absent: line?.computer.gpx.name ?? null, keep, recordText: keep === 'record' ? copy.text : null,
@@ -753,24 +812,47 @@ export const planSync = (input: SyncInput): SyncPlan => {
     ...[...phone.kept].filter(([startMs]) => !computer.kept.has(startMs) && !syncBaseLine(base, startMs) && !base?.held.includes(startMs) && trashedFiles(startMs).length === 0),
   ].map(([, s]) => s);
 
+  /**
+   * Les deux copies à confronter. Quand la base suit une même trace des deux côtés et que les copies retenues en sont deux
+   * différentes (lot 389), soit la trace suivie a été supprimée d'un côté, où l'autre reste : ce côté ne l'a plus ; soit une
+   * copie a été coupée avant que la base le note : celle de l'ordinateur est déjà sur le téléphone.
+   */
+  const sidesOf = (startMs: number, line: SyncBaseSession | null): { o: Seen | null; t: Seen | null } => {
+    const o = computer.kept.get(startMs) ?? null;
+    const t = phone.kept.get(startMs) ?? null;
+    if (!o || !t || !line || line.computer.gpx.size !== line.phone.gpx.size || !otherTracks(o, t)) return { o, t };
+    const gone = (side: SyncSideName, here: Seen, there: Seen): boolean =>
+      here.files.gpx.size !== line[side].gpx.size && there.files.gpx.size === line[side].gpx.size && !present[side].has(line[side].gpx.name.toLowerCase());
+    if (gone('computer', o, t)) return { o: null, t };
+    if (gone('phone', t, o)) return { o, t: null };
+    return { o, t: phone.copies.get(startMs)?.find((s) => s.files.gpx.size === o.files.gpx.size) ?? t };
+  };
+
   const identities = new Set([...computer.kept.keys(), ...phone.kept.keys(), ...(base?.sessions.map((s) => s.startMs) ?? []), ...(base?.held ?? [])]);
   const items: SyncItem[] = [];
   for (const startMs of [...identities].sort((a, b) => a - b)) {
-    const o = computer.kept.get(startMs) ?? null;
-    const t = phone.kept.get(startMs) ?? null;
     const line = syncBaseLine(base, startMs);
+    const { o, t } = sidesOf(startMs, line);
+    /** L'enregistrement du téléphone que l'ordinateur n'a encore jamais rencontré. */
+    const own = !line ? t : o && (phone.copies.get(startMs) ?? []).find((s) => isPhoneOuting(s) && followsCopyOf(line, o, s));
     // Jamais « supprimée de ce côté » tant qu'un fichier y porte encore le nom que la base donnait à son GPX : il a
     // changé de taille et sa fiche manque ou ne se lit plus, ou le listage en dit trop peu pour conclure.
     const hidden = line !== null && ((!o && present.computer.has(line.computer.gpx.name.toLowerCase())) || (!t && present.phone.has(line.phone.gpx.name.toLowerCase())));
+    /** La trace à recopier de l'autre côté, à côté de celle qui s'y trouve. */
+    const beside = !o || !t || hidden ? null
+      : own && watchImports.has(startMs) && yieldsToPhone(o, own, staying()) ? { from: 'phone' as const, shown: own }
+        : line && shownElsewhere(startMs, o, t, line);
     const item = hidden ? { ...itemOf(startMs, 'followed', o, t), left: 'changedGpx' as const }
-      : o && t ? (!line && watchImports.has(startMs) && yieldsToPhone(o, t, staying())
-        // Rien n'est supprimé : la corbeille, qui peut tenir une ancienne session du même instant, ne la retient pas.
-        ? { ...fresh(startMs, 'phone', t, true), besideWatch: o.files.gpx.name } : both(startMs, o, t, line))
-        : !line ? (o ? fresh(startMs, 'computer', o) : t ? fresh(startMs, 'phone', t) : deletedOnBoth(startMs, null))
-          // Suppression refusée : la session retourne là où elle manque, au lieu de partir de là où elle est encore.
-          : o ? (refused.has(startMs) ? fresh(startMs, 'computer', o) : changedHere(startMs, 'computer', o) ? revived(startMs, 'computer', o) : deletedOnPhone(startMs, line))
-            : t ? (refused.has(startMs) ? fresh(startMs, 'phone', t) : changedHere(startMs, 'phone', t) ? revived(startMs, 'phone', t) : deletedOnComputer(startMs, line))
-              : deletedOnBoth(startMs, line);
+      // Rien n'est supprimé : la corbeille, qui peut tenir une ancienne session du même instant, ne la retient pas.
+      : o && beside ? { ...fresh(startMs, beside.from, beside.shown, true), ...(beside.from === 'phone' ? { besideWatch: o.files.gpx.name } : {}) }
+        : o && t ? both(startMs, o, t, line)
+          : !line ? (o ? fresh(startMs, 'computer', o) : t ? fresh(startMs, 'phone', t) : deletedOnBoth(startMs, null))
+            // Suppression refusée : la session retourne là où elle manque, au lieu de partir de là où elle est encore.
+            : o ? (refused.has(startMs) ? fresh(startMs, 'computer', o) : changedHere(startMs, 'computer', o) ? revived(startMs, 'computer', o)
+              : apartFromGone(startMs, 'phone', o, line) ? fresh(startMs, 'computer', o, true) : deletedOnPhone(startMs, line))
+              : t ? (refused.has(startMs) ? fresh(startMs, 'phone', t) : changedHere(startMs, 'phone', t) ? revived(startMs, 'phone', t)
+                : apartFromGone(startMs, 'computer', t, line) ? fresh(startMs, 'phone', t, true) : deletedOnComputer(startMs, line))
+                : deletedOnBoth(startMs, line);
     if (item) items.push(item);
   }
 

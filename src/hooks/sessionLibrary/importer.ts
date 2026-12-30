@@ -35,7 +35,9 @@ import { ensureRecordWritten } from './recordWrites';
  * trouve. Ne lève d'erreur que si l'écriture échoue : l'enregistreur garde
  * alors son journal. Une session mise en attente faute de dossier y attend
  * avec ses capteurs et sa fiche (activité, foil, séances, repères, test),
- * rangées avec elle dès qu'un dossier est là (`flushPending`). Une session
+ * rangées avec elle dès qu'un dossier est là (`flushPending`). Une autre trace
+ * partie à la même seconde (la montre) n'est pas elle : la session est rangée
+ * à côté (`AddOptions.lastCopy`, lot 389). Une session
  * déjà dans la mémoire (fiche coupée par un arrêt de l'application) reçoit
  * de l'enregistrement ce qui manque à sa fiche (`completeRecord`), écrite
  * avant de rendre la main ; en échec, une erreur, même à un second essai où
@@ -60,7 +62,7 @@ export const saveRecordedSession = async (
   const result = await addGpx(text, 'enregistrement', {
     // Calcul inconnu (journal sans en-tête) : rien de deviné, la session est rangée « à classer ».
     sport, activityId: activityId ?? undefined, intervals, marks, motion: motion ?? undefined, foil: foil ?? undefined, test: test ?? undefined,
-    speedAccuracy: speedAccuracy ?? undefined, hrDevice: hrDevice ?? undefined,
+    speedAccuracy: speedAccuracy ?? undefined, hrDevice: hrDevice ?? undefined, lastCopy: true,
   });
   switch (result.status) {
     case 'added':

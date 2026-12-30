@@ -162,7 +162,7 @@ export const flushPending = async (): Promise<void> => {
       const imu = listed.has(imuFileName(name)) ? await readPendingImu(pending, imuFileName(name)) : null;
       const fromTemp = imu ? null : await readPendingImuTemp(pending, imuTemp);
       const motion = imu ?? fromTemp;
-      const result = await addGpx(text, 'enregistrement', { motion: motion ?? undefined, ...record.options, into });
+      const result = await addGpx(text, 'enregistrement', { motion: motion ?? undefined, ...record.options, into, lastCopy: true });
       if (notCompleted(result)) {
         reportPendingNotCompleted(name, result);
       } else if (await notWritten(name, result)) {
@@ -217,7 +217,7 @@ export const flushPending = async (): Promise<void> => {
       const imu = session.imu ? await readPendingImu(pending, session.imu) : null;
       const fromTemp = imu ? null : await readPendingImuTemp(pending, session.imuTemp);
       const motion = imu ?? fromTemp;
-      const result = await addGpx(text, 'enregistrement', { motion: motion ?? undefined, ...record.options, into });
+      const result = await addGpx(text, 'enregistrement', { motion: motion ?? undefined, ...record.options, into, lastCopy: true });
       if (notCompleted(result)) {
         reportPendingNotCompleted(session.gpx, result);
       } else if (await notWritten(session.gpx, result)) {

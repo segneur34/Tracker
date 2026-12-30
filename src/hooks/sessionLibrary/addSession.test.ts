@@ -6,6 +6,7 @@ import { analyzeGpx } from '../../library/summaryOptions';
 import { handleTrackRequest, type TrackRequest, type TrackResponse } from '../../library/trackWorkerProtocol';
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import type { SessionTest } from '../../recording/fitnessTest';
+import { sessionFileName } from '../../recording/session';
 import { settle, trackTestTimers } from '../../test/library.fixture';
 import { createFakeFolder } from '../../test/memoryFolder.fixture';
 import { sessionRecord } from '../../test/record.fixture';
@@ -428,6 +429,115 @@ describe('plafond de taille d’une session à l’import (repris de Gtracker, l
     expect(report.retryable).toEqual([]);
     expect(report.invalid).toEqual([]);
     expect(report.added).toHaveLength(1);
+  });
+});
+
+describe.each([1, 5])('enregistrement parti à la même seconde qu’une autre session (lot 389), à %i Hz', (hz) => {
+  const raw = sailRaw({ windDeg: 20, legs: upDownLegs(2, 60), hz });
+  const phone = gpxOf(raw);
+  /** La montre, au même poignet et au même instant : quelques mètres à côté, et arrêtée 30 s plus tôt. */
+  const watch = gpxOf(raw.slice(0, -30 * hz).map((p) => ({ ...p, lat: p.lat + 0.00003 })));
+  const MARKS = [{ timeMs: Date.parse(String(raw[0].time)) + 5_000, lat: null, lon: null, label: 'Bouée' }];
+  /** Rangement de l'enregistreur : ce qu'il efface ensuite dépend de ce qui est rendu ici. */
+  const save = (library: Awaited<ReturnType<typeof openFresh>>['library'], text = phone, motion: Uint8Array | null = null) =>
+    library.saveRecordedSession(text, 'wingfoil', 'voile', [], motion, MARKS);
+
+  /** La mémoire du téléphone, la session de la montre recopiée par la synchronisation. */
+  const withWatch = async (notes: string | null = null) => {
+    const opened = await openFresh();
+    const added = await opened.addGpx(watch, 'import', { sport: 'kite', record: sessionRecord({ source: 'import', sport: 'kite', name: notes }) });
+    const watchFile = added.file!;
+    const paths = [`sessions/${watchFile}`, `sessions/${watchFile.replace(/\.gpx$/, '.json')}`];
+    return { ...opened, watchFile, before: paths.map((path) => [path, files.get(path)] as const) };
+  };
+  const gpxCount = (): number => sessionFiles().filter(([path]) => path.endsWith('.gpx')).length;
+
+  it('la trace du téléphone est rangée à côté, avec sa fiche et ses capteurs ; celle de la montre n’est pas touchée', async () => {
+    const { library, watchFile, before } = await withWatch('Au poignet');
+    pruneResult = new Uint8Array([1, 2]);
+    const { file, kept, location } = await save(library, phone, new Uint8Array([1, 2, 3]));
+    expect(kept).toBe(true);
+    expect(location).not.toBe('déjà dans la mémoire');
+    expect(file).not.toBe(watchFile);
+    expect(files.get(`sessions/${file}`)).toBe(phone);
+    expect(library.librarySession(file!)?.record).toMatchObject({ source: 'enregistrement', activityId: 'voile', marks: MARKS, name: null });
+    expect([...bytes.keys()]).toEqual([`sessions/${file!.replace(/\.gpx$/, '.imu')}`]);
+    for (const [path, text] of before) expect(files.get(path)).toBe(text);
+    // Celle qui vient d'être enregistrée est montrée : cachée, l'effacement de l'autre l'emporterait sans un mot.
+    expect(library.readLibraryState().sessions.map((s) => s.file)).toEqual([file]);
+    // Dite à part des vraies copies : elle ne s'efface pas comme un double.
+    expect(library.readLibraryState()).toMatchObject({ duplicates: [], otherTracks: [watchFile] });
+  });
+
+  it.each([
+    ['même fin à la seconde', raw, 'phone'],
+    ['téléphone coupé avant la moitié', raw.slice(0, Math.floor(raw.length / 4)), 'watch'],
+  ])('%s, montre annotée : la bonne est montrée ; la montre part avec l’enregistrement qui la cache, jamais l’inverse', async (_what, phoneRaw, shown) => {
+    const whole = gpxOf(raw.map((p) => ({ ...p, lat: p.lat + 0.00003 })));
+    const text = gpxOf(phoneRaw);
+    for (const removed of ['phone', 'watch'] as const) {
+      reset();
+      const { library, addGpx } = await openFresh();
+      const record = sessionRecord({ source: 'import', sport: 'wingfoil', name: 'Au poignet', notes: { comment: 'Belle heure', savedAt: 5 } as never });
+      const watchFile = (await addGpx(whole, 'import', { record })).file!;
+      const phoneFile = (await save(library, text)).file!;
+      const file = { phone: phoneFile, watch: watchFile };
+      const left = removed === 'watch' ? [file.phone] : shown === 'phone' ? [] : [file.watch];
+      expect(library.readLibraryState().sessions.map((s) => s.file)).toEqual([file[shown as 'phone' | 'watch']]);
+      await library.removeSession(file[removed]);
+      expect(sessionFiles().map(([path]) => path).filter((path) => path.endsWith('.gpx'))).toEqual(left.map((name) => `sessions/${name}`));
+      expect(library.readLibraryState().sessions.map((s) => s.file)).toEqual(left);
+    }
+  });
+
+  it('journal rejoué deux fois de suite, puis après un redémarrage : jamais de troisième copie', async () => {
+    const { library } = await withWatch();
+    const { file } = await save(library);
+    for (let k = 0; k < 2; k++) expect(await save(library)).toEqual({ file, location: 'déjà dans la mémoire', kept: true });
+    // Application tuée entre le GPX et sa fiche : la relecture en refait une, que le journal complète.
+    await library.flushBeforeExit();
+    files.delete(`sessions/${file!.replace(/\.gpx$/, '.json')}`);
+    const { library: again } = await openFresh();
+    expect(await save(again)).toEqual({ file, location: 'déjà dans la mémoire', kept: true });
+    expect(again.librarySession(file!)?.record.marks).toEqual(MARKS);
+    expect(gpxCount()).toBe(2);
+  });
+
+  it('écriture refusée : l’erreur remonte, le journal reste, la montre est intacte, et un nouvel essai range la trace', async () => {
+    const { library, before } = await withWatch();
+    refuseRecords = true;
+    for (let k = 0; k < 2; k++) await expect(save(library)).rejects.toThrow('écriture refusée');
+    refuseRecords = false;
+    expect(sessionFiles().sort()).toEqual([...before].sort());
+    const { file } = await save(library);
+    expect(files.get(`sessions/${file}`)).toBe(phone);
+    expect(gpxCount()).toBe(2);
+  });
+
+  it('la session de la montre copiée depuis la dernière lecture du dossier, sous le nom que prendrait l’enregistrement : pas écrasée', async () => {
+    const { library } = await openFresh();
+    const name = sessionFileName(Date.parse(String(raw[0].time)), 'wingfoil');
+    files.set(`sessions/${name}`, watch);
+    files.set(`sessions/${name.replace(/\.gpx$/, '.json')}`, 'fiche de la montre');
+    const { file } = await save(library);
+    expect(file).toBe(name.replace(/\.gpx$/, '-2.gpx'));
+    expect(files.get(`sessions/${file}`)).toBe(phone);
+    expect(files.get(`sessions/${name}`)).toBe(watch);
+    expect(files.get(`sessions/${name.replace(/\.gpx$/, '.json')}`)).toBe('fiche de la montre');
+  });
+
+  it('un enregistrement rangé plus court que son journal : la suite n’est pas perdue', async () => {
+    const { library } = await openFresh();
+    const short = await save(library, gpxOf(raw.slice(0, -10 * hz)));
+    const whole = await save(library);
+    expect(whole.file).not.toBe(short.file);
+    expect(files.get(`sessions/${whole.file}`)).toBe(phone);
+  });
+
+  it('un import du même instant reste un doublon, comme avant : rien n’en est effacé ensuite', async () => {
+    const { addGpx, watchFile } = await withWatch();
+    expect(await addGpx(phone, 'import', {})).toMatchObject({ status: 'duplicate', file: watchFile });
+    expect(gpxCount()).toBe(1);
   });
 });
 

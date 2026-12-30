@@ -4,11 +4,11 @@ import { formatDuration, formatSessionDate } from '../core/units';
 import { roughDuration } from '../core/watchCompare';
 import type { IntervalSeries } from '../recording/intervalTimer';
 import type { NewRecordOptions } from './newRecord';
-import type { RecordEditTimes, SessionAnalysis, SessionRecord } from './record';
+import { WATCH_SAME_OUTING_SHARE, type RecordEditTimes, type SessionAnalysis, type SessionRecord } from './record';
 import { GEAR_SETTINGS, intervalsWithin } from './sessionEdits';
 import { TRASH_KEEP_DAYS } from './trash';
 import {
-  WATCH_SAME_OUTING_SHARE, coveredShare, mostCoveringPhone, recordedSpans, spansOverlap, type WatchMemorySpan, type WatchSourceSpan,
+  coveredShare, mostCoveringPhone, recordedSpans, spansOverlap, type WatchMemorySpan, type WatchSourceSpan,
 } from './watchIntake';
 
 /**

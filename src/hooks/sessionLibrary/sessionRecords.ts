@@ -1,7 +1,7 @@
 import { sessionPath } from '../../library/folderLayout';
 import { isBlankRecordText, recordToKeep } from '../../library/recordText';
 import {
-  imuFileName, mergeLightRecord, parseRecordWithRaw, recordFileName, type LibrarySession,
+  imuFileName, leavesWith, mergeLightRecord, parseRecordWithRaw, recordFileName, type LibrarySession,
   type RecordPatch, type RecordUnreadable, type SessionRecord,
 } from '../../library/record';
 import { READ_ONLY_MEMORY_MESSAGE, type MemoryFolder } from '../../platform/memoryFolder';
@@ -98,7 +98,7 @@ export const updateSessionRecord = (file: string, patch: RecordPatch): void => {
 
 /**
  * Supprime une session : son GPX, sa fiche et ses capteurs, ainsi que les copies de la même
- * trace sous un autre nom, qui sans cela prendraient sa place dans la liste. Elles quittent
+ * sortie sous un autre nom (`leavesWith`), qui sans cela prendraient sa place dans la liste. Elles quittent
  * la liste avant les suppressions sur le disque, et restent dans `removing` jusqu'à la fin :
  * un recalcul de fond qui les traite ne les y remet pas (E-B4, 27/10). Dans le programme Windows, tout cela est
  * d'abord recopié dans la corbeille (`stashSession`), qui le garde 30 jours ; si la copie échoue, rien n'est retiré.
@@ -113,7 +113,9 @@ export const removeSession = async (file: string, { alone = false } = {}): Promi
     setState({ error: READ_ONLY_MEMORY_MESSAGE });
     return;
   }
-  const files = alone ? [file] : lib.all.filter((s) => s.record.summary.startMs === session.record.summary.startMs).map((s) => s.file);
+  // La trace de la montre cachée par l'enregistrement du même instant part avec lui ; sinon, l'autre trace reste et reparaît.
+  const files = alone ? [file] : lib.all
+    .filter((s) => s.record.summary.startMs === session.record.summary.startMs && leavesWith(s.record, session.record)).map((s) => s.file);
   // Programme Windows : une copie part d'abord à la corbeille ; si elle échoue, rien n'est retiré.
   const trash = trashFolderOf(f);
   if (trash) {

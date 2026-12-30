@@ -69,7 +69,7 @@ function MemoryStatus({
   collapse?: { open: boolean; onToggle: () => void };
 }) {
   const library = useLibraryFields(
-    'status', 'folderKind', 'folderLabel', 'memoryReadOnly', 'reason', 'sessions', 'scanning', 'pendingCount', 'duplicates', 'unreadable', 'tooLarge', 'message', 'error', 'advisedFolder'
+    'status', 'folderKind', 'folderLabel', 'memoryReadOnly', 'reason', 'sessions', 'scanning', 'pendingCount', 'duplicates', 'otherTracks', 'unreadable', 'tooLarge', 'message', 'error', 'advisedFolder'
   );
   const { status, folderKind, folderLabel } = library;
   const canChoose = canChooseMemoryFolder();
@@ -152,7 +152,7 @@ function MemoryStatus({
   const creating = library.scanning && library.scanning.creating.done < library.scanning.creating.total
     ? library.scanning.creating : null;
   const attention = status !== 'ready' || library.memoryReadOnly || creating !== null || library.pendingCount > 0
-    || library.duplicates.length > 0 || library.unreadable.length > 0 || library.tooLarge.length > 0;
+    || library.duplicates.length > 0 || library.otherTracks.length > 0 || library.unreadable.length > 0 || library.tooLarge.length > 0;
   if (compact && !attention) {
     return (
       <>
@@ -364,6 +364,12 @@ function MemoryStatus({
           <p style={mutedStyle}>
             {plural(library.duplicates.length, 'fichier')} en double ignoré{library.duplicates.length > 1 ? 's' : ''} : même
             trace sous un autre nom ({library.duplicates.join(', ')}).
+          </p>
+        )}
+        {library.otherTracks.length > 0 && (
+          <p style={mutedStyle}>
+            {plural(library.otherTracks.length, 'fichier')}, même départ, autre trace : gardé{library.otherTracks.length > 1 ? 's' : ''}{' '}
+            ({library.otherTracks.join(', ')}), l'autre trace est montrée.
           </p>
         )}
         {library.unreadable.length > 0 && (

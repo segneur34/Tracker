@@ -19,8 +19,10 @@ import {
   completeRecord,
   dedupeSessions,
   findLegacyNotes,
+  isSameOuting,
   isSummaryStale,
   isWritableRecord,
+  leavesWith,
   lightRecord,
   mergeLightRecord,
   parseRecord,
@@ -641,6 +643,58 @@ describe('dedupeSessions', () => {
     const { kept, duplicates } = dedupeSessions([older, avecNotes, copieSansNotes]);
     expect(kept.map((s) => s.file)).toEqual(['b.gpx', 'a-old.gpx']);
     expect(duplicates.map((s) => s.file)).toEqual(['a.gpx']);
+  });
+
+  describe('deux traces du même instant (lot 389)', () => {
+    const notes = { ...EMPTY_NOTES, foil: 'Axis', savedAt: 1 };
+    const HOUR = 3_600_000;
+    const start = { lat: 43.5, lon: 3.9 };
+    /** Une session de `ms`, partie de `at` et arrivée au même endroit. */
+    const lasting = (file: string, source: SessionRecord['source'], ms: number, at: typeof start | null = start, withNotes = source === 'import') =>
+      session(file, { source, notes: withNotes ? notes : null, summary: { ...record().summary, endMs: START_MS + ms, ...(at ? { start: at, end: at } : {}) } });
+    /** La session montrée, quel que soit l'ordre des noms : `phone`, `other`. */
+    const shown = (phoneMs: number, otherMs: number, otherAt: typeof start | null = start, source: SessionRecord['source'] = 'import') =>
+      [['a.gpx', 'b.gpx'], ['b.gpx', 'a.gpx']].map(([a, b]) => {
+        const { kept, duplicates } = dedupeSessions([lasting(a, 'enregistrement', phoneMs, otherAt && start), lasting(b, source, otherMs, otherAt, true)]);
+        expect([kept.length, duplicates.length]).toEqual([1, 1]);
+        return kept[0].file === a ? 'phone' : 'other';
+      });
+
+    it('le téléphone couvre au moins la moitié de la montre : lui, même si elle est annotée', () => {
+      expect(shown(HOUR, HOUR + 60_000)).toEqual(['phone', 'phone']);
+      expect(shown(HOUR / 2, HOUR)).toEqual(['phone', 'phone']);
+    });
+
+    it('en dessous (téléphone coupé à 5 min) : la montre, entière', () => {
+      expect(shown(HOUR / 2 - 1000, HOUR)).toEqual(['other', 'other']);
+      expect(shown(300_000, HOUR)).toEqual(['other', 'other']);
+    });
+
+    it('supprimer l\'enregistrement emporte la montre qu\'il couvre pour moitié, jamais l\'inverse ; sous la moitié, rien', () => {
+      const watch = lasting('m.gpx', 'import', HOUR).record;
+      for (const [ms, outing] of [[HOUR / 2, true], [HOUR / 2 - 1000, false]] as const) {
+        const phone = lasting('t.gpx', 'enregistrement', ms).record;
+        expect([leavesWith(watch, phone), leavesWith(phone, watch), isSameOuting(watch, phone), isSameOuting(phone, watch)]).toEqual([outing, false, outing, outing]);
+        // Une copie part toujours avec l'autre.
+        expect(leavesWith(phone, { ...phone, source: 'import' })).toBe(true);
+      }
+    });
+
+    it('même fin à la seconde : le départ ou l\'arrivée les distinguent ; l\'arrondi d\'une position, non', () => {
+      expect(shown(HOUR, HOUR, { lat: 43.50003, lon: 3.9 })).toEqual(['phone', 'phone']);
+      expect(shown(HOUR, HOUR, { lat: 43.50001, lon: 3.9 })).toEqual(['other', 'other']);
+    });
+
+    it('la même trace importée et annotée, ou sans position au résumé : comme avant, celle qui a des notes', () => {
+      expect(shown(HOUR, HOUR)).toEqual(['other', 'other']);
+      expect(shown(HOUR, HOUR, null)).toEqual(['other', 'other']);
+    });
+
+    it('deux enregistrements, l\'un plus court : le plus long ; deux imports : comme avant', () => {
+      expect(shown(HOUR, 300_000, start, 'enregistrement')).toEqual(['phone', 'phone']);
+      const { kept } = dedupeSessions([lasting('a.gpx', 'import', 300_000), lasting('b.gpx', 'import', HOUR)]);
+      expect(kept.map((s) => s.file)).toEqual(['a.gpx']);
+    });
   });
 
   it('à notes égales, garde le premier nom dans l\'ordre alphabétique', () => {

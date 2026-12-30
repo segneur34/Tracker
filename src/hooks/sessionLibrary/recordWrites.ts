@@ -1,7 +1,7 @@
 import { sessionPath } from '../../library/folderLayout';
 import { DAMAGED_RECORD_WARNING, FUTURE_RECORD_WARNING, isBlankRecordText } from '../../library/recordText';
 import {
-  applyRecordPatch, carryRecordEdits, completeRecord, isWritableRecord, parseRecordParts, parseRecordWithRaw, recordFileName, sameJson,
+  applyRecordPatch, carryRecordEdits, completeRecord, isOtherTrack, isWritableRecord, parseRecordParts, parseRecordWithRaw, recordFileName, sameJson,
   serializeRecord, type LibrarySession, type RecordPatch, type SessionRecord,
 } from '../../library/record';
 import { addRecordEdits, conflictLabels, mergeChangedRecord, sameStamp, withEditTimes } from '../../library/recordMerge';
@@ -15,7 +15,7 @@ import type { IntervalSeries } from '../../recording/intervalTimer';
 import { errorMessage } from '../../core/basics';
 import { libraryState, reportError } from './store';
 import {
-  cacheDirty, dateChange, findSession, findSessionAt, heldStamp, holdStamp, hydrateSession, lib, rememberUnreadable,
+  cacheDirty, dateChange, findSession, heldStamp, holdStamp, hydrateSession, lib, rememberUnreadable,
   removing, replaceSession, unreadableOf, unwritten,
 } from './memory';
 import {
@@ -365,7 +365,8 @@ export const carryUnwritten = async (carried: readonly LibrarySession[]): Promis
   if (lib.scanCompletion) await lib.scanCompletion.then(() => undefined, () => undefined);
   const missed: string[] = [];
   for (const old of carried) {
-    const target = findSessionAt(old.record.summary.startMs);
+    // La même trace, pas une autre du même instant (la montre à côté du téléphone, lot 389).
+    const target = lib.all.find((s) => s.record.summary.startMs === old.record.summary.startMs && !isOtherTrack(s.record, old.record));
     if (!target || target.readOnly) {
       missed.push(old.file);
       continue;

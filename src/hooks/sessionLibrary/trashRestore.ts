@@ -1,7 +1,9 @@
 import { errorMessage } from '../../core/basics';
 import { ROUTES_DIR, SESSIONS_DIR } from '../../library/folderLayout';
-import { routeRestorePlan, sessionRestorePlan, trashGroupOf, type TrashEntry } from '../../library/trash';
+import { dedupeSessions, isOtherTrack, parseRecordWithRaw, recordFileName, type LibrarySession } from '../../library/record';
+import { routeRestorePlan, sessionRestorePlan, trashFilePath, trashGroupOf, type TrashEntry } from '../../library/trash';
 import { copyFromTrash, dropTrashEntries, emptyTrash } from '../../library/trashFolder';
+import { replacedByPhone } from '../../library/watchIntake';
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import { rereadLibrary } from './lifecycle';
 import { findSessionAt, lib } from './memory';
@@ -21,6 +23,22 @@ const openTrash = async (): Promise<MemoryFolder> => {
   const f = trashFolderOf(lib.folder);
   if (!f) throw new Error("La corbeille n'est pas ouverte : le dossier mémoire ne répond pas.");
   return f;
+};
+
+/**
+ * Vrai si l'entrée est une autre trace que celles de la mémoire au même instant (`isOtherTrack`, lot 389), et que la liste
+ * la montrerait à leur place : supprimée seule, elle revient seule, à côté d'elles. Fiche illisible : faux.
+ */
+const shownBeside = async (f: MemoryFolder, entry: TrashEntry): Promise<boolean> => {
+  const text = await f.readText(trashFilePath(entry.dir, recordFileName(entry.main))).catch(() => null);
+  const parts = text === null ? null : parseRecordWithRaw(text)?.parts;
+  if (!parts?.summary) return false;
+  const back: LibrarySession = { file: entry.main, record: { ...parts, summary: parts.summary }, readOnly: false, warning: null };
+  const here = lib.all.filter((s) => s.record.summary.startMs === entry.startMs);
+  // Une sortie de la montre que le téléphone a prise, en plusieurs sessions peut-être : sa place est à la corbeille.
+  const spans = lib.all.map(({ record: { summary, source, sport } }) => ({ startMs: summary.startMs, endMs: summary.endMs, source, sport }));
+  if (parts.source === 'import' && replacedByPhone(parts.summary, spans)) return false;
+  return here.every((s) => isOtherTrack(s.record, back.record)) && dedupeSessions([...here, back]).kept[0] === back;
 };
 
 /**
@@ -48,7 +66,7 @@ const restoreLine = async (entry: TrashEntry): Promise<string> => {
     const [first, ...others] = trashGroupOf(trashStore.get().entries, entry).entries;
     let message: string;
     const done: string[] = [];
-    if (findSessionAt(startMs)) {
+    if (findSessionAt(startMs) && !(await shownBeside(f, first))) {
       const completion = await completeFromTrash(f, first);
       message = completion.message;
       if (completion.merged) done.push(first.dir);

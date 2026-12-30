@@ -1,4 +1,4 @@
-import { parseGpx } from '../../core/gpxParser';
+import { holdsTrack, parseGpx } from '../../core/gpxParser';
 import { decodeImuHeader } from '../../core/imuFile';
 import { pruneImuFile } from '../../core/imuPrune';
 import { keepsWholeCaptureForPumping } from '../../core/pumping';
@@ -11,7 +11,7 @@ import type { NewRecordOptions } from '../../library/newRecord';
 import { isBlankRecordText, type KeptRecordText } from '../../library/recordText';
 import { exceedsListedSize, MAX_LISTED_FILE_MB } from '../../library/reconcile';
 import {
-  completeRecord, imuFileName, isGpxFileName, readAnalysis, recordFileName, serializeRecord, type RecordUnreadable,
+  completeRecord, imuFileName, isGpxFileName, readAnalysis, recordFileName, serializeRecord, type LibrarySession, type RecordUnreadable,
   type SessionAnalysis, type SessionRecord, type SessionSource,
 } from '../../library/record';
 import { surfRides } from '../../library/summary';
@@ -92,6 +92,13 @@ export interface AddOptions extends NewRecordOptions {
    */
   fromTrash?: readonly string[];
   /**
+   * L'appelant efface sa copie (journal, session en attente) une fois la session dite rangée (lot 389) : elle n'est
+   * « déjà là » que si une session du même instant tient tous ses points (`holdsTrack`). Une autre trace partie à la même
+   * seconde (la montre) ne suffit pas : celle-ci est alors rangée à côté, rien de ce qui est là n'étant écrasé. Absent :
+   * le début fait foi, comme pour un import, dont le fichier reste à l'utilisateur.
+   */
+  lastCopy?: boolean;
+  /**
    * Session en attente à ranger dans ce dossier-là (`flushPending`) : s'il n'est plus en service, ou plus en écriture,
    * elle reste où elle est (`unsaved`), et le rangement du dossier suivant s'en charge.
    */
@@ -139,6 +146,37 @@ const prunedMotion = async (
   }
 };
 
+/**
+ * GPX de la session de la mémoire qui tient déjà cette trace (`AddOptions.lastCopy`), partie à `startMs` ; `null` sans
+ * elle. Un GPX qui manque ou ne se lit pas ne prouve rien : la trace sera rangée à côté, au pire en double, jamais perdue.
+ */
+const fileHolding = async (startMs: number, text: string): Promise<string | null> => {
+  for (const { file } of lib.all.filter((s) => s.record.summary.startMs === startMs)) {
+    const filed = await lib.folder?.readText(sessionPath(file)).catch(() => null) ?? null;
+    if (filed !== null && findSession(file) && holdsTrack(filed, text)) return file;
+  }
+  return null;
+};
+
+/** Noms pris dans `sessions/` par l'application : connus, ou en cours de retrait. */
+const takenNames = (): string[] => [...lib.knownNames, ...removing];
+
+/**
+ * Fichiers que la mémoire ne connaît pas encore et que la session `name` écraserait : la synchronisation a pu copier,
+ * depuis la dernière lecture du dossier, une session du même instant, donc du même nom.
+ */
+const unlistedNames = async (f: MemoryFolder, name: string): Promise<string[]> => {
+  const found: string[] = [];
+  for (;;) {
+    const gpx = uniqueSessionFileName(name, [...takenNames(), ...found]);
+    const before = found.length;
+    for (const one of [gpx, recordFileName(gpx), imuFileName(gpx)]) {
+      if (await f.stat(sessionPath(one)).catch(() => null)) found.push(one);
+    }
+    if (found.length === before) return found;
+  }
+};
+
 /** Range un GPX dans la mémoire, avec sa fiche. */
 export const addGpx = async (text: string, source: SessionSource, options: AddOptions): Promise<AddResult> => {
   const kept = options.keepRecordText;
@@ -179,11 +217,16 @@ export const addGpx = async (text: string, source: SessionSource, options: AddOp
   if (!analyzed) return { status: 'invalid', file: null, message: 'Pas assez de points horodatés.' };
 
   const startMs = analyzed.summary.startMs;
-  let existing = findSessionAt(startMs);
+  let holder = options.lastCopy ? await fileHolding(startMs, text) : null;
+  // Prise dans la liste une fois toute lecture finie : une saisie faite entre-temps y est.
+  const alreadyHere = (): LibrarySession | undefined =>
+    (!options.lastCopy ? findSessionAt(startMs) : holder === null ? undefined : findSession(holder));
+  let existing = alreadyHere();
   // Première lecture du dossier en cours : sa session n'est peut-être pas encore publiée, on l'attend (aucune attente sinon).
   if (!existing && lib.scanCompletion) {
     await lib.scanCompletion.then(() => undefined, () => undefined);
-    existing = findSessionAt(startMs);
+    if (options.lastCopy) holder = await fileHolding(startMs, text);
+    existing = alreadyHere();
   }
   // Fiche qui accompagne la session, à défaut celle de l'enregistrement (activité, foil, séances, repères,
   // test) : une session déjà là en reçoit ce qui lui manque. Application tuée entre le GPX et sa fiche : le
@@ -259,9 +302,11 @@ export const addGpx = async (text: string, source: SessionSource, options: AddOp
   // sans sa fiche, elle reprend celle de son entrée la plus récente, comme une restauration ; sans ses capteurs, ceux
   // de l'entrée. Ce n'est qu'une fois la session rangée que l'entrée quitte la corbeille : aucune fiche qui n'existait
   // que là n'est perdue. Une fiche apportée par l'import prime : toutes ses entrées partent, comme avant.
+  // Rangée à côté d'une autre trace du même instant : la corbeille, qui ne connaît que l'instant, peut tenir l'une ou
+  // l'autre ; elle n'est ni lue ni vidée.
   let trashDrop: readonly string[] = options.fromTrash ?? [];
-  if (options.fromTrash === undefined) {
-    const copy = await trashCopyOf(startMs);
+  if (options.fromTrash === undefined && !findSessionAt(startMs)) {
+    const copy = await trashCopyOf(startMs, options.lastCopy ? text : null);
     if (copy !== null && copy !== 'unreadable') {
       const bringsRecord = options.record != null || kept !== undefined;
       const takeRecord = !bringsRecord && copy.recordText !== null && !isBlankRecordText(copy.recordText);
@@ -281,7 +326,8 @@ export const addGpx = async (text: string, source: SessionSource, options: AddOp
   }
 
   // Un nom en cours de retrait n'est pas repris : la session n'entrerait pas dans la liste (`replaceSession`).
-  const gpx = uniqueSessionFileName(name, [...lib.knownNames, ...removing]);
+  const unlisted = options.lastCopy ? await unlistedNames(f, name) : [];
+  const gpx = uniqueSessionFileName(name, [...takenNames(), ...unlisted]);
   // Dossier quitté pendant l'écriture : ce qui y est rangé n'est ni un nom ni une session du suivant.
   const note = (names: readonly string[], present: boolean): void => {
     if (isServedFolder(f)) for (const n of names) noteFile(n, present);

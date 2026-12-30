@@ -1,7 +1,7 @@
 import { SPORT_FAMILIES, hasPositions, sportFamily, type SportFamily } from '../core/sportProfiles';
 import type { SportType } from '../core/types';
 import type { FitConversion } from './fitToGpx';
-import type { SessionSource } from './record';
+import { WATCH_SAME_OUTING_SHARE, type SessionSource } from './record';
 import { TRASH_KEEP_DAYS } from './trash';
 
 /**
@@ -46,10 +46,13 @@ export const watchSpanOf = (conversion: { startMs: number; endMs: number }): Wat
  * Classe une session par son début et sa fin au regard de la mémoire ; `family` : où elle se range si elle est nouvelle.
  * Le début d'une session importée l'emporte sur tout : c'est elle, déjà là. Celui d'un enregistrement du téléphone est la
  * même sortie prise des deux côtés (lot 377) : sa FC, son vent et sa trace sont à prendre. Celui d'une séance sans position
- * reste un doublon : deux sessions au même début n'en feraient qu'une à la synchronisation. Couverte à moins de la moitié,
- * elle est nouvelle : le téléphone n'en a pris qu'un bout, les deux sessions restent (décision du 22/12). C'est la règle du
- * retrait (`watchDuplicatesOf`), pour que la montre lue avant ou après le téléphone donne le même résultat. Repris juste
- * avant d'importer, la mémoire ayant pu changer pendant la question (synchronisation).
+ * reste un doublon : deux sessions au même début n'en feraient qu'une à la synchronisation. Partie à un autre instant et
+ * couverte à moins de la moitié, elle est nouvelle : le téléphone n'en a pris qu'un bout, les deux sessions restent
+ * (décision du 22/12). C'est la règle du retrait (`watchDuplicatesOf`) : la montre lue avant ou après le téléphone, le
+ * résultat est le même. Seule exception, le même début et moins de la moitié : lue après, seule sa trace est rangée (le
+ * téléphone garde la session, et `watchOfferOf` ne propose pas l'échange) ; lue avant, sa session reste sur l'ordinateur
+ * et celle du téléphone sur le téléphone. Repris juste avant d'importer, la mémoire ayant pu changer pendant la question
+ * (synchronisation).
  */
 export const classifyWatchSpan = (span: WatchMemorySpan, family: SportFamily | null, memory: readonly WatchSourceSpan[]): WatchFileClass => {
   const sameStart = memory.filter((s) => s.startMs === span.startMs);
@@ -186,13 +189,6 @@ export const coveredShare = (span: WatchMemorySpan, others: readonly WatchMemory
   }
   return covered / length;
 };
-
-/**
- * Part d'une session de la montre que les enregistrements du téléphone doivent couvrir pour être la même sortie,
- * enregistrée par les deux (lot 306) : au moins la moitié. Un bout de recouvrement (un enregistrement arrêté en
- * retard, une autre sortie juste après) ne suffit pas.
- */
-export const WATCH_SAME_OUTING_SHARE = 0.5;
 
 /** Durée pendant laquelle l'ordinateur se souvient d'une session importée de la montre, comptée depuis son début : 60 jours. */
 export const WATCH_IMPORT_KEEP_MS = 60 * 86_400_000;

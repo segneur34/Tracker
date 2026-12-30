@@ -49,6 +49,8 @@ export interface LibraryState {
   toUpdate: number;
   /** Fichiers d'une session déjà présente sous un autre nom, ignorés. */
   duplicates: string[];
+  /** Fichiers d'une autre trace partie au même instant qu'une session montrée (montre et téléphone, `isOtherTrack`), gardés. */
+  otherTracks: string[];
   /** GPX qu'on n'a pas su lire. */
   unreadable: string[];
   /** GPX et fiches trop gros pour être lus (`MAX_LISTED_FILE_BYTES`), laissés en place. */
@@ -101,6 +103,7 @@ const INITIAL_STATE: LibraryState = {
   scanning: null,
   toUpdate: 0,
   duplicates: [],
+  otherTracks: [],
   unreadable: [],
   tooLarge: [],
   pendingCount: 0,

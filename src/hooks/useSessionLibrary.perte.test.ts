@@ -255,6 +255,22 @@ describe('session enregistrée sans dossier accessible (1)', () => {
     expect(library.readLibraryState().error).toBeNull();
   });
 
+  it('une autre trace partie à la même seconde est déjà dans la mémoire (montre) : rangée à côté avant d’être effacée de l’attente (lot 389)', async () => {
+    const watch = gpxAt(0).replaceAll('lon="3.8"', 'lon="3.8001"');
+    files.set('sessions/montre.gpx', watch);
+    await saveOffline();
+    opened = 'folder';
+    const library = await openFresh();
+    await settle(library);
+    const gpxFiles = [...files.keys()].filter((path) => path.endsWith('.gpx'));
+    expect(gpxFiles).toHaveLength(2);
+    expect(files.get('sessions/montre.gpx')).toBe(watch);
+    const file = gpxFiles.find((path) => path !== 'sessions/montre.gpx')!.replace('sessions/', '');
+    expect(files.get(`sessions/${file}`)).toBe(gpxAt(0));
+    expectRecordingFields(recordOf(files, file));
+    expect([...pendingFiles.keys()]).toEqual([]);
+  });
+
   it('rangée sans sa fiche illisible, et c’est dit', async () => {
     pendingFiles.set('x.gpx', gpxAt(0));
     pendingFiles.set('x.json', '{ "format": cassé');
@@ -701,6 +717,19 @@ describe('changement de dossier avec une fiche pas encore écrite (2, décision 
     expect(copy?.record.activityId).toBe('a-marche');
     expect(recordOf(otherFiles, 'copie.gpx').name).toBe('Matin');
     expect(library.readLibraryState().error).toBeNull();
+  });
+
+  it('ne les reporte pas sur une autre trace du même instant, celle de la montre (lot 389)', async () => {
+    otherFiles.set('sessions/montre.gpx', gpxAt(0).replaceAll('lon="3.8"', 'lon="3.8001"'));
+    const library = await openFresh();
+    await settle(library);
+    const { file } = await library.saveRecordedSession(gpxAt(0), 'running', 'a-marche');
+    refused.add(`sessions/${file!.replace(/\.gpx$/, '.json')}`);
+    await afterWrites(() => library.updateSessionRecord(file!, { name: 'Du téléphone' }));
+    chosen = otherFolder;
+    await afterWrites(() => library.chooseFolder());
+    expect(library.librarySession('montre.gpx')?.record.name).toBeNull();
+    expect(library.readLibraryState().error).toContain(file!);
   });
 
   it("dit les changements qu'aucune session du nouveau dossier ne reçoit", async () => {

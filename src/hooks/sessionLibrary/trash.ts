@@ -1,5 +1,6 @@
 import { sessionActivity } from '../../core/activities';
 import { errorMessage } from '../../core/basics';
+import { holdsTrack } from '../../core/gpxParser';
 import { sessionDisplayName } from '../../library/sessionName';
 import {
   deletesToTrash, sessionTrashEntries, shownTrashEntries, trashFilePath, trashRestoreOrder, type TrashEntry,
@@ -162,12 +163,18 @@ export interface TrashCopyOfSession {
 /**
  * La copie de la corbeille d'une session (identité `startMs`) qui revient dans la mémoire par un import ou par
  * « Récupérer » : la fiche et les capteurs de son entrée la plus récente venue de l'ordinateur. `null` si la corbeille
- * n'en a pas (ou hors du programme Windows) ; `'unreadable'` si l'entrée ne se lit pas : elle doit alors rester.
+ * n'en a pas (ou hors du programme Windows) ; `'unreadable'` si l'entrée ne se lit pas : elle doit alors rester. `track` :
+ * seules comptent les entrées de cette même trace, ni plus courte ni plus longue (`holdsTrack` dans les deux sens, lot
+ * 389) ; une autre du même instant (la montre) n'est ni lue pour elle ni retirée.
  */
-export const trashCopyOf = async (startMs: number): Promise<TrashCopyOfSession | 'unreadable' | null> => {
+export const trashCopyOf = async (startMs: number, track: string | null = null): Promise<TrashCopyOfSession | 'unreadable' | null> => {
   const f = trashFolderOf(lib.folder);
   if (!f) return null;
-  const entries = sessionTrashEntries(trashStore.get().entries, startMs).filter((e) => e.origin === 'ordinateur').sort(trashRestoreOrder);
+  const entries: TrashEntry[] = [];
+  for (const e of sessionTrashEntries(trashStore.get().entries, startMs).filter((one) => one.origin === 'ordinateur').sort(trashRestoreOrder)) {
+    const gpx = track === null ? null : await f.readText(trashFilePath(e.dir, e.main)).catch(() => null);
+    if (track === null || (gpx !== null && holdsTrack(gpx, track) && holdsTrack(track, gpx))) entries.push(e);
+  }
   if (entries.length === 0) return null;
   const [entry] = entries;
   try {

@@ -2,7 +2,7 @@
 // xmldom ne sert plus qu'au test du lot 56, qui relit les points par le DOM pour comparer : le lecteur s'en passe (lot 126).
 import { DOMParser as XmlDomParser } from '@xmldom/xmldom';
 import { describe, expect, it } from 'vitest';
-import { parseGpx, parseGpxPath } from './gpxParser';
+import { holdsTrack, parseGpx, parseGpxPath } from './gpxParser';
 
 const MALFORMED = 'Fichier GPX illisible : le XML est mal formé.';
 
@@ -141,6 +141,53 @@ describe('parseGpx : points sans position (muscu, lot I du 25/10)', () => {
     expect(r.rawPoints.map((p) => p.lon)).toEqual([5, 5.003]);
     expect(r.rawPoints.map((p) => p.rawTimeMs)).toEqual(r.rawPoints.map((p) => new Date(p.time).getTime()));
     expect(r.rawPoints.every((p) => isFinite(p.rawTimeMs!))).toBe(true);
+  });
+});
+
+describe.each([1, 5])('holdsTrack : une trace n’est déjà là que par ses points (lot 389), à %i Hz', (hz) => {
+  const T0 = Date.parse('2026-10-01T10:00:00Z');
+  /** Trace de `seconds` secondes partie à T0, `decimals` décimales écrites, décalée de `offset` degrés. */
+  const track = (seconds: number, { decimals = 9, offset = 0, extra = '' } = {}): string => gpx(`<trk><trkseg>${
+    Array.from({ length: seconds * hz + 1 }, (_, i) =>
+      `<trkpt lat="${(43.512345678 + offset + i * 1.23e-6).toFixed(decimals)}" lon="${(-0.000012345 + i * 2.34e-6).toFixed(decimals)}">`
+      + `<time>${new Date(T0 + (i * 1000) / hz).toISOString()}</time>${extra}</trkpt>`).join('')
+  }</trkseg></trk>`);
+
+  it('la même trace, à l’octet, avec une FC de plus ou de moins, ou écrite avec moins de décimales, dans les deux sens', () => {
+    const hr = { extra: '<ele>3</ele><extensions><gpxtpx:hr>120</gpxtpx:hr></extensions>' };
+    expect(holdsTrack(track(20), track(20))).toBe(true);
+    expect(holdsTrack(track(20), track(20, hr))).toBe(true);
+    expect(holdsTrack(track(20, hr), track(20))).toBe(true);
+    for (const decimals of [6, 7]) {
+      expect(holdsTrack(track(20, { decimals }), track(20))).toBe(true);
+      expect(holdsTrack(track(20), track(20, { decimals }))).toBe(true);
+    }
+  });
+
+  it('une trace plus longue tient la plus courte, jamais l’inverse : la fin serait perdue', () => {
+    expect(holdsTrack(track(30), track(20))).toBe(true);
+    expect(holdsTrack(track(20), track(30))).toBe(false);
+  });
+
+  it('même départ, même durée, un mètre à côté : une autre trace ; un GPX illisible n’a rien', () => {
+    expect(holdsTrack(track(20, { offset: 0.00001 }), track(20))).toBe(false);
+    expect(holdsTrack('<gpx', track(20))).toBe(false);
+  });
+
+  it('une longitude ronde n’est pas une longitude arrondie : 3,8 et 3,8001 restent deux traces', () => {
+    const along = (lon: string): string => gpx(`<trk><trkseg>${Array.from({ length: 3 * hz }, (_, i) =>
+      `<trkpt lat="${(43.6 + i * 0.0003).toFixed(4)}" lon="${lon}"><time>${new Date(T0 + (i * 1000) / hz).toISOString()}</time></trkpt>`).join('')}</trkseg></trk>`);
+    expect(holdsTrack(along('3.8001'), along('3.8'))).toBe(false);
+    expect(holdsTrack(along('3.8000'), along('3.8'))).toBe(true);
+  });
+
+  it('sans position (muscu) : les dates ; une trace à positions n’est jamais dans une séance sans position', () => {
+    const timed = (seconds: number): string => gpx(`<trk><trkseg>${
+      Array.from({ length: seconds * hz + 1 }, (_, i) => `<trkpt><time>${new Date(T0 + (i * 1000) / hz).toISOString()}</time></trkpt>`).join('')}</trkseg></trk>`);
+    expect(holdsTrack(`${timed(20)}\n`, timed(20))).toBe(true);
+    expect(holdsTrack(timed(20), timed(21))).toBe(false);
+    expect(holdsTrack(timed(20), track(20))).toBe(false);
+    expect(holdsTrack(track(20), timed(20))).toBe(false);
   });
 });
 
