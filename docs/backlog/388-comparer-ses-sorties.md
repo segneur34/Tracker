@@ -3,7 +3,7 @@
 ## Tel que demandé (30/12)
 « Il faudrait plutôt que ça soit dans statistiques. Avec un truc de comparaison. Et en fait, c'est dans les comparaisons qu'on doit pouvoir regarder ses cotes, comparer avec d'autres cotes, et surtout pouvoir comparer des sorties entre elles, pour avoir genre des tableaux avec combien de temps j'ai mis telle section, etc. »
 
-**Étude faite le 30/12 : docs/backlog/388-etude.md.** Elle remplace la partie « À étudier » plus bas : partir d'une sortie (écran A), puis d'un endroit (écran B) ; ni kilomètre par kilomètre, ni écran réservé aux côtes. Maquette du 30/12 : https://claude.ai/artifact/AMhrMNBvvunt6QpTEgnyZj ; choix attendus, conseil 1A (fractionnés et tests dans la même liste, signalés), 2A (temps avec les arrêts), 3A (section tracée gardée avec un nom).
+**Étude faite le 30/12 : docs/backlog/388-etude.md.** Elle remplace la partie « À étudier » plus bas : partir d'une sortie (écran A), puis d'un endroit (écran B) ; ni kilomètre par kilomètre, ni écran réservé aux côtes. Maquette du 30/12 : https://claude.ai/artifact/AMhrMNBvvunt6QpTEgnyZj ; validée le 30/12, choix de l'utilisateur 1A (fractionnés et tests dans la même liste, signalés), 2A (temps avec les arrêts), 3A (section tracée gardée avec un nom).
 
 ## Voulu
 Le cœur est la comparaison de sorties entre elles ; les côtes n'en sont qu'une partie.
