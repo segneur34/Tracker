@@ -3,6 +3,7 @@
  * repliée sous le « ? », et sa courbe sur la session, au zoom commun des graphes sur le temps.
  */
 import type { ReactNode } from 'react';
+import { tabAnchorId } from '../../core/analysisTabs';
 import { plural } from '../../core/basics';
 import { formatDecimal } from '../../core/units';
 import type { ChartZoomSource } from '../../hooks/useChartZoom';
@@ -37,7 +38,7 @@ export default function WindPanel({ windStats, open, onToggle, chartZoom, rows, 
   /** Explication de la lecture du vent, repliée derrière le « ? ». */
   const windHelpOpen = useHelp('voile:vent')?.open ?? false;
   return (
-    <div style={{ ...PANEL_BLOCK_STYLE, display: 'flex', gap: '20px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
+    <div id={tabAnchorId('vent')} style={{ ...PANEL_BLOCK_STYLE, display: 'flex', gap: '20px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
       <div style={{ flex: '1 1 300px', minWidth: '250px' }}>
         <div style={{ marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
           <PanelTitle

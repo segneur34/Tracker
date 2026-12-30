@@ -634,7 +634,7 @@ function SailingModule() {
         sections: sailingPanels, open, onToggle: toggle, onCloseAll: closeAll, onOpenAll: openAll, advanced, panels: (
           <>
             {open.general && (
-              <ResizablePanel id="sailing.general" style={PANEL_BLOCK_STYLE}>
+              <ResizablePanel id="sailing.general" anchorId={tabAnchorId('general')} style={PANEL_BLOCK_STYLE}>
                 <PanelHeading label="Général" extra={<SessionDate track={trackData} />} open={open.general} onToggle={toggleOf('general')} />
                 <SessionHighlightLine file={loadedFromMemory ? sessionFile : null} />
                 <GeneralStats stats={overviewStats} pairs={GENERAL_PAIRS} linkOf={generalLinkOf}
@@ -782,7 +782,7 @@ function SailingModule() {
 
             {open.matos && (
               /* Foil et mât sur foil seulement ; ce qui est saisi reste dans la fiche, et revient si l'on recoche. */
-              <NotesTab id="sailing.matos" draft={draft} family="voile" conditions="voile"
+              <NotesTab id="sailing.matos" anchorId={tabAnchorId('matos')} draft={draft} family="voile" conditions="voile"
                 gearFields={foil ? SAILING_GEAR_FIELDS_FOIL : SAILING_GEAR_FIELDS} gearGroups={gearGroups} activityId={activity.id}
                 open={open.matos} onToggle={toggleOf('matos')} />
             )}

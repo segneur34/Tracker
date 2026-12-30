@@ -3,6 +3,7 @@
  * carte, et la courbe de VMG autour de zéro (près au-dessus, portant en dessous), seule à suivre le zoom.
  */
 import type { ReactNode } from 'react';
+import { tabAnchorId } from '../../core/analysisTabs';
 import type { TopSegment } from '../../core/types';
 import { MISSING } from '../../core/units';
 import type { ChartZoomSource } from '../../hooks/useChartZoom';
@@ -68,7 +69,7 @@ export default function VmgPanel({
   );
 
   return (
-    <ResizablePanel id="sailing.carte.vmg" style={PANEL_BLOCK_STYLE}>
+    <ResizablePanel id="sailing.carte.vmg" anchorId={tabAnchorId('vmg')} style={PANEL_BLOCK_STYLE}>
       <PanelHeading label="Analyse VMG" open={open} onToggle={onToggle} helpKey="voile:vmg" />
       <HelpText helpKey="voile:vmg" note>
         La VMG est la vitesse utile vers le vent, moyennée sur {VMG_WINDOW_S} s : sur la courbe, au-dessus de zéro au près, en dessous au portant.

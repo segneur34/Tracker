@@ -633,7 +633,7 @@ function SurfModule() {
         sections, open, onToggle: toggle, onCloseAll: closeAll, onOpenAll: openAll, advanced, accent: ACCENT, panels: (
           <>
             {open.general && (
-              <ResizablePanel id={panelId('general')} style={ANALYSIS_PANEL_STYLE}>
+              <ResizablePanel id={panelId('general')} anchorId={tabAnchorId('general')} style={ANALYSIS_PANEL_STYLE}>
                 <PanelHeading label="Général" extra={<SessionDate track={gpx.track} />} open={open.general} onToggle={toggleOf('general')} />
                 <GeneralStats stats={overviewStats} pairs={GENERAL_PAIRS} linkOf={generalLinkOf} notes={watchNotes} />
                 {/* Mini-boussole du sens des vagues ; « Régler » ouvre la grande sur la carte. */}
@@ -770,7 +770,7 @@ function SurfModule() {
             )}
 
             {open.rame && (
-              <ResizablePanel id={panelId('rame')} style={ANALYSIS_PANEL_STYLE}>
+              <ResizablePanel id={panelId('rame')} anchorId={tabAnchorId('rame')} style={ANALYSIS_PANEL_STYLE}>
                 <PanelHeading label="Rame et retour au pic" open={open.rame} onToggle={toggleOf('rame')} helpKey="surf:rame" />
                 <HelpText helpKey="surf:rame" note>
                   {foil
@@ -887,7 +887,7 @@ function SurfModule() {
             )}
 
             {open.tops && tops && (
-              <ResizablePanel id={panelId('tops')} style={ANALYSIS_PANEL_STYLE}>
+              <ResizablePanel id={panelId('tops')} anchorId={tabAnchorId('tops')} style={ANALYSIS_PANEL_STYLE}>
                 <TopsPanel targets={profile.topTargets} tops={tops} unit={speedUnit} selected={topShown}
                   onSelect={(key) => highlight.show('tops', key)} accent={ACCENT} open={open.tops} onToggle={toggleOf('tops')} />
               </ResizablePanel>
@@ -899,7 +899,7 @@ function SurfModule() {
               const speedShown = !folds || graphFolds.open.vitesse;
               const hrShown = heart.present && graphFolds.open.fc;
               return (
-              <ResizablePanel id={panelId('graphiques')} defaultHeight={folds ? undefined : 360} minHeight={folds ? 120 : 200} direction="vertical"
+              <ResizablePanel id={panelId('graphiques')} anchorId={tabAnchorId('graphiques')} defaultHeight={folds ? undefined : 360} minHeight={folds ? 120 : 200} direction="vertical"
                 style={{ ...PANEL_BLOCK_STYLE, display: 'flex', flexDirection: 'column', overflow: folds ? 'auto' : 'hidden' }}>
                 {/* Le panneau suit le zoom, pas le module (lot 127). */}
                 <ZoomView zoom={zoom}>
@@ -948,12 +948,12 @@ function SurfModule() {
             )}
 
             {open.notes && (
-              <NotesTab id={panelId('notes')} draft={draft} family="surf" conditions="libre"
+              <NotesTab id={panelId('notes')} anchorId={tabAnchorId('notes')} draft={draft} family="surf" conditions="libre"
                 gearFields={gearFieldsFor(gearLabels)} gearGroups={gearGroups} activityId={activity.id} open={open.notes} onToggle={toggleOf('notes')} />
             )}
 
             {open.reglages && (
-              <ResizablePanel id={panelId('reglages')} style={ANALYSIS_PANEL_STYLE}>
+              <ResizablePanel id={panelId('reglages')} anchorId={tabAnchorId('reglages')} style={ANALYSIS_PANEL_STYLE}>
                 <SessionSettingsHeader helpKey="surf:reglages" open={open.reglages} onToggle={toggleOf('reglages')}>
                   Vitesse : {speedSourceText(gpx.hasDeviceSpeed, gpx.deviceSpeedUnit)}
                   {' · '}Cap : {track.some((p) => p.courseDeg !== undefined) ? "fourni par l'appareil" : 'tiré des positions'}.

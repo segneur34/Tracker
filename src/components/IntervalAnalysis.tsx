@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { tabAnchorId } from '../core/analysisTabs';
 import { formatDecimal, isInverseUnit } from '../core/units';
 import { intervalChartData } from '../running/intervalCharts';
 import { barSpread } from '../running/intervalSeries';
@@ -100,7 +101,7 @@ function IntervalAnalysis({
 
   if (emptyText !== null) {
     return (
-      <ResizablePanel id={panelId('fractionne')} style={ANALYSIS_PANEL_STYLE}>
+      <ResizablePanel id={panelId('fractionne')} anchorId={tabAnchorId('fractionne')} style={ANALYSIS_PANEL_STYLE}>
         <PanelHeading label="Fractionné" open={open} onToggle={onToggle} padRight />
         <div className="ui-muted">{emptyText}</div>
       </ResizablePanel>
@@ -110,7 +111,7 @@ function IntervalAnalysis({
   const detected = series.some((s) => s.detected);
   const percent = (part: number) => formatDecimal(part * 100, 0);
   return (
-    <ResizablePanel id={panelId('fractionne')} style={SERIES_PANEL_STYLE}>
+    <ResizablePanel id={panelId('fractionne')} anchorId={tabAnchorId('fractionne')} style={SERIES_PANEL_STYLE}>
       <div className="an-ivl-top">
         <PanelTitle label="Fractionné" open={open} onToggle={onToggle} helpKey="analyse:repetitions" />
         {series.length >= 2 && (

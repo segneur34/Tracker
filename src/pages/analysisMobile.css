@@ -119,7 +119,7 @@
   transform: translateY(-50%);
 }
 
-/* Panneau d'un onglet ouvert par une tuile de « général » (`tabAnchorId`) : la page s'arrête sous les bandeaux
+/* Panneau d'un onglet ouvert par la barre ou par une tuile de « général » (`tabAnchorId`) : la page s'arrête sous les bandeaux
    d'un enregistrement en cours ; la barre « Non enregistré », de hauteur variable, est comptée à part
    (`useAnalysisTabs`). */
 [id^='an-onglet-'] {

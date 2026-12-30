@@ -5,6 +5,7 @@
  * les lisent).
  */
 import { useMemo, type ReactNode } from 'react';
+import { tabAnchorId } from '../../core/analysisTabs';
 import { SPEED_UNIT_SYMBOL, knotsToChartValue, type SpeedUnit } from '../../core/units';
 import type { ChartZoomSource } from '../../hooks/useChartZoom';
 import type { useAnalysisHeart } from '../../hooks/useAnalysisHeart';
@@ -71,7 +72,7 @@ export default function SailingGraphsPanel({
   );
 
   return (
-    <div style={{ ...PANEL_BLOCK_STYLE, display: 'flex', gap: '20px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
+    <div id={tabAnchorId('graphiques')} style={{ ...PANEL_BLOCK_STYLE, display: 'flex', gap: '20px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
       <div style={{ flex: '1 1 100%' }}>
         <PanelTitle label="Graphiques" open={open} onToggle={onToggle} helpKey="voile:graphiques" />
         <HelpText helpKey="voile:graphiques" note>Le survol déplace le repère sur la carte. {zoomText}</HelpText>

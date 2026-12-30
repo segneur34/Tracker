@@ -1136,7 +1136,7 @@ function LandModule({ family }: { family: LandFamily }) {
         sections, open, onToggle: toggle, onCloseAll: closeAll, onOpenAll: openAll, advanced, accent: page.accent, panels: (
           <>
             {open.general && (
-              <ResizablePanel id={panelId('general')} style={ANALYSIS_PANEL_STYLE}>
+              <ResizablePanel id={panelId('general')} anchorId={tabAnchorId('general')} style={ANALYSIS_PANEL_STYLE}>
                 <PanelHeading label="Général" extra={<SessionDate track={gpx.track} />} open={open.general} onToggle={toggleOf('general')} />
                 <SessionHighlightLine file={shownFile} />
                 <GeneralStats stats={overviewStats} linkOf={generalLinkOf} notes={watched && watchTileNotes(watched.comparison, watched.wristM, shownUnits)} />
@@ -1171,14 +1171,14 @@ function LandModule({ family }: { family: LandFamily }) {
             )}
 
             {open.test && isTestSport(profile.id) && (sessionTest ? (
-              <ResizablePanel id={panelId('test')} style={ANALYSIS_PANEL_STYLE}>
+              <ResizablePanel id={panelId('test')} anchorId={tabAnchorId('test')} style={ANALYSIS_PANEL_STYLE}>
                 <FitnessTestPanel track={gpx.track} test={sessionTest} minutes={trackMinutes} speedsMs={chartSpeed} hrSmoothed={heart.smoothed}
                   speedUnit={speedUnit} grades={grades} profileHrMax={runner.hrMax} onRetainHrMax={(bpm) => retainHr('hrMax', bpm, { kind: 'test', atMs: sessionTest.startMs })}
                   hrFromWatch={heartOrigin === 'montre'} zoom={testZoom}
                   onShowOnMap={() => zoomOnMap.show('test')} open={open.test} onToggle={toggleOf('test')} />
               </ResizablePanel>
             ) : (
-              <EmptyTabPanel id={panelId('test.vide')} label="Test" open={open.test} onToggle={toggleOf('test')}>
+              <EmptyTabPanel id={panelId('test.vide')} anchorId={tabAnchorId('test')} label="Test" open={open.test} onToggle={toggleOf('test')}>
                 Cette session n'a pas de test guidé dans sa fiche : un test se lance depuis Entraînement › Tests, et ses résultats arrivent ici.
               </EmptyTabPanel>
             ))}
@@ -1193,7 +1193,7 @@ function LandModule({ family }: { family: LandFamily }) {
             )}
 
             {open.graphiques && chartRowsShown && (
-              <ResizablePanel id={panelId('graphiques')} minHeight={120} direction="vertical"
+              <ResizablePanel id={panelId('graphiques')} anchorId={tabAnchorId('graphiques')} minHeight={120} direction="vertical"
                 style={{ ...PANEL_BLOCK_STYLE, display: 'flex', flexDirection: 'column', overflow: 'auto' }}>
                 <div className="an-panel-head">
                   <PanelTitle label="Graphiques" open={open.graphiques} onToggle={toggleOf('graphiques')} helpKey="analyse:graphiques" />
@@ -1227,7 +1227,7 @@ function LandModule({ family }: { family: LandFamily }) {
             )}
 
             {open.surface && (
-              <ResizablePanel id={panelId('surface')} style={ANALYSIS_PANEL_STYLE}>
+              <ResizablePanel id={panelId('surface')} anchorId={tabAnchorId('surface')} style={ANALYSIS_PANEL_STYLE}>
                 <PanelHeading label="Surface" open={open.surface} onToggle={toggleOf('surface')} helpKey="analyse:surface" />
                 <HelpText helpKey="analyse:surface" note>
                   Revêtement des voies d'OpenStreetMap à moins de {WAY_MATCH_DEFAULTS.radiusM} m de la trace, demandées à la première
@@ -1411,6 +1411,7 @@ function LandModule({ family }: { family: LandFamily }) {
 
             {open.sauts && jumpsVisible && (
               <JumpsPanel
+                anchorId={tabAnchorId('sauts')}
                 status={jumps.status}
                 error={jumps.error}
                 jumps={jumps.jumps}
@@ -1433,12 +1434,12 @@ function LandModule({ family }: { family: LandFamily }) {
             )}
 
             {stats && open.notes && (
-              <NotesTab id={panelId('notes')} draft={draft} family={family} conditions="libre"
+              <NotesTab id={panelId('notes')} anchorId={tabAnchorId('notes')} draft={draft} family={family} conditions="libre"
                 gearFields={gearFieldsFor(gearLabels)} gearGroups={gearGroups} activityId={activity.id} open={open.notes} onToggle={toggleOf('notes')} />
             )}
 
             {stats && open.reglages && (
-              <ResizablePanel id={panelId('reglages')} style={ANALYSIS_PANEL_STYLE}>
+              <ResizablePanel id={panelId('reglages')} anchorId={tabAnchorId('reglages')} style={ANALYSIS_PANEL_STYLE}>
                 <SessionSettingsHeader helpKey="analyse:reglages" open={open.reglages} onToggle={toggleOf('reglages')}>
                   Vitesse : {speedSourceText(gpx.hasDeviceSpeed && model.treatment === 'velo', gpx.deviceSpeedUnit)}
                   {model.treatment === 'velo' && ` · Vélo : ${BIKE_TYPES[bikeType].noun} (Réglages)`}

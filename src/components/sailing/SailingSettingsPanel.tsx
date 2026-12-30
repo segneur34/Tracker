@@ -4,6 +4,7 @@
  * en brouillon jusqu'à « Enregistrer la session », sauf l'activité qui se change aussitôt.
  */
 import type { Activity } from '../../core/activities';
+import { tabAnchorId } from '../../core/analysisTabs';
 import type { effectiveSpeedRange } from '../../core/trackColor';
 import type { SpeedUnit } from '../../core/units';
 import type { useAnalysisSession } from '../../hooks/useAnalysisSession';
@@ -63,7 +64,7 @@ export default function SailingSettingsPanel({
 }: SailingSettingsPanelProps) {
   const { edits } = draft;
   return (
-    <ResizablePanel id="sailing.reglages" style={PANEL_BLOCK_STYLE}>
+    <ResizablePanel id="sailing.reglages" anchorId={tabAnchorId('reglages')} style={PANEL_BLOCK_STYLE}>
       <SessionSettingsHeader helpKey="voile:reglages" open={open} onToggle={onToggle}>
         Vitesse : {hasDeviceSpeed ? "Doppler de l'appareil" : 'dérivée des positions, filtrée'}.
       </SessionSettingsHeader>

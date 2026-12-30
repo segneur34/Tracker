@@ -21,7 +21,7 @@ import { SessionMarksList } from '../components/SessionMarks';
 import { gearFieldsFor } from '../components/gearFields';
 import { ANALYSIS_PANEL_STYLE } from '../components/styles';
 import StatTile from '../components/ui/StatTile';
-import { MUSCU_TABS, tabDefaults } from '../core/analysisTabs';
+import { MUSCU_TABS, tabAnchorId, tabDefaults } from '../core/analysisTabs';
 import { parseGpx } from '../core/gpxParser';
 import { countsInTotals, isTestSport } from '../core/sportProfiles';
 import { nightHrResults } from '../core/nightHeartRate';
@@ -174,7 +174,7 @@ function MuscuModule() {
         sections, open, onToggle: toggle, onCloseAll: closeAll, onOpenAll: openAll, advanced, accent: PAGE.accent, panels: (
           <>
             {open.general && (
-              <ResizablePanel id={panelId('general')} style={ANALYSIS_PANEL_STYLE}>
+              <ResizablePanel id={panelId('general')} anchorId={tabAnchorId('general')} style={ANALYSIS_PANEL_STYLE}>
                 <PanelHeading label="Général" extra={<SessionDate track={points} />} open={open.general} onToggle={toggleOf('general')}
                   helpKey={withHeartRate ? 'muscu:general' : undefined} />
                 {withHeartRate && (
@@ -228,34 +228,34 @@ function MuscuModule() {
             )}
 
             {open.test && isNight && (night ? (
-              <ResizablePanel id={panelId('test')} style={ANALYSIS_PANEL_STYLE}>
+              <ResizablePanel id={panelId('test')} anchorId={tabAnchorId('test')} style={ANALYSIS_PANEL_STYLE}>
                 <NightHrPanel results={night} protocol={NIGHT_HR_TEST} restingBpm={runner.hrRest} minutes={minutes} sessionKey={sessionKey}
                   open={open.test} onToggle={toggleOf('test')} />
               </ResizablePanel>
             ) : (
-              <EmptyTabPanel id={panelId('test.vide')} label={`Test ${NIGHT_HR_TEST.label}`} open={open.test} onToggle={toggleOf('test')}>
+              <EmptyTabPanel id={panelId('test.vide')} anchorId={tabAnchorId('test')} label={`Test ${NIGHT_HR_TEST.label}`} open={open.test} onToggle={toggleOf('test')}>
                 Aucune mesure de FC lisible dans cette nuit : le capteur n'a rien transmis, ou était mal posé.
               </EmptyTabPanel>
             ))}
 
             {open.cardio && (heart.present ? (
-              <CardioTab id={panelId('cardio')} track={points} minutes={minutes} heart={heart} params={profile.heartRate} hrEnergy={profile.hrEnergy} zones={zones} runner={runner}
+              <CardioTab id={panelId('cardio')} anchorId={tabAnchorId('cardio')} track={points} minutes={minutes} heart={heart} params={profile.heartRate} hrEnergy={profile.hrEnergy} zones={zones} runner={runner}
                 onRetainHrMax={retainSessionHrMax}
                 zoom={cardioZoom} mapless inTotals={countsInTotals(profile.id)} open={open.cardio} onToggle={toggleOf('cardio')} />
             ) : (
-              <EmptyTabPanel id={panelId('cardio.vide')} label="Cardio" open={open.cardio} onToggle={toggleOf('cardio')}>
+              <EmptyTabPanel id={panelId('cardio.vide')} anchorId={tabAnchorId('cardio')} label="Cardio" open={open.cardio} onToggle={toggleOf('cardio')}>
                 Pas assez de FC dans cette session pour l'onglet cardio.
               </EmptyTabPanel>
             ))}
 
             {open.notes && (
-              <NotesTab id={panelId('notes')} draft={draft} family={FAMILY} conditions="libre"
+              <NotesTab id={panelId('notes')} anchorId={tabAnchorId('notes')} draft={draft} family={FAMILY} conditions="libre"
                 gearFields={gearFieldsFor(gearLabels, ['ex. charges, machine', 'ex. modèle, taille'])} gearGroups={gearGroups} activityId={activity.id}
                 open={open.notes} onToggle={toggleOf('notes')} />
             )}
 
             {open.reglages && (
-              <ResizablePanel id={panelId('reglages')} style={ANALYSIS_PANEL_STYLE}>
+              <ResizablePanel id={panelId('reglages')} anchorId={tabAnchorId('reglages')} style={ANALYSIS_PANEL_STYLE}>
                 <SessionSettingsHeader helpKey="muscu:reglages" open={open.reglages} onToggle={toggleOf('reglages')}>
                   Une session sans GPS ne change que pour une autre activité sans trace : elle n'a pas de positions pour une analyse à pied, à vélo ou en voile.
                 </SessionSettingsHeader>
