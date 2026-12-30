@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FROM_MAP, FROM_RECENT, HOME_PATH, LEGACY_PROFILE_PATH, MAP_PATH, MAP_RESUME_PATH, PROFILE_PATH, RECENT_PATH, SELECTION_PATH, SETTINGS_SENSORS_PATH, TRACELESS_PATH,
-  analysisBackPath, analysisPath, isFromMap, isFromRecent, isFromSelection, isMapResume, isProfileSubpage, isTraceless, recentSpotPath, selectionOriginOf, spotFilterOf,
+  COMPARE_PATH, FROM_MAP, FROM_RECENT, HOME_PATH, LEGACY_PROFILE_PATH, MAP_PATH, MAP_RESUME_PATH, PROFILE_PATH, RECENT_PATH, SELECTION_PATH, SETTINGS_SENSORS_PATH,
+  STATISTICS_PATH, TRACELESS_PATH, analysisBackPath, analysisPath, compareAddressOf, comparePagePath, isFromMap, isFromRecent, isFromSelection, isMapResume, isProfileSubpage, isTraceless, recentSpotPath, selectionOriginOf, spotFilterOf,
   legacyRedirect, libraryPath, parentPage, sessionFamily, settingsBlockFromSearch, settingsTrashPath, sortedListOf,
 } from './parentPage';
 
@@ -44,6 +44,24 @@ describe('parentPage', () => {
     expect(parentPage('/', '?periode=annee')).toBeNull();
     expect(parentPage('/profil', '')).toBeNull();
     expect(parentPage('/profil/', '')).toBeNull();
+  });
+
+  it('comparaison (élément 388) : le tableau ramène à la liste, coches gardées, et la liste à Statistiques', () => {
+    const address = { family: 'course', file: 'une sortie & été.gpx', others: ['b.gpx', 'c.gpx'], table: true } as const;
+    const path = comparePagePath(address);
+    const search = path.slice(COMPARE_PATH.length);
+    expect(path.startsWith(`${COMPARE_PATH}?`)).toBe(true);
+    expect(compareAddressOf(search)).toEqual(address);
+    const list = parentPage(COMPARE_PATH, search)!;
+    expect(compareAddressOf(list.slice(COMPARE_PATH.length))).toEqual({ ...address, table: false });
+    expect(parentPage(COMPARE_PATH, list.slice(COMPARE_PATH.length))).toBe(STATISTICS_PATH);
+    expect(parentPage(COMPARE_PATH, '')).toBe(STATISTICS_PATH);
+    // Rien de coché n'est pas « rien n'est dit » : les plus proches ne reviennent pas d'office.
+    expect(compareAddressOf(comparePagePath({ family: 'velo', file: 'a.gpx', others: [] }).slice(COMPARE_PATH.length))?.others).toEqual([]);
+    expect(compareAddressOf('?famille=velo&depart=a.gpx')).toEqual({ family: 'velo', file: 'a.gpx', others: null, table: false });
+    expect(compareAddressOf('?famille=course')?.file).toBeNull();
+    expect(compareAddressOf('?famille=voile&depart=a.gpx')).toBeNull();
+    expect(compareAddressOf('')).toBeNull();
   });
 
   it("l'accueil remonte au Profil (lot 238)", () => {

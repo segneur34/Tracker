@@ -3,7 +3,9 @@ import { BrowserRouter as Router, Navigate, Routes, Route, useLocation, useNavig
 import AppShell from './components/AppShell';
 import ConfirmHost from './components/ConfirmHost';
 import { DevThrow } from './components/ErrorBoundary';
-import { HOME_PATH, LEGACY_PROFILE_PATH, MAP_PATH, PROFILE_PATH, RECENT_PATH, SELECTION_PATH, legacyRedirect } from './core/parentPage';
+import {
+  COMPARE_PATH, HOME_PATH, LEGACY_PROFILE_PATH, MAP_PATH, PROFILE_PATH, RECENT_PATH, SELECTION_PATH, STATISTICS_PATH, legacyRedirect,
+} from './core/parentPage';
 import { hasPositions } from './core/sportProfiles';
 import { useComputerLinkLauncher } from './hooks/useComputerLink';
 import { acknowledgeRecordingLanding, useRecorderSelector } from './hooks/useRecorder';
@@ -34,6 +36,7 @@ const loaders = {
   PlanningPage: () => import('./pages/PlanningPage'),
   RoutesPage: () => import('./pages/RoutesPage'),
   StatisticsPage: () => import('./pages/StatisticsPage'),
+  ComparePage: () => import('./pages/ComparePage'),
   TrainingSessionsPage: () => import('./pages/TrainingSessionsPage'),
   TrainingSessionEditPage: () => import('./pages/TrainingSessionEditPage'),
   TestsPage: () => import('./pages/TestsPage'),
@@ -58,6 +61,7 @@ const SettingsPage = lazy(loaders.SettingsPage);
 const PlanningPage = lazy(loaders.PlanningPage);
 const RoutesPage = lazy(loaders.RoutesPage);
 const StatisticsPage = lazy(loaders.StatisticsPage);
+const ComparePage = lazy(loaders.ComparePage);
 const TrainingSessionsPage = lazy(loaders.TrainingSessionsPage);
 const TrainingSessionEditPage = lazy(loaders.TrainingSessionEditPage);
 const TestsPage = lazy(loaders.TestsPage);
@@ -80,7 +84,7 @@ const PRELOAD_FALLBACK_MS = 1500;
 const preloadPages = (): (() => void) => {
   const order: (keyof typeof loaders)[] = [
     'Home', 'RecordingPage', 'SessionLibrary', 'RecentActivitiesPage', 'LandModule', 'SailingModule', 'SurfModule', 'MuscuModule', 'StatisticsPage',
-    'SettingsPage', 'OutingsMapPage', 'OutingSelectionPage', 'PlanningPage', 'RoutesPage', 'TrainingSessionsPage', 'TrainingSessionEditPage', 'TestsPage',
+    'SettingsPage', 'OutingsMapPage', 'OutingSelectionPage', 'ComparePage', 'PlanningPage', 'RoutesPage', 'TrainingSessionsPage', 'TrainingSessionEditPage', 'TestsPage',
     'FitnessTestPage', 'RestingHrTestPage', 'NightHrTestPage', 'TutorialPage', 'TutorialsPage',
   ];
   let cancelled = false;
@@ -183,7 +187,8 @@ function App() {
           <Route path="/enregistrer" element={<RecordingPage />} />
           <Route path="/itineraires" element={<PlanningPage />} />
           <Route path="/itineraires/liste" element={<RoutesPage />} />
-          <Route path="/statistiques" element={<StatisticsPage />} />
+          <Route path={STATISTICS_PATH} element={<StatisticsPage />} />
+          <Route path={COMPARE_PATH} element={<ComparePage />} />
           <Route path="/parametres" element={<SettingsPage />} />
           {/* Tutoriels (lot 147) : la liste, sous Réglages, et chaque leçon. */}
           <Route path="/tutoriels" element={<TutorialsPage />} />

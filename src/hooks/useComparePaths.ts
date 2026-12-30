@@ -33,7 +33,8 @@ export const createComparePathQueue = (
     reduce: ({ gpx, options }) => runInWorker('comparePath', gpx, options),
     decode: decodeComparePath,
     empty: EMPTY_PATH,
-  });
+    // Aucune trace ne se dessine en route : chaque sortie prête fait avancer le compteur, rien d'autre.
+  }, { publishEvery: 1 });
 
 const comparePathQueue = createComparePathQueue(comparePathStore, readSessionWithRecord);
 

@@ -67,6 +67,8 @@ const dateFormatter = (options: Intl.DateTimeFormatOptions): ((when: number | Da
 
 /** « 12 mars » */
 export const shortDate = dateFormatter({ day: 'numeric', month: 'short' });
+/** « 12 mars », le mois en entier (« 28 décembre ») */
+export const dayMonthLong = dateFormatter({ day: 'numeric', month: 'long' });
 /** « 12/03 » : jour et mois en chiffres (nom donné d'office d'un itinéraire, `library/routeName.ts`). */
 export const dayMonthNumeric = dateFormatter({ day: '2-digit', month: '2-digit' });
 /** « 12/03/2026 » : la date en chiffres, comme `toLocaleDateString('fr-FR')`. */
@@ -77,6 +79,8 @@ export const timeOfDayShort = dateFormatter({ hour: '2-digit', minute: '2-digit'
 export const weekdayDay = dateFormatter({ weekday: 'short', day: 'numeric' });
 /** « jeudi 12 mars » */
 export const weekdayDayMonthLong = dateFormatter({ weekday: 'long', day: 'numeric', month: 'long' });
+/** « jeu. 12 mars » */
+export const weekdayDayMonth = dateFormatter({ weekday: 'short', day: 'numeric', month: 'long' });
 /** « 12 mars 2026 » */
 export const dayMonthYear = dateFormatter({ day: 'numeric', month: 'short', year: 'numeric' });
 /** « jeu. 12 mars 2026 » */

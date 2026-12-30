@@ -64,6 +64,18 @@ const cachedVisibleStatSessions = (
   return cache.value;
 };
 
+/** Les sessions visibles, plus celles de `family` quand elle est cachée (`hidden`) mais ouverte par son adresse (Statistiques, comparaison). */
+export function useOpenedStatSessions(family: SportFamily | null): VisibleStatSessions & { hidden: boolean } {
+  const sessions = useLibrarySelector((s) => s.sessions);
+  const { activities, families, isShown } = useVisibility();
+  const visible = useVisibleStatSessions();
+  const hidden = family !== null && !families.includes(family);
+  return useMemo(
+    () => ({ ...(hidden ? visibleStatSessions(sessions, activities, isShown, family) : visible), hidden }),
+    [visible, hidden, sessions, activities, isShown, family]
+  );
+}
+
 /** Les sessions classées et visibles, refaites seulement quand la bibliothèque ou la visibilité change. */
 export function useVisibleStatSessions(): VisibleStatSessions {
   const sessions = useLibrarySelector((s) => s.sessions);

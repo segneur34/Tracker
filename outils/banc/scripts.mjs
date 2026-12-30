@@ -60,6 +60,8 @@ export const SCRIPTS = [
   { nom: 'charge', args: ['{port}', '{captures?}'], pages: ['course', 'velo', 'reglages'], reseau: true },
   { nom: 'chrono', args: ['{port}', '{captures?}'], pages: ['enregistrer'], solo: true },
   { nom: 'classer', args: ['{port}', '{travail}', '{captures?}'], pages: ['bibliotheque', 'course', 'velo'] },
+  // Comparer ses sorties (élément 388) : onglet « comparer » et sa page, neuf sorties synthétiques aux écarts connus, fausses tuiles.
+  { nom: 'comparer', args: ['{port}', '{captures?}'], pages: ['statistiques'] },
   { nom: 'compteur-course', args: ['{port}', '{travail}', '{captures?}'], pages: ['enregistrer', 'fractionne', 'course'], solo: true, accelerable: true },
   // Fenêtre de confirmation commune (lot 332), la vraie : rien sans « Confirmer », jamais deux fois ; brouillon quitté.
   { nom: 'confirmation', args: ['{port}', '{captures?}'], pages: ['enregistrer', 'fractionne', 'reglages'], dev: true },

@@ -15,12 +15,14 @@ import SectionTabs, { type SectionDefinition } from '../components/SectionTabs';
 import ZoomableChart, { ChartZoomProbe } from '../components/ZoomableChart';
 import { IconChevronRight } from '../components/icons';
 import CardioLoadHelp from '../components/CardioLoadHelp';
+import ComparePanel from '../components/compare/ComparePanel';
 import TrimpChart from '../components/TrimpChart';
 import StatsLevelPanel from '../components/StatsLevelPanel';
 import { HEART_RATE_COLOR, HEART_ZONE_COLORS, zoneLabel } from '../components/heartRateColors';
 import { ANALYSIS_PANEL_STYLE, CARD_STYLE, HALF_PANEL_STYLE } from '../components/styles';
 import PageHeader from '../components/ui/PageHeader';
 import { FAMILY_ACCENT, FAMILY_LABEL, activitiesOfFamily, activityFamily, type Activity } from '../core/activities';
+import { isCompareFamily } from '../core/parentPage';
 import { SPORT_FAMILIES, type SportFamily } from '../core/sportProfiles';
 import {
   formatDistanceAuto, formatDecimal,
@@ -40,7 +42,7 @@ import { useRunnerProfile } from '../hooks/useRunnerProfile';
 import { useFavoriteBackdrop } from '../hooks/useFavoriteBackdrop';
 import { useLibraryFields } from '../hooks/useSessionLibrary';
 import { readStoredRecord, useStoredRecord } from '../hooks/useStoredRecord';
-import { useVisibleStatSessions, visibleStatSessions } from '../hooks/useVisibleStatSessions';
+import { useOpenedStatSessions } from '../hooks/useVisibleStatSessions';
 import { effectiveDistanceUnit, effectiveEnergyModel, effectiveHrOffset, effectiveSpeedUnit, useGearGroups, useVisibility } from '../hooks/useSportSettings';
 import {
   STATS_PERIODS, TREND_SESSIONS, averageMovingSpeedMs, cardioTotals, dateTicks, defaultMetricKey, heartRatePoints, formatDateTick,
@@ -73,13 +75,16 @@ import { CHART_GRID_PROPS, CHART_TICK, OTHERS_COLOR, chartTick, yAxisLabel } fro
  * L'onglet « niveau » (lot 146), à pied et à vélo, situe les meilleurs efforts
  * de la période par rapport à des références publiées (`StatsLevelPanel`).
  *
+ * L'onglet « comparer » (élément 388), à pied et à vélo, propose de comparer la dernière sortie de la sélection à
+ * celles qui passent par les mêmes chemins (`ComparePanel`, `ComparePage`) : le seul à lire des traces, tant qu'il est ouvert.
+ *
  * Onglets et panneaux comme les pages d'analyse (`docs/MISE_EN_PAGE.md`),
  * sans carte. Le graphique trace une donnée au choix par session ; dans la vue
  * d'ensemble, la durée seule, et pas de records : mêlées, les unités ne se
  * comparent pas.
  */
 
-type StatsSection = 'general' | 'vitesse' | 'regularite' | 'records' | 'niveau' | 'cardio';
+type StatsSection = 'general' | 'vitesse' | 'regularite' | 'records' | 'niveau' | 'cardio' | 'comparer';
 
 const STATS_SECTIONS: SectionDefinition<StatsSection>[] = [
   { key: 'general', label: 'général' },
@@ -92,9 +97,13 @@ const STATS_SECTIONS: SectionDefinition<StatsSection>[] = [
   // Seulement quand une session de la période a de la FC ; les bpm se comparent d'une famille à l'autre.
   // Libellé « cardio et fatigue » (08/12) ; la clé reste `cardio` (onglet ouvert et taille du panneau gardés).
   { key: 'cardio', label: 'cardio et fatigue' },
+  // À pied et à vélo (élément 388) ; fermé au départ : l'ouvrir lance la lecture des traces.
+  { key: 'comparer', label: 'comparer' },
 ];
 
-const STATS_SECTION_DEFAULTS: Record<StatsSection, boolean> = { general: true, vitesse: true, regularite: true, records: false, niveau: false, cardio: false };
+const STATS_SECTION_DEFAULTS: Record<StatsSection, boolean> = {
+  general: true, vitesse: true, regularite: true, records: false, niveau: false, cardio: false, comparer: false,
+};
 
 const STORAGE_ID = 'statistiques';
 
@@ -234,9 +243,9 @@ function CardioLoadHelpSlot({ basis }: { basis: TrimpBasis }) {
 
 function StatisticsPage() {
   const [params, setParams] = useSearchParams();
-  const { status, sessions, scanning } = useLibraryFields('status', 'sessions', 'scanning');
+  const { status, scanning } = useLibraryFields('status', 'scanning');
   const favoriteBackdrop = useFavoriteBackdrop();
-  const { activities, families, isShown, shownActivities } = useVisibility();
+  const { activities, families, shownActivities } = useVisibility();
   const openSession = useOpenSession();
   const narrow = useNarrowScreen();
   const nowMs = useNow();
@@ -267,17 +276,12 @@ function StatisticsPage() {
   // Le choix, lu dans l'adresse.
   const familyParam = params.get('famille');
   const family: SportFamily | null = isFamily(familyParam) ? familyParam : null;
-  const familyHidden = family !== null && !families.includes(family);
   const periodParam = params.get('periode');
   const period: StatsPeriod = isStatsPeriod(periodParam) ? periodParam : 'tout';
   // Sessions classées et visibles ; celles d'une famille cachée ouverte par son adresse aussi. Une session
   // peut tenir d'une activité de base, hors de la liste (son calcul sans activité créée, activité supprimée) :
   // elle est gardée avec les activités de la liste, pour avoir sa pastille, son nom et sa couleur.
-  const visible = useVisibleStatSessions();
-  const { all, activityById } = useMemo(
-    () => (familyHidden ? visibleStatSessions(sessions, activities, isShown, family) : visible),
-    [visible, familyHidden, sessions, activities, isShown, family]
-  );
+  const { all, activityById, hidden: familyHidden } = useOpenedStatSessions(family);
   const activityParam = params.get('activite');
   const activity: Activity | null =
     family !== null && activityParam !== null && activityById.get(activityParam) && activityFamily(activityById.get(activityParam)!) === family
@@ -406,7 +410,7 @@ function StatisticsPage() {
     [levelFamily, all, activityById]
   );
   const sections = STATS_SECTIONS.filter((s) => (family !== null || s.key !== 'records') && (s.key !== 'cardio' || hasCardio)
-    && (s.key !== 'niveau' || levelFamily !== null));
+    && (s.key !== 'niveau' || levelFamily !== null) && (s.key !== 'comparer' || isCompareFamily(family)));
 
   // Graphique : une donnée au choix, un point par session de la sélection (période comprise) et par série ; en
   // pointillé, le record en escalier (vitesse max) ou la tendance. Le choix retenu, s'il n'existe pas ici, cède
@@ -567,6 +571,13 @@ function StatisticsPage() {
             <p className="ui-hint">Fiches en cours de calcul ({scanning.done} / {scanning.total}) : chiffres provisoires.</p>
           )}
           <div className="an-carte-panels stats-panels">
+            {/* En tête des panneaux, comme sur la maquette : son onglet, le dernier, l'amène sous les yeux. */}
+            {open.comparer && isCompareFamily(family) && (
+              <ResizablePanel id={panelId('comparer')} style={ANALYSIS_PANEL_STYLE}>
+                <ComparePanel family={family} sessions={inPeriod} open={open.comparer} onToggle={() => toggle('comparer')} />
+              </ResizablePanel>
+            )}
+
             {open.general && (
               <ResizablePanel id={panelId('general')} style={ANALYSIS_PANEL_STYLE}>
                 <PanelHeading label="Général" open={open.general} onToggle={() => toggle('general')}

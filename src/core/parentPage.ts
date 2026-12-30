@@ -156,6 +156,49 @@ export const sortedListOf = (pathname: string, search: string): string | null =>
   return isTraceless(search) ? TRACELESS_PATH : null;
 };
 
+/** Statistiques ; sans paramètre, elles reprennent leur dernier affichage. */
+export const STATISTICS_PATH = '/statistiques';
+
+/** Comparer ses sorties (élément 388), sous Statistiques, dont l'onglet « comparer » l'ouvre. */
+export const COMPARE_PATH = `${STATISTICS_PATH}/comparer`;
+
+/** Familles dont les sorties se comparent. */
+export type CompareFamily = Extract<SportFamily, 'course' | 'velo'>;
+export const isCompareFamily = (family: string | null): family is CompareFamily => family === 'course' || family === 'velo';
+
+/** Ce que porte l'adresse d'une comparaison. */
+export interface CompareAddress {
+  family: CompareFamily;
+  /** Sortie de départ ; `null` : la dernière. */
+  file: string | null;
+  /** Sorties cochées ; `null` : celles cochées d'office, `[]` : aucune. */
+  others: readonly string[] | null;
+  /** Téléphone : le tableau, sinon la liste à cocher. Sans effet sur ordinateur, qui montre les deux. */
+  table: boolean;
+}
+
+export const comparePagePath = ({ family, file, others = null, table = false }: Partial<CompareAddress> & Pick<CompareAddress, 'family'>): string => {
+  const params = new URLSearchParams({ famille: family });
+  if (file) params.set('depart', file);
+  // Aucune sortie cochée se dit aussi (`avec=`) : sans paramètre, les plus proches le sont d'office.
+  for (const other of others?.length === 0 ? [''] : others ?? []) params.append('avec', other);
+  if (table) params.set('vue', 'tableau');
+  return `${COMPARE_PATH}?${params.toString()}`;
+};
+
+/** Comparaison que dit une adresse ; `null` sans famille qui se compare. */
+export const compareAddressOf = (search: string): CompareAddress | null => {
+  const params = new URLSearchParams(search);
+  const family = params.get('famille');
+  if (!isCompareFamily(family)) return null;
+  return {
+    family,
+    file: params.get('depart') || null,
+    others: params.has('avec') ? params.getAll('avec').filter((file) => file !== '') : null,
+    table: params.get('vue') === 'tableau',
+  };
+};
+
 /** Ancienne adresse du Profil, avant le lot 238 : elle s'ouvre toujours, renvoyée à la racine (`legacyRedirect`). */
 export const LEGACY_PROFILE_PATH = '/profil';
 
@@ -215,7 +258,8 @@ export const settingsBlockFromSearch = (search: string): string | null => new UR
  * l'accueil lui-même et toute autre page (Statistiques à leur dernier cran,
  * Réglages, Enregistrer, carte des sorties) renvoient au Profil ; une analyse ouverte depuis les activités
  * récentes y revient (lot 285b). La liste d'une sélection de la carte (lot 378)
- * ramène à la carte telle qu'on l'a quittée. `null` au Profil, ancienne adresse
+ * ramène à la carte telle qu'on l'a quittée. Le tableau d'une comparaison (élément 388) ramène à sa liste, coches
+ * gardées, et celle-ci à Statistiques, dernier affichage repris. `null` au Profil, ancienne adresse
  * comprise : rien au-dessus.
  */
 export const parentPage = (pathname: string, search: string): string | null => {
@@ -239,7 +283,11 @@ export const parentPage = (pathname: string, search: string): string | null => {
   if (path === '/enregistrer' && new URLSearchParams(search).has('minuterie')) return '/fractionne/timer';
   // Tutoriels (lot 147) : une leçon remonte à la liste, d'où qu'on l'ait ouverte (carte de l'accueil comprise), la liste à Réglages.
   if (parts[0] === 'tutoriels') return parts.length > 1 ? '/tutoriels' : '/parametres';
-  if (path === '/statistiques') {
+  if (path === COMPARE_PATH) {
+    const address = compareAddressOf(search);
+    return address?.table ? comparePagePath({ ...address, table: false }) : STATISTICS_PATH;
+  }
+  if (path === STATISTICS_PATH) {
     const params = new URLSearchParams(search);
     const next = new URLSearchParams();
     const famille = params.get('famille');
@@ -248,7 +296,7 @@ export const parentPage = (pathname: string, search: string): string | null => {
     if (params.get('activite') !== null) next.set('famille', famille);
     if (periode !== null) next.set('periode', periode);
     const query = next.toString();
-    return query === '' ? '/statistiques' : `/statistiques?${query}`;
+    return query === '' ? STATISTICS_PATH : `${STATISTICS_PATH}?${query}`;
   }
   // Ouvertes depuis l'accueil : une bibliothèque (et ce qui, sous sa famille, n'a pas de page au-dessus), Planifier, les
   // itinéraires, les activités récentes (lot 285b).

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DAY_MS, addDays, addMonths, dateNumeric, dayMonthNumeric, dayMonthTime, dayMonthYear, dayMonthYearTime, formatLocalDate, monthYearLong, monthYearShort, shortDate,
-  stacksByActivity, startOfDay, startOfMonth, timeOfDayShort, weekdayDay, weekdayDayMonthLong, weekdayDayMonthYear,
+  DAY_MS, addDays, addMonths, dateNumeric, dayMonthLong, dayMonthNumeric, dayMonthTime, dayMonthYear, dayMonthYearTime, formatLocalDate, monthYearLong, monthYearShort, shortDate,
+  stacksByActivity, startOfDay, startOfMonth, timeOfDayShort, weekdayDay, weekdayDayMonth, weekdayDayMonthLong, weekdayDayMonthYear,
 } from './calendar';
 
 // Copies gelées des écritures d'avant le lot 55.
@@ -46,6 +46,8 @@ describe('calendar', () => {
       expect(timeOfDayShort(ms)).toBe(d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }));
       expect(weekdayDay(ms)).toBe(d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' }));
       expect(weekdayDayMonthLong(ms)).toBe(d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }));
+      expect(dayMonthLong(ms)).toBe(d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }));
+      expect(weekdayDayMonth(ms)).toBe(d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long' }));
       expect(dateNumeric(d)).toBe(d.toLocaleDateString('fr-FR'));
       expect(dayMonthNumeric(ms)).toBe(d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }));
     }
