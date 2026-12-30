@@ -57,6 +57,7 @@ import {
 import { getMotionCapabilities, type MotionCapabilities } from '../platform/motion';
 import { beltLabels } from '../platform/beltList';
 import { BELT_STATE_LABEL, EXAMPLE_BELT, chooseSavedBelt, savedBelt, savedBelts, setExampleBeltBpm, type BeltState, type HeartRateBelt } from '../platform/heartRate';
+import { departureMotion } from '../recording/departureMotion';
 import { JUMP_PLACEMENT_LABEL } from '../recording/jumpSettings';
 import { PERMISSION_LABEL, batteryRestricted, missingPermissions as missingOf } from '../recording/permissionsPrompt';
 import { beltRetryOffer, beltRetryUnderAlert, gpsRetryOffer, gpsWaitText, warmupRetryShown } from '../recording/recordingRetry';
@@ -1140,15 +1141,12 @@ function RecordingScreen() {
       ? createReplaySource(replay.fixes, replaySpeed)
       : deviceLocationSource();
     const capture = motionCaps?.available === true && sourceChoice === 'device';
-    const cadence = capture && measureCadence;
-    const motion = capture && measureJumps && jumpSettings
-      ? { placement: jumpSettings.placement, foil: effectiveFoil(chosen) ?? false, jumps: true, cadence }
-      : capture && (measurePumping || measureTurns)
-        // Pumping et virages : une seule capture, téléphone sur la poitrine.
-        ? { placement: 'poitrine' as const, foil: effectiveFoil(chosen) ?? false, jumps: true, cadence: false }
-        : cadence
-          ? { placement: activityJumps?.placement ?? ('taille' as const), foil: false, jumps: false, cadence: true }
-          : null;
+    const motion = capture
+      ? departureMotion({
+        jumps: measureJumps, pumping: measurePumping, turns: measureTurns, cadence: measureCadence,
+        placement: activityJumps?.placement ?? null, foil: effectiveFoil(chosen) ?? false,
+      })
+      : null;
     const heartRate = native && sourceChoice === 'device' && measureHeartRate ? belt : null;
     void beltWarmup.handOver(() => startRecording(chosen, source, { motion, heartRate }));
   };

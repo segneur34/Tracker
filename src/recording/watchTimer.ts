@@ -41,7 +41,8 @@ const FIT_CODES: Partial<Record<SportType, number>> = {
   wingfoil: 9, bateau: 10, kite: 2, windsurf: 3, running: 20, cycling: 40, surf: 60, 'run-intervals': 80, 'bike-intervals': 81,
 };
 
-const isInt = (value: unknown, min: number, max: number): value is number =>
+/** Un entier entre deux bornes comprises, dans un message de la montre. */
+export const isInt = (value: unknown, min: number, max: number): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
 
 const encodeBlocks = (workout: IntervalWorkout): Blocks =>
@@ -60,8 +61,10 @@ const decodeBlocks = (value: unknown): IntervalWorkout | null => {
   return workoutFromBlocks(blocks);
 };
 
-const encodeInstant = (ms: number): number[] => [Math.floor(ms / 1000), Math.floor(ms) % 1000];
-const decodeInstant = (value: unknown): number | null =>
+/** Un instant dans un message : [secondes depuis 1970, millisecondes]. */
+export const encodeInstant = (ms: number): number[] => [Math.floor(ms / 1000), Math.floor(ms) % 1000];
+/** Un instant lu d'un message de la montre, en millisecondes ; `null` s'il n'en est pas un. */
+export const decodeInstant = (value: unknown): number | null =>
   Array.isArray(value) && isInt(value[0], 1, 0x7fffffff) && isInt(value[1], 0, 999) ? value[0] * 1000 + value[1] : null;
 
 /**
@@ -76,7 +79,8 @@ export interface RecordingPause {
 
 /** L'enregistrement d'un appareil : aucun, en cours (pause automatique comprise), en pause demandée à la main. */
 export type RecordingPhase = 'none' | 'on' | 'paused';
-const PHASES: readonly RecordingPhase[] = ['none', 'on', 'paused'];
+/** Les mêmes, par leur numéro dans les messages (clé `p`). */
+export const PHASES: readonly RecordingPhase[] = ['none', 'on', 'paused'];
 
 /** Ce que chaque message dit de l'enregistrement : la dernière pause ou reprise (clé `s`), et l'état d'un appareil (clé `p`). */
 export interface PauseSharing {
@@ -84,12 +88,12 @@ export interface PauseSharing {
   phase: RecordingPhase;
 }
 
-/** [0 pause ou 1 reprise, millisecondes depuis le départ du timer], vide sans aucune. */
-const encodePause = (pause: RecordingPause | null, startedAtMs: number): number[] =>
+/** [0 pause ou 1 reprise, millisecondes depuis le départ du timer ou de la sortie], vide sans aucune. */
+export const encodePause =(pause: RecordingPause | null, startedAtMs: number): number[] =>
   pause === null ? [] : [pause.paused ? 0 : 1, Math.max(0, pause.atMs - startedAtMs)];
 
-/** `null` : clés absentes (version d'avant ce partage) ou abîmées, le reste du message valant toujours. */
-const decodeSharing = ({ s, p }: Message, startedAtMs: number): PauseSharing | null => {
+/** Pause et état lus d'un message ; `null` : clés absentes (version d'avant ce partage) ou abîmées, le reste du message valant toujours. */
+export const decodeSharing =({ s, p }: Message, startedAtMs: number): PauseSharing | null => {
   if (!Array.isArray(s) || !isInt(p, 0, PHASES.length - 1)) return null;
   if (s.length === 0) return { pause: null, phase: PHASES[p] };
   const [kind, offsetMs] = s as unknown[];
@@ -261,8 +265,8 @@ export const isNewerPause = (a: RecordingPause | null, than: RecordingPause | nu
   a !== null && (than === null || a.atMs > than.atMs || (a.atMs === than.atMs && !a.paused && than.paused));
 
 /** Une pause ou une reprise faite ici, après toute autre connue : l'horloge de la montre peut avancer sur celle d'ici. */
-export const notePause = (paused: boolean, last: RecordingPause | null, run: IntervalRun, nowMs: number): RecordingPause =>
-  ({ paused, atMs: Math.max(Math.round(nowMs), run.startedAtMs, last === null ? 0 : last.atMs + 1) });
+export const notePause = (paused: boolean, last: RecordingPause | null, { startedAtMs }: Pick<IntervalRun, 'startedAtMs'>, nowMs: number): RecordingPause =>
+  ({ paused, atMs: Math.max(Math.round(nowMs), startedAtMs, last === null ? 0 : last.atMs + 1) });
 
 /** Le même timer avec les commandes des deux côtés, chacune à sa place dans le temps ; `mine` lui-même si rien n'est neuf. */
 export const mergeRuns = (mine: IntervalRun, theirs: IntervalRun): IntervalRun => {

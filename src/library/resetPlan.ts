@@ -54,6 +54,7 @@ export const KEY_CLASSES: Record<StorageKeyName, KeyClass> = {
   followedTrace: 'donnee',
   intervalRun: 'donnee',
   watchClosedTimer: 'donnee',
+  watchDeparture: 'donnee',
   stopwatch: 'donnee',
   fondCarte: 'reglage',
   carteOrientee: 'reglage',

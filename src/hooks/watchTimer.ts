@@ -1,22 +1,20 @@
 import type { Activity } from '../core/activities';
 import { STORAGE_KEYS } from '../core/storageKeys';
 import { isIntervalSport } from '../core/sportProfiles';
-import { beltState, holdBelt, releaseBelt, savedBelt, subscribeBeltState } from '../platform/heartRate';
-import { deviceLocationSource } from '../platform/location';
-import { getMotionCapabilities } from '../platform/motion';
 import { jsonStore } from '../platform/storage';
 import { listenToWatchApp, proposeWatchAppOpening, sendToWatchApp } from '../platform/watchApp';
 import { readIntervalRun, timerStateAt, type IntervalRun } from '../recording/intervalTimer';
-import { isManualPause, isRecordingSession } from '../recording/session';
+import { isRecordingSession } from '../recording/session';
+import { readDepartureMessage } from '../recording/watchDeparture';
 import {
   isNewerPause, knowsAllOf, mergeRuns, notePause, readWatchMessage, takesOver, watchAckMessage, watchSettingsKnownMessage, watchSettingsMessage,
   watchTimerMessage, type RecordingPause, type RecordingPhase, type WatchSettingsMessage,
 } from '../recording/watchTimer';
-import {
-  effectiveCadence, effectiveHeartRate, intervalSettings, lastRecordedOrFirst, muscuActivity, rememberRecordActivity, subscribeStoredSettings, visibility,
-} from '../settings/storedSettings';
+import { intervalSettings, lastRecordedOrFirst, muscuActivity, subscribeStoredSettings, visibility } from '../settings/storedSettings';
 import { adoptIntervalRun, getIntervalRun, subscribeToIntervalCommands } from './useIntervalTimer';
-import { getRecorderState, setRecordingPaused, startRecording, subscribeToRecorder } from './useRecorder';
+import { getRecorderState, subscribeToRecorder } from './useRecorder';
+import { departureRecorderChanged, receiveDeparture, startWatchRecording, tellDepartureToOpenedWatch } from './watchRecording';
+import { followWatchPause, isFollowingWatch, onScreen, recorderPhase, startForWatch } from './watchStart';
 
 /**
  * Le timer de fractionné, le même sur la montre et sur le téléphone (élément 352, décision du 25/12) : lancé d'un côté,
@@ -32,6 +30,9 @@ import { getRecorderState, setRecordingPaused, startRecording, subscribeToRecord
  * L'enregistrement mis en pause ou repris à la main d'un côté l'est aussi de l'autre, sans toucher au timer (élément
  * 353, décision du 26/12), pour une session qui a couru en même temps que ce timer seulement. La dernière pause ou
  * reprise demandée fait foi ; une pause automatique ne sort jamais d'ici.
+ *
+ * Sans timer, un enregistrement se partage aussi (élément 377) : `watchRecording.ts`, à qui cette écoute, la seule, passe
+ * ses messages, et qui se tait dès que la session est liée à un timer (`isShared`).
  */
 
 /** Répétition d'un timer, ou de listes, que la montre n'a pas confirmé, et nombre d'essais. */
@@ -44,9 +45,6 @@ const MAX_SLOW_REPEATS = 480;
 const SILENT_MS = 20_000;
 /** Attente avant d'envoyer des réglages changés, pour n'en envoyer qu'un paquet. */
 const SETTINGS_DELAY_MS = 3000;
-/** Temps laissé à la ceinture pour répondre avant une muscu lancée au poignet ; ensuite, chronométrée sans elle. */
-const BELT_WAIT_MS = 10_000;
-const HOLDER = 'montre';
 
 /** Dernier timer connu, gardé après sa fermeture ici : la montre doit encore en apprendre la fin. */
 let latest: IntervalRun | null = null;
@@ -63,27 +61,18 @@ let settingsRepeats = 0;
 let settingsRepeatTimer: ReturnType<typeof setTimeout> | null = null;
 /** Départ du timer de la montre dont l'enregistrement attend que Tracker soit à l'écran, avec son activité. */
 let waiting: { startedAtMs: number; activityId: string | null } | null = null;
-/** Numéro du dernier départ préparé : lui seul rend la ceinture, qu'un départ plus ancien lâcherait sous lui. */
-let departure = 0;
 /** Dernière pause ou reprise de l'enregistrement demandée à la main pendant `latest`, ici ou sur la montre. */
 let pause: RecordingPause | null = null;
 /** Vrai si la montre dit tenir sa session en pause. */
 let watchPaused = false;
 /** Départ du timer avec lequel l'enregistrement d'ici a couru : ses pauses se partagent ; `null` pour tout autre. */
 let sharedWith: number | null = null;
-/** Ordres de la montre en route vers l'enregistreur : ce qu'il change alors n'est pas une demande faite ici. */
-let applying = 0;
-/** Fin du dernier de ces ordres. */
-let applied: Promise<void> = Promise.resolve();
 /** Dernier état de l'enregistrement dit à la montre (`sharedPhase`). */
 let toldPhase: RecordingPhase = 'none';
+/** Dernière proposition d'ouvrir l'application de la montre. */
+let proposedMs = 0;
 
 const isRunning = (run: IntervalRun): boolean => timerStateAt(run, Date.now()).phase !== null;
-const recorderPhase = (): RecordingPhase => {
-  const recorder = getRecorderState();
-  if (isManualPause(recorder)) return 'paused';
-  return recorder.status === 'recording' || recorder.status === 'paused' ? 'on' : 'none';
-};
 /** Lie l'enregistrement en cours au timer qui court avec lui ; le lien survit à la fin du timer, pas à celle de la session. */
 const share = (): void => {
   const recorder = getRecorderState();
@@ -112,16 +101,12 @@ const setLatest = (run: IntervalRun): void => {
   share();
   if (run.commands.some((c) => c.kind === 'stop')) jsonStore.write(STORAGE_KEYS.watchClosedTimer, run);
 };
-const onScreen = (): boolean => document.visibilityState === 'visible';
 
 /**
  * Met l'enregistrement dans l'état demandé en dernier, une fois la commande en cours finie. C'est alors seulement qu'on
  * regarde s'il est partagé : pendant un départ, il ne se dit pas encore en cours.
  */
-const applyPause = (): void => {
-  applying += 1;
-  applied = setRecordingPaused(() => (isShared() && pause !== null ? pause.paused : null)).catch(() => undefined).finally(() => { applying -= 1; });
-};
+const applyPause = (): void => followWatchPause(() => (isShared() && pause !== null ? pause.paused : null));
 
 const sendTimer = (): void => {
   if (repeatTimer !== null) clearTimeout(repeatTimer);
@@ -194,62 +179,39 @@ const activityFor = (run: IntervalRun, id: string | null): Activity | null => {
   return activities.find((a) => a.id === id) ?? lastRecordedOrFirst(shownActivities('fractionne').filter((a) => isIntervalSport(a.base)));
 };
 
-/** Attend que la ceinture tenue réponde, `BELT_WAIT_MS` au plus. */
-const beltAnswer = (): Promise<void> => new Promise((resolve) => {
-  if (beltState() === 'connected') {
-    resolve();
-    return;
-  }
-  const done = () => {
-    clearTimeout(timeout);
-    unsubscribe();
-    resolve();
-  };
-  const timeout = setTimeout(done, BELT_WAIT_MS);
-  const unsubscribe = subscribeBeltState((state) => { if (state === 'connected' || state === 'unsupported') done(); });
-});
-
-/** Démarre l'enregistrement demandé par la montre, avec les réglages de l'activité (ceinture ou montre, cadence). */
+/** Démarre l'enregistrement demandé par la montre, avec les réglages de l'activité (`startForWatch`). */
 const startWaiting = async (): Promise<void> => {
   if (waiting === null || !onScreen() || isHeld()) return;
   const { activityId, startedAtMs } = waiting;
   waiting = null;
-  if (getRecorderState().status !== 'idle' || latest?.startedAtMs !== startedAtMs || !isRunning(latest)) return;
+  const wanted = () => latest?.startedAtMs === startedAtMs && isRunning(latest);
+  if (latest === null || !wanted() || getRecorderState().status !== 'idle') return;
   const activity = activityFor(latest, activityId);
   if (activity === null) return;
-  const muscu = latest.kind === 'timer';
-  // Muscu : la ceinture d'office, quel que soit Réglages, comme la case de la page Enregistrer (lot 210).
-  const belt = muscu || effectiveHeartRate(activity) ? savedBelt() : null;
-  const mine = ++departure;
-  try {
-    const cadence = effectiveCadence(activity) === true && (await getMotionCapabilities()).available;
-    // La ceinture est tenue d'un bout à l'autre du départ, comme par la page Enregistrer (`useBeltWarmup`).
-    const held = belt !== null && await holdBelt(HOLDER, belt).then(() => true, () => false);
-    // Une muscu partie avec une ceinture muette ne garderait rien : elle ne part avec elle que si elle répond.
-    if (muscu && held) await beltAnswer();
-    // Un départ demandé pendant une autre commande est ignoré sans rien dire : celle de la montre d'abord.
-    while (applying > 0) await applied;
-    if (latest?.startedAtMs !== startedAtMs || !isRunning(latest) || getRecorderState().status !== 'idle') return;
-    if (isHeld() || !onScreen()) {
-      // Mise en pause au poignet, ou Tracker quitté, pendant ces préparatifs : le départ attend la reprise, ou le retour.
+  await startForWatch({
+    activity, remember: latest.kind === 'timer', wanted, held: isHeld,
+    postpone: () => {
       waiting = { activityId, startedAtMs };
       tellTimer();
-      return;
-    }
-    if (muscu) {
-      rememberRecordActivity(activity.id);
-      await startRecording(activity, null, { heartRate: held && beltState() === 'connected' ? belt : null });
-      return;
-    }
-    await startRecording(activity, deviceLocationSource(), {
-      motion: cadence ? { placement: 'taille', foil: false, jumps: false, cadence: true } : null, heartRate: belt,
-    });
-  } finally {
-    if (mine === departure) releaseBelt(HOLDER);
-  }
+    },
+  });
+};
+
+/** La montre propose d'ouvrir l'application, sauf si elle vient de parler, ou de le proposer. */
+const proposeOpening = (): void => {
+  const nowMs = Date.now();
+  if (nowMs - Math.max(lastHeardMs, proposedMs) <= SILENT_MS) return;
+  proposedMs = nowMs;
+  proposeWatchAppOpening();
 };
 
 const receive = (value: unknown): void => {
+  const departure = readDepartureMessage(value);
+  if (departure !== null) {
+    lastHeardMs = Date.now();
+    receiveDeparture(departure);
+    return;
+  }
   const message = readWatchMessage(value);
   if (message === null) return;
   lastHeardMs = Date.now();
@@ -257,6 +219,7 @@ const receive = (value: unknown): void => {
     compareSettings(message.asks, message.version);
     if (!message.asks) return;
     if (latest && (isRunning(latest) || !acknowledged)) tellTimer();
+    tellDepartureToOpenedWatch();
     return;
   }
   if (message.type === 'ack') {
@@ -316,10 +279,12 @@ const recorderChanged = (): void => {
   const before = seenPhase;
   seenPhase = phase;
   // D'une session en cours à la pause, ou de la pause à la suite : ni départ, ni fin, ni session restaurée.
-  const byHand = applying === 0 && before !== phase && before !== 'none' && phase !== 'none';
-  if (byHand && latest && isShared() && pause?.paused !== (phase === 'paused')) pause = notePause(phase === 'paused', pause, latest, Date.now());
+  const byHand = !isFollowingWatch() && before !== phase && before !== 'none' && phase !== 'none';
+  // Notée même si la dernière connue dit déjà pareil : la montre a pu reprendre entre-temps, sans l'avoir dit.
+  if (byHand && latest && isShared()) pause = notePause(phase === 'paused', pause, latest, Date.now());
   // La fin d'une session partagée se dit aussi, même le timer arrêté avant elle : la montre la croirait en cours.
   if (sharedPhase() !== toldPhase) tellTimer();
+  departureRecorderChanged();
 };
 
 let started = false;
@@ -340,13 +305,14 @@ export const startWatchTimer = (): void => {
       if (run === null || run === latest) return;
       const fresh = run.startedAtMs !== latest?.startedAtMs;
       setLatest(run);
-      if (fresh && Date.now() - lastHeardMs > SILENT_MS) proposeWatchAppOpening();
+      if (fresh) proposeOpening();
       // Un timer de muscu mis en pause au poignet avant le départ, repris ici.
       void startWaiting();
       tellTimer();
     });
     share();
     seenPhase = recorderPhase();
+    startWatchRecording({ isShared, proposeOpening });
     subscribeToRecorder(recorderChanged);
     subscribeStoredSettings(() => {
       if (settingsTimer !== null) clearTimeout(settingsTimer);

@@ -48,6 +48,8 @@ export const STORAGE_KEYS = {
   intervalRun: 'tracker.intervalRun',
   /** Dernier timer arrêté, pour la montre qui l'ignore encore (`hooks/watchTimer.ts`). */
   watchClosedTimer: 'tracker.watchClosedTimer',
+  /** Dernière sortie partagée avec la montre et dernière fin voulue ici (`hooks/watchRecording.ts`, élément 377). */
+  watchDeparture: 'tracker.watchDeparture',
   /** Chronomètre en cours (`hooks/useStopwatch.ts`). */
   stopwatch: 'tracker.stopwatch',
   /** Fond des cartes par famille (`hooks/useMapBase.ts`). */

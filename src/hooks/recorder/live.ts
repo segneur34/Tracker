@@ -20,6 +20,12 @@ export const isGpsSettling = (): boolean => rec.settlingFix !== null;
  */
 export const isManualResumePending = (): boolean => rec.manualBreakAutoPartMs !== null;
 
+/**
+ * Départ de la session en cours, celui de l'en-tête de son journal : le même après une reprise ou une page relancée ;
+ * `null` au repos.
+ */
+export const getRecordingStartMs = (): number | null => (isBusy() ? rec.startedAtMs : null);
+
 /** Test relu du journal ou tenu à jour, pour le guidage repris (`useFitnessTest`) ; `null` sans test. */
 export const getRecordedTest = (): SessionTest | null => rec.currentTest;
 

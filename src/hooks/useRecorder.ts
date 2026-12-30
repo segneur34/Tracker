@@ -89,8 +89,8 @@ export {
 } from './recorder/store';
 export type { InterruptedSession, LeftCapture, MotionLeft, PendingSession, RecorderState, RecorderStatus, SavedSession } from './recorder/store';
 export {
-  getLastFix, getLiveFixes, getLiveHeadingFixes, getLiveHeartSegments, getLivePosition, getLiveSegmentCount, getLiveSegments, getRecordedTest, isGpsSettling,
-  isManualResumePending,
+  getLastFix, getLiveFixes, getLiveHeadingFixes, getLiveHeartSegments, getLivePosition, getLiveSegmentCount, getLiveSegments, getRecordedTest, getRecordingStartMs,
+  isGpsSettling, isManualResumePending,
 } from './recorder/live';
 export { openRecordingLocationSettings, retryRecordingGps } from './recorder/watches';
 export { retakeRecordingBelt, retryRecordingBelt, stopRecordingBeltSearch } from './recorder/belt';
