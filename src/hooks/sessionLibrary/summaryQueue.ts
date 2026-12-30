@@ -5,6 +5,7 @@ import type { LibrarySession } from '../../library/record';
 import { summarizeGpxOptions, type SummarizeGpxOptions } from '../../library/summarizeGpx';
 import { outdatedRefreshFiles, withSummary, type AnalyzedGpx } from '../../library/summaryOptions';
 import { runInWorker } from '../../library/trackWorkerClient';
+import { isPhoneGpx } from '../../library/watchHeart';
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import { errorMessage } from '../../core/basics';
 import { libraryState, pause, reportError, setState } from './store';
@@ -127,7 +128,9 @@ const runJob = async (f: MemoryFolder, gen: number, job: SummaryJob): Promise<Jo
   }
   // Arrivée pendant le calcul : sa fiche est la bonne.
   if (recordNotNeeded(job.file)) return 'done';
-  const record = job.base ? withSummary({ ...job.base, gpx: job.file }, analyzed.summary) : newRecord(job.file, analyzed, 'import');
+  // Application tuée entre la trace et sa fiche : le GPX dit s'il vient du téléphone (lot 391) ; sinon, un import.
+  const source = text !== null && isPhoneGpx(text) ? 'enregistrement' : 'import';
+  const record = job.base ? withSummary({ ...job.base, gpx: job.file }, analyzed.summary) : newRecord(job.file, analyzed, source);
   // Mémoire en lecture seule : la fiche se calcule pour l'affichage, sans s'écrire.
   const readOnly = job.readOnly || f.readOnly === true;
   if (!readOnly) {

@@ -2,7 +2,7 @@ import { errorMessage } from '../../core/basics';
 import { ROUTES_DIR, SESSIONS_DIR } from '../../library/folderLayout';
 import { dedupeSessions, isOtherTrack, parseRecordWithRaw, recordFileName, type LibrarySession } from '../../library/record';
 import { routeRestorePlan, sessionRestorePlan, trashFilePath, trashGroupOf, type TrashEntry } from '../../library/trash';
-import { copyFromTrash, dropTrashEntries, emptyTrash } from '../../library/trashFolder';
+import { copyFromTrash, dropTrashEntries, emptyTrash, releaseTrashEntries } from '../../library/trashFolder';
 import { replacedByPhone } from '../../library/watchIntake';
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import { rereadLibrary } from './lifecycle';
@@ -45,7 +45,8 @@ const shownBeside = async (f: MemoryFolder, entry: TrashEntry): Promise<boolean>
  * « Restaurer » une ligne de la corbeille (`groupedTrashEntries`) : la session revient dans `sessions/` (capteurs,
  * fiche, GPX en dernier, sous un nom libre), la mémoire est relue, puis chaque autre entrée de la ligne (la même
  * session supprimée une autre fois) complète sa fiche et ses capteurs sans rien écraser, et la ligne quitte la
- * corbeille ; déjà revenue, elle n'est que complétée. Une entrée qui ne peut pas compléter reste dans la corbeille.
+ * corbeille ; déjà revenue, elle n'est que complétée. Une entrée qui ne peut pas compléter reste dans la corbeille, de
+ * même qu'une autre trace du même départ, supprimée avec elle (`releaseTrashEntries`, lot 391).
  * Un itinéraire revient dans `itineraires/` sous une base libre. Rend la phrase du compte rendu ; lève en clair.
  */
 export const restoreFromTrash = (entry: TrashEntry): Promise<string> => holdTrashDuring(() => restoreLine(entry));
@@ -84,10 +85,9 @@ const restoreLine = async (entry: TrashEntry): Promise<string> => {
       const completion = findSessionAt(startMs) ? await completeFromTrash(f, other).catch(() => null) : null;
       if (completion?.merged) done.push(other.dir);
     }
-    await dropTrashEntries(f, done);
-    return done.length === others.length + 1
-      ? message
-      : `${message} Une autre copie de cette session reste dans la corbeille : elle n'a pas pu compléter sa fiche.`;
+    const otherTracks = await releaseTrashEntries(f, done);
+    if (done.length < others.length + 1) return `${message} Une autre copie de cette session reste dans la corbeille : elle n'a pas pu compléter sa fiche.`;
+    return otherTracks.length === 0 ? message : `${message} L'autre trace du même départ reste dans la corbeille.`;
   } catch (err) {
     throw new Error(`Restauration impossible : ${errorMessage(err, 'erreur inconnue')}`);
   } finally {

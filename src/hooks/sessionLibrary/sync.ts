@@ -21,7 +21,7 @@ import {
   type TrashEntry, type TrashOrigin,
 } from '../../library/trash';
 import {
-  addFilesToTrashEntry, copyFromTrash, dropTrashEntries, readTrashIndex, rewriteTrashText, stashFilesInTrash, trashHoldsCopies, trashLeftoversIn,
+  addFilesToTrashEntry, copyFromTrash, readTrashIndex, releaseTrashEntries, rewriteTrashText, stashFilesInTrash, trashHoldsCopies, trashLeftoversIn,
 } from '../../library/trashFolder';
 import { planRouteSync, restrictRouteSyncPlan, syncWholeGuard, type RouteSyncInput, type RouteSyncItem, type RouteSyncPlan } from '../../library/syncRoutes';
 import type { MemoryFolder } from '../../platform/memoryFolder';
@@ -644,7 +644,7 @@ export const executeSync = async (memory: MemoryFolder, remote: SyncRemote, opti
           continue;
         }
         await copyFromTrash(computer, restore.copies);
-        await dropTrashEntries(computer, [restore.entry.dir]);
+        await releaseTrashEntries(computer, [restore.entry.dir]);
         outcome.kept.fromTrash.sessions.push(startMs);
         changed = true;
       }

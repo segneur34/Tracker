@@ -111,6 +111,26 @@ describe('calcul des résumés de la file (setSummaryRunner)', () => {
     expect(library.readLibraryState().unreadable).toEqual(['b.gpx']);
     expect(library.readLibraryState().sessions).toHaveLength(2);
   });
+
+  it('GPX sans fiche (lot 391) : « enregistrement » quand il prouve venir du téléphone, « import » sinon ; une fiche présente n’est pas touchée', async () => {
+    const gpx = (rank: number, creator: string, time: string) =>
+      `<gpx creator="${creator}" rang="${rank}"><trk><trkseg><trkpt lat="43" lon="3"><time>${time}</time></trkpt></trkseg></trk></gpx>`;
+    files.set('sessions/a.gpx', gpx(0, 'Tracker', '2026-11-04T08:00:00.593Z'));
+    files.set('sessions/b.gpx', gpx(1, 'Tracker', '2026-11-04T08:01:00.000Z'));
+    files.set('sessions/c.gpx', gpx(2, 'StravaGPX', '2026-11-04T08:02:00.593Z'));
+    files.set('sessions/d.gpx', gpx(3, 'Tracker', '2026-11-04T08:03:00.593Z'));
+    files.set('sessions/d.json', serializeRecord(sessionRecord({ gpx: 'd.gpx', sport: 'running', source: 'import' }, { startMs: START_MS + 180_000 })));
+    const { library, queue } = await openFresh();
+    queue.setSummaryRunner(fakeRunner);
+    try {
+      await library.openLibrary();
+      await settleWithoutTimers(library);
+    } finally {
+      queue.setSummaryRunner(null);
+    }
+    const sources = ['a', 'b', 'c', 'd'].map((name) => parseRecordWithRaw(files.get(`sessions/${name}.json`) ?? '')?.parts.source);
+    expect(sources).toEqual(['enregistrement', 'import', 'import', 'import']);
+  });
 });
 
 describe('calcul asynchrone (lot 126 B) : la session relue quand le résumé revient', () => {

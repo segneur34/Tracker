@@ -408,13 +408,30 @@ describe('ajout qui échoue en route : seul ce qu’il a créé est retiré', ()
     const text = serializeRecord(sessionRecord({ gpx, name: 'venue d’ailleurs' }, { startMs: Date.parse('2026-10-27T10:30:00Z') }));
     put(gpxPath, gpxAtTime('10:30'));
     put(recordPath, text);
-    failingWrites.set(recordPath, 'refusée');
+    // L'ajout prend un nom libre à côté (lot 391) : c'est sa propre fiche qui est refusée.
+    const beside = recordPath.replace(/\.json$/, '-2.json');
+    failingWrites.set(beside, 'refusée');
     await expect(addGpx(gpxAtTime('10:30'), 'enregistrement', RECORDING)).rejects.toThrow('écriture refusée');
     failingWrites.clear();
+    expect(files.has(beside) || files.has(beside.replace(/\.json$/, '.gpx'))).toBe(false);
     expect(files.get(recordPath)).toBe(text);
     expect(files.get(gpxPath)).toBe(gpxAtTime('10:30'));
     await library.refreshLibrary();
     expect(library.librarySession(gpx)?.record.name).toBe('venue d’ailleurs');
+  });
+
+  it('un fichier arrivé sous son nom pendant l’écriture n’est pas retiré avec ce qu’elle a créé', async () => {
+    const { addGpx } = await openOn({ 'a.gpx': gpxAtTime('10:00') });
+    const { gpxPath, recordPath } = await target();
+    const writing = hold(`write ${gpxPath}`);
+    const adding = addGpx(gpxAtTime('10:30'), 'enregistrement', RECORDING);
+    await writing.reached;
+    put(recordPath, 'fiche arrivée');
+    failingWrites.set(recordPath, 'refusée');
+    writing.open();
+    await expect(adding).rejects.toThrow('écriture refusée');
+    failingWrites.clear();
+    expect([files.get(recordPath), files.has(gpxPath)]).toEqual(['fiche arrivée', false]);
   });
 
   it('une écriture coupée ne laisse rien, et rend ses noms', async () => {

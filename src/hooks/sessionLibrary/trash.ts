@@ -5,7 +5,7 @@ import { sessionDisplayName } from '../../library/sessionName';
 import {
   deletesToTrash, sessionTrashEntries, shownTrashEntries, trashFilePath, trashRestoreOrder, type TrashEntry,
 } from '../../library/trash';
-import { adoptDeposits, dropTrashEntries, purgeTrash, readTrashIndex, stashInTrash, type TrashRequest } from '../../library/trashFolder';
+import { adoptDeposits, provesTrackHeld, purgeTrash, readTrashIndex, releaseTrashEntries, stashInTrash, type TrashRequest } from '../../library/trashFolder';
 import {
   imuFileName, parseRecordWithRaw, recordFileName, type LibrarySession, type RecordUnreadable, type RecordWithoutSummary,
 } from '../../library/record';
@@ -150,8 +150,8 @@ export const recordOptionsFromText = (
 
 /** Ce que la corbeille garde d'une session qui revient dans la mémoire (`trashCopyOf`). */
 export interface TrashCopyOfSession {
-  /** Entrées de l'ordinateur pour cette session, toutes. */
-  dirs: string[];
+  /** Entrées de l'ordinateur pour cette session dont la trace revenue a tous les points : elles seules peuvent partir. */
+  heldDirs: string[];
   /** La plus récente, celle dont la fiche et les capteurs sont repris. */
   dir: string;
   /** Texte de sa fiche, `null` sans fiche. */
@@ -164,23 +164,26 @@ export interface TrashCopyOfSession {
  * La copie de la corbeille d'une session (identité `startMs`) qui revient dans la mémoire par un import ou par
  * « Récupérer » : la fiche et les capteurs de son entrée la plus récente venue de l'ordinateur. `null` si la corbeille
  * n'en a pas (ou hors du programme Windows) ; `'unreadable'` si l'entrée ne se lit pas : elle doit alors rester. `track` :
- * seules comptent les entrées de cette même trace, ni plus courte ni plus longue (`holdsTrack` dans les deux sens, lot
- * 389) ; une autre du même instant (la montre) n'est ni lue pour elle ni retirée.
+ * le GPX qui revient. `sameTrackOnly` : seules comptent les entrées de cette même trace, ni plus courte ni plus longue
+ * (`holdsTrack` dans les deux sens, lot 389) ; une autre du même instant (la montre) n'est ni lue pour elle ni retirée.
  */
-export const trashCopyOf = async (startMs: number, track: string | null = null): Promise<TrashCopyOfSession | 'unreadable' | null> => {
+export const trashCopyOf = async (startMs: number, track: string, sameTrackOnly = false): Promise<TrashCopyOfSession | 'unreadable' | null> => {
   const f = trashFolderOf(lib.folder);
   if (!f) return null;
   const entries: TrashEntry[] = [];
+  const heldDirs: string[] = [];
   for (const e of sessionTrashEntries(trashStore.get().entries, startMs).filter((one) => one.origin === 'ordinateur').sort(trashRestoreOrder)) {
-    const gpx = track === null ? null : await f.readText(trashFilePath(e.dir, e.main)).catch(() => null);
-    if (track === null || (gpx !== null && holdsTrack(gpx, track) && holdsTrack(track, gpx))) entries.push(e);
+    const gpx = await f.readText(trashFilePath(e.dir, e.main)).catch(() => null);
+    const held = gpx !== null && provesTrackHeld(track, gpx);
+    if (held) heldDirs.push(e.dir);
+    if (!sameTrackOnly || (held && holdsTrack(gpx, track))) entries.push(e);
   }
   if (entries.length === 0) return null;
   const [entry] = entries;
   try {
     const recordText = await f.readText(trashFilePath(entry.dir, recordFileName(entry.main)));
     const motion = await f.readBytes(trashFilePath(entry.dir, imuFileName(entry.main)));
-    return { dirs: entries.map((e) => e.dir), dir: entry.dir, recordText, motion };
+    return { heldDirs: heldDirs.filter((dir) => entries.some((e) => e.dir === dir)), dir: entry.dir, recordText, motion };
   } catch {
     return 'unreadable';
   }
@@ -195,7 +198,7 @@ export const forgetTrashEntries = async (dirs: readonly string[]): Promise<void>
   const f = trashFolderOf(lib.folder);
   if (!f || dirs.length === 0) return;
   try {
-    await dropTrashEntries(f, dirs);
+    await releaseTrashEntries(f, dirs);
   } catch {
     // L'entrée reste dans la corbeille ; « Supprimer définitivement » l'en retire.
   }

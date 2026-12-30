@@ -17,7 +17,7 @@ import { summarizeGpx, summarizeGpxOptions } from './summarizeGpx';
 import { isSummaryOutdated, summaryOptions, summaryOptionsKey, type ActivitySummarySettings } from './summaryOptions';
 import { shownAnalysisValues, withAnalysisSeal } from './summarySeals';
 import { mergeSyncRecords, syncRecordEdited } from './syncRecordMerge';
-import { heartOriginOf, isWatchGpx, shownHeartOrigin, watchHeartOf } from './watchHeart';
+import { heartOriginOf, isPhoneGpx, isWatchGpx, shownHeartOrigin, watchHeartOf } from './watchHeart';
 
 /** FC de la montre dans la fiche d'une session du téléphone (lot 296, étape 2) : rien ne change que la FC. */
 
@@ -295,5 +295,18 @@ describe('origine montre d\'une trace', () => {
     expect(isWatchGpx(noCourse)).toBe(false);
     for (const creator of ['StravaGPX', 'komoot', 'Tracker']) expect(isWatchGpx(`<gpx creator="${creator}"></gpx>`)).toBe(false);
     expect(isWatchGpx('')).toBe(false);
+  });
+
+  it.each([1, 5])('enregistrement du téléphone (lot 391), à %i Hz : dit par son cap ou ses millisecondes, jamais deviné', (hz) => {
+    expect(isPhoneGpx(phoneGpx('running', 3, hz, () => undefined))).toBe(true);
+    const points = (ms: number) => Array.from({ length: 20 * hz }, (_, i) => ({ timeMs: T0 + ms + (i * 1000) / hz, lat: 43, lon: 3 }));
+    const noCourse = (ms: number) => buildGpx([points(ms)], { name: 'x', sport: 'running' });
+    expect(isPhoneGpx(noCourse(593))).toBe(true);
+    // Ni cap ni millisecondes : le même fichier qu'un FIT converti, rien ne le prouve.
+    if (hz === 1) expect(isPhoneGpx(noCourse(0))).toBe(false);
+    expect(isPhoneGpx(noCourse(593).replace('creator="Tracker"', 'creator="StravaGPX"'))).toBe(false);
+    const fit = fitToGpx(buildFitActivity({ points: points(0).filter((p) => p.timeMs % 1000 === 0).map((p) => ({ ...p, speedMs: 3, hr: 140 })), sessionSports: [1] }));
+    expect(fit.kind === 'session' && isPhoneGpx(fit.gpx)).toBe(false);
+    for (const text of ['', '<gpx creator="Tracker"></gpx>']) expect(isPhoneGpx(text)).toBe(false);
   });
 });

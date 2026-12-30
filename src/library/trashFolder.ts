@@ -1,5 +1,7 @@
 import { sameBytes } from '../core/basics';
+import { holdsTrack } from '../core/gpxParser';
 import { ROUTES_DIR, SESSIONS_DIR } from './folderLayout';
+import { imuFileName, recordFileName } from './record';
 import type { MemoryFolder } from '../platform/memoryFolder';
 import {
   DEPOSIT_FILE, TRASH_DIR, TRASH_INDEX_PATH, TRASH_KEEP_MS, depositAdoption, depositEntry, depositMissing, expiredTrashEntries, isTrashDirName,
@@ -241,6 +243,65 @@ export const dropTrashEntries = (f: TrashFolder, dirs: readonly string[]): Promi
     for (const dir of gone) await eraseTrashDir(f, dir).catch(() => undefined);
     return entries;
   });
+
+/** Vrai si `main` a tous les points de `other`, de la corbeille (`holdsTrack`) ; un GPX qui ne se lit pas ne prouve rien : faux. */
+export const provesTrackHeld = (main: string, other: string): boolean => {
+  try {
+    return holdsTrack(main, other);
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Ce que l'entrée d'une session tient d'autre que sa trace principale : la même entrée, réduite aux autres traces du
+ * même départ (celle de la montre, cachée puis supprimée avec elle, lot 389), à leurs fiches et à leurs capteurs.
+ * `null` si elle n'a que des copies de la principale, aux mêmes points.
+ */
+const otherTracksOf = async (f: TrashFolder, entry: TrashEntry): Promise<TrashEntry | null> => {
+  const others = entry.files.map(({ name }) => name).filter((name) => /\.gpx$/i.test(name) && name.toLowerCase() !== entry.main.toLowerCase());
+  if (entry.kind !== 'session' || others.length === 0) return null;
+  const main = await f.readText(trashFilePath(entry.dir, entry.main)).catch(() => null);
+  const kept: string[] = [];
+  for (const name of others) {
+    // Absent (`null`) : rien à garder ; illisible (`undefined`) : gardé.
+    const text = await f.readText(trashFilePath(entry.dir, name)).catch(() => undefined);
+    if (text !== null && (text === undefined || main === null || !provesTrackHeld(main, text))) kept.push(name);
+  }
+  if (kept.length === 0) return null;
+  const names = new Set(kept.flatMap((gpx) => [gpx, recordFileName(gpx), imuFileName(gpx)]).map((name) => name.toLowerCase()));
+  return {
+    ...entry, main: kept[0], files: entry.files.filter(({ name }) => names.has(name.toLowerCase())),
+    name: (await nameInRecord(f, trashFilePath(entry.dir, recordFileName(kept[0])))) ?? entry.name,
+  };
+};
+
+/**
+ * Retire de la corbeille les entrées `dirs` dont la session est revenue dans la mémoire (lot 391) : comme
+ * `dropTrashEntries`, sauf qu'une autre trace du même départ, qui n'est pas revenue, y reste dans son entrée, à sa date
+ * de suppression. L'index d'abord, puis les fichiers. Rend les entrées ainsi réduites.
+ */
+export const releaseTrashEntries = async (f: TrashFolder, dirs: readonly string[]): Promise<TrashEntry[]> => {
+  const reduced = await inTrashQueue(async () => {
+    const index = await readRepairedIndex(f);
+    if (!isWritableTrash(index)) throw new Error(TRASH_LOCKED_MESSAGE);
+    const left = new Map<TrashEntry, TrashEntry>();
+    for (const entry of index.entries.filter((e) => dirs.includes(e.dir))) {
+      const others = await otherTracksOf(f, entry);
+      if (others) left.set(entry, others);
+    }
+    if (left.size === 0) return [];
+    await writeIndex(f, index.entries.map((e) => left.get(e) ?? e));
+    for (const [entry, { files }] of left) {
+      for (const file of entry.files.filter((one) => !files.includes(one))) {
+        await f.remove(trashFilePath(entry.dir, file.name)).catch(() => undefined);
+      }
+    }
+    return [...left.values()];
+  });
+  await dropTrashEntries(f, dirs.filter((dir) => !reduced.some((e) => e.dir === dir)));
+  return reduced;
+};
 
 /**
  * « Vider la corbeille » : l'index vidé, puis chaque sous-dossier de la corbeille, entrées et restes compris ; un dépôt

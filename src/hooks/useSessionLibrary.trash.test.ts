@@ -365,6 +365,27 @@ describe('session de la corbeille qui revient par un import (programme Windows)'
     expect(trashFiles()).toEqual([]);
   });
 
+  const OTHER = gpxAt(0).replaceAll('lon="3.8"', 'lon="3.8001"');
+  const SHORTER = gpxAt(0).replace(/<trkpt[^>]*><time>[^<]*:20Z<\/time><\/trkpt>/, '');
+  it.each([
+    ['une autre trace du même départ', OTHER, false], ['la même, écourtée', SHORTER, false],
+    ['une autre trace, avec sa propre fiche', OTHER, true], ['la même écourtée, avec sa propre fiche', SHORTER, true],
+  ])('import qui ne tient pas la trace de la corbeille (lot 391), %s : fiche comme avant, mais l’entrée reste, entière', async (_what, text, withRecord) => {
+    expect(text).not.toBe(gpxAt(0));
+    const { library, record } = await deletedWithNotes();
+    const before = [index().entries, trashFiles().map((path) => [path, files.get(path)])];
+    const own = JSON.stringify({ ...JSON.parse(record), name: 'Nom du téléphone', notes: null });
+    await library.importEntries([gpxEntry(text), ...(withRecord ? [recordEntry(own)] : [])]);
+    await drain(library);
+    for (let k = 0; k < 2; k++) await library.refreshLibrary();
+    await drain(library);
+    const back = library.readLibraryState().sessions.find((s) => s.file !== SECOND)!;
+    expect(files.get(`sessions/${back.file}`)).toBe(text);
+    expect([back.record.name, back.record.notes?.comment]).toEqual(withRecord ? ['Nom du téléphone', undefined] : ['Sortie du matin', 'Genou à surveiller']);
+    expect(files.get(`sessions/${back.file}`.replace(/\.gpx$/, '.imu'))).toBe('capteurs');
+    expect([index().entries, trashFiles().map((path) => [path, files.get(path)])]).toEqual(before);
+  });
+
   it('par « Récupérer » (import sans bruit), même règle', async () => {
     const { library } = await deletedWithNotes();
     await library.importEntries([gpxEntry()], { quiet: true });
@@ -454,6 +475,89 @@ describe('session de la corbeille qui revient par un import (programme Windows)'
     await drain(library);
     expect(library.readLibraryState().sessions.map((s) => s.file)).toEqual([SECOND]);
     expect(index().entries).toHaveLength(1);
+  });
+});
+
+describe('sortie supprimée avec la trace cachée de la montre (lot 391) : cette trace n’est jamais effacée pour de bon', () => {
+  const PHONE_GPX = gpxAt(0).replaceAll('lon="3.8"', 'lon="3.8001"');
+  const JSON_NAME = FIRST.replace('.gpx', '.json');
+  const IMU_NAME = FIRST.replace('.gpx', '.imu');
+
+  /** L'enregistrement du téléphone rangé à côté de `beside` (la montre, sauf dit), puis supprimé : l'entrée tient les deux. */
+  const deletedTogether = async (beside = gpxAt(0)) => {
+    files.set(GPX, beside);
+    const library = await openFresh();
+    library.updateSessionRecord(FIRST, { name: 'Au poignet' });
+    await drain(library);
+    const phone = beside === PHONE_GPX ? FIRST.replace('.gpx', '-2.gpx') : (await library.saveRecordedSession(PHONE_GPX, 'running', null)).file!;
+    if (beside === PHONE_GPX) {
+      // Une vraie copie : les mêmes points sous un autre nom.
+      put(`sessions/${phone}`, PHONE_GPX);
+      await library.refreshLibrary();
+    }
+    await drain(library);
+    const shown = library.readLibraryState().sessions.find((s) => s.file !== SECOND)!.file;
+    await library.removeSession(shown);
+    await drain(library);
+    expect(library.readLibraryState().sessions.map((s) => s.file)).toEqual([SECOND]);
+    const [entry] = index().entries;
+    expect(entry.files.map((f) => f.name)).toEqual(expect.arrayContaining([FIRST, phone]));
+    return { library, phone, entry };
+  };
+
+  /** La corbeille ne tient plus que la trace de la montre, entière, sous sa fiche et avec ses capteurs. */
+  const watchAlone = (dir: string): void => {
+    expect(index().entries).toMatchObject([{ dir, main: FIRST, name: 'Au poignet', files: [{ name: FIRST }, { name: JSON_NAME }, { name: IMU_NAME }] }]);
+    expect(trashFiles()).toEqual([FIRST, IMU_NAME, JSON_NAME].map((name) => `corbeille/${dir}/${name}`));
+    expect(files.get(`corbeille/${dir}/${FIRST}`)).toBe(gpxAt(0));
+    expect(files.get(`corbeille/${dir}/${IMU_NAME}`)).toBe('capteurs');
+  };
+
+  it('« Restaurer » : la sortie revient, la trace de la montre reste dans la corbeille, et c’est dit ; relue, rien ne bouge', async () => {
+    const { library, phone, entry } = await deletedTogether();
+    expect(entry.main).toBe(phone);
+    expect(await library.restoreFromTrash(entry)).toMatch(/est revenue dans la mémoire\. L'autre trace du même départ reste dans la corbeille\.$/);
+    await drain(library);
+    expect(files.get(`sessions/${phone}`)).toBe(PHONE_GPX);
+    watchAlone(entry.dir);
+    const before = [...files].filter(([path]) => path.startsWith('sessions/'));
+    for (let k = 0; k < 2; k++) await library.refreshLibrary();
+    await drain(library);
+    watchAlone(entry.dir);
+    expect([...files].filter(([path]) => path.startsWith('sessions/'))).toEqual(before);
+    // Supprimée puis restaurée de nouveau : la trace de la montre est toujours là.
+    await library.removeSession(phone);
+    await drain(library);
+    await library.restoreFromTrash(library.trashStore.get().entries.find((e) => e.main === phone)!);
+    await drain(library);
+    expect(files.get(`sessions/${phone}`)).toBe(PHONE_GPX);
+    watchAlone(entry.dir);
+  });
+
+  it('revenue d’elle-même (synchronisation) : la montre reste dans la corbeille', async () => {
+    const { library, phone, entry } = await deletedTogether();
+    for (const name of [phone, phone.replace('.gpx', '.json')]) put(`sessions/${name}`, files.get(`corbeille/${entry.dir}/${name}`)!);
+    await library.refreshLibrary();
+    await drain(library);
+    expect(library.readLibraryState().sessions.map((s) => s.file).sort()).toEqual([phone, SECOND].sort());
+    watchAlone(entry.dir);
+  });
+
+  it('revenue par un import : la montre reste dans la corbeille', async () => {
+    const { library, entry } = await deletedTogether();
+    await library.importEntries([{ name: 'reprise.gpx', key: 'reprise', readText: async () => PHONE_GPX, readBytes: async () => encoder.encode(PHONE_GPX) }]);
+    await drain(library);
+    expect(library.readLibraryState().sessions).toHaveLength(2);
+    watchAlone(entry.dir);
+  });
+
+  it('une vraie copie, aux mêmes points : comme avant, la sortie revient seule et la corbeille se vide', async () => {
+    const { library, entry } = await deletedTogether(PHONE_GPX);
+    expect(await library.restoreFromTrash(entry)).toMatch(/est revenue dans la mémoire\.$/);
+    await drain(library);
+    expect(library.readLibraryState().sessions).toHaveLength(2);
+    expect(index().entries).toEqual([]);
+    expect(trashFiles()).toEqual([]);
   });
 });
 

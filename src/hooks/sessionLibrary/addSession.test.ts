@@ -501,6 +501,29 @@ describe.each([1, 5])('enregistrement parti à la même seconde qu’une autre s
     expect(await save(again)).toEqual({ file, location: 'déjà dans la mémoire', kept: true });
     expect(again.librarySession(file!)?.record.marks).toEqual(MARKS);
     expect(gpxCount()).toBe(2);
+    // Ce GPX ne dit pas d'où il vient : c'est le journal, aux mêmes points, qui le prouve (lot 391), jusque sur le disque.
+    expect(again.librarySession(file!)?.record.source).toBe('enregistrement');
+    expect(JSON.parse(files.get(`sessions/${file!.replace(/\.gpx$/, '.json')}`)!).source).toBe('enregistrement');
+    expect(again.readLibraryState()).toMatchObject({ duplicates: [], otherTracks: [expect.not.stringMatching(file!)] });
+  });
+
+  it('un import plus long que le journal le tient, mais ce n’est pas prouvé que c’est lui (lot 391) : il reste un import', async () => {
+    const { library, addGpx } = await openFresh();
+    const { file } = await addGpx(phone, 'import', { sport: 'wingfoil' });
+    expect((await save(library, gpxOf(raw.slice(0, -10 * hz)))).file).toBe(file);
+    expect(library.librarySession(file!)?.record.source).toBe('import');
+  });
+
+  it('import (lot 391) : une session arrivée sous son nom depuis la dernière lecture du dossier n’est pas écrasée', async () => {
+    const { addGpx } = await openFresh();
+    const name = sessionFileName(Date.parse(String(raw[0].time)), 'wingfoil');
+    const own = name.replace(/\.gpx$/, '-2.gpx');
+    const there = [[name, watch], [name.replace(/\.gpx$/, '.json'), 'fiche de la montre'], [own.replace(/\.gpx$/, '.imu'), 'capteurs seuls']];
+    for (const [one, text] of there) files.set(`sessions/${one}`, text);
+    const { status, file } = await addGpx(phone, 'import', { sport: 'wingfoil' });
+    expect([status, file]).toEqual(['added', name.replace(/\.gpx$/, '-3.gpx')]);
+    expect(files.get(`sessions/${file}`)).toBe(phone);
+    for (const [one, text] of there) expect(files.get(`sessions/${one}`)).toBe(text);
   });
 
   it('écriture refusée : l’erreur remonte, le journal reste, la montre est intacte, et un nouvel essai range la trace', async () => {
