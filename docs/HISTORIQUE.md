@@ -2197,3 +2197,7 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
 457. La montre n'a plus l'air d'enregistrer quand elle n'enregistre pas (lot 387 ; 30/12, clos sans essai : une vraie panne ne se provoque pas).
     - **Décision** : relance seule, puis « n'enregistre pas » et vibrations. L'état reste « en cours » : passé en pause, il mettrait le téléphone en pause.
     - **Piège** : la montre met parfois quelques secondes à dire qu'elle enregistre ; une alerte demande deux signes concordants (relance refusée, ou acceptée sans effet à l'essai suivant).
+
+458. Aucun enregistrement effacé sans que sa trace soit rangée (lot 389 ; 30/12, clos sans essai).
+    - **Décision** : un enregistrement repris n'est « déjà là » que si une session du même instant a tous ses points ; sinon il est rangé à côté. L'instant de départ ne suffit pas : la montre et le téléphone partent parfois à la même seconde, et le journal s'effaçait avec la trace du téléphone (relu dans le code, jamais observé).
+    - **Piège** : garder deux fichiers au même instant touche tout ce qui ne connaît que l'instant (liste, suppression, corbeille, report des saisies, synchronisation) ; la synchronisation ne suit qu'une trace par instant.
