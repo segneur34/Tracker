@@ -51,9 +51,10 @@ export const stopGpsWatch = (): void => {
 /**
  * « Réessayer » du GPS pendant l'enregistrement (lot 232) : le téléphone recharge ses données d'aide au GPS
  * (`refreshGpsAssistance`) et, tant qu'aucune position n'est venue depuis le départ, localisation allumée, le service
- * de position refait son inscription au GPS ; rien d'autre n'est touché (trace, notification). « nouvelle tentative… » reste
- * affiché `GPS_RETRY_FEEDBACK_MS`, même si la demande n'a rien pu envoyer (navigateur) : un retour visible à l'appui. Un
- * appui pendant ce retour est ignoré. L'appui et son résultat laissent chacun une ligne au journal.
+ * de position refait son inscription au GPS, sauf si des satellites sont entendus et que la recherche a moins de 5 min :
+ * elle continue alors (lot 384). Rien d'autre n'est touché (trace, notification). « nouvelle tentative… » reste affiché
+ * `GPS_RETRY_FEEDBACK_MS`, même si la demande n'a rien pu envoyer (navigateur) : un retour visible à l'appui. Un appui
+ * pendant ce retour est ignoré. L'appui et son résultat laissent chacun une ligne au journal.
  */
 export const retryRecordingGps = async (): Promise<void> => {
   if (!recordingNow() || rec.heartOnly || state.gpsRetrying) return;

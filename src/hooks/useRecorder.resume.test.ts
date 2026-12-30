@@ -617,6 +617,29 @@ describe.each([[1], [5]])('reprise silencieuse après une chute du moteur, à %i
     return source;
   };
 
+  it('attente de la première position (lot 384) : comptée du départ si rien n’est venu, tue si la session avait des positions', async () => {
+    await recorder.startRecording(activity, fakeSource());
+    await settle();
+    services.gps = true;
+    vi.setSystemTime(T0 + 90_000);
+    let fresh = await reload();
+    await fresh.recoverInterruptedRecording();
+    // Le service n'a pas cessé de chercher pendant que la page était absente.
+    expect(fresh.getRecorderState()).toMatchObject({ status: 'recording', awaitingFix: true, awaitingSinceMs: T0, firstFixWaitMs: null });
+    vi.setSystemTime(T0 + 100_000);
+    run((s) => gpsService.onFix!(fixAt(s)), 100, 110, hz);
+    expect(fresh.getRecorderState()).toMatchObject({ awaitingFix: false, awaitingSinceMs: null, firstFixWaitMs: 100_000 });
+    await settle();
+
+    vi.setSystemTime(T0 + 120_000);
+    fresh = await reload();
+    await fresh.recoverInterruptedRecording();
+    expect(fresh.getRecorderState()).toMatchObject({ awaitingFix: true, awaitingSinceMs: T0 + 120_000, firstFixWaitMs: null });
+    run((s) => gpsService.onFix!(fixAt(s)), 121, 125, hz);
+    // Seulement la position suivante, pas la première de la session : aucune durée n'est donnée pour elle.
+    expect(fresh.getRecorderState()).toMatchObject({ awaitingFix: false, awaitingSinceMs: null, firstFixWaitMs: null });
+  });
+
   it('chute pendant le calage du GPS : reprise sans position, le calage repart à la première position reçue ensuite', async () => {
     await settlingUntil(3);
     // Le journal n'a que son en-tête : rien n'est gardé pendant le calage.

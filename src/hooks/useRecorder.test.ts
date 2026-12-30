@@ -2003,6 +2003,74 @@ describe('boutons de secours du GPS (lot 232)', () => {
     expect(alertOf(recorder.getRecorderState())).toBe('Autre panne');
   });
 
+  describe('durée de l’attente de la première position (lot 384)', () => {
+    const wait = () => {
+      const { awaitingSinceMs, firstFixWaitMs } = recorder.getRecorderState();
+      return { awaitingSinceMs, firstFixWaitMs };
+    };
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(T0);
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('comptée du départ à la première position seulement, gardée après l’arrêt, effacée au départ suivant', async () => {
+      const source = fakeSource();
+      await recorder.startRecording(activity, source);
+      expect(wait()).toEqual({ awaitingSinceMs: T0, firstFixWaitMs: null });
+      vi.setSystemTime(T0 + 100_000);
+      source.emit(100);
+      expect(wait()).toEqual({ awaitingSinceMs: null, firstFixWaitMs: 100_000 });
+      vi.setSystemTime(T0 + 101_000);
+      source.emit(101);
+      expect(wait()).toEqual({ awaitingSinceMs: null, firstFixWaitMs: 100_000 });
+      await recorder.stopRecording();
+      expect(wait()).toEqual({ awaitingSinceMs: null, firstFixWaitMs: 100_000 });
+      await recorder.savePendingSession();
+      recorder.dismissRecorderResult();
+      vi.setSystemTime(T0 + 200_000);
+      await recorder.startRecording(activity, fakeSource());
+      expect(wait()).toEqual({ awaitingSinceMs: T0 + 200_000, firstFixWaitMs: null });
+      // Arrêtée sans position : l'attente s'efface, aucune durée n'est inventée.
+      await recorder.stopRecording();
+      expect(wait()).toEqual({ awaitingSinceMs: null, firstFixWaitMs: null });
+    });
+
+    it('localisation rendue avant toute position : comptée de ce retour ; après une position, rien ne bouge', async () => {
+      const source = fakeSource();
+      await recorder.startRecording(activity, source);
+      source.fail('Localisation coupée', 'locationOff');
+      vi.setSystemTime(T0 + 50_000);
+      source.locationBack();
+      expect(wait()).toEqual({ awaitingSinceMs: T0 + 50_000, firstFixWaitMs: null });
+      vi.setSystemTime(T0 + 58_000);
+      source.emit(58);
+      expect(wait()).toEqual({ awaitingSinceMs: null, firstFixWaitMs: 8_000 });
+      source.fail('Localisation coupée', 'locationOff');
+      vi.setSystemTime(T0 + 70_000);
+      source.locationBack();
+      expect(wait()).toEqual({ awaitingSinceMs: null, firstFixWaitMs: 8_000 });
+      source.fail('Localisation coupée', 'locationOff');
+      source.emit(80);
+      expect(wait()).toEqual({ awaitingSinceMs: null, firstFixWaitMs: 8_000 });
+    });
+
+    it('horloge qui recule : 0, jamais une durée négative', async () => {
+      const source = fakeSource();
+      await recorder.startRecording(activity, source);
+      vi.setSystemTime(T0 - 5_000);
+      source.emit(0);
+      expect(wait()).toEqual({ awaitingSinceMs: null, firstFixWaitMs: 0 });
+    });
+
+    it('séance sans position : aucune attente', async () => {
+      await recorder.startRecording(baseActivity('muscu'), null);
+      expect(wait()).toEqual({ awaitingSinceMs: null, firstFixWaitMs: null });
+    });
+  });
+
   it('au départ, le service reçoit la session, ses textes en français et les seuils du profil', async () => {
     const source = fakeSource();
     await recorder.startRecording(activity, source);

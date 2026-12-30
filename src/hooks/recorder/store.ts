@@ -185,6 +185,16 @@ export interface RecorderState {
   gpsLost: boolean;
   /** Aucune position reçue depuis le départ, ou depuis la reprise d'un journal (lot 232) ; effacé à la première. */
   awaitingFix: boolean;
+  /**
+   * Début de l'attente de la première position (lot 384), en millisecondes : le départ, la reprise, ou le retour de la
+   * localisation du téléphone ; `null` une fois la position venue, et au repos.
+   */
+  awaitingSinceMs: number | null;
+  /**
+   * Durée de cette attente, en millisecondes, posée à la première position de la session et gardée après l'arrêt,
+   * jusqu'au départ suivant ; `null` avant elle, ou pour une session reprise qui avait déjà des positions.
+   */
+  firstFixWaitMs: number | null;
   /** Localisation du téléphone coupée, dite par la source (lot 232) ; effacé à la position suivante. */
   locationOff: boolean;
   /**
@@ -231,6 +241,8 @@ const INITIAL_STATE: RecorderState = {
   alerts: NO_ALERTS,
   gpsLost: false,
   awaitingFix: false,
+  awaitingSinceMs: null,
+  firstFixWaitMs: null,
   locationOff: false,
   settlingAccuracyM: null,
   gpsRetrying: false,

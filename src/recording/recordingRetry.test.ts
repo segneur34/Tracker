@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  beltRetryOffer, beltRetryUnderAlert, gpsRetryOffer, warmupRetryShown, type BeltRetryInput, type GpsRetryInput,
+  GPS_SLOW_AFTER_MS, beltRetryOffer, beltRetryUnderAlert, gpsRetryOffer, gpsWaitText, warmupRetryShown, type BeltRetryInput, type GpsRetryInput,
 } from './recordingRetry';
 import type { BeltState } from '../platform/heartRate';
 
@@ -122,6 +122,27 @@ describe('boutons du GPS pendant l’enregistrement', () => {
 
   it('hors enregistrement : rien', () => {
     expect(gpsRetryOffer(gps({ active: false, awaitingFix: true, settling: true, gpsLost: true, locationOff: true }))).toEqual(NO_GPS);
+  });
+});
+
+describe('attente de la première position (lot 384)', () => {
+  const T0 = 1_000_000;
+  const HINT = 'Sans Internet, cela peut prendre plusieurs minutes. Restez dehors, ciel dégagé : la trace démarrera toute seule.';
+
+  it('dès le départ : depuis quand le GPS cherche, sans conseil', () => {
+    expect(gpsWaitText(T0, T0)).toEqual({ line: 'Le GPS cherche votre position depuis 0 s', hint: null });
+    expect(gpsWaitText(T0, T0 + 29_000)).toEqual({ line: 'Le GPS cherche votre position depuis 29 s', hint: null });
+    // Jamais « 30 s » sans le conseil : la durée est tronquée, pas arrondie.
+    expect(gpsWaitText(T0, T0 + GPS_SLOW_AFTER_MS - 1)).toEqual({ line: 'Le GPS cherche votre position depuis 29 s', hint: null });
+  });
+
+  it('à partir de 30 s : le conseil en plus', () => {
+    expect(gpsWaitText(T0, T0 + 30_000)).toEqual({ line: 'Le GPS cherche votre position depuis 30 s', hint: HINT });
+    expect(gpsWaitText(T0, T0 + 100_000)).toEqual({ line: 'Le GPS cherche votre position depuis 1 min 40', hint: HINT });
+  });
+
+  it('horloge qui recule : 0 s', () => {
+    expect(gpsWaitText(T0, T0 - 60_000)).toEqual({ line: 'Le GPS cherche votre position depuis 0 s', hint: null });
   });
 });
 

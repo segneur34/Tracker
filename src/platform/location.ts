@@ -531,8 +531,9 @@ const gnss = registerPlugin<GnssPlugin>('Gnss');
  * « Réessayer » du GPS (lot 232) : demande au téléphone de recharger ses données d'aide (heure, orbites des
  * satellites), qui hâtent une position, sans arrêter le service, la trace ni la notification ; ces données ne sont
  * jamais effacées. Tant qu'aucune position n'est arrivée depuis le départ, localisation allumée, le service de
- * l'enregistrement refait aussi son inscription au GPS (`RecordingService.retryGps`). Vrai si le téléphone a pris la
- * demande ; faux dans le navigateur, ou si elle n'a pas pu partir.
+ * l'enregistrement refait aussi son inscription au GPS (`RecordingService.retryGps`), sauf si elle entend des satellites
+ * et cherche depuis moins de 5 min : la refaire reprendrait la recherche de zéro (lot 384). Vrai si le téléphone a pris
+ * la demande ; faux dans le navigateur, ou si elle n'a pas pu partir.
  */
 export const refreshGpsAssistance = async (): Promise<boolean> => {
   if (!isNativeApp()) return false;

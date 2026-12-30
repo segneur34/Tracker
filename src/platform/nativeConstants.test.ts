@@ -210,8 +210,8 @@ describe("service de l'enregistrement (lot 232, étape 2)", () => {
   });
 
   it('« Réessayer » du GPS refait aussi l\'inscription du service, sans effet tant qu\'il ne tourne pas', () => {
-    expect(between(GNSS_PLUGIN, 'public void refreshAssistance(PluginCall call)', 'private boolean extraCommand(')).toContain('RecordingService.retryGps();');
-    expect(between(RECORDING_SERVICE, 'static void retryGps()', 'static void setPage(')).toContain('if (service != null)');
+    expect(between(GNSS_PLUGIN, 'public void refreshAssistance(PluginCall call)', 'private boolean extraCommand(')).toContain('RecordingService.retryGps(GpsResubscribe.searchAlive(');
+    expect(between(RECORDING_SERVICE, 'static void retryGps(boolean searchAlive)','static void setPage(')).toContain('if (service != null)');
   });
 });
 

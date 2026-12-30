@@ -60,14 +60,16 @@ export const onSourceError = (message: string, cause?: LocationErrorCause): void
 /**
  * Localisation du téléphone rendue, dite par le service (lot 232, étape 2) : le message de la source s'efface, sans
  * attendre la première position ; les autres causes de l'alerte restent. Avant toute position, la page revient à
- * l'attente ordinaire de la première (`awaitingFix`, gardé depuis le départ) ; après, la veille du GPS reprend son
- * cours (« GPS perdu » reste affiché : seule la position suivante le lève). Sans effet si la localisation n'était pas
- * dite coupée.
+ * l'attente ordinaire de la première (`awaitingFix`, gardé depuis le départ), comptée de maintenant : le GPS ne
+ * cherchait pas pendant la coupure ; après, la veille du GPS reprend son cours (« GPS perdu » reste affiché : seule la
+ * position suivante le lève). Sans effet si la localisation n'était pas dite coupée.
  */
 export const onSourceLocationOn = (): void => {
   if (!state.locationOff) return;
   rec.sourceError = null;
-  setState({ locationOff: false, alerts: alertsWith('source', null) });
+  setState({
+    locationOff: false, awaitingSinceMs: state.awaitingFix ? Date.now() : state.awaitingSinceMs, alerts: alertsWith('source', null),
+  });
 };
 
 /**
@@ -131,8 +133,15 @@ export const receiveFix = (received: LocationFix): void => {
   const recording = rec.currentProfile;
   if (role === 'ignore' || recording === null) return;
   if (!isNewerFix(rec.lastReceivedMs, received)) return;
-  // Une position est venue, pause manuelle comprise : plus d'attente, et la localisation est rallumée.
-  if (state.awaitingFix || state.locationOff) setState({ awaitingFix: false, locationOff: false });
+  // Une position est venue, pause manuelle comprise : plus d'attente, et la localisation est rallumée. Sa durée n'est
+  // dite que si c'est la première de la session : une reprise qui avait déjà des positions n'attendait que la suivante.
+  if (state.awaitingFix || state.locationOff) {
+    const sinceMs = rec.lastReceivedMs === null ? state.awaitingSinceMs : null;
+    setState({
+      awaitingFix: false, awaitingSinceMs: null, locationOff: false,
+      firstFixWaitMs: sinceMs === null ? state.firstFixWaitMs : Math.max(0, Date.now() - sinceMs),
+    });
+  }
   // Veille du GPS, hors pause manuelle : le minuteur est repoussé, ou l'alerte de perte s'efface (avant les abonnés :
   // le guidage des balises reprend son rythme à cette position).
   if (role === 'evaluate' && rec.gpsWatchOn) applyGpsWatch(gpsWatchOnFix(rec.gpsWatch, Date.now(), recording));

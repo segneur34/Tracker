@@ -1,3 +1,4 @@
+import { formatShortDuration } from '../core/units';
 import type { BeltState } from '../platform/heartRate';
 
 /**
@@ -82,6 +83,23 @@ export const warmupRetryShown = (state: BeltState, failed: boolean): boolean =>
 /** Durée de « nouvelle tentative… » après un appui sur « Réessayer » du GPS, en millisecondes : un retour visible. */
 export const GPS_RETRY_FEEDBACK_MS = 5_000;
 
+/** Attente de la première position au-delà de laquelle la page dit qu'elle peut être longue sans Internet (lot 384), en millisecondes. */
+export const GPS_SLOW_AFTER_MS = 30_000;
+
+/**
+ * Attente de la première position, écrite à côté de « Réessayer » (lot 384) : depuis quand le GPS cherche, et, passé
+ * `GPS_SLOW_AFTER_MS`, quoi faire (`hint`, `null` avant). Une horloge qui recule compte 0 s.
+ */
+export const gpsWaitText = (sinceMs: number, nowMs: number): { line: string; hint: string | null } => {
+  const waitedMs = Math.max(0, nowMs - sinceMs);
+  return {
+    line: `Le GPS cherche votre position depuis ${formatShortDuration(Math.floor(waitedMs / 1000))}`,
+    hint: waitedMs >= GPS_SLOW_AFTER_MS
+      ? 'Sans Internet, cela peut prendre plusieurs minutes. Restez dehors, ciel dégagé : la trace démarrera toute seule.'
+      : null,
+  };
+};
+
 export interface GpsRetryInput {
   /** Vrai pendant l'enregistrement, en cours ou en pause (ni au démarrage, ni à l'arrêt). */
   active: boolean;
@@ -107,7 +125,7 @@ export interface GpsRetryOffer {
   openSettings: boolean;
   /** Boutons posés sous l'alerte rouge, qui dit déjà la panne ; sinon sous la ligne d'état. */
   underAlert: boolean;
-  /** « en attente de la première position » écrit à côté, faute d'alerte qui le dise. */
+  /** L'attente de la première position écrite à côté (`gpsWaitText`), faute d'alerte qui la dise. */
   waiting: boolean;
   /** « le GPS se cale » écrit à la place de l'attente, sans bouton : des positions viennent déjà. */
   settling: boolean;

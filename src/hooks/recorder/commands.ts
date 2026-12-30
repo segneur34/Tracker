@@ -116,7 +116,8 @@ export const startRecording = exclusive(async (
     status: 'starting', sport, activity, sourceLabel: withPositions ? source?.label ?? null : heartSourceLabel(!!options.heartRate), pausedReason: null, pauseClock: null,
     measuringMotion: false, motionSetup: null, heartRate: null, marks: rec.marks, stats: EMPTY_RECORDING_STATS,
     saved: null, alerts: recoveryNotice, gpsLost: false, beltLost: false,
-    beltAside: null, beltRetrying: false, awaitingFix: withPositions, locationOff: false, settlingAccuracyM: null, gpsRetrying: false,
+    beltAside: null, beltRetrying: false, awaitingFix: withPositions, awaitingSinceMs: withPositions ? rec.startedAtMs : null, firstFixWaitMs: null,
+    locationOff: false, settlingAccuracyM: null, gpsRetrying: false,
   });
 
   if (!withPositions) {
@@ -410,7 +411,8 @@ export const stopRecording = afterCurrent(async (): Promise<void> => {
   stopClock();
   // Les alertes de perte du GPS et de la FC ne survivent pas à l'enregistrement.
   setState({
-    status: 'stopping', gpsLost: false, beltLost: false, beltAside: null, beltRetrying: false, awaitingFix: false, locationOff: false, settlingAccuracyM: null, gpsRetrying: false,
+    status: 'stopping', gpsLost: false, beltLost: false, beltAside: null, beltRetrying: false, awaitingFix: false, awaitingSinceMs: null, locationOff: false,
+    settlingAccuracyM: null, gpsRetrying: false,
     alerts: withAlert(alertsWith('gps', null), 'belt', null),
   });
   // Écrit avant de couper le GPS : une chute d'ici la fin ne propose ni reprise ni « Continuer ».

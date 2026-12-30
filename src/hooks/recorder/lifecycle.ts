@@ -99,6 +99,7 @@ export const abandonResume = async (): Promise<void> => {
   setState({
     status: 'idle', resuming: false, sport: null, activity: null, sourceLabel: null, pausedReason: null, pauseClock: null,
     measuringMotion: false, motionSetup: null, heartRate: null, marks: [], stats: EMPTY_RECORDING_STATS, gpsLost: false, beltLost: false,
-    beltAside: null, beltRetrying: false, awaitingFix: false, locationOff: false, settlingAccuracyM: null, gpsRetrying: false,
+    beltAside: null, beltRetrying: false, awaitingFix: false, awaitingSinceMs: null, firstFixWaitMs: null,
+    locationOff: false, settlingAccuracyM: null, gpsRetrying: false,
   });
 };

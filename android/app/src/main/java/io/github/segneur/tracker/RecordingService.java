@@ -277,11 +277,12 @@ public class RecordingService extends Service {
 
     /**
      * « Réessayer » du GPS : localisation allumée et aucune position depuis le départ, l'inscription au GPS est
-     * refaite (GpsResubscribe). Sans effet si rien ne tourne.
+     * refaite, sauf si elle cherche déjà depuis moins de 5 min (GpsResubscribe). `searchAlive` : des satellites viennent d'être entendus,
+     * aucun ne sert encore à une position. Sans effet si rien ne tourne.
      */
-    static void retryGps() {
+    static void retryGps(boolean searchAlive) {
         RecordingService service = live;
-        if (service != null) service.worker.post(service::retryListen);
+        if (service != null) service.worker.post(() -> service.retryListen(searchAlive));
     }
 
     /** La page est là (`next`) ou absente (`null`). */
@@ -418,7 +419,7 @@ public class RecordingService extends Service {
         @Override
         public void onReceive(Context context, Intent intent) {
             if (!active || resubscribe == null) return;
-            if (!resubscribe.onLocationMode(locationEnabled())) return;
+            if (!resubscribe.onLocationMode(locationEnabled(), SystemClock.elapsedRealtime())) return;
             onLocationBack();
             relisten("localisation rallumée");
         }
@@ -521,7 +522,7 @@ public class RecordingService extends Service {
         watch = next.gpsLostDelayMs > 0 && next.distanceFilterM <= 0 ? new GpsLostWatch(next.gpsLostDelayMs, next.gpsLostRearmMs) : null;
         guard = new ClosedGuard(next.guardStillRadiusM, next.guardStillDelayMs, next.guardMaxClosedMs, next.guardMovingSpeedMs, next.guardMovingHoldMs);
         restart = new GpsRestart(GpsRestart.delayFor(GPS_RESTART_AFTER_MS, next.intervalMs, next.distanceFilterM));
-        resubscribe = new GpsResubscribe(locationEnabled());
+        resubscribe = new GpsResubscribe(locationEnabled(), now);
         synchronized (STATE) {
             active = true;
         }
@@ -682,6 +683,7 @@ public class RecordingService extends Service {
                     // Les positions ne reviennent pas toujours seules à son retour : le service le guette (locationMode)
                     // et refait alors son inscription.
                     if (!active) return;
+                    resubscribe.onProviderDisabled();
                     restart.onLocationDisabled();
                     worker.removeCallbacks(gpsSilent);
                     if (disabledTold) return;
@@ -734,15 +736,22 @@ public class RecordingService extends Service {
         requestUpdates();
     }
 
-    /** « Réessayer » du GPS, sur ce fil : l'inscription est refaite, localisation allumée, sans position depuis le départ. */
-    private void retryListen() {
+    /**
+     * « Réessayer » du GPS, sur ce fil : l'inscription est refaite, localisation allumée, sans position depuis le
+     * départ, sauf si elle cherche déjà depuis moins de 5 min. Une inscription refusée (`listening` faux) ne cherche rien, même si une autre
+     * application fait entendre des satellites.
+     */
+    private void retryListen(boolean searchAlive) {
         if (!active || resubscribe == null) return;
         boolean on = locationEnabled();
-        if (resubscribe.onRetry(on)) {
+        if (resubscribe.onRetry(on, searchAlive && listening, SystemClock.elapsedRealtime())) {
             // L'avis du retour de la localisation a pu ne jamais arriver : la page quitte ici aussi son alerte.
             onLocationBack();
             relisten("Réessayer");
-        } else Log.i(TAG, "Réessayer : inscription au GPS gardée (localisation " + (on ? "allumée, position déjà reçue" : "coupée") + ")");
+        } else {
+            Log.i(TAG, "Réessayer : inscription au GPS gardée (localisation "
+                + (on ? "allumée, position déjà reçue ou satellites entendus" : "coupée") + ")");
+        }
     }
 
     private boolean locationEnabled() {

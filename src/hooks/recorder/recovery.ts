@@ -145,7 +145,8 @@ export const restoreFromJournal = (parsed: ParsedJournal, activity: Activity, so
   setState({
     status: 'starting', resuming: true, sport: activity.base, activity, sourceLabel: withPositions ? source?.label ?? null : heartSourceLabel(!rec.withoutBelt), pausedReason: null, pauseClock: null,
     measuringMotion: false, motionSetup: null, heartRate: null, marks: rec.marks, stats, pending: null, rangeFailed: false, saved: null, alerts: NO_ALERTS, gpsLost: false, beltLost: false,
-    beltAside: null, beltRetrying: false, awaitingFix: withPositions, locationOff: false, settlingAccuracyM: null, gpsRetrying: false,
+    beltAside: null, beltRetrying: false, awaitingFix: withPositions, awaitingSinceMs: withPositions ? Date.now() : null, firstFixWaitMs: null,
+    locationOff: false, settlingAccuracyM: null, gpsRetrying: false,
   });
 };
 
@@ -178,6 +179,8 @@ const resumeSilently = async (text: string, read: ParsedJournal, activity: Activ
       rec.manualBreakAutoPartMs = phase.manualBreakAutoPartMs;
       pause = { pausedReason: phase.pauseClock ? 'manual' : null, pauseClock: phase.pauseClock };
     }
+    // Aucune position depuis le départ : le service, jamais arrêté, cherche depuis ce départ et non depuis la reprise.
+    if (withPositions && rec.lastReceivedMs === null) setState({ awaitingSinceMs: rec.startedAtMs });
     // Une pause manuelle ne s'ouvre ni ne se lève sans la page : celle-ci vaut jusqu'au bout de la reprise.
     const manualPaused = pause.pausedReason === 'manual';
     // Capteurs et ceinture ne valent pas la trace : leur lecture en échec ne fait pas renoncer à la reprise.

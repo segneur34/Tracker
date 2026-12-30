@@ -28,7 +28,7 @@ import {
   TRAINING_KIND_LABEL, hasPositions, isIntervalSport, isLandTreatment, isSilentSport, isTestSport, sportFamily, sportTreatment, trainingKind, usesMarkCourse,
   type SportFamily, type TrainingKind,
 } from '../core/sportProfiles';
-import { formatClock, formatDistance, formatShortDistance, formatSpeed, formatMeters, formatDecimal } from '../core/units';
+import { formatClock, formatDistance, formatShortDistance, formatShortDuration, formatSpeed, formatMeters, formatDecimal } from '../core/units';
 import LiveMap from '../components/LiveMap';
 import { RecordingSunset } from '../components/SunsetLine';
 import { clearFollowedTrace, reverseFollowedTrace, useFollowedTrace } from '../hooks/useFollowedTrace';
@@ -49,6 +49,7 @@ import { usePerActivityChoice } from '../hooks/usePerActivityChoice';
 import { useStoredRecord } from '../hooks/useStoredRecord';
 import { useOpenSections } from '../hooks/useOpenSections';
 import { useNarrowScreen, usePhoneLandscape } from '../hooks/useNarrowScreen';
+import { useNow } from '../hooks/useNow';
 import { readHeartRateZoneBounds, readHeartRateZones } from '../hooks/useRunnerProfile';
 import {
   effectiveCadence, effectiveDistanceUnit, effectiveFoil, effectiveHeartRate, effectiveJumpSettings, effectiveLiveFields, effectivePumping, effectiveSpeedUnit, effectiveStopHoldMs, effectiveTurns, lastRecordActivity, lastRecordedOrFirst, readHeartBandPicks, rememberHeartBandPicks, rememberRecordActivity, useVisibility,
@@ -58,7 +59,7 @@ import { beltLabels } from '../platform/beltList';
 import { BELT_STATE_LABEL, EXAMPLE_BELT, chooseSavedBelt, savedBelt, savedBelts, setExampleBeltBpm, type BeltState, type HeartRateBelt } from '../platform/heartRate';
 import { JUMP_PLACEMENT_LABEL } from '../recording/jumpSettings';
 import { PERMISSION_LABEL, batteryRestricted, missingPermissions as missingOf } from '../recording/permissionsPrompt';
-import { beltRetryOffer, beltRetryUnderAlert, gpsRetryOffer, warmupRetryShown } from '../recording/recordingRetry';
+import { beltRetryOffer, beltRetryUnderAlert, gpsRetryOffer, gpsWaitText, warmupRetryShown } from '../recording/recordingRetry';
 import { recorderAlertText } from '../recording/recorderAlerts';
 import { requestPermission } from '../platform/permissions';
 import {
@@ -634,6 +635,20 @@ function BeltRescue({ rescue: { offer, retrying, underAlert } }: { rescue: NonNu
 }
 
 /**
+ * Attente de la première position (`gpsWaitText`, lot 384), seule redessinée chaque seconde. Le conseil des 30 s prend
+ * sa propre ligne sous la rangée (CSS) : « Réessayer » reste à sa place quand il paraît.
+ */
+function GpsWaiting({ sinceMs }: { sinceMs: number }) {
+  const { line, hint } = gpsWaitText(sinceMs, useNow(1000));
+  return (
+    <>
+      <span className="rec-rescue__wait ui-muted">{line}</span>
+      {hint && <span className="rec-rescue__hint ui-muted">{hint}</span>}
+    </>
+  );
+}
+
+/**
  * Boutons de secours du GPS pendant l'enregistrement (`gpsRetryOffer`, lot 232) : « Réessayer » tant qu'aucune
  * position n'est venue ou que le GPS est perdu, hors pause manuelle, « nouvelle tentative… » quelques secondes après
  * l'appui ; « Activer la localisation » quand elle est coupée. `underAlert` : la rangée posée sous l'alerte rouge (GPS
@@ -645,6 +660,7 @@ function GpsRescue({ underAlert }: { underAlert: boolean }) {
   const status = useRecorderSelector((s) => s.status);
   const pausedReason = useRecorderSelector((s) => s.pausedReason);
   const awaitingFix = useRecorderSelector((s) => s.awaitingFix);
+  const awaitingSinceMs = useRecorderSelector((s) => s.awaitingSinceMs);
   const settlingAccuracyM = useRecorderSelector((s) => s.settlingAccuracyM);
   const gpsLost = useRecorderSelector((s) => s.gpsLost);
   const locationOff = useRecorderSelector((s) => s.locationOff);
@@ -660,7 +676,7 @@ function GpsRescue({ underAlert }: { underAlert: boolean }) {
   if (offer.underAlert !== underAlert || (!offer.retry && !offer.openSettings && !offer.settling)) return null;
   return (
     <div className="rec-rescue">
-      {offer.waiting && <span className="ui-muted">en attente de la première position</span>}
+      {offer.waiting && awaitingSinceMs !== null && <GpsWaiting sinceMs={awaitingSinceMs} />}
       {offer.settling && settlingAccuracyM !== null && (
         <span className="ui-muted">le GPS se cale (± {formatMeters(settlingAccuracyM)})</span>
       )}
@@ -791,6 +807,7 @@ function RecordingGpsCard({ busy, liveHeartOnly, deviceGps }: {
   const stats = useRecorderSelector((s) => s.stats);
   const recording = useRecorderSelector((s) => s.status === 'recording');
   const satellites = useSatellites(deviceGps && recording);
+  const firstFixWaitMs = useRecorderSelector((s) => s.firstFixWaitMs);
   if (!((busy || stats.pointCount > 0) && !liveHeartOnly)) return null;
   // Durée couverte par les positions : celle du GPS ; la durée affichée de la session suit l'horloge (`useRecordingClock`).
   const pointsDurationMs = recordingDurationMs(stats);
@@ -807,6 +824,10 @@ function RecordingGpsCard({ busy, liveHeartOnly, deviceGps }: {
           <Stat label="Précision" value={stats.lastAccuracyM === null ? '—' : `${Math.round(stats.lastAccuracyM)} m`} />
           {busy && deviceGps && (
             <Stat label="Satellites utilisés" value={satellites === null ? '—' : `${satellites.used} sur ${satellites.visible}`} />
+          )}
+          {/* Attente de la première position (lot 384), encore lisible après l'arrêt. */}
+          {deviceGps && (busy || firstFixWaitMs !== null) && (
+            <Stat label="Première position" value={firstFixWaitMs === null ? '—' : `après ${formatShortDuration(firstFixWaitMs / 1000)}`} />
           )}
         </div>
       </details>

@@ -1,6 +1,6 @@
 // Banc de test : GPS perdu pendant un enregistrement (lot 115, décisions du 01/11).
 // Usage : node gps-perdu.mjs <port> <dossier de travail, chemin Windows>
-// Sur un profil neuf, sans réseau. Dure environ 2 min 45, à temps réel (rejeu ×1, minuteur de 60 s).
+// Sur un profil neuf, sans réseau. Dure environ 3 min 15, à temps réel (rejeu ×1, minuteur de 60 s).
 // Le script écrit une trace de voile datée de maintenant : 20 s de positions, un trou de 90 s, puis 30 s. Il vérifie :
 //  1. pendant le trou, rien avant 1 min sans position ;
 //  2. vers 1 min 01 : l'alerte rouge de la page Enregistrer (`ui-alert--danger`) dit « GPS perdu », le son est joué une
@@ -9,13 +9,14 @@
 //  3. aucun rappel pendant le reste du trou ;
 //  4. au retour des positions : alerte effacée, notification sans « GPS perdu », toujours un seul son ; un rejeu ne
 //     propose jamais « Réessayer » du GPS (lot 232).
-//  5. (lot 232) GPS du navigateur, sans position (position du navigateur simulée, muette) : « en attente de la
-//     première position » et « Réessayer » sous la ligne d'état ; l'appui montre « nouvelle tentative… » 5 s, puis
-//     « Réessayer » revient ; la première position efface l'attente et le bouton. Aucun « Activer la localisation »
-//     (la localisation coupée n'existe que sur le téléphone).
+//  5. (lots 232 et 384) GPS du navigateur, sans position (position du navigateur simulée, muette) : « Le GPS cherche
+//     votre position depuis … » et « Réessayer » sous la ligne d'état ; l'appui montre « nouvelle tentative… » 5 s, puis
+//     « Réessayer » revient ; passé 30 s, le conseil « Sans Internet… » s'ajoute sur sa propre ligne, « Réessayer » et
+//     « Arrêter » ne bougent pas ; la première position efface l'attente, le conseil et le bouton. Aucun « Activer la
+//     localisation » (la localisation coupée n'existe que sur le téléphone), ni tuile « Première position ».
 //  6. (lot 232, calage du GPS au départ) : cette première position est annoncée à 30 m, puis 18 m : « le GPS se cale
 //     (± 30 m) », puis « (± 18 m) », seul sur sa ligne, sans « Réessayer » ni attente, un cercle rond autour de la
-//     position sur la carte, aucun point gardé ; une position à 5 m commence la trace : texte et cercle partent.
+//     position sur la carte, aucun point gardé ; une position à 5 m, 5 s au moins après la première, commence la trace : texte et cercle partent.
 // La sortie standard ne porte aucune durée : elle sert à comparer deux passages.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -144,11 +145,18 @@ await evaluate(`(() => {
   return 'ok';
 })()`);
 console.log('Démarrer (GPS du navigateur) :', await clickText('Démarrer'));
-/** Texte des rangées de secours de la page (« en attente… », boutons), dans l'ordre. */
-const rescueText = () => evaluate(`[...document.querySelectorAll('.rec-rescue')].map((r) => r.textContent).join(' | ')`);
-const waiting = await waitFor(async () => (await rescueText()).includes('en attente de la première position'), 5000);
-check('sans position : « en attente de la première position » et « Réessayer »', waiting !== null && (await rescueText()).includes('Réessayer'), await rescueText());
+/** Texte des rangées de secours de la page (attente, boutons), dans l'ordre ; la durée de l'attente devient « … ». */
+const rescueText = async () => (await evaluate(`[...document.querySelectorAll('.rec-rescue')].map((r) => [...r.children].map((c) => c.textContent).join(' / ')).join(' | ')`))
+  .replace(/depuis (?:\d+ min \d+|\d+ s)/, 'depuis …');
+const waiting = await waitFor(async () => (await rescueText()).includes('Le GPS cherche votre position depuis …'), 5000);
+check('sans position : « Le GPS cherche votre position depuis … » et « Réessayer », sans conseil',
+  waiting !== null && (await rescueText()) === 'Le GPS cherche votre position depuis … / Réessayer', await rescueText());
 check('« Activer la localisation » absent dans le navigateur', !(await rescueText()).includes('Activer la localisation'), await rescueText());
+/** Bords hauts de « Arrêter » et de « Réessayer », en pixels dans la page : le conseil des 30 s ne doit pas les déplacer. */
+const buttonTops = () => evaluate(`JSON.stringify([
+  [...document.querySelectorAll('button.ui-btn--danger')].find((b) => b.textContent.includes('Arrêter') && !b.closest('.ivl')),
+  [...document.querySelectorAll('.rec-rescue button')].find((b) => b.textContent === 'Réessayer'),
+].map((b) => (b ? Math.round(b.getBoundingClientRect().top + window.scrollY) : null)))`);
 console.log('Réessayer :', await clickText('Réessayer', '.rec-rescue button'));
 await wait(300);
 check('appui : « nouvelle tentative… », bouton inactif',
@@ -156,6 +164,19 @@ check('appui : « nouvelle tentative… », bouton inactif',
   await rescueText());
 const back = await waitFor(async () => (await rescueText()).includes('Réessayer'), 7000);
 check('« Réessayer » revient après quelques secondes', back !== null, await rescueText());
+const topsBefore = await buttonTops();
+const hinted = await waitFor(async () => (await rescueText()).includes('Sans Internet'), 32_000);
+check('passé 30 s : le conseil en plus', hinted !== null && (await rescueText()) ===
+  'Le GPS cherche votre position depuis … / Sans Internet, cela peut prendre plusieurs minutes. Restez dehors, ciel dégagé : la trace démarrera toute seule. / Réessayer',
+  await rescueText());
+check('passé 30 s : « Arrêter » et « Réessayer » n\'ont pas bougé', !topsBefore.includes('null') && (await buttonTops()) === topsBefore);
+check('passé 30 s : le conseil est sous « Réessayer »', (await evaluate(`(() => {
+  const hint = document.querySelector('.rec-rescue__hint')?.getBoundingClientRect();
+  const button = document.querySelector('.rec-rescue button')?.getBoundingClientRect();
+  return !!hint && !!button && hint.top >= button.bottom;
+})()`)) === true);
+check('tuile « Première position » absente dans le navigateur',
+  (await evaluate(`[...document.querySelectorAll('.rec-stat')].some((s) => s.textContent.startsWith('Première position'))`)) === false);
 /** Donne une position du navigateur, d'incertitude `accuracy` mètres. */
 const givePosition = (accuracy) => evaluate(`window.__bancPosition?.({ timestamp: Date.now(), coords: { latitude: 43.7, longitude: 3.85, accuracy: ${accuracy}, altitude: null, speed: null, heading: null } }); 'ok'`);
 /** Cercle du calage sur la carte du direct : nombre de tracés dans son calque, et largeur et hauteur du premier, en pixels. */
@@ -183,6 +204,8 @@ await wait(300);
 const smaller = await settlingCircle();
 check('position à 18 m : « (± 18 m) », cercle plus petit', narrower !== null && smaller.count === 1 && smaller.w < circle.w, `${await rescueText()} ${JSON.stringify(smaller)}`);
 await wait(300);
+// Une bonne position ne suffit pas : le calage dure au moins 5 s depuis la première reçue (`settleMinWaitS`).
+await wait(5000);
 await givePosition(5);
 const gone = await waitFor(async () => (await rescueText()) === '', 3000);
 check('position à 5 m : la trace commence, calage, attente et bouton effacés', gone !== null, await rescueText());

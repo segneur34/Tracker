@@ -8,6 +8,7 @@ import android.location.LocationManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
@@ -34,8 +35,10 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  * ACCESS_LOCATION_EXTRA_COMMANDS au manifeste, sans demande. Tant qu'aucune
  * position n'est arrivée depuis le départ, localisation allumée, notre
  * service d'enregistrement refait aussi son inscription au GPS
- * (RecordingService.retryGps, sans effet tant qu'il ne tourne pas) ; la
- * trace et la notification ne sont pas touchées.
+ * (RecordingService.retryGps, sans effet tant qu'il ne tourne pas), sauf si
+ * la recherche vit depuis moins de 5 min (GpsResubscribe, lot 384) : l'état
+ * des satellites reçu ici le lui dit ; sans état récent, elle est refaite.
+ * La trace et la notification ne sont pas touchées.
  */
 @CapacitorPlugin(name = "Gnss")
 public class GnssPlugin extends Plugin {
@@ -44,6 +47,9 @@ public class GnssPlugin extends Plugin {
     private static final String TAG = "TrackerGps";
 
     private GnssStatus.Callback callback;
+
+    /** Dernier état des satellites où le GPS cherchait (GpsResubscribe.searchSeen) : écrit sur le fil principal, lu par le pont. */
+    private volatile long searchSeenAtMs = GpsResubscribe.NEVER;
 
     @PluginMethod
     public void start(PluginCall call) {
@@ -59,9 +65,13 @@ public class GnssPlugin extends Plugin {
                 public void onSatelliteStatusChanged(GnssStatus status) {
                     int visible = status.getSatelliteCount();
                     int used = 0;
+                    int heard = 0;
                     for (int i = 0; i < visible; i++) {
                         if (status.usedInFix(i)) used++;
+                        // Un satellite attendu dans le ciel sans signal reçu est aussi « en vue » : sa force est nulle.
+                        if (status.getCn0DbHz(i) > 0) heard++;
                     }
+                    searchSeenAtMs = GpsResubscribe.searchSeen(searchSeenAtMs, heard, used, SystemClock.elapsedRealtime());
                     JSObject data = new JSObject();
                     data.put("used", used);
                     data.put("visible", visible);
@@ -102,7 +112,7 @@ public class GnssPlugin extends Plugin {
         } else {
             Log.w(TAG, "données d'aide : service de localisation absent");
         }
-        RecordingService.retryGps();
+        RecordingService.retryGps(GpsResubscribe.searchAlive(searchSeenAtMs, SystemClock.elapsedRealtime()));
         JSObject ret = new JSObject();
         ret.put("sent", sent);
         call.resolve(ret);

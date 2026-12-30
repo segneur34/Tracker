@@ -1,5 +1,7 @@
 # 343 · Vos côtes refaites
 
+**Mis de côté le 30/12 par l'utilisateur** : « juste un onglet cotes [...] je suis pas sûr de voir à quoi ça servirait vraiment dans l'analyse des sessions ». Repris autrement par docs/backlog/388-comparer-ses-sorties.md. Maquette du 30/12, non retenue, à garder pour ses idées : https://claude.ai/artifact/AjFwEWdoRGhd5iKzYmSTqv
+
 But : l'application reconnaît toute seule les côtes que l'on refait et donne, dans l'analyse, le temps du jour, le record et la dernière fois. Ensuite, elle compare une sortie entière à la précédente sur le même parcours.
 
 Opus/high, avec plan et relecture. **Maquette validée par l'utilisateur avant tout code.** Dépend de : 337 (altitude et dénivelé), 341 (origine de la FC, montre ou ceinture). Rapport : `~/.claude/plans/relecture-2412/rapports/T4.md`, T4-1 et T4-9 (idées essayées, sans contre-vérification).
@@ -41,6 +43,8 @@ Toutes en paramètres, à revoir au plan :
 - le prototype lit chaque morceau de trace à part : décider ce que devient une pause en pleine côte (temps d'horloge, ou passage écarté).
 
 ## Preuves chiffrées
+
+**Fausses en partie (30/12, docs/backlog/388-etude.md §5)** : la grande côte a 5 passages et non 8, le « record » de 6:29 n'existe pas, la seconde côte a 4 passages. Le prototype comptait deux fois une même montée.
 
 - Côte de 570 m à 16 % (90 m de montée), 8 passages en 5 sorties : 19/09, 6:59 ; 25/10, 7:00 puis **6:29 (record)** ; 08/12, 7:06 puis 6:43 ; 13/12, 9:04 puis 8:26 ; 16/12, 6:31. Cœur moyen de 162 à 179, non mesuré le 19/09.
 - Seconde côte, 370 m à 7 % : 5 passages, de 3:00 à 3:18. Deux côtes seulement répondent aux règles aujourd'hui ; la liste s'allongera.

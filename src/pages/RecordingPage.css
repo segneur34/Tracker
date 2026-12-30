@@ -247,6 +247,18 @@
   margin-left: auto;
 }
 
+/* Attente de la première position (lot 384) : la durée passe à la ligne dans sa case, « Réessayer » reste à droite sans
+   bouger ; le conseil des 30 s vient dessous, sur toute la largeur. */
+.rec-rescue__wait {
+  flex: 1;
+  min-width: 0;
+}
+
+.rec-rescue__hint {
+  order: 1;
+  flex-basis: 100%;
+}
+
 /* Lien dans une alerte rouge (« Aucune ceinture choisie », lot 232) : à l'encre de l'alerte, souligné, lisible sur son fond. */
 .rec-alert-link a {
   color: inherit;
