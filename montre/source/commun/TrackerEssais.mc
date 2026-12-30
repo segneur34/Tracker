@@ -500,6 +500,18 @@ class Planche {
         }
         Test.assert(pareilles);
     }
+
+    // Vérifie une suite de nombres entiers, de même.
+    static function verifierSuite(logger as Logger, suite as Array<Number>, attendue as Array<Number>) as Void {
+        var pareilles = suite.size() == attendue.size();
+        for (var i = 0; pareilles && i < suite.size(); i++) {
+            pareilles = suite[i] == attendue[i];
+        }
+        if (!pareilles) {
+            logger.error("suite : " + suite + " au lieu de " + attendue);
+        }
+        Test.assert(pareilles);
+    }
 }
 
 
@@ -1948,13 +1960,16 @@ function essaiPauseEnregistrement(logger as Logger) as Boolean {
 (:test)
 function essaiChoixDePause(logger as Logger) as Boolean {
     // Sans timer : démarrer et reprendre tout de suite ; seule la pause d'une session en cours se demande, puis se confirme.
-    Test.assert(actionHautDroit(false, false, false, false) == :direct && actionHautDroit(false, true, false, false) == :direct);
-    Test.assert(actionHautDroit(false, false, false, true) == :choisir && actionHautDroit(false, false, true, true) == :confirmer);
-    // Avec un timer, rien ne dépend de la session d'ici.
-    for (var i = 0; i < 2; i++) {
-        var enCours = i == 1;
-        Test.assert(actionHautDroit(true, false, false, enCours) == :choisir && actionHautDroit(true, false, true, enCours) == :pauseTimer);
-        Test.assert(actionHautDroit(true, true, false, enCours) == :reprendre && actionHautDroit(true, true, true, enCours) == :reprendre);
+    Test.assert(actionHautDroit(false, false, false, false, false) == :direct && actionHautDroit(false, true, false, false, false) == :direct);
+    Test.assert(actionHautDroit(false, false, false, true, false) == :choisir && actionHautDroit(false, false, true, true, false) == :confirmer);
+    // Une session que la montre n'enregistre pas : un appui la relance, la question ouverte ou non.
+    Test.assert(actionHautDroit(false, false, false, true, true) == :relancer && actionHautDroit(false, false, true, true, true) == :relancer);
+    // Avec un timer, rien ne dépend de la session d'ici, qu'elle tourne, qu'elle manque ou qu'elle soit perdue.
+    for (var i = 0; i < 3; i++) {
+        var enCours = i > 0;
+        var perdu = i == 2;
+        Test.assert(actionHautDroit(true, false, false, enCours, perdu) == :choisir && actionHautDroit(true, false, true, enCours, perdu) == :pauseTimer);
+        Test.assert(actionHautDroit(true, true, false, enCours, perdu) == :reprendre && actionHautDroit(true, true, true, enCours, perdu) == :reprendre);
     }
     Test.assert(choixMilieuGauche(true, ENR_AUCUN) == :tout && choixMilieuGauche(false, ENR_COURS) == :tout);
     Test.assert(choixMilieuGauche(false, ENR_AUCUN) == :ici);
@@ -2320,7 +2335,10 @@ class EnregistreurEssai extends Enregistreur {
 
     // Une session en cours et un timer lancé ici, dit au téléphone et connu de lui.
     static function enTimer() as EnregistreurEssai {
-        var e = new EnregistreurEssai();
+        return armer(new EnregistreurEssai());
+    }
+
+    static function armer(e as EnregistreurEssai) as EnregistreurEssai {
         e.etat = EN_COURS;
         e.timer.retenirSeances([["A", [[1, 3, 30, 20]]]]);
         e.timer.lancer(e.timer.seances[0]);
@@ -2342,6 +2360,474 @@ class EnregistreurEssai extends Enregistreur {
         }
         return m;
     }
+}
+
+// --- La montre qui n'enregistre pas (élément 387). ---
+
+// La surveillance, seule : un retard de quatre secondes ne fait rien ; les essais à 5, 10, 15 puis 45 secondes ; l'alerte
+// après deux signes ; trois rappels ; l'horloge qui recule.
+(:test)
+function essaiSurveillance(logger as Logger) as Boolean {
+    var s = new Surveillance();
+    s.repartir(1000, false);
+    for (var ms = 1000; ms <= 5000; ms += 1000) {
+        Test.assert(s.voir(ms, false) == :rien);
+    }
+    Test.assert(s.voir(5500, true) == :rien && !s.alerte);
+    // Une panne en route : chaque relance est acceptée, sans effet.
+    var essais = [] as Array<Number>;
+    var alertes = [] as Array<Number>;
+    for (var k = 0; k <= 200; k++) {
+        if (s.voir(10000 + k * 1000, false) == :relancer) {
+            essais.add(k);
+            if (s.essayer(10000 + k * 1000, true, false) == :alerter) {
+                alertes.add(k);
+            }
+            Test.assert(s.alerte == (k >= 10));
+        }
+    }
+    Planche.verifierSuite(logger, essais, [5, 10, 15, 45, 75, 105, 135, 165, 195] as Array<Number>);
+    Planche.verifierSuite(logger, alertes, [10, 45, 75, 105] as Array<Number>);
+    Test.assert(s.voir(300000, true) == :retablie && !s.alerte && s.voir(301000, true) == :rien);
+    // Relancée du premier coup : rien à dire, et la panne suivante repart de zéro.
+    Test.assert(s.voir(400000, false) == :rien && s.voir(405000, false) == :relancer);
+    Test.assert(s.essayer(405000, true, true) == :rien && s.voir(406000, false) == :rien && s.voir(410999, false) == :rien);
+    Test.assert(s.voir(411000, false) == :relancer);
+    // Refusée : l'alerte tout de suite.
+    Test.assert(s.essayer(411000, false, false) == :alerter && s.alerte);
+    s.oublier();
+    // Un départ refusé : l'essai à la seconde suivante ; accepté, le départ se dit enfin ; refusé encore, l'alerte.
+    s.repartir(0, true);
+    Test.assert(!s.alerte && s.voir(999, false) == :rien && s.voir(1000, false) == :relancer && s.essayer(1000, true, false) == :rien);
+    Test.assert(s.voir(2000, true) == :retablie);
+    s.repartir(0, true);
+    Test.assert(s.voir(1000, false) == :relancer && s.essayer(1000, false, false) == :alerter);
+    // Un appui refusé pendant l'alerte la laisse ; accepté, il l'efface.
+    s.repartir(2000, true);
+    Test.assert(s.alerte);
+    s.repartir(3000, false);
+    Test.assert(!s.alerte);
+    // L'horloge recule : l'attente repart, sans rester bloquée.
+    Test.assert(s.voir(-50000, false) == :rien && s.voir(-46000, false) == :rien && s.voir(-45000, false) == :relancer);
+    return true;
+}
+
+// Un enregistreur dont la montre obéit à l'essai : ce qu'elle enregistre, ce qu'elle répond à un départ, et ce qu'il en a
+// fait. Le temps avance à la main (passer).
+(:test)
+class EnregistreurMuet extends EnregistreurEssai {
+    // Ce que dit la montre ; si elle accepte un départ ; et si elle enregistre alors pour de bon.
+    var enregistre as Boolean = false;
+    var accepte as Boolean = false;
+    var repart as Boolean = true;
+    var essais as Number = 0;
+    var vibrations as Number = 0;
+    var alertes as Number = 0;
+    hidden var _ms as Number = 0;
+
+    function initialize() {
+        EnregistreurEssai.initialize();
+        recaler();
+    }
+
+    function enregistreVraiment() as Boolean {
+        return enregistre;
+    }
+
+    // Il n'y a pas de session de la montre, mais tout doit se passer comme s'il y en avait une.
+    function sessionGardee() as Boolean {
+        return true;
+    }
+
+    hidden function lancerSession() as Boolean {
+        essais += 1;
+        enregistre = enregistre || (accepte && repart);
+        return accepte;
+    }
+
+    function vibrer() as Void {
+        vibrations += 1;
+    }
+
+    function vibrerAlerte() as Void {
+        alertes += 1;
+    }
+
+    // Après un départ ou une reprise, datés par la montre elle-même.
+    function recaler() as Void {
+        _ms = System.getTimer();
+    }
+
+    function passer(secondes as Number) as Void {
+        for (var i = 0; i < secondes; i++) {
+            _ms += 1000;
+            surveiller(_ms);
+        }
+    }
+
+    // La montre cesse d'enregistrer et refuse de repartir : l'alerte est levée ; les comptes repartent de zéro.
+    function tomber() as Void {
+        enregistre = false;
+        accepte = false;
+        recaler();
+        passer(6);
+        essais = 0;
+        alertes = 0;
+        vibrations = 0;
+    }
+
+    static function enCours() as EnregistreurMuet {
+        var e = new EnregistreurMuet();
+        e.etat = EN_COURS;
+        e.enregistre = true;
+        return e;
+    }
+}
+
+// Un départ que la montre refuse, par le vrai départ : en cours pour l'application, sans la vibration du départ ; l'alerte à
+// l'essai suivant s'il est refusé aussi ; la vibration quand la session part enfin.
+(:test)
+function essaiDepartRefuse(logger as Logger) as Boolean {
+    var garde = new ListesGardees();
+    var bien = true;
+    for (var tour = 0; tour < 2; tour++) {
+        var e = new EnregistreurMuet();
+        e.activite = FAMILLE_A_PIED;
+        e.demarrerOuPause();
+        e.recaler();
+        bien = bien && e.etat == EN_COURS && e.essais == 1 && e.vibrations == 0 && !e.enregistrementPerdu();
+        if (tour == 0) {
+            e.passer(1);
+            bien = bien && e.essais == 2 && e.enregistrementPerdu() && e.alertes == 1 && e.vibrations == 0 && e.etat == EN_COURS;
+            e.accepte = true;
+            e.passer(5);
+        } else {
+            // Partie à la seconde suivante, ou d'elle-même : aucune alerte.
+            e.accepte = true;
+            e.passer(1);
+        }
+        bien = bien && e.enregistreVraiment() && !e.enregistrementPerdu() && e.vibrations == 1 && e.alertes == 1 - tour;
+        e.passer(60);
+        bien = bien && e.essais == 3 - tour && e.vibrations == 1;
+        e.supprimer();
+    }
+    // Un départ accepté, la montre quatre secondes en retard : vibration du départ, puis rien.
+    var r = new EnregistreurMuet();
+    r.activite = FAMILLE_A_PIED;
+    r.accepte = true;
+    r.repart = false;
+    r.demarrerOuPause();
+    r.recaler();
+    r.passer(4);
+    bien = bien && r.vibrations == 1 && !r.enregistrementPerdu() && r.ditEnregistrer();
+    r.enregistre = true;
+    r.passer(60);
+    bien = bien && r.essais == 1 && r.alertes == 0 && r.vibrations == 1;
+    r.supprimer();
+    garde.rendre();
+    Test.assert(bien);
+    return true;
+}
+
+// Une reprise refusée, au haut droit comme par le timer : dite au même titre qu'un départ refusé.
+(:test)
+function essaiRepriseRefusee(logger as Logger) as Boolean {
+    for (var tour = 0; tour < 2; tour++) {
+        var e = EnregistreurMuet.enCours();
+        if (tour == 1) {
+            EnregistreurEssai.armer(e);
+            e.toutMettreEnPause();
+        } else {
+            e.mettreEnPause();
+        }
+        e.enregistre = false;
+        e.vibrations = 0;
+        if (tour == 1) {
+            e.toutReprendre();
+        } else {
+            e.demarrerOuPause();
+        }
+        e.recaler();
+        Test.assert(e.etat == EN_COURS && e.essais == 1 && e.vibrations == 0 && !e.enregistrementPerdu());
+        e.passer(1);
+        Test.assert(e.essais == 2 && e.enregistrementPerdu() && e.alertes == 1 && e.etat == EN_COURS);
+        e.accepte = true;
+        e.passer(5);
+        Test.assert(e.enregistreVraiment() && !e.enregistrementPerdu() && e.vibrations == 1 && e.alertes == 1);
+        e.timer.taire();
+    }
+    return true;
+}
+
+// La montre arrête d'elle-même une session en cours : relancée sans rien dire si elle repart, sinon l'alerte, ses rappels,
+// puis le silence, le bandeau restant ; l'état et ce qu'on en dit au téléphone ne parlent jamais de pause.
+(:test)
+function essaiPanneEnRoute(logger as Logger) as Boolean {
+    var e = EnregistreurMuet.enCours();
+    e.passer(30);
+    Test.assert(e.essais == 0);
+    e.enregistre = false;
+    e.accepte = true;
+    e.passer(5);
+    Test.assert(e.essais == 0 && e.ditEnregistrer());
+    e.passer(1);
+    Test.assert(e.essais == 1 && e.enregistreVraiment() && e.alertes == 0 && e.vibrations == 0);
+    // Acceptée sans effet : l'alerte au deuxième essai.
+    e.enregistre = false;
+    e.repart = false;
+    e.passer(10);
+    Test.assert(e.essais == 2 && !e.enregistrementPerdu());
+    e.passer(1);
+    Test.assert(e.essais == 3 && e.enregistrementPerdu() && e.alertes == 1);
+    e.passer(600);
+    Test.assert(e.essais > 20 && e.alertes == 1 + RAPPELS_ALERTE && e.enregistrementPerdu() && e.vibrations == 0);
+    Test.assert(e.etat == EN_COURS && e.enregistrement() == ENR_AUCUN);
+    e.repart = true;
+    e.passer(30);
+    Test.assert(e.enregistreVraiment() && !e.enregistrementPerdu() && e.vibrations == 1);
+    return true;
+}
+
+// Le plus grave serait de relancer une session arrêtée exprès : une pause au poignet, au menu d'un timer ou au téléphone, un
+// enregistrement refusé, une fin, une suppression, une fermeture, un écran d'avant le départ. Chacun part d'une session qui
+// tourne, d'une panne pas encore dite, puis d'une alerte ; la montre accepterait de repartir.
+(:test)
+function essaiJamaisRelancee(logger as Logger) as Boolean {
+    var cas = [:poignet, :tout, :telephone, :refusee, :enregistrer, :supprimer, :fermer, :avant] as Array<Symbol>;
+    for (var i = 0; i < cas.size(); i++) {
+        for (var depart = 0; depart < 3; depart++) {
+            var e = EnregistreurMuet.enCours();
+            var id = cas[i];
+            if (id == :tout || id == :telephone) {
+                EnregistreurEssai.armer(e);
+            }
+            if (depart == 1) {
+                // Quatre secondes de panne : le premier essai est tout proche.
+                e.enregistre = false;
+                e.passer(5);
+            } else if (depart == 2) {
+                e.tomber();
+            }
+            Test.assert(e.essais == 0 && e.enregistrementPerdu() == (depart == 2));
+            var attendu = EN_PAUSE as EtatSession;
+            if (id == :poignet) {
+                e.demarrerOuPause();
+            } else if (id == :tout) {
+                e.toutMettreEnPause();
+            } else if (id == :telephone) {
+                var liaison = new LiaisonEssai(e);
+                var rien = [] as Array<Number>;
+                liaison.recevoir(EnregistreurEssai.duTelephone(e, rien, { "s" => [CMD_PAUSE, 40], "p" => ENR_PAUSE }));
+            } else if (id == :refusee) {
+                e.arreter();
+                e.finirEnregistrement(false);
+            } else if (id == :enregistrer) {
+                e.enregistrer();
+                attendu = AVANT_DEPART;
+            } else if (id == :supprimer) {
+                e.supprimer();
+                attendu = AVANT_DEPART;
+            } else if (id == :fermer) {
+                // La montre ferme l'application en pleine session, sans passer par la pause.
+                e.sauverAvantFermeture();
+                attendu = EN_COURS;
+            } else {
+                e.etat = AVANT_DEPART;
+                attendu = AVANT_DEPART;
+            }
+            e.enregistre = false;
+            e.accepte = true;
+            e.alertes = 0;
+            e.passer(120);
+            if (e.essais != 0 || e.alertes != 0 || e.etat != attendu || e.enregistreVraiment()) {
+                logger.error("cas " + i + ", départ " + depart + ", essais " + e.essais + ", état " + e.etat);
+                Test.assert(false);
+            }
+            // Reprise exprès, une pause repart d'un seul départ, et se surveille de nouveau.
+            if (attendu == EN_PAUSE) {
+                Test.assert(!e.enregistrementPerdu());
+                if (id == :poignet || id == :refusee) {
+                    e.demarrerOuPause();
+                } else {
+                    e.toutReprendre();
+                }
+                e.recaler();
+                e.passer(60);
+                Test.assert(e.essais == 1 && e.enregistreVraiment() && e.etat == EN_COURS && e.alertes == 0);
+            }
+            e.timer.taire();
+        }
+    }
+    return true;
+}
+
+// Les écrans de données des essais : ils comptent les bandeaux « n'enregistre pas » qu'ils dessinent, et s'ils ont dit quel
+// bouton relance.
+(:test)
+class BandeauxVus {
+    static var nombre as Number = 0;
+    static var aide as Boolean = false;
+
+    static function noter(avecTimer as Boolean) as Void {
+        nombre += 1;
+        aide = !avecTimer;
+    }
+}
+
+(:test)
+class GeneralEssai extends EcranVitesse {
+    function initialize() {
+        EcranVitesse.initialize();
+    }
+
+    function dessinerNonEnregistre(dc as Dc, palette as Palette, g as Gabarit, avecTimer as Boolean) as Void {
+        BandeauxVus.noter(avecTimer);
+        EcranVitesse.dessinerNonEnregistre(dc, palette, g, avecTimer);
+    }
+}
+
+(:test)
+class VmgEssai extends EcranVent {
+    function initialize() {
+        EcranVent.initialize();
+    }
+
+    function dessinerNonEnregistre(dc as Dc, palette as Palette, g as Gabarit, avecTimer as Boolean) as Void {
+        BandeauxVus.noter(avecTimer);
+        EcranVent.dessinerNonEnregistre(dc, palette, g, avecTimer);
+    }
+}
+
+(:test)
+class PumpingEssai extends EcranPumping {
+    function initialize() {
+        EcranPumping.initialize();
+    }
+
+    function dessinerNonEnregistre(dc as Dc, palette as Palette, g as Gabarit, avecTimer as Boolean) as Void {
+        BandeauxVus.noter(avecTimer);
+        EcranPumping.dessinerNonEnregistre(dc, palette, g, avecTimer);
+    }
+}
+
+(:test)
+class TimerEssai extends EcranTimer {
+    function initialize() {
+        EcranTimer.initialize();
+    }
+
+    function dessinerNonEnregistre(dc as Dc, palette as Palette, g as Gabarit, avecTimer as Boolean) as Void {
+        BandeauxVus.noter(avecTimer);
+        EcranTimer.dessinerNonEnregistre(dc, palette, g, avecTimer);
+    }
+}
+
+// Le bandeau sur chaque écran, à l'alerte seulement : ni pendant le retard d'un départ, ni en pause. GPS perdu, il passe
+// devant. Pendant un timer, « Timer » garde son décompte, dont le signe dit la même chose, et les autres n'offrent pas de
+// relancer.
+(:test)
+function essaiBandeauDAlerte(logger as Logger) as Boolean {
+    var reglages = System.getDeviceSettings();
+    var image = Graphics.createBufferedBitmap({ :width => reglages.screenWidth, :height => reglages.screenHeight }).get() as Graphics.BufferedBitmap;
+    var dc = image.getDc();
+    var palette = new Palette();
+    var ecrans = [new GeneralEssai(), new VmgEssai(), new PumpingEssai(), new TimerEssai()] as Array<Ecran>;
+    for (var i = 0; i < ecrans.size(); i++) {
+        var ecran = ecrans[i];
+        var e = EnregistreurMuet.enCours();
+        e.enregistre = false;
+        BandeauxVus.nombre = 0;
+        e.passer(5);
+        ecran.dessiner(dc, e, palette);
+        Test.assert(BandeauxVus.nombre == 0);
+        e.tomber();
+        ecran.dessiner(dc, e, palette);
+        Test.assert(BandeauxVus.nombre == 1 && BandeauxVus.aide);
+        e.gps.recevoir(Time.now().value() - 3600, true);
+        Test.assert(e.gpsPerdu());
+        ecran.dessiner(dc, e, palette);
+        Test.assert(BandeauxVus.nombre == 2);
+        e.mettreEnPause();
+        ecran.dessiner(dc, e, palette);
+        Test.assert(BandeauxVus.nombre == 2);
+        var t = EnregistreurMuet.enCours();
+        EnregistreurEssai.armer(t);
+        t.tomber();
+        ecran.dessiner(dc, t, palette);
+        var surTimer = i == ecrans.size() - 1;
+        Test.assert(BandeauxVus.nombre == (surTimer ? 2 : 3) && BandeauxVus.aide == surTimer);
+        t.timer.taire();
+    }
+    return true;
+}
+
+// Toutes les activités, sur chacun de leurs écrans, l'alerte levée : la question de la pause se ferme, un seul appui essaie de
+// relancer sans jamais mettre en pause, l'alerte reste tant que la montre refuse, et s'efface quand elle repart.
+(:test)
+function essaiRelanceDeTousLesSports(logger as Logger) as Boolean {
+    var reglages = System.getDeviceSettings();
+    var image = Graphics.createBufferedBitmap({ :width => reglages.screenWidth, :height => reglages.screenHeight }).get() as Graphics.BufferedBitmap;
+    var dc = image.getDc();
+    var haut = WatchUi.KEY_ENTER;
+    var codes = ([] as Array<Number>).addAll(FAMILLES);
+    codes.addAll([1, 2, 3, 4, 5, 6, 7, 8, CODE_BATEAU, CODE_FRACTIONNE_VELO] as Array<Number>);
+    var vus = 0;
+    for (var tour = 0; tour < 2; tour++) {
+        var e = EnregistreurMuet.enCours();
+        if (tour == 1) {
+            // « Timer » s'ajoute, son timer arrêté et tenu pour dit.
+            EnregistreurEssai.armer(e);
+            e.timer.commander(CMD_ARRETER);
+            e.timer.taire();
+            e.timer.aDire = false;
+        }
+        var vue = new VueEssai(e);
+        for (var i = 0; i < codes.size(); i++) {
+            e.activite = codes[i];
+            var nombre = vue.nombre();
+            for (var k = 0; k < nombre; k++) {
+                var ecran = vue.ecran();
+                e.enregistre = true;
+                e.passer(1);
+                vue.touche(haut);
+                var bien = vue.choixMontre() && !e.enregistrementPerdu();
+                e.tomber();
+                bien = bien && e.enregistrementPerdu() && !vue.choixMontre() && !vue.pose(dc) && vue.ecran() == ecran;
+                bien = bien && vue.touche(haut) && e.essais == 1 && e.etat == EN_COURS && e.enregistrementPerdu() && !vue.choixMontre() && e.vibrations == 0;
+                e.accepte = true;
+                bien = bien && vue.touche(haut) && e.essais == 2 && e.etat == EN_COURS && !e.enregistrementPerdu() && !vue.choixMontre() && e.vibrations == 1;
+                bien = bien && !vue.pose(dc) && vue.ecran() == ecran;
+                if (!bien) {
+                    logger.error("activité " + codes[i] + ", écran " + k + ", tour " + tour);
+                    Test.assert(false);
+                }
+                vus += 1;
+                vue.ecranSuivant();
+            }
+        }
+    }
+    logger.debug(codes.size() + " activités, " + vus + " écrans");
+    return true;
+}
+
+// L'alerte pendant un timer : le haut droit ouvre toujours l'écran de choix, dont le milieu gauche enregistre ici ; pendant
+// le retard d'un départ, il propose encore de tout mettre en pause.
+(:test)
+function essaiAlertePendantUnTimer(logger as Logger) as Boolean {
+    var e = EnregistreurMuet.enCours();
+    EnregistreurEssai.armer(e);
+    var vue = new VueEssai(e);
+    e.enregistre = false;
+    e.passer(3);
+    Test.assert(choixMilieuGauche(e.ditEnregistrer(), e.timer.telephone) == :tout);
+    e.tomber();
+    Test.assert(choixMilieuGauche(e.ditEnregistrer(), e.timer.telephone) == :ici);
+    Test.assert(vue.touche(WatchUi.KEY_ENTER) && vue.choixMontre() && e.essais == 0);
+    e.accepte = true;
+    Test.assert(vue.touche(WatchUi.KEY_UP) && !vue.choixMontre() && e.essais == 1 && e.enregistreVraiment() && e.etat == EN_COURS);
+    Test.assert((e.timer.course as CourseTimer).etat == TIMER_COURT && !e.enregistrementPerdu());
+    e.timer.taire();
+    return true;
 }
 
 // --- Les listes du téléphone et les timers au poignet (éléments 363 et 364). ---

@@ -198,8 +198,8 @@ class TrackerApp extends Application.AppBase {
         }
     }
 
-    // Chaque seconde : fréquence cardiaque et durée lues dans l'activité, puis l'écran redessiné si aucune position ne
-    // l'a fait depuis le battement précédent.
+    // Chaque seconde : fréquence cardiaque et durée lues dans l'activité, l'enregistrement surveillé, puis l'écran redessiné
+    // si aucune position ne l'a fait depuis le battement précédent.
     function surSeconde() as Void {
         if (_mesuresDeLaMontre && (Toybox has :Activity)) {
             var info = Activity.getActivityInfo();
@@ -210,6 +210,8 @@ class TrackerApp extends Application.AppBase {
                 }
             }
         }
+        // En démonstration aussi, dont la session est une vraie.
+        _enregistreur.surveiller(System.getTimer());
         _enregistreur.timer.horloge.lireMontre(Time.now().value(), System.getTimer());
         _enregistreur.ecrireJournal();
         var liaison = _liaison;

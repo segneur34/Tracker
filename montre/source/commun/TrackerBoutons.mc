@@ -105,11 +105,11 @@ class TrackerBoutons extends BoutonsSansToucher {
         return false;
     }
 
-    // Démarrer, ouvrir le choix de la pause puis la confirmer, ou reprendre (actionHautDroit, ChoixPause.mc). Aussi appelé
+    // Démarrer, ouvrir le choix de la pause puis la confirmer, reprendre, ou relancer (actionHautDroit, ChoixPause.mc). Aussi appelé
     // par la démonstration.
     function boutonHaut() as Void {
         var timer = _enregistreur.timer;
-        var action = actionHautDroit(timer.actif(), _enregistreur.quelqueChoseEnPause(), _vue.choixMontre(), _enregistreur.etat == EN_COURS);
+        var action = actionHautDroit(timer.actif(), _enregistreur.quelqueChoseEnPause(), _vue.choixMontre(), _enregistreur.etat == EN_COURS, _enregistreur.enregistrementPerdu());
         if (action == :choisir) {
             _vue.ouvrirChoix();
             // Sans timer, l'écran ne change qu'en son milieu : la montre le dit aussi au poignet.
@@ -130,6 +130,8 @@ class TrackerBoutons extends BoutonsSansToucher {
             _vue.montrer(:timer);
         } else if (action == :reprendre) {
             _enregistreur.toutReprendre();
+        } else if (action == :relancer) {
+            _enregistreur.enregistrerIci();
         } else {
             _enregistreur.demarrerOuPause();
         }
@@ -138,7 +140,7 @@ class TrackerBoutons extends BoutonsSansToucher {
 
     // Milieu gauche de l'écran de choix : tout en pause, ou enregistrer ici quand personne n'enregistre ; puis « Timer ».
     function choisirToutOuIci() as Void {
-        if (choixMilieuGauche(_enregistreur.enregistreVraiment(), _enregistreur.timer.telephone) == :tout) {
+        if (choixMilieuGauche(_enregistreur.ditEnregistrer(),_enregistreur.timer.telephone) == :tout) {
             _enregistreur.toutMettreEnPause();
         } else {
             _enregistreur.enregistrerIci();

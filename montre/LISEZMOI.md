@@ -14,6 +14,7 @@ Sans rapport avec l'application du téléphone : rien de `src/` n'est importé (
 | `source/commun/Activites.mc` | les cinq familles et les activités (`activiteDeCode`), le parcours de l'ouverture (`Ouverture`), le sport Garmin |
 | `source/commun/Enregistreur.mc` | la session : départ, pause, enregistrement, champs du fichier FIT |
 | `source/commun/ChoixPause.mc` | ce que fait le haut droit et le choix de la pause en deux appuis, pour tous les sports (calcul pur) |
+| `source/commun/Surveillance.mc` | la montre enregistre-t-elle vraiment : quand relancer la session, quand alerter (calcul pur) |
 | `source/commun/Liaison.mc`, `source/commun/CadenceEnvoi.mc` | les messages avec le téléphone, par Garmin Connect : fréquence cardiaque, timer, activités, séances et timers (forme côté téléphone : `src/recording/watchTimer.ts`) ; les listes sont redemandées (`q`) tant que leur version (`v`) n'est pas confirmée |
 | `source/entrainement/` | le timer de fractionné : calcul (`Minuteur.mc`, les mêmes cas que `src/recording/intervalTimer.ts`), suivi et vibrations, séances et timers reçus (30 au plus de chaque), écran « Timer », son menu et la liste des timers |
 | `source/commun/Mouvements.mc` | les mouvements du poignet, bruts à 25 Hz, dans le fichier FIT (voile et surf) |
@@ -82,6 +83,8 @@ Second niveau : les activités de l'utilisateur, envoyées par le téléphone av
 | Pause | reprendre | menu | écran précédent | écran suivant | menu |
 
 La pause, dans tous les sports et sur tous les écrans : le premier appui ouvre un choix où rien n'est arrêté. Pendant un timer, l'écran de choix (`EcranPause.mc`). Sinon « PAUSE ? » à la place de la vitesse (deux vibrations brèves) : un second appui dans les 4 s met en pause (une vibration), sinon l'écran d'avant revient ; à moins de 0,3 s du précédent, un appui ne compte pas. Le bas droit referme la question ; les autres boutons aussi, en gardant leur action. Démarrer, reprendre et finir restent d'un seul appui.
+
+Une session en cours que la montre n'enregistre pas (départ refusé, ou arrêtée par elle) est relancée toute seule, après 5 s puis sans fin ; si elle ne repart pas, « n'enregistre pas » remplace la vitesse sur tous les écrans, trois longues vibrations le disent, et un seul appui sur le haut droit la relance (sans timer). Jamais une session en pause ou finie.
 
 Le menu (`lignesDuMenu`) : direction, l'effacer si elle est connue (à terre, « Retour » à leur place), puis « Quitter » sur « Prêt », « Enregistrer » et « Supprimer » en session ; ces trois ferment l'application. Une application fermée par la montre en pleine session l'enregistre.
 

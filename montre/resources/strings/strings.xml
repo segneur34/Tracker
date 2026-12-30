@@ -66,6 +66,8 @@
         <!-- Un premier appui sur le haut droit, en session : la pause est demandée, un second la confirme (ChoixPause.mc). -->
         <string id="PauseDemandee">PAUSE ?</string>
         <string id="AideConfirmer">Haut droit : confirmer</string>
+        <!-- La montre n'enregistre pas (SigneNon) : le bouton qui relance la session. -->
+        <string id="AideRelancer">Haut droit : relancer</string>
         <string id="AideDemarrer">Haut droit : démarrer</string>
         <!-- « Prêt » : le bouton du bas à droite revient à l'écran « Sport ». -->
         <string id="AideSport">Bas droit : sport</string>
@@ -104,7 +106,8 @@
         <string id="TimerArrete">Timer arrêté</string>
         <string id="OuvrirTelephone">ouvrez Tracker au tél.</string>
         <string id="TelephoneEnregistreEncore">le tél. enregistre encore</string>
-        <!-- Est-ce que j'enregistre ? Le signe sous le titre, pendant un timer (EcranPause.mc). -->
+        <!-- Est-ce que j'enregistre ? Le signe sous le titre, pendant un timer (EcranPause.mc) ; « n'enregistre
+             pas » aussi en bandeau, sur tous les écrans d'une session que la montre n'enregistre pas. -->
         <string id="SigneEnregistre">enregistre</string>
         <string id="SignePause">enregistrement en pause</string>
         <string id="SignePauseCourt">enreg. en pause</string>

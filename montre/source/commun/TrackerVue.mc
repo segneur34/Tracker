@@ -108,10 +108,11 @@ class TrackerVue extends WatchUi.View {
     }
 
     // Vrai si le choix est montré. Il se ferme de lui-même quand il n'a plus lieu d'être : une pause faite par ailleurs, au
-    // téléphone comprise, la session finie, le timer fini ou parti, et sans timer le délai passé.
+    // téléphone comprise, la session finie, le timer fini ou parti, et sans timer le délai passé ou l'alerte d'une montre qui
+    // n'enregistre pas.
     function choixMontre() as Boolean {
         var avecTimer = _enregistreur.timer.actif();
-        if (_enregistreur.fermeture || _enregistreur.quelqueChoseEnPause() || (!avecTimer && _enregistreur.etat != EN_COURS)) {
+        if (_enregistreur.fermeture || _enregistreur.quelqueChoseEnPause() || (!avecTimer && (_enregistreur.etat != EN_COURS || _enregistreur.enregistrementPerdu()))) {
             choix.fermer();
         }
         return choix.ouvert(System.getTimer(), avecTimer);

@@ -54,8 +54,8 @@ class Gabarit {
 }
 
 // Dessins communs aux écrans de données, et leur déroulé commun (dessiner) : le haut, la valeur du milieu, le trait,
-// le bas et le nom de l'écran, en titre. En pause, pendant qu'une pause attend sa confirmation et quand le GPS est perdu,
-// le même bandeau remplace la valeur du milieu sur tous les écrans. Chaque écran ne fournit que ses parties (dessinerHaut…, dessinerMilieu, dessinerPied,
+// le bas et le nom de l'écran, en titre. En pause, pendant qu'une pause attend sa confirmation, quand la montre
+// n'enregistre pas et quand le GPS est perdu, le même bandeau remplace la valeur du milieu sur tous les écrans. Chaque écran ne fournit que ses parties (dessinerHaut…, dessinerMilieu, dessinerPied,
 // nomAffiche).
 class EcranDonnees extends Ecran {
 
@@ -72,6 +72,8 @@ class EcranDonnees extends Ecran {
             dessinerPause(dc, palette, g, enregistreur.messageCourant());
         } else if (pauseDemandee) {
             dessinerPauseDemandee(dc, palette, g);
+        } else if (enregistreur.enregistrementPerdu()) {
+            dessinerNonEnregistre(dc, palette, g, enregistreur.timer.actif());
         } else if (enregistreur.gpsPerdu()) {
             dessinerGpsPerdu(dc, palette, g);
         } else {
@@ -234,6 +236,12 @@ class EcranDonnees extends Ecran {
     // La pause demandée, l'enregistrement en cours : le mot en question, et le bouton qui la confirme.
     function dessinerPauseDemandee(dc as Dc, palette as Palette, g as Gabarit) as Void {
         dessinerBandeau(dc, palette, g, WatchUi.loadResource(Rez.Strings.PauseDemandee) as String, WatchUi.loadResource(Rez.Strings.AideConfirmer) as String);
+    }
+
+    // La montre n'enregistre pas une session en cours (Surveillance) : le mot du signe de « Timer », et le bouton qui la
+    // relance ; sans lui pendant un timer, où ce bouton ouvre l'écran de choix.
+    function dessinerNonEnregistre(dc as Dc, palette as Palette, g as Gabarit, avecTimer as Boolean) as Void {
+        dessinerBandeau(dc, palette, g, WatchUi.loadResource(Rez.Strings.SigneNon) as String, avecTimer ? "" : WatchUi.loadResource(Rez.Strings.AideRelancer) as String);
     }
 
     // Un bandeau à la place du chiffre principal : un mot en encre inversée, et dessous ce que fait un bouton.

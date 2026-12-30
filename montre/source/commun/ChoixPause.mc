@@ -13,9 +13,14 @@ const REBOND_MS = 300;
 // Ce que fait un appui sur le haut droit ; le seul endroit qui en décide. Démarrer, ou reprendre sans timer, tout de suite
 // (:direct) ; avec un timer, tout reprendre si quelque chose est en pause (:reprendre). Sinon ouvrir le choix (:choisir), où
 // un second appui met le timer seul en pause (:pauseTimer) ou, sans timer, la session (:confirmer).
-function actionHautDroit(timerActif as Boolean, enPause as Boolean, choixOuvert as Boolean, enCours as Boolean) as Symbol {
+// perdu : la montre n'enregistre pas une session en cours (Surveillance) ; sans timer, un appui la relance, tout de suite
+// (:relancer) ; avec un timer, l'écran de choix a déjà « enregistrer ici ».
+function actionHautDroit(timerActif as Boolean, enPause as Boolean, choixOuvert as Boolean, enCours as Boolean, perdu as Boolean) as Symbol {
     if (!timerActif && !enCours) {
         return :direct;
+    }
+    if (!timerActif && perdu) {
+        return :relancer;
     }
     if (timerActif && enPause) {
         return :reprendre;

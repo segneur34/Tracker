@@ -45,6 +45,9 @@ const VIBRATION_FORCE = 50;
 const VIBRATION_MS = 200;
 // La pause demandée, pas encore faite : deux impulsions brèves, de cette durée comme leur silence (ms).
 const VIBRATION_DEMANDE_MS = 80;
+// La montre n'enregistre pas : trois longues impulsions à pleine force, de cette durée, et leur silence (ms).
+const VIBRATION_ALERTE_MS = 400;
+const VIBRATION_ALERTE_SILENCE_MS = 200;
 // Durée d'un message bref (session enregistrée ou supprimée), en secondes.
 const MESSAGE_S = 4;
 // Durée du message d'un enregistrement refusé par la montre, en secondes.
@@ -80,6 +83,18 @@ function refusSimule() as Boolean {
 
 (:release)
 function refusSimule() as Boolean {
+    return false;
+}
+
+// Vrai quand la démonstration simule une montre qui refuse tout départ (scénario « nonenregistre ») ; jamais dans la
+// construction de la montre.
+(:debug)
+function departRefuse() as Boolean {
+    return scenarioDemo() == :nonenregistre;
+}
+
+(:release)
+function departRefuse() as Boolean {
     return false;
 }
 
@@ -130,8 +145,10 @@ class Enregistreur {
     hidden var _session as ActivityRecording.Session or Null = null;
     // Les mouvements du poignet de la session en cours, sur l'eau ; null à terre, hors session ou sans accéléromètre.
     hidden var _mouvements as Mouvements or Null = null;
-    // Vrai entre la fin de la session par le menu et la fermeture de l'application : l'écran ne montre que le message,
-    // les boutons ne font rien.
+    // Ce que la montre enregistre pour de bon, regardé chaque seconde (surveiller).
+    hidden var _surveillance as Surveillance = new Surveillance();
+    // Vrai entre la fin de la session et la fermeture de l'application : l'écran ne montre que le message, les boutons ne
+    // font rien, et plus rien ne relance la session.
     var fermeture as Boolean = false;
     hidden var _minuteurFermeture as Timer.Timer or Null = null;
     // Vrai quand la fin de la session ferme l'application ; faux dans les essais, que la fermeture couperait.
@@ -374,6 +391,59 @@ class Enregistreur {
         return session != null && session.isRecording();
     }
 
+    // Vrai si l'on peut dire à l'écran que la montre enregistre : elle le fait, ou la session court sans qu'une panne soit
+    // sûre (la montre met parfois quelques secondes à le dire).
+    function ditEnregistrer() as Boolean {
+        return enregistreVraiment() || (etat == EN_COURS && !_surveillance.alerte);
+    }
+
+    // Vrai quand la session devrait enregistrer et que la montre ne le fait pas, essai de relance compris.
+    function enregistrementPerdu() as Boolean {
+        return etat == EN_COURS && !ditEnregistrer();
+    }
+
+    // Chaque seconde (ms : System.getTimer()) : une session en cours que la montre n'enregistre pas est relancée, et l'alerte
+    // se donne si elle ne repart pas. Seul EN_COURS y donne droit : une pause, d'où qu'elle vienne, un enregistrement refusé
+    // et une session finie n'y sont plus. L'état ne change pas ici : une panne dite en pause mettrait le téléphone en pause.
+    function surveiller(ms as Number) as Void {
+        if (etat != EN_COURS || fermeture) {
+            _surveillance.oublier();
+            return;
+        }
+        var suite = _surveillance.voir(ms, enregistreVraiment());
+        if (suite == :relancer) {
+            var parti = lancerSession();
+            journalDeMiseAuPoint("relance " + (parti ? "acceptee" : "refusee"));
+            suite = _surveillance.essayer(ms, parti, enregistreVraiment());
+        }
+        if (suite == :alerter) {
+            vibrerAlerte();
+        } else if (suite == :retablie) {
+            vibrer();
+        }
+    }
+
+    // Le seul départ de la session de la montre, premier ou repris : faux si elle refuse.
+    hidden function lancerSession() as Boolean {
+        var session = _session;
+        if (session == null || departRefuse()) {
+            return false;
+        }
+        try {
+            return session.start();
+        } catch (erreur) {
+            return false;
+        }
+    }
+
+    // Suite d'un départ ou d'une reprise voulus : vrai s'ils sont partis, et donc à dire par leur vibration. Pendant une
+    // alerte, seule une montre qui enregistre compte ; sinon l'alerte reste, et surveiller continue.
+    hidden function suivreDepart(parti as Boolean) as Boolean {
+        var bien = parti && (!_surveillance.alerte || enregistreVraiment());
+        _surveillance.repartir(System.getTimer(), !bien);
+        return bien;
+    }
+
     // L'enregistrement d'ici, tel qu'il se dit au téléphone.
     function enregistrement() as EtatEnregistrement {
         return etat == EN_PAUSE ? ENR_PAUSE : (enregistreVraiment() ? ENR_COURS : ENR_AUCUN);
@@ -490,12 +560,13 @@ class Enregistreur {
         }
         // Sur l'eau, les mouvements du poignet, pour le pumping.
         var mouvements = choisie.saisitDirection() ? mouvementsDe(session) : null;
-        session.start();
+        // Refusée, la session reste : ses champs y sont liés, et surveiller la relance.
+        _session = session;
+        var partie = suivreDepart(lancerSession());
         if (mouvements != null) {
             mouvements.ecouter();
         }
         _mouvements = mouvements;
-        _session = session;
         mesures = new Mesures(choisie.avecVent());
         repetition = new VitesseRepetition();
         positionsVues = false;
@@ -503,7 +574,9 @@ class Enregistreur {
         dureeMs = 0;
         message = null;
         etat = EN_COURS;
-        vibrer();
+        if (partie) {
+            vibrer();
+        }
         timer.commencerSession();
         // La séance choisie part avec la session, sauf si un timer court déjà.
         var seance = timer.choisie;
@@ -619,17 +692,20 @@ class Enregistreur {
         vibrer();
     }
 
-    // La session reprise, avec une vibration.
+    // La session reprise, avec une vibration si la montre l'accepte.
     function reprendre() as Void {
-        relancer();
-        vibrer();
+        if (relancer()) {
+            vibrer();
+        }
     }
 
-    hidden function relancer() as Void {
+    // Vrai si la montre enregistre, ou l'accepte ; sinon la session est en cours pour l'application, et surveiller s'en
+    // occupe.
+    hidden function relancer() as Boolean {
         effacerMessage();
-        var session = _session;
-        if (session != null && !session.isRecording()) {
-            session.start();
+        var partie = true;
+        if (sessionGardee() && !enregistreVraiment()) {
+            partie = lancerSession();
             var mouvements = _mouvements;
             if (mouvements != null) {
                 mouvements.ecouter();
@@ -641,6 +717,7 @@ class Enregistreur {
         }
         _versionEntrees += 1;
         etat = EN_COURS;
+        return suivreDepart(partie);
     }
 
     // Termine la session en l'enregistrant, depuis la session en cours comme depuis la pause, puis ferme l'application.
@@ -658,6 +735,8 @@ class Enregistreur {
         if (etat != EN_COURS) {
             return;
         }
+        // Une pause voulue : plus rien à relancer.
+        _surveillance.oublier();
         arreterSession(_session);
         var m = mesures;
         if (m != null) {
@@ -745,6 +824,7 @@ class Enregistreur {
         }
         timer.retenirLaFin();
         timer.taire();
+        _surveillance.oublier();
         etat = AVANT_DEPART;
         _avecTimer = false;
         _versionEntrees += 1;
@@ -773,6 +853,8 @@ class Enregistreur {
     function sauverAvantFermeture() as Void {
         var session = _session;
         _session = null;
+        fermeture = true;
+        _surveillance.oublier();
         if (session != null) {
             arreterSession(session);
             journalDeMiseAuPoint(sauver(session) ? "session enregistree (fermeture)" : "enregistrement refuse (fermeture)");
@@ -793,6 +875,28 @@ class Enregistreur {
                 new Attention.VibeProfile(0, VIBRATION_DEMANDE_MS),
                 new Attention.VibeProfile(VIBRATION_FORCE, VIBRATION_DEMANDE_MS)
             ]);
+        }
+    }
+
+    // La montre n'enregistre pas : à ne confondre ni avec une pause, ni avec une phase du timer.
+    function vibrerAlerte() as Void {
+        if (Attention has :vibrate) {
+            Attention.vibrate([
+                new Attention.VibeProfile(100, VIBRATION_ALERTE_MS),
+                new Attention.VibeProfile(0, VIBRATION_ALERTE_SILENCE_MS),
+                new Attention.VibeProfile(100, VIBRATION_ALERTE_MS),
+                new Attention.VibeProfile(0, VIBRATION_ALERTE_SILENCE_MS),
+                new Attention.VibeProfile(100, VIBRATION_ALERTE_MS)
+            ]);
+        }
+    }
+
+    // La montre arrête la session dans le dos de l'application, qui n'en sait rien (scénario « relance »).
+    (:debug)
+    function perdreLaSession() as Void {
+        var session = _session;
+        if (session != null) {
+            session.stop();
         }
     }
 }

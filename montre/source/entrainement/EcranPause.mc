@@ -16,7 +16,7 @@ function choixMilieuGauche(vraiment as Boolean, telephone as Number) as Symbol {
     return vraiment || telephone == ENR_COURS ? :tout : :ici;
 }
 
-// Est-ce que j'enregistre ? La session d'ici d'abord : elle enregistre (:enregistre, lu dans la montre elle-même) ou elle
+// Est-ce que j'enregistre ? La session d'ici d'abord : elle enregistre (:enregistre, Enregistreur.ditEnregistrer) ou elle
 // est en pause (:pause) ; sinon celle du téléphone, en cours (:tel) ou en pause (:telPause) ; sinon personne (:non).
 function signeEnregistrement(etat as EtatSession, vraiment as Boolean, telephone as Number) as Symbol {
     if (vraiment) {
@@ -118,7 +118,7 @@ class EcranFractionne extends EcranDonnees {
     function dessinerSigne(dc as Dc, enregistreur as Enregistreur, palette as Palette) as Void {
         var w = dc.getWidth();
         var h = dc.getHeight();
-        var signe = signeEnregistrement(enregistreur.etat, enregistreur.enregistreVraiment(), enregistreur.timer.telephone);
+        var signe = signeEnregistrement(enregistreur.etat, enregistreur.ditEnregistrer(),enregistreur.timer.telephone);
         var texte = Rez.Strings.SigneNon as ResourceId;
         if (signe == :enregistre) {
             texte = Rez.Strings.SigneEnregistre;
@@ -200,7 +200,7 @@ class EcranPause extends EcranFractionne {
         if (c == null || phase == null) {
             return;
         }
-        var ici = choixMilieuGauche(enregistreur.enregistreVraiment(), enregistreur.timer.telephone) == :ici;
+        var ici = choixMilieuGauche(enregistreur.ditEnregistrer(),enregistreur.timer.telephone) == :ici;
         dessinerAnneau(dc, c, phase);
         dessinerSigne(dc, enregistreur, palette);
         var signe = w * 5 / 100;

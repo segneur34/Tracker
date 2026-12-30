@@ -48,6 +48,7 @@
         <string id="AideMenu">Bottom right: menu</string>
         <string id="PauseDemandee">PAUSE?</string>
         <string id="AideConfirmer">Top right: confirm</string>
+        <string id="AideRelancer">Top right: restart</string>
         <string id="AideDemarrer">Top right: start</string>
         <string id="AideSport">Bottom right: sport</string>
         <string id="PuisQuitter">then exit</string>

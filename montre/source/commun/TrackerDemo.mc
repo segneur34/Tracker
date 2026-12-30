@@ -1,3 +1,4 @@
+import Toybox.Activity;
 import Toybox.Application;
 import Toybox.Lang;
 import Toybox.Math;
@@ -379,6 +380,19 @@ function scenarioDemo() as Symbol {
     return :pausedemandee;
 }
 
+// Session en cours que la montre refuse de lancer, à chaque essai (departRefuse, Enregistreur.mc) : le bandeau d'alerte.
+(:scenario_nonenregistre)
+function scenarioDemo() as Symbol {
+    return :nonenregistre;
+}
+
+// Une vraie session arrêtée dans le dos de l'application : relancée d'elle-même après RELANCE_MS ; puis une vraie pause,
+// que rien ne relance. La sortie du simulateur dit l'état chaque seconde.
+(:scenario_relance)
+function scenarioDemo() as Symbol {
+    return :relance;
+}
+
 // L'écran de données montré par la démonstration, choisi à la construction comme le scénario (annotations
 // :ecran_<nom>, base.excludeAnnotations du jungle) ; « Général » (:ecran_vitesse) sans autre réglage, « VMG » par
 // :ecran_vent.
@@ -433,6 +447,9 @@ module Demonstration {
     const TIMER_SEUL = [:timersansenreg, :choixsansenreg, :timertel] as Array<Symbol>;
     // Secondes entre deux demandes du scénario « pausedemandee », moins que CHOIX_PAUSE_MS.
     const SECONDES_DEMANDE = 3;
+    // Scénario « relance » : secondes, après le parcours passé, où la montre perd la session, puis où l'on met en pause.
+    const PERTE_S = 5;
+    const PAUSE_APRES_S = 15;
     // Durée de l'appui tenu du scénario « tenue », en secondes (battements de seconde()).
     const SECONDES_TENUE = 3;
     const SECONDES_PASSEES = 140;
@@ -748,7 +765,8 @@ module Demonstration {
         relancer(:seconde, 1000);
     }
 
-    // Chaque seconde : une position, la fréquence cardiaque, la durée qui avance tant que la session n'est pas en pause.
+    // Chaque seconde : une position, la fréquence cardiaque, la durée qui avance tant que la session n'est ni en pause ni
+    // perdue, comme le chronomètre de la montre.
     function seconde() as Void {
         var e = _enregistreur;
         if (e == null) {
@@ -768,6 +786,17 @@ module Demonstration {
             }
             System.println("pause demandee " + (vue != null && vue.choixMontre()) + ", enregistre " + e.enregistreVraiment());
         }
+        if (_scenario == :relance) {
+            var k = _pas - SECONDES_PASSEES;
+            if (k == PERTE_S) {
+                e.perdreLaSession();
+            } else if (k == PAUSE_APRES_S) {
+                e.demarrerOuPause();
+            }
+            var info = Activity.getActivityInfo();
+            System.println("relance " + k + " s, " + (e.etat == EN_COURS ? "en cours" : "en pause") + ", enregistre " + e.enregistreVraiment()
+                + ", alerte " + e.enregistrementPerdu() + ", chronometre " + (info != null ? info.timerTime : null));
+        }
         var boutons = _boutonsSaisie;
         if (boutons != null) {
             _secondesTenues += 1;
@@ -776,7 +805,7 @@ module Demonstration {
                 _boutonsSaisie = null;
             }
         }
-        if (e.etat == EN_COURS) {
+        if (e.etat == EN_COURS && !e.enregistrementPerdu()) {
             _dureeMs += 1000;
         }
         if (e.etat != AVANT_DEPART) {
