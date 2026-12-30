@@ -148,12 +148,22 @@ class TrackerApp extends Application.AppBase {
     // L'écran « Timer », d'où que l'on soit : le timer vient d'être lancé, ici ou au téléphone. Une session en cours, il
     // attend sous un menu ou une saisie ouverts ; avant le départ, il prend la place de l'écran montré.
     function montrerTimer() as Void {
+        quitterLOuverture(:timer);
+    }
+
+    // « Général », de même : le téléphone vient de faire partir une session, sans timer.
+    function montrerSession() as Void {
+        quitterLOuverture(:vitesse);
+    }
+
+    // De l'ouverture à la vue principale, sur cet écran.
+    hidden function quitterLOuverture(ecran as Symbol) as Void {
         var vue = _vue;
         if (vue == null) {
             return;
         }
         if (timersMontres) {
-            // Un timer arrive du téléphone : la liste se ferme d'abord, sinon « Sport » resterait dessous.
+            // La liste des timers se ferme d'abord, sinon « Sport » resterait dessous.
             timersMontres = false;
             WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
         }
@@ -162,7 +172,7 @@ class TrackerApp extends Application.AppBase {
             _enregistreur.ouverture.enArriere = false;
             suivreOuverture();
         }
-        vue.montrer(:timer);
+        vue.montrer(ecran);
     }
 
     // Une position du GPS.
@@ -212,6 +222,7 @@ class TrackerApp extends Application.AppBase {
         }
         // En démonstration aussi, dont la session est une vraie.
         _enregistreur.surveiller(System.getTimer());
+        _enregistreur.attendreTelephone(System.getTimer());
         _enregistreur.timer.horloge.lireMontre(Time.now().value(), System.getTimer());
         _enregistreur.ecrireJournal();
         var liaison = _liaison;
@@ -254,6 +265,16 @@ function direLeTimerAuTelephone() as Void {
     var liaison = liaisonDeLApplication();
     if (liaison != null) {
         liaison.direLeTimer();
+    }
+}
+
+// La session de l'application vient de partir, de se mettre en pause, de reprendre ou de finir, sans timer : de même. Rien pour
+// un enregistreur qui n'est pas le sien (essais), ni pour ce que le téléphone sait déjà.
+function direLeDepartAuTelephone(enregistreur as Enregistreur) as Void {
+    var app = Application.getApp();
+    var liaison = liaisonDeLApplication();
+    if (liaison != null && app instanceof TrackerApp && app.enregistreur() == enregistreur && enregistreur.depart.aDire && !enregistreur.parLeTimer()) {
+        liaison.direLeDepart();
     }
 }
 

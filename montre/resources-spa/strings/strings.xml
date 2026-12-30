@@ -76,6 +76,7 @@
         <string id="TimerFini">Serie terminada</string>
         <string id="TimerArrete">Timer parado</string>
         <string id="OuvrirTelephone">abre Tracker en el tel.</string>
+        <string id="TelephoneAbsent">el tel. no graba</string>
         <string id="TelephoneEnregistreEncore">el tel. sigue grabando</string>
         <string id="SigneEnregistre">grabando</string>
         <string id="SignePause">grabación en pausa</string>

@@ -76,6 +76,7 @@
         <string id="TimerFini">Workout done</string>
         <string id="TimerArrete">Timer stopped</string>
         <string id="OuvrirTelephone">open Tracker on phone</string>
+        <string id="TelephoneAbsent">phone not recording</string>
         <string id="TelephoneEnregistreEncore">phone still recording</string>
         <string id="SigneEnregistre">recording</string>
         <string id="SignePause">recording paused</string>

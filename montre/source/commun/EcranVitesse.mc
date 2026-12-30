@@ -55,7 +55,8 @@ class Gabarit {
 
 // Dessins communs aux écrans de données, et leur déroulé commun (dessiner) : le haut, la valeur du milieu, le trait,
 // le bas et le nom de l'écran, en titre. En pause, pendant qu'une pause attend sa confirmation, quand la montre
-// n'enregistre pas et quand le GPS est perdu, le même bandeau remplace la valeur du milieu sur tous les écrans. Chaque écran ne fournit que ses parties (dessinerHaut…, dessinerMilieu, dessinerPied,
+// n'enregistre pas et quand le GPS est perdu, le même bandeau remplace la valeur du milieu sur tous les écrans ; de même,
+// quelques secondes et après tous ceux-là, quand le téléphone n'enregistre pas la sortie. Chaque écran ne fournit que ses parties (dessinerHaut…, dessinerMilieu, dessinerPied,
 // nomAffiche).
 class EcranDonnees extends Ecran {
 
@@ -77,7 +78,12 @@ class EcranDonnees extends Ecran {
         } else if (enregistreur.gpsPerdu()) {
             dessinerGpsPerdu(dc, palette, g);
         } else {
-            dessinerMilieu(dc, enregistreur, palette, g);
+            var telephone = enregistreur.bandeauTelephone();
+            if (telephone != null) {
+                dessinerTelephone(dc, palette, g, telephone);
+            } else {
+                dessinerMilieu(dc, enregistreur, palette, g);
+            }
         }
         dessinerTrait(dc, palette, g);
         dessinerPied(dc, enregistreur, palette, g);
@@ -242,6 +248,12 @@ class EcranDonnees extends Ecran {
     // relance ; sans lui pendant un timer, où ce bouton ouvre l'écran de choix.
     function dessinerNonEnregistre(dc as Dc, palette as Palette, g as Gabarit, avecTimer as Boolean) as Void {
         dessinerBandeau(dc, palette, g, WatchUi.loadResource(Rez.Strings.SigneNon) as String, avecTimer ? "" : WatchUi.loadResource(Rez.Strings.AideRelancer) as String);
+    }
+
+    // Le téléphone n'enregistre pas la sortie d'ici, ou plus (:absent), ou attend d'être ouvert pour le faire (:ouvrir) : le
+    // temps d'un bandeau (Depart.bandeau), rien n'étant à faire sur la montre, qui enregistre.
+    function dessinerTelephone(dc as Dc, palette as Palette, g as Gabarit, quoi as Symbol) as Void {
+        dessinerBandeau(dc, palette, g, WatchUi.loadResource(quoi == :ouvrir ? Rez.Strings.OuvrirTelephone : Rez.Strings.TelephoneAbsent) as String, "");
     }
 
     // Un bandeau à la place du chiffre principal : un mot en encre inversée, et dessous ce que fait un bouton.

@@ -153,6 +153,8 @@ class TrackerBoutons extends BoutonsSansToucher {
     hidden function direSiBesoin() as Void {
         if (_enregistreur.timer.aDire) {
             direLeTimerAuTelephone();
+        } else {
+            direLeDepartAuTelephone(_enregistreur);
         }
         WatchUi.requestUpdate();
     }
@@ -326,7 +328,8 @@ function choisirDansMenu(enregistreur as Enregistreur, id as Symbol) as Void {
         montrerLeTimer();
     } else if (id == :passer || id == :arreterTimer) {
         choisirDansMenuTimer(enregistreur, id == :passer ? CMD_PASSER : CMD_ARRETER, false);
-    } else if (id == :quitter) {
+    } else if (id == :quitter && enregistreur.etat == AVANT_DEPART) {
+        // Menu resté ouvert pendant que le téléphone démarrait la session : il se referme sur elle, sans la couper.
         enregistreur.quitter();
     }
     WatchUi.requestUpdate();

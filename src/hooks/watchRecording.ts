@@ -290,7 +290,9 @@ const join = (message: WatchDepartureState, nowMs: number): void => {
   if (message.departureMs !== departureMs) {
     const adopted = message.phase !== 'none' && isFresh(message.sentMs, nowMs) ? adoptDeparture(departureMs, message.departureMs, nowMs) : null;
     if (adopted === null) return;
-    if (adopted !== departureMs) {
+    // Elle parle d'un autre départ que le nôtre : relancée, elle a oublié celui qu'elle avait confirmé, à lui redire.
+    if (adopted === departureMs) known = null;
+    else {
       departureMs = adopted;
       save({ departureMs });
     }

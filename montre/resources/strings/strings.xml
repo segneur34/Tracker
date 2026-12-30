@@ -105,6 +105,9 @@
         <string id="TimerFini">Séance terminée</string>
         <string id="TimerArrete">Timer arrêté</string>
         <string id="OuvrirTelephone">ouvrez Tracker au tél.</string>
+        <!-- Sans timer aussi, en bandeau de quelques secondes (Depart.mc), comme le précédent : la sortie enregistrée ici ne
+             l'est pas, ou plus, au téléphone. -->
+        <string id="TelephoneAbsent">le tél. n'enregistre pas</string>
         <string id="TelephoneEnregistreEncore">le tél. enregistre encore</string>
         <!-- Est-ce que j'enregistre ? Le signe sous le titre, pendant un timer (EcranPause.mc) ; « n'enregistre
              pas » aussi en bandeau, sur tous les écrans d'une session que la montre n'enregistre pas. -->

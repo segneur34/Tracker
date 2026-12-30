@@ -2272,6 +2272,7 @@ function essaiActivitesDuTelephone(logger as Logger) as Boolean {
 class LiaisonEssai extends Liaison {
     var parti as Dictionary or Null = null;
     var heureS as Number or Null = null;
+    var portee as Boolean = true;
 
     function initialize(enregistreur as Enregistreur) {
         Liaison.initialize(enregistreur);
@@ -2283,7 +2284,7 @@ class LiaisonEssai extends Liaison {
     }
 
     function aPortee() as Boolean {
-        return heureS != null || Liaison.aPortee();
+        return heureS != null ? portee : Liaison.aPortee();
     }
 
     // Le message parti après ces secondes, le précédent rendu par la montre ; null si rien ne part.
@@ -2835,7 +2836,7 @@ function essaiAlertePendantUnTimer(logger as Logger) as Boolean {
 // Les listes gardées par le simulateur, mises de côté le temps d'un essai, avec celles déjà lues.
 (:test)
 class ListesGardees {
-    static const CLES = [CLE_ACTIVITES, CLE_SEANCES, CLE_TIMERS, CLE_VERSION_LISTES, CLE_DERNIERE_ACTIVITE, CLE_DERNIER_ID] as Array<String>;
+    static const CLES = [CLE_ACTIVITES, CLE_SEANCES, CLE_TIMERS, CLE_VERSION_LISTES, CLE_DERNIERE_ACTIVITE, CLE_DERNIER_ID, CLE_DERNIERE_FIN, CLE_DERNIER_VENT, CLE_DERNIERES_VAGUES, CLE_TIMER_CLOS] as Array<String>;
     hidden var _valeurs as Array<Application.PropertyValueType> = [] as Array<Application.PropertyValueType>;
     hidden var _recues as Dictionary<Number, Array<Number>>;
     hidden var _fiches as Array<FicheRecue>;
@@ -3236,6 +3237,633 @@ function essaiTimerClos(logger as Logger) as Boolean {
         Test.assert("tm".equals(parti["t"]) && commandes.size() == 2 && commandes[0] == CMD_ARRETER && commandes[1] == rouverte.timer.finRetenue(depart));
     }
     Application.Storage.deleteValue(CLE_TIMER_CLOS);
+    return true;
+}
+
+// --- Une sortie enregistrée des deux côtés, sans timer (élément 377). ---
+
+// Le calcul seul : l'âge d'un message, la fin voulue, les départs voisins, les répétitions, le bandeau.
+(:test)
+function essaiDepart(logger as Logger) as Boolean {
+    Test.assert(messageFrais(1000000l, 1060000l) && !messageFrais(1000000l, 1060001l) && !messageFrais(1061000l, 1000000l));
+    var d = new Depart();
+    Test.assert(d.peutPartir(5000000l, 5000000l) && !d.lier(1l, ENR_COURS, 1l) && !d.envoiDu(0));
+    d.finMs = 5000000l;
+    Test.assert(!d.peutPartir(4999999l, 5100000l) && !d.peutPartir(5000000l, 5100000l) && d.peutPartir(5000001l, 5100000l));
+    // Une fin datée de plus tard que maintenant : la montre n'était pas à l'heure.
+    Test.assert(d.peutPartir(4000000l, 4900000l) && !d.peutPartir(4000000l, 4950000l));
+    // Une session d'ici partie à 10 000 s. Autre départ, instant, phase, lié ou non.
+    var cas = [
+        [10000000l, 20000000l, ENR_AUCUN, true], [10119999l, 20000000l, ENR_COURS, true], [10120000l, 20000000l, ENR_COURS, false],
+        [9880001l, 20000000l, ENR_PAUSE, true], [9880000l, 20000000l, ENR_COURS, false], [10060000l, 20000000l, ENR_AUCUN, false],
+        [15000000l, 15119999l, ENR_COURS, true], [15000000l, 15120000l, ENR_COURS, false], [2000000l, 10119999l, ENR_COURS, true], [2000000l, 10120000l, ENR_COURS, false]
+    ] as Array<[Long, Long, Number, Boolean]>;
+    for (var i = 0; i < cas.size(); i++) {
+        var c = cas[i];
+        d = new Depart();
+        d.ouvrir(10000000l);
+        d.pause = [CMD_PAUSE, 5000] as Array<Number>;
+        var lie = d.lier(c[0], c[2], c[1]);
+        // Le plus ancien départ l'emporte, et la pause garde son heure.
+        var attendu = lie && c[0] < 10000000l ? c[0] : 10000000l;
+        if (lie != c[3] || d.departMs != attendu || attendu + d.pause[1] != 10005000l) {
+            logger.error("cas " + i);
+            Test.assert(false);
+        }
+    }
+    // La plus récente des deux pauses, d'où qu'elle soit comptée.
+    d = new Depart();
+    d.ouvrir(10000000l);
+    d.noterPause(CMD_PAUSE, 10005000l);
+    Test.assert(!d.recevoirPause([CMD_REPRENDRE, 1000] as Array<Number>, 10003000l) && d.recevoirPause([CMD_REPRENDRE, 2001] as Array<Number>, 10003000l));
+    Planche.verifierSuite(logger, d.pause, [CMD_REPRENDRE, 5001] as Array<Number>);
+    d.noterPause(CMD_PAUSE, 10004000l);
+    Planche.verifierSuite(logger, d.pause, [CMD_PAUSE, 5002] as Array<Number>);
+    // Sans un mot du téléphone : dix fois vite, puis lentement, dix minutes en tout ; ensuite, sans fin.
+    for (var tour = 0; tour < 2; tour++) {
+        d.ouvrir(10000000l);
+        if (tour == 1) {
+            d.entendre(1l, [] as Array<Number>);
+        }
+        var envois = [] as Array<Number>;
+        for (var s = 100; s < 1000; s++) {
+            if (d.envoiDu(s)) {
+                d.dit(s);
+                envois.add(s);
+            }
+        }
+        Test.assert(envois.size() == (tour == 0 ? 28 : 38) && envois[1] == 104 && envois[9] == 136 && envois[10] == 166 && (tour == 1 || envois[27] == 676));
+    }
+    // L'heure reculée ne bloque pas.
+    Test.assert(d.envoiDu(3));
+    // Le téléphone à ouvrir : dit une fois, huit secondes ; puis parti, puis fini.
+    d.ouvrir(10000000l);
+    Test.assert(d.noterTelephone(ENR_AUCUN, true, 1000) && d.bandeau(8999) == :ouvrir && d.bandeau(9000) == null);
+    Test.assert(!d.noterTelephone(ENR_AUCUN, true, 9000) && d.bandeau(9000) == null && !d.attendreTelephone(90000));
+    Test.assert(!d.noterTelephone(ENR_COURS, false, 91000) && d.noterTelephone(ENR_AUCUN, false, 92000) && d.bandeau(92000) == :absent);
+    Test.assert(!d.noterTelephone(ENR_AUCUN, false, 93000) && !d.attendreTelephone(200000) && d.bandeau(200000) == null);
+    // Il n'est pas encore parti : le temps de se préparer, puis dit une fois.
+    d.ouvrir(10000000l);
+    Test.assert(!d.noterTelephone(ENR_AUCUN, false, 1000) && !d.attendreTelephone(12999) && d.bandeau(12999) == null);
+    Test.assert(d.attendreTelephone(13000) && d.bandeau(13000) == :absent && !d.attendreTelephone(14000));
+    d.ouvrir(10000000l);
+    Test.assert(!d.noterTelephone(ENR_AUCUN, false, 1000) && !d.noterTelephone(ENR_COURS, false, 8000) && !d.attendreTelephone(60000));
+    // Le compteur de la montre fait son tour.
+    d.ouvrir(10000000l);
+    Test.assert(!d.noterTelephone(ENR_AUCUN, false, 5000) && !d.attendreTelephone(-9000) && !d.attendreTelephone(2000) && d.attendreTelephone(3000));
+    Test.assert(d.bandeau(-1) == null);
+    return true;
+}
+
+// L'enregistreur d'une sortie : les vrais départs, pauses et fins, la montre obéissant, à une heure donnée à la main.
+(:test)
+class EnregistreurSortie extends EnregistreurMuet {
+    var msEssai as Long;
+
+    function initialize(ms as Long) {
+        EnregistreurMuet.initialize();
+        msEssai = ms;
+        accepte = true;
+    }
+
+    function maintenantMs() as Long {
+        return msEssai;
+    }
+
+    function demarrerAvecLeTelephone(fiche as FicheRecue or Null) as Void {
+        departs += 1;
+        Enregistreur.demarrerAvecLeTelephone(fiche);
+    }
+}
+
+// Une montre et ce qu'elle envoie à un téléphone écrit en dur, seconde par seconde. Les messages d'exemple sont le contrat
+// avec le téléphone (src/recording/watchDeparture.ts) : les mêmes y sont lus et écrits.
+(:test)
+class SortieEssai {
+    // Départ d'une sortie : le 14 novembre 2023, 22:13:20,250.
+    static const DEPART_MS = 1700000000250l;
+    static const SURF = ["surf", "Surf", 60, 0x627386] as Array<String or Number>;
+    static const COURSE = ["running", "Course", 20, 0xD93636] as Array<String or Number>;
+
+    var e as EnregistreurSortie;
+    var l as LiaisonEssai;
+
+    // Ouverte ces secondes après le départ de la sortie.
+    function initialize(apresS as Number) {
+        e = new EnregistreurSortie(DEPART_MS + 1000l * apresS);
+        l = new LiaisonEssai(e);
+        l.heureS = 1700000000 + apresS;
+    }
+
+    // Un message du téléphone, envoyé à l'instant : départ de la sortie plus decalageMs, état, dernière pause, le reste.
+    function enTel(decalageMs as Number, p as Number, s as Array<Number>, plus as Dictionary) as Dictionary {
+        var m = { "t" => "en", "i" => ecrireInstant(DEPART_MS + decalageMs), "d" => ecrireInstant(e.msEssai), "p" => p, "s" => s, "a" => SURF, "e" => 0 } as Dictionary;
+        var cles = plus.keys();
+        for (var i = 0; i < cles.size(); i++) {
+            m.put(cles[i], plus[cles[i]]);
+        }
+        return m;
+    }
+
+    // Ce que la montre répond aussitôt ; null si rien ne part.
+    function reponse(m as Dictionary) as Dictionary or Null {
+        l.onComplete();
+        l.parti = null;
+        l.recevoir(m);
+        return l.parti;
+    }
+
+    // Les messages de la sortie (« en », « ek ») partis pendant ces secondes, chacun rendu par la montre.
+    function passer(secondes as Number) as Array<Dictionary> {
+        var partis = [] as Array<Dictionary>;
+        for (var i = 0; i < secondes; i++) {
+            e.msEssai += 1000l;
+            var m = l.apres(1);
+            if (m != null && ("en".equals(m["t"]) || "ek".equals(m["t"]))) {
+                partis.add(m);
+            }
+        }
+        return partis;
+    }
+
+    // Un appui qui démarre, met en pause ou reprend, et le message qui en part.
+    function appuyer() as Dictionary or Null {
+        e.demarrerOuPause();
+        l.onComplete();
+        l.parti = null;
+        l.direLeDepart();
+        return l.parti;
+    }
+
+    // Le téléphone connaît l'état d'ici.
+    function accuser() as Void {
+        l.recevoir({ "t" => "ek", "i" => ecrireInstant(e.depart.departMs as Long), "p" => e.intention(), "s" => e.depart.pause });
+    }
+
+    function finir() as Void {
+        if (e.etat != AVANT_DEPART) {
+            e.supprimer();
+        }
+        e.timer.taire();
+    }
+
+    static function est(m as Dictionary or Null, type as String, p as Number, s as Array<Number>) as Boolean {
+        return m != null && type.equals(m["t"]) && m["p"] == p && pareil(m["s"] as Object, s);
+    }
+
+    // Deux messages, ou deux morceaux de messages, de même contenu.
+    static function pareil(a as Object or Null, b as Object or Null) as Boolean {
+        if (a instanceof Lang.Dictionary && b instanceof Lang.Dictionary) {
+            var cles = a.keys();
+            var bien = a.size() == b.size();
+            for (var i = 0; i < cles.size(); i++) {
+                bien = bien && pareil(a[cles[i]] as Object or Null, b[cles[i]] as Object or Null);
+            }
+            return bien;
+        }
+        if (a instanceof Lang.Array && b instanceof Lang.Array) {
+            var memes = a.size() == b.size();
+            for (var i = 0; memes && i < a.size(); i++) {
+                memes = pareil(a[i] as Object or Null, b[i] as Object or Null);
+            }
+            return memes;
+        }
+        return a != null && a.equals(b);
+    }
+}
+
+// Lancée au téléphone, messages écrits en dur : la session part, une fois, et le dit ; accusée, plus rien ne part.
+(:test)
+function essaiSortieDuTelephone(logger as Logger) as Boolean {
+    var garde = new ListesGardees();
+    var x = new SortieEssai(4);
+    var e = x.e;
+    var rien = [] as Array<Number>;
+    var depart = { "t" => "en", "i" => [1700000000, 250], "d" => [1700000003, 500], "p" => 1, "s" => [], "a" => ["surf", "Surf", 60, 0x627386], "e" => 0 } as Dictionary;
+    // Abîmés, ou sans activité : ni départ, ni erreur.
+    var abimes = ["i", "d", "p", "s"] as Array<String>;
+    var bien = true;
+    for (var i = 0; i < abimes.size(); i++) {
+        var m = x.enTel(0, ENR_COURS, rien, {});
+        m.remove(abimes[i]);
+        bien = bien && x.reponse(m) == null;
+        m.put(abimes[i], "x");
+        bien = bien && x.reponse(m) == null;
+    }
+    bien = bien && SortieEssai.est(x.reponse(x.enTel(0, ENR_COURS, rien, { "a" => "" })), "ek", ENR_COURS, rien) && e.departs == 0;
+    // En pause, il attend sa reprise.
+    bien = bien && SortieEssai.est(x.reponse(x.enTel(0, ENR_PAUSE, [CMD_PAUSE, 500] as Array<Number>, {})), "ek", ENR_PAUSE, [CMD_PAUSE, 500] as Array<Number>) && e.departs == 0;
+    var r = x.reponse(depart);
+    bien = bien && SortieEssai.pareil(r, { "t" => "en", "i" => [1700000000, 250], "d" => [1700000004, 250], "p" => 1, "s" => [], "a" => "surf", "c" => 60 });
+    bien = bien && e.departs == 1 && e.etat == EN_COURS && e.essais == 1 && e.vibrations == 1 && e.ouverture.phase == :pret && "surf".equals(e.activiteCourante().id);
+    // Doublé, ou redit : un accusé, jamais un second départ.
+    bien = bien && SortieEssai.pareil(x.reponse(depart), { "t" => "ek", "i" => [1700000000, 250], "p" => 1, "s" => [] });
+    bien = bien && e.departs == 1 && !e.depart.aDire && x.passer(700).size() == 0;
+    // Un accusé ne se répond pas ; l'accusé d'une autre sortie ne compte pas.
+    e.depart.redire();
+    bien = bien && x.reponse({ "t" => "ek", "i" => [1700000001, 250], "p" => 1, "s" => [] }) == null && e.depart.aDire;
+    bien = bien && x.reponse({ "t" => "ek", "i" => [1700000000, 250], "p" => 1, "s" => [] }) == null && !e.depart.aDire;
+    x.finir();
+    garde.rendre();
+    Test.assert(bien);
+    return true;
+}
+
+// Lancée sur la montre : dite aussitôt, redite tant que le téléphone se tait ; Tracker à ouvrir, elle se redit encore, pour
+// qu'il parte sur un message récent, sans que les réponses s'enchaînent.
+(:test)
+function essaiSortieDeLaMontre(logger as Logger) as Boolean {
+    var garde = new ListesGardees();
+    var x = new SortieEssai(0);
+    var e = x.e;
+    var rien = [] as Array<Number>;
+    e.activite = FAMILLE_A_PIED;
+    var bien = SortieEssai.pareil(x.appuyer(), { "t" => "en", "i" => [1700000000, 250], "d" => [1700000000, 250], "p" => 1, "s" => [], "a" => "", "c" => 20 });
+    bien = bien && x.passer(3).size() == 0 && x.passer(1).size() == 1 && x.passer(16).size() == 4;
+    // Le téléphone attend d'être ouvert.
+    var attend = x.enTel(0, ENR_AUCUN, rien, { "e" => 1 });
+    attend.remove("a");
+    e.vibrations = 0;
+    bien = bien && SortieEssai.est(x.reponse(attend), "ek", ENR_AUCUN, rien) && e.bandeauTelephone() == :ouvrir && e.vibrations == 1;
+    var redits = 0;
+    for (var i = 0; i < 30; i++) {
+        var partis = x.passer(30);
+        redits += partis.size();
+        bien = bien && partis.size() >= 1 && SortieEssai.est(partis[0], "en", ENR_COURS, rien);
+        attend.put("d", ecrireInstant(e.msEssai));
+        bien = bien && SortieEssai.est(x.reponse(attend), "ek", ENR_AUCUN, rien);
+        // Un simple accusé ne l'arrête pas non plus.
+        x.accuser();
+    }
+    bien = bien && redits >= 30 && redits < 40 && e.vibrations == 1;
+    // Il part : plus rien à dire.
+    bien = bien && SortieEssai.est(x.reponse(x.enTel(0, ENR_COURS, rien, {})), "ek", ENR_COURS, rien) && x.passer(600).size() == 0;
+    // Finie ici : la dernière photo le dit, et rien d'autre ne part après l'accusé.
+    e.supprimer();
+    var fin = x.l.apres(1);
+    bien = bien && SortieEssai.est(fin, "en", ENR_AUCUN, rien) && fin != null && fin["c"] == 20;
+    x.finir();
+    // Un téléphone d'avant ne répond jamais : dix minutes, puis le silence, pauses comprises.
+    var y = new SortieEssai(0);
+    y.e.activite = FAMILLE_A_PIED;
+    y.appuyer();
+    bien = bien && y.passer(601).size() > 20 && y.passer(600).size() == 0;
+    y.e.demarrerOuPause();
+    bien = bien && y.passer(60).size() == 0 && y.e.etat == EN_PAUSE;
+    y.finir();
+    garde.rendre();
+    Test.assert(bien);
+    return true;
+}
+
+// Un message resté en attente chez Garmin ne démarre ni ne met rien en pause, et ne s'accuse pas : le téléphone redira.
+(:test)
+function essaiVieuxMessage(logger as Logger) as Boolean {
+    var garde = new ListesGardees();
+    var x = new SortieEssai(10);
+    var e = x.e;
+    var rien = [] as Array<Number>;
+    var vieux = x.enTel(0, ENR_COURS, rien, {});
+    e.msEssai += 61000l;
+    var bien = x.reponse(vieux) == null && e.departs == 0 && e.etat == AVANT_DEPART && x.passer(5).size() == 0;
+    // Le même, redit à l'instant : elle part, si ancien que soit le départ du téléphone.
+    e.msEssai += 3600000l;
+    bien = bien && SortieEssai.est(x.reponse(x.enTel(0, ENR_COURS, rien, {})), "en", ENR_COURS, rien) && e.departs == 1;
+    x.accuser();
+    var pause = x.enTel(0, ENR_PAUSE, [CMD_PAUSE, 3700000] as Array<Number>, {});
+    e.msEssai += 61000l;
+    bien = bien && x.reponse(pause) == null && e.etat == EN_COURS && e.depart.pause.size() == 0;
+    // Tout juste soixante secondes : encore bon.
+    pause.put("d", ecrireInstant(e.msEssai - 60000l));
+    bien = bien && x.reponse(pause) != null && e.etat == EN_PAUSE;
+    x.finir();
+    garde.rendre();
+    Test.assert(bien);
+    return true;
+}
+
+// Finie exprès ici, le téléphone continuant : ni redite ni réouverture ne la relancent, mais un départ plus récent, oui. Fermée
+// par la montre, elle repart.
+(:test)
+function essaiSortieFinie(logger as Logger) as Boolean {
+    var garde = new ListesGardees();
+    var rien = [] as Array<Number>;
+    var bien = true;
+    for (var tour = 0; tour < 2; tour++) {
+        var x = new SortieEssai(3);
+        bien = bien && x.reponse(x.enTel(0, ENR_COURS, rien, {})) != null && x.e.etat == EN_COURS;
+        x.passer(100);
+        if (tour == 0) {
+            x.e.sauverAvantFermeture();
+        } else {
+            x.e.enregistrer();
+        }
+        x.e.timer.taire();
+        var y = new SortieEssai(200);
+        var r = y.reponse(y.enTel(0, ENR_COURS, rien, {}));
+        bien = bien && y.e.departs == 1 - tour && SortieEssai.est(r, tour == 0 ? "en" : "ek", ENR_COURS, rien);
+        if (tour == 1) {
+            // Une pause puis une reprise au téléphone n'y changent rien ; un nouveau départ, si.
+            bien = bien && y.reponse(y.enTel(0, ENR_COURS, [CMD_REPRENDRE, 190000] as Array<Number>, {})) != null && y.e.departs == 0;
+            y.reponse(y.enTel(150000, ENR_COURS, rien, { "a" => SortieEssai.COURSE }));
+            bien = bien && y.e.departs == 1 && "running".equals(y.e.activiteCourante().id);
+        }
+        y.finir();
+        Application.Storage.deleteValue(CLE_DERNIERE_FIN);
+    }
+    garde.rendre();
+    Test.assert(bien);
+    return true;
+}
+
+// L'autre enregistre déjà : rien ne redémarre ni ne s'arrête. Deux départs voisins, ou une session toute neuve, sont la même
+// sortie, sous le plus ancien départ ; sinon chacune vit seule.
+(:test)
+function essaiDeuxDeparts(logger as Logger) as Boolean {
+    var garde = new ListesGardees();
+    var rien = [] as Array<Number>;
+    // Le téléphone parti une seconde avant : son départ l'emporte, il n'a rien à apprendre.
+    var x = new SortieEssai(1);
+    x.e.activite = FAMILLE_A_PIED;
+    x.appuyer();
+    var bien = SortieEssai.est(x.reponse(x.enTel(0, ENR_COURS, rien, {})), "ek", ENR_COURS, rien);
+    bien = bien && x.e.depart.departMs == SortieEssai.DEPART_MS && x.e.departs == 0 && x.e.essais == 1 && x.e.activite == FAMILLE_A_PIED && x.passer(60).size() == 0;
+    x.finir();
+    Application.Storage.deleteValue(CLE_DERNIERE_FIN);
+    // Une seconde après : c'est lui qui doit prendre celui d'ici, tant qu'il ne l'a pas fait.
+    var y = new SortieEssai(0);
+    y.e.activite = FAMILLE_SURF;
+    y.appuyer();
+    y.passer(3);
+    for (var i = 0; i < 2; i++) {
+        var r = y.reponse(y.enTel(1000, ENR_COURS, rien, {}));
+        bien = bien && SortieEssai.est(r, "en", ENR_COURS, rien) && r != null && SortieEssai.pareil(r["i"] as Object, [1700000000, 250]);
+    }
+    bien = bien && SortieEssai.est(y.reponse(y.enTel(0, ENR_COURS, rien, {})), "ek", ENR_COURS, rien) && !y.e.depart.aDire;
+    // Une heure plus tard, le téléphone en commence une autre : toute neuve, c'est la même sortie.
+    y.passer(3600);
+    bien = bien && SortieEssai.est(y.reponse(y.enTel(3600000, ENR_COURS, rien, {})), "en", ENR_COURS, rien);
+    y.reponse(y.enTel(0, ENR_COURS, rien, {}));
+    // Une session lancée au téléphone il y a longtemps, sans lien : accusée, ignorée, ses pauses comprises, sa fin aussi.
+    var pause = [CMD_PAUSE, 3000000] as Array<Number>;
+    y.e.vibrations = 0;
+    bien = bien && SortieEssai.est(y.reponse(y.enTel(-900000, ENR_PAUSE, pause, {})), "ek", ENR_PAUSE, pause) && y.e.etat == EN_COURS;
+    bien = bien && SortieEssai.est(y.reponse(y.enTel(-900000, ENR_AUCUN, pause, {})), "ek", ENR_AUCUN, pause) && y.e.bandeauTelephone() == null;
+    bien = bien && y.e.depart.departMs == SortieEssai.DEPART_MS && y.e.vibrations == 0 && y.passer(60).size() == 0;
+    y.finir();
+    garde.rendre();
+    Test.assert(bien);
+    return true;
+}
+
+// Les pauses, dans les deux sens : la plus récente gagne ; celle du téléphone ne vaut que s'il y est encore, et rien ne
+// relance alors la session d'ici ; hors de portée, celle d'ici passe au retour. Une relance de la montre n'est pas une reprise.
+(:test)
+function essaiPausesDeSortie(logger as Logger) as Boolean {
+    var garde = new ListesGardees();
+    var x = new SortieEssai(2);
+    var e = x.e;
+    var rien = [] as Array<Number>;
+    x.reponse(x.enTel(0, ENR_COURS, rien, {}));
+    x.accuser();
+    x.passer(28);
+    // Au téléphone.
+    var pause = [CMD_PAUSE, 30000] as Array<Number>;
+    e.vibrations = 0;
+    var bien = SortieEssai.est(x.reponse(x.enTel(0, ENR_PAUSE, pause, {})), "ek", ENR_PAUSE, pause) && e.etat == EN_PAUSE && e.vibrations == 1;
+    e.enregistre = false;
+    e.essais = 0;
+    e.recaler();
+    e.passer(120);
+    bien = bien && e.essais == 0 && e.alertes == 0 && e.etat == EN_PAUSE;
+    // Reprise au poignet : dite, et la pause redite n'y fait rien.
+    x.passer(10);
+    var reprise = [CMD_REPRENDRE, 40000] as Array<Number>;
+    bien = bien && SortieEssai.est(x.appuyer(), "en", ENR_COURS, reprise) && e.etat == EN_COURS && e.essais == 1;
+    bien = bien && SortieEssai.est(x.reponse(x.enTel(0, ENR_PAUSE, pause, {})), "en", ENR_COURS, reprise) && e.etat == EN_COURS && e.depart.aDire;
+    bien = bien && SortieEssai.est(x.reponse(x.enTel(0, ENR_COURS, reprise, {})), "ek", ENR_COURS, reprise) && !e.depart.aDire;
+    // La montre arrête la session d'elle-même, puis la relance : rien n'en est dit.
+    e.enregistre = false;
+    e.recaler();
+    e.passer(10);
+    bien = bien && e.enregistreVraiment() && SortieEssai.pareil(e.depart.pause, reprise) && !e.depart.aDire && e.intention() == ENR_COURS;
+    e.tomber();
+    bien = bien && e.enregistrementPerdu() && e.intention() == ENR_COURS && x.passer(60).size() == 0;
+    e.accepte = true;
+    e.enregistrerIci();
+    bien = bien && SortieEssai.pareil(e.depart.pause, reprise) && !e.depart.aDire;
+    // Pause au poignet, téléphone hors de portée : gardée, dite à son retour.
+    e.demarrerOuPause();
+    x.l.portee = false;
+    bien = bien && x.passer(40).size() == 0;
+    x.l.portee = true;
+    var retour = x.passer(1);
+    bien = bien && retour.size() == 1 && SortieEssai.est(retour[0], "en", ENR_PAUSE, [CMD_PAUSE, 100000] as Array<Number>);
+    x.accuser();
+    // Reprise puis nouvelle pause au téléphone, apprises ensemble.
+    e.vibrations = 0;
+    bien = bien && x.reponse(x.enTel(0, ENR_COURS, [CMD_REPRENDRE, 150000] as Array<Number>, {})) != null && e.etat == EN_COURS && e.vibrations == 1;
+    // Pause puis fin, apprises ensemble : la session d'ici continue.
+    var finie = [CMD_PAUSE, 160000] as Array<Number>;
+    bien = bien && SortieEssai.est(x.reponse(x.enTel(0, ENR_AUCUN, finie, {})), "ek", ENR_AUCUN, finie) && e.etat == EN_COURS && x.passer(60).size() == 0;
+    x.finir();
+    garde.rendre();
+    Test.assert(bien);
+    return true;
+}
+
+// La fin du téléphone, ou son refus de partir, n'arrête rien ici : l'écran le dit quelques secondes, le poignet une fois. Un
+// départ que la montre refuse ne retient pas le téléphone.
+(:test)
+function essaiFinDuTelephone(logger as Logger) as Boolean {
+    var garde = new ListesGardees();
+    var x = new SortieEssai(2);
+    var e = x.e;
+    var rien = [] as Array<Number>;
+    x.reponse(x.enTel(0, ENR_COURS, rien, {}));
+    x.accuser();
+    e.vibrations = 0;
+    var bien = e.bandeauTelephone() == null && SortieEssai.est(x.reponse(x.enTel(0, ENR_AUCUN, rien, {})), "ek", ENR_AUCUN, rien);
+    bien = bien && e.etat == EN_COURS && e.vibrations == 1 && e.bandeauTelephone() == :absent;
+    x.reponse(x.enTel(0, ENR_AUCUN, rien, {}));
+    e.attendreTelephone(System.getTimer() + 60000);
+    bien = bien && e.vibrations == 1 && x.passer(60).size() == 0;
+    x.finir();
+    Application.Storage.deleteValue(CLE_DERNIERE_FIN);
+    // Jamais parti : dit après le temps de se préparer.
+    var y = new SortieEssai(0);
+    y.e.activite = FAMILLE_VELO;
+    y.e.accepte = false;
+    bien = bien && SortieEssai.est(y.appuyer(), "en", ENR_COURS, rien) && !y.e.enregistreVraiment();
+    y.reponse(y.enTel(0, ENR_AUCUN, rien, {}));
+    y.e.vibrations = 0;
+    y.e.attendreTelephone(System.getTimer() + 1000);
+    // En pause, puis à la reprise, il n'a pas encore répondu : rien n'est dit.
+    y.e.mettreEnPause();
+    y.e.depart.noterPause(CMD_PAUSE, y.e.msEssai);
+    y.reponse(y.enTel(0, ENR_AUCUN, y.e.depart.pause, {}));
+    y.e.vibrations = 0;
+    y.e.attendreTelephone(System.getTimer() + 60000);
+    y.e.demarrerOuPause();
+    y.e.vibrations = 0;
+    y.e.attendreTelephone(System.getTimer() + 60000);
+    bien = bien && y.e.vibrations == 0 && y.e.bandeauTelephone() == null;
+    y.reponse(y.enTel(0, ENR_AUCUN, y.e.depart.pause, {}));
+    y.e.attendreTelephone(System.getTimer() + TELEPHONE_PREPARE_MS);
+    bien = bien && y.e.vibrations == 1 && y.e.etat == EN_COURS;
+    y.finir();
+    garde.rendre();
+    Test.assert(bien);
+    return true;
+}
+
+// Un timer lancé en route, ou avec la session : lui seul parle, jusqu'à la fin de la session. Une séance choisie sur « Prêt »
+// ne part pas avec une sortie du téléphone ; choisie dans le menu resté ouvert, elle part tout de suite.
+(:test)
+function essaiSortieEtTimer(logger as Logger) as Boolean {
+    var garde = new ListesGardees();
+    var rien = [] as Array<Number>;
+    var x = new SortieEssai(2);
+    var e = x.e;
+    e.timer.retenirSeances([["A", [[1, 3, 30, 20]]]]);
+    e.timer.choisie = e.timer.seances[0];
+    x.reponse(x.enTel(0, ENR_COURS, rien, { "a" => SortieEssai.COURSE }));
+    x.accuser();
+    var bien = e.etat == EN_COURS && !e.timer.actif() && e.timer.choisie == null && !e.parLeTimer();
+    // Le menu des séances de « Prêt », resté ouvert : « sans timer » n'y fait rien. Une séance y part (choisirDansMenuTimer) ;
+    // ce qu'il fait, sans l'écran ni la vraie liaison.
+    choisirDansMenuTimer(e, :sans, true);
+    bien = bien && !e.timer.actif() && e.timer.choisie == null;
+    e.timer.lancer(e.timer.seances[0]);
+    e.relierAuTimer();
+    // Un timer court déjà : la séance ne le remplace pas.
+    var enCours = e.timer.course;
+    choisirDansMenuTimer(e, e.timer.seances[0], true);
+    bien = bien && e.timer.course == enCours && e.timer.choisie == null;
+    var m = x.l.apres(1);
+    bien = bien && m != null && "tm".equals(m["t"]) && m["r"] == 1 && "running".equals(m["a"]);
+    e.demarrerOuPause();
+    bien = bien && e.etat == EN_PAUSE && e.depart.pause.size() == 0 && (e.timer.course as CourseTimer).pauseEnr[0] == CMD_PAUSE;
+    // Un « en » du téléphone croisé en route : accusé sans la pause, qui n'est pas suivie par ce chemin.
+    e.demarrerOuPause();
+    var perdue = [CMD_PAUSE, 20000] as Array<Number>;
+    bien = bien && SortieEssai.est(x.reponse(x.enTel(0, ENR_PAUSE, perdue, {})), "ek", ENR_PAUSE, rien) && e.etat == EN_COURS;
+    e.timer.commander(CMD_ARRETER);
+    e.timer.aDire = false;
+    bien = bien && x.passer(120).size() == 0 && e.parLeTimer();
+    // Finie : le timer l'a dit, pas la sortie ; la fin est gardée quand même.
+    e.supprimer();
+    bien = bien && !e.depart.aDire && x.passer(5).size() == 0 && new Enregistreur().depart.finMs != null;
+    x.finir();
+    Application.Storage.deleteValue(CLE_DERNIERE_FIN);
+    // La séance partie avec la session, au poignet.
+    var y = new SortieEssai(0);
+    y.e.activite = FAMILLE_ENTRAINEMENT;
+    y.e.timer.retenirSeances([["A", [[1, 3, 30, 20]]]]);
+    y.e.timer.choisie = y.e.timer.seances[0];
+    y.e.demarrerOuPause();
+    bien = bien && y.e.parLeTimer() && y.passer(30).size() == 0;
+    // Arrêté d'abord : la fin de la session l'enverrait sinon par la vraie liaison, où le simulateur se fige.
+    y.e.timer.commander(CMD_ARRETER);
+    y.finir();
+    garde.rendre();
+    Test.assert(bien);
+    return true;
+}
+
+// Le vent ou les vagues déjà retenus sur « Prêt » restent quand le téléphone lance une activité qui les saisit aussi ; sinon
+// ils s'oublient. La liste d'ici pleine, la session part pour la famille de l'activité.
+(:test)
+function essaiDirectionGardee(logger as Logger) as Boolean {
+    var garde = new ListesGardees();
+    var rien = [] as Array<Number>;
+    var bateau = ["bateau", "Bateau", 10, 0x2F6FD6] as Array<String or Number>;
+    // Famille sur « Prêt », phase, activité du téléphone, direction attendue.
+    var cas = [
+        [FAMILLE_VOILE, :pret, bateau, 240], [FAMILLE_SURF, :pret, SortieEssai.SURF, 240], [FAMILLE_VOILE, :pret, SortieEssai.SURF, null],
+        [FAMILLE_SURF, :pret, bateau, null], [FAMILLE_VOILE, :pret, SortieEssai.COURSE, null], [FAMILLE_VOILE, :activite, bateau, null]
+    ] as Array<[Number, Symbol, Array<String or Number>, Number or Null]>;
+    var bien = true;
+    for (var i = 0; i < cas.size(); i++) {
+        var c = cas[i];
+        var x = new SortieEssai(2);
+        x.e.activite = c[0];
+        x.e.saisirDirection(240);
+        x.e.ouverture.phase = c[1];
+        x.reponse(x.enTel(0, ENR_COURS, rien, { "a" => c[2] }));
+        bien = bien && x.e.departs == 1 && x.e.directionSaisie() == c[3] && x.e.activiteCourante().codeFit == c[2][2];
+        x.finir();
+        Application.Storage.deleteValue(CLE_DERNIERE_FIN);
+        if (!bien) {
+            logger.error("cas " + i);
+            break;
+        }
+    }
+    var pleine = [] as Array<Object>;
+    for (var i = 0; i < RECUES_MAX; i++) {
+        pleine.add(["a" + i, "A" + i, 20, 0]);
+    }
+    retenirActivites(pleine);
+    var y = new SortieEssai(2);
+    y.reponse(y.enTel(0, ENR_COURS, rien, { "a" => ["gravel", "Gravel", 40, 0x67AC6C] }));
+    bien = bien && y.e.etat == EN_COURS && y.e.activite == FAMILLE_VELO;
+    y.finir();
+    garde.rendre();
+    Test.assert(bien);
+    return true;
+}
+
+// « Général », qui retient ce qu'il a dit du téléphone.
+(:test)
+class TelephoneEssai extends EcranVitesse {
+    var dits as Array<Symbol> = [] as Array<Symbol>;
+
+    function initialize() {
+        EcranVitesse.initialize();
+    }
+
+    function dessinerTelephone(dc as Dc, palette as Palette, g as Gabarit, quoi as Symbol) as Void {
+        dits.add(quoi);
+        EcranVitesse.dessinerTelephone(dc, palette, g, quoi);
+    }
+}
+
+// Le bandeau du téléphone passe après tous les autres : pause, question de la pause, montre qui n'enregistre pas, GPS perdu.
+(:test)
+function essaiBandeauDuTelephone(logger as Logger) as Boolean {
+    var reglages = System.getDeviceSettings();
+    var image = Graphics.createBufferedBitmap({ :width => reglages.screenWidth, :height => reglages.screenHeight }).get() as Graphics.BufferedBitmap;
+    var dc = image.getDc();
+    var palette = new Palette();
+    var ecran = new TelephoneEssai();
+    var e = EnregistreurMuet.enCours();
+    e.gps.recevoir(Time.now().value(), true);
+    ecran.dessiner(dc, e, palette);
+    Test.assert(ecran.dits.size() == 0);
+    e.depart.annoncer(:ouvrir, System.getTimer());
+    ecran.dessiner(dc, e, palette);
+    e.depart.annoncer(:absent, System.getTimer());
+    ecran.dessiner(dc, e, palette);
+    Test.assert(ecran.dits.size() == 2 && ecran.dits[0] == :ouvrir && ecran.dits[1] == :absent);
+    ecran.pauseDemandee = true;
+    ecran.dessiner(dc, e, palette);
+    ecran.pauseDemandee = false;
+    e.tomber();
+    e.depart.annoncer(:absent, System.getTimer());
+    ecran.dessiner(dc, e, palette);
+    e.enregistre = true;
+    e.passer(1);
+    e.gps.recevoir(Time.now().value() - 3600, true);
+    ecran.dessiner(dc, e, palette);
+    Test.assert(e.gpsPerdu());
+    e.gps.recevoir(Time.now().value(), true);
+    e.mettreEnPause();
+    ecran.dessiner(dc, e, palette);
+    Test.assert(ecran.dits.size() == 2);
+    // Le même bandeau, la session reprise : lui seul restait à dire.
+    e.reprendre();
+    ecran.dessiner(dc, e, palette);
+    Test.assert(ecran.dits.size() == 3);
     return true;
 }
 

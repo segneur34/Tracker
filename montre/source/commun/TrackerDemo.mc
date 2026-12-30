@@ -393,6 +393,18 @@ function scenarioDemo() as Symbol {
     return :relance;
 }
 
+// Session en cours ici, que le téléphone n'enregistre pas, ou pour laquelle il attend d'être ouvert (Depart.mc) : le bandeau,
+// redit chaque seconde pour que la capture le montre.
+(:scenario_telabsent)
+function scenarioDemo() as Symbol {
+    return :telabsent;
+}
+
+(:scenario_telouvrir)
+function scenarioDemo() as Symbol {
+    return :telouvrir;
+}
+
 // L'écran de données montré par la démonstration, choisi à la construction comme le scénario (annotations
 // :ecran_<nom>, base.excludeAnnotations du jungle) ; « Général » (:ecran_vitesse) sans autre réglage, « VMG » par
 // :ecran_vent.
@@ -785,6 +797,9 @@ module Demonstration {
                 new TrackerBoutons(e, vue).boutonHaut();
             }
             System.println("pause demandee " + (vue != null && vue.choixMontre()) + ", enregistre " + e.enregistreVraiment());
+        }
+        if (_scenario == :telabsent || _scenario == :telouvrir) {
+            e.depart.annoncer(_scenario == :telabsent ? :absent : :ouvrir, System.getTimer());
         }
         if (_scenario == :relance) {
             var k = _pas - SECONDES_PASSEES;

@@ -315,8 +315,7 @@ class CourseTimer {
     // Une pause ou une reprise de l'enregistrement faite ici, toujours après la dernière connue : l'horloge du téléphone
     // peut avancer d'une seconde sur celle de la montre.
     function noterPause(commande as CommandeTimer, instantMs as Number) as Void {
-        var apres = pauseEnr.size() == 2 && pauseEnr[1] >= instantMs ? pauseEnr[1] + 1 : instantMs;
-        pauseEnr = [commande, apres] as Array<Number>;
+        pauseEnr = pauseApres(pauseEnr, commande, instantMs);
     }
 
     // Celle que dit le téléphone ; vrai si elle est plus récente que celle d'ici : elle seule est alors à suivre.
@@ -327,6 +326,11 @@ class CourseTimer {
         pauseEnr = recue;
         return true;
     }
+}
+
+// Une pause ou une reprise à instantMs, datée après la dernière connue.
+function pauseApres(derniere as Array<Number>, commande as CommandeTimer, instantMs as Number) as Array<Number> {
+    return [commande, derniere.size() == 2 && derniere[1] >= instantMs ? derniere[1] + 1 : instantMs] as Array<Number>;
 }
 
 // Vrai si la pause ou la reprise a est plus récente que b (vides : aucune) ; à date égale, la reprise l'emporte, des deux

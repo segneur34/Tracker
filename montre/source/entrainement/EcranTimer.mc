@@ -275,8 +275,11 @@ class MenuTimerBoutons extends WatchUi.Menu2InputDelegate {
 // Un choix du menu du timer, le menu déjà refermé : une séance, une commande, ou « sans timer ».
 function choisirDansMenuTimer(enregistreur as Enregistreur, id as Object, avantDepart as Boolean) as Void {
     var timer = enregistreur.timer;
-    if (avantDepart) {
-        timer.choisie = id instanceof Seance ? id : null;
+    // Le téléphone a pu faire partir la session pendant que ce menu était ouvert (élément 377) : la séance part alors tout de
+    // suite, sauf si un timer court déjà.
+    var parti = enregistreur.etat != AVANT_DEPART;
+    if (avantDepart && (!parti || !(id instanceof Seance) || timer.actif())) {
+        timer.choisie = !parti && id instanceof Seance ? id : null;
     } else if (id instanceof Seance) {
         timer.lancer(id);
         enregistreur.ouverture.quitterTimer(enregistreur);

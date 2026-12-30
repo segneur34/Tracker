@@ -40,6 +40,9 @@ const CLE_JOURNAL_ESSAI = "journalEssai";
 // pour pré-remplir la saisie.
 const CLE_DERNIER_VENT = "dernierVentDeg";
 const CLE_DERNIERES_VAGUES = "dernieresVaguesDeg";
+// Clé de la fin de la dernière session finie exprès (Depart.finMs), [secondes, millisecondes] : l'application rouverte, une
+// sortie que le téléphone continue ne la relance pas.
+const CLE_DERNIERE_FIN = "derniereFin";
 // Vibration courte au départ, à la pause, à la reprise et à l'enregistrement : force (%) et durée (ms).
 const VIBRATION_FORCE = 50;
 const VIBRATION_MS = 200;
@@ -127,6 +130,8 @@ class Enregistreur {
     var positionsVues as Boolean = false;
     // Vrai quand la session en cours a couru avec le timer (relierAuTimer).
     hidden var _avecTimer as Boolean = false;
+    // La sortie commune avec le téléphone, quand aucun timer ne les relie.
+    var depart as Depart = new Depart();
     // Fréquence cardiaque, en battements par minute ; null sans mesure.
     var fcBpm as Number or Null = null;
     // Durée de la session au chronomètre, pauses exclues, en millisecondes ; null avant le départ.
@@ -163,6 +168,9 @@ class Enregistreur {
 
     function initialize() {
         activite = familleDeMemoire(dernierChoix());
+        if (Application has :Storage) {
+            depart.finMs = lireInstant(Application.Storage.getValue(CLE_DERNIERE_FIN) as Object or Null);
+        }
     }
 
     // Le code de la dernière session partie, gardé dans la mémoire de l'application ; null s'il n'y en a jamais eu. Une
@@ -366,7 +374,7 @@ class Enregistreur {
     }
 
     // Bouton du haut à droite, sans timer en cours : démarrer, mettre en pause (une fois confirmée, ChoixPause), reprendre.
-    // Le timer fini, la pause d'une session qui a couru avec lui se dit encore au téléphone.
+    // La pause et la reprise se disent au téléphone, par le timer pour une session qui a couru avec lui, même fini.
     function demarrerOuPause() as Void {
         if (etat == AVANT_DEPART) {
             demarrer();
@@ -380,7 +388,48 @@ class Enregistreur {
         }
         if (_avecTimer) {
             timer.noterPause(commande);
+        } else {
+            depart.noterPause(commande, maintenantMs());
         }
+    }
+
+    // --- La sortie commune avec le téléphone, sans timer (élément 377, Depart.mc). ---
+
+    // L'heure, en millisecondes depuis 1970, celle du téléphone dès qu'il l'a dite.
+    function maintenantMs() as Long {
+        return timer.horloge.maintenant(System.getTimer());
+    }
+
+    // Vrai si un timer relie déjà cette session au téléphone : la sortie se tait, une pause ne passe que par un chemin.
+    function parLeTimer() as Boolean {
+        return _avecTimer;
+    }
+
+    // L'enregistrement voulu ici, tel qu'il se dit au téléphone sans timer : une montre qui refuse d'enregistrer ne le
+    // retient pas, lui.
+    function intention() as EtatEnregistrement {
+        return etat == AVANT_DEPART || fermeture ? ENR_AUCUN : (etat == EN_PAUSE ? ENR_PAUSE : ENR_COURS);
+    }
+
+    // Le téléphone enregistre, sans timer : la session part ici aussi, pour la même sortie. Une séance choisie sur « Prêt »
+    // n'est pas lancée : le départ demandé est celui du téléphone.
+    function demarrerSansTimer(fiche as FicheRecue, departMs as Long, pause as Array<Number>) as Void {
+        timer.choisie = null;
+        demarrerAvecLeTelephone(fiche);
+        depart.suivre(departMs, pause);
+    }
+
+    // Chaque seconde (ms : System.getTimer()) : le téléphone qui n'est pas parti se dit, à l'écran et au poignet ; en pause, il
+    // attend la reprise.
+    function attendreTelephone(ms as Number) as Void {
+        if (!_avecTimer && etat == EN_COURS && depart.attendreTelephone(ms)) {
+            vibrer();
+        }
+    }
+
+    // Ce que l'écran doit dire du téléphone, à la place de la vitesse ; null le plus souvent.
+    function bandeauTelephone() as Symbol or Null {
+        return _avecTimer ? null : depart.bandeau(System.getTimer());
     }
 
     // --- La pause pendant un timer, partagée avec le téléphone (élément 353). ---
@@ -491,15 +540,17 @@ class Enregistreur {
         }
     }
 
-    // La pause ou la reprise d'enregistrement que le téléphone vient de dire ; vrai si elle a changé quelque chose ici.
-    // Elle arrive parfois tard : une pause ne vaut que si le téléphone y est encore, sa session peut être finie depuis.
+    // La pause ou la reprise d'enregistrement que le téléphone vient de dire, par le timer ou sans lui ; vrai si elle a
+    // changé quelque chose ici. Elle arrive parfois tard : une pause ne vaut que si le téléphone y est encore, sa session
+    // peut être finie depuis.
     function suivrePause() as Boolean {
         var c = timer.course;
-        if (c == null || !_avecTimer || fermeture) {
+        var derniere = _avecTimer && c != null ? c.pauseEnr : depart.pause;
+        if (derniere.size() != 2 || fermeture) {
             return false;
         }
-        if (c.pauseEnr[0] == CMD_PAUSE) {
-            if (etat != EN_COURS || timer.telephone != ENR_PAUSE) {
+        if (derniere[0] == CMD_PAUSE) {
+            if (etat != EN_COURS || (_avecTimer ? timer.telephone : depart.telephone) != ENR_PAUSE) {
                 return false;
             }
             mettreEnPause();
@@ -584,15 +635,21 @@ class Enregistreur {
             timer.lancer(seance);
         }
         timer.choisie = null;
+        depart.ouvrir(maintenantMs());
         relierAuTimer();
     }
 
-    // Le téléphone enregistre un fractionné : la session démarre ici aussi, pour la même activité (fiche, null si le
-    // message n'en porte pas), sans passer par la boussole.
+    // Le téléphone enregistre : la session démarre ici aussi, pour la même activité (fiche, null si le message n'en porte
+    // pas : un fractionné), sans passer par la boussole ; la liste d'ici pleine, pour sa famille. Le vent ou les vagues déjà
+    // retenus sur « Prêt » restent, si l'activité du téléphone les saisit aussi.
     function demarrerAvecLeTelephone(fiche as FicheRecue or Null) as Void {
-        var code = fiche != null ? ajouterRecue(fiche) : null;
-        activite = code != null ? code : FAMILLE_ENTRAINEMENT;
-        effacerDirection();
+        var avant = ouverture.phase == :pret && directionSaisie() != null ? activiteCourante().saisie : :aucune;
+        var code = fiche != null ? ajouterRecue(fiche) : FAMILLE_ENTRAINEMENT;
+        activite = code != null ? code : familleDeCode((fiche as FicheRecue)[2] as Number);
+        var saisie = activiteCourante().saisie;
+        if (avant == :aucune || saisie == :aucune || (avant == :vent) != (saisie == :vent)) {
+            effacerDirection();
+        }
         ouverture.phase = :pret;
         demarrer();
     }
@@ -825,6 +882,7 @@ class Enregistreur {
         timer.retenirLaFin();
         timer.taire();
         _surveillance.oublier();
+        retenirLaFin();
         etat = AVANT_DEPART;
         _avecTimer = false;
         _versionEntrees += 1;
@@ -841,7 +899,21 @@ class Enregistreur {
             minuteur.start(method(:quitter), FERMETURE_MS, false);
             _minuteurFermeture = minuteur;
         }
+        direLeDepartAuTelephone(self);
         montrerMessage(texte, MESSAGE_S);
+    }
+
+    // La fin voulue de cette session, gardée pour les ouvertures suivantes : ce que le téléphone continue ne la relance pas.
+    // Une fermeture subie (sauverAvantFermeture) n'y passe pas : la session peut alors repartir avec le téléphone.
+    hidden function retenirLaFin() as Void {
+        if (depart.departMs == null) {
+            return;
+        }
+        var maintenant = maintenantMs();
+        depart.finir(maintenant, !_avecTimer);
+        if (Application has :Storage) {
+            Application.Storage.setValue(CLE_DERNIERE_FIN, ecrireInstant(maintenant) as Array<Application.Storage.ValueType>);
+        }
     }
 
     // Ferme l'application ; onStop de l'application suit, sans session à enregistrer.

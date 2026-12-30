@@ -279,6 +279,48 @@ describe('ce qui s’enregistre ici n’est jamais arrêté ni remplacé', () =>
     expect(ofType('en').at(-1)).toMatchObject({ i: instant(T0) });
   });
 
+  it('finie puis relancée au poignet : la montre réapprend le départ commun, garde ses pauses, et l’échange s’arrête', async () => {
+    startHere();
+    const common = last()!.i;
+    watch.receive(ackOf(last()));
+    await settle(10 * MIN);
+    watch.receive(outing({ i: common, p: 0 }));
+    await settle(20 * S);
+    // Elle repart sous son propre départ, qu'elle redit tant qu'elle ne sait pas l'autre.
+    const again = instant(Date.now());
+    watch.sent = [];
+    for (let i = 0; i < 4; i++) watch.receive(outing({ i: again }));
+    expect(watch.sent.map((m) => m.t)).toStrictEqual(['en', 'ek', 'ek', 'ek']);
+    expect(ofType('en')[0]).toMatchObject({ i: common, p: 1 });
+    await settle(4100);
+    expect(last()).toMatchObject({ t: 'en', i: common, p: 1 });
+    watch.receive(ackOf(last()));
+    watch.sent = [];
+    await settle(5 * MIN);
+    expect(watch.sent).toHaveLength(0);
+    watch.receive(outing({ i: common, p: 2, s: [0, 15 * MIN] }));
+    await settle();
+    expect(recorder.state).toMatchObject({ status: 'paused', pausedReason: 'manual' });
+    expect(watch.starts).toHaveLength(0);
+  });
+
+  it('départs croisés, tous les messages arrivant en double : l’échange s’arrête aussi', async () => {
+    startHere();
+    const common = last()!.i;
+    const theirs = instant(Date.now() + 2000);
+    await settle(3000);
+    watch.receive(outing({ i: theirs }));
+    watch.receive(ackOf(last()));
+    watch.receive(outing({ i: theirs }));
+    await settle(4100);
+    expect(last()).toMatchObject({ t: 'en', i: common });
+    watch.receive(ackOf(last()));
+    watch.receive(ackOf(last()));
+    watch.sent = [];
+    await settle(30 * MIN);
+    expect(watch.sent).toHaveLength(0);
+  });
+
   it('deux sorties sans rapport : chacune vit seule, la pause de l’une ne touche pas l’autre', async () => {
     await settle(30 * MIN);
     startHere();
@@ -560,6 +602,22 @@ describe('page relancée, montre rouverte, timer', () => {
     watch.sent = [];
     watch.receive({ t: 'h', q: 1, m: 9, v: 0 });
     expect(ofType('en')).toHaveLength(0);
+  });
+
+  it('montre finie, donc fermée : une sortie lancée ici aussitôt après lui propose de s’ouvrir ; rouverte, non', async () => {
+    await together();
+    await settle(MIN);
+    watch.receive(outing({ p: 0 }));
+    stopHere();
+    await settle(5 * S);
+    startHere();
+    expect(watch.opened).toBe(1);
+    stopHere();
+    await settle(MIN);
+    watch.receive(outing({ p: 0 }));
+    watch.receive({ t: 'h', q: 1, m: 5, v: 0 });
+    startHere();
+    expect(watch.opened).toBe(1);
   });
 
   it('timer lancé en route : « en » se tait, pauses et fin comprises, « tm » dit tout', async () => {

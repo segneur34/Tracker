@@ -69,8 +69,8 @@ let watchPaused = false;
 let sharedWith: number | null = null;
 /** Dernier état de l'enregistrement dit à la montre (`sharedPhase`). */
 let toldPhase: RecordingPhase = 'none';
-/** Dernière proposition d'ouvrir l'application de la montre. */
-let proposedMs = 0;
+/** Dernier message d'une montre ouverte, ou dernière proposition de l'ouvrir ; 0 : fermée, à ce qu'on en sait. */
+let openMs = 0;
 
 const isRunning = (run: IntervalRun): boolean => timerStateAt(run, Date.now()).phase !== null;
 /** Lie l'enregistrement en cours au timer qui court avec lui ; le lien survit à la fin du timer, pas à celle de la session. */
@@ -200,8 +200,8 @@ const startWaiting = async (): Promise<void> => {
 /** La montre propose d'ouvrir l'application, sauf si elle vient de parler, ou de le proposer. */
 const proposeOpening = (): void => {
   const nowMs = Date.now();
-  if (nowMs - Math.max(lastHeardMs, proposedMs) <= SILENT_MS) return;
-  proposedMs = nowMs;
+  if (nowMs - openMs <= SILENT_MS) return;
+  openMs = nowMs;
   proposeWatchAppOpening();
 };
 
@@ -209,12 +209,15 @@ const receive = (value: unknown): void => {
   const departure = readDepartureMessage(value);
   if (departure !== null) {
     lastHeardMs = Date.now();
+    // La montre ne dit une sortie sans enregistrement qu'en la finissant, et son application se ferme aussitôt.
+    openMs = departure.type === 'state' && departure.phase === 'none' ? 0 : lastHeardMs;
     receiveDeparture(departure);
     return;
   }
   const message = readWatchMessage(value);
   if (message === null) return;
   lastHeardMs = Date.now();
+  openMs = lastHeardMs;
   if (message.type === 'hello') {
     compareSettings(message.asks, message.version);
     if (!message.asks) return;
