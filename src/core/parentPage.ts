@@ -130,6 +130,32 @@ export const analysisBackPath = (family: SportFamily, search: string): string =>
   return spot ? recentSpotPath(spot.name, spot.period ?? 'tout') : RECENT_PATH;
 };
 
+/**
+ * Liste de sessions triable à laquelle se rattache une adresse (lot 386) : la sienne si c'est une liste, celle où son
+ * retour ramène si c'est une analyse, `null` pour toute autre page. Le tri choisi dans une liste ne tient que tant que
+ * l'application reste rattachée à elle : bibliothèque d'une famille (filtre d'activité indifférent), sessions d'un lieu
+ * ou sans trace, sélection de la carte (onglet d'activité indifférent), résultats sur la carte.
+ */
+export const sortedListOf = (pathname: string, search: string): string | null => {
+  const path = trimPath(pathname);
+  const parts = path.split('/').filter(Boolean);
+  if (parts.length === 2 && parts[1] === 'analyse' && isFamily(parts[0])) {
+    const [listPath, listSearch = ''] = analysisBackPath(parts[0], search).split('?');
+    return sortedListOf(listPath, listSearch);
+  }
+  if (parts.length === 1 && isFamily(parts[0])) return path;
+  if (path === MAP_PATH) return path;
+  if (path === SELECTION_PATH) {
+    const selection = new URLSearchParams(selectionOriginOf(search).search);
+    selection.delete('activite');
+    return `${path}?${selection}`;
+  }
+  if (path !== RECENT_PATH) return null;
+  const spot = spotFilterOf(search);
+  if (spot) return `${path}?${new URLSearchParams({ [SPOT_PARAM]: spot.name })}`;
+  return isTraceless(search) ? TRACELESS_PATH : null;
+};
+
 /** Ancienne adresse du Profil, avant le lot 238 : elle s'ouvre toujours, renvoyée à la racine (`legacyRedirect`). */
 export const LEGACY_PROFILE_PATH = '/profil';
 

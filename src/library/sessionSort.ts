@@ -41,17 +41,25 @@ export interface SessionSortOptions {
 /** Paliers « valeurs proches », à 15 % près (choix de l'utilisateur, 27/12). */
 export const SESSION_SORT_OPTIONS: SessionSortOptions = { spread: 1.15 };
 
-export const isSessionSort = (value: unknown): value is SessionSort =>
-  SESSION_SORTS.some((s) => s.key === value);
-
 /** Un second tri égal au premier ne sert à rien : il est ôté. */
 export const sessionOrder = (first: SessionSort, then: SessionSort | null): SessionOrder => ({ first, then: then === first ? null : then });
 
-/** Tris relus du stockage (`{ sort, then }`) ; `sort` seul, écrit avant le lot 372, reste lu ; illisible : « récentes ». */
-export const readSessionOrder = (stored: unknown): SessionOrder => {
-  const { sort, then } = (stored ?? {}) as { sort?: unknown; then?: unknown };
-  return isSessionSort(sort) ? sessionOrder(sort, isSessionSort(then) ? then : null) : SESSION_ORDER_DEFAULT;
-};
+/**
+ * Tris choisis, gardés en mémoire vive pour la seule liste où ils l'ont été (lot 386) ; `list` : `sortedListOf`
+ * (`core/parentPage.ts`).
+ */
+export interface KeptOrder {
+  list: string;
+  order: SessionOrder;
+}
+
+/** Tris d'une liste à son affichage : les siens s'ils sont gardés, sinon « récentes » sans second tri. */
+export const orderFor = (kept: KeptOrder | null, list: string | null): SessionOrder =>
+  kept && kept.list === list ? kept.order : SESSION_ORDER_DEFAULT;
+
+/** Ce qui reste gardé en arrivant sur une page rattachée à `list` : rien, dès qu'on a quitté la liste et ses analyses. */
+export const keptAfter = (kept: KeptOrder | null, list: string | null): KeptOrder | null =>
+  kept && kept.list === list ? kept : null;
 
 /** Vrai si l'un des deux tris est `sort`. */
 export const ordersBy = ({ first, then }: SessionOrder, sort: SessionSort): boolean => first === sort || then === sort;

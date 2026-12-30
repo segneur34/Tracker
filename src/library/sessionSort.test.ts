@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  SESSION_SORT_OPTIONS, commonSortUnits, isSessionSort, ordersBy, readSessionOrder, sessionGroupCount, sessionGroupLabel, sessionOrder, sortBySession,
-  sortSessions, type SessionGroup, type SessionSort,
+  SESSION_ORDER_DEFAULT, SESSION_SORT_OPTIONS, commonSortUnits, keptAfter, orderFor, ordersBy, sessionGroupCount, sessionGroupLabel, sessionOrder,
+  sortBySession, sortSessions, type KeptOrder, type SessionGroup, type SessionSort,
 } from './sessionSort';
 
 type TestSession = { name: string } & Parameters<typeof sortSessions>[0][number];
@@ -162,17 +162,18 @@ describe('titres de palier', () => {
 });
 
 describe('tris retenus', () => {
-  it('reconnaît un tri valide', () => {
-    expect(isSessionSort('distance')).toBe(true);
-    expect(isSessionSort('avgSpeed')).toBe(true);
-    expect(isSessionSort('autre')).toBe(false);
+  const kept: KeptOrder = { list: '/voile', order: { first: 'distance', then: 'avgSpeed' } };
+  it('rend ses tris à la liste où ils ont été choisis, « récentes » à toute autre', () => {
+    expect(orderFor(kept, '/voile')).toBe(kept.order);
+    expect(orderFor(kept, '/course')).toBe(SESSION_ORDER_DEFAULT);
+    expect(orderFor(null, '/voile')).toBe(SESSION_ORDER_DEFAULT);
+    expect(SESSION_ORDER_DEFAULT).toEqual({ first: 'recent', then: null });
   });
-  it('relit une valeur d\'avant le lot 372, et retombe sur « récentes »', () => {
-    expect(readSessionOrder({ sort: 'distance' })).toEqual({ first: 'distance', then: null });
-    expect(readSessionOrder({ sort: 'distance', then: 'avgSpeed' })).toEqual({ first: 'distance', then: 'avgSpeed' });
-    expect(readSessionOrder({ sort: 'distance', then: 'distance' })).toEqual({ first: 'distance', then: null });
-    expect(readSessionOrder({ sort: 'distance', then: 'autre' })).toEqual({ first: 'distance', then: null });
-    for (const stored of [null, undefined, {}, 'x', { sort: 'autre', then: 'distance' }]) expect(readSessionOrder(stored)).toEqual({ first: 'recent', then: null });
+  it('les oublie dès qu’on quitte la liste et ses analyses', () => {
+    expect(keptAfter(kept, '/voile')).toBe(kept);
+    expect(keptAfter(kept, '/carte')).toBeNull();
+    expect(keptAfter(kept, null)).toBeNull();
+    expect(keptAfter(null, null)).toBeNull();
   });
   it('dit si un des deux tris est demandé', () => {
     expect(ordersBy({ first: 'recent', then: 'avgSpeed' }, 'avgSpeed')).toBe(true);

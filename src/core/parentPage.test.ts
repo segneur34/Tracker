@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   FROM_MAP, FROM_RECENT, HOME_PATH, LEGACY_PROFILE_PATH, MAP_PATH, MAP_RESUME_PATH, PROFILE_PATH, RECENT_PATH, SELECTION_PATH, SETTINGS_SENSORS_PATH, TRACELESS_PATH,
   analysisBackPath, analysisPath, isFromMap, isFromRecent, isFromSelection, isMapResume, isProfileSubpage, isTraceless, recentSpotPath, selectionOriginOf, spotFilterOf,
-  legacyRedirect, libraryPath, parentPage, sessionFamily, settingsBlockFromSearch, settingsTrashPath,
+  legacyRedirect, libraryPath, parentPage, sessionFamily, settingsBlockFromSearch, settingsTrashPath, sortedListOf,
 } from './parentPage';
 
 describe('Réglages ouverts sur un bloc (lot 232)', () => {
@@ -227,5 +227,40 @@ describe('chemins de la bibliothèque et des analyses (lot 72)', () => {
     expect(sessionFamily({ record: { sport: 'run-intervals' } }, 'course')).toBe('fractionne');
     expect(sessionFamily({ record: { sport: null } }, 'voile')).toBe('voile');
     expect(sessionFamily(undefined, 'velo')).toBe('velo');
+  });
+});
+
+describe('liste triable d’une adresse (lot 386)', () => {
+  const of = (address: string) => {
+    const [pathname, search = ''] = address.split('?');
+    return sortedListOf(pathname, search);
+  };
+  const zone = 'zone=c_43.1_5.9_200';
+
+  it('rattache une analyse à la liste où son retour ramène', () => {
+    const spot = recentSpotPath('Le Lac', 'annee');
+    const cases: [string, string][] = [
+      ['/voile', analysisPath('voile', 'a.gpx')],
+      ['/course?activite=trail', analysisPath('course', 'a.gpx', 'trail')],
+      [spot, analysisPath('velo', 'a.gpx', { ...FROM_RECENT, lieu: 'Le Lac', periode: 'annee' })],
+      [TRACELESS_PATH, analysisPath('fractionne', 'a.gpx', { ...FROM_RECENT, sansTrace: true })],
+      [`${SELECTION_PATH}?${zone}&activite=trail`, analysisPath('course', 'a.gpx', selectionOriginOf(zone))],
+      [`${MAP_PATH}?${zone}`, analysisPath('course', 'a.gpx', FROM_MAP)],
+    ];
+    for (const [list, analysis] of cases) {
+      expect(of(list)).not.toBeNull();
+      expect(of(analysis)).toBe(of(list));
+    }
+    expect(of(MAP_RESUME_PATH)).toBe(of(MAP_PATH));
+  });
+
+  it('sépare les listes entre elles, et de toute autre page', () => {
+    const lists = ['/voile', '/course', '/carte', `${SELECTION_PATH}?${zone}`, `${SELECTION_PATH}?semblables=a.gpx`,
+      recentSpotPath('Le Lac', 'tout'), recentSpotPath('La Rade', 'tout'), TRACELESS_PATH].map(of);
+    expect(new Set(lists).size).toBe(lists.length);
+    for (const other of [PROFILE_PATH, HOME_PATH, RECENT_PATH, '/parametres?bloc=corbeille&famille=voile', '/statistiques', '/enregistrer', '/fractionne/seances']) {
+      expect(of(other)).toBeNull();
+    }
+    expect(of(analysisPath('voile', 'a.gpx', FROM_RECENT))).toBeNull();
   });
 });

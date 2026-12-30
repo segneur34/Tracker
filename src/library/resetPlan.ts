@@ -60,7 +60,6 @@ export const KEY_CLASSES: Record<StorageKeyName, KeyClass> = {
   restingHr: 'donnee',
   planning: 'reglage',
   routeList: 'reglage',
-  triBibliotheque: 'reglage',
   // Profil de calcul des itinéraires envoyé à BRouter : un fichier fabriqué par l'application, pas un choix.
   brouterProfile: 'donnee',
   // Ceintures retenues : un réglage (réponse du 04/12).

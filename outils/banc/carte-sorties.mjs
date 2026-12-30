@@ -1064,11 +1064,16 @@ async function zoneDesktop(t, test) {
   await t.click(LIST_BACK);
   let again = await listOpen();
   test('son retour rend la page : même onglet, mêmes lignes, même défilement', open.scroll > 0 && JSON.stringify([again.tabs, again.names, again.scroll]) === JSON.stringify([open.tabs, open.names, open.scroll]), JSON.stringify([open.tabs, again.tabs, open.scroll, again.scroll]));
+  // Partie par la barre du haut puis revenue, sans rechargement : le tri gardé au retour de l'analyse est oublié.
+  await t.click(`document.querySelector('.shell-toplink[href="/parametres"]')`);
+  await t.waitFor(`location.pathname === '/parametres'`, { timeout: 5000 });
+  await t.evaluate(`history.back(); 'ok'`);
+  again = await listOpen();
+  test('quittée pour une autre page puis rouverte : triée par date', again.groups.length === 0 && again.names.join() === byDate.join(), JSON.stringify([again.names, byDate, again.groups]));
   // Rechargée, l'adresse suffit : même page, puis la carte sans vue d'avant.
   await t.go(await t.evaluate(`location.pathname + location.search`), 5000);
   again = await listOpen();
-  test('rechargée, la même page', JSON.stringify([again.tabs, again.names]) === JSON.stringify([open.tabs, open.names]), JSON.stringify([open.tabs, again.tabs, again.rows]));
-  for (const [field, label] of [[1, 'rien'], [0, 'récentes']]) await pageSort(field, label);
+  test('rechargée, la même page, triée par date', JSON.stringify(again.tabs) === JSON.stringify(open.tabs) && again.groups.length === 0 && again.names.join() === byDate.join(), JSON.stringify([open.tabs, again.tabs, again.rows, again.groups]));
   await showOnMap();
   page = await look();
   test('autant de lignes que de traces', page.rows === through.length && page.title === `${through.length} sorties dans la zone` && (await drawnNow()) === through.length, JSON.stringify([page.title, page.rows, await drawnNow()]));

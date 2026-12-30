@@ -31,7 +31,6 @@ describe('clés du stockage de l’appareil', () => {
       restingHr: 'tracker.restingHr',
       planning: 'tracker.planning',
       routeList: 'tracker.routeList',
-      triBibliotheque: 'tracker.triBibliotheque',
       brouterProfile: 'tracker.brouterProfile',
       heartRateBelt: 'tracker.heartRateBelt',
       heartRateBelts: 'tracker.heartRateBelts',

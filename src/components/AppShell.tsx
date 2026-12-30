@@ -7,6 +7,7 @@ import { formatClock } from '../core/units';
 import { useIntervalTimer } from '../hooks/useIntervalTimer';
 import { useLongPress } from '../hooks/useLongPress';
 import { togglePauseRecording, useRecorderStatus, useRecordingClock, type RecorderStatus } from '../hooks/useRecorder';
+import { useForgetSessionSort } from '../hooks/useSessionSort';
 import { effectiveLongPressMs, useVisibility } from '../hooks/useSportSettings';
 import { formatIntervalClock, phaseName } from '../recording/intervalTimer';
 import { TIMER_RECORD_PATH } from '../recording/workoutLists';
@@ -184,6 +185,7 @@ function AppShell() {
   const location = useLocation();
   const { pathname } = location;
   const navigate = useNavigate();
+  useForgetSessionSort(pathname, location.search);
   // Touche retour d'Android : vers la page au-dessus, en remplaçant l'adresse (l'historique n'y sert plus).
   const locationRef = useRef(location);
   useEffect(() => { locationRef.current = location; }, [location]);

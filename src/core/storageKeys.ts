@@ -60,8 +60,6 @@ export const STORAGE_KEYS = {
   planning: 'tracker.planning',
   /** Tri de la liste des itinéraires (`pages/RoutesPage.tsx`). */
   routeList: 'tracker.routeList',
-  /** Tris des listes de sessions, un ou deux à la suite (`hooks/useSessionSort.ts`). */
-  triBibliotheque: 'tracker.triBibliotheque',
   /** Profil de calcul d'itinéraire déposé chez BRouter (`hooks/usePlannedRoute.ts`). */
   brouterProfile: 'tracker.brouterProfile',
   /** Ancienne ceinture cardio retenue, une seule (`platform/heartRate.ts`). */

@@ -1,21 +1,38 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useLayoutEffect, useSyncExternalStore } from 'react';
+import { useLocation } from 'react-router-dom';
 import type { Activity } from '../core/activities';
-import { STORAGE_KEYS } from '../core/storageKeys';
-import { commonSortUnits, readSessionOrder, type SessionOrder, type SessionSortUnits } from '../library/sessionSort';
-import { jsonStore } from '../platform/storage';
+import { sortedListOf } from '../core/parentPage';
+import { commonSortUnits, keptAfter, orderFor, type KeptOrder, type SessionOrder, type SessionSortUnits } from '../library/sessionSort';
+import { createStore } from './createStore';
 import { effectiveDistanceUnit, effectiveSpeedUnit } from './useSportSettings';
 
+/** Tris choisis, en mémoire vive seulement : un lancement ou un rechargement repart sur « récentes ». */
+const keptStore = createStore<KeptOrder | null>(null);
+
 /**
- * Tris choisis pour les listes de sessions (lot 372), propres à l'appareil : les mêmes dans toutes les bibliothèques,
- * la liste d'un lieu et les résultats de la carte des sorties. `then` était absent avant ce lot.
+ * Tris de la liste de sessions affichée (lot 372) : « récentes » à chaque entrée dans la liste ; le choix ne reste
+ * qu'au retour d'une sortie regardée (lot 386, `useForgetSessionSort`).
  */
 export function useSessionSort(): [SessionOrder, (next: SessionOrder) => void] {
-  const [order, setOrder] = useState<SessionOrder>(() => readSessionOrder(jsonStore.read(STORAGE_KEYS.triBibliotheque)));
+  const { pathname, search } = useLocation();
+  const list = sortedListOf(pathname, search);
+  const order = useSyncExternalStore(keptStore.subscribe, () => orderFor(keptStore.get(), list));
   const choose = useCallback((next: SessionOrder) => {
-    setOrder(next);
-    jsonStore.write(STORAGE_KEYS.triBibliotheque, { sort: next.first, then: next.then });
-  }, []);
+    if (list !== null) keptStore.set({ list, order: next });
+  }, [list]);
   return [order, choose];
+}
+
+/**
+ * Oublie les tris dès qu'on quitte leur liste pour autre chose que ses analyses. Posé une fois, par le cadre des pages
+ * (`AppShell`), qui voit passer toutes les adresses.
+ */
+export function useForgetSessionSort(pathname: string, search: string): void {
+  useLayoutEffect(() => {
+    const kept = keptStore.get();
+    const next = keptAfter(kept, sortedListOf(pathname, search));
+    if (next !== kept) keptStore.set(next);
+  }, [pathname, search]);
 }
 
 /** Unités du titre d'un palier, d'après les activités de ses lignes. */
