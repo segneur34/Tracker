@@ -354,7 +354,6 @@ Chaque clé garde son texte brut et l'objet qui en vient (`{raw, parsed}`) : tan
 | `tracker.itineraireEnCours` | `hooks/routeDraftStore.ts`, `planning/routeDraft.ts` | itinéraire en cours de Planifier, gardé jusqu'à « Enregistrer », « Tout effacer », la corbeille de la carte ou « Supprimer » en quittant (points 409 et 410) ; « Réglages d'usine » le garde, « Tout supprimer » l'efface |
 | `tracker.brouterProfile` | `hooks/usePlannedRoute.ts` | `{ id }`, id du profil maison sur brouter.de, renvoyé sur cet id à chaque lancement ; propre à l'appareil |
 | `tracker.routeList` | `pages/RoutesPage.tsx` | `{ sort }`, tri de la liste des itinéraires |
-| `tracker.triBibliotheque` | `hooks/useSessionSort.ts` | `{ sort; then }`, les deux tris des listes de sessions, bibliothèques, liste d'un lieu et sélections de la carte (point 451) ; `then` absent avant le lot 372 ; propre à l'appareil |
 | `tracker.heartRateBelts` | `platform/heartRate.ts`, `platform/beltList.ts` | liste des ceintures et montres retenues, `{ address; name; random?; kind? }` chacune (type d'adresse appris par la recherche, point 146 ; `kind`, ceinture ou montre, dit par l'utilisateur, d'où `hrDevice` dans la fiche, lot 341) ; propre à l'appareil (points 115 et 315) |
 | `tracker.heartRateBelt` | `platform/heartRate.ts` | l'appareil actif, celui du prochain départ, ou `null` ; à la première lecture de la liste, la ceinture déjà reliée y est reprise d'office, sans perte (point 315) |
 | `tracker.permissionsSeenVersion` | `platform/permissions.ts` | version de l'application pour laquelle la carte « Autorisations » a été vue (« Plus tard » ou tout accordé) ; la carte revient à la version suivante s'il manque une autorisation (point 119) |
@@ -369,6 +368,8 @@ Chaque clé garde son texte brut et l'objet qui en vient (`{raw, parsed}`) : tan
 | `tracker.tileUrls` | `platform/tileCache.ts` | `Partial<Record<MapBase, string>>`, adresse des tuiles de chaque fond quand l'utilisateur ne veut pas celle d'origine (point 309), relue à chaque demande ; propre à l'appareil |
 | `tracker.theme` | `theme/theme.ts`, `hooks/useTheme.ts` | `{ choice: 'clair' \| 'sombre' \| 'auto'; eco }`, Auto au départ (point 181) ; propre à l'appareil, hors du fichier de réglages ; lu de façon synchrone avant `initStorage` puis reposé, sans flash |
 | `tracker.sailingNotes` | ancienne clé | notes d'avant le dossier, lues seulement pour reprendre celles d'une trace importée |
+
+Les tris des listes de sessions ne sont pas rangés : ils vivent en mémoire vive (`hooks/useSessionSort.ts`), pour la seule liste affichée et ses analyses.
 
 `StoredSettings` contient :
 - la liste des activités et sa version (`activitiesVersion`, point 81 : une liste d'avant est mise à jour une fois au démarrage) ; une activité cachée porte `hidden: true`, une famille cachée est dans `hiddenFamilies` (point 100 : ni proposées ni listées, sessions comprises ; une famille sans activité visible est cachée ; `useVisibility` en donne la vue) ;

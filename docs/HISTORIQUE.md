@@ -2181,3 +2181,15 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
 453. La tuile de la carte en dessin plein, la page renommée « Carte des activités » (lot 380 ; 27/12, clos sans essai).
     - **Décision** : le nom seul sur un dessin de carte, à la place de l'icône et des comptes. Les fichiers, composants et l'adresse `/carte` gardent leur nom.
     - **Piège** : la tuile garde un fond opaque sous le dessin, car elle cache les radicelles de la racine qui pendent dessous (contrôlé par `largeur.mjs`).
+
+454. Un onglet ouvert par la barre d'une analyse s'amène à l'écran (lot 382 ; 30/12, clos sans essai).
+    - **Décision** : comme depuis une tuile de « général » ; rien s'il y est déjà, rien en fermant, ni par « tout ouvrir » ou « avancé ».
+    - **Piège** : le défilement attend deux images (panneau monté et remis à sa place), puis suit le panneau 1,5 s s'il grandit ou bouge ; tout geste arrête ce suivi.
+
+455. Entrer dans une liste de sorties repart sur le tri par date (lot 386 ; 30/12, clos sans essai).
+    - **Décision** : les dernières sorties toujours en tête ; le tri choisi ne reste qu'au retour d'une sortie regardée, et n'est plus rangé sur l'appareil. DECISIONS §8.
+    - **Piège** : `useRetainedScroll` ne distingue pas un retour d'une nouvelle entrée ; d'où `sortedListOf` (`core/parentPage.ts`), qui rattache chaque adresse à sa liste, analyses comprises.
+
+456. Deuxième rangée de chiffres dans les cadres des sorties, sur ordinateur (lot 383 ; 30/12, clos sans essai).
+    - **Décision** : les cadres étaient vides sur grand écran ; petites cases, chiffres du sport seulement, le téléphone inchangé. DECISIONS §8.
+    - **Piège** : `flightS` n'existe qu'en surf ; en voile, le temps en vol est `movingTimeS` sur un support à foil, ailleurs il ne se nomme jamais « en vol ».
