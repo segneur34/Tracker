@@ -1947,9 +1947,15 @@ function essaiPauseEnregistrement(logger as Logger) as Boolean {
 // Ce que fait le haut droit, ce que propose le milieu gauche et ce que dit le signe, pour tous les états.
 (:test)
 function essaiChoixDePause(logger as Logger) as Boolean {
-    Test.assert(actionHautDroit(false, false, false) == :direct && actionHautDroit(false, true, false) == :direct);
-    Test.assert(actionHautDroit(true, false, false) == :choisir && actionHautDroit(true, false, true) == :pauseTimer);
-    Test.assert(actionHautDroit(true, true, false) == :reprendre && actionHautDroit(true, true, true) == :reprendre);
+    // Sans timer : démarrer et reprendre tout de suite ; seule la pause d'une session en cours se demande, puis se confirme.
+    Test.assert(actionHautDroit(false, false, false, false) == :direct && actionHautDroit(false, true, false, false) == :direct);
+    Test.assert(actionHautDroit(false, false, false, true) == :choisir && actionHautDroit(false, false, true, true) == :confirmer);
+    // Avec un timer, rien ne dépend de la session d'ici.
+    for (var i = 0; i < 2; i++) {
+        var enCours = i == 1;
+        Test.assert(actionHautDroit(true, false, false, enCours) == :choisir && actionHautDroit(true, false, true, enCours) == :pauseTimer);
+        Test.assert(actionHautDroit(true, true, false, enCours) == :reprendre && actionHautDroit(true, true, true, enCours) == :reprendre);
+    }
     Test.assert(choixMilieuGauche(true, ENR_AUCUN) == :tout && choixMilieuGauche(false, ENR_COURS) == :tout);
     Test.assert(choixMilieuGauche(false, ENR_AUCUN) == :ici);
     Test.assert(signeEnregistrement(EN_COURS, true, ENR_PAUSE) == :enregistre && signeEnregistrement(EN_PAUSE, false, ENR_COURS) == :pause);
@@ -1957,6 +1963,220 @@ function essaiChoixDePause(logger as Logger) as Boolean {
     Test.assert(signeEnregistrement(AVANT_DEPART, false, ENR_AUCUN) == :non);
     // Une session que la montre a arrêtée d'elle-même ne se dit pas en cours.
     Test.assert(signeEnregistrement(EN_COURS, false, ENR_AUCUN) == :non);
+    return true;
+}
+
+// --- La pause en deux appuis, dans tous les sports (élément 385). ---
+
+// Le choix, seul : sans timer, son délai et les rebonds ; pendant un timer, ouvert tant qu'on n'a pas choisi ; le timer qui
+// finit ou qui part le ferme ; l'horloge qui recule.
+(:test)
+function essaiChoixSeul(logger as Logger) as Boolean {
+    var c = new ChoixPause();
+    Test.assert(!c.ouvert(0, false) && !c.ouvert(0, true));
+    // Confirmé une seconde après ; à quatre secondes pile, refermé, et il le reste.
+    c.ouvrir(10000, false);
+    Test.assert(c.ouvert(10000, false) && c.ouvert(11000, false) && c.confirmer(11000));
+    Test.assert(c.ouvert(10000 + CHOIX_PAUSE_MS - 1, false) && !c.ouvert(10000 + CHOIX_PAUSE_MS, false) && !c.ouvert(10001, false));
+    // Une rafale ne confirme pas, un vrai second appui si ; les appuis ignorés ne prolongent pas l'attente.
+    c.ouvrir(0, false);
+    Test.assert(!c.confirmer(200) && !c.confirmer(400) && c.ouvert(400, false) && c.confirmer(800));
+    c.ouvrir(0, false);
+    Test.assert(!c.confirmer(REBOND_MS - 1) && !c.ouvert(CHOIX_PAUSE_MS, false));
+    c.ouvrir(0, false);
+    Test.assert(c.confirmer(REBOND_MS));
+    // Pendant un timer, pas de délai ; le timer fini, ou parti entre-temps, il se ferme.
+    c.ouvrir(0, true);
+    Test.assert(c.ouvert(10 * CHOIX_PAUSE_MS, true) && !c.ouvert(10 * CHOIX_PAUSE_MS, false) && !c.ouvert(1, true));
+    c.ouvrir(0, false);
+    Test.assert(!c.ouvert(1000, true) && !c.ouvert(1000, false));
+    // L'horloge recule (le compteur de la montre fait son tour) : refermé.
+    c.ouvrir(5000, false);
+    Test.assert(!c.ouvert(1000, false));
+    return true;
+}
+
+// La vue des essais : les vrais boutons et les vrais écrans, dessinés hors de la montre, et le temps qui passe entre deux
+// appuis.
+(:test)
+class VueEssai extends TrackerVue {
+
+    var boutons as TrackerBoutons or Null = null;
+
+    function initialize(enregistreur as Enregistreur) {
+        TrackerVue.initialize(enregistreur);
+        boutons = new TrackerBoutons(enregistreur, self);
+    }
+
+    function touche(cle as WatchUi.Key) as Boolean {
+        return (boutons as TrackerBoutons).onKey(new WatchUi.KeyEvent(cle, WatchUi.PRESS_TYPE_ACTION));
+    }
+
+    function nombre() as Number {
+        return ecrans().size();
+    }
+
+    function ecran() as Ecran {
+        return ecrans()[_indice];
+    }
+
+    // La question ouverte par le haut droit, comme si elle datait de ms millisecondes.
+    function demanderIlYA(ms as Number) as Void {
+        fermerChoix();
+        touche(WatchUi.KEY_ENTER);
+        choix.ouvrir(System.getTimer() - ms, false);
+    }
+
+    // Un dessin, et si l'écran montré a posé la question.
+    function pose(dc as Dc) as Boolean {
+        onUpdate(dc);
+        return ecran().pauseDemandee;
+    }
+}
+
+// Toutes les activités de la table, et une reçue du téléphone, sur chacun de leurs écrans, « Timer » compris une fois le
+// timer arrêté : un appui demande sans rien arrêter, sans second appui le même écran revient, un second met en pause, un
+// seul reprend.
+(:test)
+function essaiPauseDeTousLesSports(logger as Logger) as Boolean {
+    var gardeRecues = activitesRecues;
+    var gardeFiches = fichesRecues;
+    retenirActivites([["a-trail", "Trail", 20, 0xF0504A]]);
+    var codes = ([] as Array<Number>).addAll(FAMILLES);
+    codes.addAll([1, 2, 3, 4, 5, 6, 7, 8, CODE_BATEAU, CODE_FRACTIONNE_VELO, CODE_RECUES] as Array<Number>);
+    var reglages = System.getDeviceSettings();
+    var image = Graphics.createBufferedBitmap({ :width => reglages.screenWidth, :height => reglages.screenHeight }).get() as Graphics.BufferedBitmap;
+    var dc = image.getDc();
+    var haut = WatchUi.KEY_ENTER;
+    var vus = 0;
+    var bien = true;
+    for (var tour = 0; tour < 2; tour++) {
+        var e = new EnregistreurEssai();
+        if (tour == 1) {
+            // Arrêté avant la session et tenu pour dit : les appuis l'enverraient sinon par la vraie liaison, où le simulateur
+            // se fige.
+            e.timer.retenirSeances([["A", [[1, 3, 30, 20]]]]);
+            e.timer.lancer(e.timer.seances[0]);
+            e.timer.commander(CMD_ARRETER);
+            e.timer.taire();
+            e.timer.aDire = false;
+        }
+        var vue = new VueEssai(e);
+        for (var i = 0; i < codes.size(); i++) {
+            e.activite = codes[i];
+            e.etat = EN_COURS;
+            var nombre = vue.nombre();
+            for (var k = 0; k < nombre; k++) {
+                var ecran = vue.ecran();
+                bien = bien && !vue.pose(dc);
+                // Un appui : la question, la session toujours en cours ; un rebond n'y change rien.
+                bien = bien && vue.touche(haut) && vue.choixMontre() && vue.pose(dc) && e.etat == EN_COURS && e.enregistreVraiment();
+                bien = bien && vue.touche(haut) && vue.choixMontre() && e.etat == EN_COURS;
+                // Quatre secondes sans second appui : le même écran, sans la question.
+                vue.demanderIlYA(CHOIX_PAUSE_MS);
+                bien = bien && !vue.pose(dc) && vue.ecran() == ecran && e.etat == EN_COURS && e.enregistreVraiment();
+                // Le second appui met en pause, un seul reprend.
+                vue.demanderIlYA(1000);
+                bien = bien && e.etat == EN_COURS && vue.touche(haut) && e.etat == EN_PAUSE && !vue.pose(dc);
+                bien = bien && vue.touche(haut) && e.etat == EN_COURS && !vue.pose(dc) && vue.ecran() == ecran;
+                if (!bien) {
+                    logger.error("activité " + codes[i] + ", écran " + k + ", tour " + tour);
+                    Test.assert(false);
+                }
+                vus += 1;
+                vue.ecranSuivant();
+            }
+        }
+    }
+    activitesRecues = gardeRecues;
+    fichesRecues = gardeFiches;
+    logger.debug(codes.size() + " activités, " + vus + " écrans");
+    return true;
+}
+
+// Pendant l'attente, la session reçoit ses positions ; une fois en pause, non.
+(:test)
+function essaiEnregistreEnAttendant(logger as Logger) as Boolean {
+    var e = new EnregistreurEssai();
+    var vue = new VueEssai(e);
+    var mesures = new Mesures(false);
+    e.mesures = mesures;
+    e.etat = EN_COURS;
+    vue.touche(WatchUi.KEY_ENTER);
+    var t0 = Time.now().value();
+    for (var k = 0; k < 4; k++) {
+        e.recevoirPosition(t0 + k, 5.0f, 0.8d + k * 7.85e-7d, 0.1d, 0.0f, Position.QUALITY_GOOD);
+    }
+    Test.assert(vue.choixMontre());
+    Planche.verifierProche(logger, "distance pendant l'attente", mesures.distanceM, 15.0f, 1.0f);
+    vue.demanderIlYA(1000);
+    vue.touche(WatchUi.KEY_ENTER);
+    e.recevoirPosition(t0 + 5, 5.0f, 0.8d + 5 * 7.85e-7d, 0.1d, 0.0f, Position.QUALITY_GOOD);
+    Test.assert(e.etat == EN_PAUSE);
+    Planche.verifierProche(logger, "distance en pause", mesures.distanceM, 15.0f, 1.0f);
+    return true;
+}
+
+// Ce qui referme la question : tout autre bouton que la lumière, une pause venue d'ailleurs, la fin de la session, un
+// timer. Aucun de ces chemins ne demande deux appuis.
+(:test)
+function essaiDemandeAnnulee(logger as Logger) as Boolean {
+    var e = new EnregistreurEssai();
+    e.activite = FAMILLE_VOILE;
+    e.etat = EN_COURS;
+    var vue = new VueEssai(e);
+    vue.demanderIlYA(1000);
+    Test.assert(!vue.touche(WatchUi.KEY_LIGHT) && vue.choixMontre());
+    // Le bas droit la referme sans ouvrir la saisie du vent, le même écran dessous.
+    var ecran = vue.ecran();
+    Test.assert(vue.touche(WatchUi.KEY_ESC) && !vue.choixMontre() && e.etat == EN_COURS && vue.ecran() == ecran);
+    // Les boutons de gauche la referment et changent d'écran.
+    vue.demanderIlYA(1000);
+    Test.assert(vue.touche(WatchUi.KEY_DOWN) && !vue.choixMontre() && vue.ecran() != ecran);
+    vue.demanderIlYA(1000);
+    Test.assert(vue.touche(WatchUi.KEY_UP) && !vue.choixMontre() && vue.ecran() == ecran && e.etat == EN_COURS);
+    // L'appui suivant redemande : il ne met pas en pause.
+    Test.assert(vue.touche(WatchUi.KEY_ENTER) && e.etat == EN_COURS && vue.choixMontre());
+    // Une pause faite par ailleurs, puis la reprise : d'un seul appui.
+    vue.demanderIlYA(1000);
+    e.mettreEnPause();
+    Test.assert(!vue.choixMontre());
+    Test.assert(vue.touche(WatchUi.KEY_ENTER) && e.etat == EN_COURS && !vue.choixMontre());
+    // « Enregistrer » et « Supprimer » finissent la session d'un seul choix, la question posée ou non.
+    vue.demanderIlYA(1000);
+    choisirDansMenu(e, :enregistrer);
+    Test.assert(e.fermeture && e.etat == AVANT_DEPART && !vue.choixMontre());
+    var s = new EnregistreurEssai();
+    s.etat = EN_COURS;
+    var vueS = new VueEssai(s);
+    vueS.demanderIlYA(1000);
+    s.supprimer();
+    Test.assert(s.fermeture && !vueS.choixMontre());
+    return true;
+}
+
+// L'écran de choix d'un timer se comporte comme avant : aucun délai, un second appui met le timer seul en pause, même tout
+// de suite ; fini pendant qu'il est ouvert, le haut droit redemande au lieu de mettre la session en pause.
+(:test)
+function essaiChoixPendantUnTimer(logger as Logger) as Boolean {
+    var t = EnregistreurEssai.enTimer();
+    var vue = new VueEssai(t);
+    var c = t.timer.course as CourseTimer;
+    // La question posée avant que le timer parte ne devient pas l'écran de choix.
+    vue.choix.ouvrir(System.getTimer(), false);
+    Test.assert(!vue.choixMontre());
+    vue.touche(WatchUi.KEY_ENTER);
+    vue.choix.ouvrir(System.getTimer() - 10 * CHOIX_PAUSE_MS, true);
+    Test.assert(vue.choixMontre() && c.etat == TIMER_COURT);
+    // Le bas droit : retour, rien n'a changé.
+    Test.assert(vue.touche(WatchUi.KEY_ESC) && !vue.choixMontre() && c.etat == TIMER_COURT && t.etat == EN_COURS);
+    // Le timer fini, l'écran de choix ouvert.
+    vue.touche(WatchUi.KEY_ENTER);
+    t.timer.commander(CMD_ARRETER);
+    Test.assert(!vue.choixMontre());
+    vue.touche(WatchUi.KEY_ENTER);
+    Test.assert(t.etat == EN_COURS && vue.choixMontre());
+    t.timer.taire();
     return true;
 }
 
@@ -2409,8 +2629,12 @@ function essaiPauseDuTelephone(logger as Logger) as Boolean {
     var pause = { "s" => [CMD_PAUSE, 40], "p" => ENR_PAUSE };
     liaison.recevoir(EnregistreurEssai.duTelephone(e, rien, { "s" => rien, "p" => ENR_COURS }));
     Test.assert(e.etat == EN_COURS && !e.timer.aDire && e.departs == 0);
+    // L'écran de choix ouvert au même moment : la pause du téléphone vaut tout de suite, et il se referme.
+    var vue = new TrackerVue(e);
+    vue.ouvrirChoix();
+    Test.assert(vue.choixMontre());
     liaison.recevoir(EnregistreurEssai.duTelephone(e, rien, pause));
-    Test.assert(e.etat == EN_PAUSE && c.etat == TIMER_COURT && !e.timer.aDire);
+    Test.assert(e.etat == EN_PAUSE && c.etat == TIMER_COURT && !e.timer.aDire && !vue.choixMontre());
     // Rien à redire de ce qui vient de lui : au plus un accusé.
     if (liaison.parti != null) {
         Test.assert("ok".equals((liaison.parti as Dictionary)["t"]));

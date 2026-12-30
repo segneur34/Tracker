@@ -51,6 +51,9 @@ class EcranTimer extends EcranFractionne {
         var phase = c != null ? phaseA(c.blocs, c.ecouleMs) : null;
         if (c != null && phase != null && c.actif()) {
             dessinerPhase(dc, enregistreur, palette, c, phase);
+        } else if (pauseDemandee) {
+            // Le timer fini ou arrêté, le haut droit demande la pause de la session, comme sur les autres écrans.
+            dessinerPauseDemandee(dc, palette, palette.gabarit(true));
         } else {
             var texte = WatchUi.loadResource(c == null ? Rez.Strings.AucunTimer : (c.etat == TIMER_FINI ? Rez.Strings.TimerFini : Rez.Strings.TimerArrete)) as String;
             palette.prendreEncre(dc);

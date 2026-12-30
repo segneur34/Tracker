@@ -54,8 +54,8 @@ class Gabarit {
 }
 
 // Dessins communs aux écrans de données, et leur déroulé commun (dessiner) : le haut, la valeur du milieu, le trait,
-// le bas et le nom de l'écran, en titre. En pause et quand le GPS est perdu, le même bandeau remplace la valeur du
-// milieu sur tous les écrans. Chaque écran ne fournit que ses parties (dessinerHaut…, dessinerMilieu, dessinerPied,
+// le bas et le nom de l'écran, en titre. En pause, pendant qu'une pause attend sa confirmation et quand le GPS est perdu,
+// le même bandeau remplace la valeur du milieu sur tous les écrans. Chaque écran ne fournit que ses parties (dessinerHaut…, dessinerMilieu, dessinerPied,
 // nomAffiche).
 class EcranDonnees extends Ecran {
 
@@ -70,6 +70,8 @@ class EcranDonnees extends Ecran {
         dessinerHautDroite(dc, enregistreur, palette, g);
         if (enregistreur.etat == EN_PAUSE) {
             dessinerPause(dc, palette, g, enregistreur.messageCourant());
+        } else if (pauseDemandee) {
+            dessinerPauseDemandee(dc, palette, g);
         } else if (enregistreur.gpsPerdu()) {
             dessinerGpsPerdu(dc, palette, g);
         } else {
@@ -225,11 +227,20 @@ class EcranDonnees extends Ecran {
     // Le bandeau de la pause, à la place du chiffre principal : le mot en encre inversée, et le bouton qui ouvre le
     // menu (enregistrer, supprimer). Un message bref (enregistrement refusé) prend la place du mot le temps qu'il dure.
     function dessinerPause(dc as Dc, palette as Palette, g as Gabarit, message as String or Null) as Void {
+        var mot = message != null ? message : WatchUi.loadResource(Rez.Strings.EnPause) as String;
+        dessinerBandeau(dc, palette, g, mot, WatchUi.loadResource(Rez.Strings.AideMenu) as String);
+    }
+
+    // La pause demandée, l'enregistrement en cours : le mot en question, et le bouton qui la confirme.
+    function dessinerPauseDemandee(dc as Dc, palette as Palette, g as Gabarit) as Void {
+        dessinerBandeau(dc, palette, g, WatchUi.loadResource(Rez.Strings.PauseDemandee) as String, WatchUi.loadResource(Rez.Strings.AideConfirmer) as String);
+    }
+
+    // Un bandeau à la place du chiffre principal : un mot en encre inversée, et dessous ce que fait un bouton.
+    function dessinerBandeau(dc as Dc, palette as Palette, g as Gabarit, mot as String, aide as String) as Void {
         var w = dc.getWidth();
         var h = dc.getHeight();
         var hauteurCentre = Graphics.getFontAscent(palette.grands);
-        var mot = message != null ? message : WatchUi.loadResource(Rez.Strings.EnPause) as String;
-        var aide = WatchUi.loadResource(Rez.Strings.AideMenu) as String;
         var police = policeTexte(dc, mot, w * 60 / 100, hauteurCentre / 2);
         var hauteur = dc.getFontHeight(police);
         dessinerMotInverse(dc, palette, h * g.centreBase / 100 - hauteurCentre / 2 - hauteur / 6, police, hauteur, mot, 10);
@@ -242,7 +253,7 @@ class EcranDonnees extends Ecran {
 // Écran « Général » (classe EcranVitesse, nom :vitesse pour le code et l'outil) : la vitesse du moment en très grand,
 // en nœuds, ou en km/h à terre (Activite.enNoeuds) ; en haut le max (du dernier bord fini, sinon des 30 dernières secondes : maxAMontrer, Bords.mc) et la
 // fréquence cardiaque ; en bas la distance totale et la durée de la session ; l'heure de la montre sous elles. En
-// pause, le mot « pause » prend la place de la vitesse ; GPS perdu, la vitesse est absente et le mot « GPS perdu » est
+// pause, le mot « pause » prend la place de la vitesse, « pause ? » quand elle est demandée ; GPS perdu, la vitesse est absente et le mot « GPS perdu » est
 // écrit sous elle.
 class EcranVitesse extends EcranDonnees {
 

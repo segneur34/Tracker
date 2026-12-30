@@ -63,6 +63,9 @@
         <string id="LibelleVitesse">vitesse</string>
         <!-- En pause : le bouton du bas à droite ouvre le menu de l'application. -->
         <string id="AideMenu">Bas droit : menu</string>
+        <!-- Un premier appui sur le haut droit, en session : la pause est demandée, un second la confirme (ChoixPause.mc). -->
+        <string id="PauseDemandee">PAUSE ?</string>
+        <string id="AideConfirmer">Haut droit : confirmer</string>
         <string id="AideDemarrer">Haut droit : démarrer</string>
         <!-- « Prêt » : le bouton du bas à droite revient à l'écran « Sport ». -->
         <string id="AideSport">Bas droit : sport</string>

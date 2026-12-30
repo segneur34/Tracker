@@ -1,5 +1,6 @@
 import Toybox.Application;
 import Toybox.Lang;
+import Toybox.System;
 import Toybox.WatchUi;
 
 // Ce qu'ont en commun les boutons de la vue principale, de « Sport » et de la saisie de la direction : l'enregistreur, et
@@ -45,7 +46,8 @@ function montrerPhase() as Void {
 }
 
 // Les boutons de la vue principale. Tout se fait aux boutons, jamais au doigt (doigts mouillés) : le toucher est
-// ignoré. En haut à droite : démarrer, mettre en pause, reprendre. En bas à droite (retour) : sur « Prêt », le retour à
+// ignoré. En haut à droite : démarrer, reprendre ; mettre en pause en deux appuis, dans tous les sports (ChoixPause.mc) ;
+// entre les deux, le bas droit referme la question sans rien changer. En bas à droite (retour) : sur « Prêt », le retour à
 // l'écran « Sport » (l'écran le dit) ; en session et en pause, ce que dit basDroitEnSession. Milieu et bas à gauche : en
 // session, l'écran précédent et suivant ; rien sur « Prêt », où l'activité ne se change plus ; appui long du milieu à
 // gauche : le menu de l'application, sur « Prêt », en session et en pause.
@@ -71,10 +73,10 @@ class TrackerBoutons extends BoutonsSansToucher {
         if (touche == WatchUi.KEY_ESC) {
             return boutonRetour();
         }
-        // Boutons de gauche : sur l'écran de choix, ce qui y est écrit ; en session, l'écran précédent ou suivant ; rien sur
-        // « Prêt ».
+        // Boutons de gauche : sur l'écran de choix d'un timer, ce qui y est écrit ; en session, l'écran précédent ou suivant,
+        // la question de la pause refermée ; rien sur « Prêt ».
         if (touche == WatchUi.KEY_UP || touche == WatchUi.KEY_DOWN) {
-            if (_vue.choixMontre()) {
+            if (_vue.choixMontre() && _enregistreur.timer.actif()) {
                 if (touche == WatchUi.KEY_UP) {
                     choisirToutOuIci();
                 } else {
@@ -86,6 +88,7 @@ class TrackerBoutons extends BoutonsSansToucher {
             if (_enregistreur.etat == AVANT_DEPART) {
                 return true;
             }
+            _vue.fermerChoix();
             if (touche == WatchUi.KEY_UP) {
                 _vue.ecranPrecedent();
             } else {
@@ -102,14 +105,24 @@ class TrackerBoutons extends BoutonsSansToucher {
         return false;
     }
 
-    // Démarrer, mettre en pause ou reprendre ; pendant un timer, l'écran de choix d'abord (actionHautDroit). Aussi appelé
+    // Démarrer, ouvrir le choix de la pause puis la confirmer, ou reprendre (actionHautDroit, ChoixPause.mc). Aussi appelé
     // par la démonstration.
     function boutonHaut() as Void {
         var timer = _enregistreur.timer;
-        var action = actionHautDroit(timer.actif(), _enregistreur.quelqueChoseEnPause(), _vue.choixMontre());
+        var action = actionHautDroit(timer.actif(), _enregistreur.quelqueChoseEnPause(), _vue.choixMontre(), _enregistreur.etat == EN_COURS);
         if (action == :choisir) {
             _vue.ouvrirChoix();
+            // Sans timer, l'écran ne change qu'en son milieu : la montre le dit aussi au poignet.
+            if (!timer.actif()) {
+                _enregistreur.vibrerDemande();
+            }
             return;
+        }
+        if (action == :confirmer) {
+            if (!_vue.choix.confirmer(System.getTimer())) {
+                return;
+            }
+            _vue.fermerChoix();
         }
         if (action == :pauseTimer) {
             timer.commander(CMD_PAUSE);
@@ -147,7 +160,8 @@ class TrackerBoutons extends BoutonsSansToucher {
     // la même que celle de la ligne « Vent » ou « Vagues » du menu, dont « OK » et « annuler » ramènent à l'écran de
     // session d'où elle est partie.
     //
-    // Pendant un timer : l'écran de choix se referme, rien n'a changé ; quelque chose en pause, le menu de l'application.
+    // Le choix de la pause ouvert, il se referme, rien n'a changé. Pendant un timer, quelque chose en pause : le menu de
+    // l'application.
     function boutonRetour() as Boolean {
         if (_vue.choixMontre()) {
             _vue.fermerChoix();

@@ -2,25 +2,13 @@ import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-// La pause pendant un timer (éléments 353 et 354, maquette acceptée le 26/12) : ce que fait le haut droit, l'écran où l'on
-// choisit ce qui s'arrête, le signe qui dit si l'on enregistre et le petit logo du haut droit.
+// La pause pendant un timer (éléments 353 et 354, maquette acceptée le 26/12) : l'écran où l'on choisit ce qui s'arrête, le
+// signe qui dit si l'on enregistre et le petit logo du haut droit. Ce que fait le haut droit, avec ou sans timer :
+// ChoixPause.mc.
 
 // Couleurs du signe, jamais seules : une forme et des mots les accompagnent.
 const ROUGE_ENREGISTRE = 0xFF3B30;
 const AMBRE_PAUSE = 0xFFC21A;
-
-// Ce que fait un appui sur le haut droit ; le seul endroit qui en décide. Sans timer en cours, comme toujours : démarrer,
-// mettre en pause ou reprendre tout de suite (:direct). Avec un timer : tout reprendre si quelque chose est en pause
-// (:reprendre), sinon ouvrir l'écran de choix (:choisir), où un second appui met le timer seul en pause (:pauseTimer).
-function actionHautDroit(timerActif as Boolean, enPause as Boolean, choixOuvert as Boolean) as Symbol {
-    if (!timerActif) {
-        return :direct;
-    }
-    if (enPause) {
-        return :reprendre;
-    }
-    return choixOuvert ? :pauseTimer : :choisir;
-}
 
 // Ce que propose le milieu gauche de l'écran de choix : tout mettre en pause (:tout), ou, si personne n'enregistre,
 // enregistrer sur la montre (:ici).

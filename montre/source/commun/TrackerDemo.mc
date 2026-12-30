@@ -372,6 +372,13 @@ function scenarioDemo() as Symbol {
     return :timermuscu;
 }
 
+// Session en cours, la pause demandée par le vrai bouton et jamais confirmée ; la demande est refaite avant de passer, pour
+// que la capture la montre. La sortie du simulateur dit chaque seconde si la montre enregistre : toujours vrai.
+(:scenario_pausedemandee)
+function scenarioDemo() as Symbol {
+    return :pausedemandee;
+}
+
 // L'écran de données montré par la démonstration, choisi à la construction comme le scénario (annotations
 // :ecran_<nom>, base.excludeAnnotations du jungle) ; « Général » (:ecran_vitesse) sans autre réglage, « VMG » par
 // :ecran_vent.
@@ -424,6 +431,8 @@ module Demonstration {
     const AVEC_TIMER = [:timer, :timerrepos, :timerpause, :timergeneral, :pausetotale, :choixpause, :timermenu, :timervitesse, :timermoyenne] as Array<Symbol>;
     // Scénarios du timer du téléphone, sans session ici.
     const TIMER_SEUL = [:timersansenreg, :choixsansenreg, :timertel] as Array<Symbol>;
+    // Secondes entre deux demandes du scénario « pausedemandee », moins que CHOIX_PAUSE_MS.
+    const SECONDES_DEMANDE = 3;
     // Durée de l'appui tenu du scénario « tenue », en secondes (battements de seconde()).
     const SECONDES_TENUE = 3;
     const SECONDES_PASSEES = 140;
@@ -725,6 +734,8 @@ module Demonstration {
             } else if (_scenario == :basdroit || _scenario == :surfbasdroit) {
                 // Le bouton du bas à droite, la session en cours : la saisie de la direction de l'activité.
                 new TrackerBoutons(e, vue).boutonRetour();
+            } else if (_scenario == :pausedemandee) {
+                new TrackerBoutons(e, vue).boutonHaut();
             } else if (boussoleSimulee) {
                 var saisie = ouvrirSaisieVent(e, vue.palette());
                 if (_scenario == :tenue) {
@@ -749,6 +760,14 @@ module Demonstration {
             avancer(e, maintenant());
         }
         e.recevoirFc(FC_SESSION + _pas % 4);
+        if (_scenario == :pausedemandee) {
+            var vue = (Application.getApp() as TrackerApp).vue();
+            if (_pas % SECONDES_DEMANDE == 0 && vue != null) {
+                vue.fermerChoix();
+                new TrackerBoutons(e, vue).boutonHaut();
+            }
+            System.println("pause demandee " + (vue != null && vue.choixMontre()) + ", enregistre " + e.enregistreVraiment());
+        }
         var boutons = _boutonsSaisie;
         if (boutons != null) {
             _secondesTenues += 1;

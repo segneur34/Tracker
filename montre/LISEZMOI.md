@@ -13,6 +13,7 @@ Sans rapport avec l'application du téléphone : rien de `src/` n'est importé (
 | `source/commun/TrackerApp.mc` | point d'entrée : GPS, minuteur d'une seconde, écran de la phase de l'ouverture |
 | `source/commun/Activites.mc` | les cinq familles et les activités (`activiteDeCode`), le parcours de l'ouverture (`Ouverture`), le sport Garmin |
 | `source/commun/Enregistreur.mc` | la session : départ, pause, enregistrement, champs du fichier FIT |
+| `source/commun/ChoixPause.mc` | ce que fait le haut droit et le choix de la pause en deux appuis, pour tous les sports (calcul pur) |
 | `source/commun/Liaison.mc`, `source/commun/CadenceEnvoi.mc` | les messages avec le téléphone, par Garmin Connect : fréquence cardiaque, timer, activités, séances et timers (forme côté téléphone : `src/recording/watchTimer.ts`) ; les listes sont redemandées (`q`) tant que leur version (`v`) n'est pas confirmée |
 | `source/entrainement/` | le timer de fractionné : calcul (`Minuteur.mc`, les mêmes cas que `src/recording/intervalTimer.ts`), suivi et vibrations, séances et timers reçus (30 au plus de chaque), écran « Timer », son menu et la liste des timers |
 | `source/commun/Mouvements.mc` | les mouvements du poignet, bruts à 25 Hz, dans le fichier FIT (voile et surf) |
@@ -77,8 +78,10 @@ Second niveau : les activités de l'utilisateur, envoyées par le téléphone av
 | « Sport » | OK | quitter | famille précédente | famille suivante | rien |
 | Boussole | OK | « sans vent », « sans vagues » ; au menu : annuler | +5° | −5° | fait défiler |
 | « Prêt » | démarrer | retour à « Sport » | rien | rien | menu |
-| Session en cours | pause | saisie du vent ou des vagues ; rien à terre | écran précédent | écran suivant | menu |
+| Session en cours | pause, en deux appuis | saisie du vent ou des vagues ; rien à terre | écran précédent | écran suivant | menu |
 | Pause | reprendre | menu | écran précédent | écran suivant | menu |
+
+La pause, dans tous les sports et sur tous les écrans : le premier appui ouvre un choix où rien n'est arrêté. Pendant un timer, l'écran de choix (`EcranPause.mc`). Sinon « PAUSE ? » à la place de la vitesse (deux vibrations brèves) : un second appui dans les 4 s met en pause (une vibration), sinon l'écran d'avant revient ; à moins de 0,3 s du précédent, un appui ne compte pas. Le bas droit referme la question ; les autres boutons aussi, en gardant leur action. Démarrer, reprendre et finir restent d'un seul appui.
 
 Le menu (`lignesDuMenu`) : direction, l'effacer si elle est connue (à terre, « Retour » à leur place), puis « Quitter » sur « Prêt », « Enregistrer » et « Supprimer » en session ; ces trois ferment l'application. Une application fermée par la montre en pleine session l'enregistre.
 

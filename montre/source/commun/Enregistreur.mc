@@ -43,6 +43,8 @@ const CLE_DERNIERES_VAGUES = "dernieresVaguesDeg";
 // Vibration courte au départ, à la pause, à la reprise et à l'enregistrement : force (%) et durée (ms).
 const VIBRATION_FORCE = 50;
 const VIBRATION_MS = 200;
+// La pause demandée, pas encore faite : deux impulsions brèves, de cette durée comme leur silence (ms).
+const VIBRATION_DEMANDE_MS = 80;
 // Durée d'un message bref (session enregistrée ou supprimée), en secondes.
 const MESSAGE_S = 4;
 // Durée du message d'un enregistrement refusé par la montre, en secondes.
@@ -346,8 +348,8 @@ class Enregistreur {
         return message;
     }
 
-    // Bouton du haut à droite, sans timer en cours : démarrer, mettre en pause, reprendre. Le timer fini, la pause d'une
-    // session qui a couru avec lui se dit encore au téléphone.
+    // Bouton du haut à droite, sans timer en cours : démarrer, mettre en pause (une fois confirmée, ChoixPause), reprendre.
+    // Le timer fini, la pause d'une session qui a couru avec lui se dit encore au téléphone.
     function demarrerOuPause() as Void {
         if (etat == AVANT_DEPART) {
             demarrer();
@@ -780,6 +782,17 @@ class Enregistreur {
     function vibrer() as Void {
         if (Attention has :vibrate) {
             Attention.vibrate([new Attention.VibeProfile(VIBRATION_FORCE, VIBRATION_MS)]);
+        }
+    }
+
+    // La pause est demandée : autre chose que la vibration de la vraie pause, pour les distinguer sans regarder.
+    function vibrerDemande() as Void {
+        if (Attention has :vibrate) {
+            Attention.vibrate([
+                new Attention.VibeProfile(VIBRATION_FORCE, VIBRATION_DEMANDE_MS),
+                new Attention.VibeProfile(0, VIBRATION_DEMANDE_MS),
+                new Attention.VibeProfile(VIBRATION_FORCE, VIBRATION_DEMANDE_MS)
+            ]);
         }
     }
 }

@@ -46,6 +46,8 @@
         <string id="UniteParMinute">/min</string>
         <string id="LibelleVitesse">velocidad</string>
         <string id="AideMenu">Abajo derecha: menú</string>
+        <string id="PauseDemandee">¿PAUSA?</string>
+        <string id="AideConfirmer">Arriba derecha: confirmar</string>
         <string id="AideDemarrer">Arriba derecha: iniciar</string>
         <string id="AideSport">Abajo derecha: deporte</string>
         <string id="PuisQuitter">y salir</string>

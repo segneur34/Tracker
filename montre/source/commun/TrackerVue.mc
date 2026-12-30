@@ -1,9 +1,14 @@
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.System;
 import Toybox.WatchUi;
 
 // Un écran de données qu'on fait défiler aux boutons de gauche : il dessine tout l'écran de la montre.
 class Ecran {
+    // Vrai quand le haut droit vient de demander la pause, sans timer (ChoixPause) : l'écran pose la question au milieu.
+    // Dit par la vue à chaque dessin.
+    var pauseDemandee as Boolean = false;
+
     function initialize() {
     }
 
@@ -62,7 +67,7 @@ class TrackerVue extends WatchUi.View {
     hidden var _avantDepart as EcranAvantDepart;
     hidden var _palette as Palette;
     hidden var _indice as Number = 0;
-    hidden var _choixOuvert as Boolean = false;
+    var choix as ChoixPause = new ChoixPause();
     hidden var _ecranPause as EcranPause;
 
     function initialize(enregistreur as Enregistreur) {
@@ -90,24 +95,26 @@ class TrackerVue extends WatchUi.View {
         return _ecrans;
     }
 
-    // Ouvre l'écran de choix de la pause (EcranPause) par-dessus l'écran montré ; fermerChoix y ramène.
+    // Ouvre le choix de la pause (ChoixPause) : pendant un timer, l'écran de choix (EcranPause) par-dessus l'écran montré ;
+    // sinon la question, dans l'écran montré. fermerChoix ramène à ce qu'il était.
     function ouvrirChoix() as Void {
-        _choixOuvert = true;
+        choix.ouvrir(System.getTimer(), _enregistreur.timer.actif());
         WatchUi.requestUpdate();
     }
 
     function fermerChoix() as Void {
-        _choixOuvert = false;
+        choix.fermer();
         WatchUi.requestUpdate();
     }
 
-    // Vrai si l'écran de choix est montré. Il se ferme de lui-même quand il n'a plus lieu d'être : le timer fini, ou une
-    // pause venue du téléphone.
+    // Vrai si le choix est montré. Il se ferme de lui-même quand il n'a plus lieu d'être : une pause faite par ailleurs, au
+    // téléphone comprise, la session finie, le timer fini ou parti, et sans timer le délai passé.
     function choixMontre() as Boolean {
-        if (_choixOuvert && (_enregistreur.fermeture || !_enregistreur.timer.actif() || _enregistreur.quelqueChoseEnPause())) {
-            _choixOuvert = false;
+        var avecTimer = _enregistreur.timer.actif();
+        if (_enregistreur.fermeture || _enregistreur.quelqueChoseEnPause() || (!avecTimer && _enregistreur.etat != EN_COURS)) {
+            choix.fermer();
         }
-        return _choixOuvert;
+        return choix.ouvert(System.getTimer(), avecTimer);
     }
 
     // Couleurs et polices de la montre, communes aux vues de l'application (saisie du vent).
@@ -116,7 +123,8 @@ class TrackerVue extends WatchUi.View {
     }
 
     function onUpdate(dc as Dc) as Void {
-        if (choixMontre()) {
+        var choixOuvert = choixMontre();
+        if (choixOuvert && _enregistreur.timer.actif()) {
             _ecranPause.dessiner(dc, _enregistreur, _palette);
             return;
         }
@@ -132,6 +140,7 @@ class TrackerVue extends WatchUi.View {
         } else {
             var liste = ecrans();
             var nombre = liste.size();
+            liste[_indice].pauseDemandee = choixOuvert;
             liste[_indice].dessiner(dc, _enregistreur, _palette);
             // Au bord gauche, à mi-hauteur, à côté du bouton du milieu, qui change d'écran avec celui du bas : un petit
             // rond par écran offert, de haut en bas dans l'ordre où on les fait défiler, plein pour l'écran montré, un
