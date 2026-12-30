@@ -18,7 +18,7 @@ import type { NativeCatchUp } from '../../recording/nativeLog';
 import { NO_ALERTS, SENSORS_PAUSE_ERROR, SENSORS_RESUME_ERROR } from '../../recording/recorderAlerts';
 import {
   NO_RECOVERY_SERVICES, interruptedAtMs, journalExtras, rebuildRecordingStats, recordedWithPositions, recoveryDecision, resumedPhase,
-  type RecordedTrack, type RecoveryJournal,
+  tracklessEndMs, type RecordedTrack, type RecoveryJournal,
 } from '../../recording/resume';
 import { splitIntoSegments, type RecordingStats } from '../../recording/session';
 import { effectiveRecordingProfile, readStoredActivities } from '../../settings/storedSettings';
@@ -134,6 +134,8 @@ export const restoreFromJournal = (parsed: ParsedJournal, activity: Activity, so
   const withPositions = hasPositions(activity.base);
   beginSession({ withPositions, source: withPositions ? source : null, profile: effectiveRecordingProfile(activity), startedAtMs: parsed.header?.startedAtMs ?? Date.now() });
   rec.pendingLines = '\n';
+  // Déjà coupée une fois, sans trace encore (n° 390) : ce qui est mesuré va tout de suite au journal.
+  rec.heldLines = null;
   const stats = loadPointsFromJournal(parsed, withPositions);
   rec.intervalRuns = new Map(parsed.intervalRuns.map((run) => [run.startedAtMs, run]));
   rec.marks = parsed.marks;
@@ -242,7 +244,7 @@ const resumeSilently = async (text: string, read: ParsedJournal, activity: Activ
     }
     setState({ status: pause.pauseClock ? 'paused' : 'recording', resuming: false, landOnRecording: true, ...pause });
     // Hors pause, le premier point ouvre le segment neuf ; en pause, il attend la reprise.
-    if (rec.withoutBelt) startClock();
+    startClock();
     if (rec.gpsWatchOn && rec.currentProfile) {
       // Rien n'est dû avant une position, mais le service peut se taire dès maintenant : le minuteur repart d'ici.
       const armedStep = gpsWatchOnFix(START_GPS_WATCH, Date.now(), rec.currentProfile);
@@ -304,7 +306,9 @@ export const recoveredPending = async (parsed: ParsedJournal, activity: Activity
     heart: splitIntoSegments(parsed.heartFixes, parsed.heartBreaks),
   };
   const { intervals, marks: recoveredMarks, test } = journalExtras(parsed, recordedWithPositions(activity?.base ?? null, recorded));
-  return buildPendingSession(activity, recorded, true, intervals, recoveredMarks, motion, test, parsed.header?.startedAtMs ?? null, parsed.hrDevice);
+  return buildPendingSession(
+    activity, recorded, true, intervals, recoveredMarks, motion, test, parsed.header?.startedAtMs ?? null, parsed.hrDevice, tracklessEndMs(parsed)
+  );
 };
 
 /**
@@ -364,7 +368,10 @@ const recoverOnce = async (): Promise<JournalRecovery> => {
     const decidedAtMs = Date.now();
     const facts = recoveryFactsOf(parsed, catchUp.caughtUpToMs);
     const canContinue = recoveryDecision({ ...facts, services: NO_RECOVERY_SERVICES, nowMs: decidedAtMs }) === 'offer';
-    if (!pending) return 'free';
+    if (!pending) {
+      setState({ alerts: { outcome: "Enregistrement interrompu avant d'avoir rien mesuré : rien n'est rangé." } });
+      return 'free';
+    }
     if (canContinue) {
       // Pas rangée : rangée puis continuée, elle passerait pour un doublon d'elle-même (même instant de départ).
       // « Continuer l'enregistrement » est sur la page Enregistrer : y mener, sinon l'offre reste invisible depuis l'accueil.

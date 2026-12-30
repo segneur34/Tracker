@@ -523,7 +523,7 @@ describe.each([1, 5])('rattrapage à %i Hz', (hz) => {
     const text = cutBefore(live.lines, 12);
     const { result, parsed } = caughtUp(text, steps);
     expect(result.guardStop).toEqual({ atMs: at(3620), reason: 'still' });
-    expect(result.lines[result.lines.length - 1]).toBe(journalStopLine(at(3620)));
+    expect(result.lines[result.lines.length - 1]).toBe(journalStopLine(at(3620), true));
     expect(parsed.stoppedAtMs).toBe(at(3620));
     expect(parsed.fixes).toEqual(parseJournal(live.text).fixes);
 
@@ -541,7 +541,7 @@ describe.each([1, 5])('rattrapage à %i Hz', (hz) => {
     const text = cutBefore(live.lines, 12);
     const { result, parsed } = caughtUp(text, steps);
     expect(result.guardStop).toBeNull();
-    expect(result.lines).not.toContain(journalStopLine(at(3620)));
+    expect(result.lines).not.toContain(journalStopLine(at(3620), true));
     expect(parsed.stoppedAtMs).toBeNull();
     expect(parsed.fixes).toHaveLength(fixes.length);
     expect(parsed.fixes[parsed.fixes.length - 1].timeMs).toBe(at(3720 - 1 / hz));

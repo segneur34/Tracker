@@ -10,6 +10,7 @@ import type { IntervalSeries } from '../../recording/intervalTimer';
 import type { NativeStopReason, SpeedAccuracy } from '../../recording/nativeLog';
 import { NO_ALERTS, withAlert, type RecorderAlertCause, type RecorderAlerts } from '../../recording/recorderAlerts';
 import type { BeltAside } from '../../recording/recordingRetry';
+import type { WithoutTrace } from '../../recording/resume';
 import { EMPTY_RECORDING_STATS, type PauseClock, type RecordingStats } from '../../recording/session';
 import { createListeners } from '../createStore';
 
@@ -32,6 +33,8 @@ export interface PendingSession {
   sport: SportType | null;
   /** Activité de la session ; `null` avec `sport` nul. */
   activity: Activity | null;
+  /** Le GPS n'a rien donné (n° 390) : rangée sans trace sous la muscu (`sport`, `activity`), partie sous celle-ci ; `null` sinon. */
+  withoutTrace: WithoutTrace | null;
   /** Positions gardées ; sans position (muscu), mesures de la ceinture (0 : durée seule, lot 210). */
   pointCount: number;
   /** Vrai si elle a été reconstruite depuis le journal d'un enregistrement interrompu. */
@@ -106,6 +109,8 @@ export interface SavedSession {
   /** `null` : session à classer (`PendingSession.sport`). */
   sport: SportType | null;
   activity: Activity | null;
+  /** `PendingSession.withoutTrace` : la carte de fin le dit. */
+  withoutTrace: WithoutTrace | null;
   pointCount: number;
   /** Vrai si elle a été reconstruite depuis le journal d'un enregistrement interrompu. */
   recovered: boolean;

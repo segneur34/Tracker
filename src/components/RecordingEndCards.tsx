@@ -89,7 +89,9 @@ function EndHeading({ title, content, activity, fileName, libraryFile }: {
  */
 export function PendingSessionCard({ pending, analyzing, rangeFailed }: { pending: PendingSession; analyzing: boolean; rangeFailed: boolean }) {
   const title = rangeFailed ? 'Rangement impossible' : pending.recovered ? 'Session interrompue récupérée' : 'Session terminée';
-  const what = `${pending.activity?.name ?? 'À classer'}, ${keptText(pending.sport, pending.pointCount)}.`;
+  const { withoutTrace } = pending;
+  const name = (withoutTrace ?? pending).activity?.name ?? 'À classer';
+  const what = `${name}, ${withoutTrace ? 'sans trace GPS, ' : ''}${keptText(pending.sport, pending.pointCount)}.`;
   const explanation = rangeFailed
     ? `Elle n'a pas pu être rangée dans la mémoire. ${unrangedSessionText(pending.unwrittenJournal === '')} ; aucun nouvel enregistrement avant qu'elle soit rangée ou supprimée.`
     : pending.canContinue
@@ -177,7 +179,7 @@ export function SavedSessionCard({ saved, arrivedHere, activities, native }: {
   // Rien à demander ni à dire : l'analyse tout de suite, une fois (le double passage du mode strict compris).
   const opened = useRef(false);
   const direct = arrivedHere && saved.rangedBy === 'finish' && file !== null && saved.sport !== null
-    && intervalActivity === null && saved.motionLeft === null && saved.warning === null;
+    && intervalActivity === null && saved.motionLeft === null && saved.warning === null && saved.withoutTrace === null;
   useEffect(() => {
     if (!direct || opened.current || file === null || saved.sport === null) return;
     opened.current = true;
@@ -191,6 +193,14 @@ export function SavedSessionCard({ saved, arrivedHere, activities, native }: {
       <p className="rec-saved-text">
         {activity?.name ?? 'À classer'}, {keptText(saved.sport, saved.pointCount)}.<br />
         <span className="ui-muted ui-text-s rec-break-all">Rangée dans : {saved.location}</span>
+        {saved.withoutTrace && (
+          <>
+            <br />
+            <span className="ui-text-s" data-testid="rec-end-without-trace">
+              Le GPS n'a pas donné de trace : « {saved.withoutTrace.activity?.name ?? 'Session'} » est rangée en « {activity?.name} », sans carte ni distance.
+            </span>
+          </>
+        )}
         {saved.interruptedAtMs !== null && (
           <>
             <br />

@@ -4,7 +4,7 @@ import { imuFileName, recordFileName, type RecordWithoutSummary } from '../../li
 import { isBlankRecordText } from '../../library/recordText';
 import { syncRouteId } from '../../library/syncRoutes';
 import { returnedTrashGroups, trashFilePath, type TrashEntry } from '../../library/trash';
-import { dropTrashEntries, readTrashIndex } from '../../library/trashFolder';
+import { readTrashIndex, releaseTrashEntries } from '../../library/trashFolder';
 import { parseRouteRecord } from '../../planning/routeRecord';
 import type { MemoryFolder } from '../../platform/memoryFolder';
 import { addGpx, type AddOptions } from './addSession';
@@ -153,5 +153,5 @@ const settlePass = async (): Promise<void> => {
       if (theirs === (await textOf(f, routePath(`${here.base}.gpx`)))) done.push(entry.dir);
     }
   }
-  if (done.length > 0 && f === lib.folder) await dropTrashEntries(f, done);
+  if (done.length > 0 && f === lib.folder) await releaseTrashEntries(f, done);
 };

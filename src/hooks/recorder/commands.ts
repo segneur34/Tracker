@@ -17,7 +17,7 @@ import type { NativeCatchUp } from '../../recording/nativeLog';
 import {
   CAPTURE_NOT_RESUMED, NO_ALERTS, SENSORS_PAUSE_ERROR, SENSORS_RESUME_ERROR, gpxFailureText, joinMessages, withAlert, type RecorderAlerts,
 } from '../../recording/recorderAlerts';
-import { continuedPause } from '../../recording/resume';
+import { MIN_TRACK_POSITIONS, continuedPause } from '../../recording/resume';
 import {
   EMPTY_RECORDING_STATS, isAutoPause, isManualPause, nothingToKeep, splitIntoSegments, withStopPoint, type PauseClock,
 } from '../../recording/session';
@@ -31,7 +31,8 @@ import { abandonResume, beginSession, beltServiceGuard, endSession, heartSourceL
 import { buildPendingSession, ranging, startRanging } from './pending';
 import { afterCurrent, exclusive } from './queue';
 import {
-  keepTimePoint, markManualResume, onSourceError, onSourceLocationOn, receiveFix, startClock, stopClock, tellSourcePaused,
+  keepTimePoint, markManualResume, noteTracklessPause, noteTracklessResume, onSourceError, onSourceLocationOn, receiveFix, releaseHeldLines, startClock,
+  stopClock, tellSourcePaused,
 } from './reception';
 import { rangeInterrupted, recoverInterruptedRecording, recoveredPending, restoreFromJournal } from './recovery';
 import { rec } from './session';
@@ -69,7 +70,7 @@ const startHeartRateRecording = async (activity: Activity, belt: HeartRateBelt |
     return;
   }
   setState({ status: 'recording' });
-  if (rec.withoutBelt) startClock();
+  startClock();
   try {
     await keepBeltAlive('Tracker enregistre', `Session ${activity.name} en cours`, beltServiceGuard(effectiveRecordingProfile(activity)));
   } catch (err) {
@@ -132,6 +133,7 @@ export const startRecording = exclusive(async (
     await recordingJournal.write(journalHeaderLine(sport, rec.startedAtMs, activity, extras));
     rec.stopSource = await source.start(sourceOptions(activity, profile), receiveFix, onSourceError, onSourceLocationOn);
     setState({ status: 'recording' });
+    startClock();
   } catch (err) {
     rec.stopSource = null;
     stopGpsWatch();
@@ -171,7 +173,8 @@ export const continuePendingSession = exclusive(async (source: LocationSource | 
   const before = state.pending;
   // Pas pendant un « Finir » qui la range : son journal serait relu puis effacé sous elle.
   if (isBusy() || ranging || !before?.canContinue || before.activity === null) return;
-  const activity = before.activity;
+  // Encore sans trace (n° 390) : elle reprend sous l'activité du départ, pas sous la muscu où elle se rangerait.
+  const activity = before.withoutTrace?.activity ?? before.activity;
   const withPositions = hasPositions(activity.base);
   if (withPositions && source === null) return;
   const backToPending = async (why: unknown): Promise<void> => {
@@ -208,9 +211,13 @@ export const continuePendingSession = exclusive(async (source: LocationSource | 
       rec.intervalRuns.set(run.startedAtMs, stopped);
       rec.pendingLines += journalIntervalsLine(stopped);
     }
-    const lifted = continuedPause(parsed, nowMs);
+    // Sans trace (n° 390), une pause déjà levée attend encore sa première position alors que du cœur l'a suivie : la
+    // coupure s'écrit à part, sinon une relecture la compterait dans la durée.
+    const trackless = withPositions && parsed.fixes.length < MIN_TRACK_POSITIONS;
+    const lifted = continuedPause(trackless ? { ...parsed, resumedPause: null } : parsed, nowMs);
     if (lifted.pause) rec.pendingLines += journalPauseLine(lifted.pause.atMs, lifted.pause.autoPartMs);
     if (lifted.resumeLine) rec.pendingLines += journalResumeLine(nowMs);
+    noteTracklessResume(nowMs);
     rec.pendingBreak = true;
     rec.manualBreakAutoPartMs = lifted.autoPartMs;
     // La ceinture du départ, gardée dans l'en-tête, même cessée d'être cherchée en route ; un journal d'avant, qui ne
@@ -248,9 +255,9 @@ export const continuePendingSession = exclusive(async (source: LocationSource | 
     if (motion) await continueCapture(motion, false);
     else if (motion === undefined && await findMotionCapture(rec.startedAtMs).catch(() => null)) setAlert('sensors', CAPTURE_NOT_RESUMED);
     setState({ status: 'recording', resuming: false });
-    if (rec.withoutBelt) startClock();
+    startClock();
     // Muscu à la ceinture : le segment neuf s'ouvre ici, sans attendre qu'elle mesure ; sans effet avec des positions.
-    else keepTimePoint();
+    if (!rec.withoutBelt) keepTimePoint();
   } catch (err) {
     await backToPending(err);
     return;
@@ -274,6 +281,7 @@ const pause = async (): Promise<void> => {
   // Sans position : un point à l'instant de la pause, pour que le segment aille jusqu'à elle même si le minuteur a
   // ralenti écran éteint (lot 210), ou si la ceinture s'est tue avant (lot 338).
   if (rec.heartOnly) keepTimePoint();
+  noteTracklessPause(frozenAtMs);
   // En pause dès l'appui : le GPS restant allumé, une position arrivée pendant l'écriture du journal ne serait pas gardée.
   setState({ status: 'paused', pausedReason: 'manual', pauseClock });
   if (rec.gpsWatchOn) applyGpsWatch(gpsWatchOnPause(rec.gpsWatch));
@@ -403,6 +411,8 @@ export const stopRecording = afterCurrent(async (): Promise<void> => {
   // Ses tours ne vont pas dans la fiche (DECISIONS §5) : rien à écrire avant la remise à zéro.
   resetStopwatch();
   const wasRecording = state.status === 'recording';
+  // Une sortie sans trace (n° 390) finit à l'arrêt, ou à la pause manuelle qui l'a figée.
+  const endedAtMs = isManualPause(state) ? state.pauseClock?.frozenAtMs ?? stoppedAtMs : stoppedAtMs;
   stopGpsWatch();
   stopBeltWatch();
   // Un essai ou une reprise de la ceinture encore en cours ne vaut plus : sa ceinture sera rendue à sa fin.
@@ -416,6 +426,7 @@ export const stopRecording = afterCurrent(async (): Promise<void> => {
     alerts: withAlert(alertsWith('gps', null), 'belt', null),
   });
   // Écrit avant de couper le GPS : une chute d'ici la fin ne propose ni reprise ni « Continuer ».
+  releaseHeldLines();
   rec.pendingLines += journalStopLine(stoppedAtMs);
   await flushJournal();
   try {
@@ -456,7 +467,7 @@ export const stopRecording = afterCurrent(async (): Promise<void> => {
     const intervals = seriesWithin([...rec.intervalRuns.values()], rec.startedAtMs, stoppedAtMs);
     built = await buildPendingSession(
       activity, { segments: caughtUpSegments ?? splitIntoSegments(rec.fixes, rec.segmentBreaks), heart }, false, intervals, [...rec.marks], keptMotion, rec.currentTest,
-      rec.startedAtMs, rec.hrDevice
+      rec.startedAtMs, rec.hrDevice, endedAtMs
     );
     // L'alerte d'une capture incomplète suit la session jusqu'à son rangement, « Réessayer » compris ; de même les lignes
     // que le journal n'a pas pu recevoir (stockage plein), qui partiraient sinon avec la session en cours (`endSession`).

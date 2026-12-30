@@ -2201,3 +2201,12 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
 458. Aucun enregistrement effacé sans que sa trace soit rangée (lot 389 ; 30/12, clos sans essai).
     - **Décision** : un enregistrement repris n'est « déjà là » que si une session du même instant a tous ses points ; sinon il est rangé à côté. L'instant de départ ne suffit pas : la montre et le téléphone partent parfois à la même seconde, et le journal s'effaçait avec la trace du téléphone (relu dans le code, jamais observé).
     - **Piège** : garder deux fichiers au même instant touche tout ce qui ne connaît que l'instant (liste, suppression, corbeille, report des saisies, synchronisation) ; la synchronisation ne suit qu'une trace par instant.
+
+459. Plus de trace effacée ni mal étiquetée après une coupure, une restauration ou un import (lot 391 ; 30/12, clos sans essai : lu dans le code, jamais observé).
+    - **Décision** : une fiche refaite ne devient « enregistrement » que si le GPX le prouve ; la corbeille ne lâche que la trace revenue, l'autre du même départ y reste ; aucun ajout n'écrase un fichier pas encore listé.
+    - **Piège** : retirer une entrée de corbeille efface tout son dossier, et une entrée peut tenir deux traces (la montre cachée, lot 389) ; tout retrait après un retour passe par `releaseTrashEntries`.
+
+460. Une sortie sans position GPS garde son cœur, ses répétitions et ses notes (lot 390 ; 30/12, clos sans essai au téléphone : éprouvé au banc, au programme Windows et à l'écran avec un GPS muet).
+    - **Décision** : sous deux positions, la sortie est rangée sans trace sous la muscu de l'utilisateur, le seul calcul qui sait montrer cela ; son activité d'origine ne reste que dans le titre du GPX. DECISIONS §6.
+    - **Piège** : arrêtée par la garde du service, elle aurait duré des heures : l'arrêt est marqué `'garde'` au journal et la durée s'arrête à la dernière mesure.
+    - **Piège** : l'horloge du téléphone peut avancer sur celle du GPS ; partager le repère d'écriture du journal entre battements et positions retardait l'écriture des positions.

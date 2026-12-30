@@ -682,6 +682,25 @@ describe('réponses définitives : « Tout garder » et « Les garder »', () =>
     expect(after.plan?.items.flatMap((i) => i.ops)).toEqual([]);
   });
 
+  it('« Les garder », supprimée avec une autre trace du même départ (lot 391) : la session revient, l’autre trace reste dans la corbeille', async () => {
+    const pair = pairOf();
+    for (let k = 0; k < 5; k++) putBoth(pair, k);
+    const other = putSyncSession(pair.computer, at(2), { file: fileOf(2).replace('.gpx', '-2.gpx'), seconds: 40 });
+    const otherGpx = pair.computer.text(sessionPath(other));
+    const paths = [fileOf(2), other].flatMap((gpx) => [gpx, recordFileName(gpx)]).map(sessionPath);
+    await stashInTrash(pair.computer, { kind: 'session', paths, main: paths[0], startMs: at(2), name: 'Sortie' }, NOW - 1000);
+    for (const path of paths) pair.computer.drop(path);
+    await run(pair);
+    expect((await run(pair, { heldOnPhone: 'keep' })).kept.fromTrash.sessions).toEqual([at(2)]);
+    for (let k = 0; k < 2; k++) {
+      expect(await bothSides(pair)).toEqual([[0, 1, 2, 3, 4].map(fileOf), [0, 1, 2, 3, 4].map(fileOf)]);
+      const [entry, ...rest] = syncTrashEntries(pair.computer);
+      expect([rest, entry.main, entry.files.map((f) => f.name)]).toEqual([[], other, [other, recordFileName(other)]]);
+      expect(pair.computer.text(`${TRASH_DIR}/${entry.dir}/${other}`)).toBe(otherGpx);
+      expect((await run(pair)).plan?.items.flatMap((i) => i.ops)).toEqual([]);
+    }
+  });
+
   it('« Les garder », corbeille vidée depuis : sans réponse la question revient ; gardée, la session revient du téléphone', async () => {
     const pair = pairOf();
     for (let k = 0; k < 5; k++) putBoth(pair, k);

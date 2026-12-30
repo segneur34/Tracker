@@ -51,3 +51,10 @@ export const isWatchGpx = (gpx: string): boolean => {
   }
   return points > 0;
 };
+
+/**
+ * Vrai si ce GPX prouve à lui seul qu'un téléphone l'a enregistré (lot 391) : écrit par Tracker, avec un cap ou une heure
+ * qui n'est pas à la seconde ronde, ce qu'un FIT converti n'a jamais (`isWatchGpx`). Sans l'un ni l'autre, on ne sait pas : faux.
+ */
+export const isPhoneGpx = (gpx: string): boolean =>
+  CREATOR.exec(gpx)?.[1] === 'Tracker' && (gpx.includes(':course>') || /<time>[\d-]+T\d\d:\d\d:\d\d\.\d*[1-9]\d*Z<\/time>/.test(gpx));

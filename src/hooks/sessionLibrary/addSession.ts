@@ -149,11 +149,14 @@ const prunedMotion = async (
 /**
  * GPX de la session de la mémoire qui tient déjà cette trace (`AddOptions.lastCopy`), partie à `startMs` ; `null` sans
  * elle. Un GPX qui manque ou ne se lit pas ne prouve rien : la trace sera rangée à côté, au pire en double, jamais perdue.
+ * `mislabeled` : dite « import » alors qu'elle a exactement ces points, ceux de l'enregistrement (lot 391).
  */
-const fileHolding = async (startMs: number, text: string): Promise<string | null> => {
-  for (const { file } of lib.all.filter((s) => s.record.summary.startMs === startMs)) {
+const fileHolding = async (startMs: number, text: string): Promise<{ file: string; mislabeled: boolean } | null> => {
+  for (const { file, record } of lib.all.filter((s) => s.record.summary.startMs === startMs)) {
     const filed = await lib.folder?.readText(sessionPath(file)).catch(() => null) ?? null;
-    if (filed !== null && findSession(file) && holdsTrack(filed, text)) return file;
+    if (filed !== null && findSession(file) && holdsTrack(filed, text)) {
+      return { file, mislabeled: record.source === 'import' && holdsTrack(text, filed) };
+    }
   }
   return null;
 };
@@ -220,7 +223,7 @@ export const addGpx = async (text: string, source: SessionSource, options: AddOp
   let holder = options.lastCopy ? await fileHolding(startMs, text) : null;
   // Prise dans la liste une fois toute lecture finie : une saisie faite entre-temps y est.
   const alreadyHere = (): LibrarySession | undefined =>
-    (!options.lastCopy ? findSessionAt(startMs) : holder === null ? undefined : findSession(holder));
+    (!options.lastCopy ? findSessionAt(startMs) : holder === null ? undefined : findSession(holder.file));
   let existing = alreadyHere();
   // Première lecture du dossier en cours : sa session n'est peut-être pas encore publiée, on l'attend (aucune attente sinon).
   if (!existing && lib.scanCompletion) {
@@ -251,7 +254,9 @@ export const addGpx = async (text: string, source: SessionSource, options: AddOp
     // lui manque, sans rien écraser ; de même ses capteurs, s'ils ne sont pas encore là.
     let recordCompleted = false;
     if (incoming && !existing.readOnly && !existing.partial) {
-      const { record, resummarize: stale } = completeRecord(existing.record, incoming);
+      const { record: completed, resummarize: stale } = completeRecord(existing.record, incoming);
+      // Fiche refaite par le balayage sans savoir d'où venait la trace : l'enregistrement repris le prouve (lot 391).
+      const record: SessionRecord = holder?.mislabeled ? { ...completed, source: 'enregistrement' } : completed;
       if (record !== existing.record) {
         noteRecordEdits(existing.file, existing.record, record);
         replaceSession({ ...existing, record });
@@ -302,17 +307,18 @@ export const addGpx = async (text: string, source: SessionSource, options: AddOp
   // sans sa fiche, elle reprend celle de son entrée la plus récente, comme une restauration ; sans ses capteurs, ceux
   // de l'entrée. Ce n'est qu'une fois la session rangée que l'entrée quitte la corbeille : aucune fiche qui n'existait
   // que là n'est perdue. Une fiche apportée par l'import prime : toutes ses entrées partent, comme avant.
+  // Mais aucune entrée ne part si l'import n'a pas tous les points de sa trace : elle en serait la seule copie (lot 391).
   // Rangée à côté d'une autre trace du même instant : la corbeille, qui ne connaît que l'instant, peut tenir l'une ou
   // l'autre ; elle n'est ni lue ni vidée.
   let trashDrop: readonly string[] = options.fromTrash ?? [];
   if (options.fromTrash === undefined && !findSessionAt(startMs)) {
-    const copy = await trashCopyOf(startMs, options.lastCopy ? text : null);
+    const copy = await trashCopyOf(startMs, text, options.lastCopy);
     if (copy !== null && copy !== 'unreadable') {
       const bringsRecord = options.record != null || kept !== undefined;
       const takeRecord = !bringsRecord && copy.recordText !== null && !isBlankRecordText(copy.recordText);
       const takeMotion = !options.motion && copy.motion !== null;
       // Sans fiche apportée, seule l'entrée reprise part : une plus ancienne de la même session reste dans la corbeille.
-      const drop = bringsRecord ? copy.dirs : [copy.dir];
+      const drop = bringsRecord ? copy.heldDirs : copy.heldDirs.filter((dir) => dir === copy.dir);
       if (takeRecord || takeMotion) {
         return addGpx(text, source, {
           ...options,
@@ -326,8 +332,8 @@ export const addGpx = async (text: string, source: SessionSource, options: AddOp
   }
 
   // Un nom en cours de retrait n'est pas repris : la session n'entrerait pas dans la liste (`replaceSession`).
-  const unlisted = options.lastCopy ? await unlistedNames(f, name) : [];
-  const gpx = uniqueSessionFileName(name, [...takenNames(), ...unlisted]);
+  // Un fichier arrivé sous ce nom sans être listé non plus, import compris (lot 391) : il serait écrasé.
+  const gpx = uniqueSessionFileName(name, [...await unlistedNames(f, name), ...takenNames()]);
   // Dossier quitté pendant l'écriture : ce qui y est rangé n'est ni un nom ni une session du suivant.
   const note = (names: readonly string[], present: boolean): void => {
     if (isServedFolder(f)) for (const n of names) noteFile(n, present);

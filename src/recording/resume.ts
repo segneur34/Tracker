@@ -1,4 +1,4 @@
-import type { Activity } from '../core/activities';
+import { baseActivity, sessionActivity, type Activity } from '../core/activities';
 import { marksWithin, type SessionMark } from '../core/sessionMarks';
 import { DEFAULT_RECORDING, hasPositions } from '../core/sportProfiles';
 import type { SportType } from '../core/types';
@@ -7,7 +7,7 @@ import type { HeartDevice } from '../core/watchHeartRate';
 import type { NativeStopReason } from './nativeLog';
 import type { LocationFix } from '../platform/location';
 import {
-  addFixAfterManualPause, addFixToStats, EMPTY_RECORDING_STATS, sessionFileName, sessionTitle, splitIntoSegments, type HeartRateFix,
+  addFixAfterManualPause, addFixToStats, EMPTY_RECORDING_STATS, sessionFileName, sessionTitle, splitIntoSegments, withStopPoint, type HeartRateFix,
   type PauseClock, type RecordingStats,
 } from './session';
 import type { RecoveryServices } from '../platform/recovery';
@@ -120,6 +120,12 @@ export interface RecordedTrack {
   heart: HeartRateFix[][];
 }
 
+/** Positions gardées en deçà desquelles il n'y a pas de trace : la sortie se range sans elle (`withoutTrack`, n° 390). */
+export const MIN_TRACK_POSITIONS = 2;
+
+/** Nombre de positions gardées, tous segments confondus. */
+const positionCount = ({ segments }: RecordedTrack): number => segments.reduce((n, s) => n + s.length, 0);
+
 /** GPX d'une session enregistrée, prêt à ranger. */
 export interface SessionGpx {
   fileName: string;
@@ -137,20 +143,22 @@ export const recordedWithPositions = (sport: SportType | null, recorded: Recorde
 
 /**
  * Appareil à noter dans la fiche (lot 341) : `device`, celui que l'enregistrement tenait, seulement s'il a donné au moins
- * une FC ; `null` sans marque ou sans mesure.
+ * une FC à ce qui est rangé (la trace si elle existe, sinon les mesures seules) ; `null` sans marque ou sans mesure.
  */
 export const recordedHeartDevice = (device: HeartDevice | null, { segments, heart }: RecordedTrack): HeartDevice | null =>
-  [...segments, ...heart].some((segment: ReadonlyArray<{ heartRateBpm?: number }>) => segment.some((fix) => fix.heartRateBpm !== undefined)) ? device : null;
+  (segments.length > 0 ? segments : heart).some((segment: ReadonlyArray<{ heartRateBpm?: number }>) => segment.some((fix) => fix.heartRateBpm !== undefined)) ? device : null;
 
 /**
  * GPX d'un enregistrement, titré du nom de l'activité (« Session » sans activité, rangée « à classer ») ; `null` s'il
  * n'y a rien à garder : moins de deux positions au total, ou, sans position, moins de deux points à l'heure (FC ou
  * non) et, sans aucune FC, moins d'un intervalle `tickMs` du minuteur hors pauses (lot 210). Les positions sont prises
- * telles quelles (cadence déjà jointe par l'appelant).
+ * telles quelles (cadence déjà jointe par l'appelant). `titleName` : celui de l'activité d'origine d'une sortie rangée
+ * sans trace (`withoutTrack`).
  */
-export const recordedSessionGpx = (activity: Activity | null, recorded: RecordedTrack, tickMs: number): SessionGpx | null => {
+export const recordedSessionGpx = (
+  activity: Activity | null, recorded: RecordedTrack, tickMs: number, titleName = activity?.name ?? 'Session'
+): SessionGpx | null => {
   const sport = activity?.base ?? null;
-  const titleName = activity?.name ?? 'Session';
   if (!recordedWithPositions(sport, recorded)) {
     const points = recorded.heart.reduce((n, s) => n + s.length, 0);
     // Mesures de la ceinture, pour le compte de la carte de fin : le point de l'arrêt, sans FC, n'en est pas une.
@@ -165,8 +173,8 @@ export const recordedSessionGpx = (activity: Activity | null, recorded: Recorded
       pointCount: measures,
     };
   }
-  const pointCount = recorded.segments.reduce((n, s) => n + s.length, 0);
-  if (pointCount < 2) return null;
+  const pointCount = positionCount(recorded);
+  if (pointCount < MIN_TRACK_POSITIONS) return null;
   const startMs = recorded.segments.find((s) => s.length > 0)![0].timeMs;
   return {
     fileName: sessionFileName(startMs, sport),
@@ -182,17 +190,75 @@ export interface JournalExtras {
   test: SessionTest | null;
 }
 
+/** Sortie à positions que le GPS n'a pas suivie, rangée sans trace : l'activité sous laquelle elle est partie. */
+export interface WithoutTrace {
+  /** `null` : journal sans en-tête lisible. */
+  activity: Activity | null;
+}
+
+/**
+ * Ce qu'une sortie à positions sans trace (moins de `MIN_TRACK_POSITIONS`) range à sa place (n° 390) : ses points à
+ * l'heure, du départ à `endedAtMs`, sous la muscu de l'utilisateur, le calcul que l'application sait montrer sans
+ * trace (à l'appelant de titrer son GPX du nom de l'activité d'origine). `null` si elle a une trace, si c'est une session
+ * sans position, ou s'il n'y a rien à garder : ni séance du compteur, ni repère, ni test, ni cœur. Sans activité lisible
+ * (journal à l'en-tête abîmé), une position gardée prouve que c'en est une ; sinon, ce peut être une muscu ou une nuit :
+ * rien n'est deviné, `null`. Le cœur seul ne compte qu'à partir de `minS`, l'attente d'avant laquelle aucune trace ne
+ * commence non plus : « Démarrer » puis « Finir » aussitôt ne range rien.
+ */
+export const withoutTrack = (
+  activity: Activity | null,
+  recorded: RecordedTrack,
+  { marks, intervals, test }: JournalExtras,
+  span: { startedAtMs: number | null; endedAtMs: number | null },
+  activities: Activity[],
+  minS: number
+): { activity: Activity; recorded: RecordedTrack } | null => {
+  const positions = positionCount(recorded);
+  if (positions >= MIN_TRACK_POSITIONS || (activity === null ? positions === 0 : !hasPositions(activity.base))) return null;
+  const heart = recorded.heart.filter((s) => s.length > 0);
+  const noted = [...marks.map((m) => m.timeMs), ...intervals.flatMap((s) => s.laps.map((lap) => lap.startMs))];
+  const fromMs = Math.min(span.startedAtMs ?? Infinity, heart[0]?.[0].timeMs ?? Infinity, ...(span.startedAtMs === null ? noted : []));
+  if (!Number.isFinite(fromMs)) return null;
+  const lastHeartMs = heart[heart.length - 1]?.at(-1)?.timeMs ?? fromMs;
+  // Au moins deux instants : une séance ou un repère du tout début ne se perd pas faute de durée.
+  const toMs = Math.max(span.endedAtMs ?? lastHeartMs, lastHeartMs, fromMs + 1);
+  const measured = heart.some((s) => s.some((p) => p.heartRateBpm !== undefined)) && toMs - fromMs >= minS * 1000;
+  if (!measured && noted.length === 0 && test === null) return null;
+  const started = heart.length > 0 && heart[0][0].timeMs <= fromMs ? heart : [[{ timeMs: fromMs }, ...(heart[0] ?? [])], ...heart.slice(1)];
+  return {
+    activity: sessionActivity(activities, null, 'muscu') ?? baseActivity('muscu'),
+    recorded: { segments: [], heart: withStopPoint(started, toMs) },
+  };
+};
+
+/**
+ * Fin d'une sortie sans trace, d'après son journal : la pause en cours, « Arrêter », sinon la dernière heure écrite ou,
+ * plus tard qu'elle, une séance du compteur (sa ligne n'en porte pas), suivie d'un instant pour qu'elle ait commencé.
+ * Arrêtée seule par la garde du service, application fermée : la dernière mesure ou note, pas l'heure de la garde, des
+ * heures plus tard.
+ */
+export const tracklessEndMs = (parsed: ParsedJournal): number | null => {
+  const { openPause, stoppedAtMs, stoppedByGuard, heartFixes, fixes, marks } = parsed;
+  if (openPause) return openPause.atMs;
+  if (stoppedAtMs !== null && !stoppedByGuard) return stoppedAtMs;
+  const written = stoppedByGuard ? [heartFixes, fixes, marks].flatMap((list) => list.at(-1)?.timeMs ?? []) : [parsed.lastLineMs ?? -Infinity];
+  const last = Math.max(...written, ...parsed.intervalRuns.map((run) => run.startedAtMs + DEFAULT_RECORDING.intervalMs));
+  return Number.isFinite(last) ? last : null;
+};
+
 /**
  * Repères, séances du compteur et test d'un journal relu. Le démarrage est le plus tôt de l'heure de l'en-tête
  * (horloge du téléphone) et du premier point (heure du GPS) : une horloge du téléphone en avance n'écarte pas les
- * repères du début (lot 232). Séances du compteur : du démarrage au dernier point gardé ; repères : jusqu'à la fin,
- * une note posée en pause manuelle après le dernier point est gardée ; un test coupé finit au dernier point.
+ * repères du début (lot 232). Séances du compteur : du démarrage au dernier point gardé, ou sans trace à la fin de la
+ * sortie (`tracklessEndMs`) ; repères : jusqu'à la fin, une note posée en pause manuelle après le dernier point est
+ * gardée ; un test coupé finit au dernier point.
  */
 export const journalExtras = (parsed: ParsedJournal, withPositions: boolean): JournalExtras => {
   const points: ReadonlyArray<{ timeMs: number }> = withPositions ? parsed.fixes : parsed.heartFixes;
   const earliest = Math.min(parsed.header?.startedAtMs ?? Infinity, points[0]?.timeMs ?? Infinity);
   const fromMs = Number.isFinite(earliest) ? earliest : 0;
-  const toMs = points[points.length - 1]?.timeMs ?? fromMs;
+  const trackless = withPositions && points.length < MIN_TRACK_POSITIONS;
+  const toMs = (trackless ? tracklessEndMs(parsed) : points[points.length - 1]?.timeMs) ?? fromMs;
   return {
     marks: marksWithin(parsed.marks, fromMs, Infinity),
     intervals: seriesWithin(parsed.intervalRuns, fromMs, toMs),
@@ -206,22 +272,31 @@ export interface JournalSession extends SessionGpx, JournalExtras {
   activity: Activity | null;
   /** Appareil qui a donné la FC, d'après le journal (`ParsedJournal.hrDevice`, `recordedHeartDevice`). */
   hrDevice: HeartDevice | null;
+  /** Rangée sans trace, sous la muscu (`withoutTrack`) ; `null` sinon. */
+  withoutTrace: WithoutTrace | null;
 }
 
 /**
  * Session d'un journal relu, comme la reprise au lancement la reconstruit (`journalSessionActivity`, points, repères,
  * séances, test, GPX), sans la cadence, que seule la capture donne ; `null` s'il n'y a rien à garder.
- * `activities` : celles de l'utilisateur ; `tickMs` : l'intervalle d'enregistrement de son activité.
+ * `activities` : celles de l'utilisateur ; `tickMs` : l'intervalle d'enregistrement de son activité ; `minS` : `withoutTrack`.
  */
-export const sessionFromJournal = (parsed: ParsedJournal, activities: Activity[], tickMs: number): JournalSession | null => {
+export const sessionFromJournal = (
+  parsed: ParsedJournal, activities: Activity[], tickMs: number, minS = DEFAULT_RECORDING.settleMinWaitS
+): JournalSession | null => {
   const activity = journalSessionActivity(parsed, activities);
   const recorded: RecordedTrack = {
     segments: splitIntoSegments(parsed.fixes, parsed.breaks),
     heart: splitIntoSegments(parsed.heartFixes, parsed.heartBreaks),
   };
-  const gpx = recordedSessionGpx(activity, recorded, tickMs);
-  const hrDevice = recordedHeartDevice(parsed.hrDevice, recorded);
-  return gpx && { ...gpx, activity, hrDevice, ...journalExtras(parsed, recordedWithPositions(activity?.base ?? null, recorded)) };
+  const extras = journalExtras(parsed, recordedWithPositions(activity?.base ?? null, recorded));
+  const span = { startedAtMs: parsed.header?.startedAtMs ?? null, endedAtMs: tracklessEndMs(parsed) };
+  const trackless = withoutTrack(activity, recorded, extras, span, activities, minS);
+  const kept = trackless?.recorded ?? recorded;
+  const gpx = recordedSessionGpx(trackless?.activity ?? activity, kept, trackless ? 0 : tickMs, activity?.name);
+  return gpx && {
+    ...gpx, activity: trackless?.activity ?? activity, hrDevice: recordedHeartDevice(parsed.hrDevice, kept), withoutTrace: trackless && { activity }, ...extras,
+  };
 };
 
 /**

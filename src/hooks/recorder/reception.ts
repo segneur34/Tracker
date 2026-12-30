@@ -6,6 +6,7 @@ import { judgeSettle } from '../../recording/gpsSettle';
 import { gpsWatchOnFix } from '../../recording/gpsWatch';
 import { heartRateAt } from '../../recording/heartRate';
 import { journalBreakLine, journalFixLine, journalHeartRateLine, journalResumeLine } from '../../recording/journal';
+import { MIN_TRACK_POSITIONS } from '../../recording/resume';
 import {
   addFixAfterManualPause, addFixToStats, evaluateAutoPause, isNewerFix, keepClockTick, keepHeartRateSample, receivedFixRole, roundFix, shouldFlushJournal,
   type HeartRateFix,
@@ -31,6 +32,7 @@ export const markManualResume = (): number => {
   // Écrit tout de suite : une reprise après une chute doit savoir la pause levée, même sans point gardé depuis.
   const atMs = Date.now();
   rec.pendingLines += journalResumeLine(atMs);
+  noteTracklessResume(atMs);
   void flushJournal();
   return atMs;
 };
@@ -95,6 +97,53 @@ const keepPoint = <P extends HeartRateFix>(fix: P, kept: P[], breaks: number[], 
     rec.lastFlushMs = fix.timeMs;
     void flushJournal();
   }
+};
+
+/**
+ * Sortie à positions qui n'a pas encore de trace (n° 390) : le cœur et l'heure se gardent à part, sans toucher à ce que
+ * la page affiche, pour la ranger sans trace si le GPS ne vient jamais (`withoutTrack`). Dès que la trace existe, tout
+ * cela est oublié (`receiveFix`) : une sortie normale n'en garde rien.
+ */
+const isTrackless = (): boolean => !rec.heartOnly && rec.fixes.length < MIN_TRACK_POSITIONS;
+
+/** Écrit au journal les points d'une sortie sans trace retenus jusque-là (`heldLines`), les suivants tout de suite. */
+export const releaseHeldLines = (): void => {
+  rec.pendingLines += rec.heldLines ?? '';
+  rec.heldLines = null;
+};
+
+const lastHeartMs = (): number | null => rec.heartFixes[rec.heartFixes.length - 1]?.timeMs ?? null;
+
+/** Garde un point à l'heure d'une sortie sans trace ; au journal une fois le délai ordinaire du GPS passé, ou une pause. */
+const keepTracklessPoint = (point: HeartRateFix | null): void => {
+  const recording = rec.currentProfile;
+  if (point === null || recording === null || !isTrackless() || point.timeMs <= (lastHeartMs() ?? -Infinity)) return;
+  rec.heartFixes.push(point);
+  const line = journalHeartRateLine(point);
+  if (rec.heldLines !== null && point.timeMs - rec.startedAtMs < recording.gpsLostDelayS * 1000) {
+    rec.heldLines += line;
+    return;
+  }
+  releaseHeldLines();
+  rec.pendingLines += line;
+  if (shouldFlushJournal(rec.lastTracklessFlushMs, point.timeMs, recording.journalFlushS)) {
+    rec.lastTracklessFlushMs = point.timeMs;
+    void flushJournal();
+  }
+};
+
+/** Pause manuelle d'une sortie sans trace : son segment va jusqu'à elle. À appeler avant la ligne de la pause. */
+export const noteTracklessPause = (atMs: number): void => {
+  if (!isTrackless()) return;
+  releaseHeldLines();
+  keepTracklessPoint({ timeMs: atMs });
+};
+
+/** Fin de cette pause, ou coupure continuée : un segment s'ouvre. À appeler après la ligne de la levée. */
+export const noteTracklessResume = (atMs: number): void => {
+  if (!isTrackless()) return;
+  rec.heartBreaks.push(rec.heartFixes.length);
+  keepTracklessPoint({ timeMs: atMs });
 };
 
 /**
@@ -185,14 +234,26 @@ export const receiveFix = (received: LocationFix): void => {
   }
   if (state.status === 'paused') return;
   keepPoint(fix, rec.fixes, rec.segmentBreaks, journalFixLine(fix), recording.journalFlushS);
+  if (rec.fixes.length === MIN_TRACK_POSITIONS) {
+    // La trace existe : ce qui l'aurait remplacée ne sert plus, et n'est pas écrit s'il ne l'était pas.
+    stopClock();
+    rec.heartFixes = [];
+    rec.heartBreaks = [];
+    rec.heldLines = '';
+  }
 };
 
 /**
  * Reçoit une mesure de la ceinture d'une session sans position (muscu) : une
  * par seconde au plus, gardée comme une position l'est. Ignorée en pause.
+ * D'une sortie à positions, gardée à part tant qu'elle n'a pas de trace
+ * (n° 390), pause automatique comprise.
  */
 export const receiveHeartSample = (sample: HeartRateSample): void => {
   const recording = rec.currentProfile;
+  if (recording !== null && isTrackless() && receivedFixRole(state) === 'evaluate') {
+    keepTracklessPoint(keepHeartRateSample(lastHeartMs(), sample, recording.intervalMs));
+  }
   if (!rec.heartOnly || recording === null || (state.status !== 'starting' && state.status !== 'recording')) return;
   const fix = keepHeartRateSample(rec.lastReceivedMs, sample, recording.intervalMs);
   if (fix === null) return;
@@ -222,17 +283,30 @@ const receiveClockTick = (): void => {
   if (rec.withoutBelt) keepTimePoint();
 };
 
+/** Battement du minuteur d'une sortie sans trace : un point d'heure seule, sauf si la ceinture vient d'en donner un. */
+const receiveTracklessTick = (): void => {
+  if (rec.currentProfile === null || receivedFixRole(state) !== 'evaluate') return;
+  keepTracklessPoint(keepClockTick(lastHeartMs(), Date.now(), rec.currentProfile.journalFlushS * 1000));
+};
+
 /**
  * Lance le minuteur d'une session sans ceinture, avec un point tout de suite. Écran éteint, il peut ralentir : la
- * durée vient de l'heure des points et du point de l'arrêt, jamais de leur nombre (règle 10).
+ * durée vient de l'heure des points et du point de l'arrêt, jamais de leur nombre (règle 10). D'une sortie à
+ * positions, jusqu'à ce qu'elle ait une trace, un point par paquet du journal seulement (n° 390) : après une coupure,
+ * il dit combien de temps elle a duré. Muscu à la ceinture : sans objet.
  */
 export const startClock = (): void => {
   stopClock();
-  receiveClockTick();
-  rec.clockTimer = setInterval(receiveClockTick, rec.currentProfile?.intervalMs ?? DEFAULT_RECORDING.intervalMs);
+  const recording = rec.currentProfile ?? DEFAULT_RECORDING;
+  if (isTrackless()) {
+    rec.clockTimer = setInterval(receiveTracklessTick, recording.journalFlushS * 1000);
+  } else if (rec.withoutBelt) {
+    receiveClockTick();
+    rec.clockTimer = setInterval(receiveClockTick, recording.intervalMs);
+  }
 };
 
-/** Arrête le minuteur des points d'heure seule, s'il tourne. */
+/** Arrête le minuteur de `startClock`, s'il tourne. */
 export const stopClock = (): void => {
   if (rec.clockTimer !== null) clearInterval(rec.clockTimer);
   rec.clockTimer = null;

@@ -674,6 +674,27 @@ describe('montre lue avant le téléphone, parties à la même seconde', () => {
     expect(trashed()).toEqual([at(0)]);
   });
 
+  it.each([['tout de suite', 0], ['une fois supprimée aussi au téléphone', 2]])('sortie entière supprimée à l\'ordinateur avec la montre, restaurée %s (lot 391) : elle revient des deux côtés, la montre reste à la corbeille', async (_what, syncs) => {
+    const app = await watchThenPhone({}, PHONE_S, 0, WATCH_EDITS);
+    stored.set('tracker.montreImports', '[]');
+    expect((await tracesAfter(app)).at(-1)).toBe('MT/MT');
+    await app.library.removeSession(app.here()[0].file);
+    for (let k = 0; k < syncs; k++) await app.synchronize();
+    const inTrash = () => parseTrashIndex(folder.text(TRASH_INDEX_PATH)).entries.flatMap((e) => (
+      e.startMs === at(0) && e.files.some((file) => folder.text(trashFilePath(e.dir, file.name)) === gpxOf(windFit())) ? [e.dir] : []));
+    const held = inTrash();
+    expect(held.length).toBeGreaterThan(0);
+    await app.library.restoreFromTrash(app.library.trashStore.get().entries.find((e) => e.startMs === at(0))!);
+    await settle(app.library);
+    expect(app.here().map((s) => folder.text(sessionPath(s.file)))).toEqual([app.phoneGpx]);
+    // Deux « Synchroniser » de suite, puis plus rien à échanger (`tracesAfter`).
+    const states = await tracesAfter(app);
+    expect(states[1]).toBe(states[0]);
+    expect(states[0]).toMatch(/T\/M?T$/);
+    expect(app.here().map((s) => folder.text(sessionPath(s.file)))).toEqual([app.phoneGpx]);
+    expect(inTrash()).toEqual(held);
+  });
+
   /** Téléphone coupé à 5 min ; la session de la montre supprimée sur l'ordinateur, puis restaurée de sa corbeille. */
   const restoredBeside = async () => {
     const app = await watchThenPhone({}, 300, 0, WATCH_EDITS);
