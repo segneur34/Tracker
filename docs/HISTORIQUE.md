@@ -2193,3 +2193,7 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
 456. Deuxième rangée de chiffres dans les cadres des sorties, sur ordinateur (lot 383 ; 30/12, clos sans essai).
     - **Décision** : les cadres étaient vides sur grand écran ; petites cases, chiffres du sport seulement, le téléphone inchangé. DECISIONS §8.
     - **Piège** : `flightS` n'existe qu'en surf ; en voile, le temps en vol est `movingTimeS` sur un support à foil, ailleurs il ne se nomme jamais « en vol ».
+
+457. La montre n'a plus l'air d'enregistrer quand elle n'enregistre pas (lot 387 ; 30/12, clos sans essai : une vraie panne ne se provoque pas).
+    - **Décision** : relance seule, puis « n'enregistre pas » et vibrations. L'état reste « en cours » : passé en pause, il mettrait le téléphone en pause.
+    - **Piège** : la montre met parfois quelques secondes à dire qu'elle enregistre ; une alerte demande deux signes concordants (relance refusée, ou acceptée sans effet à l'essai suivant).
