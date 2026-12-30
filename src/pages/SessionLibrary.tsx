@@ -24,6 +24,7 @@ import Card from '../components/ui/Card';
 import MoreMenu from '../components/ui/MoreMenu';
 import { FAMILY_ACCENT, FAMILY_LABEL, activitiesOfFamily, activityCounts, sessionActivity, type Activity } from '../core/activities';
 import { sportFamily, type SportFamily } from '../core/sportProfiles';
+import { SCREEN_BREAKPOINTS, useMediaQuery } from '../hooks/useNarrowScreen';
 import { usePreviewCleanup } from '../hooks/usePreviewCleanup';
 import { useRetainedScroll } from '../hooks/useRetainedScroll';
 import { useRouteLibrary } from '../hooks/useRouteLibrary';
@@ -149,6 +150,7 @@ function SessionLibrary({ family }: { family: SportFamily }) {
   );
   // Une activité sans élément ici (ou seule, donc sans onglets) : « tous », jamais une liste vide sans issue.
   const activeFilter = counts.length > 1 && counts.some((c) => c.activity.id === filter) ? filter : 'all';
+  const desktop = useMediaQuery(SCREEN_BREAKPOINTS.desktop);
   const [order, setOrder] = useSessionSort();
   const [sortOpen, setSortOpen] = useState(false);
   /** Paliers de la liste montrée : un seul, sans titre, tant qu'il n'y a pas de second tri (lot 372). */
@@ -182,7 +184,8 @@ function SessionLibrary({ family }: { family: SportFamily }) {
       onAskDelete={setConfirmFile}
       onCancelDelete={cancelDelete}
       withAverage={withAverage}
-      withMax={withMax} />
+      withMax={withMax}
+      withTiles={desktop} />
   );
 
   return (

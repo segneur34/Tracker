@@ -10,7 +10,11 @@
 //     itinéraires mêlés, la session à classer absente, vignettes et actions ;
 //  3. Route cachée dans Réglages : ses sessions sortent de la page et du nombre de la carte, la suivante remonte ;
 //  4. depuis /recentes, une session ouvre son analyse, dont le retour (« ← ») ramène à /recentes ; un itinéraire
-//     ouvre la page Itinéraires.
+//     ouvre la page Itinéraires ;
+//  5. deuxième rangée de chiffres des cadres (lot 383) : quatre sorties de 10 min de plus (course, gravel, wingfoil,
+//     surf, du 13 au 16) ; à 1400 px à la souris, dans chaque bibliothèque, sur /recentes et sur Sport, les cases
+//     attendues, entières et à gauche de la vignette, aucune sur les sorties qui n'ont pas ces chiffres ; à 390 px au
+//     doigt, aucune.
 import { connect } from './lib/cdp.mjs';
 
 const [port, shotDir] = process.argv.slice(2);
@@ -19,7 +23,7 @@ if (!port) {
   process.exit(1);
 }
 
-const { evaluate, go, settle, waitFor, wait, blockNetwork, importGpx, records, shoot, check, finish } =
+const { send, evaluate, go,settle, waitFor, wait, blockNetwork, importGpx, records, shoot, check, finish } =
   await connect({ port, width: 1400, height: 1000, shotDir });
 await blockNetwork(['*://data.geopf.fr/*', '*://overpass-api.de/*', '*://*.openstreetmap.org/*', '*://brouter.de/*', '*://server.arcgisonline.com/*']);
 
@@ -201,5 +205,88 @@ await evaluate(`[...document.querySelectorAll('.recent-activities .lib-row__main
 await waitFor(`location.pathname === '/itineraires' && location.search === ''`, { timeout: 5000, label: 'itinéraire ouvert' });
 const routePath = await evaluate('location.pathname + location.search');
 check('un itinéraire ouvre la page Itinéraires, qui le prend', routePath === '/itineraires', routePath);
+
+// --- 5. Deuxième rangée de chiffres ---
+/** Sortie de 10 min vers l'est à `speed` m/s, avec une FC de 150 si `heart`. */
+const longGpx = (day, type, speed, heart) => {
+  const t0 = Date.UTC(2026, 10, day, 10, 0, 0);
+  const extensions = heart ? '<extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>150</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions>' : '';
+  const points = [];
+  for (let k = 0; k <= 600; k++) {
+    points.push(`<trkpt lat="43.6000000" lon="${(3.8 + (k * speed) / 80500).toFixed(7)}"><time>${new Date(t0 + k * 1000).toISOString()}</time>${extensions}</trkpt>`);
+  }
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="banc" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1"><trk><name>L${day}</name><type>${type}</type><trkseg>\n${points.join('\n')}\n</trkseg></trk></gpx>\n`;
+};
+/** Jour, type, vitesse, FC ; bibliothèque et cases attendues (la FC à pied seulement). */
+const TILED = [
+  { day: 13, type: 'running', speed: 3, heart: true, path: '/course', tiles: [/^5 min 3\d meilleur km$/, /^150 bpm FC moyenne$/] },
+  { day: 14, type: 'cycling', speed: 6, heart: true, path: '/velo', tiles: [/^21,\d km\/h meilleures 5 min$/] },
+  { day: 15, type: 'wingfoil', speed: 8, heart: true, path: '/voile', tiles: [/^8\/12 virements$/, /^11\/14 empannages$/, /^\d+ min en vol$/] },
+  { day: 16, type: 'surfing', speed: 2, heart: false, path: '/surf', tiles: [/^\d+ min à l'eau$/] },
+];
+await go('/course', 5000);
+for (const { day, type, speed, heart } of TILED) {
+  const before = (await records()).length;
+  check(`import du ${day}`, (await importGpx(longGpx(day, type, speed, heart), `l${day}.gpx`)) === 'ok');
+  await waitFor(async () => (await records()).length > before, { timeout: 8000, label: `fiche du ${day}` });
+}
+await settle({ max: 2000, label: 'imports' });
+// Une trace droite n'a pas de manœuvre : celles de la wing sont posées dans sa fiche, avec leur sceau. La sortie à vélo
+// passe en Gravel, Route étant cachée.
+const edited = await evaluate(`(async () => {
+  const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('Tracker')).getDirectoryHandle('sessions');
+  let n = 0;
+  for await (const [name, handle] of dir.entries()) {
+    if (!name.endsWith('.json')) continue;
+    const record = JSON.parse(await (await handle.getFile()).text());
+    if (record.sport === 'wingfoil') {
+      Object.assign(record.summary, { windDirDeg: 0, maneuverCount: 26, maneuverResults: { tackSuccess: 8, tackFail: 4, jibeSuccess: 11, jibeFail: 3 }, sailingSeal: '[0,26,[8,4,11,3]]' });
+    } else if (record.summary.startMs === ${Date.UTC(2026, 10, 14, 10)}) record.activityId = 'a-gravel';
+    else continue;
+    const w = await handle.createWritable();
+    await w.write(JSON.stringify(record));
+    await w.close();
+    n++;
+  }
+  return n;
+})()`);
+check('fiches de la wing et du gravel complétées', edited === 2, String(edited));
+
+/** Lignes d'une liste : jour, cases, et ce qui dépasse du texte de la ligne (à gauche de la vignette). */
+const readTiles = async (path) => {
+  await go(path, 5000);
+  await waitFor(`document.querySelectorAll('.lib-row').length > 0`, { timeout: 5000, label: `lignes de ${path}` });
+  await settle({ max: 2000, label: path });
+  return evaluate(`[...document.querySelectorAll('.lib-row')].map((row) => {
+    const main = row.querySelector('.lib-row__main');
+    const limit = main.getBoundingClientRect();
+    const tiles = [...row.querySelectorAll('.session-row__tile')];
+    return {
+      date: row.querySelector('.lib-row__date').textContent,
+      tiles: tiles.map((t) => t.textContent.replace(/\\s+/g, ' ').trim()),
+      inside: tiles.every((t) => { const r = t.getBoundingClientRect(); return r.width > 0 && r.right <= limit.right + 0.5 && r.bottom <= limit.bottom + 0.5 && t.scrollWidth <= t.clientWidth + 1; }),
+    };
+  })`);
+};
+const PAGES_TILED = [...TILED.map(({ path, day }) => ({ path, days: [day] })), { path: '/recentes', days: [13, 14, 15, 16] }, { path: '/accueil', days: [16] }];
+console.log('\n--- Deuxième rangée de chiffres, ordinateur ---');
+for (const { path, days: expected } of PAGES_TILED) {
+  const rows = await readTiles(path);
+  for (const { day, tiles } of TILED.filter((t) => expected.includes(t.day))) {
+    const row = rows.find((r) => dayOf(r.date) === day);
+    console.log(`${path}, le ${day} : ${row?.tiles.join(' | ')}`);
+    check(`${path}, le ${day} : ses cases, entières`, Boolean(row) && row.inside && row.tiles.length === tiles.length && tiles.every((t, i) => t.test(row.tiles[i])), JSON.stringify(row));
+  }
+  const others = rows.filter((r) => !TILED.some((t) => t.day === dayOf(r.date)));
+  check(`${path} : aucune case sur les autres lignes`, others.every((r) => r.tiles.length === 0), JSON.stringify(others));
+  await shoot(`cases${path.replace('/', '-')}`);
+}
+console.log('\n--- Deuxième rangée de chiffres, téléphone ---');
+await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+for (const { path } of PAGES_TILED) {
+  const rows = await readTiles(path);
+  check(`${path} : des lignes, aucune case`, rows.length > 0 && rows.every((r) => r.tiles.length === 0), JSON.stringify(rows));
+}
 
 await finish('Tout passe.');

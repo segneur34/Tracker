@@ -30,7 +30,7 @@ import ActivitySelect, { ActivitySheet } from './ActivitySelect';
 import { TRACK_PREVIEW, thinForPreview } from './drawTrackPreview';
 import { HEART_RATE_COLOR } from './heartRateColors';
 import ListRow from './ListRow';
-import { rowStats } from './sessionRowStats';
+import { rowStats, rowTiles } from './sessionRowStats';
 import SessionRenameField from './SessionRenameField';
 import { TrackPreviewFrame, TrackPreviewImage, TrackPreviewStatus } from './TrackPreviewFrame';
 import Button from './ui/Button';
@@ -306,11 +306,29 @@ function SessionPreviewMap({ session, activity, family, folderLabel, onOpen }: {
 }
 
 /**
- * Ligne d'une session. Mémorisée, rappels stables : un balayage de la
+ * Deuxième rangée de chiffres (`rowTiles`, lot 383) ; sans chiffre, rien n'est monté. Des `span` : la ligne est un bouton.
+ */
+function SessionRowTiles({ session, activity }: { session: LibrarySession; activity: Activity | null }) {
+  const tiles = rowTiles(session, activity);
+  if (tiles.length === 0) return null;
+  return (
+    <span className="session-row__tiles">
+      {tiles.map(({ value, label }) => (
+        <span key={label} className="session-row__tile">
+          <strong className="num">{value}</strong>{' '}
+          <span className="session-row__tile-label">{label}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * Ligne d'une session. Mémorisée,rappels stables : un balayage de la
  * bibliothèque ne redessine que les lignes dont la fiche change (E-O1).
  */
 const SessionRow = memo(function SessionRow({
-  session, activity, activities, family, from, folderLabel, confirming, onAskDelete, onCancelDelete, accent, withAverage, withMax,
+  session, activity, activities, family, from, folderLabel, confirming, onAskDelete, onCancelDelete, accent, withAverage, withMax, withTiles = false,
 }: {
   session: LibrarySession;
   activity: Activity | null;
@@ -329,6 +347,8 @@ const SessionRow = memo(function SessionRow({
   withAverage?: boolean;
   /** Liste triée par vitesse max : elle s'écrit aussi à pied et à vélo (`rowStats`). */
   withMax?: boolean;
+  /** Deuxième rangée de chiffres (lot 383) : bibliothèques et dernières activités, sur ordinateur ; la page suit l'écran, une fois pour toutes ses lignes. */
+  withTiles?: boolean;
 }) {
   const openSession = useOpenSession();
   /** Programme Windows : la session part à la corbeille, et le bouton de confirmation le dit. */
@@ -415,6 +435,7 @@ const SessionRow = memo(function SessionRow({
           ))}
         </>
       )}>
+      {withTiles && <SessionRowTiles session={session} activity={activity} />}
       {record.notes?.comment && <span className="lib-row__note">{record.notes.comment}</span>}
       {session.warning && <span className="lib-row__warning">{session.warning}</span>}
     </ListRow>

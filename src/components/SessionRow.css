@@ -8,3 +8,25 @@
   height: 76%;
   overflow: visible;
 }
+
+/* Deuxième rangée de chiffres, sur ordinateur (lot 383) : le chiffre en gras, son nom dessous ; les cases passent à la
+   ligne dans un cadre étroit ou au texte agrandi. */
+.session-row__tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+}
+
+.session-row__tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--ink);
+  font-size: var(--text-m);
+  line-height: 1.2;
+}
+
+.session-row__tile-label {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}

@@ -1,11 +1,13 @@
 import type { Activity } from '../core/activities';
 import { plural } from '../core/basics';
-import { hasPositions, sportTreatment } from '../core/sportProfiles';
+import { getSportProfile, hasActiveThreshold, hasPositions, sportTreatment } from '../core/sportProfiles';
 import { formatDecimal, formatDistanceAuto, formatDuration, formatLandSpeed, formatMeters, formatShortDuration, formatSpeed } from '../core/units';
-import { effectiveDistanceUnit, effectiveSpeedUnit } from '../hooks/useSportSettings';
+import { effectiveDistanceUnit, effectiveFoil, effectiveSpeedUnit } from '../hooks/useSportSettings';
 import { repsDone } from '../land/heartRateSession';
 import type { LibrarySession } from '../library/record';
 import { summaryAverageSpeedMs, summaryMovingSpeedMs } from '../library/shareStats';
+import { sessionFoil } from '../library/summaryOptions';
+import { isSailingSealBroken, shownAnalysisValues } from '../library/summarySeals';
 import { heartOriginOf } from '../library/watchHeart';
 
 /**
@@ -72,4 +74,60 @@ export const rowStats = (session: LibrarySession, activity: Activity | null, wit
   const reps = repsDone(session.record.intervals);
   if (reps > 0) stats.push(`${reps} rép.`);
   return stats;
+};
+
+/** Une case de la deuxième rangée : le chiffre et son nom. */
+export interface RowTile {
+  value: string;
+  label: string;
+}
+
+/** « 8/12 virements » : réussis sur comptés ; rien sans aucun compté. */
+const successTile = (success: number, fail: number, noun: string): RowTile[] => {
+  const total = success + fail;
+  return total > 0 ? [{ value: `${success}/${total}`, label: total > 1 ? `${noun}s` : noun }] : [];
+};
+
+const timeTile = (s: number | null | undefined, label: string, format = (seconds: number) => formatDuration(seconds * 1000)): RowTile[] =>
+  s != null && s > 0 ? [{ value: s < 60 ? formatShortDuration(s) : format(s), label }] : [];
+
+/**
+ * Deuxième rangée de chiffres d'une session, sur ordinateur (lot 383, choix du 30/12) : ceux du sport, trois au plus,
+ * lus du résumé sans rien recalculer. Un chiffre que la session n'a pas n'y est pas ; rien pour une session à classer,
+ * sans trace ou un test guidé.
+ */
+export const rowTiles = ({ record }: LibrarySession, activity: Activity | null): RowTile[] => {
+  const { summary, sport } = record;
+  if (activity === null || sport === null || !hasPositions(sport) || summary.test) return [];
+  switch (sportTreatment(activity.base)) {
+    case 'voile': {
+      // Manœuvres réécrites par une version ancienne : tues jusqu'à ce que le résumé soit refait.
+      const results = isSailingSealBroken(summary) ? undefined : summary.maneuverResults;
+      const maneuvers = results
+        ? [...successTile(results.tackSuccess, results.tackFail, 'virement'), ...successTile(results.jibeSuccess, results.jibeFail, 'empannage')]
+        : [];
+      if (hasActiveThreshold(getSportProfile(sport))) {
+        return [...maneuvers, ...timeTile(summary.movingTimeS, sessionFoil(record, effectiveFoil(activity)) ? 'en vol' : 'temps actif')];
+      }
+      // Bateau : son temps en mouvement (`summaryShareStats`), tu quand il s'écrit comme la durée de la ligne du dessus.
+      const total = formatDuration(summary.endMs - summary.startMs);
+      return [...maneuvers, ...timeTile(summary.inMotionS, 'en mouvement').filter((tile) => tile.value !== total)];
+    }
+    case 'surf':
+      return [...timeTile(summary.waterTimeS, "à l'eau"), ...timeTile(summary.flightS, 'en vol', formatShortDuration)];
+    case 'velo': {
+      const { avgPowerW } = shownAnalysisValues(summary);
+      return [
+        ...(summary.best5minMs ? [{ value: formatLandSpeed(summary.best5minMs, effectiveSpeedUnit(activity), effectiveDistanceUnit(activity)), label: 'meilleures 5 min' }] : []),
+        ...(avgPowerW ? [{ value: `${Math.round(avgPowerW)} W`, label: 'puissance' }] : []),
+      ];
+    }
+    case 'course':
+      return [
+        ...timeTile(summary.best1kmS, 'meilleur km', formatShortDuration),
+        ...(summary.heartRate ? [{ value: `${Math.round(summary.heartRate.avgBpm)} bpm`, label: 'FC moyenne' }] : []),
+      ];
+    default:
+      return [];
+  }
 };

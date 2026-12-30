@@ -10,7 +10,8 @@ import { IconHistory, IconPin } from '../components/icons';
 import { plural } from '../core/basics';
 import { FROM_RECENT, isTraceless, spotFilterOf, type RecentOrigin } from '../core/parentPage';
 import { useFavoriteBackdrop } from '../hooks/useFavoriteBackdrop';
-import { useRecentActivities, useTracelessActivities } from '../hooks/useRecentActivities';
+import { SCREEN_BREAKPOINTS, useMediaQuery } from '../hooks/useNarrowScreen';
+import { useRecentActivities,useTracelessActivities } from '../hooks/useRecentActivities';
 import { useRetainedScroll } from '../hooks/useRetainedScroll';
 import { useRouteLibrary } from '../hooks/useRouteLibrary';
 import { useLibraryFields } from '../hooks/useSessionLibrary';
@@ -34,6 +35,7 @@ function RecentActivitiesPage() {
   const { status } = useLibraryFields('status');
   const { loaded } = useRouteLibrary();
   const backdrop = useFavoriteBackdrop();
+  const desktop = useMediaQuery(SCREEN_BREAKPOINTS.desktop);
   const { search } = useLocation();
   const spot = spotFilterOf(search);
   const traceless = spot === null && isTraceless(search);
@@ -59,7 +61,7 @@ function RecentActivitiesPage() {
       {status === 'ready' && loaded && recent.length === 0 && <p className="ui-hint ui-hint--m">{none}</p>}
       {sortable && recent.length > 1 && <SessionSortPicker order={order} onChange={setOrder} inline />}
       {sortable ? <SortedSessions entries={recent} activities={activities} from={from} order={order} />
-        : <RecentActivities entries={recent} activities={activities} from={from} />}
+        : <RecentActivities entries={recent} activities={activities} from={from} withTiles={desktop} />}
     </div>
   );
 }

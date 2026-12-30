@@ -25,7 +25,7 @@ import { RECENT_ACTIVITIES_TITLE, recentActivitiesCount } from '../library/recen
 import { useRouteLibrary } from '../hooks/useRouteLibrary';
 import { useFavoriteBackdrop } from '../hooks/useFavoriteBackdrop';
 import { useFirstRun } from '../hooks/useFirstRun';
-import { SCREEN_BREAKPOINTS } from '../hooks/useNarrowScreen';
+import { SCREEN_BREAKPOINTS, useMediaQuery } from '../hooks/useNarrowScreen';
 import { useLibraryFields } from '../hooks/useSessionLibrary';
 import { useVisibility } from '../hooks/useSportSettings';
 import { shownRoutes } from '../planning/routeShown';
@@ -71,6 +71,7 @@ const FAMILY_WIDE_PHOTO: Record<SportFamily, string> = {
 function Home() {
   const { status, error } = useLibraryFields('status', 'error');
   const backdrop = useFavoriteBackdrop();
+  const desktop = useMediaQuery(SCREEN_BREAKPOINTS.desktop);
   const { routes: allRoutes, loaded: routesLoaded } = useRouteLibrary();
   const { activities, families, isShown, shownActivities } = useVisibility();
   const routes = useMemo(() => shownRoutes(allRoutes, activities, isShown), [allRoutes, activities, isShown]);
@@ -98,7 +99,7 @@ function Home() {
         onPermissionsDecided={setPermissionsShown} onProfileDecided={setProfileShown} />
       {/* La dernière session ou le dernier itinéraire, en entier, sous les seules cartes d'alerte (lots 285 et 285b). */}
       <Suspense fallback={null}>
-        <RecentActivities entries={latest} activities={activities} title="Dernière activité" from={null} />
+        <RecentActivities entries={latest} activities={activities} title="Dernière activité" from={null} withTiles={desktop} />
       </Suspense>
       {/* Puis la leçon du jour des tutoriels, jamais par-dessus l'une d'elles (elle attend alors le lancement suivant). */}
       <TutorialOfDay gate={tutorialGate} />
