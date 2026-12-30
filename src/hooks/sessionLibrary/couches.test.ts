@@ -31,7 +31,7 @@ const ENTRY_VALUES = [
   'inspectFolder', 'openSafetyCopyFolder', 'phoneHistory', 'phoneSyncStep', 'reopenPhoneSyncQuestion',
   'runningExchange', 'synchronizeWithPhone','dismissSettingsOffer', 'findLibrarySession', 'flushBeforeExit', 'hasSessionMotion', 'importEntries', 'importFiles', 'importFromFolder',
   'importSettingsFile', 'keepOwnSettings', 'librarySession', 'loadFullSession', 'loadSessionGpx', 'openLibrary', 'queueOutdatedRefresh',
-  'readLibraryState', 'readSessionExport', 'readSessionGpx', 'readSessionMotion', 'reconnectFolder', 'refreshLibrary',
+  'readLibraryState', 'readSessionExport', 'readSessionGpx', 'readSessionMotion', 'readSessionWithRecord', 'reconnectFolder', 'refreshLibrary',
   'removeSession', 'renameDevice', 'reportStartupError', 'saveRecordedSession', 'settingsUpgraded', 'startIncomingFiles', 'startLibraryUi',
   'listSessionWatchTraces', 'readSessionWatchTraces',
   'takeWatchSession', 'watchOfferNow', 'watchTakeRequest',

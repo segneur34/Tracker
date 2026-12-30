@@ -594,6 +594,29 @@ describe('session déjà présente dont la fiche ne se relit pas (5c)', () => {
   });
 });
 
+describe('GPX et fiche entière lus par un calcul de fond (élément 388)', () => {
+  it('rend les champs lourds du disque et la saisie en mémoire, sans rien publier ni écrire ; `null` sans GPX', async () => {
+    files.set('sessions/sortie.gpx', gpxAt(0));
+    await settle(await openFresh());
+    const terrainElevation = { source: 'ign', resource: 'x', version: 1, stepM: 10, fetchedAt: '', startMs: startOf(0), t: [0, 1000], z: [5, 6] };
+    files.set('sessions/sortie.json', JSON.stringify({ ...recordOf(files, 'sortie.gpx'), terrainElevation }));
+    await settle(await openFresh());
+    const library = await openFresh();
+    await settle(library);
+    const before = library.librarySession('sortie.gpx')!;
+    expect(before.partial).toBe(true);
+    expect(before.record.terrainElevation).toBeUndefined();
+    const { sessions } = library.readLibraryState();
+    log.length = 0;
+    const read = await library.readSessionWithRecord('sortie.gpx');
+    expect(read).toMatchObject({ gpx: gpxAt(0), record: { ...before.record, terrainElevation } });
+    expect(library.readLibraryState().sessions).toBe(sessions);
+    expect(library.librarySession('sortie.gpx')).toBe(before);
+    expect(log).toEqual([]);
+    expect(await library.readSessionWithRecord('absente.gpx')).toBeNull();
+  });
+});
+
 describe('cache des fiches sous une autre liste de champs (5a)', () => {
   it("est ignoré : la fiche est relue en entier, et le champ devenu léger n'est pas perdu", async () => {
     files.set('sessions/sortie.gpx', gpxAt(0));

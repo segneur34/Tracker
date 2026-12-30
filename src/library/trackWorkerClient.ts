@@ -11,7 +11,8 @@ import {
  * (`trackWorker.ts`) et rend sa réponse. Deux files, chacune son worker, le même script lancé deux fois : « analyse »
  * pour la session qu'on ouvre (`prepare`, `analyzeSailing`, `release` : la mémoire de la session ouverte vit dans ce
  * worker-là), « fond » pour les résumés de la bibliothèque et les traces colorées des vignettes et des images
- * partagées (`summarize`, `colorTrack`, lot 245) et celles de la carte des sorties (`outingTrack`). Un worker traite ses demandes dans l'ordre d'arrivée : sans cette
+ * partagées (`summarize`, `colorTrack`, lot 245), celles de la carte des sorties (`outingTrack`) et de la comparaison
+ * (`comparePath`). Un worker traite ses demandes dans l'ordre d'arrivée : sans cette
  * séparation, l'analyse ouverte attendrait derrière tous les résumés et toutes les vignettes déjà demandés.
  *
  * Chaque worker est créé à la première demande de sa file. S'il meurt, les demandes en cours de sa file sont refaites
@@ -52,6 +53,7 @@ export const TRACK_QUEUE: Readonly<Record<TrackJobKind, TrackQueue>> = {
   summarize: 'fond',
   colorTrack: 'fond',
   outingTrack: 'fond',
+  comparePath: 'fond',
 };
 
 /**

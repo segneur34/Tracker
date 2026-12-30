@@ -1,5 +1,5 @@
 import { bracketIndex } from '../core/search';
-import type { ComparePath } from '../core/pathGrid';
+import { gridColumns, type ComparePath } from '../core/pathGrid';
 import { at, T0 } from './geo.fixture';
 import { gaussOf, seededRandom } from './sailing.fixture';
 
@@ -97,17 +97,14 @@ export const walk = (vertices: readonly Vertex[], options: Walk = {}): WalkedPat
     fix.lon.push(p.lon);
   }
 
-  const cells = Array.from({ length: Math.floor(lengthM / stepM) + 1 }, (_, i) => i * stepM);
-  const column = (of: (m: number) => number) => Float64Array.from(cells, of);
+  const grid = gridColumns(fix.m, { lat: fix.lat, lon: fix.lon, tS: fix.t, stopS: fix.stop }, stepM);
+  const column = (of: (m: number) => number) => Float64Array.from(grid.lat, (_, i) => of(i * stepM));
   return {
     path: {
       startMs: T0 + startS * 1000,
       endMs: T0 + (startS + totalS) * 1000,
       stepM,
-      lat: column((m) => lerpAt(fix.m, fix.lat, m)),
-      lon: column((m) => lerpAt(fix.m, fix.lon, m)),
-      tS: column((m) => lerpAt(fix.m, fix.t, m)),
-      stopS: column((m) => lerpAt(fix.m, fix.stop, m)),
+      ...grid,
       ele: column(ele ?? (() => NaN)),
       hr: column(hr ?? (() => NaN)),
     },

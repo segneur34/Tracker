@@ -4,16 +4,18 @@ import { writesSuspended } from './storage';
 
 /**
  * Documents gardés sur l'appareil d'un lancement à l'autre, recalculables
- * depuis la mémoire : les vignettes de la bibliothèque (lot 118) et les traces
- * de la carte des sorties (lot 345). Seul point d'accès autorisé. Un document
- * est opaque ici (du texte lu et écrit d'un bloc) ; son contenu, sa borne et
- * son écriture différée sont tenus par `library/previewStore.ts` et
- * `library/outingTrackStore.ts`.
+ * depuis la mémoire : les vignettes de la bibliothèque (lot 118), les traces de
+ * la carte des sorties (lot 345) et celles de la comparaison (élément 388). Seul
+ * point d'accès autorisé. Un document est opaque ici (du texte lu et écrit d'un
+ * bloc) ; son contenu, sa borne et son écriture différée sont tenus par
+ * `library/previewStore.ts`, `library/outingTrackStore.ts` et
+ * `library/comparePathStore.ts`.
  *
- * - Sur le téléphone, `vignettes.json` et `carte-sorties.json` du dossier privé
- *   de l'application (`Directory.Data`), comme les tuiles (`tileCache.ts`).
+ * - Sur le téléphone, `vignettes.json`, `carte-sorties.json` et
+ *   `comparaison.json` du dossier privé de l'application (`Directory.Data`),
+ *   comme les tuiles (`tileCache.ts`).
  * - Dans le navigateur, une entrée du Cache API chacun (`tracker-vignettes`,
- *   `tracker-carte-sorties`).
+ *   `tracker-carte-sorties`, `tracker-comparaison`).
  *
  * Hors du stockage clé-valeur (`storage.ts`, quelques Mo en tout) et du
  * dossier mémoire : ce n'est pas une donnée de session. Une lecture manquée
@@ -37,6 +39,7 @@ interface DocumentPlace {
 
 const PREVIEWS: DocumentPlace = { nativeFile: 'vignettes.json', cacheName: 'tracker-vignettes', cacheUrl: '/vignettes-gardees/vignettes.json' };
 const OUTINGS: DocumentPlace = { nativeFile: 'carte-sorties.json', cacheName: 'tracker-carte-sorties', cacheUrl: '/carte-gardee/carte-sorties.json' };
+const COMPARE: DocumentPlace = { nativeFile: 'comparaison.json', cacheName: 'tracker-comparaison', cacheUrl: '/comparaison-gardee/comparaison.json' };
 
 /** Document dans le dossier privé de l'application, sur le téléphone. */
 const createNativeBackend = ({ nativeFile }: DocumentPlace): PreviewBackend => ({
@@ -106,11 +109,17 @@ export const previewDocument: PreviewBackend = deviceDocument(PREVIEWS);
 /** Traces de la carte des sorties. */
 export const outingTracksDocument: PreviewBackend = deviceDocument(OUTINGS);
 
+/** Traces de la comparaison des sorties. */
+export const comparePathsDocument: PreviewBackend = deviceDocument(COMPARE);
+
 /** Efface les vignettes (remise à zéro, lot 252) ; sans effet s'il n'y en a pas. */
 export const clearPreviewDocument = (): Promise<void> => clearDocument(PREVIEWS);
 
 /** Efface les traces de la carte des sorties (remise à zéro) ; sans effet s'il n'y en a pas. */
 export const clearOutingTracksDocument = (): Promise<void> => clearDocument(OUTINGS);
+
+/** Efface les traces de la comparaison des sorties (remise à zéro) ; sans effet s'il n'y en a pas. */
+export const clearComparePathsDocument = (): Promise<void> => clearDocument(COMPARE);
 
 /**
  * Appelle `callback` quand la page est quittée ou cachée (l'application passée

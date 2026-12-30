@@ -100,28 +100,31 @@ export const outingTrackFromGpx = (gpx: string, sport: SportType | null, options
 export const outingFingerprint = ({ startMs, endMs, pointCount }: Pick<SessionSummary, 'startMs' | 'endMs' | 'pointCount'>): string =>
   [startMs, endMs, pointCount, OUTING_TRACK_VERSION].join('|');
 
-/** Entrée rangée : empreinte et points codés. */
-export interface StoredOuting {
+/** Entrée rangée : empreinte et trace codée (`E`, propre à chaque document : carte des sorties, comparaison). */
+export interface StoredTrack<E> {
   fp: string;
-  p: EncodedTrack;
+  p: E;
 }
 
 /** Document rangé sur l'appareil. */
-export interface OutingDocument {
+export interface TrackDocument<E> {
   version: number;
-  entries: Record<string, StoredOuting>;
+  entries: Record<string, StoredTrack<E>>;
 }
 
-const isStoredOuting = (value: unknown): value is StoredOuting => {
-  if (!isObject(value)) return false;
-  const { fp, p } = value;
-  return typeof fp === 'string' && Array.isArray(p) && p.length % 2 === 0 && p.every((v) => Number.isInteger(v));
-};
-
 /** Entrées d'un document lu sur l'appareil : illisible ou d'une autre version, il est vide ; une entrée abîmée est oubliée seule. */
-export const parseOutingDocument = (raw: unknown): Map<string, StoredOuting> => {
-  const entries = new Map<string, StoredOuting>();
-  if (!isObject(raw) || raw.version !== OUTING_TRACK_VERSION || !isObject(raw.entries)) return entries;
-  for (const [key, entry] of Object.entries(raw.entries)) if (isStoredOuting(entry)) entries.set(key, entry);
+export const parseTrackDocument = <E>(raw: unknown, version: number, isTrack: (value: unknown) => value is E): Map<string, StoredTrack<E>> => {
+  const entries = new Map<string, StoredTrack<E>>();
+  if (!isObject(raw) || raw.version !== version || !isObject(raw.entries)) return entries;
+  for (const [key, entry] of Object.entries(raw.entries)) {
+    if (isObject(entry) && typeof entry.fp === 'string' && isTrack(entry.p)) entries.set(key, { fp: entry.fp, p: entry.p });
+  }
   return entries;
 };
+
+const isEncodedTrack = (value: unknown): value is EncodedTrack =>
+  Array.isArray(value) && value.length % 2 === 0 && value.every((v) => Number.isInteger(v));
+
+/** Entrées du document de la carte des sorties. */
+export const parseOutingDocument = (raw: unknown): Map<string, StoredTrack<EncodedTrack>> =>
+  parseTrackDocument(raw, OUTING_TRACK_VERSION, isEncodedTrack);

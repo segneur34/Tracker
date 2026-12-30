@@ -57,22 +57,30 @@ export const loadFullSession = async (file: string): Promise<void> => {
 export const loadSessionGpx = (file: string): Promise<string | null> => afterBoth(loadFullSession(file), readSessionGpx(file));
 
 /**
- * GPX complet d'une session, pour « Télécharger la session » : le GPX tel que
- * rangé, sa fiche entière, avec ses champs illisibles à la lecture, et ses
- * capteurs (`library/sessionBundle.ts`).
- * `null` si le GPX n'est pas lisible.
+ * GPX d'une session, tel que rangé, et sa fiche entière, avec ses champs illisibles à la lecture ; `null` si le GPX n'est
+ * pas lisible. Rien n'en reste en mémoire et la liste n'est pas publiée, à la différence de `loadSessionGpx` : un calcul
+ * de fond lit ainsi toutes les sorties une à une.
  */
-export const readSessionExport = async (
+export const readSessionWithRecord = async (
   file: string
-): Promise<{ gpx: string; record: SessionRecord; unreadable: RecordUnreadable | undefined; motion: Uint8Array | null } | null> => {
+): Promise<{ gpx: string; record: SessionRecord; unreadable: RecordUnreadable | undefined } | null> => {
   await lib.opening;
   const f = lib.folder;
   const session = findSession(file);
   if (!f || !session) return null;
   const gpx = await f.readText(sessionPath(file));
-  if (gpx === null) return null;
-  const { record, unreadable } = await fullRecordIn(f, session);
-  return { gpx, record, unreadable, motion: await readSessionMotion(file) };
+  return gpx === null ? null : { gpx, ...await fullRecordIn(f, session) };
+};
+
+/**
+ * GPX complet d'une session, pour « Télécharger la session » : le GPX, sa fiche entière (`readSessionWithRecord`) et ses
+ * capteurs (`library/sessionBundle.ts`). `null` si le GPX n'est pas lisible.
+ */
+export const readSessionExport = async (
+  file: string
+): Promise<{ gpx: string; record: SessionRecord; unreadable: RecordUnreadable | undefined; motion: Uint8Array | null } | null> => {
+  const read = await readSessionWithRecord(file);
+  return read && { ...read, motion: await readSessionMotion(file) };
 };
 
 /** Capteurs d'une session (`.imu`), `null` si elle n'en a pas ou hors de la mémoire. */

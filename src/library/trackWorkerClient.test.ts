@@ -189,6 +189,7 @@ describe('runInWorker', () => {
     vi.stubGlobal('Worker', FakeWorker);
     expect(TRACK_QUEUE).toEqual({
       prepare: 'analyse', analyzeSailing: 'analyse', release: 'analyse', summarize: 'fond', colorTrack: 'fond', outingTrack: 'fond',
+      comparePath: 'fond',
     });
     FakeWorker.hold = true;
     const record = sessionRecord({ sport: 'wingfoil' });

@@ -54,10 +54,11 @@ const coveredCells = (cells: number, runs: readonly PathRun[]): boolean[] => {
 const coveredM = (covered: readonly boolean[], stepM: number): number =>
   stepM * covered.reduce((n, held, i) => n + (held && i > 0 && covered[i - 1] ? 1 : 0), 0);
 
+const closestFirst = (a: Neighbour, b: Neighbour): number => b.sharedM - a.sharedM || a.index - b.index;
+
 /**
- * Sorties qui refont au moins `neighbourM` d'un trait de `base`, dans le même sens, la plus proche d'abord. Une sortie
- * d'ailleurs s'écarte sur sa seule emprise ; une longue liste peut se donner par tranches, qui se rassemblent en triant
- * sur `sharedM` (deux fichiers de la même sortie doivent alors rester dans la même tranche).
+ * Sorties qui refont au moins `neighbourM`d'un trait de `base`, dans le même sens, la plus proche d'abord. Une sortie
+ * d'ailleurs s'écarte sur sa seule emprise ; une longue liste se cherche par tranches (`neighboursBySlices`).
  */
 export const neighboursOf = (base: ComparePath, candidates: readonly ComparePath[], rules: CompareProfile): Neighbour[] =>
   withoutTwins(candidates, base)
@@ -66,7 +67,43 @@ export const neighboursOf = (base: ComparePath, candidates: readonly ComparePath
       if (!runs.some((r) => (r.i1 - r.i0) * base.stepM >= rules.lengths.neighbourM)) return [];
       return [{ index, sharedM: coveredM(coveredCells(base.lat.length, runs), base.stepM) }];
     })
-    .sort((a, b) => b.sharedM - a.sharedM || a.index - b.index);
+    .sort(closestFirst);
+
+/** Rangs des sorties par tranches d'au moins `size` (la dernière à part) ; celles aux mêmes heures restent ensemble, `neighboursOf` n'en gardant qu'une. */
+const slicesOf = (paths: readonly ComparePath[], size: number): number[][] => {
+  const slices: number[][] = [];
+  let untilMs = -Infinity;
+  for (const i of paths.map((_, k) => k).sort((a, b) => paths[a].startMs - paths[b].startMs || a - b)) {
+    const slice = slices[slices.length - 1];
+    if (!slice || (slice.length >= size && paths[i].startMs >= untilMs)) slices.push([i]);
+    else slice.push(i);
+    untilMs = Math.max(untilMs, paths[i].endMs);
+  }
+  // Dans l'ordre de la liste : de deux fichiers de même longueur, `withoutTwins` garde le premier.
+  return slices.map((slice) => slice.sort((a, b) => a - b));
+};
+
+export interface SliceOptions {
+  /** Sorties cherchées d'un trait. */
+  size: number;
+  /** Rend la main à l'affichage entre deux tranches. */
+  breathe(): Promise<void>;
+  /** Vrai quand le résultat ne sert plus (autre sortie de départ, écran fermé). */
+  isCancelled(): boolean;
+}
+
+/** `neighboursOf` sans figer l'écran, le même résultat ; `null` si la recherche est abandonnée en route. */
+export const neighboursBySlices = async (
+  base: ComparePath, candidates: readonly ComparePath[], rules: CompareProfile, { size, breathe, isCancelled }: SliceOptions
+): Promise<Neighbour[] | null> => {
+  const found: Neighbour[] = [];
+  for (const slice of slicesOf(candidates, size)) {
+    await breathe();
+    if (isCancelled()) return null;
+    for (const { index, sharedM } of neighboursOf(base, slice.map((i) => candidates[i]), rules)) found.push({ index: slice[index], sharedM });
+  }
+  return found.sort(closestFirst);
+};
 
 // ---------- Tableau d'une sortie face à d'autres ----------
 

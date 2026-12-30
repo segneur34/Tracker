@@ -63,7 +63,7 @@ export type { PhoneHistory, PhoneSyncAnswer, PhoneSyncStep } from './sessionLibr
 export { runningExchange } from './sessionLibrary/sync';
 export { startWatchAutoSync, syncConnected, useWatchRereading } from './sessionLibrary/syncConnected';
 export {
-  loadFullSession, loadSessionGpx, readSessionExport, readSessionGpx, readSessionMotion, removeSession,
+  loadFullSession, loadSessionGpx, readSessionExport, readSessionGpx, readSessionMotion, readSessionWithRecord, removeSession,
   updateSessionRecord,
 } from './sessionLibrary/sessionRecords';
 export {

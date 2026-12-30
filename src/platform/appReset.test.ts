@@ -7,7 +7,7 @@ describe('remise à zéro des fichiers de l’appareil', () => {
     vi.resetModules();
   });
 
-  it('efface les traces de la carte des sorties et les vignettes, chacune dans son cache', async () => {
+  it('efface les traces de la carte des sorties, celles de la comparaison et les vignettes, chacune dans son cache', async () => {
     const stores = new Map<string, Map<string, string>>();
     vi.stubGlobal('caches', {
       open: async (name: string) => {
@@ -24,16 +24,19 @@ describe('remise à zéro des fichiers de l’appareil', () => {
       delete: async (name: string) => stores.delete(name),
     });
     vi.resetModules();
-    const { outingTracksDocument, previewDocument } = await import('./previewStore');
+    const { comparePathsDocument, outingTracksDocument, previewDocument } = await import('./previewStore');
     const { clearDeviceFiles } = await import('./appReset');
     await previewDocument.write('vignettes');
     await outingTracksDocument.write('traces');
-    // Deux documents à part : ni l'un ni l'autre n'a écrit chez son voisin.
+    await comparePathsDocument.write('comparaison');
+    // Des documents à part : aucun n'a écrit chez son voisin.
     expect(await previewDocument.read()).toBe('vignettes');
     expect(await outingTracksDocument.read()).toBe('traces');
+    expect(await comparePathsDocument.read()).toBe('comparaison');
     expect(stores.get('tracker-vignettes')?.get('/vignettes-gardees/vignettes.json')).toBe('vignettes');
     await clearDeviceFiles();
     expect(await previewDocument.read()).toBeNull();
     expect(await outingTracksDocument.read()).toBeNull();
+    expect(await comparePathsDocument.read()).toBeNull();
   });
 });

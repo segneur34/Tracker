@@ -2,6 +2,7 @@ import { prepareTrack, type PreparedTrack, type PrepareTrackOptions } from '../c
 import type { SportFamily } from '../core/sportProfiles';
 import type { SportType } from '../core/types';
 import { createAnalysisStore, type AnalyzeSailingOptions, type SailingAnalysisReply } from './analysisStore';
+import { comparePathFromGpx, encodeComparePath, type ComparePathOptions, type EncodedPath } from './comparePath';
 import { outingTrackFromGpx, type EncodedTrack } from './outingTrack';
 import { sessionColorTrack, type SessionColorTrack } from './sessionTrack';
 import { summarizeGpx, type SummarizeGpxOptions } from './summarizeGpx';
@@ -13,7 +14,8 @@ import {
 /**
  * Messages entre l'application et le worker des traces (lot 126 B) : lire un GPX et préparer sa trace pour
  * l'analyse (`prepare`), le résumer pour sa fiche (`summarize`), ou tirer sa trace colorée pour une vignette ou une
- * image partagée (`colorTrack`, lot 245), ou sa trace réduite pour la carte des sorties (`outingTrack`, lot 345) ; depuis le lot 235, analyser la session à voile ouverte (`analyzeSailing`)
+ * image partagée (`colorTrack`, lot 245), sa trace réduite pour la carte des sorties (`outingTrack`, lot 345), ou celle au
+ * pas de 10 m de la comparaison (`comparePath`, élément 388) ; depuis le lot 235, analyser la session à voile ouverte (`analyzeSailing`)
  * et oublier sa mémoire quand la page la quitte (`release`). Le worker et le calcul en ligne passent par le même
  * aiguillage (`runTrackJob`) : mêmes chiffres par construction.
  */
@@ -61,6 +63,7 @@ export interface TrackJobs {
   summarize: { options: SummarizeGpxOptions; result: AnalyzedGpx | null };
   colorTrack: { options: ColorTrackOptions; result: SessionColorTrack | null };
   outingTrack: { options: OutingTrackJobOptions; result: EncodedTrack };
+  comparePath: { options: ComparePathOptions; result: EncodedPath };
   analyzeSailing: { options: AnalyzeSailingOptions; result: SailingAnalysisReply };
   /** Le texte du GPX n'y sert pas : une chaîne vide. */
   release: { options: ReleaseOptions; result: null };
@@ -105,6 +108,7 @@ export const runTrackJob = <K extends TrackJobKind>(kind: K, gpxText: string, op
     return sessionColorTrack(gpxText, sport, referenceOverrideMs, family) as TrackJobs[K]['result'];
   }
   if (kind === 'outingTrack') return outingTrackFromGpx(gpxText, (options as OutingTrackJobOptions).sport) as TrackJobs[K]['result'];
+  if (kind === 'comparePath') return encodeComparePath(comparePathFromGpx(gpxText, options as ComparePathOptions)) as TrackJobs[K]['result'];
   return summarizeGpx(gpxText, options as SummarizeGpxOptions) as TrackJobs[K]['result'];
 };
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { slicePath } from '../core/pathMatch';
 import { SPORT_PROFILES } from '../core/sportProfiles';
 import { walk, winding, type Vertex, type Walk } from '../test/comparePath.fixture';
-import { compareTable, gapKind, neighboursOf, passagesOn } from './compareTable';
+import { compareTable, gapKind, neighboursBySlices, neighboursOf, passagesOn } from './compareTable';
 
 const rules = SPORT_PROFILES.running.compare!;
 const DAY_S = 86_400;
@@ -30,6 +30,23 @@ describe('neighboursOf', () => {
     const other = outing(road, 3);
     const cut = outing(winding(0, 2500), 3, { noiseM: 3, startS: 3 * DAY_S + 12 });
     expect(neighboursOf(base, [cut, other], rules).map((n) => n.index)).toEqual([1]);
+  });
+
+  it('par tranches : le même résultat, deux fichiers de la même sortie dans la même tranche ; abandon en route', async () => {
+    // Dans le désordre des jours ; les rangs 1 et 4, puis 3 et 6, sont deux fichiers de la même sortie, de même longueur.
+    const candidates = [
+      outing(road, 5), outing(road, 2, { startS: 2 * DAY_S + 30 }), outing(winding(0, 1000), 9), outing(winding(500, 2900), 3),
+      outing(road, 2), outing(winding(9000, 9900), 4), outing(winding(500, 2900), 3, { startS: 3 * DAY_S - 40 }), base,
+    ];
+    const whole = neighboursOf(base, candidates, rules);
+    expect(whole).toHaveLength(4);
+    for (const size of [1, 2, 3, 100]) {
+      let turns = 0;
+      const breathe = async () => { turns++; };
+      expect(await neighboursBySlices(base, candidates, rules, { size, breathe, isCancelled: () => false }), `${size}`).toEqual(whole);
+      expect(turns, `${size}`).toBe({ 1: 6, 2: 4, 3: 3, 100: 1 }[size]);
+      expect(await neighboursBySlices(base, candidates, rules, { size, breathe, isCancelled: () => true })).toBeNull();
+    }
   });
 });
 
