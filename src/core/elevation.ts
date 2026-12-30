@@ -104,8 +104,8 @@ export const smoothElevationAlong = (altitudes: ReadonlyArray<number>, cumDistM:
  * (`to`). La dernière pente en cours est rendue à la fin, quelle que soit son
  * amplitude. Les altitudes non finies sont ignorées.
  */
-const forEachClimb = (
-  altitudes: readonly number[],
+export const forEachClimb = (
+  altitudes: ArrayLike<number>,
   minGainM: number,
   visit: (direction: 'up' | 'down', heightM: number, from: number, to: number) => void
 ) => {

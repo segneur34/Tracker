@@ -8,6 +8,7 @@ import type { SportType, TopTarget } from './types';
 import { DEFAULT_MAX_DETOUR_RATIO, type FalseStartOptions } from './kinematics';
 import type { LostSpeedOptions } from './lostSpeed';
 import type { LowSpeedOptions } from './lowSpeed';
+import type { CompareProfile } from './pathMatch';
 import type { PositionSpeedOptions } from './positionSpeed';
 import type { WatchCompareProfile } from './watchCompare';
 import { fromDisplaySpeed, J_PER_KCAL, kmhToMs, knotsToMs, METERS_PER_DISTANCE_UNIT, type SpeedUnit } from './units';
@@ -837,6 +838,8 @@ export interface SportProfile {
   positionSpeed: Omit<PositionSpeedOptions, 'stillMs' | 'resumeMs'> | null;
   /** Trace de la montre comparée à celle du téléphone (`core/watchCompare.ts`) : ce qui fait un écart à regarder. */
   watchCompare: WatchCompareProfile;
+  /** Sorties comparées entre elles, section par section (`core/pathMatch.ts`) ; `null` hors du pied et du vélo. */
+  compare: CompareProfile | null;
   /** Vitesse minimale, dans `thresholdUnit`, pour qu'un point alimente le diagramme polaire. */
   defaultPolarMinSpeed: number;
   /**
@@ -1001,9 +1004,27 @@ const WATCH_COMPARE: WatchCompareProfile = {
   distanceAgreement: 0.02,
 };
 
+/**
+ * Comparaison des sorties entre elles, à pied et à vélo. Mesuré le 30/12 sur 45 vraies sorties
+ * (`docs/backlog/388-etude.md`) : à 25 m de couloir le découpage ne bouge pas, à 35 m il commence à changer. Les 5 s de
+ * « pareil » sont la précision d'un temps de section, prouvée à pied seulement.
+ */
+const COMPARE: CompareProfile = {
+  stepM: 10,
+  match: { corridorM: 25, minCos: 0.5, maxGapM: 50, headingHalfM: 20, leadM: 30, minAdvanceShare: 0.7 },
+  lengths: { neighbourM: 500, sectionM: 300, drawnM: 200, splitM: 1000 },
+  climb: {
+    minGainM: 20, minLengthM: 200, flatGrade: GRADE_ANALYSIS.flatMaxGrade, reversalM: 5, countedGainM: ELEVATION_PRESETS.route.minGainM,
+  },
+  gate: { maxSideM: 40, searchM: 40, maxShiftM: 100, maxShiftShare: 0.25, stopS: 3, stopClearM: 10 },
+  hrMinShare: 0.5,
+  display: { stopS: 10, sameS: 5, smallS: 10 },
+};
+
 /** Réglages communs à tous les calculs, surchargés au cas par cas. */
 const COMMON_DEFAULTS = {
   watchCompare: WATCH_COMPARE,
+  compare: null,
   maxGapS: MAX_GAP_S,
   topMaxGapShare: 0.05,
   maxSpeedWindowS: 2,
@@ -1102,6 +1123,7 @@ const RUNNING_PROFILE: SportProfile = {
     chordS: 4, jumpSpanS: 1, jumpRatio: 2, jumpMarginMs: 2, jumpBeforeS: 2, jumpAfterS: 11, driftSpanS: 10, driftMinMs: 3, driftRatio: 1.7, stopHalfS: 5,
   },
   watchCompare: { ...WATCH_COMPARE, speed: { ...WATCH_COMPARE.speed, minMs: kmhToMs(3) } },
+  compare: COMPARE,
   // 12 m/s font 43 km/h, au-delà du sprint humain.
   maxPlausibleSpeedMs: 12,
   defaultPolarMinSpeed: 0,
@@ -1122,6 +1144,7 @@ const CYCLING_PROFILE: SportProfile = {
   ...COMMON_DEFAULTS,
   id: 'cycling',
   label: 'Vélo',
+  compare: COMPARE,
   // 10 km/h, l'allure de balade, et 40 km/h.
   speedRange: { minMs: kmhToMs(10), maxMs: kmhToMs(40) },
   speedUnit: 'kmh',
@@ -1268,14 +1291,14 @@ export const SPORT_PROFILES: Record<SportType, SportProfile> = {
   // reste (FC, zones), sans pause automatique, planification, sauts, cadence ni répétitions
   // retrouvées. Décalage de S1 et S2 à 0, faute de référence, surchargeable par activité.
   muscu: {
-    ...RUNNING_PROFILE, id: 'muscu', label: 'Muscu', loopReturnMaxRatio: null, recording: INTERVAL_RECORDING,
+    ...RUNNING_PROFILE, id: 'muscu', label: 'Muscu', loopReturnMaxRatio: null, recording: INTERVAL_RECORDING, compare: null,
     positionSpeed: null, jumps: null, intervals: null, cadence: null, terrainElevationStepM: null, topTargets: [], heartRate: heartRateOffset(0),
   },
   // FC de nuit (lot 213) : un test sans position, la ceinture seule, comme la muscu ; silencieux
   // (`recording.silent`) et hors des cumuls (`inTotals`). Pas une activité qu'on crée : la session
   // prend l'activité de base de ce calcul (`baseActivity('night-hr')`).
   'night-hr': {
-    ...RUNNING_PROFILE, id: 'night-hr', label: 'FC de nuit', loopReturnMaxRatio: null, recording: NIGHT_RECORDING,
+    ...RUNNING_PROFILE, id: 'night-hr', label: 'FC de nuit', loopReturnMaxRatio: null, recording: NIGHT_RECORDING, compare: null,
     positionSpeed: null, jumps: null, intervals: null, cadence: null, terrainElevationStepM: null, topTargets: [], heartRate: heartRateOffset(0),
     inTotals: false,
   },

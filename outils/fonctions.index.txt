@@ -658,6 +658,7 @@ trackBounds | src/core/displayConfig.ts | Rectangle qui englobe une trace, pour 
 accumulateElevation | src/core/elevation.ts | Cumul du dénivelé par détection de renversements confirmés (`forEachClimb`).
 computeElevationStats | src/core/elevation.ts | Dénivelé d'une trace, et ses deux altitudes lissées : celle de la pente et
 cumulativeElevation | src/core/elevation.ts | Dénivelés positif et négatif cumulés à chaque point, du même état que
+forEachClimb | src/core/elevation.ts | Montées et descentes confirmées, dans l'ordre : la seule écriture de
 smoothElevation | src/core/elevation.ts | Altitude lissée sur une fenêtre temporelle, en ignorant les points sans altitude.
 smoothElevationAlong | src/core/elevation.ts | Altitude lissée sur une fenêtre de `windowM` mètres le long d'un tracé sans
 parseFit | src/core/fitParser.ts | Lit un FIT ; lève une erreur en clair si ce n'en est pas un (vide, signature fausse). Au-delà de `m…
@@ -780,6 +781,13 @@ settingsBlockFromSearch | src/core/parentPage.ts | Bloc de Réglages désigné p
 settingsTrashPath | src/core/parentPage.ts | Réglages ouverts sur la corbeille depuis la bibliothèque d'une famille (bouton « Corbeille », lot 2…
 sortedListOf | src/core/parentPage.ts | Liste de sessions triable à laquelle se rattache une adresse (lot 386) : la sienne si c'est une lis…
 spotFilterOf | src/core/parentPage.ts | Lieu (et période) d'une adresse de liste filtrée ou d'une analyse qui en vient ; `null` sans lieu.
+crossingAt | src/core/pathMatch.ts | Passage d'une sortie à la place `at` (en cases) de sa propre trace.
+gateAt | src/core/pathMatch.ts | Porte posée sur la case `i` d'un chemin, en travers de sa direction.
+gateCrossing | src/core/pathMatch.ts | Franchissement de `gate` par `path`, dans son sens, près de la case `near` ; `null` s'il n'y en a p…
+pathRuns | src/core/pathMatch.ts | Morceaux de `a` que `b` refait dans le même sens et dans l'ordre, d'au moins `minRunM` mètres, rang…
+runTime | src/core/pathMatch.ts | Temps, arrêt et FC moyenne de `path` entre deux franchissements ; `null` s'ils ne se suivent pas.
+slicePath | src/core/pathMatch.ts | Morceau `[from, to]` d'un chemin, bouts compris, sans son temps.
+stoppedNear | src/core/pathMatch.ts | Vrai si la sortie s'est arrêtée près de la place `at` de sa trace : aucune porte ne s'y pose.
 autocorrelation | src/core/periodicity.ts | Autocorrélation normalisée de `x` (sans trou) pour les décalages de 0 à `maxLag`.
 firstStrongPeak | src/core/periodicity.ts | Première crête des décalages [fromLag, toLag) assez haute au regard de la
 isPeak | src/core/periodicity.ts | Crête locale de l'autocorrélation.
@@ -1637,6 +1645,10 @@ sanitizeRunnerProfile | src/library/athleteProfile.ts | Profil relu champ par ch
 storedRunnerProfile | src/library/athleteProfile.ts | Profil tel que rangé sur l'appareil, relu avec le contrôle de `sanitizeRunnerProfile`
 trimpFor | src/library/athleteProfile.ts | Base du TRIMP du pratiquant pour une activité (`trimpBasis`) : sa FC de
 zonesFor | src/library/athleteProfile.ts | Seuils et zones du pratiquant pour une activité, décalés de son écart
+compareTable | src/library/compareTable.ts | Tableau de `base` face à d'autres sorties : une ligne par morceau que les mêmes sorties refont dans…
+gapKind | src/library/compareTable.ts | Nature d'un écart de temps, en secondes : négatif, plus rapide que la référence.
+neighboursOf | src/library/compareTable.ts | Sorties qui refont au moins `neighbourM` d'un trait de `base`, dans le même sens, la plus proche d'…
+passagesOn | src/library/compareTable.ts | Tous les passages complets sur une section tracée, dans son sens, du plus récent au plus ancien ; u…
 addressFieldShown | src/library/computerLink.ts | Le champ « Adresse » se montre quand l'ordinateur n'a pas été trouvé tout seul : l'adresse affichée…
 addressWellFormed | src/library/computerLink.ts | Adresse que l'ordinateur affiche, « 192.168.1.20:48247 » : quatre nombres de 0 à 255, et le numéro…
 cleanCode | src/library/computerLink.ts | Le code tapé réduit à ses chiffres, au plus `CODE_LENGTH`.
@@ -3249,6 +3261,8 @@ enteredWaveSense | src/surfing/waveSense.ts | Sens des vagues saisi pour la sess
 estimateWaveSense | src/surfing/waveSense.ts | Sens des vagues tiré des glisses `rides` (sans foil, les vagues ; sur foil,
 isAgainstWaveSense | src/surfing/waveSense.ts | Le passage `run` va-t-il contre le sens des vagues ? Sa corde, du début à la
 waveSenseMarks | src/surfing/waveSenseMarks.ts | Ligne de vague et flèche d'une zone, pour un sens des vagues (degrés depuis
+walk | src/test/comparePath.fixture.ts | Suit `vertices` et rend la sortie ramenée à un pas fixe.
+winding | src/test/comparePath.fixture.ts | Chemin sinueux vers l'est, de `fromE` à `toE` : des virages larges, comme une route.
 buildFitActivity | src/test/fit.fixture.ts | Une activité entière : `file_id`, minuterie et points dans l'ordre du temps, puis ses sessions.
 fitCrc | src/test/fit.fixture.ts | Somme de contrôle du FIT (CRC-16 du SDK, par quartets).
 fitTime | src/test/fit.fixture.ts | Instant Unix (ms) en temps FIT (s depuis le 31/12/1989).
