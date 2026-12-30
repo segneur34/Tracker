@@ -41,3 +41,14 @@ Constat relu le 30/12 :
 **À regarder avant de coder** : garder le cœur au journal ne suffit pas. La trace finale n'a aucun point pendant le trou, donc nulle part où le ranger ni le montrer. Il faut dire où il va (fichier GPX ou fiche de la session), ce que la reprise après un arrêt brutal en relit, et ce qu'en font la moyenne et les graphes. Si cela dépasse un petit lot, faire « Note » seule, noter ici ce qu'on a trouvé et le dire à l'utilisateur.
 
 Pièges : HISTORIQUE point 460 (horloge du téléphone en avance sur le GPS ; ne pas partager le repère d'écriture du journal entre battements et positions) ; ne pas inventer de position ; les pauses, la distance et les statistiques d'une sortie sans trou ne bougent pas. Lire DECISIONS §6. Tests `src/hooks/recorder/withoutTrace.test.ts` et `session.test.ts` ; banc `gps-perdu` et `notes`. Relecture obligatoire (enregistrement).
+
+## Maquette (30/12, en attente d'accord)
+https://claude.ai/artifact/CkWhPyvDDxjokPDLF4ZRpi : bouton dans la page de liste et dans la petite liste de la carte ; « Sorties semblables » va droit aux coches ; les voisines de la sélection d'abord, « Voir toutes » pour le reste. Question posée : aussi dans la barre « Effacer / Voir les n sorties » ?
+
+## Étude du n° 392 (30/12, lecture du code seulement)
+Le cœur du trou dépasse un petit lot ; proposé : « Note » seule d'abord.
+- Un trou de 10 s au plus (`gapS`) est déjà compté dans la moyenne : seuls les plus longs perdent du cœur.
+- Où le ranger : ni `<trkpt>` sans position (GPX refusé ailleurs, et `parseGpx` ignore ces points dès qu'il y a une trace), ni position inventée. Le plus sûr : une extension de `<trk>`, comme `WATCH_INTERVALS_TAG`, qui survit à une fiche refaite ; la fiche seule (comme `watchHr`) se perdrait avec elle et demanderait une règle de fusion à la synchronisation.
+- Ce qui devrait le lire : le résumé (moyenne, zones, charge ; `SUMMARY_CALC_VERSION` à augmenter), `useAnalysisHeart` des modules voile, terre et surf, la FC moyenne du direct, la reprise du journal, et la FC de la montre, qui remplace aujourd'hui toute celle de la trace.
+- Les graphes et la carte repèrent chaque valeur par l'indice d'un point de trace : le cœur du trou n'en a pas. À décider avec l'utilisateur : le compter dans les chiffres sans le dessiner, ou le dessiner aussi.
+- « Note » : `addRecordingMark` rend `null` sans position ; un repère à l'heure seule suffit, l'analyse le rattache déjà au départ (`locateMarks`), le journal et la reprise le relisent. Piège : ne pas le dater avant le départ.

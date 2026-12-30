@@ -208,6 +208,7 @@ Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue e
 - `compareTable.ts` : comparaison de sorties (lot 388) : sorties voisines, tableau des temps par section, passages sur une section.
 - `comparePath.ts` : trace d'une sortie au pas de 10 m pour la comparaison, codage, empreinte, document (lot 388). `comparePathStore.ts` : ces traces gardées sur l'appareil, par le magasin de `outingTrackStore.ts`, commun à la carte des sorties et à la comparaison.
 - `compareView.ts` (+ test) : comparaison mise en mots, calcul pur : sorties qui se comparent, cochées, dates, sections, écarts (lot 388).
+- `compareSelection.ts` (+ test) : comparer depuis une sélection de la carte des sorties, calcul pur : adresse à ouvrir, voisines d'ailleurs à montrer, phrases sur les sorties laissées de côté (lot 394).
 - `sessionName.ts` (+ test) : nom d'affichage d'une session (`sessionDisplayName`, « Activité · Lieu », calculé à la lecture), nom de fichier du GPX et lecture d'un « Renommer » (`readRenameDraft`), lot 215. `sessionPlace.ts` (+ test) : le lieu de la fiche (`SessionPlace`, lecture défensive, seuils `PLACE_DEFAULTS`, lieux appris et repris sans requête). `hooks/sessionLibrary/placeQueue.ts` (+ test) : la file en fond qui cherche le lieu des sessions, une requête par seconde. `planning/placeQuery.ts` (+ test) : requête Overpass d'un lieu (plage, port, baie, plan d'eau, commune) ; `outils/banc/nom-lieu.mjs` : script du banc.
 - `learnedPace.ts` (+ test) : vitesse sur le plat apprise des dix dernières sorties à pied (km-effort, médiane, cinq au moins), d'après les résumés des fiches (lot 344). `sessionHighlight.ts` (+ test) : phrase de fin de sortie, record, 2e ou 3e meilleur, ou meilleur depuis quatre semaines, face aux seules sorties d'avant (lot 344).
 - `summaryFrozen.test.ts` : garde du lot 187, résumés d'une session de voile et d'une de surf figés à l'octet ; les chaînes se relèvent sur le code d'avant le changement, pas après.
@@ -487,6 +488,7 @@ Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue e
 - `useOutingsMap.ts` : assemble bibliothèque, traces et filtres de la carte des sorties.
 - `useOutingSearch.ts` : état de la recherche sur la carte des sorties (tracé, zone, liste, ligne choisie) ; les sorties trouvées viennent de `useFoundOutings` (lot 373).
 - `useFoundOutings.ts` : sorties trouvées par une zone ou par ressemblance, pour la carte et sa page de liste (lot 378).
+- `useSelectedOutings.ts` : sorties d'une sélection relue de son adresse, pour sa page de liste et la comparaison (lot 394).
 - `useSessionSort.ts` : les deux tris de la liste affichée (bibliothèques, liste d'un lieu, carte), en mémoire vive ; oubliés en quittant la liste et ses analyses (`useForgetSessionSort`, posé par `AppShell`, lot 386).
 - `useLearnedPace.ts` (+ test) : cette vitesse (`library/learnedPace.ts`) par activité à pied, pour le niveau « D'après mes sorties » (lot 344).
 - `useVisibleStatSessions.ts` : sessions des statistiques (fiches visibles, sans les cachées ni celles à classer) et activités, partagées par Statistiques et Profil (point 163).

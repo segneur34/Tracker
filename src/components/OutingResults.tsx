@@ -56,7 +56,7 @@ const ResultRow = memo(function ResultRow({ outing, selected, isSource, withAver
  * la carte d'un téléphone : la liste, à trier et à filtrer par sport. Elle ne sait pas d'où viennent les sorties : la
  * page donne son titre, sa note et ce que les filtres laissent.
  */
-function OutingResults({ title, note, message, outings, families, counts, filters, sourceFile, selected, onFilters, onSelect, onOpen, onClose }: {
+function OutingResults({ title, note, message, outings, families, counts, filters, sourceFile, selected, onFilters, onSelect, onOpen, onCompare, onClose }: {
   title: string;
   /** Ce que les sorties ont en commun, sous le titre. */
   note?: ReactNode;
@@ -74,6 +74,8 @@ function OutingResults({ title, note, message, outings, families, counts, filter
   onFilters: (filters: OutingFilters) => void;
   onSelect: (file: string | null) => void;
   onOpen: (outing: ResultOuting) => void;
+  /** Absent : rien ne s'y compare. */
+  onCompare?: () => void;
   onClose: () => void;
 }) {
   const [order, setOrder] = useSessionSort();
@@ -88,6 +90,7 @@ function OutingResults({ title, note, message, outings, families, counts, filter
         {note && <p className="outing-results__note">{note}</p>}
         {message && <p className="outing-results__note num" role="status">{message}</p>}
       </div>
+      {onCompare && <Button block onClick={onCompare}>Comparer</Button>}
       <OutingsFilters families={families} counts={counts} filters={filters} results onChange={onFilters} />
       <SessionSortPicker order={order} onChange={setOrder} />
       {groups.map((group, rank) => (

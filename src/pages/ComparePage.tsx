@@ -15,8 +15,8 @@ import { compareLinkState, type CompareLinkState } from '../components/compare/c
 import Button from '../components/ui/Button';
 import PageHeader from '../components/ui/PageHeader';
 import { FAMILY_ACCENT, activityCounts, type Activity } from '../core/activities';
-import { STATISTICS_PATH, compareAddressOf, comparePagePath, compareStartPath, parentPage, type CompareAddress, type CompareFamily } from '../core/parentPage';
-import { sportFamily } from '../core/sportProfiles';
+import { MAP_PATH, SELECTION_PATH, STATISTICS_PATH, compareAddressOf, comparePagePath, compareStartPath, parentPage, selectionSearchOf, type CompareAddress, type CompareFamily } from '../core/parentPage';
+import { sportFamily, type SportFamily } from '../core/sportProfiles';
 import { useCompareOutings, useComparison } from '../hooks/useComparison';
 import { useComparePaths } from '../hooks/useComparePaths';
 import { useFavoriteBackdrop } from '../hooks/useFavoriteBackdrop';
@@ -24,10 +24,15 @@ import { SCREEN_BREAKPOINTS, useMediaQuery, useNarrowScreen } from '../hooks/use
 import { useNow } from '../hooks/useNow';
 import { useRetainedScroll } from '../hooks/useRetainedScroll';
 import { useLibraryFields } from '../hooks/useSessionLibrary';
+import { useSelectedOutings } from '../hooks/useSelectedOutings';
 import { useSessionSort } from '../hooks/useSessionSort';
 import { effectiveDistanceUnit, useVisibility } from '../hooks/useSportSettings';
+import { compareFamilyOf } from '../library/comparePath';
+import { checkNote, leftOutText, otherSportText, showsOutside, startNote } from '../library/compareSelection';
 import { compareTable, type CompareTable as Table } from '../library/compareTable';
 import { COMPARED_MAX, awaitedText, comparedFiles, keptChecks, noNeighbourText, sharedText, tableDistance, type CompareOuting } from '../library/compareView';
+import { selectionOf, selectionTitle, type OutingSelection } from '../library/outingSelection';
+import { OUTINGS_MAP_TITLE, outingsReadingText } from '../library/outingsView';
 import type { LibrarySession } from '../library/record';
 import '../components/compare/compare.css';
 import './OutingSelectionPage.css';
@@ -36,14 +41,43 @@ import './SessionLibrary.css';
 /**
  * Comparer ses sorties (éléments 388 et 393, maquettes acceptées le 30/12), en trois écrans, au téléphone comme sur
  * ordinateur : choisir la sortie de départ dans la liste de Sport ; cocher les autres, parmi celles qui passent par les
- * mêmes chemins ; leurs temps côte à côte, section par section. Tout le choix est dans l'adresse (`core/parentPage.ts`).
+ * mêmes chemins ; leurs temps côte à côte, section par section. Ouverte d'une sélection de la carte des sorties
+ * (élément 394), elle ne part que d'elle, et propose ses sorties d'abord. Tout le choix est dans l'adresse (`core/parentPage.ts`).
  */
 function ComparePage() {
   const { search } = useLocation();
   const address = useMemo(() => compareAddressOf(search), [search]);
+  const origin = selectionSearchOf(address.from);
+  const selection = useMemo(() => (origin === null ? null : selectionOf(origin)), [origin]);
+  return selection ? <FromSelection address={address} selection={selection} /> : <Steps address={address} scope={null} />;
+}
+
+/** Sélection de la carte des sorties d'où part la comparaison (élément 394). */
+interface Scope {
+  kind: OutingSelection['kind'];
+  outings: readonly { file: string; activity: Activity; family: SportFamily }[];
+  files: ReadonlySet<string>;
+  /** Lecture des traces de la carte en cours. */
+  reading: string | null;
+  progress: 'reading' | 'paused' | 'settled';
+}
+
+/** Une comparaison qui part d'une sélection : ses sorties, relues comme sa page les lit. */
+function FromSelection({ address, selection }: { address: CompareAddress; selection: OutingSelection }) {
+  const { found, reading, settled } = useSelectedOutings(selection);
+  const text = reading && outingsReadingText(reading);
+  const progress = settled ? 'settled' : reading?.paused ? 'paused' : 'reading';
+  const scope = useMemo<Scope>(() => {
+    const outings = found?.shown ?? [];
+    return { kind: selection.kind, outings, files: new Set(outings.map((o) => o.file)), reading: text, progress };
+  }, [selection, found, text, progress]);
+  return <Steps address={address} scope={scope} />;
+}
+
+function Steps({ address, scope }: { address: CompareAddress; scope: Scope | null }) {
   return address.family !== null && address.file !== null
-    ? <Comparing key={address.file} address={address} family={address.family} file={address.file} />
-    : <StartChoice address={address} />;
+    ? <Comparing key={address.file} address={address} family={address.family} file={address.file} scope={scope} />
+    : <StartChoice address={address} scope={scope} />;
 }
 
 const TITLE = 'Comparer des sorties';
@@ -55,6 +89,8 @@ const useBackLink = () => {
   const to = parentPage(pathname, search) ?? STATISTICS_PATH;
   const [path, query = ''] = to.split('?');
   const label = path === STATISTICS_PATH ? BACK_LABEL.statistics
+    : path === MAP_PATH ? OUTINGS_MAP_TITLE
+    : path === SELECTION_PATH ? selectionTitle(selectionOf(query)?.kind)
     : path !== pathname ? BACK_LABEL.analysis
     : compareAddressOf(query).file === null ? BACK_LABEL.start : BACK_LABEL.list;
   return { to, label };
@@ -76,7 +112,7 @@ function PathPreparation({ files }: { files: readonly string[] }) {
 }
 
 /** Premier écran : la sortie de départ, dans une liste comme celle de Sport. */
-function StartChoice({ address }: { address: CompareAddress }) {
+function StartChoice({ address, scope }: { address: CompareAddress; scope: Scope | null }) {
   const { family } = address;
   const { sessions, status, scanning } = useLibraryFields('sessions', 'status', 'scanning');
   const { activities } = useVisibility();
@@ -94,10 +130,12 @@ function StartChoice({ address }: { address: CompareAddress }) {
     [family, onFoot, cycling]
   );
   const files = useMemo(() => outings.map((o) => o.file), [outings]);
+  const inScope = scope?.files;
   const entries = useMemo(
-    () => withSessions(outings, sessions).map(({ outing, session, activity }) => ({ kind: 'session' as const, session, activity, atMs: outing.startMs })),
-    [outings, sessions]
+    () => withSessions(inScope ? outings.filter((o) => inScope.has(o.file)) : outings, sessions).map(({ outing, session, activity }) => ({ kind: 'session' as const, session, activity, atMs: outing.startMs })),
+    [outings, inScope, sessions]
   );
+  const excluded = scope ? scope.outings.filter((o) => compareFamilyOf(o.activity.base) === null).map((o) => o.family) : [];
   const counts = useMemo(() => activityCounts(entries.map((entry) => entry.activity), activities), [entries, activities]);
   // Une activité sans sortie ici, ou seule : « tous », jamais une liste vide sans issue.
   const filter = counts.length > 1 && counts.some((c) => c.activity.id === address.activity) ? address.activity : null;
@@ -114,7 +152,7 @@ function StartChoice({ address }: { address: CompareAddress }) {
     navigate(comparePagePath({ ...address, family: sport, file, mixed: address.family === null }));
   }, [navigate, cycling, address]);
 
-  useRetainedScroll(`comparer:depart|${family ?? 'tout'}`, entries.length > 0);
+  useRetainedScroll(`comparer:depart|${family ?? 'tout'}${scope ? `|${address.from}` : ''}`, entries.length > 0);
   const walked = family === 'course' ? ' à pied' : family === 'velo' ? ' à vélo' : '';
   return (
     <div className="ui-page ui-page--wide ui-page--backdrop select-page compare-page">
@@ -124,7 +162,10 @@ function StartChoice({ address }: { address: CompareAddress }) {
       {status === 'ready' && <PathPreparation files={files} />}
       {entries.length > 0 ? (
         <>
-          <h2 className="compare-step">Choisissez la sortie de départ</h2>
+          <div className="compare-step">
+            <h2>Choisissez la sortie de départ</h2>
+            {scope && <p>{scope.reading ?? startNote(scope.kind, excluded)}</p>}
+          </div>
           <div className="lib-bar selection-bar">
             {counts.length > 1 && (
               <ActivityFilterTabs total={entries.length} counts={counts} selected={filter} onSelect={setFilter}
@@ -134,11 +175,11 @@ function StartChoice({ address }: { address: CompareAddress }) {
           </div>
           <SortedSessions entries={shown} activities={activities} from={null} order={order} withTiles={desktop} onPick={choose} />
         </>
-      ) : status === 'opening' || scanning ? <p className="ui-hint" role="status">Lecture des sorties…</p>
+      ) : status === 'opening' || scanning || (status === 'ready' && scope && scope.progress !== 'settled') ? <p className="ui-hint" role="status">{scope?.reading ?? 'Lecture des sorties…'}</p>
         : status === 'ready' && (
           <section className="compare-panel">
-            <p className="compare-big">Aucune sortie{walked}</p>
-            <p>Il faut au moins deux sorties qui passent par les mêmes chemins.</p>
+            <p className="compare-big">{scope ? 'Aucune sortie à comparer ici' : `Aucune sortie${walked}`}</p>
+            <p>{scope ? 'Seules les sorties à pied et à vélo se comparent.' : 'Il faut au moins deux sorties qui passent par les mêmes chemins.'}</p>
           </section>
         )}
     </div>
@@ -159,7 +200,7 @@ function BaseRow({ session, activity, onChange, withTiles }: { session: LibraryS
 }
 
 /** Deuxième et troisième écrans : les autres sorties à cocher, puis le tableau et la carte. */
-function Comparing({ address, family, file }: { address: CompareAddress; family: CompareFamily; file: string }) {
+function Comparing({ address, family, file, scope }: { address: CompareAddress; family: CompareFamily; file: string; scope: Scope | null }) {
   const { state } = useLocation();
   const navigate = useNavigate();
   const back = useBackLink();
@@ -215,6 +256,20 @@ function Comparing({ address, family, file }: { address: CompareAddress; family:
   const elsewhere = useMemo(
     () => withSessions(outings.filter((o) => o.file !== file && !found.includes(o.file)), sessions), [outings, found, file, sessions]
   );
+
+  /** Depuis une sélection : ses voisines d'abord, celles d'ailleurs avec « Voir toutes », ou déjà cochées. */
+  const inside = useMemo(() => (scope ? near.filter(({ session }) => scope.files.has(session.file)) : near), [near, scope]);
+  const outside = useMemo(() => (scope ? near.filter(({ session }) => !scope.files.has(session.file)) : []), [near, scope]);
+  const complete = !pending && (scope === null || scope.progress === 'settled');
+  const showOutside = scope !== null && ready !== null && showsOutside({
+    inside: inside.map(({ session }) => session.file), outside: outside.map(({ session }) => session.file),
+    checked, all, awaited: ready.awaited, selection: scope.progress,
+  });
+  // Tant que des traces manquent, les autres ne sont pas encore « autres » : seules celles déjà trouvées se montrent.
+  const hidden = (complete ? elsewhere.length : 0) + (showOutside ? 0 : outside.length);
+  const others = scope && complete ? scope.outings.filter((o) => o.file !== file && !found.includes(o.file)).map((o) => compareFamilyOf(o.activity.base)) : [];
+  const leftOut = others.filter((f) => f === family).length;
+  const otherSport = scope?.kind === 'similar' ? others.filter((f) => f !== null && f !== family).length : 0;
 
   // Le tableau s'ouvre en haut ; la liste se rouvre là où on l'a laissée.
   useRetainedScroll(`comparer:${file}|${onTable ? `tableau|${checked.join('|')}` : 'liste'}`, comparison.step !== 'searching');
@@ -279,29 +334,47 @@ function Comparing({ address, family, file }: { address: CompareAddress; family:
           <p>{noNeighbourText(rules)}</p>
         </section>
       )}
-      {near.length > 0 && (
+      {inside.length > 0 && (
         <>
           <div className="compare-step">
             <h2>Avec quelles autres ?</h2>
-            <p>Celles qui passent par les mêmes chemins. Cochez-en {COMPARED_MAX} au plus.</p>
+            <p>{scope ? checkNote(scope.kind, COMPARED_MAX) : `Celles qui passent par les mêmes chemins. Cochez-en ${COMPARED_MAX} au plus.`}</p>
           </div>
-          <SessionPicker entries={near} selected={checked} max={COMPARED_MAX} onChange={check} withTiles={desktop} />
+          <SessionPicker entries={inside} selected={checked} max={COMPARED_MAX} onChange={check} withTiles={desktop} />
         </>
       )}
+      {scope?.reading && <p className="ui-hint compare-step" role="status">{scope.reading}</p>}
       {awaited}
-      {ready && !pending && elsewhere.length > 0 && (all ? (
+      {rules && (leftOut > 0 || otherSport > 0) && (
+        <div className="compare-step">
+          {leftOut > 0 && <p>{leftOutText(leftOut, scope!.kind, rules)}</p>}
+          {otherSport > 0 && <p>{otherSportText(otherSport, family)}</p>}
+        </div>
+      )}
+      {showOutside && (
+        <>
+          <div className="compare-step">
+            <h2>Hors de votre sélection</h2>
+            <p>Elles passent aussi par les mêmes chemins. {COMPARED_MAX} cochées au plus en tout.</p>
+          </div>
+          <SessionPicker entries={outside} selected={checked} max={COMPARED_MAX} onChange={check} withTiles={desktop} />
+        </>
+      )}
+      {all && complete && elsewhere.length > 0 && (
         <>
           <div className="compare-step">
             <h2>Autres sorties</h2>
             <p>Pas les mêmes chemins : elles ne se comparent pas.</p>
           </div>
           <SessionPicker entries={elsewhere} selected={[]} withTiles={desktop} />
-          <Button className="compare-all" onClick={() => setAll(false)}>Ne voir que les mêmes chemins</Button>
         </>
-      ) : (
-        <Button className="compare-all" onClick={() => setAll(true)}>Voir toutes ({elsewhere.length} {elsewhere.length > 1 ? 'autres' : 'autre'})</Button>
+      )}
+      {ready && (all ? (complete || outside.length > 0) && (
+        <Button className="compare-all" onClick={() => setAll(false)}>{scope ? 'Ne voir que votre sélection' : 'Ne voir que les mêmes chemins'}</Button>
+      ) : hidden > 0 && (
+        <Button className="compare-all" onClick={() => setAll(true)}>Voir toutes ({hidden} {hidden > 1 ? 'autres' : 'autre'})</Button>
       ))}
-      {near.length > 0 && (
+      {(inside.length > 0 || showOutside) && (
         <SelectionBar>
           <Button variant="primary" disabled={compared.length === 0} onClick={showTable}>
             {compared.length === 0 ? 'Cochez au moins une sortie' : `Comparer ces ${compared.length + 1} sorties`}

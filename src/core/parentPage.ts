@@ -156,10 +156,10 @@ export const sortedListOf = (pathname: string, search: string): string | null =>
     selection.delete('activite');
     return `${path}?${selection}`;
   }
-  // Comparaison : la liste de départ, ou celle de l'analyse d'où elle a été ouverte.
+  // Comparaison : la liste de départ, celle de l'analyse d'où elle a été ouverte, ou la sélection de la carte, dont elle garde les tris.
   if (path === COMPARE_PATH) {
     const address = compareAddressOf(search);
-    return startsFromAnalysis(address) ? sortedListOf(...splitAddress(address.from!)) : path;
+    return address.from !== null && (startsFromOrigin(address) || selectionSearchOf(address.from) !== null) ? sortedListOf(...splitAddress(address.from)) : path;
   }
   if (path !== RECENT_PATH) return null;
   const spot = spotFilterOf(search);
@@ -191,7 +191,7 @@ export interface CompareAddress {
   mixed: boolean;
   /** Onglet d'activité de la liste de départ. */
   activity: string | null;
-  /** Analyse d'où la comparaison a été ouverte, avec sa propre origine (`analysisAddress`) ; `null` : Statistiques. */
+  /** D'où la comparaison a été ouverte (`compareOrigin`) : une analyse, avec sa propre origine, ou une sélection de la carte des sorties ; `null` : Statistiques. */
   from: string | null;
 }
 
@@ -210,8 +210,31 @@ export const analysisAddress = (address: string): string | null => {
   return `/${parts[1]}/analyse?${new URLSearchParams(kept)}`;
 };
 
-/** Session que montre l'adresse d'une analyse. */
-const analysedFile = (address: string): string | null => new URLSearchParams(address.slice(address.indexOf('?'))).get('session');
+/** Carte des sorties telle qu'on l'a quittée, avec la sélection `params` : elle la porte aussi, pour un rechargement. */
+export const mapSelectionPath = (params: string): string => `${MAP_RESUME_PATH}&${params}`;
+
+/** L'adresse d'une sélection de la carte des sorties, sa page de liste ou la carte, réduite à ce qu'elle peut porter ; `null` pour toute autre adresse. */
+const selectionAddress = (address: string): string | null => {
+  const [pathname, search] = splitAddress(address);
+  if (pathname !== SELECTION_PATH && pathname !== MAP_PATH) return null;
+  const kept = selectionOriginOf(search).search;
+  const params = new URLSearchParams(kept);
+  if (!params.get('zone') && !params.get('semblables')) return null;
+  return pathname === MAP_PATH ? mapSelectionPath(kept) : `${SELECTION_PATH}?${kept}`;
+};
+
+/** D'où une comparaison peut avoir été ouverte : une analyse, ou une sélection de la carte des sorties. */
+const compareOrigin = (address: string): string | null => analysisAddress(address) ?? selectionAddress(address);
+
+/** Paramètres de la sélection d'où vient une comparaison ; `null` si elle vient d'ailleurs, d'une analyse comprise. */
+export const selectionSearchOf = (from: string | null): string | null =>
+  (from !== null && selectionAddress(from) !== null ? splitAddress(from)[1] : null);
+
+/** Sortie d'où est partie l'origine d'une comparaison : la session d'une analyse, celle dont on cherchait les semblables. */
+const originFile = (address: string): string | null => {
+  const params = new URLSearchParams(splitAddress(address)[1]);
+  return params.get('session') ?? params.get('semblables');
+};
 
 export const comparePagePath = ({ family = null, file = null, others = [], table = false, mixed = false, activity = null, from = null }: Partial<CompareAddress>): string => {
   const params = new URLSearchParams();
@@ -241,31 +264,31 @@ export const compareAddressOf = (search: string): CompareAddress => {
     table: file !== null && params.get('vue') === 'tableau',
     mixed: file !== null && params.get('liste') === 'tout',
     activity: params.get('activite') || null,
-    from: analysisAddress(params.get('retour') ?? ''),
+    from: compareOrigin(params.get('retour') ?? ''),
   };
 };
 
 /** D'où part une comparaison ouverte dans l'analyse de `file` : l'adresse de cette analyse, origine comprise. */
 export const analysisOrigin = (pathname: string, search: string, family: SportFamily, file: string): string => {
   const here = analysisAddress(`${pathname}${search}`);
-  return here !== null && analysedFile(here) === file ? here : analysisPath(family, file);
+  return here !== null && originFile(here) === file ? here : analysisPath(family, file);
 };
 
 /** La liste où choisir la sortie de départ d'une comparaison, telle qu'elle a été quittée. */
 export const compareStartPath = ({ family, mixed, activity, from }: CompareAddress): string =>
   comparePagePath({ family: mixed ? null : family, activity, from });
 
-/** La comparaison part-elle encore de la sortie dont l'analyse l'a ouverte ? */
-const startsFromAnalysis = ({ file, from }: CompareAddress): boolean => from !== null && file !== null && analysedFile(from) === file;
+/** La comparaison part-elle encore de la sortie d'où elle a été ouverte ? */
+const startsFromOrigin = ({ file, from }: CompareAddress): boolean => from !== null && file !== null && originFile(from) === file;
 
 /**
- * Page au-dessus d'une comparaison : le tableau ramène à la liste cochée ; celle-ci à l'analyse d'où elle vient, sinon à la liste de
- * départ ; et la liste de départ à cette analyse encore, sinon à Statistiques.
+ * Page au-dessus d'une comparaison : le tableau ramène à la liste cochée ; celle-ci à l'analyse ou aux sorties semblables
+ * d'où elle vient, sinon à la liste de départ ; et la liste de départ à cette origine encore, sinon à Statistiques.
  */
 const compareParent = (search: string): string => {
   const address = compareAddressOf(search);
   if (address.table) return comparePagePath({ ...address, table: false });
-  if (address.file !== null && !startsFromAnalysis(address)) return compareStartPath(address);
+  if (address.file !== null && !startsFromOrigin(address)) return compareStartPath(address);
   return address.from ?? STATISTICS_PATH;
 };
 
@@ -329,7 +352,7 @@ export const settingsBlockFromSearch = (search: string): string | null => new UR
  * Réglages, Enregistrer, carte des sorties) renvoient au Profil ; une analyse ouverte depuis les activités
  * récentes y revient (lot 285b). La liste d'une sélection de la carte (lot 378)
  * ramène à la carte telle qu'on l'a quittée. Une comparaison remonte étape par étape, coches gardées, jusqu'à l'analyse
- * d'où elle vient, sinon à Statistiques, dernier affichage repris (`compareParent`, élément 393). `null` au Profil, ancienne adresse
+ * ou à la sélection de la carte d'où elle vient, sinon à Statistiques, dernier affichage repris (`compareParent`, élément 393). `null` au Profil, ancienne adresse
  * comprise : rien au-dessus.
  */
 export const parentPage = (pathname: string, search: string): string | null => {

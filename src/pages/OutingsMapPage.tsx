@@ -20,7 +20,7 @@ import type { OutingLine } from '../components/outingsPath';
 import { FAMILY_SHADES, FAMILY_SHADES_DARK } from '../core/activities';
 import { plural } from '../core/basics';
 import { DEFAULT_MAP_CENTER, trackBounds, type TrackBounds } from '../core/displayConfig';
-import { FROM_MAP, SELECTION_PATH, TRACELESS_PATH, isMapResume } from '../core/parentPage';
+import { FROM_MAP, SELECTION_PATH, TRACELESS_PATH, isMapResume, mapSelectionPath } from '../core/parentPage';
 import type { SportFamily } from '../core/sportProfiles';
 import type { LatLon } from '../core/types';
 import { useCloseOnEscapeOrBack } from '../hooks/useDismiss';
@@ -33,6 +33,7 @@ import { useOutingsMap } from '../hooks/useOutingsMap';
 import { useLibraryFields } from '../hooks/useSessionLibrary';
 import { HIT_DEFAULTS, outingsUnder } from '../library/outingHit';
 import { OUTING_PLACE_DEFAULTS, boundsAround, placeBounds, type OutingPlace } from '../library/outingPlaces';
+import { compareSelectionPath } from '../library/compareSelection';
 import { NO_SIMILAR_TEXT, sameRouteText, selectionOf, selectionParams, type OutingSelection } from '../library/outingSelection';
 import { hasSimilarOutings } from '../library/outingSimilarity';
 import type { OutingTrack } from '../library/outingTrack';
@@ -513,6 +514,14 @@ function OutingsMapPage() {
   /** « Sorties semblables » d'une sortie ; rien pour une famille qui n'en a pas. */
   const similarOf = ({ file, family }: TracedOuting<LibrarySession>): (() => void) | undefined =>
     (hasSimilarOutings(family) ? () => openSelection({ kind: 'similar', file }) : undefined);
+  /** Sélection de la liste ouverte, et la comparaison qui en part, dont le retour rend cette carte. */
+  const listSelection: OutingSelection | null = !results ? null
+    : results.sourceFile !== null ? { kind: 'similar', file: results.sourceFile } : zone && { kind: 'zone', zone, filters: search.filters };
+  const comparePath = listSelection && compareSelectionPath(listSelection, listed?.shown ?? [], { from: mapSelectionPath(selectionParams(listSelection).toString()) });
+  const openCompare = comparePath === null ? undefined : (): void => {
+    keepView();
+    navigate(comparePath);
+  };
   const openSession = useOpenSession();
   const openOuting = ({ file, family }: TracedOuting<LibrarySession>): void => {
     keepView();
@@ -553,7 +562,7 @@ function OutingsMapPage() {
       message={message ?? (onlySource ? NO_SIMILAR_TEXT : null)}
       outings={listed.shown} families={listedFamilies} counts={listed.counts}
       filters={search.filters} sourceFile={results.sourceFile} selected={selected}
-      onFilters={search.setFilters} onSelect={select} onOpen={openResult} onClose={closeResults} />
+      onFilters={search.setFilters} onSelect={select} onOpen={openResult} onCompare={openCompare} onClose={closeResults} />
   );
 
   const panelClass = `outings-panel${landscape ? '' : ' outings-panel--floating'}`;

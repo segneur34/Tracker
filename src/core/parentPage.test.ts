@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   COMPARE_PATH, FROM_MAP, FROM_RECENT, HOME_PATH, LEGACY_PROFILE_PATH, MAP_PATH, MAP_RESUME_PATH, PROFILE_PATH, RECENT_PATH, SELECTION_PATH, SETTINGS_SENSORS_PATH,
-  STATISTICS_PATH, TRACELESS_PATH, analysisAddress, analysisBackPath, analysisOrigin, analysisPath, compareAddressOf, comparePagePath, isFromMap, isFromRecent, isFromSelection, isMapResume, isProfileSubpage, isTraceless, recentSpotPath, selectionOriginOf, spotFilterOf,
+  STATISTICS_PATH, TRACELESS_PATH, analysisAddress, analysisBackPath, analysisOrigin, analysisPath, compareAddressOf, comparePagePath, isFromMap, isFromRecent, isFromSelection, isMapResume, isProfileSubpage, isTraceless, mapSelectionPath, recentSpotPath, selectionOriginOf, selectionSearchOf, spotFilterOf,
   legacyRedirect, libraryPath, parentPage, sessionFamily, settingsBlockFromSearch, settingsTrashPath, sortedListOf,
 } from './parentPage';
 
@@ -67,6 +67,37 @@ describe('parentPage', () => {
       const list = comparePagePath({ ...START, file: 'a.gpx', mixed: true });
       expect(up(list)).toBe(COMPARE_PATH);
       expect(up(COMPARE_PATH)).toBe(STATISTICS_PATH);
+    });
+
+    it('depuis une zone de la carte : les autres, le départ, puis la liste ou la carte telle que quittée', () => {
+      const zone = 'zone=rect%2C1%2C2%2C3%2C4&sans=voile&activite=trail';
+      for (const from of [`${SELECTION_PATH}?${zone}`, mapSelectionPath(zone)]) {
+        const table = comparePagePath({ ...TABLE, mixed: true, from });
+        expect(compareAddressOf(searchOf(table)).from).toBe(from);
+        const start = up(up(table)!)!;
+        expect(compareAddressOf(searchOf(start))).toEqual({ ...START, family: null, activity: 'trail', from });
+        expect(up(start)).toBe(from);
+        expect(selectionSearchOf(from)).toContain('zone=rect');
+      }
+      expect(isMapResume(searchOf(mapSelectionPath(zone)))).toBe(true);
+    });
+
+    it('depuis des sorties semblables : droit au retour, sauf si la sortie de départ a changé', () => {
+      const from = `${SELECTION_PATH}?semblables=a.gpx`;
+      expect(up(comparePagePath({ ...START, file: 'a.gpx', mixed: true, from }))).toBe(from);
+      const start = up(comparePagePath({ ...START, file: 'z.gpx', mixed: true, from }))!;
+      expect(compareAddressOf(searchOf(start))).toMatchObject({ family: null, file: null, from });
+      expect(up(start)).toBe(from);
+    });
+
+    it('une origine de la carte est réduite à une sélection ; toute autre est refusée', () => {
+      const fromOf = (retour: string) => compareAddressOf(`?retour=${encodeURIComponent(retour)}`).from;
+      expect(fromOf('/carte/sorties?semblables=a.gpx&autre=1')).toBe('/carte/sorties?semblables=a.gpx');
+      expect(fromOf('/carte?zone=rect,1,2,3,4&autre=1')).toBe(mapSelectionPath('zone=rect%2C1%2C2%2C3%2C4'));
+      for (const bad of ['/carte', '/carte?reprise=1', '/carte/sorties', '/carte/sorties?zone=', '/carte/sorties?sans=voile', '//ailleurs/carte/sorties?zone=1', 'https://ailleurs.fr/carte?zone=1', '/carte/autre?zone=1']) expect(fromOf(bad)).toBeNull();
+      // La sélection d'où vient une analyse n'est pas celle d'une comparaison ouverte de cette analyse.
+      expect(selectionSearchOf('/course/analyse?session=a.gpx&depuis=selection&zone=rect%2C1%2C2%2C3%2C4')).toBeNull();
+      expect(selectionSearchOf(null)).toBeNull();
     });
 
     it('depuis une analyse : le retour y ramène, avec son origine', () => {
@@ -319,6 +350,11 @@ describe('liste triable d’une adresse (lot 386)', () => {
     const from = analysisPath('course', 'a.gpx', selectionOriginOf(zone));
     expect(of(comparePagePath({ family: 'course', file: 'a.gpx', from }))).toBe(of(from));
     expect(of(comparePagePath({ family: 'course', file: 'z.gpx', from }))).toBe(COMPARE_PATH);
+    // Ouverte d'une sélection, elle en garde les tris d'un bout à l'autre.
+    const list = `${SELECTION_PATH}?semblables=a.gpx`;
+    expect(of(comparePagePath({ from: list }))).toBe(of(list));
+    expect(of(comparePagePath({ family: 'course', file: 'z.gpx', from: list }))).toBe(of(list));
+    expect(of(comparePagePath({ from: mapSelectionPath('semblables=a.gpx') }))).toBe(MAP_PATH);
   });
 
   it('sépare les listes entre elles, et de toute autre page', () => {

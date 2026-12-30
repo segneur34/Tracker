@@ -5,7 +5,7 @@
 // (les tuiles ne doivent pas être bloquées) ; `tuiles.stats()`, `tuiles.list()` et `tuiles.reset()` autour d'une séquence ;
 // `tuiles.setMode('panne')` fait échouer les requêtes comme un réseau coupé, `'absent'` répond 404, `'normal'` rend les images.
 import { deflateSync } from 'node:zlib';
-import { BLOCKED_URLS } from './cdp.mjs';
+import { BLOCKED_URLS, connect } from './cdp.mjs';
 
 /** Domaines bloqués d'ordinaire, sauf ceux des tuiles. */
 export const BLOCKED_EXCEPT_TILES = BLOCKED_URLS.filter((u) => !/openstreetmap|arcgisonline/.test(u));
@@ -137,3 +137,16 @@ export const fakeTiles = async (b, { delayMs = 0 } = {}) => {
 /** Relevé d'une séquence en une ligne. */
 export const formatTileStats = ({ requests, distinct, doubles, canceled }) =>
   `${requests} requêtes de tuiles, ${distinct} distinctes, ${doubles} en double, ${canceled} annulées`;
+
+/** Page d'un script `<port> [<dossier des captures>]` sur les fausses tuiles, le reste du réseau bloqué ; 1 280 × 900. */
+export const connectOnTiles = async (script) => {
+  const [port, shotDir] = process.argv.slice(2);
+  if (!port) {
+    console.error(`Usage : node ${script} <port> [<dossier des captures>]`);
+    process.exit(1);
+  }
+  const b = await connect({ port, width: 1280, height: 900, shotDir });
+  await fakeTiles(b);
+  await b.blockNetwork(BLOCKED_EXCEPT_TILES);
+  return b;
+};

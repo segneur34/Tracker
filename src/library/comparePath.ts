@@ -2,11 +2,12 @@ import { isFiniteNumber, isObject, roundTo } from '../core/basics';
 import { smoothElevation } from '../core/elevation';
 import { parseGpx } from '../core/gpxParser';
 import { validBpm } from '../core/heartRate';
+import { isCompareFamily, type CompareFamily } from '../core/parentPage';
 import { gridColumns, type ComparePath } from '../core/pathGrid';
 import type { CompareProfile } from '../core/pathMatch';
 import { lastIndexAtOrBeforeTime } from '../core/search';
 import { buildCumulativeTrack, thresholdActivityMask } from '../core/sessionStats';
-import { getSportProfile, isSportType } from '../core/sportProfiles';
+import { getSportProfile, hasPositions, isSportType, sportTreatment } from '../core/sportProfiles';
 import type { SportType, TrackPoint } from '../core/types';
 import { withWatchHeartRate, type WatchHeart } from '../core/watchHeartRate';
 import { applyTerrainElevation, type TerrainSamples } from '../land/terrainElevation';
@@ -36,6 +37,13 @@ export interface ComparePathOptions {
 
 /** Règles de la comparaison pour ce calcul ; `null` : il ne se compare pas, ou n'est pas connu. */
 export const compareRules = (sport: SportType | null): CompareProfile | null => (isSportType(sport) ? getSportProfile(sport).compare : null);
+
+/** Famille où ce calcul se compare, fractionné et tests compris ; `null` : il ne se compare pas. */
+export const compareFamilyOf = (sport: SportType | null): CompareFamily | null => {
+  if (sport === null || compareRules(sport) === null || !hasPositions(sport)) return null;
+  const family = sportTreatment(sport);
+  return isCompareFamily(family) ? family : null;
+};
 
 /** Options du calcul d'une sortie, tirées de sa fiche entière ; `null` si elle ne se compare pas. */
 export const comparePathOptions = (

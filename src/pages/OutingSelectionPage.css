@@ -21,6 +21,12 @@
   display: none;
 }
 
+.selection-head__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 /* Les tris suivent les onglets d'activité, sans les marges d'une bibliothèque, où ils les précèdent. */
 .selection-bar > .ui-tabs {
   margin-bottom: 0;

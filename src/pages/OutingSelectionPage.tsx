@@ -10,14 +10,14 @@ import SortedSessions from '../components/SortedSessions';
 import { IconMap, IconRoute, IconZone } from '../components/icons';
 import { activityCounts } from '../core/activities';
 import { plural } from '../core/basics';
-import { MAP_PATH, MAP_RESUME_PATH, selectionOriginOf } from '../core/parentPage';
+import { MAP_PATH, MAP_RESUME_PATH, SELECTION_PATH, selectionOriginOf } from '../core/parentPage';
 import { useFavoriteBackdrop } from '../hooks/useFavoriteBackdrop';
-import { useFoundOutings } from '../hooks/useFoundOutings';
-import { useOutingsMap } from '../hooks/useOutingsMap';
 import { useRetainedScroll } from '../hooks/useRetainedScroll';
+import { useSelectedOutings } from '../hooks/useSelectedOutings';
 import { useLibraryFields } from '../hooks/useSessionLibrary';
 import { useSessionSort } from '../hooks/useSessionSort';
 import { useVisibility } from '../hooks/useSportSettings';
+import { compareSelectionPath } from '../library/compareSelection';
 import { NO_SIMILAR_TEXT, mapFiltersText, sameRouteText, selectionOf, selectionParams, selectionTitle, type OutingSelection } from '../library/outingSelection';
 import { OUTING_FILTERS_DEFAULT, outingEntries, outingsReadingText } from '../library/outingsView';
 import './SessionLibrary.css';
@@ -49,8 +49,7 @@ function SelectionList({ selection, params }: { selection: OutingSelection; para
   const zone = selection.kind === 'zone' ? selection.zone : null;
   const sourceFile = selection.kind === 'similar' ? selection.file : null;
   const filters = selection.kind === 'zone' ? selection.filters : OUTING_FILTERS_DEFAULT;
-  const { traced, tracks, reading, settled } = useOutingsMap(filters, sourceFile);
-  const found = useFoundOutings({ traced, tracks, zone, sourceFile, filters });
+  const { traced, found, reading, settled } = useSelectedOutings(selection);
   const entries = useMemo(() => outingEntries(found?.shown ?? []), [found]);
   const source = sourceFile === null ? null : traced.find(({ file }) => file === sourceFile) ?? null;
 
@@ -72,6 +71,7 @@ function SelectionList({ selection, params }: { selection: OutingSelection; para
   );
   const [order, setOrder] = useSessionSort();
   const from = useMemo(() => selectionOriginOf(search), [search]);
+  const compare = compareSelectionPath(selection, found?.shown ?? [], { from: `${SELECTION_PATH}?${from.search}`, activity: activeFilter });
   // Au retour d'une analyse, les traces déjà lues sont là dès le premier rendu. Attendre la fin d'une première lecture
   // remonterait la page sous les yeux de qui la parcourt déjà.
   useRetainedScroll(`selection:${params}`, status !== 'opening' && (settled || entries.length > 0));
@@ -98,10 +98,13 @@ function SelectionList({ selection, params }: { selection: OutingSelection; para
           {note && <p className="ui-hint ui-hint--m">{note}</p>}
           {message && <p className="ui-hint ui-hint--m num" role="status">{message}</p>}
         </div>
-        {/* Rien à montrer seul : la carte entière, telle qu'on l'a quittée. */}
-        <Link to={count > 0 ? `${MAP_PATH}?${params}` : MAP_RESUME_PATH} className="ui-btn ui-btn--secondary">
-          <IconMap size={20} />{count > 0 ? 'Voir sur la carte' : 'Retour à la carte'}
-        </Link>
+        <div className="selection-head__actions">
+          {compare && <Link to={compare} className="ui-btn ui-btn--secondary">Comparer</Link>}
+          {/* Rien à montrer seul : la carte entière, telle qu'on l'a quittée. */}
+          <Link to={count > 0 ? `${MAP_PATH}?${params}` : MAP_RESUME_PATH} className="ui-btn ui-btn--secondary">
+            <IconMap size={20} />{count > 0 ? 'Voir sur la carte' : 'Retour à la carte'}
+          </Link>
+        </div>
       </div>
       {count > 1 && (
         <div className="lib-bar selection-bar">

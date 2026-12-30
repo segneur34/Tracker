@@ -12,18 +12,10 @@
 //  5. les cas vides : aucune voisine, une seule, sortie de départ supprimée, adresse incomplète, préparation en cours ;
 //  6. un enregistrement en cours (rejeu) pendant que des traces manquent : ce qui manque est dit, jamais « rien à comparer » ;
 //  7. rien qui déborde, en clair et en sombre.
-import { connect } from './lib/cdp.mjs';
-import { BLOCKED_EXCEPT_TILES, fakeTiles } from './lib/tuiles.mjs';
+import { connectOnTiles } from './lib/tuiles.mjs';
 
-const [port, shotDir] = process.argv.slice(2);
-if (!port) {
-  console.error('Usage : node comparer.mjs <port> [<dossier des captures>]');
-  process.exit(1);
-}
-const b = await connect({ port, width: 1280, height: 900, shotDir });
+const b = await connectOnTiles('comparer.mjs');
 const { send, evaluate, go, settle, waitFor, records, shoot, click, clickText, check, finish } = b;
-await fakeTiles(b);
-await b.blockNetwork(BLOCKED_EXCEPT_TILES);
 
 // --- Sorties synthétiques : un chemin sinueux vers l'est, en plein océan ---
 const M_PER_DEG = (6_371_000 * Math.PI) / 180;
