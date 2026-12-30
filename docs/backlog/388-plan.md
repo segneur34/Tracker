@@ -4,6 +4,8 @@
 Le prototype est recopié dans docs/backlog/388-prototype.md (`lib.ts` : `runs`, `gate` ; `sect.ts` : `sections`, `tighten` ; `m4.ts` : `climbs`).
 `outingSimilarity.ts` ne sert pas ici : il accepte le sens inverse.
 
+**Changé le 30/12 (n° 393)** : l'onglet « comparer » disparaît ; « Vos endroits gardés » et « Tracer une section » (étape 5) iront en tête de la liste de choix de la sortie de départ.
+
 ## Découpage
 | Étape | Contenu | Après | En parallèle avec |
 |---|---|---|---|
