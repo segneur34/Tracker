@@ -1016,7 +1016,7 @@ const COMPARE: CompareProfile = {
   climb: {
     minGainM: 20, minLengthM: 200, flatGrade: GRADE_ANALYSIS.flatMaxGrade, reversalM: 5, countedGainM: ELEVATION_PRESETS.route.minGainM,
   },
-  gate: { maxSideM: 40, searchM: 40, maxShiftM: 100, maxShiftShare: 0.25, stopS: 3, stopClearM: 10 },
+  gate: { maxSideM: 40, searchM: 20, maxShiftM: 100, maxShiftShare: 0.25, minStraightness: 0.8, stopS: 3, stopClearM: 10 },
   hrMinShare: 0.5,
   display: { stopS: 10, sameS: 5, smallS: 10 },
 };

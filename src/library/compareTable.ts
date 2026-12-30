@@ -1,7 +1,7 @@
 import { cumulativeElevation, forEachClimb } from '../core/elevation';
 import type { ComparePath } from '../core/pathGrid';
 import {
-  crossingAt, gateAt, gateCrossing, pathRuns, runTime, stoppedNear,
+  crossingAt, gateAt, gateCrossing, pathRuns, runTime, stoppedNear, straightAt,
   type CompareProfile, type GateCrossing, type PathLine, type PathRun, type SectionTime,
 } from '../core/pathMatch';
 import { spansOverlap } from './watchIntake';
@@ -222,7 +222,7 @@ export const compareTable = (base: ComparePath, others: readonly ComparePath[], 
 
   /** Franchissement de la porte de la case `i` par toutes les sorties du morceau (`null` pour une absente) ; `null` si elle ne vaut rien. */
   const crossingsAt = (i: number, held: readonly (PathRun | null)[]): (GateCrossing | null)[] | null => {
-    if (stoppedNear(base, i, rules)) return null;
+    if (!straightAt(base, i, rules) || stoppedNear(base, i, rules)) return null;
     const gate = gateAt(base, i, rules);
     const crossings: (GateCrossing | null)[] = [crossingAt(base, i)];
     for (const [k, run] of held.entries()) {
@@ -331,8 +331,13 @@ export const passagesOn = (line: PathLine, paths: readonly ComparePath[], rules:
     return best?.crossings ?? [];
   };
   const inward = Array.from({ length: shift + 1 }, (_, e) => e);
-  const starts = bestGate(inward);
-  const ends = bestGate(inward.map((e) => length - e));
+  // Jamais sur un demi-tour, sauf si la section ne fait que tourner : ses passages sont montrés quand même.
+  const gateFrom = (cells: number[]) => {
+    const straight = cells.filter((i) => straightAt(line, i, rules));
+    return bestGate(straight.length > 0 ? straight : cells);
+  };
+  const starts = gateFrom(inward);
+  const ends = gateFrom(inward.map((e) => length - e));
 
   return through
     .flatMap(({ index }, k) => {

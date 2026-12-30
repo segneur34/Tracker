@@ -788,6 +788,7 @@ pathRuns | src/core/pathMatch.ts | Morceaux de `a` que `b` refait dans le même 
 runTime | src/core/pathMatch.ts | Temps, arrêt et FC moyenne de `path` entre deux franchissements ; `null` s'ils ne se suivent pas.
 slicePath | src/core/pathMatch.ts | Morceau `[from, to]` d'un chemin, bouts compris, sans son temps.
 stoppedNear | src/core/pathMatch.ts | Vrai si la sortie s'est arrêtée près de la place `at` de sa trace : aucune porte ne s'y pose.
+straightAt | src/core/pathMatch.ts | Vrai si le chemin avance assez droit à la case `i` pour qu'une porte s'y pose : sur un demi-tour, s…
 autocorrelation | src/core/periodicity.ts | Autocorrélation normalisée de `x` (sans trou) pour les décalages de 0 à `maxLag`.
 firstStrongPeak | src/core/periodicity.ts | Première crête des décalages [fromLag, toLag) assez haute au regard de la
 isPeak | src/core/periodicity.ts | Crête locale de l'autocorrélation.

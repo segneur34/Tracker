@@ -110,6 +110,55 @@ describe('compareTable', () => {
     }
   });
 
+  describe('demi-tour : aucune porte dessus, pas d’écart inventé à allure égale', () => {
+    const noRule = { ...rules, gate: { ...rules.gate, minStraightness: 0 } };
+    /** Plus grande erreur sur un temps de section, sur vingt tirages du bruit des deux GPS ; `rows` : les lignes vues. */
+    const trials = (vertices: Vertex[], options: Walk, used = rules) => {
+      const rows: ReturnType<typeof compareTable>['sections'] = [];
+      let worstS = 0;
+      for (let seed = 61; seed <= 80; seed++) {
+        const own = walk(vertices, { ...options, noiseM: 3, seed });
+        const other = walk(vertices, { ...options, noiseM: 3, seed: seed + 1000, startS: DAY_S });
+        for (const s of compareTable(own.path, [other.path], used).sections) {
+          rows.push(s);
+          worstS = Math.max(worstS, Math.abs(s.cells[1]!.clockS - (other.trueTimeAt(s.toM) - other.trueTimeAt(s.fromM))));
+        }
+      }
+      return { rows, worstS };
+    };
+
+    it('aller-retour de 2 × 1 km, retour 4 m à côté, à 1 Hz et à 5 Hz', () => {
+      const thereAndBack: Vertex[] = [[0, 0], [1000, 0], [1000, 4], [0, 4]];
+      for (const everyS of [1, 0.2]) {
+        const { rows, worstS } = trials(thereAndBack, { everyS });
+        expect(rows, `${everyS} s`).toHaveLength(40);
+        expect(worstS, `${everyS} s`).toBeLessThan(rules.display.sameS);
+        // La coupe voulue tombe sur le demi-tour, à 1 000 m : la porte s'en écarte, sans aller loin.
+        for (const s of rows.filter((r) => r.fromM < 500)) {
+          expect(Math.abs(s.toM - 1002)).toBeGreaterThan(10);
+          expect(Math.abs(s.toM - 1002)).toBeLessThan(40);
+        }
+      }
+      expect(trials(thereAndBack, {}, noRule).worstS).toBeGreaterThan(rules.display.sameS);
+    });
+
+    it('côte montée puis redescendue par le même chemin', () => {
+      // Pied à 700 m, sommet au demi-tour, à 1 300 m : 60 m de montée.
+      const ele = (m: number) => 0.1 * Math.max(0, Math.min(m, 2604 - m) - 700);
+      const hill: Vertex[] = [[0, 0], [1300, 0], [1300, 4], [0, 4]];
+      const { rows, worstS } = trials(hill, { ele });
+      const climbs = rows.filter((s) => s.climb);
+      expect(climbs).toHaveLength(20);
+      for (const s of climbs) {
+        expect(Math.abs(s.fromM - 700)).toBeLessThanOrEqual(10);
+        expect(Math.abs(s.toM - 1302)).toBeLessThan(40);
+        expect(s.gainM).toBeGreaterThan(55);
+      }
+      expect(worstS).toBeLessThan(rules.display.sameS);
+      expect(trials(hill, { ele }, noRule).worstS).toBeGreaterThan(worstS);
+    });
+  });
+
   it('un arrêt au bout du chemin commun fait reculer la porte vers l’intérieur', () => {
     const other = outing(road, 1, { stops: [{ atM: 5, s: 90 }] });
     const [first] = compareTable(base, [other], rules).sections;
@@ -126,10 +175,13 @@ describe('compareTable', () => {
     // Le premier tour de l'autre à 3 m/s, le second à 2 m/s ; elle prend le premier en route : son second tour, plus
     // long, ne doit pas pour autant passer devant.
     const lapM = 2000;
-    const other = outing([[150, 0], ...twoLaps(300).slice(1)], 1, { speedMs: (m) => (m < lapM ? 3 : 2) });
+    const other = outing([[500, 0], ...twoLaps(300).slice(1)], 1, { speedMs: (m) => (m < lapM ? 3 : 2) });
     const { sections } = compareTable(twice, [other], rules);
     const speed = (s: (typeof sections)[number]) => (s.toM - s.fromM) / s.cells[1]!.clockS;
-    const firstLap = sections.filter((s) => s.toM <= lapM + 20);
+    // Avant 500 m, l'autre n'est passée qu'à son second tour : c'est lui qui remplit la ligne.
+    expect(speed(sections[0])).toBeCloseTo(2, 1);
+    expect(sections[0].toM).toBeLessThanOrEqual(500);
+    const firstLap = sections.filter((s) => s.fromM >= 490 && s.toM <= lapM + 20);
     const secondLap = sections.filter((s) => s.fromM > lapM + 200);
     expect(firstLap.length).toBeGreaterThan(0);
     expect(secondLap.length).toBeGreaterThan(0);
@@ -171,6 +223,18 @@ describe('passagesOn', () => {
     expect(stopped.stopS).toBeLessThan(3);
     expect(Math.abs(stopped.clockS - plain.clockS)).toBeLessThan(1);
     expect(plain.clockS).toBeLessThan(500 / 3);
+  });
+
+  it('une section tracée jusqu’à un demi-tour, ou juste après, garde ses passages et leurs temps', () => {
+    const thereAndBack: Vertex[] = [[0, 0], [1000, 0], [1000, 4], [0, 4]];
+    const paths = [1, 2, 3].map((day) => outing(thereAndBack, day, { speedMs: 2 + day / 2, noiseM: 1, seed: day }));
+    for (const end of [100, 102]) {
+      const passages = passagesOn(slicePath(outing(thereAndBack, 0), 50, end), paths, rules);
+      expect(passages.map((p) => p.index), `fin à ${end * 10} m`).toEqual([2, 1, 0]);
+      // Même distance pour les trois : allure fois temps.
+      const metres = passages.map((p) => p.clockS * (2 + (p.index + 1) / 2));
+      expect(Math.max(...metres) - Math.min(...metres), `fin à ${end * 10} m`).toBeLessThan(8);
+    }
   });
 
   it('une section vide ne donne rien', () => {

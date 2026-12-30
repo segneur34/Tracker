@@ -1,4 +1,4 @@
-import { planeProjection, type PlanePoint } from './geo';
+import { haversineDistance, planeProjection, type PlanePoint } from './geo';
 import type { ComparePath } from './pathGrid';
 import type { LatLon } from './types';
 
@@ -52,12 +52,21 @@ export interface CompareProfile {
   gate: {
     /** Écart de côté au plus entre la porte et la sortie qui la franchit, en mètres. */
     maxSideM: number;
-    /** Franchissement cherché de part et d'autre de la case attendue, en mètres. */
+    /**
+     * Franchissement cherché de part et d'autre de la case attendue, en mètres. Plus loin, une sortie qui arrive par le
+     * côté passerait la porte avant d'être sur le chemin : jusqu'à 15 s de trop sur une même côte à 40 m.
+     */
     searchM: number;
     /** Recul au plus d'une porte que toutes les sorties ne franchissent pas, en mètres… */
     maxShiftM: number;
     /** …et en part de la longueur de la section. */
     maxShiftShare: number;
+    /**
+     * Distance à vol d'oiseau au moins autour d'une porte, en part du chemin parcouru sur la longueur où se lit la
+     * direction : 1 en ligne droite, 0,7 dans un angle droit, presque 0 sur un demi-tour. Sous cette part, pas de porte :
+     * elle serait en biais, et deux sorties de même allure n'y passeraient pas au même temps.
+     */
+    minStraightness: number;
     /** Arrêt qui interdit une porte, en secondes… */
     stopS: number;
     /** …à moins de cette distance, en mètres : le GPS ne dit pas de quel côté de la porte on s'est arrêté. */
@@ -232,6 +241,17 @@ export const gateAt = (line: PathLine, i: number, rules: CompareProfile): PathGa
   const near = slicePath(line, Math.max(0, i - half), Math.min(line.lat.length - 1, i + half));
   const { x, y } = headingAt(flatten(near, to), i - Math.max(0, i - half), half);
   return { lat: line.lat[i], lon: line.lon[i], headingX: x, headingY: y };
+};
+
+/**
+ * Vrai si le chemin avance assez droit à la case `i` pour qu'une porte s'y pose : sur un demi-tour, sa direction n'est
+ * que l'écart entre l'aller et le retour, et la porte se retrouve presque le long du chemin.
+ */
+export const straightAt = (line: PathLine, i: number, rules: CompareProfile): boolean => {
+  const half = cellsOf(rules.match.headingHalfM, line.stepM);
+  const [from, to] = [Math.max(0, i - half), Math.min(line.lat.length - 1, i + half)];
+  const chordM = haversineDistance(line.lat[from], line.lon[from], line.lat[to], line.lon[to]);
+  return chordM >= rules.gate.minStraightness * (to - from) * line.stepM;
 };
 
 /** Franchissement d'une porte : temps écoulé et temps d'arrêt depuis le départ, et place sur la trace, en cases. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { walk, winding, type Vertex, type Walk } from '../test/comparePath.fixture';
 import { median } from './basics';
-import { crossingAt, gateAt, gateCrossing, pathRuns, runTime, slicePath, stoppedNear } from './pathMatch';
+import { crossingAt, gateAt, gateCrossing, pathRuns, runTime, slicePath, stoppedNear, straightAt } from './pathMatch';
 import { SPORT_PROFILES } from './sportProfiles';
 
 const rules = SPORT_PROFILES.running.compare!;
@@ -124,6 +124,22 @@ describe('portes et temps', () => {
     expect(gateCrossing(beside(45), gate, 30, rules)).toBeNull();
     expect(gateCrossing(beside(0, true), gate, 30, rules)).toBeNull();
     expect(gateCrossing(beside(0), gate, 36, rules)).toBeNull();
+    // Arrivée par le côté : elle passe la ligne de la porte 38 m avant de rejoindre le chemin, ce n'est pas la franchir.
+    const joining = walk([[200, -38], [301, -38], [301, 0], [600, 0]]).path;
+    expect(gateCrossing(joining, gate, 14, rules)).toBeNull();
+  });
+
+  it('une porte se pose en ligne droite, dans un large virage ou sur un petit tour, pas dans un angle droit ni sur un demi-tour', () => {
+    const straightCells = (vertices: Vertex[]) => {
+      const { path } = walk(vertices);
+      return Array.from(path.lat, (_, i) => straightAt(path, i, rules));
+    };
+    const circle: Vertex[] = Array.from({ length: 41 }, (_, i) => [64 * Math.cos((i * Math.PI) / 20), 64 * Math.sin((i * Math.PI) / 20)]);
+    for (const shape of [road, circle]) expect(straightCells(shape).every(Boolean)).toBe(true);
+    // Seules les cases voisines du virage, à 300 m, sont écartées.
+    for (const shape of [[[0, 0], [300, 0], [300, 300]], [[0, 0], [300, 0], [300, 4], [0, 4]]] as Vertex[][]) {
+      expect(straightCells(shape).flatMap((ok, i) => (ok ? [] : [i]))).toEqual([29, 30, 31]);
+    }
   });
 
   it('un arrêt de 3 s et plus interdit une porte à 10 m de lui, pas plus loin', () => {
