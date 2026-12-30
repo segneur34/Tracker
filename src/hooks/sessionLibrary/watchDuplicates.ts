@@ -1,6 +1,8 @@
 import { errorMessage } from '../../core/basics';
 import { sessionPath } from '../../library/folderLayout';
-import { otherPhones, watchDuplicatesOf, watchWithdrawnNotice, type WatchMemorySpan } from '../../library/watchIntake';
+import { SYNC_DIR, parseSyncBase, syncBasePath, syncTwoTrackStarts } from '../../library/syncBase';
+import { syncListingPhones } from '../../library/syncChoice';
+import { otherPhones, recordedSpans, watchDuplicatesOf, watchWithdrawnNotice, type WatchMemorySpan } from '../../library/watchIntake';
 import { withWatchOffers } from '../../library/watchTake';
 import { watchIntervalsOf } from '../../library/watchTraces';
 import { sessionDraftStore } from '../sessionDraftStore';
@@ -20,7 +22,8 @@ import { fileWatchTrace, sessionSpans, settleWatchTraces, watchOffersOf, watchTr
  * importées de la montre (`watchImports`) que les enregistrements du téléphone couvrent au moins à moitié
  * (`watchDuplicatesOf`) sont mises à la corbeille de l'ordinateur ; la fenêtre du téléphone fait alors une seconde
  * passe, qui les retire aussi du téléphone (`phoneSync.ts`). Celle du téléphone reste (décision du 04/12). Rien n'est
- * touché sur la montre.
+ * touché sur la montre. Parties au même instant (lot 377), la synchronisation a posé celle du téléphone à côté de celle de
+ * la montre (`SyncItem.besideWatch`), qui n'est jamais allée au téléphone : même suite, et seul son fichier part.
  *
  * - Sa trace est d'abord rangée dans `montre/` et relue (`fileWatchTrace`, lot 296) ; si elle ne l'est pas, la session
  *   reste, et c'est retenté à la synchronisation suivante.
@@ -29,6 +32,8 @@ import { fileWatchTrace, sessionSpans, settleWatchTraces, watchOffersOf, watchTr
  *   Les répétitions de son timer vont à chaque session du téléphone qu'elle touche, si celle-ci n'en a aucune (355).
  * - Tant que l'une ou l'autre a un brouillon, la session n'est pas retirée : elle l'est à la synchronisation suivante.
  * - Une session retirée, ou qui n'est plus dans la mémoire, est oubliée : restaurée de la corbeille, elle reste.
+ * - Déjà suivie par la synchronisation avec une autre trace du téléphone, partie au même instant (`linkedToPhoneTracks`,
+ *   lot 377) : elle reste, seul l'utilisateur la supprime.
  * - Une mémoire fermée ou en lecture seule : rien.
  */
 
@@ -43,14 +48,39 @@ const filedGpx = async (file: string): Promise<string | null> => {
   return gpx !== null && await fileWatchTrace(f, session.record.summary, gpx) && lib.folder === f ? gpx : null;
 };
 
+/**
+ * Les sessions de l'ordinateur que la synchronisation tient liées à une autre trace du téléphone, toutes bases comprises ;
+ * `null` si l'une ne se lit pas ou vient d'une version plus récente : on ne sait pas.
+ */
+const linkedToPhoneTracks = async (): Promise<ReadonlySet<number> | null> => {
+  const f = lib.folder;
+  if (!f) return null;
+  try {
+    const linked = new Set<number>();
+    for (const phoneId of syncListingPhones(await f.list(SYNC_DIR))) {
+      const read = parseSyncBase(await f.readText(syncBasePath(phoneId)));
+      if (read.state === 'newer') return null;
+      // Une base illisible vaut une première rencontre : rien ne s'y supprime.
+      if (read.state === 'ok') for (const startMs of syncTwoTrackStarts(read.base)) linked.add(startMs);
+    }
+    return linked;
+  } catch {
+    return null;
+  }
+};
+
 const withdraw = async (): Promise<number> => {
   if (watchImports().length === 0) return 0;
   await libraryReady();
   if (!canImportSessions(libraryState())) return 0;
+  const linked = await linkedToPhoneTracks();
+  if (!linked) return 0;
   const plan = watchDuplicatesOf(watchImports(), sessionSpans());
   const settled = new Set(plan.gone);
   const withdrawn: WatchMemorySpan[] = [];
   for (const { file, startMs, phoneFile } of plan.withdraw) {
+    // La passe suivante prendrait ce retrait pour une suppression, et retirerait du téléphone son propre enregistrement.
+    if (linked.has(startMs)) continue;
     // Son début et sa fin, ceux de sa trace rangée ; lus avant qu'elle ne parte.
     const span = { startMs, endMs: findSession(file)?.record.summary.endMs ?? startMs };
     const beingEdited = (...others: string[]): boolean => [file, phoneFile, ...others].some((one) => sessionDraftStore.get(one) !== null);
@@ -60,19 +90,22 @@ const withdraw = async (): Promise<number> => {
     const intervals = watchIntervalsOf(gpx);
     // Une sortie coupée au téléphone : ses autres sessions reçoivent aussi leurs répétitions. Une fiche en lecture seule ne retient rien.
     const others = intervals.length === 0 ? [] : otherPhones(span, sessionSpans(), phoneFile).map((s) => s.file).filter((one) => !findSession(one)?.readOnly);
+    // Une session du téléphone au même instant a la même identité, et la montre ne se restaure plus à part : son matériel
+    // passe aussi, à celle qui reçoit le reste, même si c'est une autre (sortie coupée en deux).
+    const sameStart = recordedSpans(sessionSpans()).some((s) => s.startMs === startMs);
     // Un brouillon a pu s'ouvrir pendant ces écritures.
-    if (beingEdited(...others) || !(await carrySessionEdits(file, phoneFile, intervals))) continue;
+    if (beingEdited(...others) || !(await carrySessionEdits(file, phoneFile, intervals, sameStart))) continue;
     let carried = true;
     for (const other of others) carried = carried && !beingEdited(...others) && await carryIntervals(intervals, other);
     if (!carried || beingEdited(...others)) continue;
     try {
-      await removeSession(file);
+      await removeSession(file, { alone: true });
     } catch (err) {
       console.warn(`Montre : doublon non retiré (${errorMessage(err, 'erreur inconnue')})`);
       continue;
     }
     // Une copie refusée par la corbeille laisse la session (`removeSession` le dit) : retentée la fois suivante.
-    if (lib.all.some((s) => s.record.summary.startMs === startMs)) continue;
+    if (findSession(file)) continue;
     withdrawn.push(span);
     settled.add(startMs);
   }

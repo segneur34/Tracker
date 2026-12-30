@@ -584,6 +584,42 @@ describe('FIT en attente', () => {
     expect(state().incomingNotices.map((n) => n.text)).toEqual([KEPT_BESIDE]);
   });
 
+  it.each([['toute la sortie', 100], ['arrêté tôt', 30]] as const)('partie à la même seconde que le téléphone (%s) : sa trace, sa FC et son vent sont pris ; rebranchée, rien de plus', async (_what, seconds) => {
+    const analysis: SessionAnalysis = {
+      windDeg: null, activeThreshold: null, referenceSpeedMs: 6, speedRange: null, effortThresholdMs: null, foil: null, pumping: null,
+      waveThreshold: null, waveDirectionDeg: null, bikeWeightKg: null, loadKg: null, savedAt: 5,
+    };
+    const file = putSyncSession(folder, at(0), { seconds, record: { sport: 'wingfoil', source: 'enregistrement', name: 'Ma wing', analysis } });
+    const phoneGpx = folder.text(sessionPath(file));
+    const watchFit = fit(0, 100, [{ name: 'activite', num: 0, value: 9 }, { name: 'vent', num: 1, value: 240 }]);
+    const { started, state, settleWatchTraces, withdrawWatchDuplicates } = await launch();
+    await started;
+    const { drainWatchPlug } = await import('./watchPlug');
+    plug({ 'A.FIT': watchFit });
+    await drainWatchPlug();
+    await settleWatchTraces();
+    expect(marks).toEqual(['A.FIT waiting']);
+    expect(settled).toEqual(['A.FIT']);
+    expect(traces()).toEqual([tracePath(0, 100)]);
+    expect(readSyncRecord(folder, file)).toMatchObject({
+      source: 'enregistrement', name: 'Ma wing', hrSource: { kind: 'montre' }, analysis: { windDeg: 240, windWatchDeg: 240, referenceSpeedMs: 6 },
+    });
+    expect(state().incomingNotices.map((n) => n.text)).toEqual([KEPT_BESIDE]);
+
+    // La coquille ne réannonce pas un fichier traité ; son registre perdu, elle les réannonce tous.
+    log = [];
+    plug({ 'A.FIT': watchFit });
+    await drainWatchPlug();
+    await settleWatchTraces();
+    expect(await withdrawWatchDuplicates()).toBe(0);
+    await settleWatchTraces();
+    expect(log.filter((l) => l !== 'settle A.FIT')).toEqual([]);
+    expect(waiting.size).toBe(0);
+    expect(traces()).toEqual([tracePath(0, 100)]);
+    expect(gpxs()).toEqual([sessionPath(file)]);
+    expect(folder.text(sessionPath(file))).toBe(phoneGpx);
+  });
+
   it('rangement qui dure : il ne prend pas l\'import, une synchronisation part et la question d\'un branchement se pose', async () => {
     phoneSession(0, 100);
     waiting.set('A.FIT', fit(10, 100));

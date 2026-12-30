@@ -279,6 +279,29 @@ describe('montre branchée au PC', () => {
     expect(notices()[0]).toMatchObject({ text, libraries: [] });
   });
 
+  it.each([
+    ['enregistrée par le téléphone : gardée en attente, et dit', 'enregistrement', 20, 'waiting', ['1 sortie déjà enregistrée par le téléphone : la trace de la montre est gardée avec elle, pour comparer.']],
+    ['enregistrée par le téléphone, arrêté tôt : de même', 'enregistrement', 5, 'waiting', ['1 sortie déjà enregistrée par le téléphone : la trace de la montre est gardée avec elle, pour comparer.']],
+    ['importée : vue sans bruit', 'import', 20, 'seen', []],
+  ] as const)('même seconde de départ qu\'une session %s ; jamais de seconde session, rebranchée non plus', async (_what, source, seconds, mark, texts) => {
+    const gpx = syncGpx(startOf(1), { seconds });
+    files.set('sessions/autre.gpx', gpx);
+    files.set('sessions/autre.json', serializeRecord(sessionRecord(
+      { gpx: 'autre.gpx', sport: 'running', source, name: 'Mon nom' }, { startMs: startOf(1), endMs: startOf(1) + seconds * 1000, pointCount: 3, samplingS: 10 },
+    )));
+    plug({ 'A.FIT': fitAt(1) });
+    const { started, notices, drain } = await launch();
+    await started;
+    plug({ 'A.FIT': fitAt(1) });
+    await drain();
+    expect(marks).toEqual([{ names: ['A.FIT'], mark }, { names: ['A.FIT'], mark }]);
+    expect(notices().map((n) => n.text)).toEqual([...texts, ...texts]);
+    expect(sessionGpx()).toEqual(['sessions/autre.gpx']);
+    expect(files.get('sessions/autre.gpx')).toBe(gpx);
+    expect(JSON.parse(files.get('sessions/autre.json') ?? 'null')).toMatchObject({ source, name: 'Mon nom' });
+    expect(JSON.parse(stored.get('tracker.montreImports') ?? '[]')).toEqual([]);
+  });
+
   it('pendant une synchronisation ou un autre import : attend qu\'il finisse', async () => {
     plug({ 'A.FIT': fitAt(1) });
     const { started, store, state } = await launch({ before: (s) => s.setState({ importing: true }) });

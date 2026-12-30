@@ -5,7 +5,7 @@ import { roughDuration } from '../core/watchCompare';
 import type { IntervalSeries } from '../recording/intervalTimer';
 import type { NewRecordOptions } from './newRecord';
 import type { RecordEditTimes, SessionAnalysis, SessionRecord } from './record';
-import { intervalsWithin } from './sessionEdits';
+import { GEAR_SETTINGS, intervalsWithin } from './sessionEdits';
 import { TRASH_KEEP_DAYS } from './trash';
 import {
   WATCH_SAME_OUTING_SHARE, coveredShare, mostCoveringPhone, recordedSpans, spansOverlap, type WatchMemorySpan, type WatchSourceSpan,
@@ -88,9 +88,6 @@ const clearedEdits = (phones: readonly SessionRecord[]): RecordEditTimes =>
     if (top === 'name' || top === 'notes') return phones.every((p) => p[top] === null);
     return top === 'analysis' && field !== undefined && phones.every((p) => (p.analysis?.[field as keyof SessionAnalysis] ?? null) === null);
   }));
-
-/** Réglages de la session qui disent le matériel du jour, pas la trace : ils passent de l'une à l'autre. */
-const GEAR_SETTINGS = ['foil', 'bikeWeightKg', 'loadKg'] as const satisfies readonly (keyof SessionAnalysis)[];
 
 /** Du début de la première phase d'une séance à la fin de la dernière. */
 const seriesSpan = ({ laps }: IntervalSeries): WatchMemorySpan => ({ startMs: laps[0].startMs, endMs: laps[laps.length - 1].endMs });

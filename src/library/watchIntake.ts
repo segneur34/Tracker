@@ -23,10 +23,11 @@ export type WatchFileClass =
   | { kind: 'not-activity' }
   /** Une activité qu'on ne peut pas ranger (sans position, illisible, trop de points) : vue, citée une fois. */
   | { kind: 'refused'; reason: string }
-  /** Même début qu'une session de la mémoire : déjà là (importée à la main, ou par un branchement plus ancien), vue sans bruit. */
+  /** Même début qu'une session importée (à la main, ou par un branchement plus ancien) ou sans position : déjà là, vue sans bruit. */
   | { kind: 'duplicate' }
   /**
-   * La même sortie qu'une autre, déjà dans la mémoire, qui la couvre au moins à moitié. Pas importée, gardée sur
+   * La même sortie qu'une autre, déjà dans la mémoire, qui la couvre au moins à moitié ou que le téléphone a commencée au
+   * même instant. Pas importée, gardée sur
    * l'ordinateur. `phone` : enregistrée aussi par le téléphone, sa trace est rangée à côté (`watchTraces.ts`, lot 296) ;
    * `import` : une session importée.
    */
@@ -43,14 +44,18 @@ export const watchSpanOf = (conversion: { startMs: number; endMs: number }): Wat
 
 /**
  * Classe une session par son début et sa fin au regard de la mémoire ; `family` : où elle se range si elle est nouvelle.
- * Le même début l'emporte sur le chevauchement : la session est celle de la mémoire. Couverte à moins de la moitié, elle
- * est nouvelle : le téléphone n'en a pris qu'un bout, les deux sessions restent (décision du 22/12). C'est la règle du
+ * Le début d'une session importée l'emporte sur tout : c'est elle, déjà là. Celui d'un enregistrement du téléphone est la
+ * même sortie prise des deux côtés (lot 377) : sa FC, son vent et sa trace sont à prendre. Celui d'une séance sans position
+ * reste un doublon : deux sessions au même début n'en feraient qu'une à la synchronisation. Couverte à moins de la moitié,
+ * elle est nouvelle : le téléphone n'en a pris qu'un bout, les deux sessions restent (décision du 22/12). C'est la règle du
  * retrait (`watchDuplicatesOf`), pour que la montre lue avant ou après le téléphone donne le même résultat. Repris juste
  * avant d'importer, la mémoire ayant pu changer pendant la question (synchronisation).
  */
 export const classifyWatchSpan = (span: WatchMemorySpan, family: SportFamily | null, memory: readonly WatchSourceSpan[]): WatchFileClass => {
-  if (memory.some((s) => s.startMs === span.startMs)) return { kind: 'duplicate' };
+  const sameStart = memory.filter((s) => s.startMs === span.startMs);
+  if (sameStart.some((s) => s.source === 'import')) return { kind: 'duplicate' };
   if (coveredByPhone(span, memory)) return { kind: 'overlap', by: 'phone' };
+  if (sameStart.length > 0) return { kind: 'duplicate' };
   if (coveredShare(span, memory.filter((s) => s.source === 'import')) >= WATCH_SAME_OUTING_SHARE) return { kind: 'overlap', by: 'import' };
   return { kind: 'new', family };
 };
@@ -227,11 +232,19 @@ export const recordedSpans = <T extends Pick<WatchSourceSpan, 'source' | 'sport'
   sessions.filter((s) => s.source === 'enregistrement' && (s.sport === null || hasPositions(s.sport)));
 
 /**
- * Vrai si les enregistrements du téléphone, comptés ensemble, couvrent assez cette sortie de la montre pour que ce soit
- * la même (lot 306) : la règle du retrait, de l'import et des traces rangées à côté.
+ * Vrai si les enregistrements du téléphone, comptés ensemble, couvrent assez cette sortie de la montre pour prendre sa
+ * place (lot 306) : la règle du retrait, quel que soit leur début. En dessous, la session de la montre reste.
  */
-export const coveredByPhone = (span: WatchMemorySpan, sessions: readonly WatchSourceSpan[], share = WATCH_SAME_OUTING_SHARE): boolean =>
+export const replacedByPhone = (span: WatchMemorySpan, sessions: readonly WatchSourceSpan[], share = WATCH_SAME_OUTING_SHARE): boolean =>
   coveredShare(span, recordedSpans(sessions)) >= share;
+
+/**
+ * Vrai si une sortie de la montre pas encore dans la mémoire est à ranger à côté de celle du téléphone au lieu d'y entrer :
+ * assez couverte (`replacedByPhone`), ou partie au même instant qu'un enregistrement, quelle que soit la part (lot 377).
+ * Le début est l'identité d'une session : celle de la montre ne pourrait pas entrer à côté.
+ */
+export const coveredByPhone = (span: WatchMemorySpan, sessions: readonly WatchSourceSpan[]): boolean =>
+  recordedSpans(sessions).some((s) => s.startMs === span.startMs && spansOverlap(s, span)) || replacedByPhone(span, sessions);
 
 /**
  * Ce qu'il faut faire des sessions importées de la montre : `withdraw`, les retirer, leur saisie reportée d'abord sur
@@ -268,8 +281,8 @@ export const otherPhones = <T extends WatchLibrarySpan>(span: WatchMemorySpan, s
  * de côté. Une session de la montre l'est quand les enregistrements du téléphone qui la recouvrent en couvrent au moins
  * `share` (plusieurs comptent ensemble : une sortie coupée en deux au téléphone). Seule la session de la montre part ;
  * celle du téléphone reste (décision du 04/12). Une session de la montre qui n'est plus dans la mémoire est oubliée ;
- * une autre session au même début (la synchronisation les tiendrait pour une seule, et la suppression les prendrait
- * toutes deux) la fait laisser.
+ * au même début, l'enregistrement du téléphone la fait retirer comme les autres (lot 377, la synchronisation l'a posé à
+ * côté d'elle), et toute autre session (une copie importée, une séance sans position) la fait laisser.
  */
 export const watchDuplicatesOf = (
   imports: readonly number[],
@@ -284,8 +297,8 @@ export const watchDuplicatesOf = (
       plan.gone.push(startMs);
       continue;
     }
-    if (same.length > 1) continue;
-    const phone = coveredByPhone(watchSpanOf(own), sessions, share) ? mostCoveringPhone(watchSpanOf(own), sessions) : null;
+    if (recordedSpans(same).length < same.length - 1) continue;
+    const phone = replacedByPhone(watchSpanOf(own), sessions, share) ? mostCoveringPhone(watchSpanOf(own), sessions) : null;
     if (phone) plan.withdraw.push({ file: own.file, startMs, phoneFile: phone.file });
   }
   return plan;

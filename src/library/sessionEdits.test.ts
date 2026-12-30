@@ -560,6 +560,15 @@ describe('saisie reportée d\'une session sur l\'autre de la même sortie (lot 3
     expect(missingEdits(record({ notes: notes({ foil: '900' }) }), from, NOW)).toBeNull();
   });
 
+  it('matériel des réglages : seulement si on le demande (lot 377), sans remplacer celui de l\'autre', () => {
+    const from = record({ analysis: analysis({ foil: true, loadKg: 3, bikeWeightKg: 9, activeThreshold: 7 }) });
+    const target = record({ analysis: analysis({ loadKg: 5 }) });
+    expect(missingEdits(target, from, NOW)).toBeNull();
+    expect(missingEdits(target, from, NOW, { gear: true })?.analysis).toEqual(analysis({ foil: true, loadKg: 5, bikeWeightKg: 9, savedAt: NOW }));
+    const { record: next } = applyRecordPatch(target, missingEdits(target, from, NOW, { gear: true })!);
+    expect(missingEdits(next, from, NOW, { gear: true })).toBeNull();
+  });
+
   it('le vent seul des réglages, avec son origine, en voile seulement et là où il n\'y en a pas', () => {
     const from = record({ analysis: analysis({ windDeg: 240, windWatchDeg: 240, activeThreshold: 9, foil: true }) });
     const target = record({ analysis: analysis({ referenceSpeedMs: 6, savedAt: 1 }) });

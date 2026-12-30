@@ -428,6 +428,13 @@ export const serializeSyncBase = (base: SyncBase): string => {
 export const syncBaseLine = (base: SyncBase | null, startMs: number): SyncBaseSession | null =>
   base?.sessions.find((s) => s.startMs === startMs) ?? null;
 
+/**
+ * Les sessions que la base suit avec une trace différente de chaque côté (`SyncItem.twoTracks`), par leur début : retirer
+ * celle de l'ordinateur ferait supprimer l'autre du téléphone.
+ */
+export const syncTwoTrackStarts = (base: SyncBase): number[] =>
+  base.sessions.filter(({ computer, phone }) => computer.gpx.size !== phone.gpx.size).map((s) => s.startMs);
+
 /** La base avec cette ligne, à la place de celle de la même session : la session est de nouveau des deux côtés. */
 export const withSyncLine = (base: SyncBase, line: SyncBaseSession): SyncBase => ({
   ...base,

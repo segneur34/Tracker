@@ -321,23 +321,23 @@ export const writeRecordPatch = (session: LibrarySession, patch: RecordPatch): b
  * de `to` est écrite et qu'il ne lui manque plus rien de `from`, saisie faite pendant l'écriture comprise ; faux sinon,
  * et `from` doit rester : un nouvel essai reprend où celui-ci s'est arrêté. L'appelant s'assure avant qu'aucune des deux
  * n'a de brouillon. `intervals` : les répétitions du fichier de la montre, pas encore bornées à une trace (élément 355) ; la
- * fiche de `from` n'en a que ce qui tombe dans la sienne.
+ * fiche de `from` n'en a que ce qui tombe dans la sienne. `gear` : comme `missingEdits`.
  */
-export const carrySessionEdits = (from: string, to: string, intervals: IntervalSeries[] = []): Promise<boolean> =>
+export const carrySessionEdits = (from: string, to: string, intervals: IntervalSeries[] = [], gear = false): Promise<boolean> =>
   carryEdits(() => {
     const record = findSession(from)?.record;
     return record && intervals.length > 0 ? { ...record, intervals } : record;
-  }, to);
+  }, to, gear);
 
 /** Donne à la session `to` les répétitions du fichier de la montre qui tombent dans sa trace, si elle n'en a aucune ; rend comme `carrySessionEdits`. */
 export const carryIntervals = (intervals: IntervalSeries[], to: string): Promise<boolean> => carryEdits(() => watchIntervalEdits(intervals), to);
 
 /** Le report commun ; `editsNow` est relu après l'écriture, `undefined` : sa session est partie. */
-const carryEdits = async (editsNow: () => CarriedEdits | undefined, to: string): Promise<boolean> => {
+const carryEdits = async (editsNow: () => CarriedEdits | undefined, to: string, gear = false): Promise<boolean> => {
   const source = editsNow();
   const target = findSession(to);
   if (!source || !target) return false;
-  const patch = missingEdits(target.record, source, Date.now());
+  const patch = missingEdits(target.record, source, Date.now(), { gear });
   if (patch) {
     if (target.readOnly) return false;
     writeRecordPatch(target, patch);
@@ -345,7 +345,7 @@ const carryEdits = async (editsNow: () => CarriedEdits | undefined, to: string):
   // Même sans rien à reporter : un essai d'avant a pu compléter la fiche en mémoire sans pouvoir l'écrire.
   if (!(await ensureRecordWritten(to))) return false;
   const [sourceNow, targetNow] = [editsNow(), findSession(to)];
-  return sourceNow !== undefined && targetNow !== undefined && missingEdits(targetNow.record, sourceNow, Date.now()) === null;
+  return sourceNow !== undefined && targetNow !== undefined && missingEdits(targetNow.record, sourceNow, Date.now(), { gear }) === null;
 };
 
 /**

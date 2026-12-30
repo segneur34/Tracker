@@ -258,6 +258,16 @@ const missingDirection = (key: WatchDirectionKey, target: SessionRecord, from: C
   return target.editedAt?.[`analysis.${origin}`] !== undefined ? null : { [key]: deg, [origin]: deg };
 };
 
+/** Réglages de la session qui disent le matériel du jour, pas la trace : ils peuvent passer de l'une à l'autre. */
+export const GEAR_SETTINGS = ['foil', 'bikeWeightKg', 'loadKg'] as const satisfies readonly (keyof SessionAnalysis)[];
+
+/** Les réglages de matériel de `from` qui manquent à `target` ; vide : aucun. */
+const missingGear = (target: SessionRecord, from: CarriedEdits): Partial<SessionAnalysis> =>
+  Object.fromEntries(GEAR_SETTINGS.flatMap((key) => {
+    const value = from.analysis?.[key] ?? null;
+    return value === null || (target.analysis?.[key] ?? null) !== null ? [] : [[key, value]];
+  }));
+
 /**
  * Ce que l'utilisateur a saisi sur `from` et qui manque à `target`, deux sessions de la même sortie dont `from` va
  * partir (lot 341) : le nom, les notes, le lieu corrigé et la direction saisie, vent si `target` est à voile, vagues si
@@ -265,18 +275,19 @@ const missingDirection = (key: WatchDirectionKey, target: SessionRecord, from: C
  * couleurs, propres à la trace de `from`, ne passent pas ; une direction de la montre déjà donnée une fois, puis retirée
  * par l'utilisateur, ne revient pas. Les répétitions de fractionné passent aussi, si `target` n'en a aucune
  * (`missingIntervals`). `from` peut être ce qu'apporte un FIT (`watchDirectionEdits`). À écrire par `applyRecordPatch` (une
- * direction ou des répétitions y font refaire le résumé) ; `null` : rien à reporter.
+ * direction ou des répétitions y font refaire le résumé) ; `null` : rien à reporter. `gear` : le matériel des réglages aussi
+ * (`GEAR_SETTINGS`), pour deux sessions parties au même instant (lot 377).
  */
-export const missingEdits = (target: SessionRecord, from: CarriedEdits, now: number): RecordPatch | null => {
+export const missingEdits = (target: SessionRecord, from: CarriedEdits, now: number, { gear = false } = {}): RecordPatch | null => {
   const patch: RecordPatch = {};
   if (target.name === null && from.name !== null) patch.name = from.name;
   const notes = filledNotes(target.notes, from.notes, now);
   if (notes) patch.notes = notes;
   if (from.place?.source === 'user' && target.place?.source !== 'user') patch.place = from.place;
-  for (const key of WATCH_DIRECTION_KEYS) {
-    const direction = missingDirection(key, target, from);
-    if (!direction) continue;
-    patch.analysis = { ...(target.analysis ?? mapAnalysis(() => null)), ...direction, savedAt: Math.max(target.analysis?.savedAt ?? 0, now) };
+  const settings: Partial<SessionAnalysis> = gear ? missingGear(target, from) : {};
+  for (const key of WATCH_DIRECTION_KEYS) Object.assign(settings, missingDirection(key, target, from));
+  if (Object.keys(settings).length > 0) {
+    patch.analysis = { ...(target.analysis ?? mapAnalysis(() => null)), ...settings, savedAt: Math.max(target.analysis?.savedAt ?? 0, now) };
   }
   const intervals = missingIntervals(target, from);
   if (intervals) patch.intervals = intervals;

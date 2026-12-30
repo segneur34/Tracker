@@ -102,8 +102,10 @@ export const updateSessionRecord = (file: string, patch: RecordPatch): void => {
  * la liste avant les suppressions sur le disque, et restent dans `removing` jusqu'à la fin :
  * un recalcul de fond qui les traite ne les y remet pas (E-B4, 27/10). Dans le programme Windows, tout cela est
  * d'abord recopié dans la corbeille (`stashSession`), qui le garde 30 jours ; si la copie échoue, rien n'est retiré.
+ * `alone` : ce fichier seul, les autres sessions du même instant restent (celle de la montre à côté de celle du téléphone,
+ * `watchDuplicates.ts`).
  */
-export const removeSession = async (file: string): Promise<void> => {
+export const removeSession = async (file: string, { alone = false } = {}): Promise<void> => {
   const f = lib.folder;
   const session = findSession(file);
   if (!f || !session) return;
@@ -111,7 +113,7 @@ export const removeSession = async (file: string): Promise<void> => {
     setState({ error: READ_ONLY_MEMORY_MESSAGE });
     return;
   }
-  const files = lib.all.filter((s) => s.record.summary.startMs === session.record.summary.startMs).map((s) => s.file);
+  const files = alone ? [file] : lib.all.filter((s) => s.record.summary.startMs === session.record.summary.startMs).map((s) => s.file);
   // Programme Windows : une copie part d'abord à la corbeille ; si elle échoue, rien n'est retiré.
   const trash = trashFolderOf(f);
   if (trash) {

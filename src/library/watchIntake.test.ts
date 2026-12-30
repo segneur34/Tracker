@@ -45,9 +45,22 @@ describe('classement d’un fichier de la montre', () => {
     expect(classifyWatchFile({ kind: 'unreadable', reason: 'pas un FIT' }, memory)).toEqual({ kind: 'refused', reason: 'pas un FIT' });
   });
 
-  it('même début : déjà dans la mémoire, même si la fin diffère', () => {
-    expect(classifyWatchFile(session(0, 75), memory)).toEqual({ kind: 'duplicate' });
-    expect(classifyWatchFile(session(120, 130), memory)).toEqual({ kind: 'duplicate' });
+  it('même début qu\'une session importée : déjà dans la mémoire, même si la fin diffère, même si le téléphone la couvre aussi', () => {
+    for (const end of [10, 60, 75, 200]) expect(classifyWatchFile(session(0, end), [byHand(0, 60)]), String(end)).toEqual({ kind: 'duplicate' });
+    expect(classifyWatchFile(session(0, 60), [byHand(0, 60), phone(1, 60)])).toEqual({ kind: 'duplicate' });
+    expect(classifyWatchFile(session(0, 60), [phone(0, 60), byHand(0, 60)])).toEqual({ kind: 'duplicate' });
+  });
+
+  it('même début que l\'enregistrement du téléphone (lot 377) : la même sortie, prise des deux côtés, même si le téléphone s\'est arrêté tôt', () => {
+    expect(classifyWatchFile(session(0, 75), memory)).toEqual({ kind: 'overlap', by: 'phone' });
+    expect(classifyWatchFile(session(120, 130), memory)).toEqual({ kind: 'overlap', by: 'phone' });
+    expect(classifyWatchFile(session(0, 100), [phone(0, 5)])).toEqual({ kind: 'overlap', by: 'phone' });
+    // Une milliseconde d'écart : la règle de la moitié, comme avant.
+    expect(classifyWatchFile({ ...session(0, 100), startMs: T0 - 1 } as FitConversion, [phone(0, 5)])).toEqual({ kind: 'new', family: 'surf' });
+    // Un enregistrement d'un seul instant ne couvre rien : rien à compléter, et le début reste pris.
+    expect(classifyWatchFile(session(0, 100), [phone(0, 0)])).toEqual({ kind: 'duplicate' });
+    // Une muscu au même début n'empêche pas de reconnaître la sortie que le téléphone couvre.
+    expect(classifyWatchFile(session(0, 60), [phone(0, 5, 'muscu'), phone(6, 60)])).toEqual({ kind: 'overlap', by: 'phone' });
   });
 
   it('couverte par le téléphone dès la moitié : la même sortie, en attente ; juste en dessous : nouvelle', () => {
@@ -193,9 +206,16 @@ describe('sortie enregistrée par les deux, montre arrivée la première (lot 30
     expect(watchDuplicatesOf([T0], [watch('m.gpx', 0, 60), watch('autre.gpx', 5, 60)]).withdraw).toEqual([]);
   });
 
-  it('seules les sessions importées de la montre partent : une session hors de la liste, ou un enregistrement au même début, reste', () => {
+  it('seules les sessions importées de la montre partent : une session hors de la liste reste ; un enregistrement au même début la retire, elle seule (lot 377)', () => {
     const sessions = [watch('m.gpx', 0, 60), phone('t.gpx', 0, 60), watch('n.gpx', 120, 180), phone('u.gpx', 115, 185)];
-    expect(watchDuplicatesOf([T0], sessions)).toEqual({ withdraw: [], gone: [] });
+    expect(watchDuplicatesOf([T0], sessions)).toEqual({ withdraw: [{ file: 'm.gpx', startMs: T0, phoneFile: 't.gpx' }], gone: [] });
+    // Le même seuil que pour deux débuts différents : la moitié, tous les enregistrements comptés ensemble.
+    expect(watchDuplicatesOf([T0], [watch('m.gpx', 0, 60), phone('t.gpx', 0, 30)]).withdraw).toHaveLength(1);
+    expect(watchDuplicatesOf([T0], [watch('m.gpx', 0, 60), phone('t.gpx', 0, 29)]).withdraw).toEqual([]);
+    expect(watchDuplicatesOf([T0], [watch('m.gpx', 0, 60), phone('t.gpx', 0, 5), phone('u.gpx', 6, 60)]).withdraw).toEqual([{ file: 'm.gpx', startMs: T0, phoneFile: 'u.gpx' }]);
+    // Une autre copie importée au même début, ou une muscu, la fait laisser.
+    expect(watchDuplicatesOf([T0], [watch('m.gpx', 0, 60), watch('m-2.gpx', 0, 60), phone('t.gpx', 0, 60)]).withdraw).toEqual([]);
+    expect(watchDuplicatesOf([T0], [watch('m.gpx', 0, 60), phone('t.gpx', 0, 60), phone('muscu.gpx', 0, 60, 'muscu')]).withdraw).toEqual([]);
     expect(watchDuplicatesOf([T0 + 120 * MIN], sessions).withdraw).toEqual([{ file: 'n.gpx', startMs: T0 + 120 * MIN, phoneFile: 'u.gpx' }]);
   });
 

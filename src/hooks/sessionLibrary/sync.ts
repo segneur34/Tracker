@@ -42,6 +42,7 @@ import {
   type RouteKeepAnswer, type SyncRemote, type SyncRouteDeletionKey,
 } from './syncRouteFiles';
 import { holdTrashDuring, recordShownName, reloadTrash, trashFolderOf } from './trash';
+import { watchImports } from './watchPlug';
 
 /**
  * Exécutant de la synchronisation des sessions entre le dossier mémoire de l'ordinateur et un dossier distant (le
@@ -167,6 +168,8 @@ export interface SyncOptions {
    * alors jamais mise à la corbeille (`SyncOutcome.drafted`). Absent : aucun brouillon.
    */
   hasUnsavedDraft?: (file: string) => boolean;
+  /** Sessions de l'ordinateur importées de la montre, par leur début (`SyncInput.watchImports`). Absent : aucune. */
+  watchImports?: readonly number[];
   /** Nom montré dans la corbeille d'une session qui y entre. */
   shownName?: (record: SessionRecord | null, gpx: string) => string;
   /**
@@ -505,7 +508,9 @@ export const executeSync = async (memory: MemoryFolder, remote: SyncRemote, opti
           phone: await computer.readText(syncAncestorPath(pair.base?.phoneId as string, line.startMs, 'phone')),
         });
       }
-      return { computer: await sideOf('computer'), phone: await sideOf('phone'), ancestors, trash: trashedOf(await trashNow()) };
+      return {
+        computer: await sideOf('computer'), phone: await sideOf('phone'), ancestors, trash: trashedOf(await trashNow()), watchImports: options.watchImports,
+      };
     };
     let input = await readInput();
     const keepHeld = options.heldOnPhone === 'keep';
@@ -646,10 +651,12 @@ export const executeSync = async (memory: MemoryFolder, remote: SyncRemote, opti
       if (changed) input = await readInput();
     }
     // Une session de l'ordinateur qui porte un brouillon non enregistré n'est jamais mise à sa corbeille : sa suppression
-    // attend (ni faite, ni comptée, ni à confirmer), et le compte rendu le dit.
+    // attend (ni faite, ni comptée, ni à confirmer), et le compte rendu le dit. De même celle de la montre que
+    // l'enregistrement du téléphone va remplacer : arrivé à côté, il la cacherait avec son brouillon.
     const hasDraft = options.hasUnsavedDraft ?? (() => false);
     const planned = sessionPlanOf(outcome.kept.sessions);
-    const drafted = planned.items.filter((item) => item.ops.some((op) => op.kind === 'trash' && op.files.some((file) => hasDraft(file.name))));
+    const drafted = planned.items.filter((item) => (item.besideWatch !== undefined && hasDraft(item.besideWatch))
+      || item.ops.some((op) => op.kind === 'trash' && op.files.some((file) => hasDraft(file.name))));
     outcome.drafted = drafted;
     const full: SyncPlan = drafted.length === 0 ? planned : {
       ...planned,
@@ -1115,6 +1122,7 @@ export const synchronizePhone = async (phone: SyncRemote, options: SyncLockOptio
         return await executeSync(folder, phone, {
           shownName: (record, gpx) => (record ? recordShownName(record, gpx) : gpx),
           hasUnsavedDraft: (file) => sessionDraftStore.get(file) !== null,
+          watchImports: watchImports(),
           computerDeviceId: deviceId(),
           settleOwnSettings,
           // Le téléphone n'est pas vérifié : son fichier de réglages ne se distingue pas sûrement des copies des autres.

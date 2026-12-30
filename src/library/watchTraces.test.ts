@@ -87,8 +87,10 @@ describe('sortie couverte par le téléphone', () => {
   const phone = (from: number, to: number) => ({ ...span(from, to), source: 'enregistrement' as const, sport: null });
 
   it('dès la moitié, tous ses enregistrements comptés ensemble ; jamais par une session importée', () => {
-    expect(coveredByPhone(span(0, 60), [phone(0, 30)])).toBe(true);
-    expect(coveredByPhone(span(0, 60), [phone(0, 29)])).toBe(false);
+    expect(coveredByPhone(span(0, 60), [phone(30, 60)])).toBe(true);
+    expect(coveredByPhone(span(0, 60), [phone(31, 60)])).toBe(false);
+    // Partis au même instant : la même sortie, quelle que soit la part.
+    expect(coveredByPhone(span(0, 60), [phone(0, 1)])).toBe(true);
     // Une montre pour deux sessions du téléphone.
     expect(coveredByPhone(span(0, 60), [phone(0, 20), phone(40, 60)])).toBe(true);
     expect(coveredByPhone(span(0, 60), [{ ...span(0, 60), source: 'import', sport: null }])).toBe(false);

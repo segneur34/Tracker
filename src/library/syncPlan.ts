@@ -7,6 +7,7 @@ import {
 } from './syncBase';
 import type { TrashEntry } from './trash';
 import { inspectSyncRecord, mergeSyncRecords, renamedSyncRecord, syncRecordChanged, syncRecordEdited, type SyncRecordState } from './syncRecordMerge';
+import { recordedSpans, replacedByPhone } from './watchIntake';
 
 /**
  * Plan d'une synchronisation des sessions entre l'ordinateur et le téléphone : des deux listages et de la base
@@ -42,6 +43,13 @@ import { inspectSyncRecord, mergeSyncRecords, renamedSyncRecord, syncRecordChang
  * du côté qui l'a encore, donc recopiée de l'autre, et sa ligne reposée. Une identité gardée n'est pas non plus
  * retenue sur le téléphone à cause de la corbeille. `keep` n'a d'effet que dans ces cas : une identité qui n'y est
  * plus suit le plan ordinaire.
+ *
+ * Une sortie de la montre importée sur l'ordinateur (`SyncInput.watchImports`), que le téléphone a enregistrée aussi et
+ * partie au même instant (lot 377) : même identité, mais deux traces. À leur première rencontre, si le téléphone couvre au
+ * moins la moitié de celle de la montre (`replacedByPhone`, sinon elles se rencontrent comme les autres), la sienne est
+ * recopiée à côté (`SyncItem.besideWatch`), comme une session neuve ; elle seule compte ensuite et voyage. Celle de la
+ * montre attend sur l'ordinateur que `watchDuplicates.ts` range sa trace, reporte sa saisie et la retire. Déjà suivies
+ * ensemble, elles le restent : chacune a pu être modifiée depuis.
  */
 
 /** Au-delà de ce nombre de sessions à retirer en une fois, la synchronisation demande avant de supprimer. */
@@ -224,6 +232,8 @@ export interface SyncInput {
   keep?: readonly number[];
   /** Seuils du garde-fou ; par défaut `SYNC_GUARD_LIMITS`. */
   guardLimits?: SyncGuardLimits;
+  /** Sessions de l'ordinateur importées de la montre, par leur début (`watchImports`, `watchPlug.ts`). Absent : aucune. */
+  watchImports?: readonly number[];
   /**
    * Heure de l'ordinateur : avec elle, un champ changé des deux côtés garde la version écrite en dernier
    * (`mergeSyncRecords`) ; sans elle, celle de l'ordinateur.
@@ -332,6 +342,11 @@ export interface SyncItem {
    * là où elle manquait au lieu d'être retirée. Absent : faux.
    */
   revived?: boolean;
+  /**
+   * GPX de l'ordinateur importé de la montre, parti au même instant que cette session du téléphone, qui arrive à côté de
+   * lui. Absent : aucun.
+   */
+  besideWatch?: string;
 }
 
 /** Un fichier laissé de côté sans être rattaché à une session. */
@@ -436,8 +451,23 @@ interface SideSessions {
   duplicates: Seen[];
 }
 
-/** Une session par identité ; les autres copies sont gardées à part : elles ne voyagent pas, mais partent avec elle. */
-const oneByIdentity = (seen: readonly Seen[]): SideSessions => {
+/** Vrai si cette session est une sortie enregistrée par un téléphone, avec des positions (`recordedSpans`). */
+const isPhoneOuting = ({ record }: Seen): boolean => record !== null && recordedSpans([record]).length > 0;
+
+/**
+ * Vrai si la session de la montre (`own`, importée sur l'ordinateur) cède la place à celle du téléphone partie au même
+ * instant : la règle du retrait (`replacedByPhone`), avec les autres enregistrements du téléphone (`others`) que
+ * l'ordinateur aura après cette synchronisation. En dessous, le téléphone n'en a qu'un bout : rien ne change pour elles.
+ */
+const yieldsToPhone = (own: Seen, phone: Seen, others: readonly Seen[]): boolean =>
+  own.state === 'ok' && own.record?.source === 'import' && phone.state === 'ok' && isPhoneOuting(phone)
+  && replacedByPhone(own.record.summary, [phone, ...others].flatMap(({ record }) => (record ? [{ ...record.summary, source: record.source, sport: record.sport }] : [])));
+
+/**
+ * Une session par identité ; les autres copies sont gardées à part : elles ne voyagent pas, mais partent avec elle.
+ * `watchImports` : à ces identités, un enregistrement du téléphone compte toujours avant la session de la montre.
+ */
+const oneByIdentity = (seen: readonly Seen[], watchImports: ReadonlySet<number> = new Set()): SideSessions => {
   const copies = new Map<number, Seen[]>();
   for (const s of seen) {
     if (s.startMs !== null) copies.set(s.startMs, [...(copies.get(s.startMs) ?? []), s]);
@@ -445,7 +475,8 @@ const oneByIdentity = (seen: readonly Seen[]): SideSessions => {
   const kept = new Map<number, Seen>();
   const duplicates: Seen[] = [];
   for (const [startMs, group] of copies) {
-    const chosen = chosenCopy(group);
+    const phones = watchImports.has(startMs) ? group.filter(isPhoneOuting) : [];
+    const chosen = chosenCopy(phones.length > 0 ? phones : group);
     kept.set(startMs, chosen);
     duplicates.push(...group.filter((s) => s !== chosen));
   }
@@ -482,7 +513,8 @@ export const planSync = (input: SyncInput): SyncPlan => {
   const { pair, ancestors, trash } = input;
   const { base } = pair;
   const seen = { computer: input.computer.sessions.map((s) => interpret(s, 'computer', input)), phone: input.phone.sessions.map((s) => interpret(s, 'phone', input)) };
-  const computer = oneByIdentity(seen.computer);
+  const watchImports = new Set(input.watchImports ?? []);
+  const computer = oneByIdentity(seen.computer, watchImports);
   const phone = oneByIdentity(seen.phone);
   const taken: Record<SyncSideName, string[]> = { computer: [...input.computer.names], phone: [...input.phone.names] };
   const present: Record<SyncSideName, ReadonlySet<string>> = {
@@ -712,6 +744,15 @@ export const planSync = (input: SyncInput): SyncPlan => {
   const deletedOnBoth = (startMs: number, line: SyncBaseSession | null): SyncItem =>
     ({ ...itemOf(startMs, 'deletedOnBoth', null, null), ops: [...computerLeftoversOp(line), ...phoneLeftoversOp(startMs, line)], base: { kind: 'forget' } });
 
+  /**
+   * Les sessions que l'ordinateur aura à la fin : des deux côtés, ou neuves d'un seul. Une session supprimée d'un côté, ou
+   * que la corbeille retient sur le téléphone, n'en est pas.
+   */
+  const staying = (): Seen[] => [
+    ...[...computer.kept].filter(([startMs]) => phone.kept.has(startMs) || !syncBaseLine(base, startMs)),
+    ...[...phone.kept].filter(([startMs]) => !computer.kept.has(startMs) && !syncBaseLine(base, startMs) && !base?.held.includes(startMs) && trashedFiles(startMs).length === 0),
+  ].map(([, s]) => s);
+
   const identities = new Set([...computer.kept.keys(), ...phone.kept.keys(), ...(base?.sessions.map((s) => s.startMs) ?? []), ...(base?.held ?? [])]);
   const items: SyncItem[] = [];
   for (const startMs of [...identities].sort((a, b) => a - b)) {
@@ -722,7 +763,9 @@ export const planSync = (input: SyncInput): SyncPlan => {
     // changé de taille et sa fiche manque ou ne se lit plus, ou le listage en dit trop peu pour conclure.
     const hidden = line !== null && ((!o && present.computer.has(line.computer.gpx.name.toLowerCase())) || (!t && present.phone.has(line.phone.gpx.name.toLowerCase())));
     const item = hidden ? { ...itemOf(startMs, 'followed', o, t), left: 'changedGpx' as const }
-      : o && t ? both(startMs, o, t, line)
+      : o && t ? (!line && watchImports.has(startMs) && yieldsToPhone(o, t, staying())
+        // Rien n'est supprimé : la corbeille, qui peut tenir une ancienne session du même instant, ne la retient pas.
+        ? { ...fresh(startMs, 'phone', t, true), besideWatch: o.files.gpx.name } : both(startMs, o, t, line))
         : !line ? (o ? fresh(startMs, 'computer', o) : t ? fresh(startMs, 'phone', t) : deletedOnBoth(startMs, null))
           // Suppression refusée : la session retourne là où elle manque, au lieu de partir de là où elle est encore.
           : o ? (refused.has(startMs) ? fresh(startMs, 'computer', o) : changedHere(startMs, 'computer', o) ? revived(startMs, 'computer', o) : deletedOnPhone(startMs, line))

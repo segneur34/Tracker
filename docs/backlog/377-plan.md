@@ -76,7 +76,7 @@ node montre/montre.mjs construire instinct3amoled45mm --release
 ```
 - `construire … --release` aussi pour les quatre autres modèles. Captures `marche`, `pause`, `perdu`, `timer` identiques avant et après.
 - Banc avant/après, neutralité de la page : `sauts`, `pumping`, `cadence`, `surf`, `enregistrer-blocs` ; sous-lot A : `exe-montre`, `montre-comparaison`. Le banc ne voit pas la liaison.
-- **Essai 302**, seul nécessaire (touche aux essais 281, 284 et 295) : Tracker ouvert des deux côtés, Surf lancé au téléphone, pause, reprise, fin de chaque côté ; puis une course lancée à la montre, téléphone verrouillé, puis Tracker ouvert.
+- **Essai 303**, seul nécessaire (touche aux essais 281, 284 et 295) : Tracker ouvert des deux côtés, Surf lancé au téléphone, pause, reprise, fin de chaque côté ; puis une course lancée à la montre, téléphone verrouillé, puis Tracker ouvert.
 
 ## Question pour l'utilisateur (Q98)
 Sortie lancée à la montre, Tracker ouvert seulement bien plus tard : le téléphone doit-il encore démarrer ? Conseil : non au-delà de 10 min. Un départ tardif donne deux sorties pour une, ou met à la corbeille celle de la montre, plus complète. À coder ainsi par défaut.

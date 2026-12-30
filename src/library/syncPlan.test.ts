@@ -997,6 +997,112 @@ describe.each([1, 5])('deux traces différentes du même instant, à %i Hz', (hz
   });
 });
 
+describe.each([1, 5])('sortie de la montre et du téléphone parties au même instant (lot 377), à %i Hz', (hz) => {
+  const WATCH = { watchImports: [at(0)] };
+  const watchSetup: SyncSessionSetup = { hz, seconds: 40, record: { source: 'import', sport: 'wingfoil', name: 'Montre', notes: notes({ comment: 'au poignet' }) } };
+  const phoneSetup: SyncSessionSetup = { hz, seconds: 20, imuBytes: 24, record: { source: 'enregistrement', sport: 'wingfoil', name: 'Téléphone' } };
+  const pairWith = (watch = watchSetup, phone = phoneSetup): Pair => {
+    const pair = pairOf();
+    putBoth(pair, 0, watch, phone);
+    return pair;
+  };
+  const texts = (folder: SyncFolder): Record<string, string | null> =>
+    Object.fromEntries(folder.paths().filter((p) => p.startsWith('sessions/')).map((p) => [p, folder.text(p)]));
+  /** Les GPX de l'ordinateur, sans leur nom. */
+  const gpxHere = async (pair: Pair) => (await syncSessionFiles(pair.computer)).map((file) => pair.computer.text(sessionPath(file)));
+
+  it('celle du téléphone arrive à côté, entière ; celle de la montre et le téléphone ne sont pas touchés ; ensuite, rien', async () => {
+    const pair = pairWith();
+    const [watch, phone] = [texts(pair.computer), texts(pair.phone)];
+    const run = await sync(pair, WATCH);
+    expect(itemAt(run, 0)).toMatchObject({ case: 'newOnPhone', besideWatch: fileOf(0), twoTracks: false });
+    expect(run.complete).toBe(true);
+    expect(texts(pair.computer)).toMatchObject(watch);
+    expect(texts(pair.phone)).toEqual(phone);
+    expect(await syncSessionFiles(pair.computer)).toHaveLength(2);
+    expect(await gpxHere(pair)).toContain(phone[sessionPath(fileOf(0))]);
+    for (let k = 0; k < 2; k++) expect((await sync(pair, WATCH)).plan?.items).toEqual([]);
+    // Un nom donné ensuite au téléphone va à la copie du téléphone, jamais à celle de la montre.
+    editSyncRecord(pair.phone, fileOf(0), (record) => ({ ...record, name: 'Changé' }));
+    await sync(pair, WATCH);
+    expect(texts(pair.computer)).toMatchObject(watch);
+    expect((await syncSessionFiles(pair.computer)).map((file) => readSyncRecord(pair.computer, file)?.name).sort()).toEqual(['Changé', 'Montre']);
+    expect((await sync(pair, WATCH)).plan?.items).toEqual([]);
+  });
+
+  it.each<[string, SyncSessionSetup, SyncSessionSetup, SyncOptions]>([
+    ['une session importée à la main', watchSetup, phoneSetup, {}],
+    ['deux copies importées', watchSetup, { ...phoneSetup, record: { ...phoneSetup.record, source: 'import' } }, WATCH],
+    ['deux enregistrements', { ...watchSetup, record: { ...watchSetup.record, source: 'enregistrement' } }, phoneSetup, WATCH],
+    ['le téléphone arrêté avant la moitié', watchSetup, { ...phoneSetup, seconds: 19 }, WATCH],
+    ['une muscu au téléphone', watchSetup, { ...phoneSetup, record: { ...phoneSetup.record, sport: 'muscu' } }, WATCH],
+  ])('%s : exactement comme avant, deux traces', async (_what, watch, phone, options) => {
+    const [pair, before] = [pairWith(watch, phone), pairWith(watch, phone)];
+    const run = await sync(pair, options);
+    expect(itemAt(run, 0)).toMatchObject({ case: 'firstMeeting', twoTracks: true });
+    await sync(before);
+    expect(texts(pair.computer)).toEqual(texts(before.computer));
+    expect(texts(pair.phone)).toEqual(texts(before.phone));
+  });
+
+  it('déjà suivies ensemble (synchronisées par une version d\'avant), puis modifiées des deux côtés : comme avant, rien n\'est perdu', async () => {
+    const [pair, before] = [pairWith(), pairWith()];
+    for (const [one, options] of [[pair, WATCH], [before, {}]] as const) {
+      await sync(one);
+      editSyncRecord(one.computer, fileOf(0), (record) => ({ ...record, name: 'Saisi au PC' }));
+      editSyncRecord(one.phone, fileOf(0), (record) => ({ ...record, notes: notes({ comment: 'saisi au téléphone' }) }));
+      await sync(one, options);
+      expect((await sync(one, options)).plan?.items).toEqual([]);
+    }
+    expect(texts(pair.computer)).toEqual(texts(before.computer));
+    expect(texts(pair.phone)).toEqual(texts(before.phone));
+    expect(readSyncRecord(pair.phone, fileOf(0))).toMatchObject({ name: 'Saisi au PC', notes: { comment: 'saisi au téléphone' } });
+  });
+
+  it('un ordinateur revenu à l\'ancienne version entre-temps, puis la nouvelle : les deux traces et leurs saisies restent, et l\'échange s\'arrête', async () => {
+    const pair = pairWith();
+    const phoneGpx = pair.phone.text(sessionPath(fileOf(0)));
+    await sync(pair, WATCH);
+    const gpx = await gpxHere(pair);
+    for (const options of [{}, WATCH]) {
+      for (let k = 0; k < 3; k++) await sync(pair, options);
+      expect((await sync(pair, options)).plan?.items).toEqual([]);
+      expect(await gpxHere(pair)).toEqual(gpx);
+      expect(pair.phone.text(sessionPath(fileOf(0)))).toBe(phoneGpx);
+      const names = (await syncSessionFiles(pair.computer)).map((file) => readSyncRecord(pair.computer, file)?.name);
+      expect(names).toContain('Montre');
+      expect([...names, readSyncRecord(pair.phone, fileOf(0))?.name]).toContain('Téléphone');
+    }
+  });
+
+  it('ancienne session du même instant à la corbeille, ou téléphone qu\'on ne peut pas écrire : elle arrive quand même', async () => {
+    const pair = pairWith();
+    await trashSyncSession(pair.computer, at(0), putSyncSession(pair.computer, at(0), { file: 'vieille.gpx', seconds: 5 }), SYNC_NOW_MS);
+    await sync(pair, { ...WATCH, phoneWritable: false });
+    expect(await syncSessionFiles(pair.computer)).toHaveLength(2);
+    await sync(pair, WATCH);
+    expect(await syncSessionFiles(pair.computer)).toHaveLength(2);
+    expect((await sync(pair, WATCH)).plan?.items).toEqual([]);
+  });
+
+  it.each(['computer', 'phone'] as const)('coupée côté %s après chaque pas, puis reprise : une seule copie du téléphone, la montre intacte', async (side) => {
+    const reference = pairWith();
+    const before = reference[side].steps();
+    await sync(reference, WATCH);
+    const total = reference[side].steps() - before;
+    const expected = [texts(reference.computer), texts(reference.phone)];
+    for (let n = 0; n < total; n++) {
+      const pair = pairWith();
+      pair[side].cutAfter(n);
+      await sync(pair, WATCH);
+      pair[side].cutAfter(null);
+      await sync(pair, WATCH);
+      expect([texts(pair.computer), texts(pair.phone)], `reprise après ${n} pas`).toEqual(expected);
+      expect((await sync(pair, WATCH)).plan?.items, `repos après ${n} pas`).toEqual([]);
+    }
+  });
+});
+
 describe('plan restreint à une moitié', () => {
   const COMPUTER_ONLY: SyncOptions = { phoneWritable: false, withoutDeletions: true };
 
