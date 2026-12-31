@@ -1,51 +1,47 @@
-import { roundTo, toFixedNumber } from '../core/basics';
+import { toFixedNumber } from '../core/basics';
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import AnalysisBaseLayers from '../components/AnalysisBaseLayers';
 import './analysisMobile.css';
+import ElevationSource from '../components/land/ElevationSource';
+import EnergyChart from '../components/land/EnergyChart';
+import EnergyPanel from '../components/land/EnergyPanel';
+import GradeZonesPanel from '../components/land/GradeZonesPanel';
+import LandGraphStack from '../components/land/LandGraphStack';
+import LandGraphsPanel from '../components/land/LandGraphsPanel';
+import LandProfile from '../components/land/LandProfile';
+import LandSettingsPanel from '../components/land/LandSettingsPanel';
+import LandSurfacePanel from '../components/land/LandSurfacePanel';
+import ZonesAltitude from '../components/land/ZonesAltitude';
+import { GRAPH_FOLDS_DEFAULT, landGraphCharts, landGraphReaders, type GraphFold } from '../components/land/landGraphs';
+import { LAND_PAGES, LAND_TREATMENTS, type LandFamily, type LandTreatment } from '../components/land/landModules';
+import { ENERGY_FIGURES_DEFAULT, ZONES_FOLDS_DEFAULT, type EnergyChartMode } from '../components/land/landPanelParts';
 import GradeLegendRow from '../components/GradeLegendRow';
-import SessionActivityField from '../components/SessionActivityField';
-import SessionSettingsHeader from '../components/SessionSettingsHeader';
 import CardioTab from '../components/CardioTab';
-import TrimpCard from '../components/TrimpCard';
 import NotesTab from '../components/NotesTab';
 import CadencePanel from '../components/CadencePanel';
-import ChartFold, { GraphFoldHead } from '../components/ChartFold';
-import { HoverReadout, type Readout, type ReadoutValue } from '../components/ChartReadout';
-import TrackChartStack, { ChartModeSwitch, type StackChart, type StackView } from '../components/TrackChartStack';
-import { CHART_HEIGHT_PX, chartBox, shownCharts, stackReadout, type ChartMode } from '../components/chartStack';
+import { HoverReadout } from '../components/ChartReadout';
+import { CHART_HEIGHT_PX, chartBox, shownCharts, type ChartMode } from '../components/chartStack';
 import { ANALYSIS_MAP_ANCHOR } from '../components/AnalysisMap';
-import EffortThresholdEditor from '../components/EffortThresholdEditor';
 import GradeGradientLegend from '../components/GradeGradientLegend';
-import HeartRateChart from '../components/HeartRateChart';
 import FitnessTestPanel, { FitnessTestCurves } from '../components/FitnessTestPanel';
 import { CardioCompanion, type HeartRateEfficiency } from '../components/HeartRatePanel';
-import { heartRateValue } from '../components/chartReadouts';
-import { distanceX, elapsedX } from '../components/chartAxes';
-import TrackChart, { type TrackSeries, type TrackYAxis } from '../components/TrackChart';
 import { useTimeChartAxis } from '../hooks/useTimeChartAxis';
 import IntervalAnalysis from '../components/IntervalAnalysis';
-import type { IntervalSeriesView } from '../components/intervalSeriesView';
 import HighlightPath from '../components/HighlightPath';
 import JumpMapLayer from '../components/JumpMapLayer';
 import JumpsPanel from '../components/JumpsPanel';
-import { HelpText } from '../components/Help';
-import PanelTitle, { PanelHeading, SessionDate } from '../components/PanelTitle';
+import { PanelHeading, SessionDate } from '../components/PanelTitle';
 import EmptyTabPanel from '../components/EmptyTabPanel';
 import ResizablePanel from '../components/ResizablePanel';
 import { gearFieldsFor } from '../components/gearFields';
 import { HIGHLIGHT_SHOWN_COLOR } from '../components/highlightColors';
-import { HEART_RATE_COLOR } from '../components/heartRateColors';
-import { CADENCE_COLOR } from '../components/cadenceColors';
 import GeneralStats, { type TileLink } from '../components/GeneralStats';
-import ElevationProfileMini, { type ElevationProfileRow } from '../components/ElevationProfileMini';
+import type { ElevationProfileRow } from '../components/ElevationProfileMini';
 import { speedShareLegend, type ShareStat } from '../core/shareImage';
-import SessionWeightField from '../components/SessionWeightField';
 import SessionHighlightLine from '../components/SessionHighlightLine';
 import { SessionMarksList } from '../components/SessionMarks';
 import { markReferenceLines } from '../components/markReferenceLines';
 import SpeedGradientLegend from '../components/SpeedGradientLegend';
-import { SessionColorRangeField } from '../components/SpeedRangeEditor';
-import SurfaceBar from '../components/SurfaceBar';
 import SurfaceHighlight from '../components/SurfaceHighlight';
 import SurfaceLayer from '../components/SurfaceLayer';
 import TopsPanel, { TopsHighlight } from '../components/TopsPanel';
@@ -53,25 +49,22 @@ import KilometerSplitsTable from '../components/KilometerSplitsTable';
 import { kilometerSplits } from '../running/kilometerSplits';
 import TrackArrows from '../components/TrackArrows';
 import TrackSegmentsLayer, { type TrackSegment } from '../components/TrackSegmentsLayer';
-import { zoomHint } from '../components/zoomHint';
-import { inChartView } from '../components/chartHover';
-import { ANALYSIS_PANEL_STYLE, PANEL_BLOCK_STYLE } from '../components/styles';
-import Button from '../components/ui/Button';
+import { ANALYSIS_PANEL_STYLE } from '../components/styles';
 import { LAND_TABS, LAND_TILE_TABS, tabAnchorId, tabDefaults, tileTab, type LandTab } from '../core/analysisTabs';
 import { lastByRange, sampledIndices, visibleIndexRange, type XRange } from '../core/chartZoom';
-import { chartSpeedValue, trackChartRows, type TrackChartRow } from '../land/chartRows';
-import { CHART_MAX_POINTS, trackBounds } from '../core/displayConfig';
+import { trackChartRows, type TrackChartRow } from '../land/chartRows';
+import { trackBounds } from '../core/displayConfig';
 import { computeElevationStats } from '../core/elevation';
 import { buildBaseSessionStats, thresholdActivityMask } from '../core/sessionStats';
 import { nearestIndexAtTime } from '../core/search';
-import { timeSpanHeartRate, trimpBasis } from '../core/heartRate';
+import { trimpBasis } from '../core/heartRate';
 import { ELEVATION_PRESETS, defaultActiveThresholdOf, getActiveThresholds, isTestSport, sportTreatment } from '../core/sportProfiles';
 import { computeAllTopSegments } from '../core/topSegments';
 import { meanFilterByTime } from '../core/speedFilter';
 import { effectiveSpeedRange, trackColorSegments } from '../core/trackColor';
 import {
-  editSpeedUnit, CHART_PACE_MIN_SPEED_MS,
-  DISTANCE_UNIT_SYMBOL, speedSourceText, speedUnitLabel, formatClockMinutes, formatDistance, formatLandSpeed, formatSpeedValue, fromDisplaySpeed,
+  editSpeedUnit,
+  DISTANCE_UNIT_SYMBOL, formatDistance, formatLandSpeed, fromDisplaySpeed,
   isInverseUnit, METERS_PER_DISTANCE_UNIT, toDisplayDistance, toDisplaySpeed, commaDecimal
 } from '../core/units';
 import { useChartZoomSource, type ChartZoom } from '../hooks/useChartZoom';
@@ -92,48 +85,32 @@ import { shownHeartOrigin } from '../library/watchHeart';
 import { useShownJumps } from '../hooks/useSessionJumps';
 import { shownMarkOf, useSessionMarks } from '../hooks/useSessionMarks';
 import { useSessionSurfaces } from '../hooks/useSessionSurfaces';
-import { useTerrainElevation, type TerrainElevationStatus } from '../hooks/useTerrainElevation';
+import { useTerrainElevation } from '../hooks/useTerrainElevation';
+import { useEnergyChart } from '../hooks/useEnergyChart';
+import { useLandIntervals } from '../hooks/useLandIntervals';
 import { useSportSettings } from '../hooks/useSportSettings';
 import { computeGrades, gradeColorPaths, gradeGradientStops, type GradeZoneKey } from '../land/grade';
 import { computeZoneStats, gradeZonePaths, ungradedMovingS } from '../running/runningAnalytics';
-import { analyzeCadence, cadenceBandPaths, measuredCadenceSegments, sessionCadence, timeSpanCadence } from '../running/cadence';
-import { isValidCarriedLoad, smoothMovingPower } from '../running/energy';
-import { detectIntervals } from '../running/intervalDetection';
-import { restHeartRates } from '../running/intervalSeries';
-import { analyzeIntervals, type IntervalPhaseSpan } from '../running/intervalStats';
-import { seriesSpan, seriesTarget, withSeriesTarget } from '../running/intervalTargets';
+import { analyzeCadence, cadenceBandPaths, sessionCadence } from '../running/cadence';
 import type { BaseSessionStats } from '../core/types';
-import { BIKE_TYPES, isValidBikeWeight } from '../cycling/energy';
-import { seriesBlocks, type IntervalSeries, type IntervalWorkout } from '../recording/intervalTimer';
+import type { IntervalSeries } from '../recording/intervalTimer';
 import type { SurfaceCategory } from '../planning/surface';
-import { WAY_MATCH_DEFAULTS } from '../planning/wayMatch';
-import { LAND_PAGES, LAND_TREATMENTS, type LandFamily, type LandTreatment } from './landModules';
-import StatTile from '../components/ui/StatTile';
-import MapToggle from '../components/ui/MapToggle';
-import SegmentedControl from '../components/ui/SegmentedControl';
-import { ALTITUDE_COLOR, ENERGY_COLOR, SPEED_COLOR } from '../components/chartStyle';
+import { ALTITUDE_COLOR } from '../components/chartStyle';
 import AnalysisShell from '../components/AnalysisShell';
 import WatchTraceLayers from '../components/watch/WatchTraceLayers';
-import { PAIR_AXIS_COLOR, PHONE_CURVE_COLOR, watchCharts } from '../components/watch/watchChartParts';
+import { watchCharts } from '../components/watch/watchChartParts';
 import { watchTileNotes } from '../components/watch/watchTexts';
 import { useWatchCompare } from '../hooks/useWatchCompare';
 
 /** Lissage supplémentaire de la vitesse pour le graphe, en secondes. */
 const CHART_SPEED_SMOOTHING_S = 10;
-/** Lissage de la puissance du graphe d'énergie, en secondes. */
-const ENERGY_POWER_SMOOTHING_S = 60;
-/**
- * Hauteur du graphe d'énergie, celle d'un graphe de vitesse ou d'altitude : le
- * panneau suit son contenu. Agrandi à la poignée sur ordinateur, le graphe
- * prend la place gagnée.
- */
-const ENERGY_CHART_HEIGHT_PX = 200;
 
 /**
  * Sections du module, rangées dans `LAND_TABS` (`core/analysisTabs.ts`), où
  * chaque activité choisit dans Réglages celles qu'elle montre. Pour en ajouter
  * une : une entrée là (ouverte par défaut si elle est `primary`, `tabDefaults`),
- * et un bloc `{open.maCle && (...)}` dans le rendu. Le premier onglet, « général », porte la synthèse (repliable
+ * et un bloc `{open.maCle && (...)}` dans le rendu, son panneau dans
+ * `components/land/`. Le premier onglet, « général », porte la synthèse (repliable
  * pour gagner de la place, comme en voile), le dernier les réglages de la
  * session. La carte n'en fait pas partie : comme en voile, elle
  * s'affiche en permanence, jamais derrière un onglet qu'on pourrait fermer
@@ -154,43 +131,10 @@ const ENERGY_CHART_HEIGHT_PX = 200;
 /** Onglets ouverts à la première visite, les mêmes à pied et à vélo (« cadence » n'est qu'à pied). */
 const LAND_SECTION_DEFAULTS = tabDefaults(LAND_TABS.course, LAND_TABS.velo);
 
-type EnergyChartMode = 'power' | 'cumulative';
-
-/** Une ligne du graphe d'énergie, en fonction du temps écoulé. */
-interface EnergyChartRow {
-  index: number;
-  /** Temps écoulé depuis le départ, en minutes. */
-  minutes: number;
-  /** Puissance lissée, dans l'unité du modèle (`EnergyView.powerUnit`), `null` à l'arrêt. */
-  power: number | null;
-  /** Énergie totale dépensée depuis le départ, dans l'unité du modèle. */
-  cumulative: number;
-  speedMs: number;
-  grade: number | null;
-}
-
-/**
- * Chiffres et tableau des zones du panneau Énergie, dépliés tant qu'on ne les
- * a pas repliés pour voir carte et graphe ensemble.
- */
-const ENERGY_FIGURES_DEFAULT = { chiffres: true, zones: true };
-
 /** Clés de surbrillance typées par onglet : une zone de pente, un revêtement. */
 type LandHighlightKeys = { zones: GradeZoneKey; surface: SurfaceCategory };
 /** Onglets dont le graphe d'altitude porte la case de la pente. */
 const GRADE_TABS = ['graphiques', 'zones'] as const;
-
-/**
- * Graphes de l'onglet « graphiques » dépliés, chacun replié à part pour ne
- * comparer que ceux qui restent ouverts (demande du 16/10) ; un graphe replié
- * n'est pas non plus tracé dans le mode superposé. Choix gardé sur l'appareil.
- */
-const GRAPH_FOLDS_DEFAULT = { vitesse: true, altitude: true, fc: true, cadence: true };
-type GraphFold = keyof typeof GRAPH_FOLDS_DEFAULT;
-/** Un bloc de « graphiques » ou de « zones de pente » à une plage (`ZoomView`) : son zoom, ses lignes, le dégradé de pente de l'altitude. */
-type GraphView = StackView<TrackChartRow>;
-/** Graphe d'altitude de l'onglet « zones de pente », déplié tant qu'on ne le replie pas. */
-const ZONES_FOLDS_DEFAULT = { tableau: true, graphe: true };
 
 /** Session sans séances du compteur : un tableau constant, pour ne pas relancer les calculs qui en dépendent. */
 const NO_INTERVALS: IntervalSeries[] = [];
@@ -204,25 +148,9 @@ const OVERVIEW_TOP_KEYS: Record<LandTreatment, readonly string[]> = { course: ['
 /** Lignes du profil compact de l'onglet « général ». */
 const PROFILE_MAX_POINTS = 400;
 
-/** Ligne sous le graphe d'altitude : d'où vient l'altitude affichée. */
-const elevationSourceText = (status: TerrainElevationStatus, stepM: number, error: string | null): string => {
-  switch (status) {
-    case 'ready':
-      return `Altitude du terrain, un point tous les ${stepM} m (RGE ALTI). Source : IGN.`;
-    case 'searching':
-      return 'Altitude du GPS, en attendant celle de l\'IGN…';
-    case 'outside':
-      return 'Altitude du GPS : la trace est hors de la couverture de l\'IGN.';
-    case 'error':
-      return `Altitude du GPS. ${error ?? ''}`;
-    case 'off':
-      return 'Altitude enregistrée par le GPS (choisie dans les réglages de la session).';
-  }
-};
-
 /**
  * Module des familles terrestres, course à pied, vélo et fractionné
- * (`landModules.tsx`) : trace colorée par la vitesse, graphes de vitesse et
+ * (`components/land/landModules.tsx`) : trace colorée par la vitesse, graphes de vitesse et
  * d'altitude séparés ou superposés et zoomables, vitesses par zone de pente,
  * énergie, meilleurs segments. La page suit la famille, le modèle (énergie,
  * libellés) le calcul de l'activité courante.
@@ -319,7 +247,6 @@ function LandModule({ family }: { family: LandFamily }) {
   const narrow = useNarrowScreen();
   const landscape = usePhoneLandscape();
   const shownUnits = useMemo(() => ({ speed: speedUnit, distance: distanceUnit }), [speedUnit, distanceUnit]);
-  const unitLabel = speedUnitLabel(speedUnit, distanceUnit);
   const inverse = isInverseUnit(speedUnit);
 
   const { cumulative } = gpx;
@@ -457,32 +384,8 @@ function LandModule({ family }: { family: LandFamily }) {
   const energyFold = useOpenSections(`${page.storageId}.energie`, ENERGY_FIGURES_DEFAULT);
   /** Temps écoulé de chaque point, en minutes : l'axe du graphe d'énergie (`energyZoom`), de la courbe « cardio » (`cardioZoom`) et des courbes du test. */
   const { minutes: trackMinutes, fullRange: timeRange, zoom: energyZoom, cardioZoom } = useTimeChartAxis(gpx.track, gpx.sessionKey);
-  /** Puissance lissée, une fois pour toute la trace : zoomer ne la recalcule pas. */
-  const smoothedPower = useMemo(
-    () => (energy && open.energie ? smoothMovingPower(energy.power, gpx.track, ENERGY_POWER_SMOOTHING_S) : []),
-    [energy, open.energie, gpx.track]
-  );
-  /**
-   * Lignes du graphe d'énergie sur une plage, au plus `CHART_MAX_POINTS` : lues dans le bloc qui suit le zoom
-   * (`ZoomView`), gardées pour la dernière plage (`lastByRange`) ; zoomer ne redessine pas le module (lot 127).
-   */
-  const energyRowsAt = useMemo(() => lastByRange((view): EnergyChartRow[] => {
-    if (!energy || smoothedPower.length === 0) return [];
-    const [first, last] = visibleIndexRange(trackMinutes, view);
-    return sampledIndices(first, last, CHART_MAX_POINTS, smoothedPower).map((i): EnergyChartRow => {
-      const power = smoothedPower[i];
-      return {
-        index: i,
-        minutes: toFixedNumber(trackMinutes[i], 3),
-        power: isFinite(power) ? roundTo(power, 1) : null,
-        cumulative: energy.cumulative[i],
-        speedMs: gpx.track[i].smoothedSpeedMs,
-        grade: isFinite(grades[i]) ? grades[i] : null,
-      };
-    });
-  }), [energy, smoothedPower, trackMinutes, gpx.track, grades]);
-  /** Le graphe d'énergie a des lignes, quelle que soit la plage (deux points au moins, `visibleIndexRange` en garde deux). */
-  const energyChartShown = Boolean(energy) && smoothedPower.length > 0 && trackMinutes.length > 1;
+  /** Puissance lissée et lignes du graphe d'énergie, partagées par l'onglet et le plein écran. */
+  const energyRows = useEnergyChart({ energy, open: open.energie, track: gpx.track, minutes: trackMinutes, grades });
 
   /** Meilleurs segments, dans l'unité affichée (km/h pour une allure). */
   const topUnit = editSpeedUnit(speedUnit);
@@ -518,84 +421,11 @@ function LandModule({ family }: { family: LandFamily }) {
     [overviewTargets, profile.topMaxGapShare, gpx.track, cumulative]
   );
 
-  /**
-   * Répétitions retrouvées dans la vitesse (famille Fractionné, sans
-   * compteur), au seuil d'effort de la session s'il est imposé (brouillon,
-   * puis fiche), sinon à celui tiré de la session.
-   */
-  const effortOverrideMs = draft.edits.effortThresholdMs;
-  const detected = useMemo(
-    () => (detectionOn && profile.intervals && gpx.track.length > 1
-      ? detectIntervals(gpx.track, cumulative, activityMask, profile.intervals.detection, effortOverrideMs)
-      : null),
-    [detectionOn, profile.intervals, gpx.track, cumulative, activityMask, effortOverrideMs]
-  );
-  /** Séries de la session : celles du compteur, sinon celles retrouvées dans la vitesse. */
-  const intervalSeries = useMemo((): { workout: IntervalWorkout; laps: IntervalPhaseSpan[]; detected: boolean }[] => {
-    // Une séance à plusieurs blocs de séries : chaque bloc à part, comme une séance d'un seul bloc ; les blocs libres sont hors des répétitions.
-    if (sessionIntervals.length > 0) {
-      return sessionIntervals.flatMap((s) => seriesBlocks(s).map((b) => ({ workout: b.workout, laps: b.laps, detected: false })));
-    }
-    return (detected?.series ?? []).map((s) => ({ workout: s.workout, laps: s.phases, detected: true }));
-  }, [sessionIntervals, detected]);
-  /** Segments où la cadence est mesurée, une fois pour toutes les répétitions de la session (lot 56). */
-  const cadenceSegments = useMemo(
-    () => (open.fractionne && cadencePresent && cadence && cadenceParams
-      ? measuredCadenceSegments(gpx.track, cadence.spm, cadenceParams.gapS)
-      : null),
-    [open.fractionne, cadencePresent, cadence, cadenceParams, gpx.track]
-  );
-  /**
-   * Séries mesurées sur la trace : chaque répétition avec le repos qui la
-   * suit, son profil, et la synthèse. Clé d'une répétition : `série-répétition`.
-   */
-  const measuredSeries = useMemo(
-    () => (open.fractionne && profile.intervals && gpx.track.length > 1
-      ? intervalSeries.map((s) => {
-        const analyzed = analyzeIntervals(gpx.track, cumulative, s.laps, profile.intervals!, s.detected ? null : s.workout.workS);
-        // FC de chaque effort, si la session en a (ceinture, montre).
-        const heartRates = heart.present
-          ? analyzed.reps.map((r) => timeSpanHeartRate(gpx.track, heart.smoothed, r.work.startMs, r.work.endMs, profile.heartRate.gapS, profile.heartRate.recoveryS))
-          : undefined;
-        const rests = heart.present
-          ? restHeartRates(analyzed.reps, gpx.track, heart.smoothed, s.workout.restS, profile.heartRate.gapS)
-          : undefined;
-        // Cadence et longueur de pas de chaque effort, à pied, si la session a de la cadence.
-        const cadences = cadenceSegments
-          ? analyzed.reps.map((r) => timeSpanCadence(cadenceSegments, gpx.track, r.work.startMs, r.work.endMs))
-          : undefined;
-        return { workout: s.workout, detected: s.detected, ...analyzed, heartRates, rests, cadences, span: seriesSpan(s.laps) };
-      })
-      : []),
-    [open.fractionne, profile.intervals, intervalSeries, gpx.track, cumulative, heart, profile.heartRate, cadenceSegments]
-  );
-  /** Vitesse visée de chaque série (brouillon, puis fiche) : la saisir ne remesure rien. */
-  const { intervalTargets } = draft.edits;
-  const intervalViews = useMemo(
-    (): IntervalSeriesView[] => measuredSeries.map(({ span, ...s }) => ({ ...s, targetMs: seriesTarget(intervalTargets, span) })),
-    [measuredSeries, intervalTargets]
-  );
-  const setIntervalTarget = (series: number, speedMs: number | null) => {
-    const span = measuredSeries[series]?.span;
-    if (span) draft.update({ intervalTargets: withSeriesTarget(intervalTargets, span, speedMs) });
-  };
-  /** Ce que dit l'onglet quand la vitesse ne livre aucune répétition. */
-  const intervalEmptyText = (() => {
-    if (intervalSeries.length > 0 || !detected) return null;
-    switch (detected.miss) {
-      case 'sans-contraste':
-        return "Pas de fractionné reconnu : la vitesse ne se partage pas nettement entre efforts et récupérations. Un seuil d'effort imposé dans l'onglet réglages force la recherche.";
-      case 'aucun-effort':
-        return `Aucun effort au-dessus du seuil d'effort (${formatLandSpeed(detected.thresholdMs, editSpeedUnit(speedUnit), distanceUnit)}) : il se baisse dans l'onglet réglages.`;
-      default:
-        return 'Trop peu de mouvement pour y chercher des répétitions.';
-    }
-  })();
-  const selectedLapPath = useMemo(() => {
-    if (selectedLap === null || !open.fractionne) return [];
-    const [series, rep] = selectedLap.split('-').map(Number);
-    return intervalViews[series]?.reps.find((r) => r.rep === rep)?.work.path ?? [];
-  }, [selectedLap, open.fractionne, intervalViews]);
+  /** Répétitions de l'onglet « fractionné », et celle que montre la carte. */
+  const intervals = useLandIntervals({
+    open: open.fractionne, detectionOn, sessionIntervals, profile, track: gpx.track, cumulative, activityMask, heart, cadence, draft, speedUnit, distanceUnit,
+    selectedLap,
+  });
 
   /** Bornes du dégradé de couleur, en m/s : celles de la session, sinon de Réglages, sinon le défaut de l'activité. */
   const range = effectiveSpeedRange({ sessionRange: draft.edits.speedRange, activityRange: speedRange, suggested: null, fallback: defaultSpeedRange });
@@ -659,7 +489,7 @@ function LandModule({ family }: { family: LandFamily }) {
       return;
     }
     const [series, rep] = key.split('-').map(Number);
-    const path = intervalViews[series]?.reps.find((r) => r.rep === rep)?.work.path ?? [];
+    const path = intervals.views[series]?.reps.find((r) => r.rep === rep)?.work.path ?? [];
     const bounds = trackBounds(path.map(([lat, lon]) => ({ lat, lon })));
     setLapFocus(bounds && { bounds });
     if (narrow && !landscape) setMapExpanded(true);
@@ -695,7 +525,6 @@ function LandModule({ family }: { family: LandFamily }) {
   /** Dérive et nuage FC / vitesse de l'onglet « cardio » : vitesse des graphes, temps en mouvement. */
   const heartEfficiency = useMemo((): HeartRateEfficiency => ({ speedsMs: chartSpeed, active: activityMask, speedUnit }), [chartSpeed, activityMask, speedUnit]);
 
-  /** Thème sombre : le bout du dégradé de pente des graphes passe du noir au blanc cassé (la carte garde le noir). */
   /** Arrêts du dégradé de pente, sur l'étendue des lignes qui portent une altitude (celle de l'aire tracée). */
   const gradeStopsAt = useMemo(
     () => lastByRange((view) => gradeGradientStops(chartDataAt(view).filter((row) => row.altitude !== null), gradeRange)),
@@ -802,90 +631,17 @@ function LandModule({ family }: { family: LandFamily }) {
   const trackIndexAt = useCallback((ms: number): number => nearestIndexAtTime(gpx.track, ms), [gpx.track]);
 
 
-  /** Pente lue en un point, « , pente 6 % », ou rien. */
-  const gradeText = (i: number) => (isFinite(grades[i]) ? `, pente ${Math.round(grades[i] * 100)} %` : '');
-  /** Valeur d'un graphe de « graphiques » au point de trace `i`, dans les tableaux complets : celle de sa courbe. */
-  const graphValue = (key: GraphFold, i: number): ReadoutValue => {
-    switch (key) {
-      case 'vitesse': {
-        const ms = chartSpeed[i];
-        return { text: inverse && ms < CHART_PACE_MIN_SPEED_MS ? '—' : formatLandSpeed(ms, speedUnit, distanceUnit), color: SPEED_COLOR };
-      }
-      case 'altitude': {
-        const altitude = elevation.gradeEleM[i];
-        return { text: stats?.hasElevation && isFinite(altitude) ? `${Math.round(altitude)} m${gradeText(i)}` : '—', color: ALTITUDE_COLOR };
-      }
-      case 'fc': {
-        return heartRateValue(heart.smoothed[i]);
-      }
-      case 'cadence': {
-        const spm = cadence?.smoothed[i];
-        return { text: spm === null || spm === undefined ? '—' : `${Math.round(spm)} pas/min`, color: CADENCE_COLOR };
-      }
-    }
-  };
-  /** Lecture des graphes sur la distance (`HoverReadout`) au point survolé, s'il est dans la plage zoomée `view` (`ZoomView`). */
-  const graphReadout = (keys: readonly GraphFold[], view: XRange | null) =>
-    stackReadout(trackDist, view, distanceAt, (i) => keys.map((key) => graphValue(key, i)));
-  /** Lecture du graphe d'énergie : puissance ou cumul, puis vitesse et pente, dans la plage zoomée `view`. */
-  const energyReadout = (view: XRange | null) => (hoveredIndex: number): Readout | null => energy && trackMinutes[hoveredIndex] !== undefined
-    && inChartView(view, trackMinutes[hoveredIndex])
-    ? (() => {
-      const i = hoveredIndex;
-      const power = smoothedPower[i];
-      const main = energyMode === 'power'
-        ? (power !== undefined && isFinite(power) ? `${roundTo(power, 1)} ${energy.powerUnit}` : '—')
-        : `${energy.cumulative[i]} ${energy.cumulativeUnit}`;
-      return {
-        values: [{ text: main, color: ALTITUDE_COLOR }, { text: `${formatLandSpeed(gpx.track[i].smoothedSpeedMs, speedUnit, distanceUnit)}${gradeText(i)}` }],
-        at: formatClockMinutes(trackMinutes[i]),
-      };
-    })()
-    : null;
-
-  const speedAxis: TrackYAxis = {
-    id: 'speed',
-    color: SPEED_COLOR,
-    unit: unitLabel,
-    domain: inverse ? ['auto', 'auto'] : [0, 'auto'],
-    reversed: inverse,
-    tickFormatter: (v) => formatSpeedValue(v, speedUnit),
-    width: 46,
-  };
-  const altitudeAxis = (orientation: 'left' | 'right'): TrackYAxis => (
-    { id: 'altitude', color: ALTITUDE_COLOR, unit: 'm', orientation, domain: ['auto', 'auto'], tickFormatter: (v) => `${v}`, width: 44 }
-  );
-  const distanceSymbol = DISTANCE_UNIT_SYMBOL[distanceUnit];
-  /** Distance de l'infobulle, au centième. */
-  const distanceLabel = (v: unknown) => `${commaDecimal(toFixedNumber(Number(v), 2))} ${distanceSymbol}`;
-  /** Distance du point de trace `i`, dite dans la lecture des graphes. */
-  const distanceAt = (i: number) => distanceLabel(trackDist[i]);
-  /** Abscisse des graphes : la distance, graduations rondes zoom compris. */
-  const distX = distanceX(distanceSymbol);
-  /** Courbe de vitesse (ou d'allure), dans l'unité choisie. */
-  const speedSeries: TrackSeries<TrackChartRow> = { kind: 'line', key: 'speed', name: 'Vitesse', yAxisId: 'speed', color: SPEED_COLOR, width: 2, activeDotR: 5 };
+  /** Lectures des graphes sur la distance, au point survolé. */
+  const { distanceAt, graphValue, graphReadout } = landGraphReaders({
+    trackDist, chartSpeed, altitudes: elevation.gradeEleM, hasElevation: stats?.hasElevation === true, grades, hrSmoothed: heart.smoothed,
+    cadenceSmoothed: cadence?.smoothed ?? null, speedUnit, distanceUnit, inverse,
+  });
+  /** Lecture de l'altitude seule : profil de « général » et « zones de pente ». */
+  const readAltitude = (view: XRange | null) => graphReadout(['altitude'], view);
 
   /** Traits des repères sur les graphes, en abscisse de distance, sur l'axe vertical nommé. */
   const markLines = (yAxisId?: string) =>
     markReferenceLines(marks.located, (m) => toDisplayDistance(m.distanceM, distanceUnit), shownMark, yAxisId);
-
-  /** Plage d'un bloc de « graphiques » ou de « zones de pente » (`ZoomView`) : son zoom, ses lignes et le dégradé de pente. */
-  const graphViewOf = (z: ChartZoom): GraphView => ({ z, rows: chartDataAt(z.view), stops: gradeStopsAt(z.view) });
-
-  /** Graphe d'altitude seul, aire colorée par la pente : onglets « graphiques » (`altitudeGraph`) et « zones de pente ». */
-  const altitudeAlone = {
-    axis: altitudeAxis('left'),
-    series: (v: GraphView, gradientId: string): TrackSeries<TrackChartRow> => (
-      { kind: 'area', key: 'altitude', name: 'Altitude', yAxisId: 'altitude', color: ALTITUDE_COLOR, width: 2, activeDotR: 5, fillOpacity: 0.35, gradient: { id: gradientId, stops: v.stops } }
-    ),
-  };
-  /** Graphe d'altitude de l'onglet « zones de pente », le même que celui de « graphiques ». */
-  const zonesAltitudeChart = (v: GraphView, gradientKey: string) => (
-    <TrackChart rows={v.rows} zoom={v.z} x={distX} yAxes={[altitudeAlone.axis]} series={[altitudeAlone.series(v, gradientKey)]}
-      syncId={page.storageId} showReset onShowOnMap={() => zoomOnMap.show('zones')} style={chartBox(CHART_HEIGHT_PX)}>
-      {markLines('altitude')}
-    </TrackChart>
-  );
 
   /** Sous le graphe d'altitude : légende de la pente et « Voir sur la carte ». */
   const gradeLegend = stats?.hasElevation ? (
@@ -894,29 +650,7 @@ function LandModule({ family }: { family: LandFamily }) {
   ) : null;
 
   /** D'où vient l'altitude affichée. */
-  /** Pourquoi « zones de pente » n'a rien à montrer : d'où viendrait l'altitude, et ce qu'il en est (demande du 19/10). */
-  const zonesEmptyText = (() => {
-    if (stats?.hasElevation) return 'Pas assez de mouvement pour des zones de pente.';
-    switch (terrainElevation.status) {
-      case 'searching':
-        return "Pas d'altitude dans le fichier : celle de l'IGN est en cours de chargement…";
-      case 'outside':
-        return "Pas d'altitude dans le fichier, et la trace est hors de la couverture de l'IGN (France).";
-      case 'error':
-        return `Pas d'altitude dans le fichier, et celle de l'IGN n'a pas pu être chargée. ${terrainElevation.error ?? ''}`.trim();
-      case 'off':
-        return "Pas d'altitude dans le fichier, et celle de l'IGN est écartée dans l'onglet réglages de la session.";
-      case 'ready':
-        return "L'altitude de l'IGN ne couvre pas assez de la trace pour des zones de pente.";
-    }
-  })();
-
-  const elevationSource = gpx.track.length > 1 ? (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', color: terrainElevation.status === 'error' ? 'var(--danger)' : 'var(--muted)', fontSize: 'var(--text-xs)', marginTop: '6px', flexShrink: 0 }}>
-      <span>{elevationSourceText(terrainElevation.status, terrainElevation.stepM, terrainElevation.error)}</span>
-      {terrainElevation.status === 'error' && <Button size="s" onClick={terrainElevation.retry}>Réessayer</Button>}
-    </div>
-  ) : null;
+  const elevationSource = gpx.track.length > 1 ? <ElevationSource terrain={terrainElevation} /> : null;
 
   /** « +carte » des graphes de « graphiques ». */
   const showGraphsOnMap = () => zoomOnMap.show('graphiques');
@@ -927,73 +661,11 @@ function LandModule({ family }: { family: LandFamily }) {
     speedMs: chartSpeed, bpm: heart.smoothed,
   });
 
-  /*
-   * Graphes de l'onglet « graphiques » (`TrackChartStack`) : chacun seul
-   * (Séparés) et dans le graphe superposé, où la vitesse garde l'axe de
-   * gauche, l'altitude prend la droite (la gauche sans vitesse), FC et cadence
-   * n'ont d'axe que seules (leur valeur se lit au-dessus du graphe) ; l'aire
-   * d'altitude passe dessous. « Montre » allumé, vitesse et FC ont deux courbes.
-   */
-  const speedGraph: StackChart<TrackChartRow, GraphFold> = {
-    key: 'vitesse', label: 'Vitesse', color: SPEED_COLOR, value: (i) => graphValue('vitesse', i),
-    separate: watchedCharts ? {
-      axis: { ...speedAxis, color: PAIR_AXIS_COLOR },
-      series: () => ({ ...speedSeries, color: PHONE_CURVE_COLOR }),
-      under: watchedCharts.speed.under('speed', 'speed', (ms) => chartSpeedValue(ms, { speedUnit, distanceUnit, inverse })),
-    } : { axis: speedAxis, series: () => speedSeries },
-    readout: watchedCharts?.speed.readout,
-    overlay: { axis: speedAxis, series: () => speedSeries },
-  };
-  const altitudeGraph: StackChart<TrackChartRow, GraphFold> = {
-    key: 'altitude', label: 'Altitude', color: ALTITUDE_COLOR, value: (i) => graphValue('altitude', i),
-    separate: altitudeAlone,
-    overlay: {
-      axis: altitudeAxis('left'),
-      series: (v, gradientId) => ({
-        kind: 'area', key: 'altitude', name: 'Altitude', yAxisId: 'altitude', color: ALTITUDE_COLOR, width: 1.5, activeDotR: 4, fillOpacity: 0.3,
-        gradient: { id: gradientId, stops: v.stops },
-      }),
-    },
-    below: gradeLegend,
-  };
-  const heartRateGraph: StackChart<TrackChartRow, GraphFold> = {
-    key: 'fc', label: 'FC', color: HEART_RATE_COLOR, foldOf: 'de FC', value: (i) => graphValue('fc', i),
-    separate: {
-      render: (v, showReset) => (
-        <HeartRateChart data={v.rows} zoom={v.z} x={distX} zones={hrZones?.bounds ?? null} thresholds={hrZones ? { s1: hrZones.s1, s2: hrZones.s2 } : null}
-          zoneLines={hrZoneLines} syncId={page.storageId} showReset={showReset} onShowOnMap={showGraphsOnMap}
-          compare={watchedCharts?.heart?.compare} style={chartBox(CHART_HEIGHT_PX)}>
-          {watchedCharts?.heart?.areas}
-          {markLines('hr')}
-        </HeartRateChart>
-      ),
-    },
-    readout: watchedCharts?.heart?.readout,
-    overlay: {
-      axis: { id: 'hr', color: HEART_RATE_COLOR, domain: ['dataMin - 5', 'dataMax + 5'], width: 46 },
-      quiet: true,
-      series: () => ({ kind: 'line', key: 'hr', name: 'FC', yAxisId: 'hr', color: HEART_RATE_COLOR, width: 1.5, activeDotR: 4 }),
-    },
-  };
-  const cadenceGraph: StackChart<TrackChartRow, GraphFold> = {
-    key: 'cadence', label: 'Cadence', color: CADENCE_COLOR, value: (i) => graphValue('cadence', i),
-    separate: {
-      axis: { id: 'cadence', color: CADENCE_COLOR, unit: 'pas/min', domain: ['dataMin - 5', 'dataMax + 5'], allowDecimals: false, width: 46, tickFormatter: (v) => `${Math.round(v)}` },
-      series: () => ({ kind: 'line', key: 'cadence', name: 'Cadence', yAxisId: 'cadence', color: CADENCE_COLOR, width: 2, activeDotR: 5 }),
-    },
-    overlay: {
-      axis: { id: 'cadence', color: CADENCE_COLOR, domain: ['dataMin - 5', 'dataMax + 5'], width: 46 },
-      quiet: true,
-      series: () => ({ kind: 'line', key: 'cadence', name: 'Cadence', yAxisId: 'cadence', color: CADENCE_COLOR, width: 1.5, activeDotR: 4 }),
-    },
-  };
   /** Graphes de l'onglet « graphiques » que la session peut montrer, dans l'ordre de la pile. */
-  const graphCharts: StackChart<TrackChartRow, GraphFold>[] = [
-    speedGraph,
-    ...(stats?.hasElevation ? [altitudeGraph] : []),
-    ...(heart.present ? [heartRateGraph] : []),
-    ...(cadencePresent ? [cadenceGraph] : []),
-  ];
+  const graphCharts = landGraphCharts({
+    value: graphValue, speedUnit, distanceUnit, inverse, hasElevation: stats?.hasElevation === true, heartPresent: heart.present, cadencePresent,
+    hrZones, hrZoneLines, watchedCharts, markLines, gradeLegend, syncId: page.storageId, onShowOnMap: showGraphsOnMap,
+  });
   /** Un seul graphe (ni altitude ni FC) : pas de repli, il reste montré. */
   const graphFoldable = graphCharts.length > 1;
   const shownGraphs = shownCharts(graphCharts, graphFolds.open);
@@ -1006,55 +678,31 @@ function LandModule({ family }: { family: LandFamily }) {
    * compris : dans le panneau, et sous la carte en plein écran (`idSuffix`
    * y distingue leurs dégradés).
    */
-  const graphStack = (idSuffix: string): ReactNode => (
-    <TrackChartStack charts={graphCharts} folds={graphFolds} mode={shownChartMode} zoom={zoom} rowsAt={chartDataAt} stopsAt={gradeStopsAt}
-      x={distX} axis={trackDist} atLabel={distanceAt} syncId={page.storageId} onShowOnMap={showGraphsOnMap}
-      marks={watchedCharts ? (yAxisId) => [yAxisId === 'speed' && watchedCharts.speed.areas('speed'), markLines(yAxisId)] : markLines}
+  const graphStack = (idSuffix: string) => (
+    <LandGraphStack charts={graphCharts} folds={graphFolds} mode={shownChartMode} zoom={zoom} rowsAt={chartDataAt} stopsAt={gradeStopsAt} trackDist={trackDist}
+      distanceUnit={distanceUnit} atLabel={distanceAt} syncId={page.storageId} onShowOnMap={showGraphsOnMap} markLines={markLines} watchedCharts={watchedCharts}
       gradientId={gradientId} idSuffix={idSuffix} />
   );
 
-  /** Graphe de l'onglet énergie, avec sa lecture au-dessus : dans le panneau, et sous la carte en plein écran ; il suit son zoom lui-même. */
-  const energyChart = energy && energyChartShown ? (
-    <ZoomView zoom={energyZoom}>
-      {(z) => {
-        const rows = energyRowsAt(z.view);
-        return rows.length > 1 ? (
-          <>
-            <HoverReadout line read={energyReadout(z.view)} label={energyMode === 'power' ? 'Puissance' : 'Énergie'} color={ENERGY_COLOR} />
-            <TrackChart rows={rows} zoom={z} x={elapsedX()}
-              yAxes={[{ color: ENERGY_COLOR, unit: energyMode === 'power' ? energy.powerUnit : energy.cumulativeUnit, domain: [0, 'auto'], width: 50 }]}
-              series={energyMode === 'power'
-                ? [{ kind: 'line', key: 'power', name: 'Puissance', color: ENERGY_COLOR, width: 2, activeDotR: 5 }]
-                : [{ kind: 'area', key: 'cumulative', name: 'Énergie dépensée', color: ENERGY_COLOR, width: 2, activeDotR: 5, fillOpacity: 0.15 }]}
-              onShowOnMap={() => zoomOnMap.show('energie')} style={{ width: '100%', flex: `1 0 ${ENERGY_CHART_HEIGHT_PX}px`, height: `${ENERGY_CHART_HEIGHT_PX}px`, marginTop: '6px' }} />
-          </>
-        ) : null;
-      }}
-    </ZoomView>
+  /** Graphe de l'onglet énergie, dans le panneau et sous la carte en plein écran ; `null` sans lignes. */
+  const energyChart = energy && energyRows.shown ? (
+    <EnergyChart energy={energy} chart={energyRows} mode={energyMode} zoom={energyZoom} minutes={trackMinutes} track={gpx.track} grades={grades}
+      speedUnit={speedUnit} distanceUnit={distanceUnit} onShowOnMap={() => zoomOnMap.show('energie')} />
   ) : null;
 
-  /** Graphe d'altitude de l'onglet « zones de pente », et sa légende, dans la plage `v` (`ZoomView`). */
-  const zonesAltitude = (v: GraphView, idSuffix: string) => (
-    <>
-      {zonesAltitudeChart(v, `${zonesGradientId}${idSuffix}`)}
-      {gradeLegend}
-    </>
+  /** Graphe d'altitude de l'onglet « zones de pente », et sa légende, à la plage de `z` (`ZoomView`). */
+  const zonesAltitude = (z: ChartZoom, idSuffix: string) => (
+    <ZonesAltitude view={{ z, rows: chartDataAt(z.view), stops: gradeStopsAt(z.view) }} gradientId={`${zonesGradientId}${idSuffix}`}
+      distanceUnit={distanceUnit} syncId={page.storageId} onShowOnMap={() => zoomOnMap.show('zones')} markLines={markLines} gradeLegend={gradeLegend} />
   );
 
-  /** Profil d'altitude de « général », dans son panneau ou sous la carte en plein écran (`gradientSuffix`) ; il suit son zoom lui-même. */
+  /** Profil d'altitude de « général », dans son panneau ou sous la carte en plein écran (`gradientSuffix`). */
   const generalProfile = (gradientSuffix: string) => (
-    <ZoomView zoom={profileZoom}>
-      {(z) => {
-        const rows = profileRowsAt(z.view);
-        return rows.length > 1 ? (
-          <ElevationProfileMini rows={rows} stops={profileStopsAt(z.view)} gradientId={`${profileGradientId}${gradientSuffix}`} distanceSymbol={distanceSymbol}
-            zoom={z} read={graphReadout(['altitude'], z.view)}
-            onShowOnMap={() => zoomOnMap.show('general')} />
-        ) : null;
-      }}
-    </ZoomView>
+    <LandProfile zoom={profileZoom} rowsAt={profileRowsAt} stopsAt={profileStopsAt} gradientId={`${profileGradientId}${gradientSuffix}`}
+      distanceSymbol={DISTANCE_UNIT_SYMBOL[distanceUnit]} readAt={readAltitude} onShowOnMap={() => zoomOnMap.show('general')} />
   );
 
+  /** Graphes sous la carte en plein écran, ceux de l'onglet d'où vient « +carte » ; `null` : la carte seule. */
   const companionCharts = (panel: LandTab | null): ReactNode => {
     switch (panel) {
       case 'general':
@@ -1066,8 +714,8 @@ function LandModule({ family }: { family: LandFamily }) {
           <ZoomView zoom={zoom}>
             {(z) => (
               <>
-                <HoverReadout line read={graphReadout(['altitude'], z.view)} label="Altitude" color={ALTITUDE_COLOR} />
-                {zonesAltitude(graphViewOf(z), '-plein')}
+                <HoverReadout line read={readAltitude(z.view)} label="Altitude" color={ALTITUDE_COLOR} />
+                {zonesAltitude(z, '-plein')}
               </>
             )}
           </ZoomView>
@@ -1103,8 +751,8 @@ function LandModule({ family }: { family: LandFamily }) {
         <HighlightPath key={`cadence-${selectedCadenceBand}-${idx}`} positions={path} color={HIGHLIGHT_SHOWN_COLOR} />
       ))}
       {selectedSurface && surfaces.paths && <SurfaceHighlight paths={surfaces.paths} category={selectedSurface} />}
-      {selectedLapPath.length > 1 && (
-        <HighlightPath key={`fractionne-${selectedLap}`} positions={selectedLapPath} color={HIGHLIGHT_SHOWN_COLOR} />
+      {intervals.lapPath.length > 1 && (
+        <HighlightPath key={`fractionne-${selectedLap}`} positions={intervals.lapPath} color={HIGHLIGHT_SHOWN_COLOR} />
       )}
       <TopsHighlight tops={tops} selected={selectedTop} />
       {jumpsVisible && <JumpMapLayer track={gpx.track} jumps={jumps.jumps} shownJump={jumps.shownJump} podiumShown={jumps.podiumShown} />}
@@ -1149,9 +797,9 @@ function LandModule({ family }: { family: LandFamily }) {
               </ResizablePanel>
             )}
 
-            {open.fractionne && hasIntervals && profile.intervals && (intervalViews.length > 0 || intervalEmptyText !== null) && (
+            {open.fractionne && hasIntervals && profile.intervals && (intervals.views.length > 0 || intervals.emptyText !== null) && (
               <IntervalAnalysis
-                series={intervalViews}
+                series={intervals.views}
                 stepS={profile.intervals.profileStepS}
                 launchFraction={profile.intervals.launchFraction}
                 minRepShare={profile.intervals.minRepShare}
@@ -1165,8 +813,8 @@ function LandModule({ family }: { family: LandFamily }) {
                 onToggle={toggleOf('fractionne')}
                 selectedLap={selectedLap}
                 onSelectLap={showLap}
-                onTarget={setIntervalTarget}
-                emptyText={intervalEmptyText}
+                onTarget={intervals.setTarget}
+                emptyText={intervals.emptyText}
                 sessionKey={gpx.sessionKey} />
             )}
 
@@ -1193,22 +841,9 @@ function LandModule({ family }: { family: LandFamily }) {
             )}
 
             {open.graphiques && chartRowsShown && (
-              <ResizablePanel id={panelId('graphiques')} anchorId={tabAnchorId('graphiques')} minHeight={120} direction="vertical"
-                style={{ ...PANEL_BLOCK_STYLE, display: 'flex', flexDirection: 'column', overflow: 'auto' }}>
-                <div className="an-panel-head">
-                  <PanelTitle label="Graphiques" open={open.graphiques} onToggle={toggleOf('graphiques')} helpKey="analyse:graphiques" />
-                  <span className="ui-grow" />
-                  {!watched && <ChartModeSwitch accent={page.accent} value={chartMode} onChange={setChartMode} />}
-                </div>
-                <HelpText helpKey="analyse:graphiques" note>
-                  Vitesse lissée sur 10 s{inverse ? ', axe inversé : plus haut, plus vite' : ''}. Le survol d'un graphe déplace le repère sur l'autre graphe et sur la carte.
-                  {graphFoldable && ' Chaque graphe se replie par son nom.'}
-                  {` ${zoomHint(narrow)}${narrow ? '' : ' Poignée en bas à droite pour redimensionner.'}`}
-                </HelpText>
-
-                {graphStack('')}
-                {(!stats?.hasElevation || graphShown('altitude')) && elevationSource}
-              </ResizablePanel>
+              <LandGraphsPanel panelId={panelId} open={open.graphiques} onToggle={toggleOf('graphiques')} accent={page.accent} mode={chartMode} onMode={setChartMode}
+                watched={watched !== null} inverse={inverse} foldable={graphFoldable} narrow={narrow} stack={graphStack('')}
+                source={(!stats.hasElevation || graphShown('altitude')) && elevationSource} />
             )}
 
             {open.cardio && heart.present && (
@@ -1227,186 +862,21 @@ function LandModule({ family }: { family: LandFamily }) {
             )}
 
             {open.surface && (
-              <ResizablePanel id={panelId('surface')} anchorId={tabAnchorId('surface')} style={ANALYSIS_PANEL_STYLE}>
-                <PanelHeading label="Surface" open={open.surface} onToggle={toggleOf('surface')} helpKey="analyse:surface" />
-                <HelpText helpKey="analyse:surface" note>
-                  Revêtement des voies d'OpenStreetMap à moins de {WAY_MATCH_DEFAULTS.radiusM} m de la trace, demandées à la première
-                  ouverture de cet onglet puis gardées avec la session. Hors de toute voie : « Inconnu ». « Voir sur la carte » y colore
-                  la trace selon le revêtement, à la place de la vitesse.
-                </HelpText>
-                {surfaces.totals && (
-                  <SurfaceBar totals={surfaces.totals} distanceUnit={distanceUnit}
-                    shownOnMap={surfaceOnMap} onToggleMap={watched ? undefined : toggleSurfaceOnMap}
-                    selected={selectedSurface} onSelect={setSelectedSurface} />
-                )}
-                {surfaces.status === 'searching' && (
-                  <div className="ui-muted">Recherche des voies sur OpenStreetMap…</div>
-                )}
-                {surfaces.status === 'error' && (
-                  <div className="ui-row-8 ui-center ui-wrap">
-                    <span className="ui-danger-text">{surfaces.error}</span>
-                    <Button size="s" onClick={surfaces.retry}>Réessayer</Button>
-                  </div>
-                )}
-              </ResizablePanel>
+              <LandSurfacePanel panelId={panelId} open={open.surface} onToggle={toggleOf('surface')} surfaces={surfaces} distanceUnit={distanceUnit}
+                onMap={surfaceOnMap} onToggleMap={watched ? undefined : toggleSurfaceOnMap} selected={selectedSurface} onSelect={setSelectedSurface} />
             )}
 
             {open.energie && energy && (
-              <ResizablePanel id={panelId('energie')} anchorId={tabAnchorId('energie')} minHeight={320} direction="vertical"
-                style={{ ...PANEL_BLOCK_STYLE, display: 'flex', flexDirection: 'column', overflow: 'auto', fontSize: 'var(--text-s)' }}>
-                <div className="an-panel-head an-panel-head--mb10">
-                  <PanelTitle label={model.energyLabel} open={open.energie} onToggle={toggleOf('energie')} helpKey="analyse:energie" />
-                  <span className="ui-grow" />
-                  {energy.power.length > 0 && (
-                    <SegmentedControl<EnergyChartMode> label="Courbe d'énergie" accent={page.accent} value={energyMode} onChange={setEnergyMode}
-                      items={[{ key: 'power', label: 'Puissance' }, { key: 'cumulative', label: 'Cumulée' }]} />
-                  )}
-                  <ChartFold label="Chiffres" open={energyFold.open.chiffres} onToggle={() => energyFold.toggle('chiffres')}
-                    title={energyFold.open.chiffres ? 'Replier les chiffres pour voir le graphe et la carte ensemble' : 'Montrer les chiffres'}
-                    style={{ alignSelf: 'auto', padding: '4px 8px 4px 12px' }} />
-                </div>
-                <HelpText helpKey="analyse:energie" note>
-                  {energy.note}
-                  {' '}Puissance lissée sur {ENERGY_POWER_SMOOTHING_S} s, moins près du départ et des arrêts, interrompue aux pauses.
-                  {stats?.hasElevation && ' Puissance d\'une zone : sa moyenne en mouvement, roue libre et arrêts courts compris.'}
-                </HelpText>
-                {energyFold.open.chiffres && (
-                  <>
-                    {energy.warning && (
-                      <div className="ui-alert ui-alert--warning ui-mb-10">
-                        {energy.warning}
-                      </div>
-                    )}
-                    <div className="an-sheet__stats an-sheet__stats--always ui-no-shrink">
-                      {energy.stats.map((stat) => (
-                        <StatTile key={stat.label} label={stat.label} value={stat.value} detail={stat.detail} />
-                      ))}
-                    </div>
-                    {!stats?.hasElevation && (
-                      <div className="ui-danger-text ui-text-s ui-mb-6">{model.flatWarning}</div>
-                    )}
-                    {heart.present && <TrimpCard track={gpx.track} smoothed={heart.smoothed} gapS={profile.heartRate.gapS} basis={trimpBase} />}
-                  </>
-                )}
-
-                {energyChart}
-
-                {/* À la place du tableau : flèche vers le haut pour le replier, vers le bas pour le montrer. */}
-                {stats?.hasElevation && energy.zones.length > 0 && (
-                  <ChartFold label="Énergie par zone de pente" open={energyFold.open.zones} onToggle={() => energyFold.toggle('zones')}
-                    title={energyFold.open.zones ? 'Replier le tableau des zones de pente' : 'Montrer le tableau des zones de pente'}
-                    style={{ marginTop: '12px', padding: '4px 8px 4px 12px' }} />
-                )}
-                {stats?.hasElevation && energy.zones.length > 0 && energyFold.open.zones && (
-                  <table className="ui-table ui-mt-6 ui-no-shrink">
-                    <thead>
-                      <tr className="ui-sunken">
-                        <th className="ui-cell ui-cell--left">Zone</th>
-                        <th className="ui-cell">Énergie</th>
-                        <th className="ui-cell">Part</th>
-                        <th className="ui-cell">Par km</th>
-                        <th className="ui-cell" title="Puissance mécanique moyenne en mouvement dans la zone">Puissance</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {energy.zones.map((z) => (
-                        <tr key={z.zone.key} className={z.distanceM > 0 ? 'ui-table__row' : 'ui-table__row ui-table__row--empty'}>
-                          <td className="ui-cell ui-cell--bold">{z.zone.label} <span className="ui-muted ui-weight-normal ui-text-xs">{z.zone.range}</span></td>
-                          <td className="ui-cell ui-cell--center">{z.energy}</td>
-                          <td className="ui-cell ui-cell--center">{Math.round(z.share * 100)} %</td>
-                          <td className="ui-cell ui-cell--center ui-cell--bold">{z.perKm}</td>
-                          <td className="ui-cell ui-cell--center">{z.power}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </ResizablePanel>
+              <EnergyPanel panelId={panelId} open={open.energie} onToggle={toggleOf('energie')} model={model} energy={energy} hasElevation={stats.hasElevation}
+                accent={page.accent} mode={energyMode} onMode={setEnergyMode} folds={energyFold} track={gpx.track} heart={heart} gapS={profile.heartRate.gapS}
+                trimpBase={trimpBase} chart={energyChart} />
             )}
 
-            {open.zones && zoneStats.length === 0 && stats && (
-              <EmptyTabPanel id={panelId('zones.vide')} anchorId={tabAnchorId('zones')} label={model.zonesTitle} open={open.zones} onToggle={toggleOf('zones')}
-                action={!stats.hasElevation && terrainElevation.status === 'error'
-                  ? <Button size="s" onClick={terrainElevation.retry}>Réessayer</Button>
-                  : undefined}>
-                {zonesEmptyText}
-              </EmptyTabPanel>
-            )}
-            {open.zones && zoneStats.length > 0 && (
-              <ResizablePanel id={panelId('zones')} anchorId={tabAnchorId('zones')} direction="vertical"
-                style={{ ...PANEL_BLOCK_STYLE, display: 'flex', flexDirection: 'column', overflow: 'auto', fontSize: 'var(--text-s)' }}>
-                <div className="ui-mb-10">
-                  <PanelTitle
-                    label={model.zonesTitle}
-                    extra={<span className="ui-muted ui-weight-normal ui-text-xs">(en mouvement)</span>}
-                    open={open.zones}
-                    onToggle={toggleOf('zones')}
-                    helpKey="analyse:zones" />
-                </div>
-                <HelpText helpKey="analyse:zones" note>
-                  Pente mesurée sur {2 * profile.grade.halfWindowM} m d'altitude lissée. Les pauses sont exclues de chaque zone. « Voir » montre ses passages sur la carte, en violet.
-                </HelpText>
-                {chartRowsShown && (
-                  <ChartFold label="Tableau" open={zonesFold.open.tableau} onToggle={() => zonesFold.toggle('tableau')}
-                    title={zonesFold.open.tableau ? 'Replier le tableau des zones de pente' : 'Montrer le tableau des zones de pente'}
-                    className="ui-mb-6" />
-                )}
-                {(zonesFold.open.tableau || !chartRowsShown) && (<>
-                <table className="ui-table ui-no-shrink an-zones-table">
-                  <thead>
-                    <tr className="ui-sunken">
-                      <th className="ui-cell ui-cell--left">Zone</th>
-                      <th className="ui-cell ui-weight-normal ui-muted">Pente</th>
-                      <th className="ui-cell">Distance</th>
-                      <th className="ui-cell">Temps</th>
-                      <th className="ui-cell">Vitesse ({unitLabel})</th>
-                      <th className="ui-cell">Carte</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {zoneStats.map((z) => {
-                      const reached = z.distanceM > 0;
-                      const shown = selectedZone === z.zone.key;
-                      return (
-                        <tr key={z.zone.key} className={z.timeMs > 0 ? 'ui-table__row' : 'ui-table__row ui-table__row--empty'}>
-                          <td className="ui-cell ui-cell--bold">{z.zone.label}</td>
-                          <td className="ui-cell ui-cell--center ui-muted ui-text-xs">{z.zone.range}</td>
-                          <td className="ui-cell ui-cell--center">{formatDistance(z.distanceM, distanceUnit)} <span className="ui-muted ui-text-xs">({Math.round(z.distanceShare * 100)} %)</span></td>
-                          <td className="ui-cell ui-cell--center">{z.time}</td>
-                          <td className="ui-cell ui-cell--center ui-cell--bold">{formatLandSpeed(z.avgSpeedMs, speedUnit, distanceUnit)}</td>
-                          <td className="ui-cell ui-cell--center">
-                            <MapToggle shown={shown} disabled={!reached} color={HIGHLIGHT_SHOWN_COLOR} onClick={() => setSelectedZone(shown ? null : z.zone.key)} />
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-                {ungradedS > 0 && (
-                  <p className="an-land-hint">
-                    Passages sans altitude : hors des zones ; l'énergie les compte au plat.
-                  </p>
-                )}
-                </>)}
-                {/* Le graphe d'altitude de l'onglet « graphiques », avec ses options : même zoom, même survol, même « Voir sur la carte ». */}
-                {chartRowsShown && (
-                  <ZoomView zoom={zoom}>
-                    {(z) => (
-                      <>
-                        <GraphFoldHead label="Altitude" color={ALTITUDE_COLOR} open={zonesFold.open.graphe} onToggle={() => zonesFold.toggle('graphe')}
-                          read={graphReadout(['altitude'], z.view)} className="ui-mt-12"
-                          title={zonesFold.open.graphe ? "Replier le graphe d'altitude" : "Montrer le graphe d'altitude"} />
-                        {zonesFold.open.graphe && (
-                          <>
-                            {zonesAltitude(graphViewOf(z), '')}
-                            {elevationSource}
-                          </>
-                        )}
-                      </>
-                    )}
-                  </ZoomView>
-                )}
-              </ResizablePanel>
+            {open.zones && (
+              <GradeZonesPanel panelId={panelId} open={open.zones} onToggle={toggleOf('zones')} title={model.zonesTitle} zones={zoneStats} ungradedS={ungradedS}
+                halfWindowM={profile.grade.halfWindowM} speedUnit={speedUnit} distanceUnit={distanceUnit} hasElevation={stats.hasElevation}
+                terrain={terrainElevation} folds={zonesFold} selected={selectedZone} onSelect={setSelectedZone}
+                chart={chartRowsShown ? { zoom, readAt: readAltitude, altitude: (z) => zonesAltitude(z, '') } : null} source={elevationSource} />
             )}
 
             {open.sauts && jumpsVisible && (
@@ -1439,59 +909,11 @@ function LandModule({ family }: { family: LandFamily }) {
             )}
 
             {stats && open.reglages && (
-              <ResizablePanel id={panelId('reglages')} anchorId={tabAnchorId('reglages')} style={ANALYSIS_PANEL_STYLE}>
-                <SessionSettingsHeader helpKey="analyse:reglages" open={open.reglages} onToggle={toggleOf('reglages')}>
-                  Vitesse : {speedSourceText(gpx.hasDeviceSpeed && model.treatment === 'velo', gpx.deviceSpeedUnit)}
-                  {model.treatment === 'velo' && ` · Vélo : ${BIKE_TYPES[bikeType].noun} (Réglages)`}
-                  {runner.weightKg !== null && ` · Poids : ${runner.weightKg} kg`}.
-                </SessionSettingsHeader>
-                <div className="an-land-opts">
-                  <SessionActivityField activities={allActivities} activity={activity} withPositions families={sessionFile ? undefined : [family]}
-                    onChange={(next) => changeSessionActivity(sessionFile, next)} />
-
-                  <label className="ui-row-6 ui-center" title="Altitude du terrain (IGN), ou celle enregistrée par le GPS">
-                    <strong>Altitude :</strong>
-                    <select
-                      value={terrainElevation.source}
-                      disabled={!terrainElevation.canChangeSource}
-                      onChange={(e) => terrainElevation.setSource(e.target.value === 'gps' ? 'gps' : 'ign')}
-                      className="ui-field ui-field--s">
-                      <option value="ign">IGN</option>
-                      <option value="gps">GPS</option>
-                    </select>
-                  </label>
-                </div>
-                <div className="ui-mt-12 ui-text-s">
-                  {model.treatment === 'velo' ? (
-                    <SessionWeightField label="Poids du vélo et des bagages" valueKg={draft.edits.bikeWeightKg} activityKg={activityBikeKg}
-                      isValid={isValidBikeWeight} onChange={(kg) => draft.update({ bikeWeightKg: kg })}
-                      title={`Vélo ${BIKE_TYPES[bikeType].noun} ; pesanteur et roulement de l'énergie`} />
-                  ) : (
-                    <SessionWeightField label="Charge portée" valueKg={draft.edits.loadKg} activityKg={carriedLoadKg}
-                      isValid={isValidCarriedLoad} onChange={(kg) => draft.update({ loadKg: kg })}
-                      title="Sac, eau, affaires : ils augmentent le coût du déplacement dans l'énergie (pas le repos)" />
-                  )}
-                </div>
-                {gpx.track.length > 0 && (
-                  <div className="ui-mt-12 ui-text-s">
-                    <SessionColorRangeField unit={speedUnit} range={range} isOverridden={draft.edits.speedRange !== null}
-                      onChange={(next) => draft.update({ speedRange: next })} />
-                  </div>
-                )}
-                {detected && (
-                  <div className="ui-mt-12 ui-text-s">
-                    <EffortThresholdEditor
-                      unit={editSpeedUnit(speedUnit)}
-                      valueMs={detected.thresholdMs}
-                      suggestedMs={detected.suggestedThresholdMs}
-                      isOverridden={draft.edits.effortThresholdMs !== null}
-                      onChange={(next) => draft.update({ effortThresholdMs: next })} />
-                  </div>
-                )}
-                {runner.weightKg === null && (
-                  <div className="ui-muted ui-text-xs ui-mt-10">Poids non renseigné : voir Réglages › Pratiquant.</div>
-                )}
-              </ResizablePanel>
+              <LandSettingsPanel panelId={panelId} open={open.reglages} onToggle={toggleOf('reglages')} draft={draft} family={family} treatment={model.treatment}
+                hasDeviceSpeed={gpx.hasDeviceSpeed} deviceSpeedUnit={gpx.deviceSpeedUnit} weightKg={runner.weightKg} activities={allActivities} activity={activity}
+                sessionFile={sessionFile} onChangeActivity={(next) => changeSessionActivity(sessionFile, next)} terrain={terrainElevation}
+                bikeType={bikeType} activityBikeKg={activityBikeKg} carriedLoadKg={carriedLoadKg} hasTrack={gpx.track.length > 0} speedUnit={speedUnit}
+                colorRange={range} detected={intervals.detected} />
             )}
           </>
         ),

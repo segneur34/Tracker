@@ -78,7 +78,7 @@ describe('identifiants des panneaux du surf', () => {
 });
 
 describe('identifiants des panneaux à pied, à vélo et en fractionné', () => {
-  const text = sourcesOf(['LandModule.tsx', 'landModules.tsx'], 'land', /^use(Land|Energy)/);
+  const text = sourcesOf(['LandModule.tsx'], 'land', /^use(Land|Energy)/);
   const count = counter(text);
 
   it.each(['running', 'cycling', 'intervals'])('le préfixe « %s. » reste celui de sa page', (id) => {

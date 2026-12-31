@@ -461,6 +461,8 @@ Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue e
 - `useSportSettings.guard.test.ts` : garde du lot 187, réglages 0.4.61 (`test/settings0461.fixture.ts`) traversant les migrations ; seul `jumps` du kite est effacé, voulu par la reprise v4.
 - `usePlanFile.ts` : l'itinéraire de Planifier en tant que fichier : itinéraire ouvert, brouillon de l'appareil, enregistrer, ouvrir, effacer, supprimer, charger un GPX ; `useRequestedRoute`, l'ouverture par l'adresse, à part pour son rang parmi les effets de la page (lot 317).
 - `usePlanSearch.ts` : recherche d'un lieu dans Planifier, la précédente abandonnée quand une autre part ; le lieu choisi est à la page.
+- `useLandIntervals.ts` : répétitions de l'onglet « fractionné » (compteur, sinon retrouvées dans la vitesse), leurs vitesses visées et le tracé de celle que montre la carte.
+- `useEnergyChart.ts` : puissance lissée et lignes du graphe d'énergie à la plage du zoom, gardées pour la dernière plage (`lastByRange`).
 - `usePlannedRoute.ts` : itinéraire en cours, types de voie cochés et mode « Boucle », annulation qui rend le tout, calcul des tronçons un à un, puis du retour d'une boucle (`computeReturn`) ; lit et range l'identifiant du profil BRouter (`tracker.brouterProfile`) et le passe au calcul.
 - `useRouteLibrary.ts` : itinéraires de `itineraires/`.
 - `useFollowedTrace.ts` : trace suivie, gardée sur l'appareil jusqu'à « Retirer » (`tracker.followedTrace`, hors des réglages qui voyagent), sens inversé compris (écriture brute, sans nouvel amincissement).
@@ -514,7 +516,6 @@ Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue e
 - `SessionLibrary.tsx` (+ `.css`) : bibliothèque d'une famille, sous un bandeau photo (point 135), vues « Réalisées » et « Planifiées » (`?vue=planifiees`, ses itinéraires), bouton « Tris » dépliable (`sessionSort.ts`, « récentes » à chaque entrée), import et « Mettre à jour », sessions à classer (activité demandée avant l'analyse), suppression, lignes en `React.memo` à rappels stables, vignette carte toujours affichée à droite des chiffres (`SessionPreviewMap` : image fixe sur canevas, `drawTrackPreview.ts`, trace réduite au demi-pixel (`thinToPixels`), images tenues en mémoire (`heldCache`, 200 au plus) puis image finie gardée sur l'appareil (lot 121), GPX relu quand la ligne approche de l'écran, un toucher ouvre l'analyse ; bornes de couleur comme le module d'analyse ; plus aucune carte Leaflet, point 213).
 - `SailingModule.tsx` : analyse voile (dans `AnalysisShell` depuis le point 206 ; en-tête ; barre d'enregistrement ; carte ; onglets dessous, `SAILING_TABS` : « général » avec la synthèse et le vent en premier, réglages de la session en dernier).
 - `LandModule.tsx` : analyse course, vélo et fractionné, un module monté trois fois (en-tête ; carte ; onglets dessous : général avec la synthèse, « fractionné » quand la session a des répétitions du compteur ou est de la famille Entraînement, tops pour le vélo, zones, surface, énergie avec la puissance par zone de pente, « vitesse et altitude » : graphes zoomables avec altitude colorée par la pente et sa trace sur la carte, « sauts » si la session a ses capteurs, réglages de la session).
-- `landModules.tsx` : ce qui diffère, selon la famille (`LAND_PAGES` : titres, couleur, identifiants mémorisés) et selon le traitement du calcul (`LAND_TREATMENTS` : revêtement demandé à l'ouverture `surfacesAtOpening`, modèle d'énergie, libellés) ; la mise en forme de l'énergie n'y est plus (`energyView.ts` de `running/` et `cycling/`).
 - `SurfModule.tsx` : analyse du surf (§10, point 97 ; en-tête ; carte ; onglets dessous : général avec la synthèse et la répartition du temps, vagues, rame et retour au pic, vols sur foil, graphiques, réglages de la session) ; seuil de la session par `SessionThresholdField` (pièce partagée).
 - `analysisMobile.css` : disposition des modules d'analyse. Sur ordinateur : carte en haut, centrée, onglets dessous, panneaux en ligne (§10, point 86). Sous 768 px : en-tête sur une ligne au-dessus de la carte, carte pleine largeur, onglets en petites pastilles, vue plein écran au tap, colonne d'onglets bornée à l'écran, panneau Manœuvres resserré. Tourné : carte fixe à gauche, plein écran sous les bandeaux, graphes à droite de la carte (point 139). Classes `an-*`.
 - `RecordingPage.tsx` : enregistrement (famille puis activité, celle de la trace suivie proposée ; carte « Compteur » en famille Entraînement), source GPS ou rejeu, pause, activité changée en route, carte (réductible, grands chiffres à sa place) et statistiques en direct, cadenas de l'orientation à droite de « Note » ; découpée en `RecordingMap` (suit chaque position), `RecordingFigures`, `RecordingGpsCard`, `MarkGuideSlot` et `CaptureOption`, pour que seuls les chiffres se redessinent (point 210) ; en muscu, chiffres et compteur se replient (`RECORDING_SECTION_DEFAULTS`, point 335)
@@ -751,6 +752,22 @@ Propres au surf ; tous les états restent dans `pages/SurfModule.tsx`, qui garde
 - `surf/useSurfCharts.tsx` : axes, courbes, bandes, repères et lectures des graphes, gardés stables ; appelé par la page, lu par l'onglet et par la carte en plein écran.
 - `surf/SurfCharts.tsx` : graphes de vitesse et de FC, mémoïsés, et `SurfCompanionCharts`, ceux de l'onglet d'où vient « +carte » sous la carte en plein écran.
 - `surf/SurfGraphsPanel.tsx`, `surf/SurfSettingsPanel.tsx` : onglets « graphiques » et « réglages ».
+
+### `components/land/` : pièces de l'analyse à pied, à vélo et en fractionné, un composant par onglet (lot 317)
+
+Propres à `LandModule` ; tous les états restent dans `pages/LandModule.tsx`, qui garde « général », la carte et les onglets faits d'une pièce partagée.
+
+- `land/landModules.tsx` : ce qui diffère, selon la famille (`LAND_PAGES` : titres, couleur, identifiants mémorisés) et selon le traitement du calcul (`LAND_TREATMENTS` : revêtement demandé à l'ouverture `surfacesAtOpening`, modèle d'énergie, libellés) ; la mise en forme de l'énergie n'y est plus (`energyView.ts` de `running/` et `cycling/`).
+- `land/landPanelParts.ts` : replis au départ et types communs des panneaux ; aucun composant.
+- `land/landGraphs.tsx` : graphes de « graphiques » décrits un par un (vitesse, altitude, FC, cadence) et leurs lectures au point survolé ; aucun composant.
+- `land/LandGraphStack.tsx` : leur pile, dans l'onglet et sous la carte en plein écran.
+- `land/LandGraphsPanel.tsx` : onglet « graphiques ».
+- `land/ElevationSource.tsx` : d'où vient l'altitude, sous les graphes d'altitude, et « Réessayer ».
+- `land/LandProfile.tsx` : profil d'altitude de « général ».
+- `land/EnergyChart.tsx`, `land/EnergyPanel.tsx` : courbe de puissance ou cumulée (lignes dans `useEnergyChart.ts`), et onglet « énergie ».
+- `land/ZonesAltitude.tsx`, `land/GradeZonesPanel.tsx` : graphe d'altitude et onglet « zones de pente », phrase d'un onglet vide comprise.
+- `land/LandSurfacePanel.tsx` : onglet « surface ».
+- `land/LandSettingsPanel.tsx` : onglet « réglages ».
 
 ### `components/watch/` : montre et téléphone comparés, pièces communes aux analyses (lot 296)
 

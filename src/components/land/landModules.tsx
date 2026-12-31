@@ -1,10 +1,10 @@
-import { FAMILY_ACCENT } from '../core/activities';
+import { FAMILY_ACCENT } from '../../core/activities';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { cyclingEnergyView } from '../cycling/energyView';
+import { cyclingEnergyView } from '../../cycling/energyView';
 import {
   runningEnergyView, type EnergyInputs, type EnergyViewData, type EnergyWarning,
-} from '../running/energyView';
+} from '../../running/energyView';
 
 /**
  * Les familles terrestres, course à pied, vélo et fractionné, partagent un
