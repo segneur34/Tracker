@@ -398,9 +398,10 @@ const whileSaving = async (nom, lon, gesture) => {
   await settle({ max: 1500 });
   return Boolean(before);
 };
-await answer(true);
 await go('/itineraires', 3000);
 await planReady();
+// Après le chargement, qui remet la réponse à « non ».
+await answer(true);
 console.log('écriture ralentie :', await slowWrites());
 let during = await whileSaving('Lent un', '3.90', () => clickText('Nouvel itinéraire'));
 check('« Nouvel itinéraire » pendant l\'enregistrement : carte vide et neuve, l\'autre rangé',
