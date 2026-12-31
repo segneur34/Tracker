@@ -1,9 +1,8 @@
 import { STORAGE_KEYS } from '../core/storageKeys';
 import { pushBackLayer } from '../platform/backButton';
 import { plainError } from '../platform/errorText';
-import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type L from 'leaflet';
-import { useSearchParams } from 'react-router-dom';
 import './PlanningPage.css';
 import ActivitySelect from '../components/ActivitySelect';
 import ElevationProfileMini from '../components/ElevationProfileMini';
@@ -43,47 +42,39 @@ import PageHeader from '../components/ui/PageHeader';
 import { activityFamily, activityTreatment, findActivity, type Activity } from '../core/activities';
 import { DEFAULT_MAP_CENTER, trackBounds } from '../core/displayConfig';
 import { HOME_PATH } from '../core/parentPage';
-import { parseGpxPath } from '../core/gpxParser';
-import { ELEVATION_PRESETS, getSportProfile, usesMarkCourse } from '../core/sportProfiles';
+import { ELEVATION_PRESETS, usesMarkCourse } from '../core/sportProfiles';
 import { DISTANCE_UNIT_SYMBOL, isInverseUnit } from '../core/units';
 import { useLeaveWarning, type LeaveChoice } from '../hooks/leaveGuard';
 import { useGoOnRoute } from '../hooks/useGoOnRoute';
 import { useLearnedPace } from '../hooks/useLearnedPace';
 import { useMapBase } from '../hooks/useMapBase';
 import { useOpenSections } from '../hooks/useOpenSections';
+import { activityMode, usePlanFile, useRequestedRoute } from '../hooks/usePlanFile';
 import { usePlanSearch } from '../hooks/usePlanSearch';
 import { usePlannedRoute, type InitialPlannedRoute } from '../hooks/usePlannedRoute';
 import { routeDraftStore } from '../hooks/routeDraftStore';
 import { getLastFix, useRecorderStatus } from '../hooks/useRecorder';
 import { useRouteLibrary, type SavedRoute } from '../hooks/useRouteLibrary';
-import { findRoutePlace } from '../hooks/routePlace';
 import { useDeletesToTrash } from '../hooks/useTrash';
 import { useRunnerProfile } from '../hooks/useRunnerProfile';
 import {
-  effectiveDistanceUnit, effectiveDurationSettings, effectiveGradeRange, effectiveLoopReturnRatio, effectiveMarkGuide, effectivePace, effectiveSpeedUnit, effectiveWayTypes, lastRecordActivity, readStoredSettings, useVisibility,
+  effectiveDistanceUnit, effectiveDurationSettings, effectiveGradeRange, effectiveLoopReturnRatio, effectiveMarkGuide, effectivePace, effectiveSpeedUnit, lastRecordActivity, useVisibility,
 } from '../hooks/useSportSettings';
-import { PLANNING_FAMILIES, resolveTerrainStepM } from '../settings/activitySettings';
-import { ROUTES_DIR } from '../library/folderLayout';
-import { guessSport } from '../library/naming';
-import { routeDisplayName, routeFileLabel, type RouteNameSource } from '../library/routeName';
+import { PLANNING_FAMILIES } from '../settings/activitySettings';
+import { routeDisplayName, routeFileLabel } from '../library/routeName';
 import { estimateDurationFromProfile, estimatedSpeedProfile } from '../planning/duration';
 import { shownRoutes } from '../planning/routeShown';
 import type { Place } from '../planning/geocoding';
-import { hasImportedLeg, isSettledElevation } from '../planning/importedElevation';
 import { loopReturnText } from '../planning/loopReturnText';
 import {
-  DEFAULT_ROUTE_MODE, EMPTY_ROUTE, acceptLoopReturn, courseLegs, isLooped, routeFromTrack, routePoints, routeProfileRows, routeTotals, routeVehicle,
-  setRouteMode, straightenRoute, waypointDistances, type PlannedRoute, type RouteMode, type Waypoint,
+  EMPTY_ROUTE, courseLegs, isLooped, routePoints, routeProfileRows, routeTotals, routeVehicle,
+  setRouteMode, waypointDistances, type PlannedRoute, type RouteMode, type Waypoint,
 } from '../planning/route';
-import { waysMode } from '../planning/wayTypes';
 import { buildRouteGpx, markLabel, waypointLabel } from '../planning/routeGpx';
-import { isOpenedRouteChanged, type RouteDraft } from '../planning/routeDraft';
-import { recordToRoute, routeImportedElevation, routeMarkGuide } from '../planning/routeRecord';
 import { END_COLOR, ROUTE_COLOR, START_COLOR } from '../planning/routeColors';
 import { routeSurfacePaths, routeSurfaces, type SurfaceCategory } from '../planning/surface';
-import type { MarkGuideSettings } from '../recording/markGuide';
 import { gradeColorPaths } from '../land/grade';
-import { canDownloadFiles, readPickedFile, safeFileName, saveToDownloads } from '../platform/files';
+import { canDownloadFiles, safeFileName, saveToDownloads } from '../platform/files';
 import { currentPosition, locationPermissionGranted } from '../platform/location';
 import { jsonStore } from '../platform/storage';
 
@@ -126,8 +117,9 @@ import { jsonStore } from '../platform/storage';
  * itinéraire rangé, il s'y rattache une fois la liste lue ; changé ou supprimé entre-temps, celui-ci n'est pas écrasé :
  * le brouillon devient un itinéraire neuf.
  *
- * La page tient tous les états, les panneaux et la carte sont des pièces (`components/planning/`, lot 317) : un onglet
- * fermé puis rouvert retrouve ses vues.
+ * La page tient tous les états, elle-même ou par un hook qu'elle appelle (`usePlanFile` : itinéraire ouvert, brouillon,
+ * enregistrement), les panneaux et la carte sont des pièces (`components/planning/`, lot 317) : un onglet fermé puis
+ * rouvert retrouve ses vues.
  */
 
 /**
@@ -160,18 +152,6 @@ const writePrefs = (patch: PlanningPrefs): void => jsonStore.write(PREFS_KEY, { 
 /** Aucune action à mener en quittant une carte vide : ce qui reste (nom, bips) est simplement abandonné. */
 const noop = () => {};
 
-/** Itinéraire rangé quitté par « Tout effacer », tel que « Précédent » le rend. */
-interface ErasedRoute {
-  route: PlannedRoute;
-  /** Sa fiche, à retrouver dans la liste. */
-  saved: NonNullable<RouteDraft['saved']>;
-  savedRoute: PlannedRoute;
-  openedActivityId: string | null | undefined;
-  name: string;
-  courseGuide: MarkGuideSettings | null;
-  locked: boolean;
-}
-
 /**
  * Onglets sous la carte. `profil` : l'onglet « général » (ex-« Dénivelé »),
  * `ranger` : « enregistrer » ; clés gardées pour l'état mémorisé. Seul le
@@ -194,13 +174,6 @@ const PLANNING_SECTION_DEFAULTS: Record<PlanningSection, boolean> = {
   ranger: false,
   liste: false,
 };
-
-/** Types de voie cochés à l'arrivée sur une activité : les siens ; sans eux (voile), le mode par défaut. */
-const activityMode = (activity: Activity | null): RouteMode => (activity ? waysMode(effectiveWayTypes(activity)) : null) ?? DEFAULT_ROUTE_MODE;
-
-/** Pas des altitudes demandées à l'IGN pour une trace chargée : celui de l'activité, `null` en voile et en surf ; sans activité, celui de la course. */
-const terrainStepOf = (activity: Activity | null): number | null =>
-  activity ? resolveTerrainStepM(readStoredSettings(), activity) : getSportProfile('running').terrainElevationStepM;
 
 function PlanningPage() {
   // Une activité cachée dans Réglages n'est ni proposée (`ActivitySheet`) ni reprise (§10, point 100).
@@ -290,27 +263,8 @@ function PlanningPage() {
   useResetChartHover(null);
   const { open, toggle } = useOpenSections<PlanningSection>('planning', PLANNING_SECTION_DEFAULTS);
 
-  // Itinéraire enregistré en cours d'édition, et l'état enregistré, pour savoir s'il a changé.
-  const [current, setCurrent] = useState<SavedRoute | null>(null);
-  const [savedRoute, setSavedRoute] = useState<PlannedRoute>(EMPTY_ROUTE);
-  /** Activité posée à l'ouverture de l'itinéraire rangé, connue de sa fiche ou non ; `undefined` : celle de la fiche. */
-  const [openedActivityId, setOpenedActivityId] = useState<string | null | undefined>(undefined);
-  /** Itinéraire rangé que modifie celui repris de l'appareil, le temps que la liste soit lue ; `null` ensuite. */
-  const [awaited, setAwaited] = useState(draft?.saved ?? null);
-  if (awaited !== null && (library.loaded || library.error !== null)) {
-    setAwaited(null);
-    // Changé ou supprimé depuis (synchronisation, autre onglet) : pas de rattachement, « Enregistrer » en fera un nouveau.
-    setCurrent(library.routes.find((r) => r.base === awaited.base && r.record.updatedAt === awaited.updatedAt) ?? null);
-  }
-  /** Itinéraire rangé quitté par « Tout effacer », tant que « Précédent » peut le rendre ; `null` sinon. */
-  const [erased, setErased] = useState<ErasedRoute | null>(null);
-  const [name, setName] = useState(draft?.name ?? '');
-  const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
   /** Itinéraire dont l'image de partage est ouverte (« Partager l'image » du menu « … » de la page). */
   const [sharingImage, setSharingImage] = useState<SavedRoute | null>(null);
-  /** Échec du chargement d'un GPX, montré dans le bloc Tracé. */
-  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Recherche d'un lieu, puis le lieu choisi, proposé sur la carte.
   const search = usePlanSearch(() => {
@@ -392,8 +346,24 @@ function PlanningPage() {
   /** Nom d'un point au milieu du parcours, en toutes lettres. */
   const pointName = (i: number) => (markCourse ? `Balise ${label(i)}` : `Point ${label(i)}`);
   const legs = useMemo(() => (markCourse ? courseLegs(route) : []), [markCourse, route]);
-  /** Bips d'approche propres au parcours (`null` : ceux de l'activité), et l'éditeur ouvert ou non. */
-  const [courseGuide, setCourseGuide] = useState<MarkGuideSettings | null>(draft?.markGuide ?? null);
+  /** Itinéraire ouvert, travail non enregistré, et les gestes qui l'enregistrent, l'ouvrent, l'effacent ou le chargent. */
+  const {
+    current, awaited, setOpenedActivityId, name, setName, nameSource, composedName, courseGuide, setCourseGuide, dirty, keptAside, elevationToSave,
+    saving, message, setMessage, loadError, failedLegsQuestion, handleSave, openSaved, startNew, forgetRoute, eraseRoute, cannotErase, loadGpx, deleteSaved,
+  } = usePlanFile({
+    draft, planner, library, activities, activity, setActivityId, plannable, errorLegs: totals.errorLegs, toTrash, locked, setLocked,
+    view: {
+      closePoint: () => setSelected(null),
+      closePlace: () => {
+        setCandidate(null);
+        search.closeResults();
+      },
+      closeMark: () => setOpenMark(null),
+      resetZooms: () => resetZooms(),
+      fitTo: (r) => fitTo(r),
+    },
+  });
+  /** Éditeur des bips d'approche propres au parcours, ouvert ou non. */
   const [beepsOpen, setBeepsOpen] = useState(false);
   const activityGuide = useMemo(() => (activity && markCourse ? effectiveMarkGuide(activity) : null), [activity, markCourse]);
   const guide = courseGuide ?? activityGuide;
@@ -402,61 +372,12 @@ function PlanningPage() {
   /** Fond d'un repère sur la carte : sur une boucle, le repère unique A porte départ et arrivée. */
   const markerFill = (i: number) => (i === 0 && looped ? LOOP_FILL : pointFill(i));
 
-  const dirty = current !== null
-    ? isOpenedRouteChanged(
-      { record: current.record, savedRoute, openedActivityId }, { route, name, activityId: activity?.id ?? null, markGuide: courseGuide }
-    )
-    : route.waypoints.length > 0 || courseGuide !== null;
-  /** Source de l'altitude à ranger avec l'itinéraire ; `null` : inconnue, ou sans trace importée. */
-  const settledElevation = isSettledElevation(planner.importedElevation) && hasImportedLeg(route) ? planner.importedElevation : null;
-  /**
-   * Altitude de l'IGN reçue à l'ouverture d'un itinéraire enregistré qui ne l'avait pas : rien ne s'écrit seul, et ce n'est
-   * pas une modification (aucune question en quittant), mais « Enregistrer » peut la garder.
-   */
-  const elevationToSave = current !== null && settledElevation === 'ign' && routeImportedElevation(current.record) !== 'ign';
-  /** Itinéraire en cours gardé sur l'appareil : pas enregistré, et au moins un point. */
-  const keptAside = dirty && route.waypoints.length > 0;
   /** Départ retenu par la fenêtre « Itinéraire pas enregistré » ; `null` : fenêtre fermée. */
   const [leaving, setLeaving] = useState<LeaveChoice | null>(null);
   // Sans point, rien ne serait gardé (nom, bips, itinéraire rangé vidé) : partir ou rester, sans « Garder pour plus tard ».
   useLeaveWarning(!dirty ? null
     : keptAside ? { ask: setLeaving, discard: () => forgetRoute() }
       : { message: 'L\'itinéraire en cours n\'est pas enregistré. Quitter quand même ?', discard: noop });
-  useEffect(() => {
-    routeDraftStore.set(keptAside
-      ? {
-        route, mode, loop: planner.loop, name, activityId: activity?.id ?? null, markGuide: courseGuide, locked,
-        saved: current ? { base: current.base, updatedAt: current.record.updatedAt } : awaited,
-        importedElevation: planner.importedElevation,
-      }
-      : null);
-  }, [keptAside, route, mode, planner.loop, name, activity, courseGuide, locked, current, awaited, planner.importedElevation]);
-  /** Altitude reçue pendant une écriture en cours ; `null` : aucune. */
-  const adoptedWhileSaving = useRef<((r: PlannedRoute) => PlannedRoute) | null>(null);
-  /**
-   * Altitude de l'IGN reçue : les copies de l'itinéraire gardées par la page la prennent aussi. Sans cela, la fiche
-   * ouverte passerait pour modifiée, et « Précédent » ne rattacherait plus l'itinéraire effacé au sien.
-   */
-  const adoptElevation = (change: (r: PlannedRoute) => PlannedRoute) => {
-    adoptedWhileSaving.current = change;
-    setSavedRoute(change);
-    setErased((e) => e && { ...e, route: change(e.route), savedRoute: change(e.savedRoute) });
-  };
-  // Trace chargée dont l'altitude était encore demandée à la fermeture : la demande est refaite.
-  useEffect(() => {
-    if (draft?.importedElevation === 'searching') planner.loadImported(draft.route, terrainStepOf(activity), undefined, undefined, adoptElevation);
-    // Une fois, à l'ouverture.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  /**
-   * Nom du tracé en cours (`routeDisplayName`) : le nom saisi, sinon le nom donné d'office, d'après le genre du
-   * tracé, le lieu de l'itinéraire rangé et son jour de création (aujourd'hui s'il n'est pas rangé).
-   */
-  const nameSource: RouteNameSource = {
-    name: name.trim(), place: current?.record.place, waypoints: route.waypoints, createdAt: current?.record.createdAt ?? new Date().toISOString(),
-  };
-  /** Nom donné d'office, montré dans le champ tant qu'aucun nom n'est saisi. */
-  const composedName = routeDisplayName({ ...nameSource, name: '' });
 
   // --- Profil d'altitude ---
 
@@ -632,210 +553,7 @@ function PlanningPage() {
     }
   };
 
-  // --- Enregistrement ---
-
-  /**
-   * Tronçons restés en ligne droite faute de calcul : on demande avant de les
-   * enregistrer ou de les exporter tels quels (« Partir » suivrait la ligne droite).
-   */
-  const failedLegsQuestion = (verb: string): string | null => {
-    const n = totals.errorLegs;
-    if (n === 0) return null;
-    return n > 1
-      ? `${n} tronçons n'ont pas pu être calculés : ils seront ${verb}s en ligne droite. Continuer ?`
-      : `Un tronçon n'a pas pu être calculé : il sera ${verb} en ligne droite. Continuer ?`;
-  };
-
-  /**
-   * Cherche en fond le lieu d'un itinéraire sans nom saisi (`findRoutePlace`), qui compose son nom donné d'office ;
-   * l'itinéraire ouvert prend la fiche complétée s'il n'a pas été rangé de nouveau entre-temps.
-   */
-  const locatePlace = (saved: SavedRoute) => {
-    void findRoutePlace(saved).then((found) => {
-      if (found) setCurrent((c) => (c?.base === found.base && c.record.updatedAt === found.record.updatedAt ? found : c));
-    });
-  };
-
-  const save = async () => {
-    if (saving) return;
-    setSaving(true);
-    setMessage(null);
-    adoptedWhileSaving.current = null;
-    try {
-      // Sans nom saisi, la fiche garde un nom vide : le nom est donné d'office à la lecture.
-      const finalName = name.trim();
-      const saved = await library.save(
-        route, { name: finalName, activityId: activity?.id ?? null, markGuide: courseGuide, importedElevation: settledElevation }, current ?? undefined
-      );
-      setCurrent(saved);
-      // Altitude reçue pendant l'écriture : l'itinéraire rangé la prend aussi, sinon il passerait pour modifié.
-      const adopted = adoptedWhileSaving.current as ((r: PlannedRoute) => PlannedRoute) | null;
-      setSavedRoute(adopted ? adopted(route) : route);
-      setOpenedActivityId(saved.record.activityId);
-      setName(finalName);
-      locatePlace(saved);
-      setMessage(`Enregistré dans ${ROUTES_DIR}/${saved.base}.json, avec son GPX.`);
-    } catch (err) {
-      setMessage(plainError(err, 'Enregistrement impossible.'));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  /** Fait `go` si l'itinéraire en cours peut être abandonné : rien à perdre, ou confirmé. */
-  const askDiscard = (go: () => void) =>
-    askThen(dirty ? 'L\'itinéraire en cours n\'est pas enregistré. L\'abandonner ?' : null, go, { danger: true });
-
-  const openSaved = (saved: SavedRoute) => askDiscard(() => showSaved(saved));
-
-  const showSaved = (saved: SavedRoute) => {
-    const known = findActivity(activities, saved.record.activityId);
-    const openedActivity = known ?? activity;
-    const openedMarkCourse = openedActivity !== null && usesMarkCourse(activityFamily(openedActivity));
-    // Une boucle rouvre le mode « Boucle », son retour pris tel quel : rien à recalculer, rien à enregistrer.
-    const read = recordToRoute(saved.record);
-    const looping = !openedMarkCourse && isLooped(read);
-    const opened = looping ? acceptLoopReturn(read) : read;
-    // Un parcours de balises va de balise en balise : un tronçon calculé d'avant est redressé, à enregistrer.
-    // Les cases sont celles de l'activité de l'itinéraire ; rien n'est recalculé.
-    const shown = openedMarkCourse ? straightenRoute(opened) : opened;
-    const openedMode = known ? activityMode(known) : undefined;
-    // Trace d'un GPX dont la fiche ne dit pas d'où vient l'altitude : elle est demandée à l'IGN, comme au chargement d'un GPX.
-    const elevation = routeImportedElevation(saved.record);
-    const stepM = openedMarkCourse || saved.readOnly || elevation !== null || !hasImportedLeg(opened) ? null : terrainStepOf(openedActivity);
-    if (stepM !== null) planner.loadImported(shown, stepM, openedMode, looping, adoptElevation);
-    else planner.replace(shown, openedMode, looping, elevation);
-    setCourseGuide(routeMarkGuide(saved.record));
-    setLocked(true);
-    setCurrent(saved);
-    setSavedRoute(opened);
-    setOpenedActivityId(openedActivity?.id ?? null);
-    setName(saved.record.name);
-    if (known) setActivityId(known.id);
-    setSelected(null);
-    setMessage(null);
-    resetZooms();
-    fitTo(opened);
-    locatePlace(saved);
-  };
-
-  /** Itinéraire rangé quitté : ce qui suit sur la carte est un itinéraire neuf, sans nom ni bips propres. */
-  const detachSaved = () => {
-    setCurrent(null);
-    setAwaited(null);
-    setSavedRoute(EMPTY_ROUTE);
-    setName('');
-    setCourseGuide(null);
-    resetZooms();
-  };
-
-  /** Page rendue à un itinéraire neuf et vide, sans « Précédent » possible. */
-  const blankPage = () => {
-    planner.replace(EMPTY_ROUTE);
-    detachSaved();
-    setLocked(false);
-    setSelected(null);
-    setMessage(null);
-  };
-
-  const startNew = () => askDiscard(blankPage);
-
-  /**
-   * « Supprimer » en quittant : l'itinéraire en cours est oublié pour de bon. La page est vidée avant le départ, sinon
-   * un tronçon calculé entre-temps le garderait de nouveau ; l'itinéraire rangé qu'il modifiait n'est pas touché.
-   */
-  const forgetRoute = () => {
-    blankPage();
-    routeDraftStore.set(null);
-  };
-
-  /**
-   * Corbeille de la carte et « Tout effacer » : carte vidée sans question, « Précédent » rend le tracé. Un itinéraire
-   * rangé est quitté, jamais modifié : la carte repart sur un neuf, et « Précédent » le rend rattaché au sien.
-   */
-  const eraseRoute = () => {
-    const saved = current ? { base: current.base, updatedAt: current.record.updatedAt } : awaited;
-    if (saved) {
-      setErased({ route, saved, savedRoute, openedActivityId, name, courseGuide, locked });
-      detachSaved();
-      setMessage(null);
-    }
-    planner.clear();
-    setLocked(false);
-    setSelected(null);
-    setOpenMark(null);
-  };
-  /** Rien à effacer, ou un enregistrement en cours : il rattacherait la carte vidée à l'itinéraire qu'il range. */
-  const cannotErase = route.waypoints.length === 0 || saving;
-  // « Précédent » a rendu l'itinéraire rangé effacé : son rattachement se refait comme à la reprise de la page (`awaited`).
-  if (erased !== null && route === erased.route) {
-    setErased(null);
-    setAwaited(erased.saved);
-    setSavedRoute(erased.savedRoute);
-    setOpenedActivityId(erased.openedActivityId);
-    setName(erased.name);
-    setCourseGuide(erased.courseGuide);
-    setLocked(erased.locked);
-  }
-
-  /** Montre un tracé lu dans un fichier, à la place de l'itinéraire en cours. */
-  const showLoaded = (loaded: PlannedRoute, trackType: string | undefined, loadedName: string) => {
-    // Activité devinée parmi celles qui se planifient (ni cachée, ni de l'Entraînement), ses types de voie cochés avec elle.
-    const sport = guessSport(trackType);
-    const guessed = sport ? activities.find((a) => a.base === sport && plannable(a)) : undefined;
-    // La trace reste telle quelle : pas de mode « Boucle ».
-    // Son altitude est demandée à l'IGN, au pas des analyses de l'activité (rien en voile ni en surf) ; sans activité, celui de la course.
-    planner.loadImported(loaded, terrainStepOf(guessed ?? activity), guessed ? activityMode(guessed) : undefined, false, adoptElevation);
-    setLocked(false);
-    setCurrent(null);
-    setAwaited(null);
-    setSavedRoute(EMPTY_ROUTE);
-    setCourseGuide(null);
-    setName(loadedName);
-    if (guessed) setActivityId(guessed.id);
-    setSelected(null);
-    setCandidate(null);
-    search.closeResults();
-    setMessage(null);
-    resetZooms();
-    fitTo(loaded);
-  };
-
-  /**
-   * Charge un GPX téléchargé ailleurs : sa trace devient un nouvel itinéraire,
-   * gardée telle quelle entre le départ et l'arrivée (`routeFromTrack`), à
-   * enregistrer pour la suivre pendant un enregistrement. L'activité est devinée du
-   * type de la trace s'il en porte un.
-   */
-  const loadGpx = async (event: ChangeEvent<HTMLInputElement>) => {
-    const input = event.target;
-    const file = input.files?.[0];
-    // Vidé, le champ accepte de recharger le même fichier.
-    input.value = '';
-    if (!file) return;
-    setLoadError(null);
-    try {
-      const parsed = parseGpxPath(await readPickedFile(file));
-      const loaded = routeFromTrack(parsed.points);
-      if (!loaded) throw new Error(`${file.name} ne contient pas de trace : aucun point de trace ou de route.`);
-      askDiscard(() => showLoaded(loaded, parsed.trackType, parsed.name ?? file.name.replace(/\.gpx$/i, '')));
-    } catch (err) {
-      setLoadError(plainError(err, 'Lecture du fichier impossible.'));
-    }
-  };
-
-  /** Supprime un itinéraire enregistré ; celui qui est ouvert laisse la place à une carte vide. */
-  const deleteSaved = async (saved: SavedRoute) => {
-    try {
-      await library.remove(saved);
-      if (current?.base === saved.base) {
-        blankPage();
-        setMessage(toTrash ? 'Itinéraire mis à la corbeille.' : 'Itinéraire supprimé.');
-      }
-    } catch (err) {
-      setMessage(plainError(err, 'Suppression impossible.'));
-    }
-  };
+  // --- Téléchargement (le reste de l'enregistrement est dans `usePlanFile`) ---
 
   /**
    * « Télécharger le GPX » (lot 256, à la place d'« Exporter le GPX ») : un itinéraire rangé et non modifié part tel
@@ -857,27 +575,14 @@ function PlanningPage() {
     }
   };
 
-  /** Écritures du dernier rendu : l'altitude ou un tronçon a pu arriver pendant que la question était posée. */
-  const latestWrites = useRef({ save, download });
+  /** Téléchargement du dernier rendu, comme l'écriture (`usePlanFile`) : l'altitude ou un tronçon a pu arriver pendant que la question était posée. */
+  const latestDownload = useRef(download);
   useEffect(() => {
-    latestWrites.current = { save, download };
+    latestDownload.current = download;
   });
-  const handleSave = () => askThen(failedLegsQuestion('enregistré'), () => void latestWrites.current.save());
-  const downloadGpx = () => askThen(failedLegsQuestion('téléchargé'), () => void latestWrites.current.download());
+  const downloadGpx = () => askThen(failedLegsQuestion('téléchargé'), () => void latestDownload.current());
 
-  // Itinéraire demandé par l'adresse : ouvert une fois la liste lue et la carte prête, puis l'adresse est
-  // nettoyée, pour qu'un retour sur la page ne le rouvre pas par-dessus un tracé en cours.
-  const [params, setParams] = useSearchParams();
-  const requestedBase = params.get('itineraire');
-  useEffect(() => {
-    if (!requestedBase || !map) return;
-    const saved = library.routes.find((r) => r.base === requestedBase);
-    if (!saved) return;
-    openSaved(saved);
-    setParams({}, { replace: true });
-    // openSaved n'est pas stable ; seuls la demande, la liste et la carte comptent.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requestedBase, map, library.routes]);
+  const requestedBase = useRequestedRoute(map, library.routes, openSaved);
 
   // À l'ouverture, carte centrée sur soi si la position est déjà permise (jamais demandée ici) ; sans réponse,
   // en silence, la dernière vue reste. Rien si un itinéraire est demandé ou si la carte a bougé entre-temps.
