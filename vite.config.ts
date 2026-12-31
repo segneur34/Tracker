@@ -2,6 +2,7 @@ import react from '@vitejs/plugin-react'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { configDefaults, defineConfig } from 'vitest/config'
 
 // Version unique de l'application, lue dans package.json (Gradle lit la même).
@@ -28,6 +29,11 @@ export default defineConfig(({ command }) => ({
   resolve: command === 'build' ? { alias: reactRouterProduction() } : {},
   define: {
     __APP_VERSION__: JSON.stringify(version),
+  },
+  server: {
+    // Copies de travail (`.claude/worktrees/`) : hors de la surveillance, sinon en créer une recharge les pages ouvertes
+    // (son `tsconfig.json` neuf) et fausse un passage du banc. Chemin entier : servi depuis une copie, tout reste suivi.
+    watch: { ignored: [`${fileURLToPath(new URL('./.claude/worktrees/', import.meta.url)).replaceAll('\\', '/')}**`] },
   },
   test: {
     // Fuseau fixé (src/test/setup.ts) : les dates locales des tests ne dépendent pas de la machine.

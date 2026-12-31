@@ -18,7 +18,9 @@
 //     « Enregistrer » l'oublie ; un itinéraire rangé puis modifié revient attaché au sien ; un brouillon illisible est
 //     ignoré ;
 //  8. la corbeille de la carte et « Tout effacer » : carte vide sans question, l'itinéraire rangé quitté sans être
-//     modifié, « Précédent » rend le tout ; les boutons de la carte tiennent à 360 px de large, téléphone tourné compris.
+//     modifié, « Précédent » rend le tout ; les boutons de la carte tiennent à 360 px de large, téléphone tourné compris ;
+//  9. pendant un enregistrement ralenti exprès : « Nouvel itinéraire », ouvrir un autre, charger un GPX et « Précédent »
+//     après la corbeille ne rattachent jamais un tracé à la fiche d'un autre, et un nom tapé entre-temps reste.
 // Verdicts par `check` ; fin par « Tout passe. » ou le nombre d'échecs, code 0 ou 1.
 import { connect } from './lib/cdp.mjs';
 import { ONGLETS } from './lib/onglets.mjs';
@@ -371,6 +373,89 @@ for (const [quoi, erase] of [['corbeille', () => click(TRASH)], ['« Tout efface
   check(`${quoi} puis « Précédent » : l'itinéraire rangé est rendu, rattaché et sans modification`, back2.points === 2 && back2.nom === 'Tour de la colline'
     && back2.verrou === "Modifier l'itinéraire" && (await title()).startsWith('Itinéraire enregistré') && !(await draftKept()), `${JSON.stringify(back2)}, ${await title()}`);
 }
+
+// Un geste fait pendant un enregistrement : l'écriture de chaque fichier attend 1,5 s, le temps de le faire.
+const slowWrites = () => evaluate(`(() => {
+  if (window.__lent) return 'déjà';
+  window.__lent = true;
+  const write = FileSystemFileHandle.prototype.createWritable;
+  FileSystemFileHandle.prototype.createWritable = async function (...args) { await new Promise((ok) => setTimeout(ok, 1500)); return write.apply(this, args); };
+  return 'ok';
+})()`);
+const savingNow = () => evaluate(`[...document.querySelectorAll('.plan-panel button')].some((b) => b.textContent.trim() === 'Enregistrement…')`);
+const listed = (nom) => evaluate(`[...document.querySelectorAll('.plan-panel button, .plan-panel a')].some((x) => x.textContent.includes(${JSON.stringify(nom)}))`);
+const openListed = (nom) => evaluate(`(() => { const b = [...document.querySelectorAll('.plan-panel button, .plan-panel a')].find((x) => x.textContent.includes(${JSON.stringify(nom)})); if (!b) return 'absent'; b.click(); return 'ok'; })()`);
+const loadOther = (lon) => importGpx(GPX.replaceAll('lon="3.86', `lon="${lon}`), 'autre.gpx', '.plan-actions input[type=file]');
+/** Un tracé neuf nommé, son enregistrement lancé, puis `gesture` pendant l'écriture. Rend vrai si elle durait encore. */
+const whileSaving = async (nom, lon, gesture) => {
+  await loadOther(lon);
+  await waitFor(async () => (await markers()) === 2 && (await restored()).nom !== 'Tour de la colline', { timeout: 6000, label: `tracé ${nom}` });
+  await typeKeys(nameField, nom);
+  await clickText('Enregistrer', '.plan-form ~ .plan-actions button');
+  const before = await waitFor(savingNow, { timeout: 2000, label: 'enregistrement en cours' });
+  await gesture();
+  await waitFor(async () => !(await savingNow()), { timeout: 15000, label: 'enregistrement fini' });
+  await settle({ max: 1500 });
+  return Boolean(before);
+};
+await answer(true);
+await go('/itineraires', 3000);
+await planReady();
+console.log('écriture ralentie :', await slowWrites());
+let during = await whileSaving('Lent un', '3.90', () => clickText('Nouvel itinéraire'));
+check('« Nouvel itinéraire » pendant l\'enregistrement : carte vide et neuve, l\'autre rangé',
+  during && (await markers()) === 0 && (await title()).startsWith("Enregistrer l'itinéraire") && (await listed('Lent un')), `${during}, ${await markers()}, ${await title()}`);
+during = await whileSaving('Lent deux', '3.91', () => openListed('Lent un'));
+let now = await restored();
+check('ouvrir un autre pendant l\'enregistrement : l\'autre est ouvert, sans modification, les deux rangés',
+  during && now.nom === 'Lent un' && now.verrou === "Modifier l'itinéraire" && (await title()).startsWith('Itinéraire enregistré') && (await listed('Lent deux')) && !(await draftKept()), `${JSON.stringify(now)}, ${await title()}`);
+during = await whileSaving('Lent trois', '3.92', () => loadOther('3.93'));
+await waitFor(async () => (await markers()) === 2, { timeout: 5000, label: 'GPX chargé après' });
+check('charger un GPX pendant l\'enregistrement : un tracé neuf, l\'autre rangé',
+  during && (await title()).startsWith("Enregistrer l'itinéraire") && (await listed('Lent trois')), `${await title()}`);
+during = await whileSaving('Lent quatre', '3.94', () => typeKeys(nameField, 'Tapé pendant'));
+check('nom tapé pendant l\'enregistrement : il reste, à enregistrer', during && (await restored()).nom === 'Tapé pendant' && (await draftKept()), JSON.stringify(await restored()));
+
+// Rouvrir l'itinéraire que l'on range : sa version neuve, jamais l'ancienne.
+await openListed('Lent un');
+await waitFor(async () => (await restored()).nom === 'Lent un', { timeout: 5000, label: 'Lent un ouvert' });
+await typeKeys(nameField, 'Lent un bis');
+await clickText('Enregistrer les modifications', '.plan-form ~ .plan-actions button');
+during = Boolean(await waitFor(savingNow, { timeout: 2000, label: 'enregistrement en cours' }));
+const reopened = await openListed('Lent un');
+await waitFor(async () => !(await savingNow()), { timeout: 15000, label: 'enregistrement fini' });
+await settle({ max: 1500 });
+now = await restored();
+check('rouvrir l\'itinéraire en cours d\'enregistrement : sa version neuve', during && reopened === 'ok' && now.nom === 'Lent un bis' && now.verrou === "Modifier l'itinéraire" && !(await draftKept()), `${during}, ${reopened}, ${JSON.stringify(now)}`);
+
+// « Précédent » rend l'itinéraire effacé pendant qu'un tracé fait depuis s'enregistre : chacun garde sa fiche.
+await openListed('Lent un bis');
+await waitFor(async () => (await restored()).nom === 'Lent un bis', { timeout: 5000, label: 'Lent un bis ouvert' });
+await click(TRASH);
+await settle({ max: 1000 });
+const rect = await evaluate(`(() => { const b = document.querySelector('.plan-map').getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; })()`);
+for (const part of [0.4, 0.6]) {
+  await mouse('mousePressed', rect[0] + rect[2] * part, rect[1] + rect[3] * 0.6);
+  await mouse('mouseReleased', rect[0] + rect[2] * part, rect[1] + rect[3] * 0.6);
+  await wait(700);
+}
+await settle({ max: 3000 });
+console.log('points posés :', await markers());
+await typeKeys(nameField, 'Lent cinq');
+await waitFor(`[...document.querySelectorAll('.plan-form ~ .plan-actions button')].some((b) => b.textContent.trim() === 'Enregistrer' && !b.disabled)`, { timeout: 8000, label: 'Enregistrer actif' });
+await clickText('Enregistrer', '.plan-form ~ .plan-actions button');
+during = Boolean(await waitFor(savingNow, { timeout: 2000, label: 'enregistrement en cours' }));
+for (let k = 0; k < 6 && (await restored()).nom !== 'Lent un bis'; k += 1) {
+  await clickText('Précédent', '.plan-map-tools button');
+  await wait(120);
+}
+during = during && (await savingNow());
+await waitFor(async () => !(await savingNow()), { timeout: 15000, label: 'enregistrement fini' });
+await settle({ max: 1500 });
+now = await restored();
+check('« Précédent » pendant l\'enregistrement : l\'itinéraire effacé est rendu, rattaché au sien, l\'autre rangé',
+  during && now.nom === 'Lent un bis' && (await title()).startsWith('Itinéraire enregistré') && (await listed('Lent cinq')) && !(await draftKept()), `${during}, ${JSON.stringify(now)}, ${await title()}`);
+await answer(false);
 
 // Boutons de la carte sur un petit téléphone, droit puis tourné.
 /** Rectangles de la corbeille, de « Ma position », de la carte et de ses boutons de zoom ; débordement de la page ; couleur de la corbeille. */

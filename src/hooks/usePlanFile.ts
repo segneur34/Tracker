@@ -36,6 +36,13 @@ interface ErasedRoute {
   locked: boolean;
 }
 
+/** Gestes qui remplacent l'itinéraire en cours. */
+interface ReplacingGestures {
+  openSaved: (saved: SavedRoute) => void;
+  startNew: () => void;
+  openLoaded: (loaded: PlannedRoute, trackType: string | undefined, loadedName: string) => void;
+}
+
 /** Types de voie cochés à l'arrivée sur une activité : les siens ; sans eux (voile), le mode par défaut. */
 export const activityMode = (activity: Activity | null): RouteMode => (activity ? waysMode(effectiveWayTypes(activity)) : null) ?? DEFAULT_ROUTE_MODE;
 
@@ -105,6 +112,15 @@ export const usePlanFile = ({
   const [erased, setErased] = useState<ErasedRoute | null>(null);
   const [name, setName] = useState(draft?.name ?? '');
   const [saving, setSaving] = useState(false);
+  /** Nombre d'itinéraires effacés que « Précédent » a rendus : une écriture en cours sait ainsi que le tracé a changé de fiche. */
+  const [restored, setRestored] = useState(0);
+  /**
+   * Geste fait pendant une écriture, le dernier seulement : il part quand elle est finie. Sans cette attente, sa fin
+   * rattacherait le nouveau tracé à l'itinéraire qu'elle vient de ranger, et l'enregistrement suivant le remplacerait.
+   */
+  const afterSave = useRef<((now: ReplacingGestures) => void) | null>(null);
+  /** Dernier itinéraire rangé ici : la liste, relue ensuite, peut encore montrer son ancienne fiche. */
+  const lastSaved = useRef<SavedRoute | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   /** Échec du chargement d'un GPX, montré dans le bloc Tracé. */
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -196,14 +212,18 @@ export const usePlanFile = ({
       const saved = await library.save(
         route, { name: finalName, activityId: activity?.id ?? null, markGuide: courseGuide, importedElevation: settledElevation }, current ?? undefined
       );
+      lastSaved.current = saved;
+      setMessage(`Enregistré dans ${ROUTES_DIR}/${saved.base}.json, avec son GPX.`);
+      // « Précédent » a rendu un autre itinéraire pendant l'écriture : il garde sa propre fiche.
+      if (latestRestored.current !== restored) return;
       setCurrent(saved);
       // Altitude reçue pendant l'écriture : l'itinéraire rangé la prend aussi, sinon il passerait pour modifié.
       const adopted = adoptedWhileSaving.current as ((r: PlannedRoute) => PlannedRoute) | null;
       setSavedRoute(adopted ? adopted(route) : route);
       setOpenedActivityId(saved.record.activityId);
-      setName(finalName);
+      // Un nom tapé pendant l'écriture reste, à enregistrer.
+      setName((typed) => (typed === name ? finalName : typed));
       locatePlace(saved);
-      setMessage(`Enregistré dans ${ROUTES_DIR}/${saved.base}.json, avec son GPX.`);
     } catch (err) {
       setMessage(plainError(err, 'Enregistrement impossible.'));
     } finally {
@@ -215,7 +235,15 @@ export const usePlanFile = ({
   const askDiscard = (go: () => void) =>
     askThen(dirty ? 'L\'itinéraire en cours n\'est pas enregistré. L\'abandonner ?' : null, go, { danger: true });
 
-  const openSaved = (saved: SavedRoute) => askDiscard(() => showSaved(saved));
+  const openSaved = (saved: SavedRoute) => {
+    if (saving) {
+      afterSave.current = (now) => now.openSaved(saved);
+      return;
+    }
+    const written = lastSaved.current;
+    const newer = written?.base === saved.base && written.record.updatedAt > saved.record.updatedAt ? written : saved;
+    askDiscard(() => showSaved(newer));
+  };
 
   const showSaved = (saved: SavedRoute) => {
     const known = findActivity(activities, saved.record.activityId);
@@ -267,7 +295,10 @@ export const usePlanFile = ({
     setMessage(null);
   };
 
-  const startNew = () => askDiscard(blankPage);
+  const startNew = () => {
+    if (saving) afterSave.current = (now) => now.startNew();
+    else askDiscard(blankPage);
+  };
 
   /**
    * « Supprimer » en quittant : l'itinéraire en cours est oublié pour de bon. La page est vidée avant le départ, sinon
@@ -299,6 +330,7 @@ export const usePlanFile = ({
   // « Précédent » a rendu l'itinéraire rangé effacé : son rattachement se refait comme à la reprise de la page (`awaited`).
   if (erased !== null && route === erased.route) {
     setErased(null);
+    setRestored((n) => n + 1);
     setAwaited(erased.saved);
     setSavedRoute(erased.savedRoute);
     setOpenedActivityId(erased.openedActivityId);
@@ -329,6 +361,11 @@ export const usePlanFile = ({
     view.fitTo(loaded);
   };
 
+  const openLoaded: ReplacingGestures['openLoaded'] = (loaded, trackType, loadedName) => {
+    if (saving) afterSave.current = (now) => now.openLoaded(loaded, trackType, loadedName);
+    else askDiscard(() => showLoaded(loaded, trackType, loadedName));
+  };
+
   /**
    * Charge un GPX téléchargé ailleurs : sa trace devient un nouvel itinéraire,
    * gardée telle quelle entre le départ et l'arrivée (`routeFromTrack`), à
@@ -346,7 +383,8 @@ export const usePlanFile = ({
       const parsed = parseGpxPath(await readPickedFile(file));
       const loaded = routeFromTrack(parsed.points);
       if (!loaded) throw new Error(`${file.name} ne contient pas de trace : aucun point de trace ou de route.`);
-      askDiscard(() => showLoaded(loaded, parsed.trackType, parsed.name ?? file.name.replace(/\.gpx$/i, '')));
+      // Geste du dernier rendu : une écriture a pu partir pendant la lecture du fichier.
+      latestGestures.current?.openLoaded(loaded, parsed.trackType, parsed.name ?? file.name.replace(/\.gpx$/i, ''));
     } catch (err) {
       setLoadError(plainError(err, 'Lecture du fichier impossible.'));
     }
@@ -356,7 +394,8 @@ export const usePlanFile = ({
   const deleteSaved = async (saved: SavedRoute) => {
     try {
       await library.remove(saved);
-      if (current?.base === saved.base) {
+      // Celui du dernier rendu : un autre a pu être ouvert pendant la suppression, qui attend une écriture en cours.
+      if (latestCurrent.current?.base === saved.base) {
         blankPage();
         setMessage(toTrash ? 'Itinéraire mis à la corbeille.' : 'Itinéraire supprimé.');
       }
@@ -370,6 +409,21 @@ export const usePlanFile = ({
   useEffect(() => {
     latestSave.current = save;
   });
+  const latestGestures = useRef<ReplacingGestures | null>(null);
+  const latestRestored = useRef(restored);
+  const latestCurrent = useRef(current);
+  useEffect(() => {
+    latestGestures.current = { openSaved, startNew, openLoaded };
+    latestRestored.current = restored;
+    latestCurrent.current = current;
+  });
+  // Écriture finie, réussie ou non : le geste en attente part, avec sa question si le tracé n'est toujours pas enregistré.
+  useEffect(() => {
+    if (saving) return;
+    const go = afterSave.current;
+    afterSave.current = null;
+    if (latestGestures.current) go?.(latestGestures.current);
+  }, [saving]);
   const handleSave = () => askThen(failedLegsQuestion('enregistré'), () => void latestSave.current());
 
   return {
