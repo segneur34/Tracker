@@ -1,5 +1,6 @@
-/* Tuile de la carte des sorties (`OutingsMapTile.tsx`) : le dessin d'un bord à l'autre, clair dans les deux thèmes, le
-   trait fin des cadres du Profil, et le nom dans une étiquette qui suit le thème. */
+/* Tuile de la carte des sorties (`OutingsMapTile.tsx`) : le dessin, ou une vraie carte et quelques sorties (`--map`), d'un
+   bord à l'autre, clairs dans les deux thèmes, le trait fin des cadres du Profil, et le nom dans une étiquette qui suit le
+   thème. Debout sur ordinateur, sa place et sa taille sont dans `ProfilePage.css`. */
 .outings-tile {
   position: relative;
   display: block;
@@ -13,19 +14,39 @@
   overflow: hidden;
 }
 
+.outings-tile--map {
+  height: 200px;
+}
+
 @media (max-width: 767.98px), (max-height: 499.98px) and (pointer: coarse) {
   .outings-tile {
     height: 132px;
+  }
+
+  .outings-tile--map {
+    height: 150px;
   }
 }
 
 /* Grand écran : la hauteur suit la largeur, pour garder le cadrage du dessin. Pas de `min-height` avec un rapport : elle
    imposerait une largeur, et la tuile déborderait. */
 @media (min-width: 1500px) {
-  .outings-tile {
+  .outings-tile:not(.outings-tile--map) {
     height: auto;
     aspect-ratio: 9.2;
   }
+}
+
+/* Cadre de la vraie carte : sa taille intérieure donne celle de l'image. Le fond attend l'image. */
+.outings-tile__map {
+  position: absolute;
+  inset: 0;
+  background: var(--surface-sunken);
+}
+
+/* Mention du plan : écartée de l'arrondi du cadre, qui en couperait la dernière lettre. */
+.outings-tile__map > .lib-row__preview-credit {
+  padding-right: var(--space-3);
 }
 
 .outings-tile__drawing {
@@ -46,6 +67,14 @@
   box-shadow: var(--shadow-chip);
   font-size: var(--text-s);
   font-weight: 600;
+}
+
+/* Le plus petit écran : l'étiquette, plus serrée, laisse sa place à la mention du plan. */
+@media (max-width: 339.98px) {
+  .outings-tile--map .outings-tile__name {
+    left: var(--space-1);
+    padding-inline: var(--space-2);
+  }
 }
 
 @media (hover: hover) {

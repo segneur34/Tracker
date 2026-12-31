@@ -26,16 +26,20 @@ export function TrackPreviewFrame({ ref, label, onOpen, children }: {
   );
 }
 
+/** Mention qu'exigent les conditions d'usage du plan, celle de l'image de partage, posée sur l'image, sans lien. */
+export function TrackPreviewCredit() {
+  return <span className="lib-row__preview-credit">{PREVIEW_CREDIT_MARK} <span className="lib-row__preview-credit-name">{PREVIEW_CREDIT_NAME}</span></span>;
+}
+
 /**
- * Image fixe d'une vignette carte (`drawTrackPreview`), avec la mention
- * qu'exigent les conditions d'usage du plan, celle de l'image de partage, sans
- * lien (un toucher ouvre la ligne) ; sans fond (économe), pas de mention.
+ * Image fixe d'une vignette carte (`drawTrackPreview`), avec la mention du
+ * plan (un toucher ouvre la ligne) ; sans fond (économe), pas de mention.
  */
 export function TrackPreviewImage({ src, withMap }: { src: string; withMap: boolean }) {
   return (
     <>
       <img className="lib-row__preview-image" src={src} alt="" draggable={false} />
-      {withMap && <span className="lib-row__preview-credit">{PREVIEW_CREDIT_MARK} <span className="lib-row__preview-credit-name">{PREVIEW_CREDIT_NAME}</span></span>}
+      {withMap && <TrackPreviewCredit />}
     </>
   );
 }

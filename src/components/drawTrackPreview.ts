@@ -15,7 +15,9 @@ import { canvasToPng } from './canvasPng';
  * (thème économe), la trace seule sur un fond transparent. La mention d'OSM
  * est posée en HTML par la page, par-dessus l'image. Aussi la vignette d'un
  * itinéraire planifié (`RoutePreviewMap`, lot 270) : son tracé d'une seule
- * couleur, ses balises en ronds.
+ * couleur, ses balises en ronds. Et la carte des activités du Profil
+ * (`OutingsMapTile`, élément 381), à son propre cadrage : fond pâli et liseré
+ * sous les traces (`style`).
  *
  * Aussi le tracé d'une trace colorée sur un canevas (`strokeColoredTrack`),
  * commun à la vignette et à l'image de partage (`drawShareImage.ts`).
@@ -113,6 +115,15 @@ export interface TrackPreviewContent {
   withMap: boolean;
   /** Ronds posés sur la trace (balises d'un parcours planifié, lot 270), de sa couleur cerclée de blanc. */
   dots?: { points: ReadonlyArray<{ lat: number; lon: number }>; color: string };
+  /** Trait et fond autres que ceux d'une vignette (carte du Profil, élément 381). */
+  style?: TrackPreviewStyle;
+}
+
+export interface TrackPreviewStyle {
+  lineWidthPx: number;
+  halo: { color: string; width: number };
+  /** Filtre des tuiles (`CanvasRenderingContext2D.filter`) ; sans effet là où il n'est pas géré. */
+  tileFilter: string;
 }
 
 /** Vignette dessinée : son PNG, et vrai si chaque tuile de son fond était là (`allTilesPresent`). */
@@ -130,7 +141,7 @@ export interface DrawnTrackPreview {
  * vide hors réseau, ni agrandissement d'un zoom inférieur).
  */
 export const drawTrackPreview = async (
-  { view, segments, pixelRatio, withMap, dots }: TrackPreviewContent,
+  { view, segments, pixelRatio, withMap, dots, style }: TrackPreviewContent,
   { signal, onTrace }: { signal: AbortSignal; onTrace?: (png: Blob) => void }
 ): Promise<DrawnTrackPreview | null> => {
   const canvas = document.createElement('canvas');
@@ -146,6 +157,11 @@ export const drawTrackPreview = async (
       ctx.fillStyle = LEAFLET_BACKGROUND;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
+    if (style) {
+      ctx.filter = style.tileFilter;
+      // Tuiles rétrécies : sans quoi leurs lettres se hachent.
+      ctx.imageSmoothingQuality = 'high';
+    }
     // Tuiles calées sur les pixels de l'image : pas de liseré entre deux tuiles, quelle que soit la densité.
     for (const t of tiles) {
       if (!t.image) continue;
@@ -153,8 +169,9 @@ export const drawTrackPreview = async (
       const y = Math.round(t.y * pixelRatio);
       ctx.drawImage(t.image, x, y, Math.round((t.x + t.sizePx) * pixelRatio) - x, Math.round((t.y + t.sizePx) * pixelRatio) - y);
     }
+    if (style) ctx.filter = 'none';
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-    strokeColoredTrack(ctx, segments, at, { width: TRACK_PREVIEW.lineWidthPx });
+    strokeColoredTrack(ctx, segments, at, { width: style?.lineWidthPx ?? TRACK_PREVIEW.lineWidthPx, halo: style?.halo });
     if (dots) {
       ctx.fillStyle = dots.color;
       ctx.strokeStyle = DOT_RING;

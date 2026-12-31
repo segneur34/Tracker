@@ -8,6 +8,7 @@ import {
 } from './core/parentPage';
 import { hasPositions } from './core/sportProfiles';
 import { useComputerLinkLauncher } from './hooks/useComputerLink';
+import { useProfileMapJob } from './hooks/useProfileMap';
 import { acknowledgeRecordingLanding, useRecorderSelector } from './hooks/useRecorder';
 import { useLibrarySession } from './hooks/useSessionLibrary';
 import ProfilePage from './pages/ProfilePage';
@@ -146,11 +147,18 @@ function ComputerLinkLauncher() {
   return null;
 }
 
+/** Carte des activités du Profil, refaite de temps en temps à un moment calme, quelle que soit la page (élément 381). */
+function ProfileMapKeeper() {
+  useProfileMapJob();
+  return null;
+}
+
 function App() {
   useEffect(preloadPages, []);
   return (
     <Router>
       <ComputerLinkLauncher />
+      <ProfileMapKeeper />
       <LandOnRecording />
       <ConfirmHost />
       <Routes>

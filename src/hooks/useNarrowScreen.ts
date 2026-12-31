@@ -23,7 +23,7 @@ export const PHONE_LANDSCAPE_QUERY = '(orientation: landscape) and (max-height: 
  * Chaque valeur est recopiée telle quelle dans le CSS qui la lit.
  */
 export const SCREEN_BREAKPOINTS = {
-  /** Cases de la barre du bas sans libellé, icônes seules (`AppShell.css`). */
+  /** Cases de la barre du bas sans libellé, icônes seules (`AppShell.css`) ; nom de la carte du Profil plus serré (`OutingsMapTile.css`). */
   iconTabs: '(max-width: 339.98px)',
   /** Profil : anneau, légende et en-tête empilés (`ProfilePage.css`, `ProfileRoot.css`, `ProfileAvatar.css`). */
   profileStacked: '(max-width: 599px)',
@@ -55,8 +55,10 @@ export const SCREEN_BREAKPOINTS = {
   desktopUltraWide: '(min-width: 2200px) and (pointer: fine)',
   /** Ordinateur à l'écran bas, un portable de 1366 × 768 : tête de page resserrée (lot 356). */
   desktopLow: '(min-width: 1100px) and (max-height: 839.98px) and (pointer: fine)',
-  /** Profil, grand écran : la tuile de la carte prend de la hauteur avec sa largeur (`OutingsMapTile.css`, lot 380). */
+  /** Profil, grand écran : le dessin de la carte prend de la hauteur avec sa largeur (`OutingsMapTile.css`, lot 380). */
   profileMapTall: '(min-width: 1500px)',
+  /** Profil : assez large pour la carte debout à gauche de deux colonnes, sinon en bas de page (`ProfilePage.css`, élément 381). */
+  profileMapStanding: '(min-width: 1360px) and (min-height: 600px) and (pointer: fine)',
   /** Planification, grand écran (`PlanningPage.css`). */
   planningWide: '(min-width: 1200px)',
   /** Premier lancement du programme Windows, fenêtre étroite ou basse : le dessin du téléphone s'efface (`firstRun.css`, lot 367). */

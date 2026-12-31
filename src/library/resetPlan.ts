@@ -77,6 +77,8 @@ export const KEY_CLASSES: Record<StorageKeyName, KeyClass> = {
   itineraireEnCours: 'donnee',
   montreImports: 'donnee',
   premierLancement: 'donnee',
+  // Morceaux de traces tirés des sessions, pas un choix.
+  carteProfil: 'donnee',
 };
 
 const keysOf = (wanted: (c: KeyClass) => boolean): string[] =>

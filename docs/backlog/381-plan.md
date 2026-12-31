@@ -25,26 +25,27 @@ Mesures faites sur une copie jetable de HEAD, supprimée depuis, avec des sessio
 Le téléphone n'est pas mesuré.
 
 **Zone**
-- Cellules de 25 m, à la latitude médiane des départs. Une sortie compte une fois par cellule et pèse 1 / (nombre de sorties de sa famille).
+- Cellules de 25 m, à la latitude médiane des départs. Une sortie compte une fois par cellule et pèse 1 / (nombre de sorties de son sport).
+- **Sport, et non famille** (corrigé le 31/12) : le fractionné et les tests comptent avec le sport pratiqué, course ou vélo (`sportTreatment`), pour la zone comme pour le choix. Par famille, la course à pied comptait deux fois et prenait la place du vélo ; la maquette les rangeait déjà ensemble.
 - On garde les cellules vues par 2 sorties au moins ; s'il n'y en a aucune, toutes.
 - Remplacer la recherche naïve de mk4 par des blocs d'un dixième de zone et une fenêtre glissante. Égalité départagée par un ordre fixe.
-- Remplir tout segment jusqu'à `maxSegmentM` (2 000 m). Ne pas reprendre le plafond de 20 pas de mk4 : il laisse des trous sur les longs bords des traces réduites.
+- Remplir tout segment jusqu'à `maxSegmentM` (10 000 m, plus que la diagonale d'une zone ; 2 000 au départ, démenti par le banc : une trace réduite ne garde que les deux bouts d'un long bord droit, qui passait alors pour un trou et sortait la sortie du compte). Ne pas reprendre le plafond de 20 pas de mk4 : il laisse des trous sur les longs bords des traces réduites.
 
 **Deux cadres calculés ensemble**
 - `debout` : 3 400 × 7 370 m. `couchee` : 3 700 × 1 850 m.
 - Règle d'affichage : la hauteur du cadre montre toujours la hauteur de la zone, la largeur ne fait que rogner. On retrouve la maquette (environ 4 300 m à 1440 px, 4 480 m à 2560 px).
 
 **Choix des 3 traces**
-- Reprendre `ranks` de mk5 : d'abord une par famille, les plus présentes dans la zone en premier.
-- Avec moins de 3 familles, varier les activités, puis prendre celle qui couvre le plus de neuf en restant lisible.
-- Couleur : `FAMILY_SHADES[famille][0]`, comme sur `/carte`.
+- Reprendre `ranks` de mk5 : d'abord une par sport (au sens ci-dessus), les plus présents dans la zone en premier.
+- Avec moins de 3 sports, varier les activités, puis prendre celle qui couvre le plus de neuf en restant lisible.
+- Couleur : `FAMILY_SHADES[famille][0]`, comme sur `/carte` ; un fractionné dessiné garde celle de sa famille.
 
 **Cas limites**
 
 | Cas | Résultat |
 |---|---|
 | 1 ou 2 sorties avec trace | 1 ou 2 traces dessinées |
-| Une seule famille | 3 sorties de cette famille |
+| Un seul sport | 3 sorties de ce sport |
 | Aucune trace | Pas de carte, la page d'aujourd'hui |
 | Familles et activités cachées | Écartées par `outingsOf` et `isShown` |
 | Sortie choisie supprimée, cachée ou au GPX changé | Sa trace disparaît tout de suite, nouveau calcul au prochain moment calme |

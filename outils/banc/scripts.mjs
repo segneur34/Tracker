@@ -51,6 +51,9 @@ export const SCRIPTS = [
   { nom: 'carte-direct', args: ['{port}', '{travail}'], pages: ['enregistrer', 'course'], solo: true, accelerable: true },
   { nom: 'carte-orientee', args: ['{port}', '{travail}', '{captures?}'], pages: ['enregistrer', 'planification'], solo: true },
   { nom: 'carte-perf', args: ['{port}', '{travail}', '{captures?}'], pages: ['course', 'bibliotheque'], sansCache: true, delaiMin: 15 },
+  // Vraie carte des activités du Profil (élément 381), calculée par l'application après 20 s de calme ; deux moitiés indépendantes.
+  { nom: 'carte-profil', args: ['{port}', '{captures?}'], pages: ['profil'] },
+  { nom: 'carte-profil-etats', args: ['{port}', '{captures?}'], pages: ['profil'] },
   // Le fond de carte revient seul après une veille : tuiles coupées, cases en échec, page cachée puis gelée ; relevés détaillés sur la sortie d'erreur.
   { nom: 'carte-reveil', args: ['{port}', '{travail}'], pages: ['course'], solo: true },
   // Carte de toutes les sorties (lot 345) : 300 sorties synthétiques, fausses tuiles ; durées en secondes, changent à chaque passage.

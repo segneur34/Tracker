@@ -90,6 +90,8 @@ export const STORAGE_KEYS = {
   montreImports: 'tracker.montreImports',
   /** Installation du programme Windows commencée et pas finie (`hooks/firstRunGuide.ts`, lot 367). */
   premierLancement: 'tracker.premierLancement',
+  /** Carte des activités du Profil : zone et traces choisies au dernier calcul (`library/profileMap.ts`, élément 381). */
+  carteProfil: 'tracker.carteProfil',
 } as const;
 
 export type StorageKeyName = keyof typeof STORAGE_KEYS;

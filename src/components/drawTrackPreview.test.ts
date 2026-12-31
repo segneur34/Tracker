@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TileContent } from '../platform/mapTiles';
-import { TRACK_PREVIEW, drawTrackPreview, trackPreviewView } from './drawTrackPreview';
+import { TRACK_PREVIEW, drawTrackPreview, trackPreviewView, type TrackPreviewStyle } from './drawTrackPreview';
 
 const tiles = vi.hoisted(() => ({ load: (): Promise<unknown> => Promise.resolve(null) }));
 vi.mock('../platform/mapTiles', () => ({
@@ -78,6 +78,31 @@ describe('vignette dessinée', () => {
     expect(await drawn).toBeNull();
     expect(onTrace).not.toHaveBeenCalled();
     expect(conversions).toBe(0);
+  });
+
+  it('fond pâli et liseré de la carte du Profil seulement : une vignette n’y touche pas', async () => {
+    tiles.load = after(0);
+    /** Réglages et traits du canevas, dans l'ordre. */
+    const traced = async (style?: TrackPreviewStyle): Promise<string[]> => {
+      const log: string[] = [];
+      const ctx = new Proxy({}, {
+        get: (_, name) => () => { if (name === 'drawImage' || name === 'stroke') log.push(name); },
+        set: (_, name, value) => {
+          if (['filter', 'lineWidth', 'strokeStyle', 'imageSmoothingQuality'].includes(String(name))) log.push(`${String(name)} ${value}`);
+          return true;
+        },
+      });
+      vi.stubGlobal('document', { createElement: () => ({ ...fakeCanvas(), getContext: () => ctx }) });
+      const drawn = drawTrackPreview({ view, segments, pixelRatio: 1, withMap: true, style }, { signal: new AbortController().signal });
+      await vi.advanceTimersByTimeAsync(10);
+      await drawn;
+      return log.filter((line, i) => line !== 'drawImage' || log[i - 1] !== 'drawImage');
+    };
+    expect(await traced()).toEqual(['drawImage', 'lineWidth 3', 'strokeStyle #000', 'stroke']);
+    expect(await traced({ lineWidthPx: 2, halo: { color: 'white', width: 4 }, tileFilter: 'saturate(0.8)' })).toEqual([
+      'filter saturate(0.8)', 'imageSmoothingQuality high', 'drawImage', 'filter none',
+      'strokeStyle white', 'lineWidth 4', 'stroke', 'lineWidth 2', 'strokeStyle #000', 'stroke',
+    ]);
   });
 
   it('sans fond (économe) : la trace seule, en une conversion', async () => {

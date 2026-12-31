@@ -222,7 +222,8 @@ Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue e
 - `placeClusters.ts` (+ test) : anneaux qui se toucheraient à l'écran, fondus en un seul, et le diamètre d'un anneau.
 - `outingsView.ts` (+ test) : sorties, filtres, comptes de la carte.
 - `outingHit.ts` (+ test) : traces qui passent sous un toucher.
-- `previewImageStore.ts` et `previewImages.ts` (+ tests) : calculs purs du magasin des images finies des vignettes (clé, borne de 10 Mo, éviction des moins vues, nettoyage) et la mise en forme de ses entrées (lot 121).
+- `profileMap.ts` (+ test) : carte des activités du Profil (élément 381) : zone où les sorties se recoupent, trois traces, document gardé et son échéance, cadrage de l'image.
+- `previewImageStore.ts` et `previewImages.ts` (+ tests) : calculs purs du magasin des images finies des vignettes (clé, borne de 40 Mo, éviction des moins vues, nettoyage) et la mise en forme de ses entrées (lot 121).
 - `pendingTemps.ts` : décide des `.tmp` laissés dans `en-attente/` (reprendre, effacer ; `planPendingTemps`, `isCompleteGpxText`), lot 84 ; depuis le lot 116 il traite aussi la fiche en attente (`record`, `orphanRecords`).
 - `sessionBundle.ts` : GPX complet d'une session (`bundleSessionGpx`, `unbundleSessionGpx`), fiche et `.imu` dans une extension, repères en `<wpt>`, retirés à l'identique à l'import (§10, points 98 et 107).
 - `recordMerge.ts` (+ test) : fonte champ par champ d'une fiche changée sur le disque avec celle de la mémoire (`savedAt` ne départage que le champ changé des deux côtés), lot 148 ; `summaryGestures.ts` (+ test) : ce qui compte comme un geste de réglage (seuil, foil, pré-réglage changé) et réécrit le seuil porté par une fiche.
@@ -487,6 +488,8 @@ Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue e
 - `outingTrackQueue.ts` (+ test) : lecture des GPX manquants de la carte des sorties, sans React ; en pause pendant un enregistrement.
 - `useComparePaths.ts` : prépare les traces de la comparaison tant qu'un écran les demande, en pause pendant un enregistrement ; sa file est celle de `outingTrackQueue.ts`, commune avec la carte des sorties (lot 388).
 - `useComparison.ts` : sorties qui se comparent et voisines d'une sortie, cherchées par tranches (lot 388).
+- `profileMapJob.ts` (+ test) : calcul de la carte des activités du Profil à un moment calme, page à l'écran, sans React ; puis ménage des traces gardées (élément 381).
+- `useProfileMap.ts` : cette carte, lue une fois à l'ouverture du Profil, et la mise en route de son calcul.
 - `useOutingsMap.ts` : assemble bibliothèque, traces et filtres de la carte des sorties.
 - `useOutingSearch.ts` : état de la recherche sur la carte des sorties (tracé, zone, liste, ligne choisie) ; les sorties trouvées viennent de `useFoundOutings` (lot 373).
 - `useFoundOutings.ts` : sorties trouvées par une zone ou par ressemblance, pour la carte et sa page de liste (lot 378).
@@ -580,7 +583,7 @@ Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue e
 - `outingsPath.ts`, `OutingsLayer.tsx` : toutes les traces de la carte des sorties en une seule couche canevas, et la trace choisie en relief.
 - `OutingZoneLayer.tsx` (+ `.css`) : trait, forme et poignées de la zone ; `OutingZoneTools.tsx` (+ `.css`) : bouton « Zone », choix de la forme, « Effacer », « Voir les n sorties » (lot 373).
 - `OutingResults.tsx` (+ `.css`) : liste de résultats de la carte des sorties, triée et filtrée, sans savoir d'où elle vient, ouverte par « Voir sur la carte » (lots 373, 374 et 378).
-- `OutingsMapTile.tsx` (+ `.css`) : tuile « Carte des activités » au bas du Profil : un dessin de carte et le nom seul.
+- `OutingsMapTile.tsx` (+ `.css`) : tuile « Carte des activités » du Profil : vraie carte en image fixe, debout à gauche sur ordinateur, couchée en bas ailleurs ; un dessin tant qu'il n'y en a pas.
 - `OutingMenu.tsx` (+ `.css`) : menu d'une trace de la carte des sorties, au clic droit ou à l'appui long : l'ouvrir, chercher les semblables (lot 374).
 - `SessionPicker.tsx` : sorties à cocher dans leur ligne habituelle, limite éventuelle ; `SelectionBar.tsx` (+ `.css`) : barre du bas toujours en vue, son bouton donné par la page. Communs à tout usage d'une sélection, sur `library/sessionSelection.ts` (lot 393).
 - `SortedSessions.tsx` : sessions triées, en paliers, dans leurs lignes habituelles ; activités récentes et sélection de la carte (lot 378).

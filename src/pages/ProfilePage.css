@@ -599,6 +599,35 @@ button.profile-legend__row {
   }
 }
 
+/* Vraie carte des activités (élément 381, `.profile--map`) : debout contre le bord gauche, de sous la bande au bas de
+   l'écran, les autres cadres à sa droite dans leur ordre. La page lui laisse une marge, la grille et ses règles ne
+   changent pas ; la bande reprend cette marge. La carte prend la place que les deux colonnes lui laissent : elles gardent
+   490 px, où « Par activité » déplié tient, et c'est elle qui rétrécit, jusqu'à 300 px ; dessous, elle est en bas de page.
+   En `vw`, pas en `%` : la bande se calerait sinon sur une autre largeur que la page. */
+@media (min-width: 1360px) and (min-height: 600px) and (pointer: fine) {
+  .ui-page.profile--map {
+    --profile-map-w: clamp(300px, 100vw - 1060px, min(26.4vw, 600px));
+    --profile-map-room: calc(var(--profile-map-w) + var(--space-5));
+    padding-left: calc(var(--profile-map-room) + var(--space-5));
+  }
+
+  .profile--map > .welcome-banner {
+    margin-left: calc(-1 * (var(--profile-map-room) + var(--space-5)));
+  }
+
+  /* Hors de la grille : calée à gauche sur le bord de la page, en haut sur la rangée sous la bande. Sa hauteur est celle
+     de l'écran, même quand un détail déplié allonge la page. */
+  .profile--map > .outings-tile {
+    position: absolute;
+    grid-column: auto;
+    grid-row: 2 / auto;
+    top: 0;
+    left: var(--space-5);
+    width: var(--profile-map-w);
+    height: calc(100dvh - var(--topbar-h) - var(--banner-h) - var(--space-5) - var(--space-6));
+  }
+}
+
 /* Écran très large : trois cartes par rangée ; la dernière rangée se remplit de même. */
 @media (min-width: 2200px) and (pointer: fine) {
   .ui-page.profile {

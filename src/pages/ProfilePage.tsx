@@ -16,7 +16,7 @@ import { IconChevronRight, IconPin } from '../components/icons';
 import SegmentedControl from '../components/ui/SegmentedControl';
 import { activityFamily, type Activity } from '../core/activities';
 import { clamp, plural } from '../core/basics';
-import { referenceRowHeights } from '../core/rootPath';
+import { referenceRowHeights, standingPlotHeight } from '../core/rootPath';
 import { STORAGE_KEYS } from '../core/storageKeys';
 import { activityIcon } from '../core/activityIcons';
 import { DISTANCE_UNIT_SYMBOL, formatDuration, toDisplayDistance } from '../core/units';
@@ -24,13 +24,14 @@ import { libraryPath, recentSpotPath } from '../core/parentPage';
 import { useFavoriteBackdrop } from '../hooks/useFavoriteBackdrop';
 import { SCREEN_BREAKPOINTS, useMediaQuery, useViewportHeight } from '../hooks/useNarrowScreen';
 import { useOpenSections } from '../hooks/useOpenSections';
+import { useProfileMap } from '../hooks/useProfileMap';
 import { useProfileRoot } from '../hooks/useProfileRoot';
 import { useSportLevel } from '../hooks/useSportLevel';
 import { runnerAvatar, runnerName, trimpFor } from '../library/athleteProfile';
 import { useRunnerProfile } from '../hooks/useRunnerProfile';
 import { useLibraryFields } from '../hooks/useSessionLibrary';
 import { useStoredRecord } from '../hooks/useStoredRecord';
-import { useThemedShade } from '../hooks/useTheme';
+import { useAppliedTheme, useThemedShade } from '../hooks/useTheme';
 import { useNow } from '../hooks/useNow';
 import { effectiveDistanceUnit, effectiveHrOffset, useVisibility } from '../hooks/useSportSettings';
 import { useVisibleStatSessions } from '../hooks/useVisibleStatSessions';
@@ -57,7 +58,9 @@ import './ProfilePage.css';
  * qui ouvre la carte des sorties (`OutingsMapTile`), sur toute la largeur.
  * Sur ordinateur (lot 356), la page prend toute la largeur : les cartes deux
  * par deux, trois par trois sur un écran très large (`ProfilePage.css`, en CSS
- * seul), et les graphes suivent la hauteur de l'écran.
+ * seul), et les graphes suivent la hauteur de l'écran. Une fois la vraie carte
+ * calculée (élément 381, `useProfileMap`), la tuile la montre, debout contre le
+ * bord gauche si la fenêtre est assez large, les autres cadres à sa droite.
  * Mêmes sessions que les statistiques : ni celles d'une activité ou d'une
  * famille cachée, ni celles à classer. Distance en km quelle que soit l'unité
  * des activités : une somme de toutes les familles ne tient qu'en une unité.
@@ -170,11 +173,18 @@ function ProfilePage() {
   const desktop = useMediaQuery(SCREEN_BREAKPOINTS.desktop);
   const ultraWide = useMediaQuery(SCREEN_BREAKPOINTS.desktopUltraWide);
   const viewportH = useViewportHeight(desktop);
-  const plotH = viewportH === null ? undefined : desktopPlotHeight(viewportH);
+  // Vraie carte des activités (élément 381) ; en économe, le bouton bas sans image.
+  const { eco } = useAppliedTheme();
+  const profileMap = useProfileMap();
+  const map = eco ? null : profileMap;
+  const wideEnough = useMediaQuery(SCREEN_BREAKPOINTS.profileMapStanding);
+  const standing = map !== null && wideEnough;
+  const columns = ultraWide ? 3 : 2;
+  const plotH = viewportH === null ? undefined : standing ? standingPlotHeight(viewportH, columns) : desktopPlotHeight(viewportH);
   const hasCharge = Boolean(trimpOf && trimpBase);
   const referenceHeights = useMemo(
-    () => (plotH === undefined ? undefined : referenceRowHeights(ultraWide ? 3 : 2, hasCharge, plotH)),
-    [plotH, ultraWide, hasCharge],
+    () => (plotH === undefined ? undefined : referenceRowHeights(columns, hasCharge, plotH)),
+    [plotH, columns, hasCharge],
   );
 
   const shown = useThemedShade();
@@ -238,7 +248,7 @@ function ProfilePage() {
   });
 
   return (
-    <div className="ui-page ui-page--backdrop profile" style={frameStyle}>
+    <div className={`ui-page ui-page--backdrop profile${standing ? ' profile--map' : ''}`} style={frameStyle}>
       <PageBackdrop variant={backdrop} />
       <WelcomeBanner name={name}
         before={(
@@ -398,8 +408,8 @@ function ProfilePage() {
           activityById={activityById} activityOrder={activityOrder} helpKey="profil:charge" card plotH={plotH} />
       )}
       {sessions.length > 0 && <ActivityChart key={period} period={period} nowMs={nowMs} plotH={plotH} />}
-      {/* En dernier, sous tout le reste (27/12) ; la racine ne l'entoure pas (`ROOT_CARDS`). */}
-      <OutingsMapTile />
+      {/* En dernier, sous tout le reste (27/12), ou debout à gauche sur ordinateur ; la racine ne l'entoure pas (`ROOT_CARDS`). */}
+      <OutingsMapTile map={map} shape={standing ? 'debout' : 'couchee'} />
       <ProfileRoot growth={root.growth} goalMin={root.goalMin} cardSelectors={ROOT_CARDS} referenceHeights={referenceHeights}
         ready={status === 'ready' && !scanning} open={rootOpen} onClose={closeRoot} />
     </div>

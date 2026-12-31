@@ -250,8 +250,41 @@ export const createOutingTrackQueue = ({ store, readGpx, reduce }: OutingQueueDe
   }, options);
 
 /** Lecture de l'appareil : GPX du dossier mémoire, réduits hors du fil de l'affichage, dans la file du fond. */
-export const outingTrackQueue = createOutingTrackQueue({
+const DEVICE_DEPS: OutingQueueDeps = {
   store: outingTrackStore,
   readGpx: readSessionGpx,
   reduce: (gpx, sport) => runInWorker('outingTrack', gpx, { sport }),
-});
+};
+
+/** File de la page `/carte`. */
+export const outingTrackQueue = createOutingTrackQueue(DEVICE_DEPS);
+
+/**
+ * Traces de `sources`, lues une fois par une file à part (carte du Profil, élément 381), sur le même magasin : celle de la
+ * page `/carte` a ses propres `start`, `want` et `stop`. Rend les traces quand plus rien ne viendra, `null` si `signal`
+ * est coupé avant ; ce qui était lu est alors gardé, et la lecture suivante reprend là.
+ */
+export const readOutingTracks = (
+  sources: readonly OutingSource[], signal: AbortSignal, deps: OutingQueueDeps = DEVICE_DEPS
+): Promise<ReadonlyMap<string, OutingTrack> | null> =>
+  new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve(null);
+      return;
+    }
+    const queue = createOutingTrackQueue(deps);
+    const end = (tracks: ReadonlyMap<string, OutingTrack> | null): void => {
+      signal.removeEventListener('abort', stop);
+      unsubscribe();
+      queue.stop();
+      resolve(tracks);
+    };
+    const stop = (): void => end(null);
+    const check = (): void => {
+      if (queue.isSettled(sources)) end(queue.state().tracks);
+    };
+    const unsubscribe = queue.subscribe(check);
+    signal.addEventListener('abort', stop);
+    queue.want(sources, new Set());
+    queue.start();
+  });

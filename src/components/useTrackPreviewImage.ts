@@ -3,9 +3,10 @@ import type { TrackBounds } from '../core/displayConfig';
 import type { HeldCache } from '../core/heldCache';
 import { launchMark } from '../core/launchTiming';
 import type { ShareView } from '../core/shareImage';
-import { useElementSize } from '../hooks/useElementSize';
+import { useElementSize, type ElementSize } from '../hooks/useElementSize';
 import { useAppliedTheme } from '../hooks/useTheme';
-import { drawTrackPreview, trackPreviewView, type TrackPreviewContent } from './drawTrackPreview';
+import { onNetworkBack } from '../platform/mapTiles';
+import { drawTrackPreview, trackPreviewView, type TrackPreviewContent, type TrackPreviewStyle } from './drawTrackPreview';
 
 /** Ce que l'image dessine : les traits de la trace et, s'il y en a, ses ronds (`drawTrackPreview`). */
 export type TrackPreviewPaint = Pick<TrackPreviewContent, 'segments' | 'dots'>;
@@ -26,9 +27,22 @@ export interface KeptTrackPreview<S> {
   write: (imageKey: string, png: Blob, source: S) => void;
 }
 
-export interface TrackPreviewImageOptions<S extends { bounds: TrackBounds }> {
-  /** Ce que la vignette montre, avec son emprise ; `null` tant qu'il n'y a rien à dessiner. */
+/** Cadrage d'une image, propre à chaque sorte : constante de module. */
+export interface PreviewFraming<S> {
+  /** Taille de l'image pour un cadre de la page. */
+  size: (frame: ElementSize) => ElementSize;
+  view: (source: S, width: number, height: number) => ShareView | null;
+  style?: TrackPreviewStyle;
+  /** Vignette d'une liste : repères de temps de l'ouverture (lot 272a). */
+  timed?: boolean;
+  /** Fond incomplet (hors réseau) : redessinée au retour du réseau, si elle est encore à l'écran. */
+  retry?: boolean;
+}
+
+export interface FramedImageOptions<S> {
+  /** Ce que la vignette montre ; `null` tant qu'il n'y a rien à dessiner. */
   source: S | null;
+  framing: PreviewFraming<S>;
   /** Images déjà dessinées (adresses d'objet), propres à la liste. */
   cache: HeldCache<string>;
   /** Clé de l'image : tout ce dont elle dépend. Rappel stable (`useCallback`) : le changer redessine. */
@@ -43,36 +57,42 @@ export interface TrackPreviewImageOptions<S extends { bounds: TrackBounds }> {
   kept?: KeptTrackPreview<S>;
 }
 
+/** Numéro de la prochaine image au fond incomplet : sa clé en mémoire n'est jamais celle d'une image finie. */
+let nextIncomplete = 1;
+
 /**
- * Image fixe d'une vignette carte de liste (lot 282) : session de la
- * bibliothèque (`SessionPreviewMap`) ou itinéraire planifié (`RoutePreviewMap`).
- * Au cadrage de `frame` sur l'emprise de `source`, l'image est prise du cache
- * de la liste, sinon de l'appareil (`kept`, hors économe), sinon dessinée
- * (`drawTrackPreview`) : sur son fond, la trace seule en image d'attente s'il
- * tarde. Redessinée seulement si la vignette change de taille, le thème
- * d'économe, ou ce que la trace dessine (`source`, `imageKey`, `paint`) ; un
- * dessin dépassé est abandonné. Une image affichée n'est jamais libérée.
- * `failed` : la trace manquait (`paint` a rendu `null`).
+ * Image fixe d'une carte, au cadrage de `framing` : prise du cache, sinon de
+ * l'appareil (`kept`, hors économe), sinon dessinée (`drawTrackPreview`) : sur
+ * son fond, la trace seule en image d'attente s'il tarde. Redessinée seulement
+ * si l'image change de taille, le thème d'économe, ou ce que la trace dessine
+ * (`source`, `imageKey`, `paint`) ; un dessin dépassé est abandonné. Une image
+ * affichée n'est jamais libérée. `failed` : la trace manquait (`paint` a rendu
+ * `null`).
  */
-export const useTrackPreviewImage = <S extends { bounds: TrackBounds }>(
+export const useFramedImage = <S>(
   frame: RefObject<HTMLDivElement | null>,
-  { source, cache, imageKey, paint, kept }: TrackPreviewImageOptions<S>
+  { source, framing, cache, imageKey, paint, kept }: FramedImageOptions<S>
 ): { image: string | null; failed: boolean; withMap: boolean } => {
   const { eco } = useAppliedTheme();
-  const size = useElementSize(frame);
+  const shown = useElementSize(frame);
   const [image, setImage] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  /** Nouveaux dessins demandés par le retour du réseau. */
+  const [retries, setRetries] = useState(0);
+  const size = shown ? framing.size(shown) : null;
   const width = size?.width ?? 0;
   const height = size?.height ?? 0;
 
   useEffect(() => {
     if (!source || width < 1 || height < 1) return undefined;
-    const view = trackPreviewView(source.bounds, width, height);
+    const view = framing.view(source, width, height);
     if (!view) return undefined;
     const pixelRatio = window.devicePixelRatio || 1;
     const key = imageKey({ width, height, pixelRatio, eco }, source);
     const controller = new AbortController();
-    let held = false;
+    /** Clé de l'image retenue dans le cache. */
+    let held: string | null = null;
+    let stopRetry: (() => void) | null = null;
     let draft: string | null = null;
     const dropDraft = () => {
       if (draft) URL.revokeObjectURL(draft);
@@ -85,13 +105,14 @@ export const useTrackPreviewImage = <S extends { bounds: TrackBounds }>(
       return !!rect && rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
     };
     const markShown = (kind: 'trace' | 'image') => {
+      if (!framing.timed) return;
       launchMark(`vignette-${kind}`);
       launchMark(`vignette-${kind}-visible`, inScreen);
     };
     void (async () => {
       const cached = cache.acquire(key);
       if (cached) {
-        held = true;
+        held = key;
         setImage(cached);
         markShown('image');
         return;
@@ -101,7 +122,7 @@ export const useTrackPreviewImage = <S extends { bounds: TrackBounds }>(
         const stored = await kept.read(key);
         if (controller.signal.aborted) return;
         if (stored) {
-          held = true;
+          held = key;
           setImage(cache.put(key, URL.createObjectURL(stored)));
           markShown('image');
           return;
@@ -114,10 +135,11 @@ export const useTrackPreviewImage = <S extends { bounds: TrackBounds }>(
         return;
       }
       const drawn = await drawTrackPreview(
-        { view, segments: painted.segments, pixelRatio, withMap: !eco, dots: painted.dots },
+        { view, segments: painted.segments, pixelRatio, withMap: !eco, dots: painted.dots, style: framing.style },
         {
           signal: controller.signal,
-          onTrace: (trace) => {
+          // Redessinée au retour du réseau : l'image incomplète reste jusqu'à la finie.
+          onTrace: retries > 0 ? undefined : (trace) => {
             dropDraft();
             draft = URL.createObjectURL(trace);
             setImage(draft);
@@ -126,9 +148,11 @@ export const useTrackPreviewImage = <S extends { bounds: TrackBounds }>(
         }
       );
       if (controller.signal.aborted || !drawn) return;
-      held = true;
-      setImage(cache.put(key, URL.createObjectURL(drawn.png)));
+      const retry = framing.retry === true && !drawn.complete;
+      held = retry ? `${key}|incomplet|${nextIncomplete++}` : key;
+      setImage(cache.put(held, URL.createObjectURL(drawn.png)));
       markShown('image');
+      if (retry) stopRetry = onNetworkBack(() => setRetries((n) => n + 1));
       // Gardée pour le lancement suivant si son fond est entier (une tuile manquante hors réseau : non).
       if (!eco && kept && drawn.complete) kept.write(key, drawn.png, source);
       // L'image d'attente, remplacée, part après le rendu.
@@ -136,10 +160,27 @@ export const useTrackPreviewImage = <S extends { bounds: TrackBounds }>(
     })();
     return () => {
       controller.abort();
+      stopRetry?.();
       dropDraft();
-      if (held) cache.release(key);
+      if (held !== null) cache.release(held);
     };
-  }, [frame, source, width, height, eco, cache, imageKey, paint, kept]);
+  }, [frame, source, framing, width, height, eco, cache, imageKey, paint, kept, retries]);
 
   return { image, failed, withMap: !eco };
 };
+
+/** Vignette d'une liste : l'image a la taille du cadre, calée sur l'emprise de sa trace. */
+const LIST_FRAMING: PreviewFraming<{ bounds: TrackBounds }> = {
+  size: (frame) => frame,
+  view: ({ bounds }, width, height) => trackPreviewView(bounds, width, height),
+  timed: true,
+};
+
+/**
+ * Image fixe d'une vignette carte de liste (lot 282) : session de la
+ * bibliothèque (`SessionPreviewMap`) ou itinéraire planifié (`RoutePreviewMap`).
+ */
+export const useTrackPreviewImage = <S extends { bounds: TrackBounds }>(
+  frame: RefObject<HTMLDivElement | null>,
+  options: Omit<FramedImageOptions<S>, 'framing'>
+): { image: string | null; failed: boolean; withMap: boolean } => useFramedImage(frame, { ...options, framing: LIST_FRAMING });

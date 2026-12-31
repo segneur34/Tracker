@@ -354,6 +354,27 @@ export const referenceRowHeights = (columns: number, charge: boolean, plotH: num
   return rows;
 };
 
+/**
+ * Au-dessus et au-dessous de la carte debout du Profil (élément 381), comme `ProfilePage.css` : barre du haut, bande de
+ * bienvenue (part de la fenêtre, bornée), espace sous elle et marge du bas.
+ */
+const STANDING_MAP = { topbarH: 56, bannerShare: 0.165, bannerMinH: 120, bannerMaxH: 220, marginsH: 44 } as const;
+/** Barres des graphes à côté d'elle : bornes, et pas pour ne pas tout redessiner à chaque pixel. */
+const STANDING_PLOT = { min: 80, max: 440, step: 10 } as const;
+
+/**
+ * Hauteur des barres des deux graphes à côté de la carte debout, pour que les rangées de cadres s'arrêtent à son bas :
+ * les chiffres puis un graphe sur deux colonnes ; sur trois, deux rangées pareilles, la première portant un graphe.
+ */
+export const standingPlotHeight = (viewportH: number, columns: number): number => {
+  const { topbarH, bannerShare, bannerMinH, bannerMaxH, marginsH } = STANDING_MAP;
+  const { min, max, step } = STANDING_PLOT;
+  const mapH = viewportH - topbarH - clamp(bannerShare * viewportH, bannerMinH, bannerMaxH) - marginsH;
+  const underLevel = mapH - ROW_LEVEL_H - REFERENCE_GAP;
+  const chart = columns >= 3 ? (underLevel - REFERENCE_GAP) / 2 : underLevel - ROW_FIGURES_H - REFERENCE_GAP;
+  return clamp(Math.floor((chart - ROW_CHART_H) / step) * step, min, max);
+};
+
 const routeLength = (route: Route): number => sampleRoute(route.trunk.vertices, route.trunk.radii).at(-1)!.s;
 
 /**

@@ -12,7 +12,7 @@ import {
  * pour la session qu'on ouvre (`prepare`, `analyzeSailing`, `release` : la mémoire de la session ouverte vit dans ce
  * worker-là), « fond » pour les résumés de la bibliothèque et les traces colorées des vignettes et des images
  * partagées (`summarize`, `colorTrack`, lot 245), celles de la carte des sorties (`outingTrack`) et de la comparaison
- * (`comparePath`). Un worker traite ses demandes dans l'ordre d'arrivée : sans cette
+ * (`comparePath`), et le choix de la carte du Profil (`profileMap`, élément 381). Un worker traite ses demandes dans l'ordre d'arrivée : sans cette
  * séparation, l'analyse ouverte attendrait derrière tous les résumés et toutes les vignettes déjà demandés.
  *
  * Chaque worker est créé à la première demande de sa file. S'il meurt, les demandes en cours de sa file sont refaites
@@ -54,6 +54,7 @@ export const TRACK_QUEUE: Readonly<Record<TrackJobKind, TrackQueue>> = {
   colorTrack: 'fond',
   outingTrack: 'fond',
   comparePath: 'fond',
+  profileMap: 'fond',
 };
 
 /**

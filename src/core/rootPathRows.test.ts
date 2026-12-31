@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { buildRootModel, inCard, referenceRowHeights, ROOT_STYLE, rootRoute, rootVisibility, type Box, type RootLayout } from './rootPath';
+import {
+  buildRootModel, inCard, referenceRowHeights, ROOT_STYLE, rootRoute, rootVisibility, standingPlotHeight, type Box, type RootLayout,
+} from './rootPath';
 
 /** Racine autour de cadres côte à côte (lot 356, Profil sur ordinateur). */
 const FLAT = { ...ROOT_STYLE, wobble: 0 };
@@ -21,6 +23,24 @@ const TWO = page(1440, [[46, 2], [266, 2], [248, 2]]);
 const THREE = page(2560, [[46, 2], [448, 3], [448, 1]]);
 const twoHeights = referenceRowHeights(2, true, 120);
 const threeHeights = referenceRowHeights(3, true, 320);
+
+describe('standingPlotHeight', () => {
+  it('les rangées de cadres remplissent la hauteur de la carte debout sans la dépasser', () => {
+    for (const [viewportH, columns] of [[900, 2], [1080, 2], [1440, 3]] as const) {
+      const mapH = viewportH - 56 - Math.min(220, 0.165 * viewportH) - 44;
+      const rows = referenceRowHeights(columns, true, standingPlotHeight(viewportH, columns));
+      const pageH = rows.reduce((sum, h) => sum + h, 0) + 20 * (rows.length - 1);
+      expect(pageH).toBeLessThanOrEqual(mapH);
+      expect(pageH).toBeGreaterThan(mapH - 20);
+    }
+    expect(standingPlotHeight(900, 2)).toBe(170);
+  });
+
+  it('bornée sur un écran bas comme sur un très grand', () => {
+    expect(standingPlotHeight(600, 2)).toBe(80);
+    expect(standingPlotHeight(4000, 3)).toBe(440);
+  });
+});
 
 describe('referenceRowHeights', () => {
   it('les cadres se rangent à la suite, la rangée prend la hauteur du plus haut', () => {

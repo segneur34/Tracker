@@ -16,8 +16,8 @@ T4 (carte fondue dans la photo de l'en-tête, téléphone), T1 (carte claire deb
 - Peu de traces, un nombre qui n'augmente pas avec le temps, un peu de chaque activité (toutes ensemble : « gribouillis »).
 
 ## Proposé par Claude, pas encore tranché
-- Zone : cellules de 25 m, une sortie comptée une fois par cellule, rectangle au plus grand total de recoupements, chaque famille pesant autant (sinon la course repousse la voile au bord).
-- Choix des traces : une par famille présente, puis celle qui couvre le plus de neuf en restant lisible (longueur rapportée aux cellules traversées).
+- Zone : cellules de 25 m, une sortie comptée une fois par cellule, rectangle au plus grand total de recoupements, chaque sport pratiqué pesant autant (un fractionné compte avec la course ou le vélo) (sinon la course repousse la voile au bord).
+- Choix des traces : une par sport pratiqué présent, puis celle qui couvre le plus de neuf en restant lisible (longueur rapportée aux cellules traversées).
 - Partir des traces réduites déjà gardées (`library/outingTrackStore.ts`), garder l'image, ne rien calculer à l'ouverture du Profil ; sans réseau, traces seules en attendant le fond. Mention « © OpenStreetMap » à placer.
 
 ## À régler au lot

@@ -3,7 +3,7 @@ import { createDeferredWrite } from '../platform/deferredWrite';
 import { previewImageFiles, type PreviewImageBackend } from '../platform/previewImages';
 import { onPageHidden } from '../platform/previewStore';
 import {
-  PREVIEW_IMAGE_DEFAULTS, PREVIEW_IMAGE_INDEX_VERSION, isRoutePreviewKey, parsePreviewImageIndex, previewImageName, routePreviewKey,
+  PREVIEW_IMAGE_DEFAULTS, PREVIEW_IMAGE_INDEX_VERSION, isProfileMapPreviewKey, isRoutePreviewKey, parsePreviewImageIndex, previewImageName, routePreviewKey,
   type PreviewImageIndex, type PreviewImageStoreOptions, type PreviewMeta, type StoredPreviewImage, type StoredPreviewMeta,
 } from './previewImages';
 import { previewEntriesToEvict, unknownPreviewKeys } from './previewTracks';
@@ -14,7 +14,9 @@ import { previewEntriesToEvict, unknownPreviewKeys } from './previewTracks';
  * complète de son image (`previewImageKey`, `routePreviewImageKey`), et un
  * index lu dès le lancement (`open`), tenu en mémoire, réécrit `writeDelayMs`
  * après le dernier changement et aussitôt quand la page est cachée. Les moins
- * récemment vues sont oubliées d'abord au-delà de `maxBytes`. Aucune erreur ne
+ * récemment vues sont oubliées d'abord au-delà de `maxBytes`. Les deux images de
+ * la carte du Profil (`profileMapPreviewKey`, élément 381) y sont aussi, à l'abri
+ * des ménages et hors de cette borne. Aucune erreur ne
  * remonte : un index illisible est un index vide, une image illisible une
  * image absente.
  *
@@ -37,7 +39,10 @@ export interface PreviewImageStore {
    * une image plus grosse que la borne ne l'est pas.
    */
   keep(ownerKey: string, imageKey: string, png: Blob, meta: StoredPreviewMeta | null): Promise<void>;
-  /** Oublie les images des sessions que la bibliothèque complète ne porte pas (`unknownPreviewKeys`) ; jamais celles des itinéraires. */
+  /**
+   * Oublie les images des sessions que la bibliothèque complète ne porte pas (`unknownPreviewKeys`) ; jamais celles des
+   * itinéraires ni de la carte du Profil.
+   */
   prune(folderLabel: string | null, files: Iterable<string>): Promise<void>;
   /** Oublie les images des itinéraires que la liste complète ne porte pas (`SavedRoute.base`) ; jamais celles des sessions. */
   pruneRoutes(folderLabel: string | null, bases: Iterable<string>): Promise<void>;
@@ -191,7 +196,7 @@ export const createPreviewImageStore = (
       known.set(ownerKey, { image: imageKey, name, bytes: png.size, usedAt: Date.now(), meta });
       writing.delete(name);
       const evicted = previewEntriesToEvict(
-        [...known].map(([key, e]) => ({ key, bytes: e.bytes, usedAt: e.usedAt })),
+        [...known].filter(([key]) => !isProfileMapPreviewKey(key)).map(([key, e]) => ({ key, bytes: e.bytes, usedAt: e.usedAt })),
         options.maxBytes
       );
       const stale = previous && previous.name !== name ? [previous.name] : [];
@@ -206,7 +211,8 @@ export const createPreviewImageStore = (
     },
     prune: async (folderLabel, files) => {
       const known = await entries();
-      await forget(known, unknownPreviewKeys([...known.keys()].filter((key) => !isRoutePreviewKey(key)), folderLabel, files));
+      const sessionKeys = [...known.keys()].filter((key) => !isRoutePreviewKey(key) && !isProfileMapPreviewKey(key));
+      await forget(known, unknownPreviewKeys(sessionKeys, folderLabel, files));
     },
     pruneRoutes: async (folderLabel, bases) => {
       const known = await entries();

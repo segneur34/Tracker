@@ -4,7 +4,7 @@
 // Les diagnostics (durées des attentes, durée totale) vont sur stderr, jamais sur stdout : la sortie standard d'un
 // script sert à prouver la neutralité d'un changement. `BANC_DIAG=0` les coupe.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { TEMPS, horlogeScript } from './horloge.mjs';
 
 /** Adresse de l'application ; `BASE` la remplace (par exemple `http://127.0.0.1:4191`). */
@@ -223,7 +223,23 @@ const CONFIRMATION_SCRIPT = `(() => {
   }).observe(document, { childList: true, subtree: true });
 })()`;
 
-export const connect = async ({ port, base = BASE, width, height, shotDir, logEntries = false, isolated = process.env.BANC_CONTEXTE === '1', lieux = false, vraieConfirmation = false, horlogeVariable = false, ignorerWorkers = Boolean(process.env.BANC_WS) } = {}) => {
+/**
+ * Carte des activités du Profil (élément 381) : l'application la calcule après 20 s de calme, lit alors les GPX et change
+ * la page. Un document vide, à refaire dans très longtemps, est posé d'avance : les scripts voient la page d'avant, avec
+ * son dessin, quelle que soit leur durée. Il ne vaut que pour le dossier qu'il nomme (`profileMapDue`) : la mémoire du
+ * navigateur, dite comme dans `platform/memoryFolder.ts`, ou le dossier du disque du programme Windows ; un script qui en
+ * change laisse l'application refaire la carte. `connect({ carteProfil: true })` la laisse faire partout (`carte-profil.mjs`).
+ */
+const CARTE_PROFIL_DOCUMENT = JSON.stringify({
+  version: 1, folder: MEMOIRE_DISQUE ? resolve(process.env.TRACKER_MEMOIRE) : 'mémoire de ce navigateur', nextAtMs: 9e15, frames: null,
+});
+const CARTE_PROFIL_SCRIPT = `(() => {
+  try {
+    if (localStorage.getItem('tracker.carteProfil') === null) localStorage.setItem('tracker.carteProfil', ${JSON.stringify(CARTE_PROFIL_DOCUMENT)});
+  } catch { /* document sans stockage (about:blank) */ }
+})()`;
+
+export const connect = async ({ port, base = BASE, width, height, shotDir, logEntries = false, isolated = process.env.BANC_CONTEXTE === '1', lieux = false, vraieConfirmation = false, carteProfil = false, horlogeVariable = false, ignorerWorkers = Boolean(process.env.BANC_WS) } = {}) => {
   const startedAt = Date.now();
   const ownTab = !process.env.BANC_WS;
   if (ownTab && !port) throw new Error('connect : port Chrome manquant');
@@ -303,6 +319,7 @@ export const connect = async ({ port, base = BASE, width, height, shotDir, logEn
   await send('Page.addScriptToEvaluateOnNewDocument', { source: PAGE_SCRIPT });
   if (!vraieConfirmation) await send('Page.addScriptToEvaluateOnNewDocument', { source: CONFIRMATION_SCRIPT });
   if (!lieux) await send('Page.addScriptToEvaluateOnNewDocument', { source: LIEUX_SCRIPT });
+  if (!carteProfil) await send('Page.addScriptToEvaluateOnNewDocument', { source: CARTE_PROFIL_SCRIPT });
   if (MEMOIRE_DISQUE) {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: MEMOIRE_DISQUE_SCRIPT });
     await send('Runtime.evaluate', { expression: MEMOIRE_DISQUE_SCRIPT });

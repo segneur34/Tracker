@@ -21,7 +21,7 @@ if (!port) {
   process.exit(1);
 }
 
-const { send, evaluate, go, settle, waitFor, wait, blockNetwork, importGpx, records, onMessage, check, finish, shoot } = await connect({ port, width: 1400, height: 1000, shotDir });
+const { send, evaluate, go, settle, waitFor, wait, blockNetwork, importGpx, records, onMessage, check, finish, shoot } = await connect({ port, width: 1400, height: 1000, shotDir, carteProfil: true });
 await blockNetwork(['*://data.geopf.fr/*', '*://overpass-api.de/*', '*://*.openstreetmap.org/*', '*://brouter.de/*']);
 // Sans boîte du navigateur, Chrome sans fenêtre ne donne jamais le focus à la page (`reglages.mjs`).
 await send('Emulation.setFocusEmulationEnabled', { enabled: true });

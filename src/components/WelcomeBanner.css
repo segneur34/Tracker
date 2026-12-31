@@ -131,8 +131,12 @@
 
 /* Ordinateur (lot 356) : bande basse sur toute la largeur, sa hauteur et la photo ronde suivant celle de l'écran. */
 @media (min-width: 1100px) and (pointer: fine) {
-  .welcome-banner {
+  /* Sur la page : la carte debout, sous la bande, descend jusqu'au bas de l'écran (`ProfilePage.css`). */
+  .profile {
     --banner-h: clamp(120px, 16.5vh, 220px);
+  }
+
+  .welcome-banner {
     /* Recadrée sur la rive et l'eau : le coin peint et ses nénuphars tombent dans le lac, pas dans les arbres. */
     --banner-crop: center 78%;
     box-sizing: border-box;

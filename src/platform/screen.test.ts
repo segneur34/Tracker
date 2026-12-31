@@ -19,7 +19,7 @@ vi.mock('@capacitor/core', () => ({
   }),
 }));
 
-import { isForeground, keepScreenOn, onForeground } from './screen';
+import { isForeground, keepScreenOn, onBackground, onForeground } from './screen';
 
 describe('écran allumé : une demande par raison', () => {
   beforeEach(() => {
@@ -156,8 +156,20 @@ describe('retour au premier plan', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
+  it('page cachée : prévient quand elle se cache, pas quand elle revient, plus après le désabonnement', () => {
+    const page = stubPage();
+    const listener = vi.fn();
+    const stop = onBackground(listener);
+    page.set('hidden');
+    page.set('visible');
+    expect(listener).toHaveBeenCalledTimes(1);
+    stop();
+    expect(page.listeners.size).toBe(0);
+  });
+
   it('sans page, sans effet', () => {
     const listener = vi.fn();
+    onBackground(listener)();
     const stop = onForeground(listener);
     expect(resume.listeners.size).toBe(0);
     stop();

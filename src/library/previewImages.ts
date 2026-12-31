@@ -53,6 +53,15 @@ export const routePreviewKey = (folderLabel: string | null, base: string): strin
 
 export const isRoutePreviewKey = (key: string): boolean => key.startsWith(ROUTE_KEY_START);
 
+/** Début de la clé des images de la carte du Profil (élément 381), qui ne se confond avec aucune autre non plus. */
+const PROFILE_MAP_KEY_START = '\0carte-profil|';
+
+/** Clé de l'image d'un cadre de la carte du Profil : une par cadre, la neuve à la place de l'ancienne. */
+export const profileMapPreviewKey = (shape: string): string => PROFILE_MAP_KEY_START + shape;
+
+/** Image de la carte du Profil : aucun ménage ne l'oublie, ni celui des sessions, ni celui des itinéraires, ni la borne en octets. */
+export const isProfileMapPreviewKey = (key: string): boolean => key.startsWith(PROFILE_MAP_KEY_START);
+
 /** Ce dont l'image d'une vignette dépend. */
 export interface PreviewImageParts {
   /** Clé de la trace en mémoire : dossier, fichier, calcul, allure imposée, famille. */

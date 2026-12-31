@@ -105,6 +105,16 @@ export const onForeground = (listener: () => void): (() => void) => {
   };
 };
 
+/** Prévenu quand la page se cache (écran éteint, autre onglet ou application) ; rend le désabonnement. Sans page : sans effet. */
+export const onBackground = (listener: () => void): (() => void) => {
+  if (typeof document === 'undefined') return () => undefined;
+  const notify = (): void => {
+    if (!isForeground()) listener();
+  };
+  document.addEventListener('visibilitychange', notify);
+  return () => document.removeEventListener('visibilitychange', notify);
+};
+
 /**
  * Le drapeau d'écran allumé survit à une chute du moteur de la page (lot 156), et la page neuve ne le connaît plus.
  * Sans enregistrement repris, personne ne le lèverait : à appeler une fois celui-ci tranché, pas avant, pour qu'une

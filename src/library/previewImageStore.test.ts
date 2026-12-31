@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PreviewImageBackend } from '../platform/previewImages';
 import { createPreviewImageStore } from './previewImageStore';
-import { PREVIEW_IMAGE_INDEX_VERSION, previewImageName, routePreviewImageKey, routePreviewKey } from './previewImages';
+import { PREVIEW_IMAGE_INDEX_VERSION, previewImageName, profileMapPreviewKey, routePreviewImageKey, routePreviewKey } from './previewImages';
 
 /** Magasin factice : fichiers en mémoire, index en texte, écritures comptées. */
 const fakeBackend = (initialIndex: string | null = null, initialFiles: Record<string, Blob> = {}) => {
@@ -255,7 +255,35 @@ describe('images de vignettes gardées sur l’appareil', () => {
     expect(backend.files.size).toBe(2);
   });
 
-  it('itinéraire réécrit : l’ancienne image n’est plus montrée, puis remplacée', async () => {
+  it('carte du Profil : aucun ménage ne l’efface, ni la borne, ni un relancement ; elle ne chasse aucune vignette', async () => {
+    const backend = fakeBackend();
+    const store = createPreviewImageStore(backend, OPTIONS);
+    const standing = profileMapPreviewKey('debout');
+    await store.keep(standing, 'k', png(6000), null);
+    vi.setSystemTime(2_000_000);
+    await store.keep('T|a.gpx', 'k', png(6000), null);
+    expect(await store.stored('T|a.gpx', 'k')).not.toBeNull();
+    vi.setSystemTime(3_000_000);
+    await store.keep('T|b.gpx', 'k', png(6000), null);
+    // La borne ne compte et n'oublie que les vignettes.
+    expect(await store.stored('T|a.gpx', 'k')).toBeNull();
+    expect(await store.stored(standing, 'k')).not.toBeNull();
+    await store.prune('T', ['c.gpx']);
+    await store.pruneRoutes('T', ['tour']);
+    expect(await store.stored('T|b.gpx', 'k')).toBeNull();
+    expect(await store.stored(standing, 'k')).not.toBeNull();
+    await store.flush();
+
+    const next = createPreviewImageStore(backend, OPTIONS);
+    await next.open();
+    await vi.advanceTimersByTimeAsync(OPTIONS.tidyDelayMs);
+    expect(await next.stored(standing, 'k')).not.toBeNull();
+    // Redessinée (autre zone, autre taille) : une seule image par cadre.
+    await next.keep(standing, 'k2', png(100), null);
+    expect(backend.files.size).toBe(1);
+  });
+
+  it('itinéraire réécrit :l’ancienne image n’est plus montrée, puis remplacée', async () => {
     const backend = fakeBackend();
     const store = createPreviewImageStore(backend, OPTIONS);
     const key = routePreviewKey('T', 'tour');

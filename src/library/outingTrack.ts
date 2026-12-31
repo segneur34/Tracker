@@ -122,7 +122,8 @@ export const parseTrackDocument = <E>(raw: unknown, version: number, isTrack: (v
   return entries;
 };
 
-const isEncodedTrack = (value: unknown): value is EncodedTrack =>
+/** Points codés bien formés, lus sur l'appareil. */
+export const isEncodedTrack = (value: unknown): value is EncodedTrack =>
   Array.isArray(value) && value.length % 2 === 0 && value.every((v) => Number.isInteger(v));
 
 /** Entrées du document de la carte des sorties. */
