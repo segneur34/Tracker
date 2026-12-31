@@ -62,6 +62,7 @@ await evaluate(`(() => {
   return 'ok';
 })()`);
 await go('/parametres', 3000);
+await waitFor(`document.querySelectorAll('.settings-activity__toggle[aria-expanded="true"]').length >= 3`, { label: 'cartes des activités' });
 const loadFields = () => evaluate(`[...document.querySelectorAll('.settings-row')].filter((r) => r.querySelector('.settings-row__label')?.textContent.startsWith('Charge portée')).length`);
 console.log('champs « Charge portée » (Course, Fractionné à pied attendus, pas Route) :', await loadFields());
 console.log('cartes ouvertes :', await evaluate(`[...document.querySelectorAll('.settings-activity__toggle[aria-expanded="true"] .settings-activity__name')].map((i) => i.textContent).join(', ')`));

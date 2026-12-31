@@ -2237,3 +2237,8 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
 466. « Planifier ici » sur la Carte des activités (lot 397 ; 31/12, à valider, essai 306).
     - **Décision** : le bouton est sur la page de la carte, pas sur la tuile (lecture de Claude de la demande), et ne touche pas à l'itinéraire en cours.
     - **Piège** : la vue passe par l'adresse, nettoyée aussitôt, avant la garde de « quitter sans enregistrer ».
+
+467. Le banc du navigateur sans attente inutile (lot 255 ; 31/12, clos sans essai).
+    - **Décision** : `settle` n'attend plus le script d'un calcul de fond, partout. Passage complet des deux côtés, PC au repos : 213 min de scripts avant, 146 après (106 scripts), mêmes échecs anciens.
+    - **Piège** : un script qui vivait de cette attente lit trop tôt. Un seul cassé à chaque fois (`surf` : la page défile en douceur jusqu'à la boussole, saisie en route) ; `altitude`, `charge` et `classer` sous charge seulement. On attend l'état voulu par `waitFor`.
+    - **Piège** : `fluidite` prend à elle seule 50 min des deux côtés réunis ; un passage complet se prévoit à 3 h 15, pas 2 h.

@@ -928,8 +928,7 @@ function passing(halfM, east, north) {
 function zoneTools(t) {
   /** Le point commun des trois premières sorties, en mètres autour du premier endroit. */
   const COMMON_AT = [-1500, -4300];
-  // Le calcul de fond (LISEZMOI, « settle et les workers ») mène ici chaque `settle` à son plafond : ces cas, tous sur la
-  // carte déjà ouverte, attendent seulement que la page ne bouge plus, un zoom animé compris (250 ms).
+  // Ces cas, tous sur la carte déjà ouverte, attendent seulement que la page ne bouge plus, un zoom animé compris (250 ms).
   t.settle = () => t.waitFor(`window.__banc.now() - window.__banc.lastMutation > 350`, { timeout: 2000, every: 50, label: 'carte immobile' });
   /** Remplit la mémoire, avec ces sorties en plus, puis ouvre la carte. */
   const fill = async (more = []) => {

@@ -353,6 +353,9 @@ const tirer = async (zone, deg) => {
   await wait(200);
   return pt(deg);
 };
+// « Régler » fait défiler la page en douceur jusqu'à la carte : la boussole se saisit une fois immobile (lot 255).
+let hautAvant = null;
+await waitFor(async () => { const { cy } = await poignee('.an-map-panel'); const immobile = cy === hautAvant; hautAvant = cy; return immobile; }, { timeout: 3000, every: 150, label: 'boussole immobile' });
 const p0 = await poignee('.an-map-panel');
 check('sens des vagues : la poignée est sur le cercle (centre à ± 4 px du rayon)', p0.valide && Math.abs(p0.dist - p0.R) <= 4, JSON.stringify({ dist: p0.dist, R: p0.R }));
 const fin = await tirer('.an-map-panel', 90);

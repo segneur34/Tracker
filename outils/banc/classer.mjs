@@ -44,6 +44,7 @@ await go('/course');
 await importFiles(gpxPath, 'input[type=file][accept*=".gpx"][multiple]');
 await waitFor(async () => (await readRecord()) !== null, { timeout: 3000, label: 'fiche' });
 await settle({ max: 3000, label: 'import' });
+await waitFor(`[...document.querySelectorAll('.lib-row__main')].some((x) => /À classer/.test(x.textContent))`, { label: 'ligne à classer' });
 console.log('carte « À classer » :', await evaluate(`[...document.querySelectorAll('h2, h3, .ui-card__heading')].some((h) => h.textContent.trim() === 'À classer')`));
 const before = await readRecord();
 console.log('fiche :', `support ${before?.sport}, activité ${before?.activityId}`);

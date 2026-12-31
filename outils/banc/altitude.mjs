@@ -140,6 +140,7 @@ check('la liste suit', metersIn(await listGain()) === metersIn(terrainStat), awa
 
 // 4. Un point tous les 20 m, réglé pour l'activité : redemandée à la réouverture.
 await go('/parametres', 2500);
+await waitFor(`[...document.querySelectorAll('strong[role=button]')].some((x) => x.textContent.trim() === 'Activités')`, { label: 'panneau Activités' });
 console.log('panneau Activités :', await evaluate(`(() => { const t = [...document.querySelectorAll('strong[role=button]')].find((x) => x.textContent.trim() === 'Activités'); if (!t) return 'absent'; if (!document.querySelector('.settings-activities')) t.click(); return 'ok'; })()`));
 await wait(500);
 // Familles repliées depuis le lot 2 des demandes du 15/10 : toutes ouvertes.

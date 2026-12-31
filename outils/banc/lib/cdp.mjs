@@ -203,10 +203,9 @@ const openSocket = async (url) => {
  */
 // `lieux` : laisser partir les requêtes de lieu des sessions (lot 215), que le banc fait échouer d'ordinaire (`LIEUX_SCRIPT`).
 // `horlogeVariable` (lot 235) : horloge dont le facteur se lit et se change en route par `window.__bancFacteur` (`lib/horloge.mjs`), même sans `TEMPS` ; hors cette option, rien ne change.
-// `ignorerWorkers` (lot 250-0, repris du lot 535 de Gtracker) : vrai sur une page à laquelle on s'attache (`BANC_WS`, le
-// programme Windows), faux sur un onglet ouvert ici (le banc du navigateur) : `settle` n'y attend plus le script principal
-// d'un worker, dont la fin ne lui parvient jamais. Sur une page à laquelle on s'attache, le script de page est aussi posé
-// dans le document déjà chargé.
+// `ignorerWorkers` (lot 250-0, repris du lot 535 de Gtracker ; partout depuis le lot 255) : `settle` n'attend pas le
+// script principal d'un worker, dont la fin ne lui parvient jamais. `false` : l'ancienne attente. Sur une page à laquelle
+// on s'attache (`BANC_WS`, le programme Windows), le script de page est aussi posé dans le document déjà chargé.
 /**
  * Fenêtre de confirmation de l'application (`.ui-confirm`, lot 332) : sa question passe par `window.confirm`, acceptée
  * par `connect` ou remplacée par le script, et la réponse est cliquée. Les scripts d'avant marchent ainsi sans
@@ -239,7 +238,7 @@ const CARTE_PROFIL_SCRIPT = `(() => {
   } catch { /* document sans stockage (about:blank) */ }
 })()`;
 
-export const connect = async ({ port, base = BASE, width, height, shotDir, logEntries = false, isolated = process.env.BANC_CONTEXTE === '1', lieux = false, vraieConfirmation = false, carteProfil = false, horlogeVariable = false, ignorerWorkers = Boolean(process.env.BANC_WS) } = {}) => {
+export const connect = async ({ port, base = BASE, width, height, shotDir, logEntries = false, isolated = process.env.BANC_CONTEXTE === '1', lieux = false, vraieConfirmation = false, carteProfil = false, horlogeVariable = false, ignorerWorkers = true } = {}) => {
   const startedAt = Date.now();
   const ownTab = !process.env.BANC_WS;
   if (ownTab && !port) throw new Error('connect : port Chrome manquant');
