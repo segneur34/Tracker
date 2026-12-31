@@ -1,7 +1,7 @@
 # 381 · La carte des activités dans le Profil : une vraie carte à la place du dessin
 
 ## Où on en est (31/12)
-Rien n'est codé. Maquette `carte-horizontale.html` en préparation ; l'emplacement exact se tranche dessus.
+Rien n'est codé. Maquette `carte-horizontale.html` montrée (planches `planche-telephone.png` et `planche-ordinateur.png`). Téléphone : version A, tout en bas, choisie. Ordinateur : 1 (grande, en haut à gauche), 2 (à la place des chiffres) ou 3 (en bas à gauche), réponse attendue.
 
 Réponses de l'utilisateur (31/12) :
 - 3 sorties dessinées sur la carte ;
