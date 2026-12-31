@@ -1,71 +1,57 @@
-import { roundBearingDeg } from '../core/angles';
 import { STORAGE_KEYS } from '../core/storageKeys';
-import { toFixedNumber } from '../core/basics';
 import { pushBackLayer } from '../platform/backButton';
 import { plainError } from '../platform/errorText';
-import { Fragment, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
-import L from 'leaflet';
-import MapContainer from '../components/map/MapContainer';
-import Marker from '../components/map/Marker';
-import { CircleMarker, Polyline } from '../components/map/paths';
-import { useMapEvents } from '../components/map/mapContext';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import type L from 'leaflet';
+import { useSearchParams } from 'react-router-dom';
 import './PlanningPage.css';
 import ActivitySelect from '../components/ActivitySelect';
-import BeepCurveEditor from '../components/BeepCurveEditor';
 import ElevationProfileMini from '../components/ElevationProfileMini';
-import MapAutoResize from '../components/MapAutoResize';
-import { divIconCache, haloStyle } from '../components/mapStyles';
-import BaseTileLayer from '../components/BaseTileLayer';
-import GradeLegendRow from '../components/GradeLegendRow';
-import { HelpText } from '../components/Help';
-import { useHelp } from '../components/helpContext';
 import LeaveRouteDialog from '../components/LeaveRouteDialog';
-import PanelTitle from '../components/PanelTitle';
-import ResizablePanel from '../components/ResizablePanel';
 import RouteList from '../components/RouteList';
 import RouteImageShare from '../components/RouteImageShare';
-import { DepartureSunset } from '../components/SunsetLine';
 import { RouteMenu, RouteRowActions } from '../components/RouteMenu';
 import { downloadFailed, downloadRouteGpx, ROUTE_DOWNLOADED, shareRouteGpx } from '../components/routeShare';
-import { profileAltitudeText, profileDistanceText, useRouteCharts, useRouteProfileChart } from '../components/routeProfileChart';
-import TrackChartStack, { ChartModeSwitch, type StackChart } from '../components/TrackChartStack';
+import { useRouteCharts, useRouteProfileChart } from '../components/routeProfileChart';
 import { shownCharts, type ChartMode } from '../components/chartStack';
-import type { TrackSeries, TrackYAxis } from '../components/TrackChart';
-import { distanceX } from '../components/chartAxes';
-import { ALTITUDE_COLOR, SPEED_COLOR } from '../components/chartStyle';
-import { zoomHint } from '../components/zoomHint';
-import MapExpandedOverlay, { MapFocusControl } from '../components/MapExpandedOverlay';
-import ZoomPathLayer from '../components/ZoomPathLayer';
+import MapExpandedOverlay from '../components/MapExpandedOverlay';
+import PlanBeepsPanel from '../components/planning/PlanBeepsPanel';
+import PlanBlock from '../components/planning/PlanBlock';
+import PlanGeneralPanel from '../components/planning/PlanGeneralPanel';
+import PlanGraphStack from '../components/planning/PlanGraphStack';
+import PlanGraphsPanel from '../components/planning/PlanGraphsPanel';
+import PlanMap, { type PlanMapView } from '../components/planning/PlanMap';
+import PlanMapLayers from '../components/planning/PlanMapLayers';
+import PlanMarksPanel from '../components/planning/PlanMarksPanel';
+import PlanPointsPanel from '../components/planning/PlanPointsPanel';
+import type { PlanRouteActionsProps } from '../components/planning/PlanRouteActions';
+import PlanSavePanel from '../components/planning/PlanSavePanel';
+import PlanSearch from '../components/planning/PlanSearch';
+import PlanStatus from '../components/planning/PlanStatus';
+import PlanSurfacePanel from '../components/planning/PlanSurfacePanel';
+import PlanTracePanel from '../components/planning/PlanTracePanel';
+import WayPicker from '../components/planning/WayPicker';
+import { FALLBACK_COLOR, LOOP_FILL, PLAN_MAP_ANCHOR, safeColor, toWaypoint } from '../components/planning/planMapParts';
+import { ROUTE_GRAPH_FOLDS_DEFAULT, routeGraphCharts, type RouteGraph } from '../components/planning/routeGraphCharts';
 import { askThen } from '../hooks/confirmDialog';
 import { useNarrowScreen } from '../hooks/useNarrowScreen';
 import { useExpandedAnalysisMap } from '../hooks/useExpandedAnalysisMap';
 import { traceColorToggles, useMapHighlight } from '../hooks/useMapHighlight';
 import SectionTabs, { type SectionDefinition } from '../components/SectionTabs';
-import SurfaceBar from '../components/SurfaceBar';
-import SurfaceHighlight from '../components/SurfaceHighlight';
-import SurfaceLayer from '../components/SurfaceLayer';
-import WayTypeTabs from '../components/WayTypeTabs';
-import { HoveredTrackMarker } from '../components/HoverMarker';
 import { useResetChartHover } from '../hooks/useChartHover';
-import { IconChevronDown, IconChevronRight, IconFile, IconPencil, IconPencilOff, IconTrash, IconUndo } from '../components/icons';
-import { CARD_STYLE } from '../components/styles';
-import Button from '../components/ui/Button';
 import PageHeader from '../components/ui/PageHeader';
 import { activityFamily, activityTreatment, findActivity, type Activity } from '../core/activities';
 import { DEFAULT_MAP_CENTER, trackBounds } from '../core/displayConfig';
 import { HOME_PATH } from '../core/parentPage';
 import { parseGpxPath } from '../core/gpxParser';
 import { ELEVATION_PRESETS, getSportProfile, usesMarkCourse } from '../core/sportProfiles';
-import {
-  DISTANCE_UNIT_SYMBOL, formatDistance, formatDuration, formatLandSpeed, formatSpeedValue, isInverseUnit, speedUnitLabel, toDisplayDistance, formatMeters,
-  commaDecimal,
-} from '../core/units';
+import { DISTANCE_UNIT_SYMBOL, isInverseUnit } from '../core/units';
 import { useLeaveWarning, type LeaveChoice } from '../hooks/leaveGuard';
 import { useGoOnRoute } from '../hooks/useGoOnRoute';
 import { useLearnedPace } from '../hooks/useLearnedPace';
 import { useMapBase } from '../hooks/useMapBase';
 import { useOpenSections } from '../hooks/useOpenSections';
+import { usePlanSearch } from '../hooks/usePlanSearch';
 import { usePlannedRoute, type InitialPlannedRoute } from '../hooks/usePlannedRoute';
 import { routeDraftStore } from '../hooks/routeDraftStore';
 import { getLastFix, useRecorderStatus } from '../hooks/useRecorder';
@@ -80,30 +66,25 @@ import { PLANNING_FAMILIES, resolveTerrainStepM } from '../settings/activitySett
 import { ROUTES_DIR } from '../library/folderLayout';
 import { guessSport } from '../library/naming';
 import { routeDisplayName, routeFileLabel, type RouteNameSource } from '../library/routeName';
-import { PACE_LEVEL_LABEL, estimateDurationFromProfile, estimatedSpeedProfile } from '../planning/duration';
-import type { RouteChartRow } from '../planning/routeChartRows';
+import { estimateDurationFromProfile, estimatedSpeedProfile } from '../planning/duration';
 import { shownRoutes } from '../planning/routeShown';
-import { isAbortError } from '../planning/fetchJson';
-import { searchPlaces, type Place } from '../planning/geocoding';
-import { hasImportedLeg, isSettledElevation, type ImportedElevationStatus } from '../planning/importedElevation';
-import { WAY_TYPES } from '../planning/brouterProfile';
+import type { Place } from '../planning/geocoding';
+import { hasImportedLeg, isSettledElevation } from '../planning/importedElevation';
+import { loopReturnText } from '../planning/loopReturnText';
 import {
-  DEFAULT_ROUTE_MODE, EMPTY_ROUTE, STRAIGHT_HINT, STRAIGHT_LABEL, WAY_TYPE_HINT, WAY_TYPE_LABEL, acceptLoopReturn, courseLegs, isLooped, isWaysMode,
-  routeFromTrack,
-  routeModeLabel, routePoints, routeProfileRows, routeTotals, routeVehicle, setRouteMode, straightenRoute, toggleWayType, waypointDistances,
-  type PlannedRoute, type RouteMode, type RoutePoint, type Waypoint,
+  DEFAULT_ROUTE_MODE, EMPTY_ROUTE, acceptLoopReturn, courseLegs, isLooped, routeFromTrack, routePoints, routeProfileRows, routeTotals, routeVehicle,
+  setRouteMode, straightenRoute, waypointDistances, type PlannedRoute, type RouteMode, type Waypoint,
 } from '../planning/route';
-import { wayTypesOf, waysMode } from '../planning/wayTypes';
+import { waysMode } from '../planning/wayTypes';
 import { buildRouteGpx, markLabel, waypointLabel } from '../planning/routeGpx';
 import { isOpenedRouteChanged, type RouteDraft } from '../planning/routeDraft';
 import { recordToRoute, routeImportedElevation, routeMarkGuide } from '../planning/routeRecord';
 import { END_COLOR, ROUTE_COLOR, START_COLOR } from '../planning/routeColors';
 import { routeSurfacePaths, routeSurfaces, type SurfaceCategory } from '../planning/surface';
-import { beepStartM, simulatedApproachMs, validationRadiusM, type MarkGuideSettings } from '../recording/markGuide';
+import type { MarkGuideSettings } from '../recording/markGuide';
 import { gradeColorPaths } from '../land/grade';
 import { canDownloadFiles, readPickedFile, safeFileName, saveToDownloads } from '../platform/files';
 import { currentPosition, locationPermissionGranted } from '../platform/location';
-import { isNativeApp } from '../platform/runtime';
 import { jsonStore } from '../platform/storage';
 
 /**
@@ -144,6 +125,9 @@ import { jsonStore } from '../platform/storage';
  * recharger ou fermer l'application le garde sans rien demander. S'il modifie un
  * itinéraire rangé, il s'y rattache une fois la liste lue ; changé ou supprimé entre-temps, celui-ci n'est pas écrasé :
  * le brouillon devient un itinéraire neuf.
+ *
+ * La page tient tous les états, les panneaux et la carte sont des pièces (`components/planning/`, lot 317) : un onglet
+ * fermé puis rouvert retrouve ses vues.
  */
 
 /**
@@ -156,7 +140,7 @@ const PREFS_KEY = STORAGE_KEYS.planning;
 
 interface PlanningPrefs {
   activityId?: string;
-  view?: { lat: number; lon: number; zoom: number };
+  view?: PlanMapView;
   loop?: boolean;
 }
 
@@ -167,124 +151,11 @@ const AUTO_LOCATE_MIN_ZOOM = 14;
 /** Hauteur du profil d'altitude du bloc Général, en px : plus haut que celui des analyses. */
 const PROFILE_HEIGHT_PX = 170;
 
-/** Ancre du bloc de la carte, que « Afficher » ramène à l'écran (`useZoomOnMap`). */
-const PLAN_MAP_ANCHOR = 'plan-carte';
-
-/**
- * Graphes de l'onglet « graphiques » dépliés (`TrackChartStack`), chacun replié
- * à part ; choix gardé sur l'appareil. Altitude d'abord : elle garde l'axe de
- * gauche du graphe superposé.
- */
-const ROUTE_GRAPH_FOLDS_DEFAULT = { altitude: true, vitesse: true };
-type RouteGraph = keyof typeof ROUTE_GRAPH_FOLDS_DEFAULT;
-
 /** Blocs dont un graphe porte « Voir sur la carte » de la pente. */
 const GRADE_BLOCKS = ['profil', 'graphes'] as const;
 
-/** Axe de l'altitude des graphes, seul ou superposé (à gauche). */
-const ALTITUDE_AXIS: TrackYAxis = { id: 'altitude', color: ALTITUDE_COLOR, unit: 'm', orientation: 'left', domain: ['auto', 'auto'], tickFormatter: (v) => `${v}`, width: 44 };
-/** Courbe de la vitesse prévue, seule ou superposée. */
-const SPEED_SERIES: TrackSeries<RouteChartRow> = { kind: 'line', key: 'speed', name: 'Vitesse prévue', yAxisId: 'speed', color: SPEED_COLOR, width: 2, activeDotR: 5 };
-
 const readPrefs = (): PlanningPrefs => jsonStore.read<PlanningPrefs>(PREFS_KEY) ?? {};
 const writePrefs = (patch: PlanningPrefs): void => jsonStore.write(PREFS_KEY, { ...readPrefs(), ...patch });
-
-/** Tronçon en échec, sur la carte (donnée de carte, donc en dur). */
-const ERROR_COLOR = '#c62828';
-/** Couleur de repli si celle de l'activité n'est pas un code couleur. */
-const FALLBACK_COLOR = '#6a1b9a';
-/**
- * Tracé et points intermédiaires toujours en bleu, celui de la voile, quelle
- * que soit l'activité : une activité verte ou rouge se confondrait avec le
- * départ ou l'arrivée.
- */
-/** Épaisseur du tracé prêt et des morceaux colorés par la pente. */
-const ROUTE_WEIGHT = 5;
-/** Liseré blanc sous le tracé, sur le fond satellite, le même que celui des analyses. */
-const HALO_STYLE = haloStyle(ROUTE_WEIGHT);
-/**
- * Styles du tracé, constants : Leaflet ne refait `setStyle` que si l'objet
- * change. Un tronçon prêt garde `dashArray` explicite : Leaflet garderait
- * sinon le pointillé du tronçon en attente.
- */
-const READY_STYLE: L.PathOptions = { color: ROUTE_COLOR, weight: ROUTE_WEIGHT, opacity: 0.9, dashArray: undefined, interactive: false };
-const PENDING_STYLE: L.PathOptions = { color: ROUTE_COLOR, weight: 4, opacity: 0.55, dashArray: '6 8', interactive: false };
-const ERROR_STYLE: L.PathOptions = { color: ERROR_COLOR, weight: 4, opacity: 0.9, dashArray: '6 8', interactive: false };
-/** Trait invisible et large : le toucher qui insère un point n'a pas à viser un trait de 5 px. */
-const HIT_STYLE: L.PathOptions = { color: ROUTE_COLOR, weight: 24, opacity: 0, bubblingMouseEvents: false };
-const legStyle = (status: 'pending' | 'ready' | 'error'): L.PathOptions =>
-  status === 'ready' ? READY_STYLE : status === 'error' ? ERROR_STYLE : PENDING_STYLE;
-
-/** Style d'un morceau du tracé coloré par la pente, un par couleur. */
-const gradeStyles = new Map<string, L.PathOptions>();
-const gradeStyle = (color: string): L.PathOptions => {
-  let style = gradeStyles.get(color);
-  if (!style) {
-    style = { color, weight: ROUTE_WEIGHT, opacity: 0.9, interactive: false };
-    gradeStyles.set(color, style);
-  }
-  return style;
-};
-
-/**
- * Positions Leaflet d'un tracé ou d'un point, gardées tant que la géométrie
- * ne change pas : un rendu de la page (survol du profil, saisie, onglet) ne
- * redonne pas à la carte des tableaux neufs, qu'elle reprojetterait.
- */
-const pathPositions = new WeakMap<ReadonlyArray<RoutePoint>, [number, number][]>();
-const latLngsOf = (points: ReadonlyArray<RoutePoint>): [number, number][] => {
-  let positions = pathPositions.get(points);
-  if (!positions) {
-    positions = points.map((p): [number, number] => [p.lat, p.lon]);
-    pathPositions.set(points, positions);
-  }
-  return positions;
-};
-const pointPositions = new WeakMap<Waypoint, [number, number]>();
-const latLngOf = (w: Waypoint): [number, number] => {
-  let position = pointPositions.get(w);
-  if (!position) {
-    position = [w.lat, w.lon];
-    pointPositions.set(w, position);
-  }
-  return position;
-};
-/** Sur une boucle, un seul repère au départ, qui est aussi l'arrivée : moitié vert, moitié rouge. */
-const LOOP_FILL = `linear-gradient(90deg, ${START_COLOR} 50%, ${END_COLOR} 50%)`;
-
-const safeColor = (color: string): string => (/^#[0-9a-f]{3,8}$/i.test(color) ? color : FALLBACK_COLOR);
-
-/**
- * Repères des points, lettrés, gardés d'un rendu à l'autre : Leaflet ne les
- * redessine que s'ils changent. `fill` : fond CSS, couleur ou dégradé.
- */
-const waypointIcons = divIconCache();
-const waypointIcon = (label: string, fill: string, selected: boolean): L.DivIcon => waypointIcons(`${label}|${fill}|${selected}`, () => ({
-  className: 'plan-marker',
-  html: `<span class="plan-marker__dot${selected ? ' plan-marker__dot--selected' : ''}" style="background:${fill}">${label}</span>`,
-  iconSize: [30, 30],
-  iconAnchor: [15, 15],
-}));
-
-const toWaypoint = (latlng: L.LatLng): Waypoint => ({ lat: latlng.lat, lon: latlng.lng });
-
-/** Toucher de la carte, prise en main (toucher, glisser, zoomer), et vue retenue pour la prochaine ouverture. */
-function MapEvents({ onTap, onTakeOver }: { onTap: (w: Waypoint) => void; onTakeOver: () => void }) {
-  useMapEvents({
-    click: (e) => {
-      onTakeOver();
-      onTap(toWaypoint(e.latlng));
-    },
-    dragstart: onTakeOver,
-    zoomstart: onTakeOver,
-    moveend: (e) => {
-      const map = e.target as L.Map;
-      const center = map.getCenter();
-      writePrefs({ view: { lat: center.lat, lon: center.lng, zoom: map.getZoom() } });
-    },
-  });
-  return null;
-}
 
 /** Aucune action à mener en quittant une carte vide : ce qui reste (nom, bips) est simplement abandonné. */
 const noop = () => {};
@@ -324,83 +195,12 @@ const PLANNING_SECTION_DEFAULTS: Record<PlanningSection, boolean> = {
   liste: false,
 };
 
-/**
- * Bloc d'un onglet, montré tant que l'onglet est ouvert (état mémorisé) ; son
- * titre le ferme. Il se redimensionne en hauteur sur ordinateur
- * (`ResizablePanel`, taille mémorisée sous `id`, à ne pas renommer).
- */
-function PlanBlock({ id, label, open, onToggle, aside, helpKey, children }: {
-  id: string;
-  label: string;
-  open: boolean;
-  onToggle: () => void;
-  aside?: ReactNode;
-  /** Le « ? » du bloc, à droite de son titre ; son texte (`HelpText`) vient en tête des enfants. */
-  helpKey?: string;
-  children: ReactNode;
-}) {
-  if (!open) return null;
-  return (
-    <ResizablePanel id={id} direction="vertical" minHeight={80} style={CARD_STYLE}>
-      <div className="plan-block__head">
-        <PanelTitle label={label} open={open} onToggle={onToggle} helpKey={helpKey} />
-        {aside}
-      </div>
-      {children}
-    </ResizablePanel>
-  );
-}
-
-/** Liste du « ? » du tracé, lue ici : ouvrir une aide ne redessine pas toute la page. */
-function PlanTraceHelp({ children }: { children: ReactNode }) {
-  return useHelp('plan:trace')?.open ? <ul className="plan-help">{children}</ul> : null;
-}
-
-/**
- * Façon de relier les points : les types de voie cochés, et la ligne droite à
- * part. Toucher un type le coche ou le décoche (le dernier reste coché) ;
- * toucher « Ligne droite » la choisit seule. Sert à la barre au-dessus de la
- * carte (tout l'itinéraire et les points suivants) et au tronçon d'un point sélectionné ; sur
- * une trace importée, rien n'est coché, et choisir refait le tronçon. `straightOff` : mode
- * rendu quand on retouche « Ligne droite » allumée (le tronçon d'un point) ; sans lui, elle
- * reste allumée. `children` suit la ligne droite, dans la même rangée (le bouton « Boucle »,
- * au-dessus de la carte).
- */
-function WayPicker({ mode, label, compact, className, style, straightOff, onChange, children }: {
-  mode: RouteMode;
-  label: string;
-  compact?: boolean;
-  className?: string;
-  style?: React.CSSProperties;
-  straightOff?: RouteMode;
-  onChange: (mode: RouteMode) => void;
-  children?: ReactNode;
-}) {
-  return (
-    <WayTypeTabs checked={isWaysMode(mode) ? wayTypesOf(mode) : []} onToggle={(t) => onChange(toggleWayType(mode, t))} label={label}
-      compact={compact} className={className} style={style}>
-      <button type="button" className="ui-tab plan-modes__straight" aria-pressed={mode === 'straight'} title={STRAIGHT_HINT}
-        onClick={() => onChange(mode === 'straight' && straightOff ? straightOff : 'straight')}>
-        {STRAIGHT_LABEL}
-      </button>
-      {children}
-    </WayTypeTabs>
-  );
-}
-
 /** Types de voie cochés à l'arrivée sur une activité : les siens ; sans eux (voile), le mode par défaut. */
 const activityMode = (activity: Activity | null): RouteMode => (activity ? waysMode(effectiveWayTypes(activity)) : null) ?? DEFAULT_ROUTE_MODE;
 
 /** Pas des altitudes demandées à l'IGN pour une trace chargée : celui de l'activité, `null` en voile et en surf ; sans activité, celui de la course. */
 const terrainStepOf = (activity: Activity | null): number | null =>
   activity ? resolveTerrainStepM(readStoredSettings(), activity) : getSportProfile('running').terrainElevationStepM;
-
-const IMPORTED_ELEVATION_TEXT: Record<ImportedElevationStatus, string> = {
-  searching: 'Altitude IGN en cours… (celle du GPS en attendant)',
-  ign: 'Altitude IGN.',
-  outside: "Altitude du GPS : le tracé est hors de la couverture de l'IGN.",
-  error: "Altitude du GPS : l'IGN n'a pas répondu.",
-};
 
 function PlanningPage() {
   // Une activité cachée dans Réglages n'est ni proposée (`ActivitySheet`) ni reprise (§10, point 100).
@@ -422,8 +222,6 @@ function PlanningPage() {
   const markCourse = activity !== null && usesMarkCourse(activityFamily(activity));
   const distanceUnit = activity ? effectiveDistanceUnit(activity) : 'km';
   const speedUnit = activity ? effectiveSpeedUnit(activity) : 'kmh';
-  /** Le kilomètre-effort (100 m de D+ comptent 1 km), dit dans l'unité de distance de l'activité. */
-  const effortDistance = `${commaDecimal(toFixedNumber(toDisplayDistance(1000, distanceUnit), 2))} ${DISTANCE_UNIT_SYMBOL[distanceUnit]}`;
   const minGainM = ELEVATION_PRESETS.route.minGainM;
   const gradeRange = useMemo(() => (activity ? effectiveGradeRange(activity) : null), [activity]);
   const color = safeColor(activity?.color ?? FALLBACK_COLOR);
@@ -514,11 +312,11 @@ function PlanningPage() {
   /** Échec du chargement d'un GPX, montré dans le bloc Tracé. */
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Recherche d'un lieu.
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState<Place[] | null>(null);
-  const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
+  // Recherche d'un lieu, puis le lieu choisi, proposé sur la carte.
+  const search = usePlanSearch(() => {
+    const center = map?.getCenter();
+    return center ? { lat: center.lat, lon: center.lng } : undefined;
+  });
   const [candidate, setCandidate] = useState<Place | null>(null);
   // Le retour d'Android ferme la fiche du point ou le lieu proposé avant de quitter la page (lot 158).
   const selectedOpen = selected !== null;
@@ -540,9 +338,6 @@ function PlanningPage() {
 
   const points = useMemo(() => routePoints(route), [route]);
   const totals = useMemo(() => routeTotals(route, minGainM), [route, minGainM]);
-  /** Source de l'altitude d'une trace chargée, dite tant qu'une trace importée est sur la carte. */
-  const importedElevationText =
-    planner.importedElevation !== null && hasImportedLeg(route) ? IMPORTED_ELEVATION_TEXT[planner.importedElevation] : null;
   const surfaces = useMemo(() => routeSurfaces(route.legs), [route.legs]);
   /**
    * « Voir sur la carte » du bloc Surface, et celui de la pente sous le graphe
@@ -585,28 +380,11 @@ function PlanningPage() {
   const looped = isLooped(route);
   /** Retour de la boucle en mode « Boucle », quand il se calcule à part (`loopReturn`). */
   const returnLeg = loopOn && looped ? route.legs[route.legs.length - 1] : undefined;
-  const returnMark = returnLeg?.loopReturn;
-  const returnPending = returnLeg?.status === 'pending' && returnMark !== undefined;
+  const returnPending = returnLeg?.status === 'pending' && returnLeg.loopReturn !== undefined;
   /** Tronçons de l'aller encore en calcul : le retour attend qu'ils le soient tous. */
   const tracePending = totals.pendingLegs - (returnPending ? 1 : 0);
   /** Ligne d'état du retour calculé : longueur, rapport à l'aller, part commune avec lui. */
-  const returnStatus = (() => {
-    if (!returnMark || returnLeg?.status !== 'ready') return null;
-    if (!returnMark.outcome || returnMark.sharedM === undefined) return 'Retour enregistré avec l\'itinéraire.';
-    const n = route.waypoints.length;
-    const returnM = distances[n - 1].legM;
-    const outboundM = distances[n - 2].cumulativeM;
-    const km = (m: number) => formatDistance(m, distanceUnit, 1);
-    const variant = returnMark.variant > 0 ? ` (variante ${returnMark.variant + 1})` : '';
-    if (returnMark.outcome === 'avoided') {
-      const ratio = outboundM > 0 ? ` (${commaDecimal(toFixedNumber(returnM / outboundM, 2))} × l'aller)` : '';
-      return `Retour par d'autres voies${variant} : ${km(returnM)}${ratio}, ${km(returnMark.sharedM)} sur l'aller.`;
-    }
-    const why = returnMark.tooLong
-      ? 'Aller trop long pour éviter ses voies'
-      : `Pas de retour par d'autres voies sous ${loopRatio ?? '—'} × l'aller`;
-    return `${why} : retour le plus court${variant}, ${km(returnMark.sharedM)} sur l'aller. Posez des points sur le retour pour le modeler.`;
-  })();
+  const returnStatus = loopReturnText({ leg: returnLeg, distances, distanceUnit, maxRatio: loopRatio });
   /** Nom des points : numéros des balises (voile, surf), lettres ailleurs. */
   const label = markCourse ? markLabel : waypointLabel;
   /** Nom d'un point ; sur une boucle, l'arrivée est le départ : A, ou 1. */
@@ -722,7 +500,7 @@ function PlanningPage() {
     onOpen: () => {
       setSelected(null);
       setCandidate(null);
-      setResults(null);
+      search.closeResults();
     },
     highlight,
     points: profile,
@@ -736,57 +514,19 @@ function PlanningPage() {
   /** Emprise du tracé, où la carte plein écran se cadre faute de tronçon montré. */
   const profileBounds = useMemo(() => trackBounds(profile), [profile]);
 
-  const distanceSymbol = DISTANCE_UNIT_SYMBOL[distanceUnit];
-  const speedAxis: TrackYAxis = {
-    id: 'speed', color: SPEED_COLOR, unit: speedUnitLabel(speedUnit, distanceUnit), domain: inverse ? ['auto', 'auto'] : [0, 'auto'], reversed: inverse,
-    tickFormatter: (v) => formatSpeedValue(v, speedUnit), width: 46,
-  };
-  const altitudeGraph: StackChart<RouteChartRow, RouteGraph> = {
-    key: 'altitude', label: 'Altitude', color: ALTITUDE_COLOR,
-    value: (i) => ({ text: profile[i] ? profileAltitudeText(profile[i]) : '—', color: ALTITUDE_COLOR }),
-    separate: {
-      axis: ALTITUDE_AXIS,
-      series: (v, id) => ({
-        kind: 'area', key: 'altitude', name: 'Altitude', yAxisId: 'altitude', color: ALTITUDE_COLOR, width: 2, activeDotR: 5, fillOpacity: 0.35, gradient: { id, stops: v.stops },
-      }),
-    },
-    overlay: {
-      axis: ALTITUDE_AXIS,
-      series: (v, id) => ({
-        kind: 'area', key: 'altitude', name: 'Altitude', yAxisId: 'altitude', color: ALTITUDE_COLOR, width: 1.5, activeDotR: 4, fillOpacity: 0.3, gradient: { id, stops: v.stops },
-      }),
-    },
-    below: gradeRange && (
-      <GradeLegendRow label="Altitude colorée par la pente, montée ou descente :" gradeRange={gradeRange} onMap={gradeOnMap} onToggleMap={toggleGradeOnMap} />
-    ),
-  };
-  const speedGraph: StackChart<RouteChartRow, RouteGraph> = {
-    key: 'vitesse', label: 'Vitesse prévue', color: SPEED_COLOR,
-    value: (i) => ({ text: formatLandSpeed(speedProfile?.speedMs[i] ?? null, speedUnit, distanceUnit), color: SPEED_COLOR }),
-    separate: { axis: speedAxis, series: () => SPEED_SERIES },
-    overlay: { axis: speedAxis, series: () => SPEED_SERIES },
-  };
   /** Graphes que l'itinéraire peut montrer : l'altitude s'il en a, la vitesse prévue s'il a un temps estimé. */
-  const graphCharts: StackChart<RouteChartRow, RouteGraph>[] = [
-    ...(routeHasElevation ? [altitudeGraph] : []),
-    ...(speedProfile ? [speedGraph] : []),
-  ];
+  const graphCharts = routeGraphCharts({
+    profile, hasElevation: routeHasElevation, speedProfile, speedUnit, distanceUnit, inverse, gradeRange, gradeOnMap, onToggleGrade: toggleGradeOnMap,
+  });
   const altitudeGraphShown = graphsOpen && shownCharts(graphCharts, graphFolds.open).some((c) => c.key === 'altitude');
-  /** Distance du point survolé, et le temps écoulé estimé quand il y en a un : « 12,3 km · ≈ 1 h 05 ». */
-  const graphAt = (i: number) => {
-    const at = profileDistanceText(profileDist[i], distanceUnit);
-    const elapsed = speedProfile?.elapsedS[i];
-    return elapsed !== undefined ? `${at} · ≈ ${formatDuration(elapsed * 1000)}` : at;
-  };
   /** Pile des graphes, dans son panneau et sous la carte en plein écran (`idSuffix` y distingue les dégradés). */
   const graphStack = (idSuffix: string) => (
-    <TrackChartStack charts={graphCharts} folds={graphFolds} mode={chartMode} zoom={routeCharts.zoom} rowsAt={routeCharts.rowsAt}
-      stopsAt={routeCharts.stopsAt} x={distanceX(distanceSymbol)} axis={profileDist} atLabel={graphAt} syncId="planning"
-      onShowOnMap={() => zoomOnMap.show('graphes')} gradientId={graphGradientId} idSuffix={idSuffix} />
+    <PlanGraphStack charts={graphCharts} folds={graphFolds} mode={chartMode} routeCharts={routeCharts} profileDist={profileDist}
+      distanceUnit={distanceUnit} speedProfile={speedProfile} onShowOnMap={() => zoomOnMap.show('graphes')} gradientId={graphGradientId} idSuffix={idSuffix} />
   );
   /** Profil compact de « général », dans son panneau et sous la carte en plein écran (`gradientSuffix`). */
   const profileChart = (gradientSuffix: string) => (
-    <ElevationProfileMini rows={chartRows} stops={gradeStops} gradientId={`${gradientId}${gradientSuffix}`} distanceSymbol={distanceSymbol}
+    <ElevationProfileMini rows={chartRows} stops={gradeStops} gradientId={`${gradientId}${gradientSuffix}`} distanceSymbol={DISTANCE_UNIT_SYMBOL[distanceUnit]}
       zoom={zoom} read={readProfile} onShowOnMap={() => zoomOnMap.show('profil')}
       height={PROFILE_HEIGHT_PX} grid />
   );
@@ -806,10 +546,10 @@ function PlanningPage() {
 
   const onMapTap = (w: Waypoint) => {
     // Un toucher ferme d'abord ce qui est ouvert, sans poser de point par mégarde.
-    if (selected !== null || candidate !== null || results !== null) {
+    if (selected !== null || candidate !== null || search.results !== null) {
       setSelected(null);
       setCandidate(null);
-      setResults(null);
+      search.closeResults();
       return;
     }
     if (locked) return;
@@ -830,7 +570,7 @@ function PlanningPage() {
     const w = route.waypoints[index];
     if (!w) return;
     setCandidate(null);
-    setResults(null);
+    search.closeResults();
     setSelected(index);
     map?.panTo([w.lat, w.lon]);
   };
@@ -864,38 +604,10 @@ function PlanningPage() {
     dragend: (e) => movePoint(i, toWaypoint((e.target as L.Marker).getLatLng()), editMode),
   })), [waypointCount, movePoint, editMode, locked]);
 
-  // --- Recherche ---
-
-  // Une recherche en cours est abandonnée quand une autre part, ou en quittant la page : une réponse périmée ne remplace pas la dernière demande.
-  const searchControl = useRef<AbortController | null>(null);
-  useEffect(() => () => searchControl.current?.abort(), []);
-
-  const onSearch = async (e: FormEvent) => {
-    e.preventDefault();
-    const text = query.trim();
-    if (text === '') return;
-    searchControl.current?.abort();
-    const controller = new AbortController();
-    searchControl.current = controller;
-    setSearching(true);
-    setSearchError(null);
-    try {
-      const center = map?.getCenter();
-      const found = await searchPlaces(text, center ? { lat: center.lat, lon: center.lng } : undefined, controller.signal);
-      if (controller.signal.aborted) return;
-      setResults(found);
-      if (found.length === 0) setSearchError('Aucun lieu trouvé.');
-    } catch (err) {
-      if (controller.signal.aborted || isAbortError(err)) return;
-      setResults(null);
-      setSearchError(plainError(err, 'Recherche impossible.'));
-    } finally {
-      if (searchControl.current === controller) setSearching(false);
-    }
-  };
+  // --- Lieu cherché, ma position ---
 
   const choosePlace = (place: Place) => {
-    setResults(null);
+    search.closeResults();
     setSelected(null);
     setCandidate(place);
     takeOver();
@@ -910,7 +622,7 @@ function PlanningPage() {
       const fix = recording ? getLastFix() : await currentPosition();
       if (!fix) throw new Error('Aucune position reçue pour l\'instant.');
       setSelected(null);
-      setResults(null);
+      search.closeResults();
       setCandidate({ label: 'Votre position', detail: '', lat: fix.lat, lon: fix.lon });
       map?.setView([fix.lat, fix.lon], Math.max(map.getZoom(), 15));
     } catch (err) {
@@ -1083,7 +795,7 @@ function PlanningPage() {
     if (guessed) setActivityId(guessed.id);
     setSelected(null);
     setCandidate(null);
-    setResults(null);
+    search.closeResults();
     setMessage(null);
     resetZooms();
     fitTo(loaded);
@@ -1190,7 +902,6 @@ function PlanningPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map]);
 
-  const selectedLeg = selected !== null && selected > 0 ? route.legs[selected - 1] : undefined;
   /** Aller ou retour encore en calcul : rien à enregistrer ni à exporter avant la fin, sinon la ligne droite provisoire partirait. */
   const computing = tracePending > 0 || returnPending;
   const canSave = library.canSave && route.waypoints.length >= 2 && !saving && !current?.readOnly && !computing && awaited === null;
@@ -1243,54 +954,25 @@ function PlanningPage() {
     setOpenMark(to);
   };
 
-  /**
-   * Calques de la carte, un seul jeu pour la carte de la page et sa vue plein écran. `editable` : la carte de la
-   * page, où l'on touche le tracé et déplace les points (sauf verrouillée) ; la vue plein écran ne fait que montrer
-   * (on modifie le tracé carte fermée).
-   */
+  /** Point monté, descendu ou retiré depuis la liste : le bandeau de la carte se ferme, les points ont changé de numéro. */
+  const reorderPoint = (from: number, to: number) => {
+    planner.reorder(from, to, editMode);
+    setSelected(null);
+  };
+  const removePoint = (index: number) => {
+    planner.remove(index, editMode);
+    setSelected(null);
+  };
+  /** Actions sur le tracé entier, les mêmes dans l'onglet « tracé » et dans « tracé et balises ». */
+  const routeActions: PlanRouteActionsProps = {
+    planner, editMode, loopOn, looped, cannotErase, onErase: eraseRoute, onLoadGpx: (e) => void loadGpx(e),
+  };
+
+  /** Calques de la carte, un seul jeu pour la carte de la page (`editable`) et sa vue plein écran. */
   const planLayers = (editable: boolean) => (
-    <>
-      {/* Fond de la famille de l'activité planifiée : celui de ses analyses, changé ici aussi. */}
-      <BaseTileLayer family={mapFamily} />
-      {satellite && route.legs.map((leg, i) => (
-        <Polyline key={`halo-${i}`} positions={latLngsOf(leg.points)} pathOptions={HALO_STYLE} />
-      ))}
-      {/* Sous les tronçons : un tronçon en calcul ou en échec garde son pointillé par-dessus. */}
-      {gradePaths?.map((path, idx) => (
-        <Polyline key={`grade-${idx}`} positions={path.positions} pathOptions={gradeStyle(path.color)} />
-      ))}
-      {route.legs.map((leg, i) => {
-        const positions = latLngsOf(leg.points);
-        const surfacePaths = legSurfacePaths?.[i];
-        return (
-          <Fragment key={i}>
-            {surfacePaths
-              ? <SurfaceLayer paths={surfacePaths} />
-              : gradePaths && leg.status === 'ready' ? null
-                : <Polyline positions={positions} pathOptions={legStyle(leg.status)} />}
-            {editable && !locked && <Polyline positions={positions} pathOptions={HIT_STYLE} eventHandlers={legHandlers[i]} />}
-          </Fragment>
-        );
-      })}
-      {selectedSurface && shownSurfacePaths && <SurfaceHighlight paths={shownSurfacePaths} category={selectedSurface} />}
-      {/* Tronçon du graphe montré (« Afficher », « +carte »), en violet ; il suit le zoom de son graphe. */}
-      {zoomOnMap.path && <ZoomPathLayer source={zoomOnMap.path} />}
-      {/* Sur une boucle, l'arrivée est au départ : un seul repère, A, qui les déplace ensemble. */}
-      {(looped ? route.waypoints.slice(0, -1) : route.waypoints).map((w, i) => (
-        <Marker
-          key={i}
-          position={latLngOf(w)}
-          draggable={editable && !locked}
-          interactive={editable}
-          icon={waypointIcon(label(i), markerFill(i), selected === i)}
-          eventHandlers={editable ? markerHandlers[i] : undefined} />
-      ))}
-      {editable && candidate && (
-        <CircleMarker center={[candidate.lat, candidate.lon]} radius={9}
-          pathOptions={{ color: '#ffffff', weight: 3, fillColor: ROUTE_COLOR, fillOpacity: 0.6 }} />
-      )}
-      <HoveredTrackMarker points={profile} />
-    </>
+    <PlanMapLayers editable={editable} locked={locked} family={mapFamily} satellite={satellite} route={route} looped={looped} selected={selected}
+      candidate={candidate} gradePaths={gradePaths} legSurfacePaths={legSurfacePaths} selectedSurface={selectedSurface} shownSurfacePaths={shownSurfacePaths}
+      zoomPath={zoomOnMap.path} profile={profile} label={label} markerFill={markerFill} legHandlers={legHandlers} markerHandlers={markerHandlers} />
   );
   /** Graphes sous la carte en plein écran : ceux du panneau d'où vient « +carte ». */
   const companion = zoomOnMap.companionPanel === 'graphes' ? graphStack('-plein')
@@ -1330,433 +1012,56 @@ function PlanningPage() {
               </WayPicker>
             )}
           </div>
-          <form className="plan-search" onSubmit={(e) => void onSearch(e)}>
-            <input
-              type="search"
-              className="ui-field"
-              placeholder="Chercher un lieu : commune, sommet, refuge…"
-              aria-label="Chercher un lieu"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)} />
-            <Button type="submit" disabled={searching || query.trim() === ''}>{searching ? 'Recherche…' : 'Chercher'}</Button>
-          </form>
-          {searchError && <div className="ui-alert ui-alert--warning">{searchError}</div>}
-          {locateError && <div className="ui-alert ui-alert--warning">{locateError}</div>}
-          {results && results.length > 0 && (
-            <ul className="plan-results">
-              {results.map((place, i) => (
-                <li key={i}>
-                  <button type="button" onClick={() => choosePlace(place)}>
-                    <strong>{place.label}</strong>
-                    {place.detail && <span>{place.detail}</span>}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+          <PlanSearch search={search} locateError={locateError} onChoose={choosePlace} />
 
-          <ResizablePanel id="planning.carte" anchorId={PLAN_MAP_ANCHOR} direction="vertical" minHeight={240} className="plan-map ui-overflow-hidden">
-            <MapContainer ref={setMap} center={[initialView.lat, initialView.lon]} zoom={initialView.zoom} className="ui-fill">
-              <MapAutoResize />
-              <MapEvents onTap={onMapTap} onTakeOver={takeOver} />
-              <MapFocusControl focus={zoomOnMap.focus} />
-              {planLayers(true)}
-            </MapContainer>
-            <div className="plan-map-tools theme-light">
-              <div className="plan-map-tools__row">
-                <Button size="s" variant="danger" onClick={eraseRoute} disabled={cannotErase}
-                  aria-label="Effacer l'itinéraire" title="Effacer l'itinéraire : « Précédent » le rend">
-                  <IconTrash size={16} />
-                </Button>
-                <Button size="s" onClick={() => void locate()} disabled={locating}>
-                  {locating ? 'Recherche…' : 'Ma position'}
-                </Button>
-              </div>
-              <Button size="s" onClick={planner.undo} disabled={!planner.canUndo} aria-label="Précédent : défaire la dernière modification">
-                <IconUndo size={16} />
-                Précédent
-              </Button>
-              <Button size="s" onClick={toggleLock}
-                aria-label={locked ? "Modifier l'itinéraire" : "Verrouiller l'itinéraire"}
-                title={locked ? "Itinéraire verrouillé : toucher pour le modifier" : "Itinéraire modifiable : toucher pour le verrouiller, la carte ne posera plus de point"}>
-                {/* L'icône dit l'état (crayon barré : verrouillé), pas le geste (n° 266, 29/11). */}
-                {locked ? <IconPencilOff size={16} /> : <IconPencil size={16} />}
-              </Button>
-            </div>
-
-            {selected !== null && route.waypoints[selected] && (
-              <div className="plan-overlay theme-light">
-                <strong>{markCourse ? 'Balise' : 'Point'} {pointLabel(selected)}</strong>
-                {selectedLeg && !markCourse && (
-                  <div className="plan-overlay__field">
-                    <span>Pour y venir{selectedLeg.mode === 'imported' && ' (trace importée)'}</span>
-                    <WayPicker mode={selectedLeg.mode} label={`Façon de venir au point ${pointLabel(selected)}`} compact
-                      straightOff={editMode !== 'straight' ? editMode : activityMode(activity)}
-                      onChange={(m) => planner.setLegMode(selected - 1, m)} />
-                  </div>
-                )}
-                {selected === 0 && route.waypoints.length >= 2 && !looped && !loopOn && (
-                  <>
-                    <Button size="s" variant="primary" onClick={() => { planner.closeLoop(editMode); setSelected(null); }}>Boucler ici</Button>
-                    {editMode !== 'straight' && (
-                      <Button size="s" onClick={() => { planner.closeLoop('straight'); setSelected(null); }}>En ligne droite</Button>
-                    )}
-                  </>
-                )}
-                <Button size="s" variant="danger" onClick={() => { planner.remove(selected, editMode); setSelected(null); }}>Retirer</Button>
-                <button type="button" className="plan-overlay__close" aria-label="Fermer" onClick={() => setSelected(null)}>×</button>
-                {selectedLeg?.status === 'error' && <p className="plan-overlay__error">{selectedLeg.error}</p>}
-              </div>
-            )}
-            {candidate && (
-              <div className="plan-overlay theme-light">
-                <span className="plan-overlay__place"><strong>{candidate.label}</strong>{candidate.detail && ` · ${candidate.detail}`}</span>
-                <Button size="s" variant="primary" onClick={() => { planner.add(candidate, editMode); setCandidate(null); }}>
-                  {markCourse ? 'Ajouter cette balise' : 'Ajouter ce point'}
-                </Button>
-                <button type="button" className="plan-overlay__close" aria-label="Fermer" onClick={() => setCandidate(null)}>×</button>
-              </div>
-            )}
-          </ResizablePanel>
-          {/* Hors des onglets : l'état du calcul se voit même onglet Tracé fermé. */}
-          {loadError && <div className="ui-alert ui-alert--warning">{loadError}</div>}
-          {tracePending > 0 && (
-            <div className="plan-status">Calcul du tracé… ({tracePending} tronçon{tracePending > 1 ? 's' : ''})</div>
-          )}
-          {tracePending === 0 && returnPending && <div className="plan-status">Calcul du retour…</div>}
-          {returnStatus && (
-            <div className="plan-status plan-loop-status">
-              <span>{returnStatus}</span>
-              <Button size="s" onClick={planner.otherReturn}>Autre retour</Button>
-            </div>
-          )}
-          {firstError && (
-            <div className="ui-alert ui-alert--warning plan-error">
-              <span>{totals.errorLegs > 1 ? `${totals.errorLegs} tronçons en ligne droite. ` : ''}{firstError}</span>
-              <Button size="s" onClick={planner.retry}>Réessayer</Button>
-            </div>
-          )}
+          <PlanMap mapRef={setMap} initialView={initialView} onView={(view) => writePrefs({ view })} onTap={onMapTap} onTakeOver={takeOver}
+            focus={zoomOnMap.focus} layers={planLayers(true)} planner={planner} editMode={editMode} waysMode={() => activityMode(activity)}
+            markCourse={markCourse} looped={looped} loopOn={loopOn} locked={locked} onToggleLock={toggleLock} cannotErase={cannotErase} onErase={eraseRoute}
+            locating={locating} onLocate={() => void locate()} selected={selected} onCloseSelected={() => setSelected(null)} pointLabel={pointLabel}
+            candidate={candidate} onCloseCandidate={() => setCandidate(null)} />
+          <PlanStatus loadError={loadError} tracePending={tracePending} returnPending={returnPending} returnStatus={returnStatus}
+            onOtherReturn={planner.otherReturn} firstError={firstError} errorLegs={totals.errorLegs} onRetry={planner.retry} />
         </div>
 
         <div className="plan-panel">
           <SectionTabs sections={sections} open={open} onToggle={toggle} accent={color} />
           {markCourse && (
-            <PlanBlock id="planning.trace-balises" label={`Tracé et balises (${markCount})`} open={open.traceBalises}
-              onToggle={() => toggle('traceBalises')} helpKey="plan:trace">
-              <PlanTraceHelp>
-                  <li>Touchez la carte pour poser les balises : 1, puis 2, puis 3… Le départ est en vert, l'arrivée en rouge.</li>
-                  <li>Les balises sont reliées en ligne droite : sur l'eau, pas de chemin à suivre.</li>
-                  <li>Touchez le parcours pour insérer une balise entre deux autres ; faites glisser une balise pour la déplacer.</li>
-                  <li>Touchez une balise pour la retirer ; touchez la 1 pour boucler, retour au départ.</li>
-                  <li>« Précédent » défait la dernière modification. Touchez une balise de la liste pour la monter, la descendre ou la retirer.</li>
-                  <li>Le crayon, sur la carte, verrouille le parcours pour la déplacer sans poser de balise ; un parcours rangé s'ouvre verrouillé, le crayon le rend modifiable.</li>
-                  <li>
-                    En navigation (« Partir »), chaque balise, départ compris, se valide en passant près d'elle, avec des bips de plus en plus
-                    rapides à l'approche ; « Passer » saute une balise. Distances, rythme et vibration se règlent dans Réglages.
-                  </li>
-                  <li>« Charger un GPX » reprend telle quelle une trace téléchargée ailleurs ; touchez-la pour y poser des balises.</li>
-              </PlanTraceHelp>
-              <div className="plan-stats">
-                <div className="plan-stat"><span>Distance</span><strong className="num">{formatDistance(totals.distanceM, distanceUnit, toDisplayDistance(totals.distanceM, distanceUnit) >= 100 ? 1 : 2)}</strong></div>
-                <div className="plan-stat"><span>Balises</span><strong className="num">{route.waypoints.length - (looped ? 1 : 0)}</strong></div>
-                <div className="plan-stat">
-                  <span>Plus long bord</span>
-                  <strong className="num">{legs.length > 0 ? formatDistance(Math.max(...legs.map((l) => l.distanceM)), distanceUnit) : '—'}</strong>
-                </div>
-              </div>
-              <div className="plan-actions plan-actions--course">
-                <Button size="s" onClick={planner.undo} disabled={!planner.canUndo}>
-                  <IconUndo size={16} />
-                  Précédent
-                </Button>
-                <Button size="s" onClick={planner.reverse} disabled={route.waypoints.length < 2}>Inverser</Button>
-                {!loopOn && (
-                  <Button size="s" onClick={() => planner.closeLoop(editMode)} disabled={route.waypoints.length < 2 || looped}>Boucler</Button>
-                )}
-                <label className="ui-btn ui-btn--secondary ui-btn--s">
-                  <IconFile size={16} />
-                  Charger un GPX
-                  {/* Sur le téléphone, pas de filtre : Android grise parfois les GPX. Le contenu est vérifié à la lecture. */}
-                  <input type="file" accept={isNativeApp() ? undefined : '.gpx'} hidden onChange={(e) => void loadGpx(e)} />
-                </label>
-                <Button size="s" variant="ghost" onClick={eraseRoute} disabled={cannotErase}>Tout effacer</Button>
-              </div>
-              {route.waypoints.length === 0 ? (
-                <p className="plan-note">Touchez la carte pour poser le départ, puis les balises.</p>
-              ) : (
-                <ol className="plan-points plan-marks">
-                  {route.waypoints.map((_, i) => {
-                    const last = route.waypoints.length - 1;
-                    const bord = i > 0 ? legs[i - 1] : undefined;
-                    const leg = i > 0 ? route.legs[i - 1] : undefined;
-                    const unfolded = openMark === i;
-                    const end = i === last && i > 0 ? (looped ? ' · retour au départ' : ' · arrivée') : '';
-                    return (
-                      <li key={i} className={unfolded ? 'plan-point plan-mark plan-point--selected' : 'plan-point plan-mark'}>
-                        <button type="button" className="plan-mark__main" aria-expanded={unfolded}
-                          onClick={() => setOpenMark(unfolded ? null : i)}>
-                          <span className="plan-point__dot" style={{ background: pointFill(i) }}>{pointLabel(i)}</span>
-                          <span className="plan-mark__text num">
-                            {bord ? <><strong>{formatDistance(bord.distanceM, distanceUnit)}</strong> · {roundBearingDeg(bord.bearingDeg)}°</> : <strong>Départ</strong>}
-                            {end && <span className="plan-mark__end">{end}</span>}
-                          </span>
-                          <IconChevronDown size={16} className={unfolded ? 'plan-mark__chevron plan-mark__chevron--open' : 'plan-mark__chevron'} />
-                        </button>
-                        {unfolded && (
-                          <span className="plan-mark__actions">
-                            <Button size="s" disabled={i === 0} onClick={() => moveMark(i, i - 1)}>Monter</Button>
-                            <Button size="s" disabled={i === last} onClick={() => moveMark(i, i + 1)}>Descendre</Button>
-                            <Button size="s" variant="ghost" onClick={() => { planner.remove(i, editMode); setSelected(null); setOpenMark(null); }}>Retirer</Button>
-                          </span>
-                        )}
-                        {leg?.status === 'error' && <p className="plan-point__error">{leg.error}</p>}
-                        {leg?.status === 'pending' && <p className="plan-point__pending">Calcul du tronçon…</p>}
-                      </li>
-                    );
-                  })}
-                </ol>
-              )}
-            </PlanBlock>
+            <PlanMarksPanel open={open.traceBalises} onToggle={() => toggle('traceBalises')} totals={totals} distanceUnit={distanceUnit} legs={legs}
+              markCount={markCount} pointLabel={pointLabel} pointFill={pointFill} openMark={openMark} setOpenMark={setOpenMark} onMove={moveMark}
+              onRemove={(i) => { removePoint(i); setOpenMark(null); }} actions={routeActions} />
           )}
           {!markCourse && (
-            <PlanBlock id="planning.profil" label="Général" open={open.profil} onToggle={() => toggle('profil')}
-              helpKey={(hasElevation && gradeRange) || (durationSettings && pace) ? 'plan:general' : undefined}>
-              <HelpText helpKey="plan:general" note>
-                {hasElevation && gradeRange && `${zoomHint(narrow, 'la courbe')}${narrow ? ' « +carte » la montre sur la carte en plein écran.' : ''} `}
-                {durationSettings && pace && (
-                  <>
-                    Temps estimé {pace.level === 'sorties' ? "d'après vos dernières sorties" : `au niveau ${PACE_LEVEL_LABEL[pace.level].toLowerCase()}`}, {formatLandSpeed(pace.flatSpeedMs, speedUnit, distanceUnit)} sur le plat
-                    {durationSettings.family === 'course' ? `, chaque 100 m de D+ comptant ${effortDistance}` : ''} : à régler dans <Link to="/parametres">Réglages</Link>.
-                  </>
-                )}
-              </HelpText>
-              <div className={durationSettings ? 'plan-stats plan-stats--four' : 'plan-stats'}>
-                {/* Au-delà de 100 km, une décimale : le chiffre tient dans sa case sur téléphone. */}
-                <div className="plan-stat"><span>Distance</span><strong className="num">{formatDistance(totals.distanceM, distanceUnit, toDisplayDistance(totals.distanceM, distanceUnit) >= 100 ? 1 : 2)}</strong></div>
-                <div className="plan-stat"><span>D+</span><strong className="num">{formatMeters(totals.gainM)}</strong></div>
-                <div className="plan-stat"><span>D−</span><strong className="num">{formatMeters(totals.lossM)}</strong></div>
-                {durationSettings && (
-                  <div className="plan-stat">
-                    <span>Temps</span>
-                    <strong className="num">{durationS !== null ? `≈ ${formatDuration(durationS * 1000)}` : '—'}</strong>
-                  </div>
-                )}
-              </div>
-
-              {durationS !== null && route.waypoints.length > 0 && (
-                <DepartureSunset start={route.waypoints[0]} durationS={durationS} loop={isLooped(route)} />
-              )}
-
-              {importedElevationText && <p className="plan-note">{importedElevationText}</p>}
-
-              {hasElevation && gradeRange ? (
-                <div>
-                  {profileChart('')}
-                  <GradeLegendRow label="Pente, montée ou descente :" gradeRange={gradeRange} onMap={gradeOnMap} onToggleMap={toggleGradeOnMap} />
-                </div>
-              ) : (
-                route.waypoints.length >= 2 && totals.pendingLegs === 0 && (
-                  <p className="plan-note">Pas d'altitude sur ce tracé (lignes droites seulement) : pas de courbe de dénivelé.</p>
-                )
-              )}
-            </PlanBlock>
+            <PlanGeneralPanel open={open.profil} onToggle={() => toggle('profil')} route={route} totals={totals} durationS={durationS}
+              durationSettings={durationSettings} pace={pace} distanceUnit={distanceUnit} speedUnit={speedUnit} importedElevation={planner.importedElevation}
+              narrow={narrow} gradeRange={gradeRange} hasElevation={hasElevation} profileChart={profileChart('')} gradeOnMap={gradeOnMap}
+              onToggleGrade={toggleGradeOnMap} />
           )}
 
           {!markCourse && (
-            <PlanBlock id="planning.graphes" label="Graphiques" open={open.graphes} onToggle={() => toggle('graphes')} helpKey="plan:graphiques"
-              aside={graphCharts.length > 1 ? <ChartModeSwitch accent={color} value={chartMode} onChange={setChartMode} /> : undefined}>
-              <HelpText helpKey="plan:graphiques" note>
-                Altitude colorée par la pente{speedProfile
-                  ? ', et vitesse prévue par le temps estimé, pente par pente ; la lecture donne aussi le temps écoulé estimé'
-                  : ''}. Le survol d'un graphe déplace le repère sur l'autre graphe et sur la carte.
-                {graphCharts.length > 1 && ' Chaque graphe se replie par son nom.'}
-                {` ${zoomHint(narrow)}`}
-              </HelpText>
-              {profile.length > 1 && graphCharts.length > 0 ? graphStack('') : (
-                <p className="plan-note">
-                  {route.waypoints.length < 2
-                    ? 'Posez au moins deux points : les graphes suivent le tracé.'
-                    : "Pas d'altitude sur ce tracé (lignes droites seulement), ni de temps estimé : pas de graphe."}
-                </p>
-              )}
-            </PlanBlock>
+            <PlanGraphsPanel open={open.graphes} onToggle={() => toggle('graphes')} accent={color} mode={chartMode} onMode={setChartMode}
+              chartCount={graphCharts.length} hasSpeed={speedProfile !== null} hasTrack={route.waypoints.length >= 2} narrow={narrow}
+              stack={profile.length > 1 && graphCharts.length > 0 ? graphStack('') : null} />
           )}
 
           {!markCourse && (
-            <PlanBlock id="planning.surface" label="Surface" open={open.surface} onToggle={() => toggle('surface')} helpKey="plan:surface">
-              <HelpText helpKey="plan:surface" note>
-                Revêtement des voies d'OpenStreetMap. Lignes droites et traces importées : « Inconnu ». « Voir sur la carte » y colore
-                le tracé selon le revêtement.
-              </HelpText>
-              {surfaces.totals.length > 0 ? (
-                <SurfaceBar totals={surfaces.totals} distanceUnit={distanceUnit}
-                  shownOnMap={surfaceOnMap} onToggleMap={toggleSurfaceOnMap}
-                  selected={selectedSurface} onSelect={(category) => highlight.show('surface', category)} />
-              ) : (
-                <p className="plan-note">Le revêtement s'affiche dès le premier tronçon calculé.</p>
-              )}
-              {surfaces.pendingLegs > 0 && (
-                <p className="plan-note">Tronçons en calcul : ils s'ajouteront une fois calculés.</p>
-              )}
-              {surfaces.missingLegs > 0 && (
-                <div className="plan-surface__missing">
-                  <p className="plan-note">
-                    {surfaces.missingLegs > 1 ? `${surfaces.missingLegs} tronçons enregistrés` : 'Un tronçon enregistré'} avant
-                    qu'on garde le revêtement : compté « Inconnu ». Le calculer de nouveau le donne, mais le tracé peut
-                    changer si la carte a changé depuis.
-                  </p>
-                  <Button size="s" onClick={planner.recomputeSurfaces}>Calculer</Button>
-                </div>
-              )}
-            </PlanBlock>
+            <PlanSurfacePanel open={open.surface} onToggle={() => toggle('surface')} surfaces={surfaces} distanceUnit={distanceUnit}
+              onMap={surfaceOnMap} onToggleMap={toggleSurfaceOnMap} selected={selectedSurface}
+              onSelect={(category) => highlight.show('surface', category)} onRecompute={planner.recomputeSurfaces} />
           )}
 
           {!markCourse && (
-          <PlanBlock id="planning.trace" label="Tracé" open={open.trace} onToggle={() => toggle('trace')} helpKey="plan:trace">
-            <PlanTraceHelp>
-                <li>Touchez la carte pour poser un point : A, puis B, puis C… Le départ est en vert, l'arrivée en rouge.</li>
-                <li>Touchez le tracé pour insérer un point entre deux autres.</li>
-                <li>Le crayon, sur la carte, verrouille l'itinéraire pour la déplacer sans poser de point ; un itinéraire rangé s'ouvre verrouillé, le crayon le rend modifiable.</li>
-                <li>Faites glisser un point pour le déplacer : seuls ses deux tronçons sont recalculés.</li>
-                <li>Touchez un point pour le retirer, ou changer la façon d'y venir ; touchez A pour boucler, par les chemins ou en ligne droite.</li>
-                <li>
-                  « Boucle », au-dessus de la carte : posez l'aller, l'itinéraire revient toujours au départ. Le retour évite les voies de
-                  l'aller tant qu'il ne dépasse pas {loopRatio ?? '—'} fois sa longueur (réglable dans Réglages) ; sinon, c'est le retour le
-                  plus court. « Autre retour » en propose une variante ; touchez le retour pour y poser un point et le modeler. A reste le
-                  départ : faites-le glisser pour le déplacer.
-                </li>
-                <li>« Précédent », sur la carte, défait la dernière modification.</li>
-                <li>La liste des points permet aussi de changer leur ordre.</li>
-                <li>
-                  Les types de voie cochés au-dessus de la carte valent pour tout l'itinéraire, recalculé dès qu'on les change, et pour les points
-                  suivants ; on peut en cocher plusieurs. Choisir une activité coche les siens, réglés dans sa carte de Réglages. Une trace importée
-                  garde son tracé. Le calcul demande du réseau.
-                </li>
-                <li>
-                  {WAY_TYPES.map((t, i) => (
-                    <Fragment key={t}>
-                      « {WAY_TYPE_LABEL[t]} » : {WAY_TYPE_HINT[t]}{i < WAY_TYPES.length - 1 ? ' ; ' : '. '}
-                    </Fragment>
-                  ))}
-                  Une voie est rangée selon ce qu'elle est : une route en terre ou en gravier compte comme piste, une piste goudronnée comme route.
-                </li>
-                <li>
-                  Le calcul suit les types cochés et prend les autres quand ils évitent un détour. À vélo, un type plus facile reste permis
-                  (une route pour rejoindre une piste), un plus dur est évité d'autant plus qu'il est dur ; à pied, tous se valent.
-                  Les grandes routes non cochées sont toujours évitées.
-                </li>
-                <li>
-                  Les règles d'accès suivent l'activité : à pied, escaliers permis et sens interdits ignorés ; à vélo, sens interdits respectés,
-                  et voies notées difficiles sur la carte (difficulté VTT 3 ou plus, randonnée T3 ou plus, escaliers) évitées même cochées.
-                </li>
-                <li>« Charger un GPX » reprend telle quelle une trace téléchargée ailleurs. Touchez-la pour y poser un point ; un point déplacé refait ses tronçons dans le mode choisi.</li>
-            </PlanTraceHelp>
-            <div className="plan-actions">
-              <Button size="s" onClick={planner.undo} disabled={!planner.canUndo}>
-                <IconUndo size={16} />
-                Précédent
-              </Button>
-              <Button size="s" onClick={planner.reverse} disabled={route.waypoints.length < 2}>Inverser</Button>
-              {/* En mode « Boucle », l'itinéraire est toujours bouclé. */}
-              {!loopOn && (
-                <Button size="s" onClick={() => planner.closeLoop(editMode)} disabled={route.waypoints.length < 2 || looped}>Boucler</Button>
-              )}
-              {!loopOn && editMode !== 'straight' && (
-                <Button size="s" onClick={() => planner.closeLoop('straight')} disabled={route.waypoints.length < 2 || looped}>
-                  Boucler en ligne droite
-                </Button>
-              )}
-              <label className="ui-btn ui-btn--secondary ui-btn--s">
-                <IconFile size={16} />
-                Charger un GPX
-                {/* Sur le téléphone, pas de filtre : Android grise parfois les GPX. Le contenu est vérifié à la lecture. */}
-                <input type="file" accept={isNativeApp() ? undefined : '.gpx'} hidden onChange={(e) => void loadGpx(e)} />
-              </label>
-              <Button size="s" variant="ghost" onClick={eraseRoute} disabled={cannotErase}>Tout effacer</Button>
-            </div>
-          </PlanBlock>
+            <PlanTracePanel open={open.trace} onToggle={() => toggle('trace')} loopRatio={loopRatio} actions={routeActions} />
           )}
 
           {!markCourse && (
-          <PlanBlock id="planning.points" label={`Points (${route.waypoints.length})`} open={open.points} onToggle={() => toggle('points')}>
-            {route.waypoints.length === 0 ? (
-              <p className="plan-note">Aucun point : touchez la carte pour poser le départ.</p>
-            ) : (
-              <ol className="plan-points">
-                {route.waypoints.map((_, i) => {
-                  const leg = i > 0 ? route.legs[i - 1] : undefined;
-                  const last = route.waypoints.length - 1;
-                  // En mode « Boucle », A reste le départ et le retour, le dernier tronçon : ni l'un ni l'autre ne change de place.
-                  const fixedLoop = loopOn && looped;
-                  return (
-                    <li key={i} className={selected === i ? 'plan-point plan-point--selected' : 'plan-point'}>
-                      <button type="button" className="plan-point__main" onClick={() => selectPoint(i)}>
-                        <span className="plan-point__dot" style={{ background: pointFill(i) }}>{pointLabel(i)}</span>
-                        <span className="plan-point__text">
-                          <strong>{i === 0 ? 'Départ' : i === last ? (looped ? 'Arrivée, retour au départ' : 'Arrivée') : pointName(i)}</strong>
-                          <span className="num">
-                            {i === 0
-                              ? formatDistance(0, distanceUnit)
-                              : `${formatDistance(distances[i].cumulativeM, distanceUnit)} · tronçon ${formatDistance(distances[i].legM, distanceUnit)}`}
-                          </span>
-                          {leg && !markCourse && <span className="plan-point__mode">{routeModeLabel(leg.mode)}</span>}
-                        </span>
-                      </button>
-                      {!(fixedLoop && i === last) && (
-                        <span className="plan-point__actions">
-                          <Button size="s" variant="ghost" className="plan-point__move" aria-label={`Monter : ${pointName(i)}`}
-                            disabled={i === 0 || (fixedLoop && i === 1)} onClick={() => { planner.reorder(i, i - 1, editMode); setSelected(null); }}>
-                            <IconChevronRight size={16} style={{ transform: 'rotate(-90deg)' }} />
-                          </Button>
-                          <Button size="s" variant="ghost" className="plan-point__move" aria-label={`Descendre : ${pointName(i)}`}
-                            disabled={i === last || (fixedLoop && (i === 0 || i === last - 1))}
-                            onClick={() => { planner.reorder(i, i + 1, editMode); setSelected(null); }}>
-                            <IconChevronRight size={16} style={{ transform: 'rotate(90deg)' }} />
-                          </Button>
-                          <Button size="s" variant="ghost" onClick={() => { planner.remove(i, editMode); setSelected(null); }}>Retirer</Button>
-                        </span>
-                      )}
-                      {leg?.status === 'error' && <p className="plan-point__error">{leg.error}</p>}
-                      {leg?.status === 'pending' && <p className="plan-point__pending">Calcul du tronçon…</p>}
-                    </li>
-                  );
-                })}
-              </ol>
-            )}
-          </PlanBlock>
+            <PlanPointsPanel open={open.points} onToggle={() => toggle('points')} route={route} distances={distances} distanceUnit={distanceUnit}
+              looped={looped} loopOn={loopOn} selected={selected} pointLabel={pointLabel} pointName={pointName} pointFill={pointFill} onSelect={selectPoint}
+              onReorder={reorderPoint} onRemove={removePoint} />
           )}
 
-          <PlanBlock id="planning.ranger" label={current ? 'Itinéraire enregistré' : 'Enregistrer l\'itinéraire'} open={open.ranger} onToggle={() => toggle('ranger')}
-            helpKey={canDownloadFiles() ? undefined : 'plan:ranger'}>
-            <HelpText helpKey="plan:ranger" note>
-              Le GPX est enregistré avec l'itinéraire, dans le dossier Tracker/{ROUTES_DIR}, pour l'emporter dans une autre application.
-            </HelpText>
-            <div className="plan-form">
-              <label className="plan-form__field">
-                <span className="ui-eyebrow">Nom</span>
-                <input className="ui-field" value={name} placeholder={composedName} onChange={(e) => setName(e.target.value)} />
-              </label>
-            </div>
-            {!library.canSave && (
-              <div className="ui-alert ui-alert--warning">Aucun dossier mémoire : choisissez-le dans Réglages pour enregistrer vos itinéraires.</div>
-            )}
-            {current?.readOnly && (
-              <div className="ui-alert ui-alert--warning">Cet itinéraire vient d'une version plus récente de l'application : il se consulte sans se modifier.</div>
-            )}
-            <div className="plan-actions">
-              <Button variant="primary" onClick={handleSave} disabled={!canSave || (current !== null && !dirty && !elevationToSave)} title={waitTitle}>
-                {saving ? 'Enregistrement…' : current ? 'Enregistrer les modifications' : 'Enregistrer'}
-              </Button>
-              {current !== null && (
-                <Button variant="record" onClick={() => go(current)} disabled={dirty || !canGo}
-                  title={dirty ? "Enregistrez d'abord les modifications" : canGo ? undefined : 'Un enregistrement est en cours'}>
-                  Partir
-                </Button>
-              )}
-              {(current !== null || route.waypoints.length > 0) && <Button variant="ghost" onClick={startNew}>Nouvel itinéraire</Button>}
-            </div>
-            {message && <p className="plan-note">{message}</p>}
-          </PlanBlock>
+          <PlanSavePanel open={open.ranger} onToggle={() => toggle('ranger')} name={name} onName={setName} composedName={composedName} current={current}
+            dirty={dirty} elevationToSave={elevationToSave} hasPoints={route.waypoints.length > 0} libraryReady={library.canSave} canSave={canSave}
+            saving={saving} waitTitle={waitTitle} onSave={handleSave} canGo={canGo} onGo={go} onNew={startNew} message={message} />
 
           <PlanBlock id="planning.liste" label={`Mes itinéraires (${listedRoutes.length})`} open={open.liste} onToggle={() => toggle('liste')}>
             {library.error && <div className="ui-alert ui-alert--danger">{library.error}</div>}
@@ -1777,32 +1082,8 @@ function PlanningPage() {
           </PlanBlock>
 
           {markCourse && guide && activity && (
-            <PlanBlock id="planning.parcours" label="Balises sonores" open={open.parcours} onToggle={() => toggle('parcours')} helpKey="plan:parcours">
-              {guide && activity && (
-                <HelpText helpKey="plan:parcours" note>
-                  En navigation, chaque balise, départ compris, se valide à moins de {validationRadiusM(guide)} m. Bips dès{' '}
-                  {beepStartM(guide)} m : {courseGuide
-                    ? 'propres à ce parcours.'
-                    : <>ceux de l'activité {activity.name}, réglés dans <Link to="/parametres">Réglages</Link>.</>}
-                  {' '}« Régler pour ce parcours » ouvre leur courbe : tirez un point pour le déplacer, touchez le graphe pour en ajouter un.
-                </HelpText>
-              )}
-              {guide && activity && (
-                <div className="plan-beeps">
-                  <div className="plan-beeps__head">
-                    <Button size="s" onClick={() => setBeepsOpen((o) => !o)} aria-expanded={beepsOpen}>
-                      {beepsOpen ? 'Fermer' : 'Régler pour ce parcours'}
-                    </Button>
-                  </div>
-                  {beepsOpen && activityGuide && (
-                    <BeepCurveEditor value={guide} overridden={courseGuide !== null} fallback={activityGuide}
-                      resetLabel="Comme l'activité" fallbackMark={`ceux de l'activité ${activity.name}`}
-                      approachMs={simulatedApproachMs(activityFamily(activity))} speedUnit={effectiveSpeedUnit(activity)}
-                      onChange={setCourseGuide} />
-                  )}
-                </div>
-              )}
-            </PlanBlock>
+            <PlanBeepsPanel open={open.parcours} onToggle={() => toggle('parcours')} activity={activity} guide={guide} courseGuide={courseGuide}
+              activityGuide={activityGuide} onCourseGuide={setCourseGuide} editing={beepsOpen} onToggleEditing={() => setBeepsOpen((o) => !o)} />
           )}
         </div>
       </div>

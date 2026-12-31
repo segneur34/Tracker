@@ -278,3 +278,6 @@ export const usePlannedRoute = (
     recomputeSurfaces: useCallback(() => edit(recomputeLegsWithoutSurfaces), [edit]),
   };
 };
+
+/** L'itinéraire de la page et ses modifications, tels que les reçoivent les panneaux de la planification (`components/planning/`). */
+export type RoutePlanner = ReturnType<typeof usePlannedRoute>;

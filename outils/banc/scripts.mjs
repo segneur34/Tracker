@@ -157,6 +157,9 @@ export const SCRIPTS = [
   // Coucher du soleil sur Enregistrer et dans Planifier (lot 344) : heure de la page posée par le script, donc sans effet de l'heure du passage.
   { nom: 'soleil', args: ['{port}', '{captures?}'], pages: ['enregistrer', 'planification'] },
   { nom: 'statistiques', args: ['{port}', '{captures?}'], pages: ['statistiques', 'voile'] },
+  // HTML entier de Planifier, du surf et des analyses à pied, à vélo et en fractionné, tous onglets ouverts (lot 317) : neutralité d'un
+  // découpage de page. `STRUCTURE=planifier` devant la commande n'en joue qu'une partie, alors toujours avec `--sans-cache`.
+  { nom: 'structure-pages', args: ['{port}', '{captures?}'], pages: ['planification', 'surf', 'course', 'velo', 'fractionne'], delaiMin: 30 },
   { nom: 'surf', args: ['{port}', '{captures?}'], pages: ['surf', 'accueil', 'reglages', 'bibliotheque'] },
   { nom: 'surface', args: ['{port}', '{travail}', '{captures?}'], pages: ['planification', 'course'], reseau: true },
   { nom: 'survol', args: ['{port}', '{travail}', '{captures?}'], pages: ['course', 'voile'], masques: [ms] },

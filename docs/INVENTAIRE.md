@@ -269,6 +269,7 @@ Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue e
 - `legCalculation.ts` : calcul d'un tronçon (`computeLeg`) et du retour d'une boucle (`computeReturn`), le calcul d'un tronçon injecté, sorti de `usePlannedRoute`.
 - `legJoin.ts` (+ test) : tronçons recollés une fois (point 215) : `isWaysMode`, `isComputedLeg`, sans dépendance hors des types de `route.ts` ; lu par `route.ts`, `surface.ts` et `loopReturn.ts`. `routeShown.ts` : activité d'un itinéraire rangé et itinéraires visibles (`WithActivity`), sans `route.ts`, pour que l'accueil ne tire pas le calcul d'itinéraire.
 - `loopReturn.ts` : retour d'une boucle qui évite l'aller (§10, point 87) : couloir de rectangles le long de l'aller (`avoidancePolygons`, `polygonsParam`), ordre des essais (`returnAttempts`), retour accepté (`isAcceptableReturn`), longueur commune avec l'aller (`sharedDistanceM`), `LOOP_RETURN_DEFAULTS`.
+- `loopReturnText.ts` (+ test) : la ligne d'état de ce retour, sous la carte de Planifier.
 - `duration.ts` : temps estimé d'un itinéraire (§10, point 73) : niveaux (`LEVEL_FLAT_SPEED_MS`, `LEVEL_CLIMB_POWER_WKG`), km-effort en course, vitesse pente par pente à vélo, `estimateRouteDurationS`. `estimatedSpeedProfile` : vitesse prévue et temps écoulé le long du profil, ramenés au temps estimé (lot 293).
 - `routeChartRows.ts` (+ test) : lignes des graphes de l'onglet « graphiques » de la planification (altitude, pente, vitesse prévue), plage zoomée, au plus `CHART_MAX_POINTS`, extrêmes gardés ; `profileDistances`, l'axe en km ou milles (lot 293).
 - `routeRecord.ts` : fiche JSON `tracker-itineraire`, bips propres à un parcours de voile compris (`routeMarkGuide`), voies des tronçons calculés. `routeGpx.ts` : GPX d'export, points nommés A, B… ou 1, 2… en voile (`markLabel`).
@@ -456,6 +457,7 @@ Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue e
 - `useLibraryNavigation.ts` : passage de la liste à l'analyse (`?session=`), `useSessionFromUrl` (chargement unique, §10 point 39 ; rend aussi `requested`, la session demandée, et `reading`, lecture en cours ; abandon au départ : `gpxLoadAction`, `sessionReading`, point 274), `useChangeSessionActivity` (changement d'activité depuis une analyse, vers l'autre module s'il le faut).
 - `useSportSettings.ts` : hooks des réglages par activité et `startBeepSound` (le reste dans `settings/storedSettings.ts`, réexporté) ; réglages et liste des activités (`tracker.sportSettings`), `useSportSettings(family)` pour un module, `useAllSportSettings` pour Réglages (tous deux `useSyncExternalStore`, écritures par `updateStoredSettings`), `settingsView` et `isActivityOverridden` purs, et hors composant `readStoredActivities`, `effectiveRecordingProfile`, `effectiveSpeedUnit`, `effectiveDistanceUnit`, `effectiveLongPressMs`, `effectiveStopHoldMs`, `effectiveNotificationFields`, `effectiveBikeSetup`, `effectivePumping`, `effectiveDurationSettings`, `effectiveThresholdOverride`, `activitySpeedRanges` ; défauts tirés des pré-réglages (`defaultThresholdOf`, `defaultSpeedRangeOf`, `defaultAutoPauseOf`…), anciens réglages effacés une fois (`upgradeStoredPresets`, `PRESET_RESETS`) ; séances du compteur (`useIntervalSettings`, `saveIntervalPreset`, `removeShownPreset`, `rememberIntervalWorkout`).
 - `useSportSettings.guard.test.ts` : garde du lot 187, réglages 0.4.61 (`test/settings0461.fixture.ts`) traversant les migrations ; seul `jumps` du kite est effacé, voulu par la reprise v4.
+- `usePlanSearch.ts` : recherche d'un lieu dans Planifier, la précédente abandonnée quand une autre part ; le lieu choisi est à la page.
 - `usePlannedRoute.ts` : itinéraire en cours, types de voie cochés et mode « Boucle », annulation qui rend le tout, calcul des tronçons un à un, puis du retour d'une boucle (`computeReturn`) ; lit et range l'identifiant du profil BRouter (`tracker.brouterProfile`) et le passe au calcul.
 - `useRouteLibrary.ts` : itinéraires de `itineraires/`.
 - `useFollowedTrace.ts` : trace suivie, gardée sur l'appareil jusqu'à « Retirer » (`tracker.followedTrace`, hors des réglages qui voyagent), sens inversé compris (écriture brute, sans nouvel amincissement).
@@ -623,6 +625,7 @@ Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue e
 - `cadenceColors.ts`, couleurs de la courbe et des tranches.
 - `ChartFold.tsx` : bouton qui replie une partie d'un panneau à sa place (un graphe, un tableau, les pastilles des statistiques ; §10, point 123), et `GraphFoldHead`, la tête d'un graphe repliable.
 - `chartStyle.ts` : couleurs de données des graphes (`SPEED_COLOR`, `ALTITUDE_COLOR`…) et réglages Recharts communs (`CHART_GRID_PROPS`, `chartTick`, `yAxisLabel`).
+- `speedAltitudeGraph.ts` : axes et courbes de l'altitude et de la vitesse d'une pile de graphes, seuls ou superposés (lot 317).
 - `chartAxes.ts` et `chartReadouts.ts` (+ test) : axe du temps et lectures de vitesse et de FC
 - `hooks/useTimeChartAxis.ts`, minutes et zoom.
 - `zoomHint.ts` : phrase d'aide du zoom.
@@ -706,6 +709,31 @@ Propres à la voile (les pièces partagées restent dans `components/` à plat) 
 - `sailing/ManeuversPanel.tsx` : onglet « manœuvres » (tableau, par amure, explications sous le « ? », « Détails » : podiums et liste de toutes les manœuvres) ; vues et cases de la carte tenues par le module.
 - `sailing/VmgPanel.tsx`, `sailing/WindPanel.tsx`, `sailing/SailingGraphsPanel.tsx`, `sailing/SailingSettingsPanel.tsx` : onglets « vmg », « vent », « graphiques » (vitesse, FC, polaire, repliables à part) et « réglages ».
 - `sailing/sailingPanelIds.test.ts` : les `id` des panneaux de la voile, clé de leur taille mémorisée, figurent chacun une fois.
+- `panelIds.test.ts` : de même pour Planifier, le surf et les analyses à pied, à vélo et en fractionné, clés de repli comprises (lot 317).
+
+### `components/planning/` : pièces de Planifier, un composant par onglet (lot 317)
+
+Propres à Planifier ; tous les états restent dans `pages/PlanningPage.tsx` (ou un hook qu'elle appelle), qui garde l'itinéraire, l'enregistrement et « mes itinéraires ».
+
+- `planning/PlanBlock.tsx` : bloc d'un onglet (`ResizablePanel`, titre et « ? »), rien onglet fermé.
+- `planning/PlanTraceHelp.tsx` : liste du « ? » du tracé, lue à part pour ne pas redessiner la page.
+- `planning/WayPicker.tsx` : types de voie et ligne droite, au-dessus de la carte et dans le bandeau d'un point.
+- `planning/planMapParts.ts` : styles, positions et repères de la carte, gardés au niveau du fichier (règle 11) ; aucun composant.
+- `planning/PlanMapLayers.tsx` : calques de la carte de la page et de sa vue plein écran, l'ordre de montage donnant celui des traits.
+- `planning/PlanMap.tsx` : la carte dans son bloc, ses outils, bandeau du point touché ou du lieu proposé.
+- `planning/PlanSearch.tsx` : champ de recherche, échecs et lieux trouvés (état dans `usePlanSearch.ts`).
+- `planning/PlanStatus.tsx` : état du calcul sous la carte, « Autre retour » et « Réessayer ».
+- `planning/PlanGeneralPanel.tsx` : onglet « général » (distance, dénivelés, temps, soleil, profil).
+- `planning/routeGraphCharts.tsx` : graphes de « graphiques » décrits un par un (altitude, vitesse prévue) et leur lecture ; aucun composant.
+- `planning/PlanGraphStack.tsx` : leur pile, dans l'onglet et sous la carte en plein écran.
+- `planning/PlanGraphsPanel.tsx` : onglet « graphiques ».
+- `planning/PlanSurfacePanel.tsx` : onglet « surface ».
+- `planning/PlanRouteActions.tsx` : rangée d'actions sur le tracé, commune aux deux onglets suivants.
+- `planning/PlanTracePanel.tsx` : onglet « tracé », mode d'emploi compris.
+- `planning/PlanMarksPanel.tsx` : onglet « tracé et balises » (voile et surf).
+- `planning/PlanPointsPanel.tsx` : onglet « points ».
+- `planning/PlanSavePanel.tsx` : onglet « enregistrer ».
+- `planning/PlanBeepsPanel.tsx` : onglet « balises sonores ».
 
 ### `components/watch/` : montre et téléphone comparés, pièces communes aux analyses (lot 296)
 
