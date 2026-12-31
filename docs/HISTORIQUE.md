@@ -2219,3 +2219,21 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
 462. « Note » avant la première position (lot 392 ; clos sans essai le 31/12).
     - **Décision** : le repère est posé à l'heure seule, et l'analyse le place au départ de la trace. Le cœur pendant un trou de GPS, plus gros que prévu, reste au n° 395. DECISIONS §6.
     - **Piège** : un repère sans position ne doit pas être daté avant le départ de la trace ; sur les graphes au temps, son trait est mis au départ (`markMinutes`).
+
+463. Planifier, le surf et les analyses à pied et à vélo en un composant par onglet (lot 317 ; 31/12, clos sans essai, rien de visible ne change).
+    - **Décision** : sur le patron de la voile, les états restent dans la page (ou un hook qu'elle appelle), « général » aussi ; sinon un onglet refermé perd ses vues.
+    - **Piège** : « mêmes textes » ne suffit pas, les identifiants des panneaux sont la clé des tailles retenues (`panelIds.test.ts`) et la feuille de style lit les enfants directs : aucune enveloppe en plus.
+
+464. Un itinéraire en cours d'enregistrement ne peut plus en remplacer un autre (lot 396 ; 31/12, clos sans essai : banc, écriture ralentie).
+    - **Décision** : « Nouvel itinéraire », l'ouverture et le chargement d'un GPX attendent la fin de l'écriture, le dernier geste seulement ; un nom tapé entre-temps reste, et « Précédent » qui rend un effacé lui laisse sa propre fiche.
+    - **Piège** : la liste relue après coup peut montrer l'ancienne fiche de l'itinéraire tout juste rangé.
+    - **Piège, banc** : créer une copie sous `.claude/worktrees/` rechargeait les pages ouvertes ; `vite.config.ts` ne la surveille plus.
+
+465. Une vraie carte des activités dans le Profil (lot 381 ; 31/12, à valider, essai 306).
+    - **Décision** : trois sorties là où les traces se recoupent, en image fixe calculée de temps en temps, à la place du dessin. DECISIONS §9.
+    - **Piège** : par famille, la course comptait deux fois (course et fractionné) et prenait la place d'un autre sport : on compte par sport pratiqué.
+    - **Piège** : une trace réduite ne garde que les deux bouts d'un long bord ; un seuil de trou trop court (2 km) sortait la sortie du compte.
+
+466. « Planifier ici » sur la Carte des activités (lot 397 ; 31/12, à valider, essai 306).
+    - **Décision** : le bouton est sur la page de la carte, pas sur la tuile (lecture de Claude de la demande), et ne touche pas à l'itinéraire en cours.
+    - **Piège** : la vue passe par l'adresse, nettoyée aussitôt, avant la garde de « quitter sans enregistrer ».
