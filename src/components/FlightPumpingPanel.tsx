@@ -47,8 +47,6 @@ export interface PumpingPanelProps extends PanelBaseProps {
   sessionKey: string | null;
   /** Pumping coché pour la session (fiche, sinon activité). */
   pumpingOn: boolean;
-  /** Note, Pumping décoché ; rien si absente. */
-  offNote?: ReactNode;
   /** Temps de vol de la session, en secondes, pour dire si la capture n'en couvre qu'une partie. */
   flightTimeS: number;
 }
@@ -118,7 +116,7 @@ const sensorNotes = (sensors: PanelBaseProps['sensors']) => (
  * l'appelant, avec son identifiant.
  */
 export function PumpingPanel({
-  helpKey, open, onToggle, help, pumping, pumpSummary, series, ranking, sessionKey, shown, onShow, accent, pumpingOn, sensors, offNote, flightTimeS,
+  helpKey, open, onToggle, help, pumping, pumpSummary, series, ranking, sessionKey, shown, onShow, accent, pumpingOn, sensors, flightTimeS,
 }: PumpingPanelProps) {
   const measuring = isMeasuring(pumping, pumpSummary);
   const { podiumButton } = showButtons({ shown, onShow, accent });
@@ -157,7 +155,9 @@ export function PumpingPanel({
       {pumping && !measuring && sensors.status === 'ready' && (
         <div style={noteStyle}>Les capteurs de cette session ne couvrent aucun vol.</div>
       )}
-      {!pumpingOn && offNote && <div style={noteStyle}>{offNote}</div>}
+      {!pumpingOn && (
+        <div style={noteStyle}>Cochez « Pumping » dans l'onglet réglages pour compter les séries de coups en vol, téléphone fixé sur la poitrine.</div>
+      )}
       {sensorNotes(sensors)}
     </>
   );

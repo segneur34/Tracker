@@ -448,6 +448,7 @@ Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue e
 - `useAnalysisSession.ts` : session d'une analyse, commune aux quatre modules (lecture, fichier affiché, brouillon, activités, changement d'activité ; voile : brouillon gardé sur la session demandée). `useAnalysisTabs.ts` : onglets, « avancé », masques, surbrillance et survol remis à zéro, `toggleOf` stable (points 203 et 204), et défilement jusqu'au panneau ouvert par la barre ou par une tuile (point 454). `useAnalysisHeart.ts` : FC de l'analyse et surbrillance d'une zone. `useNearViewport.ts`, `useTransientValue.ts` : petits états communs aux pages (point 205).
 - `useSailingSession.ts` : orchestration de la voile ; c'est ici que les seuils s'accordent à l'allure (règle 4) ; rend aussi les vols (`flights`) et le pumping de l'activité (`activityPumping`).
 - `useSailingChartRows.ts` : lignes des graphes de la voile (vitesse, FC, vent, VMG) à la plage du zoom, chacune gardée pour la dernière plage (`lastByRange`) ; les lectures du point survolé sont dans `sailingChartReaders` (`components/sailing/sailingChartParts.tsx`), un hook ne lisant pas les composants.
+- `useSurfChartRows.ts` : lignes des graphes du surf (vitesse, départ des vagues, FC) à la plage du zoom, gardées pour la dernière plage.
 - `confirmDialog.ts` : `askThen(question, action)`, la question posée par `ConfirmHost` ; l'action ne part que sur « Confirmer », une fois.
 - `useSessionDraft.ts` : brouillon d'une session, écrit dans la fiche par `save`. `leaveGuard.ts` : avertissements en quittant, plusieurs à la fois, chacun sa question (liens, retour d'Android, fermeture, retour arrière du navigateur par une entrée d'historique « garde », `createHistoryGuard`).
 - `useWirelessPhones.ts` (lot 250-6) : la carte « Téléphone » du programme Windows : relectures (5 s, 1 s pendant une fenêtre de liaison, à chaque arrivée), fenêtre de liaison et ses gestes.
@@ -621,6 +622,7 @@ Dans `sailing/` aussi : `pointData.ts` (`PointData` et `trackToPointData`, vue e
 - `HighlightPath.tsx`, `HighlightSpan.tsx` : surbrillances de la carte, opacités et styles dans `highlightColors.ts` (point 205).
 - `chartHover.ts` : index de trace survolé, tiré d'une ligne de graphe (`trackHover`, `clearTrackHover` : les graphes écrivent dans le magasin). `HoverMarker.tsx` : le repère unique de la carte (`HoveredTrackMarker` lit le survol dans `useChartHover`, point 167).
 - `FlightPumpingPanel.tsx` : deux pièces partagées du surf et de la voile, `FlightsPanel` (onglet « vols » : tableau, podium, surbrillance) et `PumpingPanel` (onglet « pumping » : séries de coups, cadence d'abord ; points 186 et 258). `TrackSpanLayer.tsx` : passages de la trace (vague, vol, remontée) dessinés sur la carte avec leur bulle, commun aux deux.
+- `PumpingHelp.tsx` : texte du « ? » de l'onglet « pumping », commun à la voile et au surf (lot 317).
 - `PumpingRanking.tsx` : classement et détail des pumpings de l'onglet « pumping » (lot 358), un seul ou superposés ; textes, places et lignes de graphe dans `pumpingRankingView.ts`. `ColumnGraph.tsx` : graphe à une colonne qui se touche par élément, commun au fractionné et au pumping ; ses barres dans `columnGraphShape.ts`.
 - `gearFields.ts` : champs du matériel hors voile (`gearFieldsFor` : `gear1` et `gear2` sous les intitulés de l'activité, avec leur exemple). `pumpingHighlight.ts` : clés de la surbrillance des onglets « vols » et « pumping » (série, vol ou podium), une seule à la fois par `useMapHighlight`.
 - `TrainingHub.tsx` : tuiles de la page Entraînement (point 143 ; Timer, point 154) ; `WorkoutBlocksEditor.tsx`, l'éditeur de séance à blocs, commun à la page Séances et à la carte du compteur. Depuis le point 182, deux tuiles : « Fractionné et tests » et « Muscu et timer » ; `/fractionne/tests` redirige vers `/fractionne/seances`, où les tuiles de test sont rangées sous la liste.
@@ -738,6 +740,17 @@ Propres à Planifier ; tous les états restent dans `pages/PlanningPage.tsx` (ou
 - `planning/PlanPointsPanel.tsx` : onglet « points ».
 - `planning/PlanSavePanel.tsx` : onglet « enregistrer ».
 - `planning/PlanBeepsPanel.tsx` : onglet « balises sonores ».
+
+### `components/surf/` : pièces de l'analyse surf, un composant par onglet (lot 317)
+
+Propres au surf ; tous les états restent dans `pages/SurfModule.tsx`, qui garde « général », la carte et les onglets faits d'une pièce partagée. La saisie du sens des vagues (`WaveSenseField.tsx`, `WaveSenseOverlay.tsx`) est décrite avec `CompassAdjustOverlay.tsx`.
+
+- `surf/surfPanelParts.ts` : préfixe des identifiants mémorisés, couleur, styles des tableaux et des graphes ; aucun composant.
+- `surf/SurfPhaseBar.tsx` : répartition du temps de « général », barre et légende.
+- `surf/WavesPanel.tsx`, `surf/PaddlePanel.tsx` : onglets « vagues » (tableau et son tri, tenu par la page) et « rame » (retours au pic).
+- `surf/useSurfCharts.tsx` : axes, courbes, bandes, repères et lectures des graphes, gardés stables ; appelé par la page, lu par l'onglet et par la carte en plein écran.
+- `surf/SurfCharts.tsx` : graphes de vitesse et de FC, mémoïsés, et `SurfCompanionCharts`, ceux de l'onglet d'où vient « +carte » sous la carte en plein écran.
+- `surf/SurfGraphsPanel.tsx`, `surf/SurfSettingsPanel.tsx` : onglets « graphiques » et « réglages ».
 
 ### `components/watch/` : montre et téléphone comparés, pièces communes aux analyses (lot 296)
 
