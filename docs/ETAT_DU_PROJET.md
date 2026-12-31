@@ -57,7 +57,7 @@ Les couches, de bas en haut. Tous les imports sont relatifs, sans alias de chemi
   - Sessions : accueil, bibliothèque commune aux cinq familles, activités récentes (`/recentes`, lot 285b ; avec `?lieu=&periode=`, les seules sessions d'un lieu, ouvertes par le médaillon « Spot préféré » du Profil, point 411).
   - Analyses : voile, course et vélo et fractionné par `LandModule`, surf.
   - Entraînement : séances et leur éditeur, communs au fractionné et au Timer, tests, test de FC max, test de FC repos.
-  - Autres : Enregistrer, planification, liste des itinéraires, carte des sorties et la page de liste de sa sélection (`/carte/sorties` : zone ou sorties semblables, portées par l'adresse, avec les deux jours de la période, `periode=2026-03-01..2026-04-15`), statistiques, profil, Réglages.
+  - Autres : Enregistrer, planification, liste des itinéraires, carte des sorties et la page de liste de sa sélection (`/carte/sorties` : zone ou sorties semblables, portées par l'adresse, avec les deux jours de la période, `periode=2026-03-01..2026-04-15`), comparaison de sorties (`/comparer`), statistiques, profil, Réglages.
   - Chargement à la demande (`React.lazy`, `Suspense` dans `AppShell`) pour toutes sauf le Profil, page de base (l'accueil se charge à la demande) ; préchargement à la suite au repos du processeur (`preloadPages`).
   - La session analysée est dans l'URL (`/voile/analyse?session=<fichier>`) et se charge par `loadGpxContent`. Une erreur de rendu est retenue par `ErrorBoundary` (autour de la page, la barre reste utilisable, et autour de l'application). Le patron des analyses est dans `docs/MISE_EN_PAGE.md`.
 - **Découpage du paquet** (point 167) : démarrage ≈ 626 kB (≈ 212 gzip), React, le routeur et Capacitor compris ; Recharts et ses dépendances (`vendor-charts`) et Leaflet (`vendor-map`) ne se chargent qu'à la première page qui les emploie ; une seule feuille CSS (`cssCodeSplit: false`), `leaflet.css` importé par `BaseTileLayer`.
@@ -200,6 +200,13 @@ La page compose les mêmes hooks communs que `LandModule` (`useAnalysisSession`,
 3. `analyzeSurf` (`surfing/surfAnalysis.ts`) : phase de chaque pas (glisse, rame, attente, trou), vagues et vols (`activeRuns` de `core/sessionStats.ts`), rame de départ, remontées et retour au pic, virages GPS (`gpsTurns.ts` : sortie de vague écartée, corde de 0,9 s sans cap de l'appareil ; remplacés vague par vague par ceux du gyroscope, `gyroTurns.ts`, calculés morceau par morceau sans franchir un trou de capture, quand la capture couvre la vague) ; le début de la vague remonte tant que la vitesse monte (`rise`) et le départ sans foil compte dans ses chiffres (`depart`) ; le sens des vagues (`waveSense.ts`, estimé sur les glisses, ou saisi dans la fiche : `waveDirectionDeg`) et la zone du pic (`peakZone.ts`) bornent le retour au pic, qui s'arrête à l'entrée dans la zone ; sur foil une remontée pompée à contre-sens ne compte pas comme vague ; `summarizeSurf` en tire les chiffres.
    - Une glisse ou une vague dont le GPS a mesuré la vitesse sur moins de `minMeasuredShare` (0,15) de sa durée est écartée et compte en rame : le bruit des positions reprises en dessinait (point 398). Les seuils et durées sont dans le bloc `surf` du profil.
 4. sur foil avec le pumping coché, `useSessionPumping` lit le `.imu` et mesure chaque vol (`measureFlightPumping`, `core/pumping.ts`, point 110, commun avec la voile depuis le point 186 : verticale du monde par `core/imuVertical.ts`, coups, séries, décollage, non cherché quand la capture commence en plein vol ; réglé en voile sur la wing du 02/11, point 291) ; réglages dans `pump` du profil (`PUMP_DETECTION`) ; `surfing/imuPrune.ts` ne garde que l'élagage du `.imu` de surf.
+
+### 4.6 Comparaison des sorties (`ComparePage`)
+
+À pied et à vélo seulement (`compare` de `SPORT_PROFILES`, qui porte tous les seuils ; `null` ailleurs). Ouverte de Statistiques, du « … » d'une analyse ou d'une sélection de la carte des sorties ; 4 sorties au plus.
+1. Chaque trace est ramenée à un pas de 10 m (`comparePathFromGpx`, `library/comparePath.ts`), en fond, une à la fois, à l'ouverture d'un écran de comparaison seulement ; pendant un enregistrement, aucun GPX n'est lu (`useComparePaths`).
+2. Les voisines d'une sortie sont celles qui refont, dans le même sens, au moins 500 m d'un trait (`core/pathMatch.ts`, `library/compareTable.ts`).
+3. Le tableau chronomètre les sections communes, coupées au pied et au sommet des côtes puis vers 1 km, arrêts compris. Ni sections ni tableaux ne sont rangés.
 
 ## 5. Carte des fichiers
 
@@ -400,6 +407,7 @@ Hors de ces clés et du dossier :
   - images finies (point 259, `platform/previewImages.ts`) : un PNG par clé, 40 Mo au plus, hors des comptes de tuiles de Réglages et de « Vider » ; rien en aspect économe, image incomplète (tuile manquante) non gardée. L'index (version 2, lot 272b, point 436) porte aussi l'emprise et les bornes, est lu dès le lancement et suffit à montrer une image sans lire `vignettes.json` ; au téléphone l'image se lit par l'adresse de son fichier ;
   - dans les deux, les moins récemment vues partent d'abord, et les sessions disparues sont retirées une fois par lancement ; les itinéraires planifiés ont leurs images dans le même magasin, sous une clé qu'aucune session ne porte, et chaque ménage ne touche que sa sorte ;
   - toute conversion d'un canevas en PNG (vignettes, image de partage) passe par un worker à part (`components/canvasPng.ts`).
+- les traces de la comparaison (§4.6) : un document par appareil, comparaison.json (dossier privé au téléphone, Cache API au navigateur), jamais dans le dossier mémoire ; refaites quand l'empreinte tirée de la fiche change (bornes, points, calcul, altitude, FC de la montre, version ; pas un nom ni une note), retirées avec leur session et par la remise à zéro.
 
 ## 7. Réglages et constantes
 
@@ -492,6 +500,7 @@ Des faits sur le code, sans intention : ce qui reste à faire est dans `docs/BAC
   - une sortie de la montre importée à la main et annotée à l'ordinateur est cachée par l'enregistrement du téléphone qui arrive et la couvre à moitié : ses notes restent dans sa fiche ;
   - fiche recréée après une coupure : un enregistrement sans cap et aux heures rondes reste « import » tant que le journal ne l'a pas rejoué ;
   - l'autre trace restée dans la corbeille après « Restaurer » garde sa date de suppression : elle est purgée à l'échéance des 30 jours.
+- **Comparaison des sorties** (lot 388) : la précision d'un temps de section n'est prouvée qu'à pied ; à vélo elle n'est pas mesurée, et l'écran n'en dit rien (DECISIONS §10).
 - **Sélection de la carte des sorties** (point 450) : au navigateur seulement, Précédent puis Suivant rouvre la carte sans sa petite liste.
 - **Départs d'un écran** (point 409) : sous Android, une fenêtre qui refuse de se fermer absorbe le premier retour ; « Supprimer la session » remplace la page par-dessus la garde de l'historique.
 - **Énergie** (points 71, 72 et 88) : le k de l'air en course (0,0065, Pugh 1971) et les Crr par revêtement ne sont que des ordres de grandeur, comparés aux méthodes publiées le 06/11 (point 295) : course à ±15 à 18 % de Minetti pur, vélo à ±5 % de l'équivalent Strava, route plutôt un plancher de 10 à 25 % (air calme, CdA 0,32, Crr 0,004), rien à corriger d'office ; jamais comparés à une montre → essai 132. Phrase d'aide sur le vocabulaire (net contre brut), CdA de route à 0,36 et vent : en attente de la montre.
@@ -504,7 +513,7 @@ Des faits sur le code, sans intention : ce qui reste à faire est dans `docs/BAC
 - **Sortie sans trace GPS** (lot 390) :
   - rangée sous la muscu, elle n'y garde le nom de son activité d'origine que dans le titre du GPX ; l'application affiche « Muscu » ;
   - une position unique n'est pas gardée ;
-  - « Note » est impossible avant la première position, et le cœur n'est plus gardé quand le GPS se perd après les deux premières → reste à faire n° 392.
+  - le cœur n'est plus gardé quand le GPS se perd après les deux premières positions → reste à faire n° 395.
 - **Précision de la vitesse du GPS** (point 430) : `speedAccuracy` de la fiche, en voile, une valeur par point du GPX en cm/s (-1 inconnue), sans heure ni affichage ; environ 11 Ko par heure à 1 Hz ; vérifier que sa longueur est celle de la trace avant de s'en servir (le lot 339 ne s'en sert pas) ; absente d'un journal de page mis de côté puis reconstruit.
 - **Vitesse en voile** (point 431) : la vitesse écrite suit les positions avec environ 1,25 s de retard (0,5 à 2,25 s selon la sortie), non corrigé : à l'entrée d'une chute elle reste trop haute une à deux secondes et le creux est un peu raccourci ; après le passage à la version de calcul 33, « Pumping » du partage montre « — » pour une sortie de voile jusqu'à la réouverture de son analyse.
 - **Dénivelé** (point 429) : un seul point couvert par l'IGN fait prendre le lissage du terrain à toute la session (0 couverture partielle sur 44 sorties) ; en direct, le D+ peut reculer de quelques mètres entre deux affichages (6,9 m au plus sur une vraie sortie) et compte encore un téléphone immobile (193 m en une fois, 0 dans l'analyse) ; pas du terrain changé dans Réglages alors que l'IGN ne répond pas : l'analyse passe au GPS, le résumé garde l'ancien pas jusqu'à la réponse.

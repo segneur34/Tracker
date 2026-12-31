@@ -2210,3 +2210,12 @@ Condensé le 26 septembre 2026 (point 65) : chaque point garde sa décision, son
     - **Décision** : sous deux positions, la sortie est rangée sans trace sous la muscu de l'utilisateur, le seul calcul qui sait montrer cela ; son activité d'origine ne reste que dans le titre du GPX. DECISIONS §6.
     - **Piège** : arrêtée par la garde du service, elle aurait duré des heures : l'arrêt est marqué `'garde'` au journal et la durée s'arrête à la dernière mesure.
     - **Piège** : l'horloge du téléphone peut avancer sur celle du GPS ; partager le repère d'écriture du journal entre battements et positions retardait l'écriture des positions.
+
+461. Comparer ses sorties entre elles (lots 388, étapes 1, 2 et 4, 393 et 394 ; validés le 31/12, essai 305).
+    - **Décision** : des temps par section et par côte dans Statistiques, les sorties choisies par l'utilisateur dans la vraie liste, et non proposées d'office dans un onglet (retour sur la 1.1.36 : trop difficile d'en changer) ; puis la même chose depuis une sélection de la carte des sorties. DECISIONS §10.
+    - **Piège, semblables** : « semblable » sur la carte (80 % du trajet, sens indifférent) n'est pas « voisine » ici (même sens, 500 m d'un trait) ; une sortie laissée de côté est dite à l'écran.
+    - **Piège, retour** : le retour d'Android se déduit de l'adresse seule, qui porte donc l'origine, contrôlée à la lecture.
+
+462. « Note » avant la première position (lot 392 ; clos sans essai le 31/12).
+    - **Décision** : le repère est posé à l'heure seule, et l'analyse le place au départ de la trace. Le cœur pendant un trou de GPS, plus gros que prévu, reste au n° 395. DECISIONS §6.
+    - **Piège** : un repère sans position ne doit pas être daté avant le départ de la trace ; sur les graphes au temps, son trait est mis au départ (`markMinutes`).
