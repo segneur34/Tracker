@@ -12,6 +12,7 @@ Pas un lot : une liste à piocher quand un lot touche déjà le fichier. Trois p
 
 Les constats en passant confirmés et petits s'ajoutent ici, une ligne chacun, datés (`fichier:ligne` · problème · conséquence).
 
+- `src/planning/loopReturnText.ts:33` et `src/components/planning/PlanTracePanel.tsx` · rapport maximal du retour écrit avec un point (« sous 1.5 × l'aller »), figé aussi par son test · contredit la virgule décimale partout (Q32) (vu le 31/12)
 - `src/recording/journal.ts:202` · les lignes `gps` sont gardées pour comprendre une panne, mais le journal est effacé à la fin même sans position · rien à relire après une panne comme celle du 28/12 (vu le 30/12)
 - `src/hooks/sessionLibrary/watchHeart.ts` (`isFree`) · fiche encore en écriture après le report du vent de la montre : la FC attend le passage suivant · elle n'arrive au téléphone qu'à la synchronisation d'après (vu dans les essais le 30/12)
 - `montre/source/commun/Enregistreur.mc` · réponses de `session.stop()` et `session.discard()` ignorées · un arrêt refusé par la montre ne se dit nulle part (vu le 30/12)
