@@ -2,8 +2,39 @@ import { describe, expect, it } from 'vitest';
 import {
   COMPARE_PATH, FROM_MAP, FROM_RECENT, HOME_PATH, LEGACY_PROFILE_PATH, MAP_PATH, MAP_RESUME_PATH, PROFILE_PATH, RECENT_PATH, SELECTION_PATH, SETTINGS_SENSORS_PATH,
   STATISTICS_PATH, TRACELESS_PATH, analysisAddress, analysisBackPath, analysisOrigin, analysisPath, compareAddressOf, comparePagePath, isFromMap, isFromRecent, isFromSelection, isMapResume, isProfileSubpage, isTraceless, mapSelectionPath, recentSpotPath, selectionOriginOf, selectionSearchOf, spotFilterOf,
-  legacyRedirect, libraryPath, parentPage, sessionFamily, settingsBlockFromSearch, settingsTrashPath, sortedListOf,
+  legacyRedirect, libraryPath, parentPage, planningViewOf, planningViewPath, sessionFamily, settingsBlockFromSearch, settingsTrashPath, sortedListOf,
 } from './parentPage';
+
+describe('Planifier ouvert sur une vue (élément 397)', () => {
+  const reread = (view: { lat: number; lon: number; zoom: number }) => {
+    const path = planningViewPath(view);
+    return planningViewOf(path.slice(path.indexOf('?')));
+  };
+
+  it('écrit le centre à cinq décimales et le zoom, puis les relit', () => {
+    expect(planningViewPath({ lat: 43.5212345678, lon: -3.9, zoom: 14 })).toBe('/itineraires?vue=43.52123,-3.9,14');
+    expect(reread({ lat: 43.5212345678, lon: -3.9, zoom: 14 })).toEqual({ lat: 43.52123, lon: -3.9, zoom: 14 });
+    expect(reread({ lat: 0.0000001, lon: -0.0000001, zoom: 0 })).toMatchObject({ lat: 0, zoom: 0 });
+    expect(planningViewOf('?vue=43.5%2C3.9%2C14')).toEqual({ lat: 43.5, lon: 3.9, zoom: 14 });
+  });
+
+  it('ramène dans ses bornes une carte glissée autour du monde ou au-delà du pôle', () => {
+    expect(reread({ lat: 43.5, lon: 363.9, zoom: 3 })).toEqual({ lat: 43.5, lon: 3.9, zoom: 3 });
+    expect(reread({ lat: 43.5, lon: -190, zoom: 3 })).toEqual({ lat: 43.5, lon: 170, zoom: 3 });
+    expect(reread({ lat: 89, lon: 3.9, zoom: 1 })).toEqual({ lat: 85, lon: 3.9, zoom: 1 });
+  });
+
+  it('refuse une vue absente, incomplète ou absurde', () => {
+    for (const search of [
+      '', '?itineraire=x', '?vue=', '?vue=,,', '?vue=43.5,3.9', '?vue=43.5,3.9,14,1', '?vue=43.5,,14', '?vue=a,3.9,14', '?vue=NaN,3.9,14',
+      '?vue=43.5,Infinity,14', '?vue=91,3.9,14', '?vue=43.5,181,14', '?vue=43.5,3.9,-1', '?vue=43.5,3.9,40', '?vue=0x10,3.9,14', '?vue=1e1,3.9,14',
+    ]) expect(planningViewOf(search), search).toBeNull();
+  });
+
+  it('le retour d’Android ramène à l’accueil, comme depuis Planifier', () => {
+    expect(parentPage('/itineraires', '?vue=43.5,3.9,14')).toBe(HOME_PATH);
+  });
+});
 
 describe('Réglages ouverts sur un bloc (lot 232)', () => {
   it("lit le bloc désigné par l'adresse de Réglages, rien sans paramètre", () => {

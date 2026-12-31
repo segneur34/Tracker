@@ -427,6 +427,16 @@
   border-top: none;
 }
 
+/* « Planifier ici », posé sur la carte ; dans le panneau, il en prend la largeur. */
+.outings-foot .outings-plan {
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--shadow-color) 25%, transparent);
+  pointer-events: auto;
+}
+
+.outings-plan[data-ready='false'] {
+  visibility: hidden;
+}
+
 .outings-chips {
   position: relative;
   align-self: stretch;

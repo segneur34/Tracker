@@ -13,14 +13,15 @@ import OutingsFilters from '../components/OutingsFilters';
 import OutingsLayer from '../components/OutingsLayer';
 import PlaceChips, { type PlaceChoice } from '../components/PlaceChips';
 import PlaceRings from '../components/PlaceRings';
-import { IconCorners, IconPin } from '../components/icons';
+import { IconCorners, IconPin, IconRoute } from '../components/icons';
 import MapContainer from '../components/map/MapContainer';
 import { useMap, useMapEvents } from '../components/map/mapContext';
 import type { OutingLine } from '../components/outingsPath';
+import Button from '../components/ui/Button';
 import { FAMILY_SHADES, FAMILY_SHADES_DARK } from '../core/activities';
 import { plural } from '../core/basics';
 import { DEFAULT_MAP_CENTER, trackBounds, type TrackBounds } from '../core/displayConfig';
-import { FROM_MAP, SELECTION_PATH, TRACELESS_PATH, isMapResume, mapSelectionPath } from '../core/parentPage';
+import { FROM_MAP, SELECTION_PATH, TRACELESS_PATH, isMapResume, mapSelectionPath, planningViewPath } from '../core/parentPage';
 import type { SportFamily } from '../core/sportProfiles';
 import type { LatLon } from '../core/types';
 import { useCloseOnEscapeOrBack } from '../hooks/useDismiss';
@@ -64,6 +65,10 @@ import './OutingsMapPage.css';
  * sélection, la carte ne montre qu'elles, avec leur liste (`OutingResults`) :
  * à la place du panneau sur ordinateur et téléphone tourné, sous la carte sur
  * un téléphone droit.
+ *
+ * « Planifier ici » (élément 397) ouvre Planifier au même centre et au même
+ * zoom : dans le panneau sous le titre, ou, sur un téléphone droit, au-dessus
+ * des pastilles, d'où il part avec elles (fiche, zone et liste ouvertes).
  */
 
 const VIEW = {
@@ -141,7 +146,7 @@ interface Frame {
   all: boolean;
 }
 
-/** Ce qui recouvre la carte, à éviter en la cadrant : panneau d'un ordinateur, pastilles d'un téléphone. */
+/** Ce qui recouvre la carte, à éviter en la cadrant : panneau d'un ordinateur, bouton et pastilles d'un téléphone. */
 interface Covers {
   panel: RefObject<HTMLElement | null>;
   foot: RefObject<HTMLElement | null>;
@@ -151,12 +156,13 @@ const fitOptions = ({ panel, foot }: Covers, all: boolean): L.FitBoundsOptions =
   const { marginPx, controlsPx, ringPx } = VIEW;
   const floating = panel.current?.classList.contains('outings-panel--floating') ? panel.current : null;
   const margin = all ? ringPx : marginPx;
-  // La ligne des sorties sans trace quitte la carte avec « Tout voir » : un endroit ne compte que les pastilles.
-  const covered = all ? foot.current : foot.current?.querySelector<HTMLElement>('.outings-chips');
+  // La ligne des sorties sans trace, au-dessus du reste, quitte la carte avec « Tout voir » : un endroit compte à partir de « Planifier ici ».
+  const line = all ? null : foot.current?.querySelector<HTMLElement>('.outings-plan, .outings-chips');
+  const coveredPx = (foot.current?.offsetHeight ?? 0) - (line?.offsetTop ?? 0);
   return {
     paddingTopLeft: [margin + (floating ? floating.offsetLeft + floating.offsetWidth : 0), margin],
     // Le nom d'un endroit est sous son anneau.
-    paddingBottomRight: [margin + (panel.current ? controlsPx - marginPx : 0), margin + (all ? marginPx : 0) + (covered?.offsetHeight ?? 0)],
+    paddingBottomRight: [margin + (panel.current ? controlsPx - marginPx : 0), margin + (all ? marginPx : 0) + coveredPx],
     maxZoom: all ? VIEW.allMaxZoom : VIEW.placeMaxZoom,
   };
 };
@@ -500,7 +506,7 @@ function OutingsMapPage() {
     if (x >= box.left && x <= box.right && y >= box.top - VIEW.marginPx && y <= box.bottom) map.panBy([0, y - box.top + 2 * VIEW.marginPx]);
   }, [touched]);
 
-  /** Garde la vue pour le retour, quand on part voir une sortie, une sélection ou la liste de celles sans trace. */
+  /** Garde la vue pour le retour, quand on part voir une sortie, une sélection, la liste de celles sans trace ou Planifier. */
   const keepView = (): void => {
     const map = mapRef.current;
     if (map) keep({ filters, placeFile, all, card, search: search.state, center: map.getCenter(), zoom: map.getZoom() });
@@ -521,6 +527,14 @@ function OutingsMapPage() {
   const openCompare = comparePath === null ? undefined : (): void => {
     keepView();
     navigate(comparePath);
+  };
+  /** Ouvre Planifier sur la zone affichée. */
+  const planHere = (): void => {
+    const map = mapRef.current;
+    if (!map) return;
+    keepView();
+    const { lat, lng } = map.getCenter();
+    navigate(planningViewPath({ lat, lon: lng, zoom: map.getZoom() }));
   };
   const openSession = useOpenSession();
   const openOuting = ({ file, family }: TracedOuting<LibrarySession>): void => {
@@ -549,6 +563,12 @@ function OutingsMapPage() {
       {plural(traceless, 'sortie')} sans trace (muscu, tests au repos) {traceless > 1 ? 'ne sont' : "n'est"} pas sur la carte.{' '}
       <Link to={TRACELESS_PATH} onClick={keepView}>{traceless > 1 ? 'Les voir' : 'La voir'}</Link>
     </p>
+  );
+  // Sa place est prise avant que la carte soit prête : le premier cadrage la compte.
+  const planButton = (
+    <Button compact className="outings-plan" data-ready={mapReady} title="Ouvrir Planifier sur la zone affichée" onClick={planHere}>
+      <IconRoute size={16} />Planifier ici
+    </Button>
   );
   const opening = status === 'opening' && <p className="ui-hint">Lecture de la mémoire…</p>;
   const listedCount = listed?.shown.length ?? 0;
@@ -587,6 +607,7 @@ function OutingsMapPage() {
             <h1 className="outings-title">{OUTINGS_MAP_TITLE}</h1>
             <p className="outings-count num">{plural(shown.length, 'sortie')} sur la carte</p>
           </div>
+          {planButton}
           <MemoryStatus compact />
           {opening}
           {filterPart}
@@ -633,6 +654,7 @@ function OutingsMapPage() {
           <div ref={footRef} className="outings-foot">
             {/* Au téléphone, dans la vue « Tout voir » seulement ; sa place est déjà comptée quand la carte s'y cadre. */}
             {(ringsShown || all) && tracelessLine && <div className="outings-foot__line" data-shown={ringsShown}>{tracelessLine}</div>}
+            {compact && planButton}
             {compact && choices.length > 0 && <PlaceChips places={choices} allActive={allActive} onChoose={chooseId} onAll={chooseAll} />}
           </div>
         )}

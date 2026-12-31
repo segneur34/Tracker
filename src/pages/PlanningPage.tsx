@@ -2,6 +2,7 @@ import { STORAGE_KEYS } from '../core/storageKeys';
 import { pushBackLayer } from '../platform/backButton';
 import { plainError } from '../platform/errorText';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import type L from 'leaflet';
 import './PlanningPage.css';
 import ActivitySelect from '../components/ActivitySelect';
@@ -41,7 +42,7 @@ import { useResetChartHover } from '../hooks/useChartHover';
 import PageHeader from '../components/ui/PageHeader';
 import { activityFamily, activityTreatment, findActivity, type Activity } from '../core/activities';
 import { DEFAULT_MAP_CENTER, trackBounds } from '../core/displayConfig';
-import { HOME_PATH } from '../core/parentPage';
+import { HOME_PATH, PLANNING_VIEW_PARAM, planningViewOf } from '../core/parentPage';
 import { ELEVATION_PRESETS, usesMarkCourse } from '../core/sportProfiles';
 import { DISTANCE_UNIT_SYMBOL, isInverseUnit } from '../core/units';
 import { useLeaveWarning, type LeaveChoice } from '../hooks/leaveGuard';
@@ -101,7 +102,8 @@ import { jsonStore } from '../platform/storage';
  * Le calcul demande du réseau (`planning/brouter.ts`) ; un itinéraire rangé se
  * rouvre sans. On y arrive depuis l'accueil (« Planifier ») et, sur
  * ordinateur, depuis la barre du haut ; `?itineraire=<base>` ouvre un
- * itinéraire rangé (listes de l'accueil et des bibliothèques).
+ * itinéraire rangé (listes de l'accueil et des bibliothèques), `?vue=<lat>,<lon>,<zoom>`
+ * place la carte (« Planifier ici » de la carte des activités) sans toucher à l'itinéraire en cours.
  *
  * Le crayon, sur la carte, verrouille l'itinéraire ; son icône dit l'état (barré :
  * verrouillé). Verrouillé, la carte ne fait
@@ -283,7 +285,23 @@ function PlanningPage() {
   const [locating, setLocating] = useState(false);
   const [locateError, setLocateError] = useState<string | null>(null);
 
-  const [initialView] = useState(() => readPrefs().view ?? { lat: DEFAULT_MAP_CENTER[0], lon: DEFAULT_MAP_CENTER[1], zoom: 13 });
+  const [params, setParams] = useSearchParams();
+  /** Vue demandée par l'adresse (« Planifier ici » de la carte des activités), lue une fois : elle ne vaut que pour cette ouverture. */
+  const [requestedView] = useState(() => planningViewOf(params.toString()));
+  const viewTaken = useRef(false);
+  // L'adresse est nettoyée aussitôt, avant que l'avertissement en quittant (`useLeaveWarning`) ne pose sa garde dessus, et
+  // la vue retenue comme la dernière : une page rechargée la garde. L'itinéraire en cours n'est pas touché.
+  useEffect(() => {
+    if (viewTaken.current || !params.has(PLANNING_VIEW_PARAM)) return;
+    viewTaken.current = true;
+    if (requestedView) writePrefs({ view: requestedView });
+    const rest = new URLSearchParams(params);
+    rest.delete(PLANNING_VIEW_PARAM);
+    setParams(rest, { replace: true });
+    // Une fois, à l'ouverture.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const [initialView] = useState(() => requestedView ?? readPrefs().view ?? { lat: DEFAULT_MAP_CENTER[0], lon: DEFAULT_MAP_CENTER[1], zoom: 13 });
   /** Vrai dès que l'utilisateur ou la page a déplacé la carte : le centrage sur soi à l'ouverture n'a plus lieu. */
   const tookOver = useRef(draft !== null);
   const takeOver = () => {
@@ -585,9 +603,9 @@ function PlanningPage() {
   const requestedBase = useRequestedRoute(map, library.routes, openSaved);
 
   // À l'ouverture, carte centrée sur soi si la position est déjà permise (jamais demandée ici) ; sans réponse,
-  // en silence, la dernière vue reste. Rien si un itinéraire est demandé ou si la carte a bougé entre-temps.
+  // en silence, la dernière vue reste. Rien si un itinéraire ou une vue est demandé, ou si la carte a bougé entre-temps.
   useEffect(() => {
-    if (!map || requestedBase) return;
+    if (!map || requestedBase || requestedView) return;
     let cancelled = false;
     void (async () => {
       try {

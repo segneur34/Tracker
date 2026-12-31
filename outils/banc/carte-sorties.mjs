@@ -13,6 +13,9 @@
 //     - rien ne déborde de 1000 à 3440 px de large, sur un écran bas, au téléphone (360 et 390 px, tourné), en sombre et
 //       en économe ; au téléphone, la ligne des sorties sans trace dans « Tout voir » seulement, sans rien recouvrir ;
 //     - un document gardé abîmé (`Cache.match` détourné dans cet onglet) est relu ;
+//     - « Planifier ici » (élément 397), à 1440 et 360 px, position permise et ailleurs : Planifier s'ouvre au même centre
+//       et au même zoom, adresse nettoyée, et y reste ; retours ; l'itinéraire en cours est gardé, rechargement compris ;
+//       sans vue demandée, ou absurde, la carte se centre sur la position comme avant ;
 //  3. seul de nouveau : une session renommée, puis supprimée depuis sa bibliothèque, suit sans relancer l'application ;
 //     relance sans relire un GPX ; redessin, processeur ralenti six fois.
 // Pendant la mise en place, dans deux contextes neufs : des mémoires presque vides (aucune sortie, une seule, trois sans
@@ -240,11 +243,16 @@ const OVERFLOW = `(() => {
     const r = e.getBoundingClientRect();
     if (r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1) out.push(s + ' hors de l’écran');
   }
-  for (const e of document.querySelectorAll('.outings-family, .outings-place, .outings-chips > .outings-chip, .outings-window__text, .outing-card__open')) if (e.scrollWidth > e.clientWidth + 1) out.push('texte coupé : ' + e.textContent);
+  for (const e of document.querySelectorAll('.outings-family, .outings-place, .outings-chips > .outings-chip, .outings-window__text, .outing-card__open, .outings-plan')) if (e.scrollWidth > e.clientWidth + 1) out.push('texte coupé : ' + e.textContent);
   const line = document.querySelector('.outings-foot__line[data-shown=true]')?.getBoundingClientRect();
   if (line) for (const e of document.querySelectorAll('.outings-ring, .outings-ring__name, .outings-chips > .outings-chip, .outings-status, .leaflet-control-zoom, .map-base-switch, .leaflet-control-attribution')) {
     const r = e.getBoundingClientRect();
     if (r.left < line.right && r.right > line.left && r.top < line.bottom && r.bottom > line.top) out.push('la ligne des sorties sans trace recouvre ' + (e.innerText || e.className));
+  }
+  const plan = document.querySelector('.outings-plan')?.getBoundingClientRect();
+  if (plan) for (const e of document.querySelectorAll('.outings-ring, .outings-ring__name, .outings-chips > .outings-chip, .outings-foot__line, .outings-status, .outings-map .leaflet-top.leaflet-right > *, .leaflet-control-attribution')) {
+    const r = e.getBoundingClientRect();
+    if (r.left < plan.right && r.right > plan.left && r.top < plan.bottom && r.bottom > plan.top) out.push('« Planifier ici » recouvre ' + (e.innerText || e.className));
   }
   const map = document.querySelector('.outings-map')?.getBoundingClientRect();
   if (!map || map.width < 200 || map.height < 150) out.push('carte trop petite');
@@ -629,6 +637,95 @@ const damaged = async (t, test) => {
   await t.waitFor(`window.__gpxLus.length > 0`, { timeout: 10_000 });
   await t.ready();
   test('document abîmé : les traces sont relues', (await t.gpxRead()) >= COUNT, String(await t.gpxRead()));
+};
+/** Position permise et donnée tout de suite, loin de toutes les sorties : Planifier s'y centre à l'ouverture quand rien ne l'en retient. */
+const ELSEWHERE = { lat: 45.5, lon: 2.5 };
+const POSITION = `(() => {
+  const query = Permissions.prototype.query;
+  Permissions.prototype.query = function (what) { return what?.name === 'geolocation' ? Promise.resolve({ state: 'granted' }) : query.call(this, what); };
+  const give = (ok) => { setTimeout(() => ok({ coords: { latitude: ${ELSEWHERE.lat}, longitude: ${ELSEWHERE.lon}, accuracy: 5, altitude: null, altitudeAccuracy: null, heading: null, speed: null }, timestamp: Date.now() }), 100); return 1; };
+  Geolocation.prototype.watchPosition = give;
+  Geolocation.prototype.getCurrentPosition = give;
+})()`;
+/** « Planifier ici » (élément 397) : la même vue dans Planifier, l'itinéraire en cours gardé. */
+const planHere = async (t, test) => {
+  const { evaluate, waitFor, settle } = t;
+  /** Vue de la carte de Planifier, tenue comme l'autre dans la fibre de son conteneur ; `null` sans carte. */
+  const planView = () => evaluate(`(() => {
+    const f = document.querySelector('.plan-map .leaflet-container');
+    if (!f) return null;
+    const key = Object.keys(f).find((k) => k.startsWith('__reactFiber'));
+    const map = [f[key]?.child, f[key]?.alternate?.child].find((fiber) => fiber?.memoizedProps?.value?.latLngToContainerPoint)?.memoizedProps.value;
+    if (!map) return null;
+    const c = map.getCenter();
+    return [c.lat.toFixed(5), c.lng.toFixed(5), map.getZoom()].join(' ');
+  })()`);
+  /** Itinéraire en cours gardé sur l'appareil : ses points ; `null` sans lui. */
+  const draftPoints = () => evaluate(`(() => { const d = JSON.parse(localStorage.getItem('tracker.itineraireEnCours') ?? 'null'); return d ? JSON.stringify(d.record.waypoints) : null; })()`);
+  const nearElsewhere = (view) => { const [lat, lon] = (view ?? '0 0').split(' ').map(Number); return Math.abs(lat - ELSEWHERE.lat) < 0.01 && Math.abs(lon - ELSEWHERE.lon) < 0.01; };
+  /** Glisse la carte des activités vers une vue, puis touche le bouton ; rend la vue quittée, et si le doigt atteint le bouton. */
+  const leaveFor = async (east, north, zoom) => {
+    const { lat, lon } = at(PLACES[0], east, north);
+    await t.commonPoint();
+    await evaluate(`window.__carte.setView([${lat}, ${lon}], ${zoom}, { animate: false }); 'ok'`);
+    await settle({ max: 2000 });
+    const view = await evaluate(VIEW);
+    const reached = await evaluate(`(() => { const r = document.querySelector('.outings-plan')?.getBoundingClientRect(); return Boolean(r && document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)?.closest('.outings-plan')); })()`);
+    await t.click('.outings-plan');
+    await waitFor(planView, { label: 'carte de Planifier' });
+    // De quoi recevoir la position, si la page la demandait.
+    await settle({ max: 2000 });
+    await t.wait(500);
+    return { view, reached };
+  };
+  const clean = () => evaluate(`location.pathname === '/itineraires' && location.search === ''`);
+
+  for (const [width, height] of [[1440, 900], [360, 740]]) {
+    const mobile = width < 1000;
+    const label = `« Planifier ici », ${width} px`;
+    await openAt(t, [width, height], mobile, false);
+    const { view, reached } = await leaveFor(1234, -2345, 14);
+    test(`${label} : le bouton est là, rien dessus`, reached);
+    const shown = await planView();
+    test(`${label} : Planifier au même centre et au même zoom, sans se centrer sur la position`, shown !== null && sameView(shown, view), `${view} | ${shown}`);
+    test(`${label} : adresse nettoyée`, await clean(), await evaluate('location.href'));
+    await t.shoot(`carte-planifier-ici-${width}`);
+    await evaluate(`history.back(); 'ok'`);
+    await waitFor(`location.pathname === '/carte' && Boolean(document.querySelector('.outings-map'))`);
+    await settle({ max: 3000 });
+    await t.commonPoint();
+    test(`${label} : « précédent » rend la carte, même vue`, sameView(await evaluate(VIEW), view), `${view} | ${await evaluate(VIEW)}`);
+    await leaveFor(1234, -2345, 14);
+    test(`${label} : le retour d'Android mène à l'accueil, comme avant`, (await evaluate(`window.trackerBack()`)) === 'page' && await waitFor(`location.pathname === '/accueil'`));
+  }
+
+  // Sans vue demandée, ou absurde : comme avant, centrée sur la position.
+  for (const [what, path] of [['sans vue demandée', '/itineraires'], ['une vue absurde est ignorée', '/itineraires?vue=999,3.9,14']]) {
+    await t.go(path, 5000);
+    await waitFor(async () => nearElsewhere(await planView()), { timeout: 5000 });
+    const found = await planView();
+    test(`« Planifier ici » : ${what}, la carte se centre sur la position`, nearElsewhere(found) && await clean(), `${found} | ${await evaluate('location.href')}`);
+  }
+
+  // Itinéraire en cours : un point posé ici, puis « Planifier ici » ailleurs.
+  await t.size(1440, 900);
+  const spot = await evaluate(`(() => { const r = document.querySelector('.plan-map .leaflet-container').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await t.mouse('mousePressed', ...spot);
+  await t.mouse('mouseReleased', ...spot);
+  await waitFor(draftPoints, { label: 'itinéraire gardé' });
+  const kept = await draftPoints();
+  test('« Planifier ici » : (un itinéraire est en cours)', kept !== null && JSON.parse(kept).length === 1, kept);
+  await openAt(t, [1440, 900], false, false);
+  const { view } = await leaveFor(-1500, 800, 13);
+  const shown = await planView();
+  test('« Planifier ici », itinéraire en cours : la vue bouge', shown !== null && sameView(shown, view), `${view} | ${shown}`);
+  const markers = `document.querySelectorAll('.plan-map .plan-marker').length`;
+  test("« Planifier ici », itinéraire en cours : il reste en place, sans question", (await evaluate(markers)) === 1 && (await draftPoints()) === kept && await clean() && await evaluate(`!document.querySelector('[role=dialog], [role=alertdialog]')`), `${await evaluate(markers)} repère(s), ${await draftPoints()}`);
+  await t.go('/itineraires', 5000);
+  await waitFor(planView);
+  await t.wait(500);
+  const reloaded = await planView();
+  test('« Planifier ici » : la page rechargée garde la vue et l’itinéraire', reloaded !== null && sameView(reloaded, view) && (await evaluate(markers)) === 1 && (await draftPoints()) === kept, `${view} | ${reloaded}`);
 };
 /** Mémoires presque vides, dans un contexte neuf, et le fond retenu pour cette carte seule. */
 async function nearlyEmpty(t, test) {
@@ -1594,6 +1691,7 @@ const together = await playAll([
   [phoneSizes([[390, 844]], { themes: true, link: true })],
   [phoneSizes([[360, 740], [844, 390], [740, 360]])],
   [damaged, { script: documentRead(`() => '{abîmé'`) }],
+  [planHere, { script: POSITION }],
 ]);
 together();
 phase('cas en parallèle');

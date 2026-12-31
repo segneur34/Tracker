@@ -1,5 +1,6 @@
+import { inRange, roundTo } from './basics';
 import { SPORT_FAMILIES, sportFamily, type SportFamily } from './sportProfiles';
-import type { SportType } from './types';
+import type { LatLon, SportType } from './types';
 
 const isFamily = (s: string): s is SportFamily => (SPORT_FAMILIES as string[]).includes(s);
 
@@ -423,6 +424,32 @@ export const analysisPath = (family: SportFamily, file?: string | null, from?: A
   const origin = typeof from === 'object' && from !== null ? `&${FROM_PARAM}=${from.page}${filter}`
     : typeof from === 'string' && from !== '' ? `&activite=${encodeURIComponent(from)}` : '';
   return `/${family}/analyse?session=${encodeURIComponent(file)}${origin}`;
+};
+
+/** Vue d'une carte : son centre et son zoom. */
+export interface PlanningView extends LatLon {
+  zoom: number;
+}
+
+/** Paramètre d'adresse de Planifier ouvert sur une vue : `?vue=<lat>,<lon>,<zoom>`. */
+export const PLANNING_VIEW_PARAM = 'vue';
+/** Bords d'une carte web : au-delà de cette latitude, rien ne se dessine ; zoom le plus proche que Leaflet puisse demander. */
+const VIEW_LIMITS = { latDeg: 85, lonDeg: 180, zoom: 22 } as const;
+
+/** Planifier ouvert sur une vue (« Planifier ici » de la carte des activités) ; une carte qui a fait le tour du monde rend sa vraie longitude. */
+export const planningViewPath = ({ lat, lon, zoom }: PlanningView): string => {
+  const { latDeg } = VIEW_LIMITS;
+  const place = [Math.min(latDeg, Math.max(-latDeg, lat)), lon - 360 * Math.round(lon / 360)].map((deg) => roundTo(deg, 5));
+  return `/itineraires?${PLANNING_VIEW_PARAM}=${[...place, zoom].join(',')}`;
+};
+
+/** Vue que demande l'adresse de Planifier ; `null` sans elle, ou si une de ses valeurs manque ou est absurde. */
+export const planningViewOf = (search: string): PlanningView | null => {
+  const parts = new URLSearchParams(search).get(PLANNING_VIEW_PARAM)?.split(',') ?? [];
+  if (parts.length !== 3 || !parts.every((part) => /^-?\d+(\.\d+)?$/.test(part))) return null;
+  const [lat, lon, zoom] = parts.map(Number);
+  const { latDeg, lonDeg, zoom: maxZoom } = VIEW_LIMITS;
+  return inRange(lat, -latDeg, latDeg) && inRange(lon, -lonDeg, lonDeg) && inRange(zoom, 0, maxZoom) ? { lat, lon, zoom } : null;
 };
 
 /** Famille d'une session : celle de son support, sinon `fallback` pour une session à classer. */
